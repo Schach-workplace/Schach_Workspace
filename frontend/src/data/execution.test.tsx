@@ -370,3 +370,43 @@ it('drops a late canonical ACK after a hard reset before callback or returned ID
   expect(saved).not.toHaveBeenCalled();
   expect(returned).not.toHaveBeenCalled();
 });
+it('drops a stale frozen attempt after a version conflict and asks readers to reload', async () => {
+  state.mutate
+    .mockRejectedValueOnce(
+      new ApiError('This record changed since you opened it.', 409, 'version_conflict'),
+    )
+    .mockResolvedValue({ id: 'saved' });
+  const stale = vi.fn();
+  window.addEventListener('schach-execution-stale', stale);
+  function Probe() {
+    const a = useExecutionMutation('conflict');
+    const [version, setVersion] = useState(1);
+    return (
+      <>
+        <button
+          disabled={!!a.attempt}
+          onClick={() =>
+            void a
+              .execute('/task-templates/t', { version, name: 'Edit' }, 'PATCH')
+              .catch(() => setVersion(2))
+          }
+        >
+          Save
+        </button>
+        {a.error && <p role="alert">{a.error}</p>}
+      </>
+    );
+  }
+  render(<Probe />);
+  fireEvent.click(screen.getByText('Save'));
+  await screen.findByRole('alert');
+  expect(stale).toHaveBeenCalledTimes(1);
+  // The server rejected the stale version; nothing was committed, so the user
+  // is not trapped behind "may already have succeeded" recovery.
+  expect(screen.getByText('Save').hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByText('Save'));
+  await waitFor(() => expect(state.mutate).toHaveBeenCalledTimes(2));
+  expect(state.mutate.mock.calls[1][1]).toMatchObject({ version: 2 });
+  expect(state.mutate.mock.calls[1][1].retryKey).not.toBe(state.mutate.mock.calls[0][1].retryKey);
+  window.removeEventListener('schach-execution-stale', stale);
+});

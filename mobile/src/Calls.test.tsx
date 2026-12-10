@@ -205,9 +205,10 @@ it("retries the same call with the same key and joins the already-created call",
   expect(env.w.setError).toHaveBeenLastCalledWith("Microphone permission is required to join a call.");
   env.mic = { granted: true, canAskAgain: true };
   await press("Audio call");
-  // The call was already created, so only a token is requested again.
+  // The call was already created, so it is not re-created. Permission is asked
+  // before any token is issued, so the denied first attempt requested none.
   expect(posts()).toHaveLength(1);
-  expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(2);
+  expect(env.requests.filter((r) => r.path.endsWith("/token"))).toHaveLength(1);
   expect(env.w.setCall).toHaveBeenCalledTimes(1);
   expect(container.textContent).not.toContain("did not start");
 });

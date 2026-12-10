@@ -12,8 +12,12 @@ export default function AttentionPreferences() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  const [reload, setReload] = useState(0);
+  const [notice, setNotice] = useState('');
   const company = store.companyId;
   const user = store.session?.user.id ?? '';
+  const scope = useRef('');
+  scope.current = `${company}:${user}`;
   useEffect(() => {
     const abort = new AbortController();
     setPref(null);
@@ -33,7 +37,7 @@ export default function AttentionPreferences() {
         if (!abort.signal.aborted) setError(e.message);
       });
     return () => abort.abort();
-  }, [company, user, store.mode]);
+  }, [company, user, store.mode, reload]);
   const update = (patch: Partial<AttentionPreference>) =>
     setPref((p) => (p ? { ...p, ...patch } : p));
   async function save() {
@@ -41,11 +45,24 @@ export default function AttentionPreferences() {
     submitting.current = true;
     setBusy(true);
     setError('');
+    setNotice('');
+    const captured = scope.current;
     try {
-      await store.mutate('/attention/preferences', pref, 'PATCH');
-      setPref((p) => (p ? { ...p, version: p.version + 1 } : p));
+      const result = (await store.mutate('/attention/preferences', pref, 'PATCH')) as {
+        preferences?: AttentionPreference;
+      };
+      // Ignore a late result after a company/account switch; otherwise adopt
+      // the server's saved preferences rather than guessing the next version.
+      if (scope.current !== captured) return;
+      if (result.preferences) setPref(result.preferences);
+      else setPref((p) => (p ? { ...p, version: p.version + 1 } : p));
     } catch (e) {
-      setError((e as Error).message);
+      if (scope.current !== captured) return;
+      const failure = e as { status?: number; code?: string; message: string };
+      if (failure.status === 409 && failure.code === 'version_conflict') {
+        setNotice('These preferences changed elsewhere. The current version has been reloaded.');
+        setReload((n) => n + 1);
+      } else setError(failure.message);
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -61,7 +78,7 @@ export default function AttentionPreferences() {
         <BellRing size={19} />
       </div>
       <div className="pref-body">
-        <ErrorMessage error={error} />
+        <ErrorMessage error={error || notice} />
         {!pref && !error && (
           <p className="decision-status" role="status">
             <LoaderCircle size={15} className="spin" />

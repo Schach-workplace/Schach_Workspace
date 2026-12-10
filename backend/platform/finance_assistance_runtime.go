@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -110,7 +111,9 @@ func (s *Server) RunFinanceAssistanceWorker(ctx context.Context) {
 				return
 			case now := <-ticker.C:
 				short, cancel := context.WithTimeout(ctx, 30*time.Second)
-				s.RunFinanceAssistanceCleanup(short, now, 100)
+				if _, e := s.RunFinanceAssistanceCleanup(short, now, 100); e != nil && ctx.Err() == nil {
+					slog.Error("finance assistance cleanup unavailable")
+				}
 				cancel()
 			}
 		}
@@ -123,7 +126,9 @@ func (s *Server) RunFinanceAssistanceWorker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case now := <-ticker.C:
-			s.RunFinanceAssistanceJobs(ctx, now, 1)
+			if _, e := s.RunFinanceAssistanceJobs(ctx, now, 1); e != nil && ctx.Err() == nil {
+				slog.Error("finance assistance jobs unavailable")
+			}
 		}
 	}
 }

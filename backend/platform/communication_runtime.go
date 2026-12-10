@@ -71,40 +71,27 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
-			_, e := s.RunCommunicationOutbox(bounded, 100)
-			if e != nil && ctx.Err() == nil {
-				slog.Error("communication outbox unavailable")
+			// Each step gets its own budget so one slow step cannot time out
+			// the steps after it on every tick.
+			step := func(name string, run func(context.Context) error) {
+				bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				if e := run(bounded); e != nil && ctx.Err() == nil {
+					slog.Error(name + " unavailable")
+				}
 			}
-			if _, e = s.RunCallRevocations(bounded); e != nil && ctx.Err() == nil {
-				slog.Error("call revocation unavailable")
-			}
-			if _, e = s.RunMissedCalls(bounded, time.Now().UTC()); e != nil && ctx.Err() == nil {
-				slog.Error("call outcomes unavailable")
-			}
-			if _, e = s.RunCallCleanup(bounded); e != nil && ctx.Err() == nil {
-				slog.Error("call cleanup unavailable")
-			}
-			if _, e = s.RunCommunicationPush(bounded, time.Now().UTC()); e != nil && ctx.Err() == nil {
-				slog.Error("communication push unavailable")
-			}
-			if _, e = s.RunAttentionPush(bounded, time.Now().UTC()); e != nil && ctx.Err() == nil {
-				slog.Error("attention push unavailable")
-			}
+			step("communication outbox", func(c context.Context) error { _, e := s.RunCommunicationOutbox(c, 100); return e })
+			step("call revocation", func(c context.Context) error { _, e := s.RunCallRevocations(c); return e })
+			step("call outcomes", func(c context.Context) error { _, e := s.RunMissedCalls(c, time.Now().UTC()); return e })
+			step("call cleanup", func(c context.Context) error { _, e := s.RunCallCleanup(c); return e })
+			step("communication push", func(c context.Context) error { _, e := s.RunCommunicationPush(c, time.Now().UTC()); return e })
+			step("attention push", func(c context.Context) error { _, e := s.RunAttentionPush(c, time.Now().UTC()); return e })
 			scan++
 			if scan%60 == 0 {
-				if _, e = s.RunAttention(bounded, time.Now().UTC(), 100); e != nil && ctx.Err() == nil {
-					slog.Error("local attention unavailable")
-				}
-				if _, e = s.RunMessageRetention(bounded); e != nil && ctx.Err() == nil {
-					slog.Error("communication retention unavailable")
-				}
-				_, e = s.RunMediaCleanup(bounded)
-				if e != nil && ctx.Err() == nil {
-					slog.Error("communication media cleanup unavailable")
-				}
+				step("local attention", func(c context.Context) error { _, e := s.RunAttention(c, time.Now().UTC(), 100); return e })
+				step("communication retention", func(c context.Context) error { _, e := s.RunMessageRetention(c); return e })
+				step("communication media cleanup", func(c context.Context) error { _, e := s.RunMediaCleanup(c); return e })
 			}
-			cancel()
 		}
 	}
 }

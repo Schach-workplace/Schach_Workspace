@@ -52,6 +52,11 @@ function GrowthHome() {
     return () => clearInterval(timer);
   }, []);
   const pilots = catalog.data?.pilots ?? [];
+  // The ordinary refresh re-proves access and briefly withholds the catalog.
+  // An open authoring sheet keeps the last catalog this mount loaded (the key
+  // above remounts on company/user/policy/basis change) with submission locked.
+  const [editorPilots, setEditorPilots] = useState<DevelopmentPilot[]>([]);
+  if (pilots.length && pilots !== editorPilots) setEditorPilots(pilots);
   return (
     <Page scroll={false} safeBottom>
       {selected ? (
@@ -124,9 +129,10 @@ function GrowthHome() {
           )}
         />
       )}
-      {creating && !!pilots.length && (
+      {creating && !!editorPilots.length && (
         <PlanEditor
-          pilots={pilots}
+          pilots={editorPilots}
+          checking={!catalog.ready}
           onClose={() => setCreating(false)}
           onSaved={(id) => {
             setCreating(false);
@@ -284,11 +290,13 @@ function Field({
 function PlanEditor({
   plan: latestPlan,
   pilots,
+  checking = false,
   onClose,
   onSaved,
 }: {
   plan?: DevelopmentPlan;
   pilots: DevelopmentPilot[];
+  checking?: boolean;
   onClose: () => void;
   onSaved: (id: string) => void;
 }) {
@@ -322,7 +330,7 @@ function PlanEditor({
     plan ? ["/growth/plans/" + plan.id] : [],
   );
   const shown = developmentSubmission(draft, action.attempt),
-    locked = action.busy || !!action.attempt;
+    locked = action.busy || !!action.attempt || checking;
   const [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState("");
   const pilot = pilots.find((p) => p.id === shown.pilot)!;

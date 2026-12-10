@@ -202,12 +202,18 @@ func (s *Server) RunReportWorker(ctx context.Context) {
 		for {
 			short, cancel := context.WithTimeout(ctx, 10*time.Second)
 			now := time.Now().UTC()
-			_, _, _ = s.InitializeReportHistory(short, now, 100)
+			if _, _, e := s.InitializeReportHistory(short, now, 100); e != nil && ctx.Err() == nil {
+				log.Print("report history initialization failed")
+			}
 			if _, e := s.RunReportSchedules(short, now, 100); e != nil && ctx.Err() == nil {
 				log.Print("report schedules maintenance failed; inspect schedule failure diagnostics")
 			}
-			_, _ = s.RunReportDelivery(short, now, 100)
-			_, _ = s.RunReportCleanup(short, now, 100)
+			if _, e := s.RunReportDelivery(short, now, 100); e != nil && ctx.Err() == nil {
+				log.Print("report delivery failed; inspect delivery diagnostics")
+			}
+			if _, e := s.RunReportCleanup(short, now, 100); e != nil && ctx.Err() == nil {
+				log.Print("report artifact cleanup failed")
+			}
 			cancel()
 			select {
 			case <-ctx.Done():

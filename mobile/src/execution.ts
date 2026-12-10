@@ -343,20 +343,35 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
         throw Error("Access changed. Open the current workspace.");
       return result;
     } catch (e) {
+      const versionConflict =
+        e instanceof NativeApiError &&
+        e.status === 409 &&
+        e.code === "version_conflict";
+      // Read before clearing: clearing bumps the hard generation.
+      const acknowledged = currentACK();
       if (
-        currentACK() &&
+        acknowledged &&
         e instanceof NativeApiError &&
         ([401, 403, 404].includes(e.status) ||
-          (e.status === 409 && e.code === "access_changed"))
+          (e.status === 409 && e.code === "access_changed") ||
+          versionConflict)
       )
         clearAttemptScope(business.scope);
+      // A version conflict proves nothing committed under this retry key;
+      // reload so the next submission starts from the current version.
+      if (versionConflict && acknowledged)
+        void w
+          .refresh(path.includes("task") ? "tasks" : "attention")
+          .catch(() => {});
       if (alive.current && current.current === captured)
         setError(
-          e instanceof NativeApiError
-            ? e.message
-            : method === "PATCH" && /^\/projects\/[^/]+$/.test(path)
-              ? "Result unknown. Close and inspect current project defaults before saving again."
-              : "The result is unknown. Retry this same submission when connected.",
+          versionConflict
+            ? "Someone else changed this since you opened it. The latest version is loading; review it and submit again."
+            : e instanceof NativeApiError
+              ? e.message
+              : method === "PATCH" && /^\/projects\/[^/]+$/.test(path)
+                ? "Result unknown. Close and inspect current project defaults before saving again."
+                : "The result is unknown. Retry this same submission when connected.",
         );
       throw e;
     } finally {

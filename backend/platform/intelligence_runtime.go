@@ -7,6 +7,7 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"log/slog"
 	"net/http"
 	"time"
 )
@@ -272,7 +273,9 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 	go func() {
 		defer close(maintenanceDone)
 		// Raw retention is independent of optional provider availability and admission.
-		_, _ = s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100)
+		if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
+			slog.Error("intelligence maintenance unavailable")
+		}
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -280,7 +283,9 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 			case <-maintenanceCtx.Done():
 				return
 			case <-ticker.C:
-				_, _ = s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100)
+				if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
+					slog.Error("intelligence maintenance unavailable")
+				}
 			}
 		}
 	}()

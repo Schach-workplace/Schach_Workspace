@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -43,18 +44,25 @@ func (s *Server) RunAutomations(ctx context.Context) (created, reminders int, er
 		return
 	}
 	var companies []Company
-	if err = s.db.WithContext(ctx).Find(&companies).Error; err != nil {
+	if err = s.db.WithContext(ctx).Order("created_at, id").Find(&companies).Error; err != nil {
 		return
 	}
+	// Isolate tenants: one company's failure is reported but does not starve
+	// companies scanned after it. Only cancellation of the whole run stops early.
+	var failures []error
 	for _, c := range companies {
-		var n, r int
-		n, r, err = s.runCompanyAutomations(ctx, c, "")
+		if e := ctx.Err(); e != nil {
+			failures = append(failures, e)
+			break
+		}
+		n, r, e := s.runCompanyAutomations(ctx, c, "")
 		created += n
 		reminders += r
-		if err != nil {
-			return
+		if e != nil {
+			failures = append(failures, fmt.Errorf("company %s: %w", c.ID, e))
 		}
 	}
+	err = errors.Join(failures...)
 	return
 }
 func (s *Server) runCompanyAutomations(ctx context.Context, c Company, actorID string, request ...*http.Request) (created, reminders int, err error) {

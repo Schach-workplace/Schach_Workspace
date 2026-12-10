@@ -92,7 +92,7 @@ func missing() error {
 	return &apiError{Status: 404, Code: "not_found", Message: "This resource was not found in your accessible workspace."}
 }
 func conflict() error {
-	return &apiError{Status: 409, Code: "version_conflict", Message: "This task changed since you opened it. Refresh and retry your edit intentionally."}
+	return &apiError{Status: 409, Code: "version_conflict", Message: "This record changed since you opened it. Refresh and retry your edit intentionally."}
 }
 func newID(prefix string) string {
 	var b [16]byte

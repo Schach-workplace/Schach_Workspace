@@ -144,10 +144,16 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
         void queryClient.invalidateQueries({ queryKey: prefix });
     };
     document.addEventListener('visibilitychange', changed);
+    const stale = (e: Event) => {
+      const h = (e as CustomEvent).detail;
+      if (!h || h.company === company) void queryClient.invalidateQueries({ queryKey: prefix });
+    };
     window.addEventListener('schach-work-event', event);
+    window.addEventListener('schach-execution-stale', stale);
     return () => {
       document.removeEventListener('visibilitychange', changed);
       window.removeEventListener('schach-work-event', event);
+      window.removeEventListener('schach-execution-stale', stale);
     };
   }, [company, user, store.mode, queryClient]);
   const query = useQuery({
@@ -340,13 +346,33 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
       return committedResult;
     } catch (e) {
       if (committedResult !== undefined && currentACK()) return committedResult;
+      const versionConflict =
+        e instanceof ApiError && e.status === 409 && e.code === 'version_conflict';
+      // Read before clearing: clearing bumps the hard generation.
+      const acknowledged = currentACK();
       if (
-        currentACK() &&
+        acknowledged &&
         e instanceof ApiError &&
-        ([401, 403, 404].includes(e.status) || (e.status === 409 && e.code === 'access_changed'))
+        ([401, 403, 404].includes(e.status) ||
+          (e.status === 409 && e.code === 'access_changed') ||
+          versionConflict)
       )
         clearAttemptScope(business.scope);
-      if (current.current === captured) setError((e as Error).message);
+      // A version conflict proves nothing was committed under this retry key
+      // (a committed key replays its result). Reload current data so the next
+      // submission starts from the latest version instead of the stale one.
+      if (versionConflict && acknowledged)
+        window.dispatchEvent(
+          new CustomEvent('schach-execution-stale', {
+            detail: { company: business.scope.companyId },
+          }),
+        );
+      if (current.current === captured)
+        setError(
+          versionConflict
+            ? 'Someone else changed this since you opened it. The latest version is loading; review it and submit again.'
+            : (e as Error).message,
+        );
       throw e;
     } finally {
       pending.current = false;

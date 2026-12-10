@@ -133,8 +133,10 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 	send := false
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		retire := func() error { return finishAttentionPush(tx, job, token) }
+		// A deferral is not a provider attempt: restore the pre-claim count so
+		// long quiet hours cannot exhaust the retry budget.
 		later := func() error {
-			return tx.Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(time.Minute), "lease_token": ""}).Error
+			return tx.Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(time.Minute), "lease_token": "", "attempts": job.Attempts}).Error
 		}
 		// Deferred intents never outlive the delivery freshness window.
 		if job.CreatedAt.Before(now.Add(-attentionPushFreshness)) {

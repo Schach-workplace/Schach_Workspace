@@ -299,7 +299,11 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   const title = (id: string) =>
     w.conversations.find((c) => c.id === id)?.title ?? "another conversation";
 
-  async function join(id: string) {
+  async function join(id: string, kind: string) {
+    // System permission prompts move the app out of "active", which resets the
+    // client generation. Ask first, then capture the generation, so a first
+    // join after install is not refused as a company/session change.
+    await requestCallPermissions(kind);
     const generation = client.generation;
     const check = () => {
       if (generation !== client.generation || !client.token)
@@ -311,7 +315,9 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
         "POST",
         { deviceId: w.device },
       );
-      await requestCallPermissions(connection.call.kind);
+      if (connection.call.kind !== kind) {
+        await requestCallPermissions(connection.call.kind);
+      }
       check();
       if (Platform.OS === "android") {
         if (!NativeModules.SchachCallService)
@@ -345,10 +351,8 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
         current = Object.freeze({ ...current, id: item.id });
         setPendingCall((p) => (p === attempt ? current : p));
       }
-      await join(current.id!);
-      setPendingCall((p) =>
-        p === attempt || p === current ? null : p,
-      );
+      await join(current.id!, current.kind);
+      setPendingCall((p) => (p === attempt || p === current ? null : p));
     } catch (e) {
       w.setError(message(e));
     } finally {
@@ -387,10 +391,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
       const v = await client.request<{ calls: typeof available }>(
         `/companies/${w.company}/conversations/${w.selected}/calls`,
       );
-      if (
-        sequence !== loadSequence.current ||
-        generation !== client.generation
-      )
+      if (sequence !== loadSequence.current || generation !== client.generation)
         return;
       setRead({ key, calls: v.calls, error: "" });
     } catch (e) {
@@ -418,8 +419,8 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
       {!w.device && (
         <View>
           <Text>
-            This device is not registered for calls yet. Calls need a
-            registered device so the server can issue a call token for it.
+            This device is not registered for calls yet. Calls need a registered
+            device so the server can issue a call token for it.
           </Text>
           <Button
             title="Register this device"
@@ -483,7 +484,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
                 disabled={busy || !!w.call || !w.device}
                 title={`Join ${c.kind} call`}
                 onPress={() =>
-                  void join(c.id).catch((e) => w.setError(message(e)))
+                  void join(c.id, c.kind).catch((e) => w.setError(message(e)))
                 }
               />
             ))}

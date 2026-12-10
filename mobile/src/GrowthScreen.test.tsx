@@ -413,3 +413,74 @@ it.each([
     }
   },
 );
+// MOBILE-LAB-RESUME-01: the ordinary 15s refresh re-proves access and briefly
+// withholds the fetched catalog. The open authoring sheet must stay mounted
+// with the typed input, with submission withheld until the catalog returns.
+it("keeps the new-plan sheet and typed input through an ordinary refresh", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const base = {
+    company: "co",
+    foreground: true,
+    policyEpoch: 1,
+    executionEpoch: 0,
+    work: {
+      readBasis: "basis",
+      me: { id: "me", role: "member" },
+      people: [{ id: "me", name: "Me", active: true, role: "member" }],
+    },
+    session: { user: { id: "me" } },
+    refresh: async () => {},
+  };
+  h.w = base;
+  const pilots = [
+    {
+      id: "office",
+      label: "office",
+      careerRoles: ["Learner"],
+      levels: ["foundation"],
+      competencies: [{ id: "office.one", label: "office competency" }],
+      suggestedLearning: ["Practice"],
+    },
+  ];
+  let hold = false;
+  let release!: () => void;
+  h.request.mockReset();
+  h.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/catalog")) {
+      if (hold) await new Promise<void>((r) => (release = r));
+      return { pilots };
+    }
+    return { plans: [], hasMore: false, cursor: "" };
+  });
+  const node = document.createElement("div"),
+    root = createRoot(node);
+  const button = (title: string) =>
+    [...node.querySelectorAll("button")].find((b) => b.textContent === title);
+  try {
+    await act(async () => root.render(<GrowthScreen />));
+    await act(async () => button("New development plan")!.click());
+    await act(async () => {
+      const input = node.querySelector('[aria-label="Plan title"]')!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, "Keep me");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    hold = true;
+    h.w = { ...base, executionEpoch: 1, work: { ...base.work } };
+    await act(async () => root.render(<GrowthScreen />));
+    const title = node.querySelector(
+      '[aria-label="Plan title"]',
+    ) as HTMLInputElement | null;
+    expect(title?.value).toBe("Keep me");
+    expect(button("Save development plan")?.disabled).toBe(true);
+    await act(async () => release());
+    expect(
+      (node.querySelector('[aria-label="Plan title"]') as HTMLInputElement)
+        .value,
+    ).toBe("Keep me");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

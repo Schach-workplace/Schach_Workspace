@@ -49,3 +49,37 @@ it('saves explicit company-local policies with the captured preference version',
     cleanup();
   }
 });
+it('reloads current preferences after a version conflict instead of guessing the version', async () => {
+  const { ApiError } = await vi.importActual<typeof import('../data/api')>('../data/api');
+  const prefs = (version: number) => ({
+    preferences: {
+      version,
+      workingHoursEnabled: false,
+      workingDays: [],
+      workingStart: '',
+      workingEnd: '',
+      quietStart: '',
+      quietEnd: '',
+      escalationEnabled: false,
+      escalationAfterMinutes: 0,
+      escalationUserId: '',
+    },
+  });
+  env.request.mockReset();
+  env.mutate.mockReset();
+  env.request.mockResolvedValueOnce(prefs(3)).mockResolvedValue(prefs(7));
+  env.mutate
+    .mockRejectedValueOnce(new ApiError('This record changed.', 409, 'version_conflict'))
+    .mockResolvedValue({ ok: true, ...prefs(8) });
+  render(<AttentionPreferences />);
+  try {
+    await screen.findByLabelText('Quiet hours start');
+    fireEvent.click(screen.getByRole('button', { name: 'Save attention preferences' }));
+    await waitFor(() => expect(env.request).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', { name: 'Save attention preferences' }));
+    await waitFor(() => expect(env.mutate).toHaveBeenCalledTimes(2));
+    expect(env.mutate.mock.calls[1][1]).toMatchObject({ version: 7 });
+  } finally {
+    cleanup();
+  }
+});

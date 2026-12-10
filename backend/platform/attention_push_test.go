@@ -300,3 +300,35 @@ func TestAttentionPushRetiresMutedAndStaleIntents(t *testing.T) {
 	}
 	_ = uid
 }
+
+// Quiet-hours/snooze deferrals are not provider attempts. A push deferred
+// through a long quiet period must survive one transient provider error.
+func TestAttentionPushDeferralsDoNotConsumeRetryBudget(t *testing.T) {
+	s, _, cid, _, _, device, member, _ := attentionPushFixture(t)
+	now := time.Now().UTC()
+	deliverAttention(t, s, now)
+	clock := now.Add(-time.Hour).Format("15:04")
+	end := now.Add(3 * time.Hour).Format("15:04")
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/devices/"+device+"/preferences", map[string]any{"muted": false, "timezone": "UTC", "quietStart": clock, "quietEnd": end}, member)
+	for i := 1; i <= attentionPushMaxAttempts*3; i++ {
+		runAttentionPush(t, s, now.Add(time.Duration(i*2)*time.Minute))
+	}
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/devices/"+device+"/preferences", map[string]any{"muted": false, "timezone": "UTC"}, member)
+	probe := &lockProbeSender{s: s, cid: cid, fail: map[string]bool{device: true}}
+	s.opts.PushSender = probe
+	at := now.Add(time.Hour)
+	if _, e := s.RunAttentionPush(t.Context(), at); e == nil {
+		t.Fatal("expected transient provider failure")
+	}
+	var job AttentionPush
+	if e := s.db.First(&job, "item_id=? AND device_id=?", "attention-push", device).Error; e != nil {
+		t.Fatal(e)
+	}
+	if job.Done {
+		t.Fatalf("push dropped after one real failure; attempts=%d", job.Attempts)
+	}
+	probe.fail = nil
+	if n := runAttentionPush(t, s, at.Add(2*time.Minute)); n != 1 {
+		t.Fatal("deferred push not delivered after recovery", n)
+	}
+}
