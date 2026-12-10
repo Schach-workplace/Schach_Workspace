@@ -43,6 +43,12 @@ import {
   RequestPasswordReset,
   usePasswordResetAvailable,
 } from './components/PasswordReset';
+import {
+  InvitationLanding,
+  InvitationsBanner,
+  isInvitationHash,
+  NoCompanyScreen,
+} from './components/Invitations';
 import './styles/shell.css';
 import './styles/branding.css';
 import type { TaskFilters, View } from './types';
@@ -137,8 +143,8 @@ function Login() {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [screen, setScreen] = useState<'signin' | 'forgot' | 'reset'>(() =>
-    isResetPasswordHash() ? 'reset' : 'signin',
+  const [screen, setScreen] = useState<'signin' | 'forgot' | 'reset' | 'invite'>(() =>
+    isResetPasswordHash() ? 'reset' : isInvitationHash() ? 'invite' : 'signin',
   );
   const resetAvailable = usePasswordResetAvailable(store.mode === 'api');
   function backToSignIn() {
@@ -227,7 +233,14 @@ function Login() {
           {store.mode === 'demo' && (
             <span className="pill pill-orange">Interactive demo · fictional sample data</span>
           )}
-          {screen === 'reset' ? (
+          {screen === 'invite' ? (
+            <InvitationLanding
+              onSignIn={(invited) => {
+                if (invited) setEmail(invited);
+                setScreen('signin');
+              }}
+            />
+          ) : screen === 'reset' ? (
             <ConfirmPasswordReset onDone={backToSignIn} />
           ) : screen === 'forgot' ? (
             <RequestPasswordReset onBack={backToSignIn} />
@@ -493,6 +506,7 @@ function WorkspaceApp() {
     ) : (
       <Login />
     );
+  if (store.mode === 'api' && session.companies.length === 0) return <NoCompanyScreen />;
   if (!data)
     return (
       <div className="app-loading">
@@ -796,6 +810,7 @@ function WorkspaceApp() {
           </div>
         </header>
         <main id="main-content" className="main-content" tabIndex={-1}>
+          <InvitationsBanner />
           <div className="page-heading">
             <div>
               <span className="page-eyebrow">

@@ -1,0 +1,369 @@
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Action, Sheet, ui } from "./ConnectUI";
+import { client } from "./client";
+import { copy as copyStyle } from "./copy";
+import { colors, metrics } from "./mobileTheme";
+import { useWorkspace } from "./Workspace";
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  title: string;
+  invitedByName: string;
+  status: string;
+  expiresAt: string;
+  companyId?: string;
+  companyName?: string;
+}
+const roleNames: Record<string, string> = {
+  founder: "Founder",
+  ceo: "CEO",
+  admin: "Company admin",
+  finance: "Finance",
+  head: "Department head",
+  manager: "Manager",
+  member: "Member",
+  viewer: "Viewer",
+};
+const rankOf: Record<string, number> = {
+  founder: 7,
+  ceo: 6,
+  admin: 5,
+  head: 4,
+  manager: 3,
+  finance: 3,
+  member: 2,
+  viewer: 1,
+};
+export function grantableRoles(role: string) {
+  return Object.keys(rankOf).filter(
+    (r) =>
+      rankOf[r] <= (rankOf[role] ?? 0) &&
+      (r !== "founder" || role === "founder"),
+  );
+}
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+  });
+
+/** Pending invitations for the signed-in account with accept/decline. */
+export function MyInvitations({ empty }: { empty?: string }) {
+  const w = useWorkspace();
+  const [rows, setRows] = useState<Invitation[]>([]);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const load = useCallback(
+    () =>
+      client
+        .request<{ invitations: Invitation[] }>("/invitations")
+        .then((r) => setRows(r.invitations ?? []))
+        .catch(() => setRows([])),
+    [],
+  );
+  useEffect(() => {
+    let live = true;
+    void client
+      .request<{ invitations: Invitation[] }>("/invitations")
+      .then((r) => live && setRows(r.invitations ?? []))
+      .catch(() => live && setRows([]));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!rows.length)
+    return empty ? <Text style={copyStyle.text}>{empty}</Text> : null;
+  return (
+    <View style={[copyStyle.stack, { marginBottom: 8 }]}>
+      <Text style={ui.title} accessibilityRole="header">
+        {rows.length === 1
+          ? "You have an invitation"
+          : `You have ${rows.length} invitations`}
+      </Text>
+      {rows.map((i) => (
+        <View key={i.id} style={card}>
+          <Text style={ui.name}>{i.companyName}</Text>
+          <Text style={ui.subtitle}>
+            {(i.invitedByName || "Company leadership") +
+              " invited you as " +
+              (roleNames[i.role] ?? i.role) +
+              (i.title ? " · " + i.title : "") +
+              ". Expires " +
+              day(i.expiresAt) +
+              "."}
+          </Text>
+          <View style={ui.row}>
+            <Action
+              title="Decline"
+              disabled={!!busy}
+              onPress={() => {
+                setBusy(i.id);
+                setError("");
+                void client
+                  .request(`/invitations/${i.id}/decline`, "POST", {})
+                  .catch((e: Error) => setError(e.message))
+                  .finally(() => {
+                    setBusy("");
+                    void load();
+                  });
+              }}
+            />
+            <Action
+              primary
+              title={busy === i.id ? "Joining…" : "Accept and join"}
+              disabled={!!busy}
+              onPress={() => {
+                setBusy(i.id);
+                setError("");
+                void client
+                  .request(`/invitations/${i.id}/accept`, "POST", {})
+                  .then(() => w.reloadSession(i.companyId))
+                  .catch((e: Error) => setError(e.message))
+                  .finally(() => {
+                    setBusy("");
+                    void load();
+                  });
+              }}
+            />
+          </View>
+        </View>
+      ))}
+      {!!error && (
+        <Text style={ui.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+/** Shown instead of the tabs for an account that belongs to no company. */
+export function NoCompanyScreen() {
+  const w = useWorkspace();
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.surface }}>
+      <ScrollView
+        contentContainerStyle={{ padding: metrics.gutter, gap: 16 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={[ui.title, { fontSize: 24 }]} accessibilityRole="header">
+          Join a company
+        </Text>
+        <Text style={ui.subtitle}>
+          Accept an invitation to open its workspace.
+        </Text>
+        <MyInvitations empty="No invitations are waiting. Ask your company administrator to invite this email address." />
+        <Action title="Sign out" onPress={() => void w.signOut()} />
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+/** Leadership sheet to invite by email and manage pending invitations. */
+export function InviteSheet({ onClose }: { onClose: () => void }) {
+  const w = useWorkspace();
+  const me = w.work!.me;
+  const roles = grantableRoles(me.role);
+  const [rows, setRows] = useState<Invitation[]>([]);
+  const [available, setAvailable] = useState(true);
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState(
+    roles.includes("member") ? "member" : (roles[0] ?? ""),
+  );
+  const [department, setDepartment] = useState("");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const company = w.company;
+  const load = useCallback(
+    () =>
+      client
+        .request<{
+          invitations: Invitation[];
+          available: boolean;
+        }>(`/companies/${company}/invitations`)
+        .then((r) => {
+          setRows(r.invitations ?? []);
+          setAvailable(r.available);
+        })
+        .catch((e: Error) => setError(e.message)),
+    [company],
+  );
+  useEffect(() => {
+    let live = true;
+    void client
+      .request<{
+        invitations: Invitation[];
+        available: boolean;
+      }>(`/companies/${company}/invitations`)
+      .then((r) => {
+        if (!live) return;
+        setRows(r.invitations ?? []);
+        setAvailable(r.available);
+      })
+      .catch((e: Error) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [company]);
+  const run = (key: string, path: string, body: unknown, done: string) => {
+    setBusy(key);
+    setError("");
+    setNotice("");
+    return client
+      .request(path, "POST", body)
+      .then(() => {
+        setNotice(done);
+        return true;
+      })
+      .catch((e: Error) => {
+        setError(e.message);
+        return false;
+      })
+      .finally(() => {
+        setBusy("");
+        void load();
+      });
+  };
+  const pending = rows.filter(
+    (r) => r.status === "pending" || r.status === "expired",
+  );
+  return (
+    <Sheet title="Invite by email" onClose={onClose} busy={!!busy}>
+      {!available && (
+        <Text style={copyStyle.text}>
+          Email is not configured on this server yet, so invitations cannot be
+          sent. Use Add person meanwhile.
+        </Text>
+      )}
+      <Text style={ui.subtitle}>
+        They join only after accepting. Existing accounts accept after signing
+        in; others create their account from the email. Invitations expire after
+        14 days.
+      </Text>
+      <TextInput
+        placeholderTextColor="#6b7588"
+        style={ui.input}
+        accessibilityLabel="Email address"
+        placeholder="name@company.com"
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        editable={!busy}
+        value={email}
+        onChangeText={setEmail}
+      />
+      <Text style={ui.name}>Role</Text>
+      <View style={ui.row}>
+        {roles.map((r) => (
+          <Action
+            key={r}
+            title={roleNames[r]}
+            selected={role === r}
+            disabled={!!busy}
+            onPress={() => setRole(r)}
+          />
+        ))}
+      </View>
+      <Text style={ui.name}>Department</Text>
+      <View style={ui.row}>
+        <Action
+          title="No department"
+          selected={!department}
+          disabled={!!busy}
+          onPress={() => setDepartment("")}
+        />
+        {w.work!.departments.map((d) => (
+          <Action
+            key={d.id}
+            title={d.name}
+            selected={department === d.id}
+            disabled={!!busy}
+            onPress={() => setDepartment(d.id)}
+          />
+        ))}
+      </View>
+      <Action
+        primary
+        title={busy === "new" ? "Sending…" : "Send invitation"}
+        disabled={!available || !!busy || !email.trim() || !role}
+        onPress={() => {
+          const to = email.trim();
+          void run(
+            "new",
+            `/companies/${company}/invitations`,
+            { email: to, role, departmentId: department, capacityHours: 40 },
+            "Invitation emailed to " + to + ".",
+          ).then((ok) => ok && setEmail(""));
+        }}
+      />
+      {!!notice && (
+        <Text style={copyStyle.text} accessibilityRole="alert">
+          {notice}
+        </Text>
+      )}
+      {!!error && (
+        <Text style={ui.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      )}
+      <Text style={ui.title}>Waiting for an answer</Text>
+      {!pending.length && (
+        <Text style={copyStyle.text}>No invitations are waiting.</Text>
+      )}
+      {pending.map((i) => (
+        <View key={i.id} style={card}>
+          <Text style={ui.name}>{i.email}</Text>
+          <Text style={ui.subtitle}>
+            {(roleNames[i.role] ?? i.role) +
+              " · " +
+              (i.status === "expired"
+                ? "Expired"
+                : "Expires " + day(i.expiresAt))}
+          </Text>
+          <View style={ui.row}>
+            <Action
+              title="Send again"
+              disabled={!available || !!busy}
+              onPress={() =>
+                void run(
+                  i.id,
+                  `/companies/${company}/invitations/${i.id}/resend`,
+                  {},
+                  "Invitation sent again to " + i.email + ".",
+                )
+              }
+            />
+            {i.status === "pending" && (
+              <Action
+                title="Withdraw"
+                disabled={!!busy}
+                onPress={() =>
+                  void run(
+                    i.id,
+                    `/companies/${company}/invitations/${i.id}/revoke`,
+                    {},
+                    "Invitation withdrawn.",
+                  )
+                }
+              />
+            )}
+          </View>
+        </View>
+      ))}
+    </Sheet>
+  );
+}
+
+const card = {
+  borderWidth: 1,
+  borderColor: colors.border,
+  borderRadius: metrics.radius,
+  padding: 14,
+  gap: 8,
+  backgroundColor: colors.surface,
+} as const;

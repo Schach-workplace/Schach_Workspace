@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
   foreground: true,
   push: vi.fn(),
 }));
+vi.mock("./Invitations", () => ({ MyInvitations: () => null }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "native-attention-key" }));
 vi.mock("./client", () => ({
   client: { endpoint: "https://test", generation: 1, request: env.request },

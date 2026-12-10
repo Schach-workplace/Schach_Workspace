@@ -1,0 +1,143 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { grantableRoles, InviteSheet, MyInvitations } from "./Invitations";
+
+const env = vi.hoisted(() => ({
+  request: vi.fn(),
+  reloadSession: vi.fn(async (_id?: string) => {}),
+}));
+vi.mock("./client", () => ({ client: { request: env.request } }));
+vi.mock("./Workspace", () => ({
+  useWorkspace: () => ({
+    company: "c1",
+    session: { user: { id: "u" }, companies: [] },
+    work: {
+      me: { role: "admin" },
+      departments: [{ id: "d1", name: "Operations" }],
+    },
+    reloadSession: env.reloadSession,
+    signOut: vi.fn(),
+  }),
+}));
+vi.mock("./ConnectUI", () => ({
+  ui: {},
+  Action: ({ title, onPress, disabled }: any) =>
+    createElement("button", { onClick: onPress, disabled }, title),
+  Sheet: ({ children, title }: any) =>
+    createElement("section", { "aria-label": title }, children),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children }: any) => createElement("main", {}, children),
+}));
+vi.mock("react-native", () => ({
+  View: ({ children }: any) => createElement("div", {}, children),
+  ScrollView: ({ children }: any) => createElement("div", {}, children),
+  Text: ({ children }: any) => createElement("span", {}, children),
+  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
+    createElement("input", {
+      "aria-label": accessibilityLabel,
+      value,
+      onInput: (e: any) => onChangeText(e.target.value),
+    }),
+}));
+
+const invitation = {
+  id: "inv1",
+  email: "me@example.test",
+  role: "member",
+  title: "",
+  invitedByName: "Founder",
+  status: "pending",
+  expiresAt: "2026-12-24T00:00:00Z",
+  companyId: "c9",
+  companyName: "Fictional Works",
+};
+let root: ReturnType<typeof createRoot> | null = null;
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  env.request.mockReset();
+  env.reloadSession.mockClear();
+});
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+});
+async function render(node: any) {
+  const c = document.createElement("div");
+  root = createRoot(c);
+  await act(async () => root!.render(node));
+  const press = async (label: string) => {
+    const b = [...c.querySelectorAll("button")].find(
+      (e) => e.textContent === label,
+    ) as HTMLButtonElement;
+    await act(async () => b.click());
+  };
+  return { c, press };
+}
+
+it("limits roles to the inviter rank", () => {
+  expect(grantableRoles("admin")).not.toContain("ceo");
+  expect(grantableRoles("admin")).toContain("member");
+});
+
+it("accepts an invitation and enters the joined company", async () => {
+  let accepted = false;
+  env.request.mockImplementation(async (path: string) => {
+    if (path === "/invitations/inv1/accept") {
+      accepted = true;
+      return { ok: true };
+    }
+    return { invitations: accepted ? [] : [invitation] };
+  });
+  const { c, press } = await render(createElement(MyInvitations));
+  expect(c.textContent).toContain("Fictional Works");
+  await press("Accept and join");
+  expect(env.request).toHaveBeenCalledWith(
+    "/invitations/inv1/accept",
+    "POST",
+    {},
+  );
+  expect(env.reloadSession).toHaveBeenCalledWith("c9");
+  expect(c.textContent).not.toContain("Fictional Works");
+});
+
+it("sends an invitation with the chosen role and department", async () => {
+  env.request.mockImplementation(async (_path: string, method?: string) =>
+    method === "POST"
+      ? { invitation }
+      : { invitations: [invitation], available: true },
+  );
+  const { c, press } = await render(
+    createElement(InviteSheet, { onClose: () => {} }),
+  );
+  expect(c.textContent).not.toContain("CEO");
+  const email = c.querySelector(
+    '[aria-label="Email address"]',
+  ) as HTMLInputElement;
+  await act(async () => {
+    email.value = "next@example.test";
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Manager");
+  await press("Operations");
+  await press("Send invitation");
+  expect(env.request).toHaveBeenCalledWith(
+    "/companies/c1/invitations",
+    "POST",
+    {
+      email: "next@example.test",
+      role: "manager",
+      departmentId: "d1",
+      capacityHours: 40,
+    },
+  );
+  expect(c.textContent).toContain("Invitation emailed to next@example.test.");
+  await press("Withdraw");
+  expect(env.request).toHaveBeenCalledWith(
+    "/companies/c1/invitations/inv1/revoke",
+    "POST",
+    {},
+  );
+});

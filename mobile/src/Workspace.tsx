@@ -646,6 +646,20 @@ function useController() {
       setDevice("");
     }
   }
+  /** Re-reads the account's companies (after accepting an invitation) and
+   * enters the joined company when none is selected yet. */
+  async function reloadSession(joined?: string) {
+    const value = await client.request<Session>("/auth/session");
+    setSession(value);
+    const ids = value.companies.map((c) => c.id);
+    const next =
+      company && ids.includes(company)
+        ? company
+        : joined && ids.includes(joined)
+          ? joined
+          : (ids[0] ?? "");
+    if (next !== company) enterCompany(next);
+  }
   function select(id: string) {
     if (id === selected) return;
     client.clearGeneration();
@@ -693,6 +707,7 @@ function useController() {
     signOut,
     select,
     switchCompany,
+    reloadSession,
     registerDevice,
     call,
     setCall,

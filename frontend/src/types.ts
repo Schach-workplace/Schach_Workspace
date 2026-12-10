@@ -335,6 +335,8 @@ export interface WorkspaceStore {
   logout: () => Promise<void>;
   switchCompany: (id: string) => Promise<void>;
   refresh: () => Promise<void>;
+  /** Re-reads the signed-in account and its companies (e.g. after accepting an invitation). */
+  refreshSession: () => Promise<Session | null>;
   mutate: (
     path: string,
     body?: unknown,

@@ -27,6 +27,20 @@ All paths below are relative to `/api/companies/{cid}`. Every endpoint reloads c
 | `GET /people/departure-previews/{id}` | Current source-authorized projection; private blockers remain opaque. |
 | `PATCH /people/{id}` | Existing direct membership edit/rejoin/revocation with optional legacy-compatible `expectedVersion`; first-party editors send it. Direct revocation records handover not performed and preserves assignments. |
 
+## Email invitations
+
+Leadership (founder, CEO, admin) can invite by email from People → Invite by email, on web and mobile, when SMTP is configured. Nobody joins until the invited person accepts:
+
+| Path | Behavior |
+| --- | --- |
+| `GET /companies/{cid}/invitations` | Leadership list (pending, expired, answered) and whether email is configured. |
+| `POST /companies/{cid}/invitations` `{email,role,departmentId,title,capacityHours}` | Grants only roles at or below the inviter's rank (founder only by a founder). Identical response whether or not the email already has an account; an existing member of this company must be edited instead. Re-inviting replaces the earlier pending link. 503 `email_unavailable` without SMTP. |
+| `POST /companies/{cid}/invitations/{id}/revoke`, `/resend` | Withdraw, or send a fresh 14-day link (the sender becomes the inviter). |
+| `GET /invitations`, `POST /invitations/{id}/accept`, `/decline` | Signed-in invitee. An account with no company may sign in while it has a pending invitation. Accepting keeps the accepting session and signs out its other sessions. |
+| `POST /invitations/preview` `{token}`, `/invitations/join` `{token,name,password}` | Emailed-link landing. Join creates the account only for an email with no account; existing accounts sign in to answer. |
+
+Acceptance takes the People lock order (Company, sessions, memberships, users) and re-checks that the inviter is still an active leader able to grant the role; otherwise it returns 409 `invitation_authority_changed`. Links expire after 14 days and store only the token's SHA-256. Acceptance, declines, withdrawals and sends are recorded in company activity.
+
 Onboarding never automatically invites someone into private conversations. Its generated tasks go through the existing template/task engine, including independent review, exact commitments, checklists, facts, notifications and attention. Company departure reuses task, project, milestone, goal, department and attention validation/commit helpers inside one transaction. Accepted tasks and milestones, original task deadlines, measured goal facts, finance amounts and recorded financial actors remain unchanged. Goal handover changes metadata ownership once and does not transfer personal reminder preferences.
 
 An in-review milestone requires a separate authorized human `request_changes` action before a fresh departure preview. Open private review obligations remain blockers even if archived or past due. The People API introduces no private decision close/reviewer-transfer operation. Expense handover transfers or explicitly retains an already-current eligible independent reviewer route; it does not approve or pay an expense. Reporting-manager removal is an explicit reviewed choice.

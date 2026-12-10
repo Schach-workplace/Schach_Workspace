@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useWorkspace } from "../../Workspace";
 import { colors } from "../../mobileTheme";
 import { tabBadge, unreadNotificationCount } from "../../tabBadges";
+import { NoCompanyScreen } from "../../Invitations";
 // Text glyphs (forced to text presentation with U+FE0E) follow the tab tint
 // without adding an icon dependency.
 const glyphs = {
@@ -45,6 +46,7 @@ export default function Layout() {
       </SafeAreaView>
     );
   if (!w.session) return <Redirect href="/login" />;
+  if (!w.session.companies.length) return <NoCompanyScreen />;
   const unread = unreadNotificationCount(w.foreground ? w.work : null);
   return (
     <Tabs

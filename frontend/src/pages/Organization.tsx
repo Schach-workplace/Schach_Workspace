@@ -17,6 +17,7 @@ import {
 import { useWorkspace } from '../store';
 import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
+import { InvitePeoplePanel } from '../components/Invitations';
 import {
   Avatar,
   canAdmin,
@@ -45,6 +46,7 @@ export default function Organization({
   const { data: workspace, mode } = useWorkspace();
   const data = workspace!;
   const [tab, setTab] = useState('people');
+  const [inviting, setInviting] = useState(false);
   const openPeople = usePeopleTools();
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -129,6 +131,10 @@ export default function Organization({
         </div>
         {admin && (
           <div className="people-toolbar-actions">
+            <button className="button button-secondary" onClick={() => setInviting(true)}>
+              <Mail size={15} />
+              Invite by email
+            </button>
             <button className="button button-secondary" onClick={() => openPeople('presets')}>
               <ListChecks size={15} />
               Onboarding presets
@@ -396,6 +402,17 @@ export default function Organization({
             })}
           </div>
         </div>
+      )}
+      {inviting && (
+        <Modal
+          open
+          wide
+          onClose={() => setInviting(false)}
+          title="Invite by email"
+          description="Send an invitation; the person joins only after accepting it."
+        >
+          <InvitePeoplePanel />
+        </Modal>
       )}
       {selected && (
         <Modal

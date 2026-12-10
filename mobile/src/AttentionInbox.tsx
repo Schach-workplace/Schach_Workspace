@@ -11,6 +11,7 @@ import { Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { client, NativeApiError } from "./client";
+import { MyInvitations } from "./Invitations";
 import { useWorkspace, styles } from "./Workspace";
 import { Action, Sheet } from "./ConnectUI";
 import PersonPicker from "./PersonPicker";
@@ -207,6 +208,7 @@ export default function AttentionInbox({
         title="Inbox"
         description="Decisions and updates, clearly separated."
       />
+      <MyInvitations />
       <FilterBar
         label="Inbox view"
         value={tab}

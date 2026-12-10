@@ -16,6 +16,10 @@ type access struct {
 	Members        map[string]Membership
 	Users          map[string]User
 	LockedSessions []SessionRecord
+	// PreserveSessionUser/Hash keep one consenting session valid when that
+	// user's membership scope changes (accepting an invitation).
+	PreserveSessionUser string
+	PreserveSessionHash string
 }
 
 func leadership(role string) bool { return in(role, "founder", "ceo", "admin") }

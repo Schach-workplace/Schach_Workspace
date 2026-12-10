@@ -125,7 +125,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	if membershipCount == 0 && !u.IsPlatformAdmin {
-		return &apiError{403, "inactive_account", "This account has no active company membership.", nil}
+		// An account with a pending invitation may sign in to answer it.
+		if invited, e := hasPendingInvitation(s.db, u.Email); e != nil {
+			return e
+		} else if !invited {
+			return &apiError{403, "inactive_account", "This account has no active company membership.", nil}
+		}
 	}
 	var random [32]byte
 	if _, err = rand.Read(random[:]); err != nil {
@@ -147,7 +152,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if count == 0 && !current.IsPlatformAdmin {
-			return &apiError{403, "inactive_account", "This account has no active company membership.", nil}
+			if invited, e := hasPendingInvitation(tx, current.Email); e != nil {
+				return e
+			} else if !invited {
+				return &apiError{403, "inactive_account", "This account has no active company membership.", nil}
+			}
 		}
 		var mfa UserMFA
 		e := tx.First(&mfa, "user_id=? AND enabled=?", u.ID, true).Error

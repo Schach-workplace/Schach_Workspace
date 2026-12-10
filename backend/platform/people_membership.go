@@ -126,7 +126,11 @@ func finalizeMembershipConsequences(tx *gorm.DB, a *access, before, after map[st
 		return c, nil
 	}
 	for _, id := range c.ScopeChangedUsers {
-		if e := revokePrincipalSessionsLocked(tx, id, a.Users[id].SessionEpoch, SessionRevocationScope{Sessions: a.LockedSessions, CompanyID: a.Company.ID, Departed: in(id, c.DepartedUsers...)}); e != nil {
+		scope := SessionRevocationScope{Sessions: a.LockedSessions, CompanyID: a.Company.ID, Departed: in(id, c.DepartedUsers...)}
+		if a.PreserveSessionUser != "" && id == a.PreserveSessionUser {
+			scope.PreserveHash = a.PreserveSessionHash
+		}
+		if e := revokePrincipalSessionsLocked(tx, id, a.Users[id].SessionEpoch, scope); e != nil {
 			return c, e
 		}
 	}

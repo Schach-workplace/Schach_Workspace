@@ -9,10 +9,12 @@ import { Action } from "./ConnectUI";
 import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
+import { InviteSheet } from "./Invitations";
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const admin =
     !!w.work && ["founder", "ceo", "admin"].includes(w.work.me.role);
   const person = w.work?.people.find((p) => p.id === userId);
@@ -73,6 +75,13 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
               />
               {admin && (
                 <>
+                  <Action
+                    title="Invite by email"
+                    onPress={() => setInviting(true)}
+                  />
+                  {inviting && (
+                    <InviteSheet onClose={() => setInviting(false)} />
+                  )}
                   <Action
                     title="Add person"
                     onPress={() =>
