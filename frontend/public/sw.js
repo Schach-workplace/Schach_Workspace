@@ -5,7 +5,12 @@ const CACHE = 'workspace-shell-v1';
 const SHELL = ['./', 'index.html', 'manifest.json', 'icons/icon-192.png', 'favicon.svg'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((c) => c.addAll(SHELL))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (event) => {
