@@ -62,6 +62,20 @@ Backend module: `schach.local/workspace/backend`. Public package: `platform`.
 
 Explicit `--demo` / `SEED_DEMO=true` creates founder@schach.demo, ceo@schach.demo, head@schach.demo, member@schach.demo, finance@schach.demo with local evaluation password `SchachDemo!2026`. All data fictional. Shared sample fixtures: `frontend/src/data/sample.json` and a copied embedded backend fixture. Production mode never auto-seeds these accounts. A second fictional company verifies switching and isolation.
 
+## Invitations
+
+See `docs/PEOPLE_ADMINISTRATION.md` (Email invitations) for the full table. Leadership: GET/POST `/companies/:cid/invitations`, POST `.../:id/revoke|resend`. Invitee: GET `/invitations`, POST `/invitations/:id/accept|decline`. Public link: POST `/invitations/preview {token}`, POST `/invitations/join {token,name,password}`.
+
+## Work requests between departments
+
+Anyone except viewers can ask another department for work. The receiving department's head or company leadership commits a timeline (notifications go to the head, or to leadership when the department has no head) from the team's workload; scheduling creates an ordinary task in that department, so review, deadline-change and attention rules apply unchanged.
+
+- GET `/companies/:cid/work-requests` → `{incoming:WorkRequest[], mine:WorkRequest[], pipelines:{[departmentId]:PipelinePerson[]}}`. `incoming` holds requests to departments the caller triages, and requests assigned to the caller; `pipelines` only covers departments the caller triages. A PipelinePerson reports `openTasks`, `remainingHours` (estimate × remaining progress), `capacityHours`, `nextDue`, `lastDue` and `overdue`.
+- POST `/companies/:cid/work-requests` `{retryKey,departmentId,title,details?,neededBy?}` → 201 `{ok,id}`. Replays the same request for a repeated retry key; 409 when the key is reused with different content. Notifies the receiving head(s).
+- POST `.../work-requests/:id/schedule` `{expectedVersion,assigneeId,startDate,dueDate,estimatedHours,reason?,requesterReviews?}` → `{ok,taskId}`. Triagers only. The assignee must be an active, non-viewer member of the receiving department. A `dueDate` after `neededBy` requires `reason`, which the requester sees. `requesterReviews` makes the requester the task's reviewer. Notifies the requester and the assignee.
+- POST `.../work-requests/:id/decline` `{expectedVersion,reason}` (triagers; reason required) and POST `.../work-requests/:id/cancel` `{expectedVersion}` (requester; open requests only) → OK.
+- WorkRequest: `{id,requestedBy,requestedByName,fromDepartmentId,fromDepartmentName,departmentId,departmentName,title,details,neededBy,state:"open"|"scheduled"|"declined"|"cancelled",version,assigneeId,assigneeName,taskId,taskStatus,committedStart,committedDue,commitNote,declineReason,createdAt,updatedAt,canTriage,laterThanNeeded}`. `taskId` is blank when the caller cannot see the task.
+
 ## Department budgets and categorized expenses
 
 Company-relative endpoints share the same session and current-membership checks. `currency` defaults to `INR`; `fiscalYearStartMonth` defaults to `4`. Supported currencies are INR, USD, EUR, GBP, AED, SGD, AUD and CAD, all with two decimal places. Currency and the financial-year start become immutable after the first budget or expense. Amounts are integer minor units: `123456` means `1234.56` in the company's currency. No floats, FX conversion or tax calculation is accepted.

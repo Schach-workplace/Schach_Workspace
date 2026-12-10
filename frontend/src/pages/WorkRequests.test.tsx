@@ -1,0 +1,124 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import WorkRequestsPage, { pipelineWeeks, ScheduleForm, type WorkRequest } from './WorkRequests';
+
+const env = vi.hoisted(() => ({ request: vi.fn(), notify: vi.fn(), refresh: vi.fn() }));
+vi.mock('../data/api', () => ({ request: env.request }));
+vi.mock('../store', () => ({
+  useWorkspace: () => ({
+    mode: 'api',
+    notify: env.notify,
+    refresh: env.refresh,
+    data: {
+      company: { id: 'c1' },
+      me: { role: 'member', departmentId: 'ops' },
+      departments: [
+        { id: 'ops', name: 'Operations' },
+        { id: 'tech', name: 'Tech' },
+      ],
+    },
+  }),
+}));
+afterEach(() => {
+  cleanup();
+  env.request.mockReset();
+});
+
+const base: WorkRequest = {
+  id: 'w1',
+  requestedBy: 'u1',
+  requestedByName: 'Planner',
+  fromDepartmentId: 'ops',
+  fromDepartmentName: 'Operations',
+  departmentId: 'tech',
+  departmentName: 'Tech',
+  title: 'Fix the export',
+  details: '',
+  neededBy: '2099-01-10',
+  state: 'open',
+  version: 1,
+  assigneeId: '',
+  assigneeName: '',
+  taskId: '',
+  taskStatus: '',
+  committedStart: '',
+  committedDue: '',
+  commitNote: '',
+  declineReason: '',
+  createdAt: '',
+  canTriage: true,
+  laterThanNeeded: false,
+};
+const people = [
+  {
+    id: 'e1',
+    name: 'Engineer',
+    openTasks: 3,
+    remainingHours: 80,
+    capacityHours: 40,
+    nextDue: '',
+    lastDue: '2099-01-20',
+    overdue: 1,
+  },
+];
+
+it('converts open hours to weeks of capacity', () => {
+  expect(pipelineWeeks(people[0])).toBe(2);
+  expect(pipelineWeeks({ ...people[0], capacityHours: 0 })).toBe(0);
+});
+
+it('requires a reason when delivery is later than needed, then commits the timeline', async () => {
+  env.request.mockResolvedValue({ ok: true });
+  const done = vi.fn();
+  render(<ScheduleForm item={base} pipeline={people} company="c1" onDone={done} />);
+  expect(screen.getByText('1 overdue', { exact: false })).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Delivery date'), { target: { value: '2099-02-01' } });
+  const commit = screen.getByRole('button', { name: 'Commit timeline' }) as HTMLButtonElement;
+  expect(commit.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/Why is delivery later than needed/), {
+    target: { value: 'Release freeze first.' },
+  });
+  expect(commit.disabled).toBe(false);
+  fireEvent.click(commit);
+  await waitFor(() => expect(done).toHaveBeenCalled());
+  expect(env.request).toHaveBeenCalledWith(
+    '/companies/c1/work-requests/w1/schedule',
+    expect.objectContaining({
+      method: 'POST',
+      body: expect.objectContaining({
+        expectedVersion: 1,
+        assigneeId: 'e1',
+        dueDate: '2099-02-01',
+        reason: 'Release freeze first.',
+      }),
+    }),
+  );
+});
+
+it('shows the requester the committed timeline and the lateness reason', async () => {
+  env.request.mockResolvedValue({
+    incoming: [],
+    pipelines: {},
+    mine: [
+      {
+        ...base,
+        canTriage: false,
+        state: 'scheduled',
+        assigneeName: 'Engineer',
+        committedStart: '2099-01-05',
+        committedDue: '2099-01-15',
+        laterThanNeeded: true,
+        commitNote: 'Release freeze first.',
+        taskId: 't1',
+        taskStatus: 'in_progress',
+      },
+    ],
+  });
+  const onTask = vi.fn();
+  render(<WorkRequestsPage onTask={onTask} />);
+  await screen.findByText('Scheduled');
+  expect(screen.getByText(/Release freeze first/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Open task/ }));
+  expect(onTask).toHaveBeenCalledWith('t1');
+});

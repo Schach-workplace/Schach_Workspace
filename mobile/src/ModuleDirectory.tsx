@@ -16,6 +16,7 @@ export type ModulePath =
   | "/reports"
   | "/finance"
   | "/requests"
+  | "/team-requests"
   | "/people"
   | "/intelligence/[id]";
 interface Entry {
@@ -83,6 +84,12 @@ const workEntries: Entry[] = [
     title: "Finance",
     description: "Expenses, budgets and financial decisions",
     path: "/finance",
+    group: "Measure & manage",
+  },
+  {
+    title: "Team requests",
+    description: "Ask another team for work; set timelines for yours",
+    path: "/team-requests",
     group: "Measure & manage",
   },
   {

@@ -16,6 +16,7 @@ export type View =
   | 'reports'
   | 'finance'
   | 'people'
+  | 'requests'
   | 'inbox'
   | 'settings';
 export interface Company {
