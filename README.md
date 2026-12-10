@@ -198,6 +198,8 @@ This package is ready for technical review and a controlled pilot. It is not a c
 
 ## Communication and native clients
 
+For integration inside Schach's existing iOS, Android and Flutter apps, see the [embedded-app developer handoff plan](docs/SCHACH_APP_INTEGRATION.md). Schach developers own the mode toggle; Workspace retains its own login and session. Source delivery is the initial proposal, with SDK packaging following host compatibility validation. Embedded adapters are not implemented yet.
+
 Connect now provides company-scoped private DMs/groups/channels, durable text/media, scoped search and attention, selected publication into tasks/intake/expense drafts, structured acknowledgements/polls/events/decisions, and self-hosted calls. Private chat membership is independent of company leadership and existing task/finance controls. Timed task commitments preserve original instants and zones; added evidence invalidates stale acceptance.
 
 `mobile/` contains Android/iOS React Native clients with secure session storage, communication/media, work and independent finance review, structured responses and call integration. Historical Android artifacts are source-qualified development/evaluation builds. Final integration builds a separate embedded release evaluation APK; protected HTTPS authentication, organizational signing, iOS, physical-device push/background calls and real TLS/TURN remain separate gates. The browser demo continues to label its fictional data and does not simulate shared communication.

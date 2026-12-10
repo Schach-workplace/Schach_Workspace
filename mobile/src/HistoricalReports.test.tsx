@@ -298,11 +298,14 @@ it("native capture retries its frozen key and period after lost ACK, remount and
   const input = c.querySelector<HTMLInputElement>(
     'input[aria-label="Historical end date YYYY-MM-DD"]',
   )!;
+  // Keep the authored edit inside the completed period regardless of today's
+  // month; a fixed September date eventually precedes the default start date.
+  const editedEndDate = sent[0].request.from;
   await act(async () => {
     Object.getOwnPropertyDescriptor(
       HTMLInputElement.prototype,
       "value",
-    )!.set!.call(input, "2026-09-20");
+    )!.set!.call(input, editedEndDate);
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => {
@@ -311,5 +314,5 @@ it("native capture retries its frozen key and period after lost ACK, remount and
   });
   expect(sent).toHaveLength(2);
   expect(sent[1]).toEqual(sent[0]);
-  expect(input.value).toBe("2026-09-20");
+  expect(input.value).toBe(editedEndDate);
 });

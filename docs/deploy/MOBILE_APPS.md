@@ -69,7 +69,7 @@ Use a shared company mailbox (for example `techops@schachengineers.com`) for eve
 
 ---
 
-## Part 1: One-time project setup (Node.js 22.13.x+ for SDK 57)
+## Part 1: One-time project setup (Node.js 22.13+ / 24.3+ for SDK 58)
 
 ```bash
 git clone https://github.com/Schach-workplace/Schach_Workspace.git

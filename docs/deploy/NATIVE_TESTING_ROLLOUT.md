@@ -36,7 +36,7 @@ Expect `{"ok":true}`. A failure is a network/TLS/server-readiness issue to inves
 
 ## 3. Build and evidence rules
 
-The permanent native identity is **Workspace**, `com.schachengineers.workspace`, URI scheme `workspace`. Configuration lives in [app.config.ts](../../mobile/app.config.ts), [eas.json](../../mobile/eas.json) and [serverConfig.ts](../../mobile/src/serverConfig.ts). Follow [mobile/AGENTS.md](../../mobile/AGENTS.md). Use the lockfile, SDK 57 documentation and `npx expo install` for new dependencies. Do not hand-edit generated `mobile/ios` or `mobile/android`.
+The permanent native identity is **Workspace**, `com.schachengineers.workspace`, URI scheme `workspace`. Configuration lives in [app.config.ts](../../mobile/app.config.ts), [eas.json](../../mobile/eas.json) and [serverConfig.ts](../../mobile/src/serverConfig.ts). Follow [mobile/AGENTS.md](../../mobile/AGENTS.md). Use the lockfile, SDK 58 documentation and `npx expo install` for new dependencies. Do not hand-edit generated `mobile/ios` or `mobile/android`. SDK 57 native build artifacts are historical; regenerate native projects and create fresh development/release builds for SDK 58 before native acceptance.
 
 Run these in `mobile/` on the selected release source before building:
 

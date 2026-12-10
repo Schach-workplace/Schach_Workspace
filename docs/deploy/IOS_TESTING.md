@@ -20,7 +20,7 @@ Owner reported Expo and Apple accounts not ready on 14 October. Start [Apple org
 
 ## 2. Prepare the Mac and iPhone
 
-1. Record Mac model/macOS and iPhone model/iOS. This source uses **Expo SDK57 / React Native0.86**: current SDK requirements include **Node22.13.x+, iOS16.4+ and Xcode26.4+**. Install a supported Node release (Node24 LTS is reasonable), Git and Xcode on a macOS version supported by that Xcode. An older Mac may be unable to run it; verify [Expo's version table](https://docs.expo.dev/versions/v57.0.0/) and [Apple Xcode support](https://developer.apple.com/support/xcode/). Do not downgrade this project merely to fit an old Mac; EAS cloud building is an alternative once accounts are ready.
+1. Record Mac model/macOS and iPhone model/iOS. This source uses **Expo SDK 58 / React Native 0.88**. Install a supported Node release (22.13+ on the 22 line or 24.3+ on the 24 line), Git and an Xcode/macOS combination supported by the current SDK. An older Mac may be unable to run it; verify the [SDK 58 release requirements](https://expo.dev/changelog/sdk-58) and [Apple Xcode support](https://developer.apple.com/support/xcode/) before choosing the native toolchain. Do not downgrade this project merely to fit an old Mac; EAS cloud building is an alternative once accounts are ready.
 2. Install/open the **full Xcode application**, finish its first-run components/licence prompts and select its Command Line Tools. Set up CocoaPods as described by [Expo's iOS toolchain guide](https://docs.expo.dev/workflow/ios-simulator/). Check the selected developer directory and versions:
 
 ```bash

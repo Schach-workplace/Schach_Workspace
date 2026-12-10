@@ -1,8 +1,10 @@
 # Schach native clients
 
-Expo SDK 57 / React Native clients target native Android and iOS using the same authenticated company API. They include secure sign-in/MFA, company selection, private DMs/groups/channels, search/history/threads/message actions/mentions, scanned file and voice-note upload with durable retry, work review, independent finance decisions, selected task/intake/expense publication, structured acknowledgements/polls/events/decisions, intake triage, attention preferences, lost-device revocation and LiveKit calls.
+Expo SDK 58 / React Native 0.88 clients target native Android and iOS using the same authenticated company API. They include secure sign-in/MFA, company selection, private DMs/groups/channels, search/history/threads/message actions/mentions, scanned file and voice-note upload with durable retry, work review, independent finance decisions, selected task/intake/expense publication, structured acknowledgements/polls/events/decisions, intake triage, attention preferences, lost-device revocation and LiveKit calls.
 
-For free iPhone testing from Linux, install Expo Go on the phone, run `npm ci` then `npm run start:go` here, and scan the QR on the same trusted LAN. This runs the real native core screens **inside Expo Go**, with calls and push explicitly unavailable. Keep Metro running. Follow the [Expo Go guide](../docs/deploy/EXPO_GO_IPHONE.md); no Apple registration or EAS device/build command is needed for this mode.
+The [SDK 58 upgrade verification](../verification/expo-sdk58-2026-11-02/README.md) records dependency, type, test and bundle checks. Existing SDK 57 generated native projects and binaries are historical: regenerate them through Expo and build fresh binaries before custom native testing. Expo Go uses the installed SDK 58 runtime; calls and remote push remain unavailable there.
+
+For free iPhone testing from Linux, install Expo Go on the phone, run `npm ci` then `npm run start:iphone` here, and scan the QR on the same trusted LAN. This command explicitly selects LAN and port 8081. It runs the real native core screens **inside Expo Go**, with calls and push explicitly unavailable. Keep Metro running. Follow the [Expo Go guide](../docs/deploy/EXPO_GO_IPHONE.md); no Apple registration or EAS device/build command is needed for this mode.
 
 From this directory:
 

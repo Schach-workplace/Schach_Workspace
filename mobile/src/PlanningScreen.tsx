@@ -330,7 +330,7 @@ export default function PlanningScreen() {
               disabled={!tasks.ready || !selected.length}
               onPress={() => setReview(true)}
             />
-          ) : null
+          ) : undefined
         }
       />
       {review && (

@@ -10,7 +10,7 @@ For local developer iteration, Android Studio/SDK and a compatible JDK are an al
 
 ## 2. Prepare the computer and Expo project
 
-Use macOS, Linux or Windows with Git and Node compatible with SDK 57 (minimum Node22.13.x; Node24 LTS is a reasonable choice). Obtain access to the private repository. Start from a clean checkout; if it already exists, fetch and fast-forward instead of cloning over it.
+Use macOS, Linux or Windows with Git and Node compatible with SDK 58 (Node 22.13+ on the 22 line, 24.3+ on the 24 line, or a supported newer even release). Obtain access to the private repository. Start from a clean checkout; if it already exists, fetch and fast-forward instead of cloning over it.
 
 ```bash
 git clone https://github.com/Schach-workplace/Schach_Workspace.git
@@ -27,7 +27,7 @@ npm test
 npx expo-doctor
 ```
 
-Record results and stop on errors. Do not run these as a semicolon chain that continues after a failed check. Check current [SDK 57 requirements](https://docs.expo.dev/versions/v57.0.0/) before choosing a local toolchain.
+Record results and stop on errors. Do not run these as a semicolon chain that continues after a failed check. Check current [SDK 58 requirements](https://docs.expo.dev/versions/v58.0.0/) before choosing a local toolchain.
 
 Create a **company-owned Expo account/organisation**, protect it with MFA and grant the builder access. From `mobile/`:
 

@@ -13,7 +13,7 @@ const microphone = "Send voice notes and join company calls.";
 // for FCM. Optional so local and preview builds without Firebase still resolve.
 const googleServicesFile = process.env.GOOGLE_SERVICES_JSON || undefined;
 
-// expo-splash-screen owns the native splash in SDK 57. It is only configured
+// expo-splash-screen owns the native splash. It is only configured
 // once the package is installed (`npx expo install expo-splash-screen`).
 function installed(name: string) {
   try {

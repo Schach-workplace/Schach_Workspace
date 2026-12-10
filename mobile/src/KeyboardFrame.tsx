@@ -11,6 +11,7 @@ import {
   Platform,
   View,
   type KeyboardMetrics,
+  type ViewInstance,
 } from "react-native";
 /** Keyboard coordinates are screen-relative; this frame sits below company and
  * route headers. Android navigation can move it after its initial layout. */
@@ -21,7 +22,7 @@ export default function KeyboardFrame({
   children: ReactNode;
   enabled?: boolean;
 }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const keyboard = useRef<KeyboardMetrics | null>(null);
   const [offset, setOffset] = useState(0);
   const [bottom, setBottom] = useState(0);

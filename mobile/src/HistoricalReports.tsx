@@ -442,7 +442,7 @@ export default function HistoricalReports({
       ListEmptyComponent={
         ready ? (
           <Text>No facts contribute to this metric membership.</Text>
-        ) : null
+        ) : undefined
       }
       renderItem={({ item: r }) => (
         <View>
@@ -472,7 +472,7 @@ export default function HistoricalReports({
             title="Load next 100 facts"
             onPress={() => setCursor(rows.data!.cursor)}
           />
-        ) : null
+        ) : undefined
       }
     />
   );
