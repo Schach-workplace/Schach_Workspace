@@ -8303,3 +8303,21 @@ small,
 }
 .wr-toolbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .wr-form-single, .wr-form { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
+
+/* Installed web app (iPhone notch / status bar). viewport-fit=cover lets the
+   page reach under the status bar, so the sticky top bar pads itself. */
+.topbar {
+  height: calc(65px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+}
+.mobile-sidebar {
+  padding-top: env(safe-area-inset-top);
+}
+@media (max-width: 700px) {
+  .topbar {
+    height: calc(59px + env(safe-area-inset-top));
+  }
+  .login-page {
+    padding-top: max(28px, calc(env(safe-area-inset-top) + 12px));
+  }
+}

@@ -244,6 +244,11 @@ func spa(root string) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		if info, e := os.Stat(path); e == nil && !info.IsDir() {
+			// Installed web apps must notice a new service worker or manifest
+			// on the next launch.
+			if name == "/sw.js" || name == "/manifest.json" {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			http.ServeFile(w, r, path)
 			return
 		}
