@@ -220,12 +220,16 @@ func TestPlanningCalendarCivilMidnightTransitions(t *testing.T) {
 		{"HavanaBeforeGap", "America/Havana", "2026-03-07", "2026-03-07", []string{"2026-03-08T04:30:00.123456Z", "2026-03-08T05:30:00.123456Z"}, []string{"2026-03-08T04:30:00.123456Z"}},
 		{"HavanaGapDay", "America/Havana", "2026-03-08", "2026-03-08", []string{"2026-03-08T04:59:59.999999Z", "2026-03-08T05:00:00Z", "2026-03-09T03:59:59.999999Z", "2026-03-09T04:00:00Z"}, []string{"2026-03-08T05:00:00Z", "2026-03-09T03:59:59.999999Z"}},
 		{"HavanaWeekEndingGap", "America/Havana", "2026-03-02", "2026-03-08", []string{"2026-03-09T03:30:00.654321Z", "2026-03-09T04:00:00Z"}, []string{"2026-03-09T03:30:00.654321Z"}},
-		{"HavanaMidnightOverlap", "America/Havana", "2026-11-01", "2026-11-01", []string{"2026-11-01T03:59:59.999999Z", "2026-11-01T04:30:00.123456Z", "2026-11-01T05:30:00.654321Z", "2026-11-02T04:59:59.999999Z", "2026-11-02T05:00:00Z"}, []string{"2026-11-01T04:30:00.123456Z", "2026-11-01T05:30:00.654321Z", "2026-11-02T04:59:59.999999Z"}},
+		// Use a past transition: tzdata 2026f changed Cuba's future November 2026
+		// rule, and published past offsets are not rewritten by later releases.
+		{"HavanaMidnightOverlap", "America/Havana", "2024-11-03", "2024-11-03", []string{"2024-11-03T03:59:59.999999Z", "2024-11-03T04:30:00.123456Z", "2024-11-03T05:30:00.654321Z", "2024-11-04T04:59:59.999999Z", "2024-11-04T05:00:00Z"}, []string{"2024-11-03T04:30:00.123456Z", "2024-11-03T05:30:00.654321Z", "2024-11-04T04:59:59.999999Z"}},
 		{"ApiaBeforeSkippedDate", "Pacific/Apia", "2011-12-29", "2011-12-29", []string{"2011-12-30T09:59:59.999999Z", "2011-12-30T10:00:00Z"}, []string{"2011-12-30T09:59:59.999999Z"}},
 		{"ApiaSkippedDate", "Pacific/Apia", "2011-12-30", "2011-12-30", []string{"2011-12-30T09:59:59.999999Z", "2011-12-30T10:00:00Z"}, nil},
 		{"ApiaRangeAcrossSkippedDate", "Pacific/Apia", "2011-12-29", "2011-12-31", []string{"2011-12-30T09:59:59.999999Z", "2011-12-30T10:00:00Z"}, []string{"2011-12-30T09:59:59.999999Z", "2011-12-30T10:00:00Z"}},
 		{"StJohnsRepeatedDateWithHole", "America/St_Johns", "1988-10-29", "1988-10-29", []string{"1988-10-30T01:29:59.999999Z", "1988-10-30T01:30:30.123456Z", "1988-10-30T01:31:30.654321Z", "1988-10-30T03:29:59.999999Z", "1988-10-30T03:30:00Z"}, []string{"1988-10-30T01:29:59.999999Z", "1988-10-30T01:31:30.654321Z", "1988-10-30T03:29:59.999999Z"}},
-		{"FutureLeapYearSeam", "America/Havana", "2040-12-31", "2040-12-31", []string{"2040-12-31T04:59:59.999999Z", "2040-12-31T05:00:00Z", "2041-01-01T04:59:59.999999Z", "2041-01-01T05:00:00Z"}, []string{"2040-12-31T05:00:00Z", "2041-01-01T04:59:59.999999Z"}},
+		// Fixed -05:00 zone without DST keeps this future seam independent of
+		// political rule changes in later tzdata releases.
+		{"FutureLeapYearSeam", "America/Bogota", "2040-12-31", "2040-12-31", []string{"2040-12-31T04:59:59.999999Z", "2040-12-31T05:00:00Z", "2041-01-01T04:59:59.999999Z", "2041-01-01T05:00:00Z"}, []string{"2040-12-31T05:00:00Z", "2041-01-01T04:59:59.999999Z"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, a := planningFixture(t)

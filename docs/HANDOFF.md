@@ -32,7 +32,7 @@ Modules: Connect (chat and calls), Overview, My work, Tasks, Projects, Calendar,
 3. [deploy/EXPO_GO_IPHONE.md](deploy/EXPO_GO_IPHONE.md): owner-approved free Linux-to-iPhone native-screen testing inside Expo Go, with calls/push unavailable. For signed standalone release, read [deploy/NATIVE_TESTING_ROLLOUT.md](deploy/NATIVE_TESTING_ROLLOUT.md): start here for the already-deployed web/backend; then [Android](deploy/ANDROID_TESTING.md), [iPhone from Mac](deploy/IOS_TESTING.md), and [private-store reference](deploy/MOBILE_APPS.md).
 4. [../verification/ui-ux-gap-closure-2026-10-12/record.md](../verification/ui-ux-gap-closure-2026-10-12/record.md) and [visual-redesign.md](../verification/ui-ux-gap-closure-2026-10-12/visual-redesign.md): what changed on 2026-10-12/13 and the evidence for it.
 5. [SECURITY_AND_LIMITATIONS.md](SECURITY_AND_LIMITATIONS.md), [API_CONTRACT.md](API_CONTRACT.md), [OPERATIONS.md](OPERATIONS.md), [PEOPLE_ADMINISTRATION.md](PEOPLE_ADMINISTRATION.md), [COMMUNICATION_OPERATIONS.md](COMMUNICATION_OPERATIONS.md), [FINANCE_GUIDE.md](FINANCE_GUIDE.md).
-6. [`mobile/AGENTS.md`](../mobile/AGENTS.md): **mandatory before touching `mobile/`.** Use Expo SDK 57 docs, never memory; `npx expo install` only; never hand-edit `mobile/ios` or `mobile/android`.
+6. [`mobile/AGENTS.md`](../mobile/AGENTS.md): **mandatory before touching `mobile/`.** Use the Expo docs for the SDK in `mobile/package.json` (currently SDK 58), never memory; `npx expo install` only; never hand-edit `mobile/ios` or `mobile/android`.
 7. QA pack: [qa/README.md](qa/README.md). It has 224 scenarios, **all still NOT_RUN**.
 
 ---
@@ -153,7 +153,7 @@ Demo logins (fictional; QA/demo only): `founder@`, `ceo@`, `finance@`, `head@`, 
 - **Process kills:** match the full command line precisely. `pkill -f <pattern>` can kill the shell running it if the pattern appears in its own command (that happened once). The owner's personal Chromium and Edge run on this machine; never kill browsers broadly.
 - Disposable PostgreSQL: create your own named container and stop it after; leave `sqldb-*` (Encore) containers alone.
 - Preserve stashes, other worktrees, `~/.local/state/schach-workspace-cutover-20261012-uoxlpfcw` (private recovery archive) and the release ZIPs in `/home/brahma/Projects/`.
-- Mobile: follow `mobile/AGENTS.md` (Expo SDK 57 docs; `npx expo install`; don't edit generated `ios/` or `android/`).
+- Mobile: follow `mobile/AGENTS.md` (Expo docs for the SDK in `package.json`, currently 58; `npx expo install`; don't edit generated `ios/` or `android/`).
 
 ---
 
