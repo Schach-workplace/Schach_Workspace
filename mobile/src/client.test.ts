@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NativeClient } from "./client";
+import { NativeClient, logoutWaitMs } from "./client";
 const storage = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async (k: string) => storage.get(k) ?? null),
@@ -89,9 +89,52 @@ describe("native authorization boundary", () => {
     c.token = "session";
     storage.set("schach.session", "session");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    await expect(c.logout()).rejects.toThrow("offline");
+    await c.logout();
     expect(c.token).toBe("");
     expect(storage.has("schach.session")).toBe(false);
+  });
+  it("signs out locally when the server never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = new NativeClient();
+      c.endpoint = "https://workspace.example.in";
+      c.token = "session";
+      storage.set("schach.session", "session");
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(() => new Promise(() => {})),
+      );
+      const done = c.logout();
+      await vi.advanceTimersByTimeAsync(logoutWaitMs + 10);
+      await done;
+      expect(c.token).toBe("");
+      expect(storage.has("schach.session")).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("forgets a revoked token so it is not restored on next launch", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    storage.set("schach.session", "session");
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValue({
+          ok: false,
+          status: 401,
+          json: async () => ({ error: { code: "unauthorized" } }),
+        }),
+    );
+    await expect(c.request("/auth/session")).rejects.toThrow();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(c.token).toBe("");
+    expect(storage.has("schach.session")).toBe(false);
+    const next = new NativeClient();
+    await next.restore();
+    expect(next.token).toBe("");
   });
   it("refuses a development HTTP endpoint restored into a release client", async () => {
     storage.set("schach.endpoint", "http://localhost:8080");

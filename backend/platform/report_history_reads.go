@@ -30,6 +30,9 @@ func historicalInstant(raw string, fallback time.Time) time.Time {
 // early events. A bounded total scan fails closed rather than returning a prefix.
 const reportCandidateScanLimit = 100000
 
+// reportSnapshotsPerHour bounds stored snapshots per person and company.
+const reportSnapshotsPerHour = 120
+
 func scanHistoricalCandidates[T any](query *gorm.DB, scanned *int, id func(T) string, consume func([]T) error) error {
 	cursor := ""
 	for {
@@ -64,6 +67,15 @@ func captureHistoricalReportTx(tx *gorm.DB, a *access, input HistoricalReportReq
 	period, e := resolveReportPeriod(input.From, input.To, input.ReportZone)
 	if e != nil {
 		return snap, e
+	}
+	// Each snapshot stores up to reportRowLimit rows and is kept for its
+	// exports and deliveries, so creation is capped per person per hour.
+	var recent int64
+	if e := tx.Model(&HistoricalReportSnapshot{}).Where("company_id=? AND requester_id=? AND generated_at>?", a.Company.ID, a.User.ID, time.Now().UTC().Add(-time.Hour)).Count(&recent).Error; e != nil {
+		return snap, e
+	}
+	if recent >= reportSnapshotsPerHour {
+		return snap, &apiError{429, "report_snapshot_rate", "You have generated many report snapshots in the last hour. Try again later.", nil}
 	}
 	var tasks []Task
 	scanned := 0

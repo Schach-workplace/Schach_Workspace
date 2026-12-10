@@ -1,7 +1,31 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath } from 'node:url';
+import type { Plugin } from 'vite';
+
+const demoModule = fileURLToPath(new URL('./src/data/demo.ts', import.meta.url));
+const demoStub = fileURLToPath(new URL('./src/data/demo.stub.ts', import.meta.url));
+/** Keeps the demo dataset out of every build except the demo build. */
+function excludeDemoData(keep: boolean): Plugin {
+  return {
+    name: 'exclude-demo-data',
+    enforce: 'pre',
+    apply: 'build',
+    async resolveId(source, importer, options) {
+      if (keep || !importer || !/(^|\/)demo$/.test(source)) return null;
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return resolved?.id === demoModule ? demoStub : null;
+    },
+  };
+}
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [
+    react(),
+    excludeDemoData(
+      mode === 'demo' ||
+        { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }.VITE_DATA_MODE === 'demo',
+    ),
+  ],
   base: './',
   server: {
     port: 5173,

@@ -7,12 +7,15 @@ import (
 )
 
 func (s *Server) RunMessageRetention(ctx context.Context) (int, error) {
-	cutoff := time.Now().UTC().AddDate(0, 0, -s.opts.MessageRetentionDays).Format(time.RFC3339Nano)
+	// created_at is RFC3339Nano text, whose fraction has variable width, so a
+	// plain text comparison mis-orders values within one second ('Z' sorts
+	// after '.'). Compare the fixed-width seconds prefix instead.
+	cutoff := time.Now().UTC().AddDate(0, 0, -s.opts.MessageRetentionDays).Format("2006-01-02T15:04:05")
 	rows := []Message{}
-	if e := s.db.WithContext(ctx).Where("created_at<? AND content_purged=?", cutoff, false).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("substr(created_at,1,19)<? AND content_purged=?", cutoff, false).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
-	if e := s.db.WithContext(ctx).Model(&CommunicationExportAudit{}).Where("created_at<? AND purpose<>?", cutoff, "Expired export purpose").Update("purpose", "Expired export purpose").Error; e != nil {
+	if e := s.db.WithContext(ctx).Model(&CommunicationExportAudit{}).Where("substr(created_at,1,19)<? AND purpose<>?", cutoff, "Expired export purpose").Update("purpose", "Expired export purpose").Error; e != nil {
 		return 0, e
 	}
 	count := 0

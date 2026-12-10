@@ -23,7 +23,9 @@ function installed(name: string) {
     return false;
   }
 }
-const splash: NonNullable<ExpoConfig["plugins"]> = installed("expo-splash-screen")
+const splash: NonNullable<ExpoConfig["plugins"]> = installed(
+  "expo-splash-screen",
+)
   ? [
       [
         "expo-splash-screen",
@@ -61,6 +63,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       NSMicrophoneUsageDescription: microphone,
       NSCameraUsageDescription: camera,
       UIBackgroundModes: ["audio", "remote-notification"],
+      // Only standard HTTPS/TLS and WebRTC encryption (exempt), so App Store
+      // uploads do not stop for the export-compliance question.
+      ITSAppUsesNonExemptEncryption: false,
     },
   },
   android: {
@@ -97,7 +102,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     [
       "@livekit/react-native-expo-plugin",
-      { android: { audioType: "communication", enableScreenShareService: true } },
+      // The app shows others' screen shares but never shares its own screen, so
+      // the Android media-projection service is not declared.
+      {
+        android: {
+          audioType: "communication",
+          enableScreenShareService: false,
+        },
+      },
     ],
     [
       "@config-plugins/react-native-webrtc",

@@ -136,6 +136,8 @@ const headings: Record<View, { title: string; description: string }> = {
     description: 'Manage your company, your account and the way work flows.',
   },
 };
+// Build-time constant so the demo sign-in is dropped from production bundles.
+const DEMO_BUILD = import.meta.env.VITE_DATA_MODE === 'demo';
 function hashView(): View {
   const value = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   if (value === 'report') return 'reports';
@@ -144,8 +146,8 @@ function hashView(): View {
 
 function Login() {
   const store = useWorkspace();
-  const [email, setEmail] = useState(store.mode === 'demo' ? 'founder@schach.demo' : '');
-  const [password, setPassword] = useState(store.mode === 'demo' ? 'SchachDemo!2026' : '');
+  const [email, setEmail] = useState(DEMO_BUILD ? 'founder@schach.demo' : '');
+  const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
   const [code, setCode] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -327,7 +329,7 @@ function Login() {
                   </button>
                 )}
               </form>
-              {store.mode === 'demo' ? (
+              {DEMO_BUILD ? (
                 <div className="demo-accounts">
                   <h3>Explore a different perspective</h3>
                   <div>

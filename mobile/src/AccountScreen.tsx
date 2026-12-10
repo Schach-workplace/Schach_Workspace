@@ -12,6 +12,7 @@ import { Page, useWorkspace, styles } from "./Workspace";
 import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
+import ChangePassword from "./ChangePassword";
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -244,6 +245,7 @@ export default function AccountScreen() {
           </View>
         )}
       </View>
+      <ChangePassword />
       <Action
         title="Sign out"
         onPress={() => void w.signOut().catch((e) => w.setError(e.message))}

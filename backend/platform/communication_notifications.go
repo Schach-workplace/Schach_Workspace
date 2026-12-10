@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/http"
+	"sort"
 	"time"
 )
 
@@ -61,7 +62,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	now = now.UTC()
 	// Populate bounded deduplicated device intents. No message body leaves this process.
 	var candidates []CommunicationPush
-	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider<>'' AND d.push_token<>''", true).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Where("i.read=? AND p.event_id IS NULL", false).Order("i.event_id,d.id").Limit(100).Scan(&candidates).Error; e != nil {
+	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider<>'' AND d.push_token<>''", true).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
 	for _, job := range candidates {
@@ -87,6 +88,10 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		}
 		return nil
 	})
+	if e != nil {
+		return 0, e
+	}
+	claimed, e = collapseClaimedPushes(s.db.WithContext(ctx), claimed, token)
 	if e != nil {
 		return 0, e
 	}
@@ -134,6 +139,15 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 				return e
 			}
 			if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
+				return finishPush(tx, job, token)
+			}
+			// A newer event from this conversation already reached this device;
+			// an older one arriving afterwards would be stale.
+			var newer int64
+			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
+				return e
+			}
+			if newer > 0 {
 				return finishPush(tx, job, token)
 			}
 			var inbox CommunicationInbox
@@ -215,4 +229,58 @@ func (s *Server) ackCommunicationInbox(w http.ResponseWriter, r *http.Request) e
 		return e
 	}
 	return ok(w, "")
+}
+
+// collapseClaimedPushes keeps, per device and conversation, only the newest
+// claimed event, and retires the older ones, so a burst of messages produces
+// one notification about the latest message instead of many out of order.
+// The returned jobs are ordered oldest conversation activity first.
+func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token string) ([]CommunicationPush, error) {
+	if len(claimed) == 0 {
+		return claimed, nil
+	}
+	ids := make([]string, 0, len(claimed))
+	for _, job := range claimed {
+		ids = append(ids, job.EventID)
+	}
+	var events []CommunicationEvent
+	if e := db.Select("id", "conversation_id", "sequence", "created_at").Where("id IN ?", ids).Find(&events).Error; e != nil {
+		return nil, e
+	}
+	byID := map[string]CommunicationEvent{}
+	for _, ev := range events {
+		byID[ev.ID] = ev
+	}
+	type key struct{ device, conversation string }
+	newest := map[key]CommunicationPush{}
+	keep := []CommunicationPush{}
+	for _, job := range claimed {
+		ev, ok := byID[job.EventID]
+		if !ok {
+			keep = append(keep, job) // The send step reports the missing event.
+			continue
+		}
+		k := key{job.DeviceID, ev.ConversationID}
+		if prior, ok := newest[k]; !ok || byID[prior.EventID].Sequence < ev.Sequence {
+			if ok {
+				if e := finishPush(db, prior, token); e != nil {
+					return nil, e
+				}
+			}
+			newest[k] = job
+		} else if e := finishPush(db, job, token); e != nil {
+			return nil, e
+		}
+	}
+	for _, job := range newest {
+		keep = append(keep, job)
+	}
+	sort.SliceStable(keep, func(i, j int) bool {
+		a, b := byID[keep[i].EventID], byID[keep[j].EventID]
+		if a.CreatedAt != b.CreatedAt {
+			return a.CreatedAt < b.CreatedAt
+		}
+		return keep[i].DeviceID < keep[j].DeviceID
+	})
+	return keep, nil
 }

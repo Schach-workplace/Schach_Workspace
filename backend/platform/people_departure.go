@@ -108,7 +108,7 @@ func departureAuthority(a *access, uid string, active bool) (Membership, error) 
 	if uid == a.User.ID {
 		return m, invalid("Ask another administrator to review your company departure.")
 	}
-	if rank(m.Role) > rank(a.Member.Role) {
+	if rank(m.Role) > rank(a.Member.Role) || leadership(m.Role) && rank(m.Role) == rank(a.Member.Role) && a.Member.Role != "founder" {
 		return m, denied()
 	}
 	if active && !m.Active {

@@ -385,9 +385,13 @@ export function FinancePage({
             </select>
           </div>
           <span className="finance-period-dates">
-            {dateLabel(range.startDate, { day: 'numeric', month: 'short', year: 'numeric' })}
+            <time dateTime={range.startDate}>
+              {dateLabel(range.startDate, { day: 'numeric', month: 'short', year: 'numeric' })}
+            </time>
             <span>to</span>
-            {dateLabel(range.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}
+            <time dateTime={range.endDate}>
+              {dateLabel(range.endDate, { day: 'numeric', month: 'short', year: 'numeric' })}
+            </time>
           </span>
         </div>
         <div className="finance-toolbar-actions">

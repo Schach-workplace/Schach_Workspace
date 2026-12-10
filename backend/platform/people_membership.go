@@ -58,6 +58,13 @@ func prepareMemberPatch(tx *gorm.DB, a *access, old Membership, patch MemberPatc
 	if m.UserID == a.User.ID && rank(m.Role) > rank(old.Role) {
 		return m, denied()
 	}
+	// Leaders cannot change the role of, or deactivate, a peer of the same rank
+	// (an admin demoting another admin); that needs a higher rank. Other fields
+	// (title, department, capacity) stay editable. Founders own the company
+	// and may manage each other.
+	if m.UserID != a.User.ID && leadership(old.Role) && rank(old.Role) >= rank(a.Member.Role) && a.Member.Role != "founder" && (m.Role != old.Role || m.Active != old.Active) {
+		return m, denied()
+	}
 	if m.UserID == a.User.ID && !m.Active {
 		return m, invalid("Ask another company administrator to deactivate your membership.")
 	}

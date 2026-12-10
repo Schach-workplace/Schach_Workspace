@@ -2,6 +2,17 @@
 
 Start here. This is the current, self-contained handoff for the next agent. It supersedes the dense history at the top of [AI_HANDOFF.md](AI_HANDOFF.md), which stays as background. **Before acting, verify live state yourself** (section 3). Never treat a process ID or commit written here as permission to act.
 
+
+## Current checkpoint (11 December 2026)
+
+Sections below are dated history. The latest work was done in `improve/workspace-improvements`, verified, fast-forwarded to `main` and pushed. Latest migration: **64**.
+
+- **Mobile** is on **Expo SDK 58 / React Native 0.88**. Native projects are regenerated with `npx expo prebuild --clean` (they are git-ignored; never edit `ios/` or `android/` by hand). iOS declares `ITSAppUsesNonExemptEncryption=false`; Android no longer declares the screen-share (media projection) service.
+- **Added this month:** password reset by email (SMTP outbox, migration 62), email invitations (63), cross-department work requests with committed timelines (64), installable web app (manifest, icons, service worker that never caches `/api`), mobile change password.
+- **Hardening:** proxy-aware sign-in limits and MFA/password guessing caps; worker isolation; leaders cannot change a peer of equal rank (founders excepted); migration runner refuses a database from a newer release; report snapshots capped at 120 per person per hour; DMs reopen after a member is reactivated without restoring old history; push sends only the newest event per conversation per device; production web bundles exclude the demo dataset; mobile sign-out never hangs offline and forgets revoked tokens.
+- **Server email** uses `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` (`starttls` for 587, `tls` for 465) and requires `PUBLIC_BASE_URL`. Laravel-style `MAIL_*` names are ignored.
+- **Not yet done by the owner:** deploy migrations 60–64 to `work.schachengineers.com`; configure SMTP there; build signed native binaries (needs Apple/Google accounts and an Android SDK); run the manual QA checklists.
+
 ---
 
 ## 1. What this is

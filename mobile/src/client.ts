@@ -1,6 +1,9 @@
 import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
 import * as SecureStore from "expo-secure-store";
 import { authorizedSource } from "../../shared/communication/history";
+
+/** How long sign-out waits for the server before signing out locally. */
+export const logoutWaitMs = 5000;
 export interface Session {
   user: { id: string; name: string };
   companies: { id: string; name: string }[];
@@ -106,7 +109,13 @@ export class NativeClient {
   }
   async logout() {
     try {
-      if (this.token) await this.request("/auth/logout", "POST", {});
+      // Best effort: offline or slow servers must not keep the person signed in
+      // on this device. The local session is cleared either way.
+      if (this.token)
+        await Promise.race([
+          this.request("/auth/logout", "POST", {}),
+          new Promise((resolve) => setTimeout(resolve, logoutWaitMs)),
+        ]).catch(() => {});
     } finally {
       this.token = "";
       this.userId = "";
@@ -116,6 +125,14 @@ export class NativeClient {
         .then(() => SecureStore.deleteItemAsync(key));
       await this.vault;
     }
+  }
+  /** The server ended this session (revoked, expired or signed out
+   * elsewhere): drop the stored token so it is not restored on next launch. */
+  forgetToken() {
+    this.token = "";
+    this.vault = this.vault
+      .catch(() => {})
+      .then(() => SecureStore.deleteItemAsync(key));
   }
   async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     return this.send<T>(path, method, body);
@@ -206,8 +223,11 @@ export class NativeClient {
             response.status,
             value.error?.code ?? "",
           ) &&
-          !(contextual && response.status === 404)
+          !(contextual && response.status === 404) &&
+          // A mistyped password is not a change of access.
+          value.error?.code !== "invalid_password"
         ) {
+          if (response.status === 401) this.forgetToken();
           this.clearGeneration();
           this.onPolicyChange?.(response.status);
         }
@@ -247,6 +267,7 @@ export class NativeClient {
         throw Error("Company changed during evidence upload.");
       if (!response.ok) {
         if ([401, 403, 404].includes(response.status)) {
+          if (response.status === 401) this.forgetToken();
           this.clearGeneration();
           this.onPolicyChange?.(response.status);
         }
@@ -287,6 +308,7 @@ export class NativeClient {
         throw Error("Company changed during file staging.");
       if (!response.ok) {
         if ([401, 403, 404].includes(response.status)) {
+          if (response.status === 401) this.forgetToken();
           this.clearGeneration();
           this.onPolicyChange?.(response.status);
         }

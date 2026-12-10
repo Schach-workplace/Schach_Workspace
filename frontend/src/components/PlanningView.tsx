@@ -234,7 +234,7 @@ export default function PlanningView({
                 value={period.ownerId}
                 onChange={(e) => change('ownerId', e.target.value)}
               >
-                <option value="">Authorized owners</option>
+                <option value="">All people</option>
                 {data.people
                   .filter((p) => p.active)
                   .map((p) => (
@@ -248,7 +248,7 @@ export default function PlanningView({
                 value={period.departmentId}
                 onChange={(e) => change('departmentId', e.target.value)}
               >
-                <option value="">Authorized departments</option>
+                <option value="">All departments</option>
                 {data.departments.map((d) => (
                   <option key={d.id} value={d.id}>
                     {d.name}

@@ -45,6 +45,15 @@ func Apply(ctx context.Context, db *gorm.DB, adoptThrough int) error {
 		if e := tx.Table("schach_schema_migrations").Count(&count).Error; e != nil {
 			return e
 		}
+		// A database migrated by a newer release must not be served by this
+		// older binary: its code would not know the newer schema's rules.
+		var newest struct{ Version int }
+		if e := tx.Raw("SELECT COALESCE(MAX(version),0) AS version FROM schach_schema_migrations").Scan(&newest).Error; e != nil {
+			return e
+		}
+		if known := len(names); newest.Version > known {
+			return fmt.Errorf("database schema version %d is newer than this release (%d); deploy the newer release or restore a matching backup", newest.Version, known)
+		}
 		if adoptThrough > 0 && count > 0 {
 			return fmt.Errorf("adoption is only allowed with an empty migration ledger")
 		}

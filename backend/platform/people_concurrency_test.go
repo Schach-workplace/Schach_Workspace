@@ -400,8 +400,10 @@ func TestPeopleTwoCompanyMutualAdministratorsPostgres(t *testing.T) {
 			ids := []string{}
 			emails := []string{"mutual-a@example.invalid", "mutual-b@example.invalid"}
 			for _, email := range emails {
-				ids = append(ids, addPerson(t, s, founder, cid, email, "admin"))
-				addPerson(t, s, founder, other, email, "admin")
+				// Founders, because leaders may not demote a peer of equal rank
+				// below founder level.
+				ids = append(ids, addPerson(t, s, founder, cid, email, "founder"))
+				addPerson(t, s, founder, other, email, "founder")
 			}
 			cookies := []*http.Cookie{login(t, s, emails[0]), login(t, s, emails[1])}
 			companies := []string{cid, other}

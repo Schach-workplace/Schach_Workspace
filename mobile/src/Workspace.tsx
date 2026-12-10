@@ -185,6 +185,9 @@ function useController() {
       policyEpoch,
     });
   }, [company, session?.user.id, foreground, authorized, policyEpoch]);
+  // Drafts are cleared on 401/403/404 too: the server answers 404 when access
+  // was withdrawn, and drafts can hold company data. Contextual 404s (a source
+  // that no longer exists) are excluded in the client.
   function clearPrivate() {
     clearAllDrafts();
     clearAllBusinessAttempts();

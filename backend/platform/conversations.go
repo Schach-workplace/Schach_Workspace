@@ -71,7 +71,10 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 			if blocked > 0 {
 				return denied()
 			}
-			if e := tx.Where("company_id = ? AND pair_key = ?", a.CompanyID, pair).First(&existing).Error; e == nil {
+			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND pair_key = ?", a.CompanyID, pair).First(&existing).Error; e == nil {
+				if e := reopenDepartedDM(tx, a, existing); e != nil {
+					return e
+				}
 				scope, e := conversationAccess(tx, a.UserID, a.CompanyID, existing.ID)
 				if e != nil {
 					return e
@@ -354,4 +357,39 @@ func (s *Server) messageRoutes() {
 	s.route("GET /api/companies/{cid}/conversations/{id}/messages", s.listMessages)
 	s.route("PATCH /api/companies/{cid}/conversations/{id}/messages/{mid}", s.editMessage)
 	s.route("GET /api/companies/{cid}/conversations/{id}/sync", s.syncCommunication)
+}
+
+// reopenDepartedDM: a departure archives the DM and ends the departed
+// person's membership in it. When both people are active company members
+// again, opening the DM rejoins them from the current point only; history
+// from before the departure stays closed to the returning person.
+func reopenDepartedDM(tx *gorm.DB, a *conversationScope, c Conversation) error {
+	if !c.Archived {
+		return nil
+	}
+	var inactive []ConversationMember
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", a.CompanyID, c.ID, false).Order("user_id").Find(&inactive).Error; e != nil {
+		return e
+	}
+	if len(inactive) == 0 {
+		return nil
+	}
+	for _, m := range inactive {
+		m.Active = true
+		m.HistoryFromSequence = c.NextSequence + 1
+		m.ReadSequence = c.NextSequence
+		m.Epoch++
+		if e := tx.Save(&m).Error; e != nil {
+			return e
+		}
+		if e := tx.Create(&ConversationInterval{ID: newID("join"), CompanyID: a.CompanyID, ConversationID: c.ID, UserID: m.UserID, FromSequence: m.HistoryFromSequence, JoinedAt: nowString()}).Error; e != nil {
+			return e
+		}
+	}
+	if e := tx.Model(&Conversation{}).Where("id = ? AND company_id = ?", c.ID, a.CompanyID).Updates(map[string]any{"archived": false, "version": c.Version + 1}).Error; e != nil {
+		return e
+	}
+	c.Archived = false
+	c.Version++
+	return appendCommunicationEvent(tx, &conversationScope{CompanyID: a.CompanyID, Conversation: c}, "membership_changed", "", 0)
 }

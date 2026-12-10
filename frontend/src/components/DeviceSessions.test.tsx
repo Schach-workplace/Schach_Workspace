@@ -50,3 +50,25 @@ it('marks the device registered by this browser', async () => {
   expect(rows[0].textContent).not.toContain('This browser');
   expect(rows[1].textContent).toContain('This browser');
 });
+
+it('asks before revoking this browser and ignores double clicks', async () => {
+  localStorage.setItem('schach.web-device.user-1', 'dev-2');
+  request.mockResolvedValueOnce({ devices: [device('dev-1'), device('dev-2')] });
+  render(<DeviceSessions />);
+  const rows = await screen.findAllByRole('listitem');
+  fireEvent.click(rows[1].querySelector('button')!);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(rows[1].textContent).toContain('This signs you out here.');
+  fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+  expect(rows[1].textContent).not.toContain('This signs you out here.');
+
+  let finish: (v: unknown) => void = () => {};
+  request.mockReturnValueOnce(new Promise((r) => (finish = r)));
+  const other = rows[0].querySelector('button')!;
+  fireEvent.click(other);
+  fireEvent.click(other);
+  expect(request.mock.calls.filter((c) => String(c[0]).includes('/revoke'))).toHaveLength(1);
+  request.mockResolvedValueOnce({ devices: [device('dev-1', false), device('dev-2')] });
+  finish({ ok: true });
+  expect(await screen.findByText('Revoked')).toBeTruthy();
+});

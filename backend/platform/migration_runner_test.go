@@ -47,6 +47,13 @@ func TestNativeVersionedUpgradeRunner(t *testing.T) {
 	if n < 22 {
 		t.Fatal("missing upgrades", n)
 	}
+	if e := db.Exec("INSERT INTO schach_schema_migrations(version,sha256) VALUES (9999,'future')").Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := migrations.Apply(t.Context(), db, 0); e == nil || !strings.Contains(e.Error(), "newer than this release") {
+		t.Fatal("a database from a newer release must be refused", e)
+	}
+	db.Exec("DELETE FROM schach_schema_migrations WHERE version=9999")
 	db.Exec("UPDATE schach_schema_migrations SET sha256='tampered' WHERE version=1")
 	if e := migrations.Apply(t.Context(), db, 0); e == nil {
 		t.Fatal("checksum tampering accepted")
