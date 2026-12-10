@@ -178,7 +178,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	mux.Handle("/", spa(absFrontend))
+	mux.Handle("/", spa(absFrontend, secure))
 	server := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 40 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -228,7 +228,7 @@ func schedule(ctx context.Context, app *platform.Server) {
 		}
 	}
 }
-func spa(root string) http.Handler {
+func spa(root string, secure bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			http.Error(w, "Method not allowed", 405)
@@ -242,6 +242,11 @@ func spa(root string) http.Handler {
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		if secure {
+			// Served over HTTPS only (production): browsers must never fall
+			// back to plain HTTP for this host.
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'")
 		if info, e := os.Stat(path); e == nil && !info.IsDir() {
 			// Installed web apps must notice a new service worker or manifest
