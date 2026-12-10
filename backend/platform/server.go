@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"sync"
@@ -55,6 +56,7 @@ type Options struct {
 	MediaStore                       MediaStore
 	MediaScanner                     MediaScanner
 	AllowedOrigins                   []string
+	TrustedProxies                   []netip.Prefix
 	SecureCookies                    bool
 	SessionHours                     int
 }
@@ -65,12 +67,10 @@ type Server struct {
 	mux                 *http.ServeMux
 	reportMu            sync.Mutex
 	reportSnapshots     map[string]*reportSnapshot
-	throttleMu          sync.Mutex
-	throttles           map[string]loginAttempt
-}
-type loginAttempt struct {
-	Count int
-	Until time.Time
+	loginPairs          *attemptLimiter
+	loginAddresses      *attemptLimiter
+	mfaFailures         *attemptLimiter
+	passwordRechecks    *attemptLimiter
 }
 type apiError struct {
 	Status  int
@@ -181,7 +181,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 			return nil, fmt.Errorf("invalid allowed origin %q; use scheme://host[:port]", origin)
 		}
 	}
-	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), throttles: map[string]loginAttempt{}}
+	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit)}
 	s.routes()
 	return s, nil
 }

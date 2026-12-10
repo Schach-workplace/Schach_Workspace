@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"net"
 	"net/http"
 	"net/mail"
 	"strconv"
@@ -99,31 +98,19 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	input.Email = strings.ToLower(strings.TrimSpace(input.Email))
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	key := ip + ":" + input.Email
 	if len(input.Email) > 254 || len(input.Password) > 256 {
 		return &apiError{401, "invalid_credentials", "Email or password is incorrect.", nil}
 	}
-	s.throttleMu.Lock()
-	a := s.throttles[key]
+	address := s.clientAddress(r)
+	key := address + ":" + input.Email
+	if !s.loginAddresses.take(address) {
+		return tooManyAttempts()
+	}
+	if !s.loginPairs.take(key) {
+		s.loginAddresses.refund(address)
+		return tooManyAttempts()
+	}
 	now := time.Now()
-	if a.Until.Before(now) {
-		a = loginAttempt{Until: now.Add(15 * time.Minute)}
-	}
-	if a.Count >= 6 {
-		s.throttleMu.Unlock()
-		return &apiError{429, "too_many_attempts", "Too many sign-in attempts. Try again in 15 minutes.", nil}
-	}
-	a.Count++
-	s.throttles[key] = a
-	if len(s.throttles) > 10000 {
-		for k, v := range s.throttles {
-			if v.Until.Before(now) {
-				delete(s.throttles, k)
-			}
-		}
-	}
-	s.throttleMu.Unlock()
 	var u User
 	err := s.db.WithContext(r.Context()).Where("email = ?", input.Email).First(&u).Error
 	if err != nil {
@@ -165,7 +152,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 		var mfa UserMFA
 		e := tx.First(&mfa, "user_id=? AND enabled=?", u.ID, true).Error
 		if e == nil {
+			if s.mfaFailures.blocked(u.ID) {
+				return tooManyAttempts()
+			}
 			if e := s.consumeMFACode(tx, &mfa, input.Code, input.RecoveryCode); e != nil {
+				if ae, ok := e.(*apiError); ok && ae.Code == "invalid_mfa" {
+					s.mfaFailures.take(u.ID)
+				}
 				return e
 			}
 		} else if e != gorm.ErrRecordNotFound {
@@ -176,9 +169,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
-	s.throttleMu.Lock()
-	delete(s.throttles, key)
-	s.throttleMu.Unlock()
+	s.loginPairs.reset(key)
+	s.loginAddresses.refund(address)
+	s.mfaFailures.reset(u.ID)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/api", HttpOnly: true, Secure: s.opts.SecureCookies, SameSite: http.SameSiteLaxMode, Expires: expires, MaxAge: s.opts.SessionHours * 3600})
 	session, err := s.sessionFor(s.db, u)
 	if err != nil {
@@ -253,9 +246,13 @@ func (s *Server) changePassword(w http.ResponseWriter, r *http.Request) error {
 	if e = decode(w, r, &v); e != nil {
 		return e
 	}
+	if !s.passwordRechecks.take(u.ID) {
+		return tooManyAttempts()
+	}
 	if !passwordMatches(u.PasswordHash, v.Current) {
 		return &apiError{403, "invalid_password", "Current password is incorrect.", nil}
 	}
+	s.passwordRechecks.reset(u.ID)
 	if e = validatePassword(v.New); e != nil {
 		return e
 	}
@@ -394,7 +391,7 @@ func RecoverAccount(db *gorm.DB, email, newPassword string, resetMFA bool, reaso
 		}
 		for _, m := range memberships {
 			if resetMFA {
-				if e := audit(tx, m.CompanyID, "", "", "operator_mfa_recovery", "Operator recovered MFA for "+u.ID+"; verified reason: "+reason); e != nil {
+				if e := audit(tx, m.CompanyID, "", "", "operator_mfa_recovery", "Operator recovered MFA for "+u.ID+" after identity verification; the verification reason is kept in the operator's records."); e != nil {
 					return e
 				}
 			}

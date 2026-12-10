@@ -48,7 +48,7 @@ func run() error {
 	frontend := flag.String("frontend", "../frontend/dist", "Built React frontend directory (SPA fallback)")
 	migrate := flag.Bool("migrate", false, "Run GORM development migrations (PostgreSQL production uses versioned SQL)")
 	flag.Parse()
-	production := os.Getenv("ENVIRONMENT") == "production"
+	production := strings.EqualFold(strings.TrimSpace(os.Getenv("ENVIRONMENT")), "production")
 	secure := envBool("SECURE_COOKIES")
 	origins := []string{}
 	for _, v := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
@@ -143,7 +143,11 @@ func run() error {
 			return errors.New("SESSION_HOURS must be an integer")
 		}
 	}
-	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours}
+	proxies, err := platform.ParseTrustedProxies(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	if err != nil {
+		return fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
+	}
+	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies}
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return err
 	}

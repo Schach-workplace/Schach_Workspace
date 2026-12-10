@@ -3,11 +3,19 @@
 services:
   app:
     environment:
+      # The overlay itself enforces production mode; the server then refuses to
+      # start without HTTPS origins, secure cookies and versioned migrations.
+      ENVIRONMENT: production
+      SECURE_COOKIES: "true"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS to the public HTTPS origin}
       PEOPLE_CREDENTIAL_RETRY_ACTIVE_KEY_ID: ${PEOPLE_CREDENTIAL_RETRY_ACTIVE_KEY_ID:?Set the People onboarding key ID}
       PEOPLE_CREDENTIAL_RETRY_KEYS_JSON: ${PEOPLE_CREDENTIAL_RETRY_KEYS_JSON:?Set the People onboarding keyring JSON}
       FINANCE_INTAKE_ROOT: /app/intakes
       FINANCE_SCANNER_ADDRESS: clamav:3310
       REPORT_ARTIFACT_ROOT: /app/reports
+      # Caddy on the host reaches the app through Docker's bridge gateway. Trust
+      # X-Forwarded-For only from there so sign-in limits apply per real client.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
     volumes:
       - finance_intakes:/app/intakes
       - report_artifacts:/app/reports

@@ -145,9 +145,13 @@ func (s *Server) mfaSetup(w http.ResponseWriter, r *http.Request) error {
 	}
 	label := ""
 	e := s.withMFAAccount(r, func(tx *gorm.DB, u User, sessions []SessionRecord) error {
+		if !s.passwordRechecks.take(u.ID) {
+			return tooManyAttempts()
+		}
 		if !passwordMatches(u.PasswordHash, input.Password) {
 			return denied()
 		}
+		s.passwordRechecks.reset(u.ID)
 		var old UserMFA
 		e := tx.First(&old, "user_id=?", u.ID).Error
 		if e == nil && old.Enabled {
@@ -225,9 +229,13 @@ func (s *Server) mfaDisable(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	e := s.withMFAAccount(r, func(tx *gorm.DB, u User, sessions []SessionRecord) error {
+		if !s.passwordRechecks.take(u.ID) {
+			return tooManyAttempts()
+		}
 		if !passwordMatches(u.PasswordHash, input.Password) {
 			return denied()
 		}
+		s.passwordRechecks.reset(u.ID)
 		var m UserMFA
 		if e := tx.First(&m, "user_id=? AND enabled=?", u.ID, true).Error; e != nil {
 			return missing()

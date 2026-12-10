@@ -68,7 +68,7 @@ The first-account password must contain at least 12 Unicode characters and no mo
 
 An operator with authorized database access can recover an existing account using `backend/cmd/reset-password`. Supply `RESET_EMAIL` and `RESET_PASSWORD` through a protected environment or secret manager, plus `DATABASE_URL` for PostgreSQL. From `backend/`, run `go run ./cmd/reset-password`; for an existing local SQLite database, add `--db /path/to/schach.db`. Production recovery requires `ENVIRONMENT=production` and PostgreSQL. Passwords are not accepted as command-line arguments.
 
-The command updates only an existing account, revokes all its sessions, and records an operator-reset audit entry for its companies. It does not create an account or send email. Remove the temporary reset credentials after recovery and follow your identity-verification and password-handover process. This also works for the Encore database when the operator has legitimate access to that PostgreSQL instance.
+The command updates only an existing account, revokes all its sessions, and records an operator-reset audit entry for its companies. It does not create an account or send email. Remove the temporary reset credentials after recovery and follow your identity-verification and password-handover process. With `--reset-mfa`, `RESET_REASON` is required; the command prints it for your private incident record, while company activity only states that a verified MFA recovery occurred. This also works for the Encore database when the operator has legitimate access to that PostgreSQL instance.
 
 ## TLS and proxy behavior
 

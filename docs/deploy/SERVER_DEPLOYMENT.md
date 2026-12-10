@@ -86,6 +86,10 @@ ENVIRONMENT=production
 SECURE_COOKIES=true
 ALLOWED_ORIGINS=https://work.schachengineers.com
 SESSION_HOURS=72
+# Caddy reaches the app via Docker's bridge gateway; trust its X-Forwarded-For
+# so sign-in limits apply per real visitor. compose.production.yaml defaults to
+# 172.16.0.0/12; check with `docker network inspect` if your bridge differs.
+TRUSTED_PROXY_CIDRS=172.16.0.0/12
 
 # Authenticator (MFA) encryption
 MFA_ENCRYPTION_KEY=<64 hex characters>

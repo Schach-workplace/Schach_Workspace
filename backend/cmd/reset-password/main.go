@@ -61,5 +61,10 @@ func run() error {
 		return e
 	}
 	fmt.Println("Password reset completed. All sessions for the account were revoked and the action was audited.")
+	if *resetMFA {
+		// The reason is not written to company activity (visible to leadership
+		// and viewers). Keep this line in the operator's own incident record.
+		fmt.Printf("MFA reset verification reason (record privately): %s\n", os.Getenv("RESET_REASON"))
+	}
 	return nil
 }
