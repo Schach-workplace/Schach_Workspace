@@ -292,7 +292,17 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
 
 ## 11. Updating to a new version
 
-Always back up first. After a database migration, an older version of the app cannot simply be put back.
+Use the deploy script. It refuses local edits on the server, shows the new commits and any database migrations, checks that CI passed (when the GitHub CLI is signed in), backs up and verifies the database, builds while the old version keeps running, then starts the new one and waits for the health check. If a release without migrations fails to start, it puts the previous version back on its own; with migrations it prints the exact restore steps.
+
+```bash
+cd /opt/schach
+scripts/deploy.sh --check   # only show what would change
+scripts/deploy.sh           # deploy (asks you to type "deploy")
+```
+
+Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every deploy in `/backups/deploy.log`. The script never deletes old backups.
+
+Doing the same by hand, always backing up first (after a database migration, an older version of the app cannot simply be put back):
 
 ```bash
 cd /opt/schach

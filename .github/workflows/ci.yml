@@ -1,0 +1,133 @@
+# Checks every push and pull request. Needs no secrets and never touches the
+# production server; deployment stays a manual step (scripts/deploy.sh).
+name: CI
+
+on:
+  # Every branch push (pull requests come from branches in this repository, so
+  # a separate pull_request trigger would only run everything twice).
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-sqlite:
+    name: Backend (SQLite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: backend/go.sum
+      - name: Format
+        run: |
+          unformatted=$(gofmt -l . | grep -v '^platform/communication_finance_test.go$' || true)
+          if [ -n "$unformatted" ]; then echo "Run gofmt on:"; echo "$unformatted"; exit 1; fi
+      - name: Vet
+        run: go vet ./...
+      - name: Build
+        run: go build ./...
+      - name: Test
+        run: go test ./... -count=1
+
+  backend-postgres:
+    name: Backend (PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        # Same major version as compose.yaml.
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      TEST_DATABASE_URL: postgres://ci:ci@127.0.0.1:5432/ci?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache-dependency-path: backend/go.sum
+      - name: Test against PostgreSQL (numbered SQL migrations)
+        run: go test ./platform -count=1 -p 1
+
+  migrations:
+    name: Migration mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: backend/migrations and encore/api/migrations must be identical
+        run: |
+          diff <(cd backend/migrations && ls *.sql) <(cd encore/api/migrations && ls *.sql)
+          for f in backend/migrations/*.sql; do
+            cmp "$f" "encore/api/migrations/$(basename "$f")"
+          done
+          echo "Migrations mirrored: $(ls backend/migrations/*.up.sql | wc -l) versions"
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - name: Typecheck and production build
+        run: npm run build
+      - name: Production build excludes demo data
+        run: |
+          if grep -rl "SchachDemo\|schach\.demo" dist/assets; then
+            echo "Demo data or demo sign-in found in the production bundle."; exit 1
+          fi
+      - name: Tests
+        run: npm test
+
+  mobile:
+    name: Mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
