@@ -21,6 +21,7 @@ import {
   type ReportComparison,
 } from "../../shared/reports/types";
 import { companyDate } from "./workDates";
+import { copy as copyStyle } from "./copy";
 export default function HistoricalReports({
   initialId = "",
   initialJob = "",
@@ -155,14 +156,14 @@ export default function HistoricalReports({
     }
   }
   const header = (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>Historical reports</Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Immutable state at period end, genuine acceptance episodes and dated
         effort. Labels reflect generation time. Choose a completed period.
       </Text>
       <ReportField
-        label="Historical start date YYYY-MM-DD"
+        label="Start date"
         calendar="date"
         timezone={request.reportZone}
         value={request.from}
@@ -170,7 +171,7 @@ export default function HistoricalReports({
         onChange={(from) => setRequest({ ...request, from })}
       />
       <ReportField
-        label="Historical end date YYYY-MM-DD"
+        label="End date"
         calendar="date"
         timezone={request.reportZone}
         value={request.to}
@@ -200,7 +201,7 @@ export default function HistoricalReports({
             }
             disabled={disabled}
             options={[
-              { id: "", name: "All authorized sources" },
+              { id: "", name: "All sources" },
               ...((index === 0
                 ? w.work?.people.filter((p) => p.active)
                 : index === 1
@@ -242,27 +243,27 @@ export default function HistoricalReports({
           }
         />
       )}
-      {(error || capture.error || snap.error || rows.error || job.error) && (
+      {!!(error || capture.error || snap.error || rows.error || job.error) && (
         <Text accessibilityRole="alert">
           {error || capture.error || snap.error || rows.error || job.error}
         </Text>
       )}
       {(snap.loading || rows.loading) && (
-        <Text>Checking all current report sources…</Text>
+        <Text style={copyStyle.text}>Checking all current report sources…</Text>
       )}
       {(snap.denied || rows.denied) && (
-        <Text>
+        <Text style={copyStyle.text}>
           Report access changed. Generate a new report using current sources.
         </Text>
       )}
       {ready && snap.data && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             Immutable snapshot · {snap.data.snapshot.request.reportZone} ·{" "}
             {snap.data.snapshot.rowCount} facts
           </Text>
           {snap.data.snapshot.summary.coverage.length > 0 && (
-            <Text>
+            <Text style={copyStyle.text}>
               Earlier history is unknown for some sources. Unavailable values
               are not perfect performance.
             </Text>
@@ -322,15 +323,23 @@ export default function HistoricalReports({
               : c.percentagePoints.toFixed(1) + " percentage points"}
           </Text>
         ))}
-      {comparison.loading && <Text>Checking both comparison source sets…</Text>}
-      {comparison.error && <Text>{comparison.error}</Text>}
-      {jobId && (
+      {comparison.loading && (
+        <Text style={copyStyle.text}>
+          Checking both comparison source sets…
+        </Text>
+      )}
+      {!!comparison.error && (
+        <Text style={copyStyle.text}>{comparison.error}</Text>
+      )}
+      {!!jobId && (
         <>
           <Text style={ui.title}>Private export</Text>
-          {job.loading && <Text>Checking export access…</Text>}
+          {job.loading && (
+            <Text style={copyStyle.text}>Checking export access…</Text>
+          )}
           {job.ready && job.data && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 {job.data.job.state} · {job.data.job.failureCode}
               </Text>
               <Action title="Recheck export" onPress={job.retry} />
@@ -355,7 +364,7 @@ export default function HistoricalReports({
               )}
               {ready && job.data.artifact && (
                 <>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     Expires{" "}
                     {new Date(job.data.artifact.expiresAt).toLocaleString()}.
                     Exported copies cannot be recalled.
@@ -417,7 +426,7 @@ export default function HistoricalReports({
       data={ready ? (rows.data?.rows ?? []) : []}
       keyExtractor={(r) => r.rowId}
       ListHeaderComponent={
-        <View>
+        <View style={copyStyle.stack}>
           {header}
           <IntelligenceLauncher
             label="Explain selected report facts"
@@ -441,11 +450,13 @@ export default function HistoricalReports({
       }
       ListEmptyComponent={
         ready ? (
-          <Text>No facts contribute to this metric membership.</Text>
+          <Text style={copyStyle.text}>
+            No facts contribute to this metric membership.
+          </Text>
         ) : undefined
       }
       renderItem={({ item: r }) => (
-        <View>
+        <View style={copyStyle.stack}>
           <Action
             title={`${r.state.code} · ${r.state.title || "Historical coverage"}`}
             onPress={() =>
@@ -455,7 +466,7 @@ export default function HistoricalReports({
               })
             }
           />
-          <Text>
+          <Text style={copyStyle.text}>
             {r.kind} · version {r.taskVersion} ·{" "}
             {r.acceptanceKind?.replaceAll("_", " ")}{" "}
             {r.reason?.replaceAll("_", " ")} {r.entryDate}{" "}

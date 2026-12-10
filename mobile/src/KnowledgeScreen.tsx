@@ -28,6 +28,7 @@ import type {
   KnowledgeAnswerInput,
   KnowledgeMutationResult,
 } from "../../shared/knowledge/types";
+import { copy as copyStyle } from "./copy";
 const pilots = ["engineering", "office", "field", "all"] as const;
 export default function KnowledgeScreen() {
   const w = useWorkspace();
@@ -75,7 +76,7 @@ function Home() {
           data={rows}
           keyExtractor={(a) => a.id}
           ListHeaderComponent={
-            <View>
+            <View style={copyStyle.stack}>
               <ScreenHeading
                 title="Knowledge"
                 description="Reviewed guidance for engineering, office and field work."
@@ -90,6 +91,7 @@ function Home() {
                 }
               />
               <TextInput
+                placeholderTextColor="#6b7588"
                 accessibilityLabel="Search guidance"
                 value={search}
                 onChangeText={setSearch}
@@ -112,6 +114,7 @@ function Home() {
                 </Text>
                 <Text style={mobileUI.filterLabel}>Guidance question</Text>
                 <TextInput
+                  placeholderTextColor="#6b7588"
                   accessibilityLabel="Guidance question"
                   maxLength={1000}
                   value={question}
@@ -209,7 +212,9 @@ function Answer({ input }: { input: KnowledgeAnswerInput }) {
     <Surface>
       <Text style={mobileUI.sectionTitle}>Selected-source passages</Text>
       {!q.ready ? (
-        <Text>{q.error || "Checking current selected sources…"}</Text>
+        <Text style={copyStyle.text}>
+          {q.error || "Checking current selected sources…"}
+        </Text>
       ) : (
         <>
           <Text style={ui.body}>
@@ -240,13 +245,15 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
     <View style={{ flex: 1 }}>
       <Action title="‹ Knowledge" onPress={onBack} />
       {!d ? (
-        <Text>{q.error || "Checking current guidance access…"}</Text>
+        <Text style={copyStyle.text}>
+          {q.error || "Checking current guidance access…"}
+        </Text>
       ) : (
         <FlatList
           data={d.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={
-            <View>
+            <View style={copyStyle.stack}>
               <ScreenHeading
                 title={d.article.title}
                 description={
@@ -358,9 +365,10 @@ function Field({
   multiline?: boolean;
 }) {
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
@@ -465,7 +473,7 @@ function Editor({
         disabled={locked}
       />
       <ReportField
-        label="Guidance review due YYYY-MM-DD"
+        label="Guidance review due"
         value={shown.reviewDueDate}
         onChange={(s) => set("reviewDueDate", s)}
         calendar="date"
@@ -488,7 +496,7 @@ function Editor({
         onPress={() => set("audience", "selected")}
       />
       {shown.audience === "selected" && (
-        <View>
+        <View style={copyStyle.stack}>
           <PersonPicker
             includeViewers
             label="Add guidance reader"

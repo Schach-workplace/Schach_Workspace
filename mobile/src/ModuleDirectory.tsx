@@ -148,6 +148,7 @@ export default function ModuleDirectory({
         </Text>
       </View>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Search modules"
         placeholder="Search modules or what you want to do"
         value={query}

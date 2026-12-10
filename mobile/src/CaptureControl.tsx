@@ -10,6 +10,7 @@ import {
   type CaptureScope,
   type PreviewFile,
 } from "./capture";
+import { copy as copyStyle } from "./copy";
 export default function CaptureControl({
   scope,
   label,
@@ -54,7 +55,7 @@ export default function CaptureControl({
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <View style={ui.row}>
         <Action
@@ -69,7 +70,7 @@ export default function CaptureControl({
         />
       </View>
       {state.file && !onFile && (
-        <View>
+        <View style={copyStyle.stack}>
           {state.file.mime.startsWith("image/") && (
             <Image
               accessibilityLabel={"Preview for " + label}
@@ -77,7 +78,7 @@ export default function CaptureControl({
               style={{ width: 200, height: 180 }}
             />
           )}
-          <Text>
+          <Text style={copyStyle.text}>
             {state.file.name} · {state.file.size} bytes · {label}
           </Text>
           <Action

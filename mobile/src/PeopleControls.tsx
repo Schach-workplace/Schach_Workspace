@@ -9,6 +9,7 @@ import {
   type PeopleContext,
   type SessionEffect as Effect,
 } from "./people";
+import { copy as copyStyle } from "./copy";
 export function PeopleField({
   label,
   value,
@@ -27,9 +28,10 @@ export function PeopleField({
   multiline?: boolean;
 }) {
   return (
-    <View>
-      <Text>{label}</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>{label}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
@@ -94,7 +96,7 @@ export function PeopleChoice({
             value={query}
             onChange={setQuery}
           />
-          <View>
+          <View style={copyStyle.stack}>
             <PeopleProjection current={!disabled}>
               <FlatList
                 data={options.filter((o) =>
@@ -145,7 +147,7 @@ export function PeopleMembershipFields({
   const set = (k: keyof MembershipDefaults, v: string | number) =>
     onChange({ ...value, [k]: v });
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <PeopleChoice
         label="Company role"
         value={value.role}
@@ -200,14 +202,16 @@ export function PeopleMembershipFields({
         numeric
       />
       {!capacityValid(value) && (
-        <Text>Enter complete weekly hours from 0 to 168.</Text>
+        <Text style={copyStyle.text}>
+          Enter complete weekly hours from 0 to 168.
+        </Text>
       )}
     </View>
   );
 }
 export function SessionEffect({ effect }: { effect?: Effect }) {
   return (
-    <Text>
+    <Text style={copyStyle.text}>
       {effect?.reauthenticate
         ? sessionEffectCopy
         : "This attestation does not change account sessions."}
@@ -235,7 +239,7 @@ export function DiscardPeopleAttempt({
           title="Inspect current records first"
           onClose={() => setOpen(false)}
         >
-          <Text>
+          <Text style={copyStyle.text}>
             The original submission may already have succeeded. Check current
             People records before discarding its exact recovery request.
           </Text>

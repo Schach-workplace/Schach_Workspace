@@ -13,6 +13,7 @@ import {
   groupAgenda,
   type AgendaView,
 } from "./deadlineAgenda";
+import { copy as copyStyle } from "./copy";
 /** Read-only, day-grouped view of open deadlines from /planning/calendar. */
 export default function DeadlineAgenda() {
   const w = useWorkspace();
@@ -39,7 +40,7 @@ export default function DeadlineAgenda() {
         <ScreenHeading title="Deadline agenda" />
       </View>
       <Text style={ui.subtitle}>
-        Open authorized work · {from} to {to} · {zone}
+        Open work · {from} to {to} · {zone}
       </Text>
       <View style={ui.row}>
         <Action
@@ -76,7 +77,9 @@ export default function DeadlineAgenda() {
           onClose={() => setExporting(false)}
         />
       )}
-      {agenda.loading && <Text>Loading current deadlines…</Text>}
+      {agenda.loading && (
+        <Text style={copyStyle.text}>Loading current deadlines…</Text>
+      )}
       {!!agenda.error && <Text accessibilityRole="alert">{agenda.error}</Text>}
       {agenda.ready && !complete && (
         <Text accessibilityRole="alert">

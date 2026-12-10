@@ -13,6 +13,7 @@ import type {
   GoalMeasurement,
   MeasuredGoal,
 } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 export default function GoalScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const q = useExecutionRead<GoalDetail>("/goals/" + id);
@@ -92,7 +93,7 @@ export default function GoalScreen({ id }: { id: string }) {
             </Text>
             {goal ? (
               <>
-                <Text>
+                <Text style={copyStyle.text}>
                   Current result: {goal.current} {goal.unit} · Baseline:{" "}
                   {goal.baseline} · Target: {goal.target} · Attainment:{" "}
                   {q.data?.attainment === null
@@ -100,7 +101,7 @@ export default function GoalScreen({ id }: { id: string }) {
                     : q.data?.attainment.toFixed(1) + "%"}
                 </Text>
                 {!goal.currentMeasurementId && (
-                  <Text>
+                  <Text style={copyStyle.text}>
                     Current recorded before measurement history; earlier history
                     unknown.
                   </Text>
@@ -141,17 +142,19 @@ export default function GoalScreen({ id }: { id: string }) {
                 )}
               </>
             ) : (
-              <Text>{q.error ?? "Checking current goal access…"}</Text>
+              <Text style={copyStyle.text}>
+                {q.error ?? "Checking current goal access…"}
+              </Text>
             )}
             <Text style={ui.title}>Immutable measurement history</Text>
-            <Text>
+            <Text style={copyStyle.text}>
               Observed time and recorded time are separate. Corrections retain
               the original metric definition.
             </Text>
           </View>
         }
         ListEmptyComponent={
-          <Text>
+          <Text style={copyStyle.text}>
             {history.error ??
               (history.ready
                 ? "No measurements recorded; earlier history unknown."
@@ -160,26 +163,28 @@ export default function GoalScreen({ id }: { id: string }) {
         }
         renderItem={({ item: m }) => (
           <View style={{ gap: 8, paddingVertical: 16 }}>
-            <Text>
+            <Text style={copyStyle.text}>
               {m.value} {m.unit} · Baseline then {m.baseline} · Target then{" "}
               {m.target}
             </Text>
-            <Text>Observed: {m.effectiveAt}</Text>
-            <Text>
+            <Text style={copyStyle.text}>Observed: {m.effectiveAt}</Text>
+            <Text style={copyStyle.text}>
               Recorded: {m.createdAt} by {m.actorName}
             </Text>
-            <Text>{m.reason}</Text>
-            {m.correctsId && (
-              <Text>Immutable correction of an earlier measurement.</Text>
+            <Text style={copyStyle.text}>{m.reason}</Text>
+            {!!m.correctsId && (
+              <Text style={copyStyle.text}>
+                Immutable correction of an earlier measurement.
+              </Text>
             )}
             {m.evidence.map((e, i) => (
               <View key={i}>
                 {e.status === "evidence_unavailable" ? (
-                  <Text>Evidence unavailable</Text>
+                  <Text style={copyStyle.text}>Evidence unavailable</Text>
                 ) : (
                   <>
-                    <Text>{e.label}</Text>
-                    <Text>
+                    <Text style={copyStyle.text}>{e.label}</Text>
+                    <Text style={copyStyle.text}>
                       {e.status === "changed_since_measurement"
                         ? "Source changed since measurement"
                         : e.excerpt}

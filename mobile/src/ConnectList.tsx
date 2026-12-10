@@ -12,6 +12,7 @@ import { router } from "expo-router";
 import { client } from "./client";
 import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
+import { copy as copyStyle } from "./copy";
 export function conversationName(
   c: Conversation,
   people: { id: string; name: string }[],
@@ -107,7 +108,7 @@ function List() {
     <Page scroll={false}>
       <FlatList
         ListHeaderComponent={
-          <View>
+          <View style={copyStyle.stack}>
             <View style={ui.header}>
               <View style={connectStyle.heading}>
                 <Text style={connectStyle.title}>Connect</Text>
@@ -120,6 +121,7 @@ function List() {
               )}
             </View>
             <TextInput
+              placeholderTextColor="#6b7588"
               style={[ui.input, connectStyle.search]}
               accessibilityLabel="Filter conversations"
               placeholder="Find a conversation…"
@@ -210,7 +212,7 @@ function List() {
           </Pressable>
         )}
         ListFooterComponent={
-          <View>
+          <View style={copyStyle.stack}>
             {!rows.length && (
               <View style={ui.empty}>
                 <Text style={ui.title}>
@@ -223,7 +225,7 @@ function List() {
                     ? "Try another name or show all conversations."
                     : "Message a person or bring your team together."}
                 </Text>
-                {(q || filter !== "all") && (
+                {!!(q || filter !== "all") && (
                   <Action
                     title="Clear filters"
                     onPress={() => {
@@ -372,6 +374,7 @@ function NewChat({
         </Text>
       ) : (
         <TextInput
+          placeholderTextColor="#6b7588"
           accessibilityLabel="Conversation name"
           placeholder="Conversation name"
           maxLength={120}
@@ -394,6 +397,7 @@ function NewChat({
         </Text>
       )}
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Find a person"
         placeholder="Find a person…"
         style={ui.input}
@@ -438,7 +442,7 @@ function NewChat({
             </View>
           </Pressable>
         ))}
-      {error && (
+      {!!error && (
         <Text accessibilityRole="alert" style={ui.error}>
           {error}
         </Text>
@@ -500,6 +504,7 @@ export function SearchSheet({
         Only messages you can currently access are shown.
       </Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         style={ui.input}
         placeholder="Search messages…"
         accessibilityLabel="Search authorized messages"
@@ -522,7 +527,7 @@ export function SearchSheet({
             void find(`/companies/${w.company}/communication/saved`)
           }
         />
-        {conversation && (
+        {!!conversation && (
           <Action
             title="Pins"
             onPress={() =>
@@ -543,10 +548,10 @@ export function SearchSheet({
           <Text style={ui.body}>{m.body}</Text>
         </Pressable>
       ))}
-      {path && !rows.length && !error && (
+      {!!(path && !rows.length && !error) && (
         <Text style={ui.subtitle}>No accessible messages.</Text>
       )}
-      {error && (
+      {!!error && (
         <Text accessibilityRole="alert" style={ui.error}>
           {error}
         </Text>

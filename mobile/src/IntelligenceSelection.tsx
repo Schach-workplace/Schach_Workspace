@@ -5,6 +5,7 @@ import {
   selectionIdentity,
   toggleIntelligenceSource,
 } from "../../shared/intelligence/selection";
+import { copy as copyStyle } from "./copy";
 export interface IntelligenceChoice {
   label: string;
   source: IntelligenceSourceRequest;
@@ -21,10 +22,12 @@ export default function IntelligenceSelection({
   disabled?: boolean;
 }) {
   return (
-    <View>
-      <Text>Explicit selected sources ({selected.length}/50)</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>
+        Explicit selected sources ({selected.length}/50)
+      </Text>
       {choices.length === 0 && (
-        <Text>
+        <Text style={copyStyle.text}>
           Choose sources from a readable conversation, task or report.
         </Text>
       )}

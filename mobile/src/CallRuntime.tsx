@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { isRunningInExpoGo } from "expo";
 import { Text } from "react-native";
+import { copy as copyStyle } from "./copy";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
 // either module there, including when the root active-call host is mounted.
@@ -29,7 +30,7 @@ export function ActiveCall() {
 export default function Calls(props: { focused?: boolean }) {
   if (isRunningInExpoGo())
     return (
-      <Text>
+      <Text style={copyStyle.text}>
         Calls are unavailable in Expo Go. You can test tasks, finance and chat
         here. Audio and video calls require a Workspace development or release
         build.

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Button, Text, TextInput, View } from "react-native";
+import { Alert, Text, TextInput, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import { client } from "./client";
 import {
   useWorkspace,
@@ -7,6 +8,7 @@ import {
   type Message,
   type Conversation,
 } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 export interface Member {
   userId: string;
   role: string;
@@ -54,10 +56,13 @@ export default function ChatControls({
     <View style={styles.message}>
       {message ? (
         <>
-          <Text>Selected revision {message.revision}</Text>
+          <Text style={copyStyle.text}>
+            Selected revision {message.revision}
+          </Text>
           {message.senderId === w.session?.user.id && !readOnly && (
             <>
               <TextInput
+                placeholderTextColor="#6b7588"
                 accessibilityLabel="Edit selected message"
                 multiline
                 style={styles.input}
@@ -134,6 +139,7 @@ export default function ChatControls({
             />
           )}
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Private reminder with offset"
             style={styles.input}
             placeholder="Remind at e.g. 2026-10-12T16:00:00+05:30"
@@ -161,14 +167,14 @@ export default function ChatControls({
         </>
       ) : (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {conversation.kind === "dm"
               ? "Fixed pair direct message"
               : "Private participants start with future messages on join/rejoin"}
           </Text>
           {members.map((m) => (
             <View key={m.userId}>
-              <Text>
+              <Text style={copyStyle.text}>
                 {w.work?.people.find((p) => p.id === m.userId)?.name ??
                   "Company member"}{" "}
                 · {m.role}
@@ -205,7 +211,7 @@ export default function ChatControls({
           ))}
           {manage && conversation.kind !== "dm" && (
             <>
-              <Text>Add participant role</Text>
+              <Text style={copyStyle.text}>Add participant role</Text>
               {["member", "viewer", "moderator"].map((r) => (
                 <Button
                   key={r}

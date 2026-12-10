@@ -16,6 +16,7 @@ import * as Crypto from "expo-crypto";
 import { Action, Sheet, ui } from "./ConnectUI";
 import type { Member } from "./ChatControls";
 import type { Message } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 interface Input {
   body: string;
   clientMessageId: string;
@@ -129,6 +130,7 @@ export default function NativeComposer({
         </View>
       )}
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Message"
         placeholder={disabled ? "Read-only conversation" : "Write a message…"}
         multiline
@@ -182,12 +184,13 @@ export default function NativeComposer({
           onClose={() => setShowMentions(false)}
         >
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Find participant"
             value={query}
             onChangeText={setQuery}
             style={ui.input}
           />
-          <Text>
+          <Text style={copyStyle.text}>
             Selected:{" "}
             {mentions.map((id) => names[id] ?? "Company member").join(", ") ||
               "None"}

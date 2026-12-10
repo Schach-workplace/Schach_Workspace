@@ -19,6 +19,7 @@ import type {
   GoalMeasurement,
   GoalEvidenceInput,
 } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 export default function GoalMeasurementForm({
   goal,
   correction,
@@ -138,17 +139,18 @@ export default function GoalMeasurementForm({
       <Text style={ui.title}>
         {correction ? "Correct measured result" : "Update measured result"}
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Task completion never records an outcome. Reason is shared with the goal
         audience; evidence retains its source access.
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Your authored input remains while current goal and sources are checked.
       </Text>
       <Text numberOfLines={1}>
         Measured value {ready ? (correction?.unit ?? goal.unit) : ""}
       </Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Measured value"
         keyboardType="decimal-pad"
         style={ui.input}
@@ -211,14 +213,15 @@ export default function GoalMeasurementForm({
               />
             ))}
           {!candidates.length && (
-            <Text>
+            <Text style={copyStyle.text}>
               Choose an existing local time. Observation must be in the past.
             </Text>
           )}
         </>
       )}
-      <Text>Measurement reason</Text>
+      <Text style={copyStyle.text}>Measurement reason</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Measurement reason"
         multiline
         style={[ui.input, { minHeight: 90 }]}
@@ -231,7 +234,7 @@ export default function GoalMeasurementForm({
   const footer = (evidenceReady: boolean) => (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="alert">{error || action.error}</Text>
-      {saved && <Text>Measurement saved.</Text>}
+      {saved && <Text style={copyStyle.text}>Measurement saved.</Text>}
       <Action
         title={
           action.attempt ? "Retry same measurement" : "Save measured result"

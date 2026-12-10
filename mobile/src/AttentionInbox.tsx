@@ -3,6 +3,7 @@ import {
   FilterBar,
   Surface,
   EmptyState,
+  RecordCard,
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
@@ -21,6 +22,7 @@ import {
   type AttentionView,
   type AttentionTransitionInput,
 } from "../../shared/attention/types";
+import { copy as copyStyle } from "./copy";
 type Draft = {
   reason: string;
   recipientId: string;
@@ -200,7 +202,7 @@ export default function AttentionInbox({
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <ScreenHeading
         title="Inbox"
         description="Decisions and updates, clearly separated."
@@ -218,18 +220,30 @@ export default function AttentionInbox({
         }}
       />
       {tab === "updates" ? (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             Reading conversation updates does not resolve attention or approve
             business work.
           </Text>
+          {!(w.inbox ?? []).length && (
+            <EmptyState
+              title="No conversation updates"
+              description="New messages and changes in your conversations appear here."
+            />
+          )}
           {(w.inbox ?? []).map((i) => (
-            <Action
+            <RecordCard
               key={i.eventId}
+              status={i.read ? "read" : "new"}
               title={
-                i.read
-                  ? "Conversation update · read"
-                  : "Read conversation update"
+                w.conversations.find((c) => c.id === i.conversationId)?.title ||
+                "Conversation"
+              }
+              detail={[updateLabel(i.kind), updateTime(i.createdAt)]
+                .filter(Boolean)
+                .join(" · ")}
+              label={
+                i.read ? "Open conversation update" : "Read conversation update"
               }
               onPress={() =>
                 void client
@@ -251,9 +265,9 @@ export default function AttentionInbox({
           ))}
         </View>
       ) : (
-        <View>
+        <View style={copyStyle.stack}>
           <Text style={mobileUI.sectionTitle}>Action required</Text>
-          <Text>
+          <Text style={copyStyle.text}>
             Resolving an Inbox item does not approve its business decision.
           </Text>
           <Action
@@ -278,7 +292,11 @@ export default function AttentionInbox({
               setSelected(null);
             }}
           />
-          {!items && <Text>{error || "Checking current attention…"}</Text>}
+          {!items && (
+            <Text style={copyStyle.text}>
+              {error || "Checking current attention…"}
+            </Text>
+          )}
           {!!error && (
             <Action
               title="Retry current attention"
@@ -292,7 +310,7 @@ export default function AttentionInbox({
               </Text>
               <Text style={mobileUI.recordTitle}>{i.title}</Text>
               <Text style={mobileUI.secondary}>{i.summary}</Text>
-              <Text>
+              <Text style={copyStyle.text}>
                 {i.ownerName} · {i.state}
                 {i.snoozedUntil
                   ? " · Snoozed until " +
@@ -515,15 +533,18 @@ function AttentionAction({
   return (
     <Sheet title={"Review Inbox " + name} onClose={onClose} busy={busy}>
       {!item ? (
-        <Text>{error || "Checking current source access…"}</Text>
+        <Text style={copyStyle.text}>
+          {error || "Checking current source access…"}
+        </Text>
       ) : (
         <>
-          <Text>{item.title}</Text>
-          <Text>
+          <Text style={copyStyle.text}>{item.title}</Text>
+          <Text style={copyStyle.text}>
             Inbox state only. Business approval uses the source workflow.
           </Text>
           {(action === "route" || action === "resolve") && (
             <TextInput
+              placeholderTextColor="#6b7588"
               accessibilityLabel={
                 action === "route" ? "Routing reason" : "Resolution reason"
               }
@@ -585,7 +606,7 @@ function AttentionAction({
           )}
           {(draft.reviewed || draft.attempt) && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 {draft.reason}
                 {action === "route"
                   ? " · " +
@@ -613,4 +634,30 @@ function AttentionAction({
       )}
     </Sheet>
   );
+}
+
+const UPDATE_LABELS: Record<string, string> = {
+  message_created: "New message",
+  message_edited: "Message edited",
+  message_removed: "Message removed",
+  record_created: "New request",
+  record_updated: "Request updated",
+  record_response: "New response",
+  membership_changed: "Members changed",
+  policy_changed: "Settings changed",
+  content_expired: "Content expired",
+};
+function updateLabel(kind?: string) {
+  if (!kind) return "Update";
+  return UPDATE_LABELS[kind] ?? kind.replaceAll("_", " ");
+}
+function updateTime(at?: string) {
+  const d = at ? new Date(at) : null;
+  if (!d || isNaN(d.getTime())) return "";
+  return d.toLocaleString(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }

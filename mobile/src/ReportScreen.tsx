@@ -16,6 +16,7 @@ import {
 import { Action } from "./ConnectUI";
 import HistoricalReports from "./HistoricalReports";
 import SavedReports from "./SavedReports";
+import { copy as copyStyle } from "./copy";
 export default function ReportScreen({
   id = "",
   kind = "snapshot",
@@ -65,7 +66,7 @@ export default function ReportScreen({
             />
           }
           ListHeaderComponent={
-            <View>
+            <View style={copyStyle.stack}>
               <Surface>
                 <Text style={mobileUI.sectionTitle}>Current visibility</Text>
                 <Text style={mobileUI.secondary}>

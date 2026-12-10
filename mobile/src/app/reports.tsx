@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Text } from "react-native";
 import { useWorkspace } from "../Workspace";
 import ReportScreen from "../ReportScreen";
+import { copy as copyStyle } from "../copy";
 export default function ReportsRoute() {
   const w = useWorkspace();
   const [focused, setFocused] = useState(false);
@@ -13,9 +14,9 @@ export default function ReportsRoute() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring) return <Text>Checking session…</Text>;
+  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
   if (!w.foreground || !w.work)
-    return <Text>Checking current company access…</Text>;
+    return <Text style={copyStyle.text}>Checking current company access…</Text>;
   return <ReportScreen key={w.company + ":" + w.session.user.id} />;
 }

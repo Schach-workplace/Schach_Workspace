@@ -43,32 +43,44 @@ export default function WorkspaceFrame({
       style={s.root}
     >
       <View style={s.header}>
-        <Text style={s.brand} accessibilityRole="header">
-          Workspace
+        {/* One compact line: current company and person. The switcher only
+            appears when there is more than one company to switch between. */}
+        <Text style={s.brand} accessibilityRole="header" numberOfLines={1}>
+          {companies.find((c) => c.id === company)?.name ?? "Workspace"}
         </Text>
-        {!!userName && <Text style={s.user}>{userName}</Text>}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={s.companies}
-        >
-          {companies.map((c) => (
-            <Pressable
-              key={c.id}
-              accessibilityRole="button"
-              accessibilityLabel={c.name}
-              accessibilityHint="Switch company workspace"
-              accessibilityState={{ selected: company === c.id }}
-              onPress={() => onSwitchCompany(c.id)}
-              style={[s.company, company === c.id && s.activeCompany]}
-            >
-              <Text style={[s.companyText, company === c.id && s.activeText]}>
-                {company === c.id ? "✓ " : ""}
-                {c.name}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        {!!userName && (
+          <Text style={s.user} numberOfLines={1}>
+            {userName}
+          </Text>
+        )}
+        {companies.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={s.companies}
+          >
+            {companies.map((c) => (
+              <Pressable
+                key={c.id}
+                accessibilityRole="button"
+                accessibilityLabel={c.name}
+                accessibilityHint="Switch company workspace"
+                accessibilityState={{ selected: company === c.id }}
+                onPress={() => onSwitchCompany(c.id)}
+                hitSlop={4}
+                style={[s.company, company === c.id && s.activeCompany]}
+              >
+                <Text
+                  style={[s.companyText, company === c.id && s.activeText]}
+                  numberOfLines={1}
+                >
+                  {company === c.id ? "✓ " : ""}
+                  {c.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        )}
       </View>
       {!!error && (
         <View style={s.error}>
@@ -112,21 +124,21 @@ const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
   header: {
     paddingHorizontal: metrics.gutter,
-    paddingTop: 12,
-    paddingBottom: 12,
-    gap: 4,
+    paddingTop: 8,
+    paddingBottom: 10,
+    gap: 2,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   brand: { fontSize: typeScale.title, fontWeight: "700", color: colors.text },
   user: { fontSize: typeScale.support, color: colors.secondary },
-  companies: { gap: 8, paddingTop: 10, alignItems: "center" },
+  companies: { gap: 8, paddingTop: 8, alignItems: "center" },
   company: {
-    minHeight: metrics.touch,
+    minHeight: 40,
     minWidth: metrics.touch,
-    maxWidth: 280,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    maxWidth: 240,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: metrics.radius,
     backgroundColor: colors.canvas,
     justifyContent: "center",

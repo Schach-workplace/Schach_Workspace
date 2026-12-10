@@ -8,6 +8,7 @@ import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { usePeopleRead, type PeopleContext, type PeoplePerson } from "./people";
 import { PeopleMembershipFields, SessionEffect } from "./PeopleControls";
+import { copy as copyStyle } from "./copy";
 export default function PeopleMembershipEditor({
   person,
   onClose,
@@ -74,7 +75,7 @@ export default function PeopleMembershipEditor({
       onClose={onClose}
       busy={busy}
     >
-      <Text>
+      <Text style={copyStyle.text}>
         Captured membership version {draft.expectedVersion}. A conflict requires
         deliberate inspection of current membership.
       </Text>
@@ -86,7 +87,7 @@ export default function PeopleMembershipEditor({
       />
       {!person.active && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             Rejoining starts fresh company access. Historical private
             conversations require an explicit new owner invitation.
           </Text>

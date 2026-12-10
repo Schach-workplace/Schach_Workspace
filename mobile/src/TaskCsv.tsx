@@ -27,6 +27,7 @@ import {
   type TaskCsvTask,
   type TaskImportRow,
 } from "./taskCsvModel";
+import { copy as copyStyle } from "./copy";
 
 // Writes the CSV to a private per-share cache folder, hands that exact file to
 // the OS share sheet and always removes the folder afterwards.
@@ -37,7 +38,8 @@ export async function shareCsv(
 ) {
   if (!(await Sharing.isAvailableAsync()))
     throw Error("Sharing is unavailable on this device.");
-  if (!current()) throw Error("Company access changed. Refresh before sharing.");
+  if (!current())
+    throw Error("Company access changed. Refresh before sharing.");
   const folder = new Directory(Paths.cache, "task-csv-" + randomUUID());
   try {
     folder.create();
@@ -115,10 +117,7 @@ export default function TaskCsv({
     try {
       await step(current);
     } catch (e) {
-      if (
-        e instanceof NativeApiError &&
-        [401, 403, 404].includes(e.status)
-      )
+      if (e instanceof NativeApiError && [401, 403, 404].includes(e.status))
         clearAttemptScope(business.scope);
       if (alive.current) {
         setError(e instanceof Error ? e.message : "CSV action failed.");
@@ -220,7 +219,7 @@ export default function TaskCsv({
       }}
     >
       {projects.error ? (
-        <View>
+        <View style={copyStyle.stack}>
           <Text accessibilityRole="alert">{projects.error}</Text>
           {!projects.denied && (
             <Action title="Retry projects" onPress={projects.retry} />
@@ -264,7 +263,7 @@ export default function TaskCsv({
             onPress={() => void choose()}
           />
           {shown.length > 0 && (
-            <View>
+            <View style={copyStyle.stack}>
               <Text style={ui.name}>
                 {`${shown.length} tasks ready to import`}
               </Text>

@@ -9,6 +9,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { copy as copyStyle } from "./copy";
 export function ReportField({
   label,
   value,
@@ -55,9 +56,10 @@ export function ReportField({
     );
   }
   return (
-    <View>
-      <Text>{label}</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>{label}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         keyboardType={keyboardType}
         value={value}
@@ -85,7 +87,7 @@ export function ReportChoice({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Action
         title={
           label +
@@ -113,7 +115,9 @@ export function ReportChoice({
                 }}
               />
             )}
-            ListEmptyComponent={<Text>Checking current choices…</Text>}
+            ListEmptyComponent={
+              <Text style={copyStyle.text}>Checking current choices…</Text>
+            }
           />
         </Sheet>
       )}

@@ -168,14 +168,12 @@ export default function WorkloadScreen() {
       </View>
       <View style={ui.row}>
         <Action
-          title={"Owner: " + (owner?.name ?? "All authorized owners")}
+          title={"Owner: " + (owner?.name ?? "Everyone")}
           selected={choosing === "owner"}
           onPress={() => setChoosing(choosing === "owner" ? "" : "owner")}
         />
         <Action
-          title={
-            "Department: " + (department?.name ?? "All authorized departments")
-          }
+          title={"Department: " + (department?.name ?? "All departments")}
           selected={choosing === "department"}
           onPress={() =>
             setChoosing(choosing === "department" ? "" : "department")
@@ -185,7 +183,7 @@ export default function WorkloadScreen() {
       {choosing === "owner" && (
         <View style={[ui.row, { flexWrap: "wrap" }]}>
           <Action
-            title="All authorized owners"
+            title="Everyone"
             selected={!owner}
             onPress={() => choose({ ownerId: "" })}
           />
@@ -202,7 +200,7 @@ export default function WorkloadScreen() {
       {choosing === "department" && (
         <View style={[ui.row, { flexWrap: "wrap" }]}>
           <Action
-            title="All authorized departments"
+            title="All departments"
             selected={!department}
             onPress={() => choose({ departmentId: "" })}
           />

@@ -10,6 +10,7 @@ import {
   reviewedReceiptIntent,
   type ReceiptExtraction,
 } from "../../shared/finance/assistanceIntent";
+import { copy as copyStyle } from "./copy";
 export default function FinanceReceiptReview({
   jobId,
   onClose,
@@ -70,14 +71,18 @@ export default function FinanceReceiptReview({
   };
   return (
     <Sheet title="Review extracted receipt" onClose={onClose} busy={m.busy}>
-      <Text>
+      <Text style={copyStyle.text}>
         Review fields, evidence and its current finance audience. Saving this
         draft does not submit, approve or pay it.
       </Text>
-      {q.loading && <Text>Checking current source access…</Text>}
+      {q.loading && (
+        <Text style={copyStyle.text}>Checking current source access…</Text>
+      )}
       {q.data && !q.data.result && (
         <>
-          <Text>{q.data.job.status}. Manual entry remains available.</Text>
+          <Text style={copyStyle.text}>
+            {q.data.job.status}. Manual entry remains available.
+          </Text>
           <Action
             title="Check extraction progress"
             onPress={() => void q.retry()}
@@ -86,14 +91,14 @@ export default function FinanceReceiptReview({
       )}
       {ready && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {q.data!.result!.engine} · {q.data!.result!.engineVersion} ·{" "}
             {q.data!.result!.language}
           </Text>
           {Object.entries(q.data!.result!.candidates.fields).map(
             ([field, values]) => (
               <View key={field}>
-                <Text>{field} candidates</Text>
+                <Text style={copyStyle.text}>{field} candidates</Text>
                 {values.map((value) => (
                   <Action
                     key={value}
@@ -123,6 +128,7 @@ export default function FinanceReceiptReview({
         ] as const
       ).map((key) => (
         <TextInput
+          placeholderTextColor="#6b7588"
           key={key}
           accessibilityLabel={"Reviewed " + key}
           placeholder={
@@ -141,7 +147,7 @@ export default function FinanceReceiptReview({
       ))}
       {ready && (
         <>
-          <Text>Choose reviewed destination</Text>
+          <Text style={copyStyle.text}>Choose reviewed destination</Text>
           {w.work?.departments
             .filter((d) => d.id === q.data!.job.destinationDepartmentId)
             .map((d) => (
@@ -153,7 +159,7 @@ export default function FinanceReceiptReview({
                 onPress={() => change("departmentId", d.id)}
               />
             ))}
-          <Text>Choose reviewed category</Text>
+          <Text style={copyStyle.text}>Choose reviewed category</Text>
           {w.work?.expenseCategories
             .filter((c) => c.active)
             .map((c) => (
@@ -165,7 +171,7 @@ export default function FinanceReceiptReview({
                 onPress={() => change("categoryId", c.id)}
               />
             ))}
-          <Text>Optional linked work</Text>
+          <Text style={copyStyle.text}>Optional linked work</Text>
           <NativeProjectChoice
             value={draft.projectId}
             disabled={locked}
@@ -228,8 +234,8 @@ export default function FinanceReceiptReview({
       />
       {p.data && (
         <>
-          <Text>{p.data.evidenceNotice}</Text>
-          <Text>
+          <Text style={copyStyle.text}>{p.data.evidenceNotice}</Text>
+          <Text style={copyStyle.text}>
             Current finance audience:{" "}
             {p.data.audienceUserIds
               .map(
@@ -247,7 +253,9 @@ export default function FinanceReceiptReview({
         </>
       )}
       {m.attempt && (
-        <Text>Result unknown. Retry this same frozen reviewed draft.</Text>
+        <Text style={copyStyle.text}>
+          Result unknown. Retry this same frozen reviewed draft.
+        </Text>
       )}
       <Action
         primary

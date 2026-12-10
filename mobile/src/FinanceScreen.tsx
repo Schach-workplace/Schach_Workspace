@@ -13,6 +13,7 @@ import {
 import { Action } from "./ConnectUI";
 import FinanceDraftForm from "./FinanceDraftForm";
 import { formatExactMoney } from "../../shared/finance/money";
+import { copy as copyStyle } from "./copy";
 export default function FinanceScreen() {
   const w = useWorkspace();
   const [exporting, setExporting] = useState(false);
@@ -26,7 +27,7 @@ export default function FinanceScreen() {
   return (
     <Page scroll={false} safeBottom>
       {!allowed ? (
-        <Text>
+        <Text style={copyStyle.text}>
           {ready
             ? "Your current role cannot access finance."
             : "Checking current finance access…"}
@@ -38,7 +39,7 @@ export default function FinanceScreen() {
             keyExtractor={(e) => e.id}
             contentContainerStyle={mobileUI.listContent}
             ListHeaderComponent={
-              <View>
+              <View style={copyStyle.stack}>
                 <ScreenHeading
                   title="Finance"
                   description="Track expenses from draft to payment."
@@ -72,7 +73,7 @@ export default function FinanceScreen() {
                     "void",
                   ].map((s) => ({
                     value: s,
-                    label: s === "all" ? "All authorized expenses" : s,
+                    label: s === "all" ? "All expenses" : s,
                   }))}
                   onChange={setStatus}
                 />

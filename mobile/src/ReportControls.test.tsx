@@ -38,7 +38,7 @@ it("offers actual zoned calendar selection alongside labelled manual input and k
       root.render(
         <ReportField
           {...({
-            label: "Historical start date YYYY-MM-DD",
+            label: "Start date",
             value: "2026-09-01",
             calendar: "date",
             timezone: "Asia/Kolkata",
@@ -48,7 +48,7 @@ it("offers actual zoned calendar selection alongside labelled manual input and k
       ),
     );
     const button = Array.from(c.querySelectorAll("button")).find(
-      (b) => b.textContent === "Choose Historical start date YYYY-MM-DD",
+      (b) => b.textContent === "Choose Start date",
     );
     expect(button).toBeTruthy();
     await act(async () => button!.click());
@@ -60,11 +60,7 @@ it("offers actual zoned calendar selection alongside labelled manual input and k
     expect(change).not.toHaveBeenCalled();
     await act(async () =>
       Array.from(c.querySelectorAll("button"))
-        .find(
-          (b) =>
-            b.textContent ===
-            "Confirm selected Historical start date YYYY-MM-DD",
-        )!
+        .find((b) => b.textContent === "Confirm selected Start date")!
         .click(),
     );
     expect(change).toHaveBeenCalledWith("2026-09-03");
@@ -72,7 +68,7 @@ it("offers actual zoned calendar selection alongside labelled manual input and k
       root.render(
         <ReportField
           {...({
-            label: "Historical start date YYYY-MM-DD",
+            label: "Start date",
             value: "2026-09-03",
             calendar: "date",
             timezone: "Asia/Kolkata",
@@ -99,7 +95,7 @@ it("retains an open native calendar through pending authorization and stages sel
     root = createRoot(c),
     change = vi.fn();
   const props = {
-    label: "Saved start date YYYY-MM-DD",
+    label: "Saved start date",
     value: "2026-09-01",
     calendar: "date" as const,
     timezone: "UTC",
@@ -113,7 +109,7 @@ it("retains an open native calendar through pending authorization and stages sel
     await render(false);
     await act(async () =>
       Array.from(c.querySelectorAll("button"))
-        .find((b) => b.textContent === "Choose Saved start date YYYY-MM-DD")!
+        .find((b) => b.textContent === "Choose Saved start date")!
         .click(),
     );
     expect(c.textContent).toContain("Native picker date");
@@ -124,17 +120,14 @@ it("retains an open native calendar through pending authorization and stages sel
     );
     expect(change).not.toHaveBeenCalled();
     const confirm = Array.from(c.querySelectorAll("button")).find(
-      (b) => b.textContent === "Confirm selected Saved start date YYYY-MM-DD",
+      (b) => b.textContent === "Confirm selected Saved start date",
     )!;
     expect(confirm).toBeTruthy();
     expect(confirm.disabled).toBe(true);
     await render(false);
     await act(async () =>
       Array.from(c.querySelectorAll("button"))
-        .find(
-          (b) =>
-            b.textContent === "Confirm selected Saved start date YYYY-MM-DD",
-        )!
+        .find((b) => b.textContent === "Confirm selected Saved start date")!
         .click(),
     );
     expect(change).toHaveBeenCalledWith("2026-09-03");

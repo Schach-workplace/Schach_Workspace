@@ -8,6 +8,7 @@ import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
 import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
+import { copy as copyStyle } from "./copy";
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
   const [search, setSearch] = useState("");
@@ -59,7 +60,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
                 )}
               </>
             ) : (
-              <Text>
+              <Text style={copyStyle.text}>
                 This person is unavailable in your current company scope.
               </Text>
             )

@@ -3,6 +3,7 @@ import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { Page, useWorkspace } from "../../Workspace";
 import IntelligenceScreen from "../../IntelligenceScreen";
+import { copy as copyStyle } from "../../copy";
 export default function IntelligenceRoute() {
   const w = useWorkspace();
   const params = useLocalSearchParams<{ id: string; company: string }>();
@@ -13,7 +14,8 @@ export default function IntelligenceRoute() {
       return () => setFocused(false);
     }, []),
   );
-  if (w.restoring) return <Text>Checking your session…</Text>;
+  if (w.restoring)
+    return <Text style={copyStyle.text}>Checking your session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
   if (params.company !== w.company) return <Redirect href="/(tabs)/more" />;
   if (!focused) return null;

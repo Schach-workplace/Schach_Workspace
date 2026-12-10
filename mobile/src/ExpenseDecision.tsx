@@ -4,11 +4,13 @@ import { formatExactMoney } from "../../shared/finance/money";
 import CaptureControl from "./CaptureControl";
 import { useRamInput } from "./ramInput";
 import { useEffect, useState } from "react";
-import { Button, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import { client } from "./client";
 import { readNativeDetail } from "./readScopes";
 import NativeMedia from "./Media";
 import { useWorkspace, styles, type NativeExpense } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 export default function ExpenseDecision(props: {
   expense: NativeExpense;
   onClose: () => void;
@@ -79,8 +81,10 @@ export default function ExpenseDecision(props: {
         }
       />
       {!detail ? (
-        <View>
-          <Text>{error || "Loading current finance record…"}</Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
+            {error || "Loading current finance record…"}
+          </Text>
           <Button title="Close" onPress={props.onClose} />
         </View>
       ) : (
@@ -163,16 +167,20 @@ function ExpenseDecisionBody({
   }
   return (
     <View style={styles.message}>
-      <Text>
+      <Text style={copyStyle.text}>
         {expense.title} · {expense.status} · reviewed version {expense.version}
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         {formatExactMoney(expense.amountMinor, expense.currency)} ·{" "}
         {expense.vendor} · {expense.expenseDate}
       </Text>
-      <Text>Invoice: {expense.invoiceNumber || "None"}</Text>
-      <Text>{expense.description}</Text>
-      <Text>Receipt exception: {expense.receiptExceptionReason || "None"}</Text>
+      <Text style={copyStyle.text}>
+        Invoice: {expense.invoiceNumber || "None"}
+      </Text>
+      <Text style={copyStyle.text}>{expense.description}</Text>
+      <Text style={copyStyle.text}>
+        Receipt exception: {expense.receiptExceptionReason || "None"}
+      </Text>
       {expense.receipts.map((r) => (
         <View key={r.id}>
           <Button
@@ -205,6 +213,7 @@ function ExpenseDecisionBody({
         />
       )}
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Financial decision note"
         style={styles.input}
         placeholder="Decision note / rejection reason"
@@ -213,6 +222,7 @@ function ExpenseDecisionBody({
       />
       {authority && (
         <TextInput
+          placeholderTextColor="#6b7588"
           accessibilityLabel="Explicit budget override reason"
           style={styles.input}
           placeholder="Optional explicit budget override reason"
@@ -257,11 +267,12 @@ function ExpenseDecisionBody({
         </>
       )}
       {writable && authority && !mine && expense.status === "approved" && (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             Record a completed external payment. Workspace does not send money.
           </Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Paid date"
             style={styles.input}
             placeholder="Paid date YYYY-MM-DD"
@@ -269,12 +280,14 @@ function ExpenseDecisionBody({
             onChangeText={setDate}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Payment method"
             style={styles.input}
             value={method}
             onChangeText={setMethod}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Payment reference"
             style={styles.input}
             value={reference}

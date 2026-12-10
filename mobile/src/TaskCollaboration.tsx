@@ -11,9 +11,15 @@ import {
   timeEntryBody,
   type CollaborationTask,
 } from "./taskCollaboration";
+import { copy as copyStyle } from "./copy";
 export interface CollaborationDetail extends CollaborationTask {
   id: string;
-  comments?: { id: string; body: string; userId?: string; createdAt?: string }[];
+  comments?: {
+    id: string;
+    body: string;
+    userId?: string;
+    createdAt?: string;
+  }[];
   actualHours?: number;
 }
 /**
@@ -66,7 +72,9 @@ export default function TaskCollaboration({
     pending.current = true;
     const generation = client.generation;
     const current = () =>
-      alive.current && client.generation === generation && w.company === company;
+      alive.current &&
+      client.generation === generation &&
+      w.company === company;
     setBusy(true);
     setError("");
     setNotice("");
@@ -107,12 +115,13 @@ export default function TaskCollaboration({
             {person(c.userId)}
             {c.createdAt ? " · " + new Date(c.createdAt).toLocaleString() : ""}
           </Text>
-          <Text>{c.body}</Text>
+          <Text style={copyStyle.text}>{c.body}</Text>
         </View>
       ))}
       {rights.comment && (
         <>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Write a comment"
             placeholder="Share progress, context, or a question…"
             multiline
@@ -143,6 +152,7 @@ export default function TaskCollaboration({
             Send an in-app notification to {person(task.ownerId)}.
           </Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Nudge message"
             placeholder="A quick update would help…"
             maxLength={2000}
@@ -173,6 +183,7 @@ export default function TaskCollaboration({
             {task.actualHours ? ` Logged so far: ${task.actualHours} h.` : ""}
           </Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Hours"
             keyboardType="decimal-pad"
             value={hours}
@@ -180,6 +191,7 @@ export default function TaskCollaboration({
             style={ui.input}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Work date"
             placeholder="YYYY-MM-DD"
             value={timeDate}
@@ -187,6 +199,7 @@ export default function TaskCollaboration({
             style={ui.input}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Work completed"
             placeholder="What did you work on?"
             maxLength={4000}
@@ -218,7 +231,7 @@ export default function TaskCollaboration({
           />
         </>
       )}
-      {!!notice && <Text>{notice}</Text>}
+      {!!notice && <Text style={copyStyle.text}>{notice}</Text>}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </View>
   );

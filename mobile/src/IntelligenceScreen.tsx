@@ -33,6 +33,7 @@ import IntelligenceSelection, {
 import IntelligenceResult from "./IntelligenceResult";
 import IntelligenceDraftReview from "./IntelligenceDraftReview";
 import { canonicalSelection } from "../../shared/intelligence/selection";
+import { copy as copyStyle } from "./copy";
 export default function IntelligenceScreen({
   choices = [],
   initialOperation = "summary",
@@ -283,7 +284,7 @@ export default function IntelligenceScreen({
   return (
     <View style={{ gap: 12 }}>
       <Text accessibilityRole="header">Local assistance</Text>
-      <Text>
+      <Text style={copyStyle.text}>
         {capabilities.data?.notice ??
           "Select sources explicitly. Continue normal work while local assistance is unavailable."}
       </Text>
@@ -306,7 +307,7 @@ export default function IntelligenceScreen({
       />
       {sourceRead && selected.length > 0 && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {selectedReport.error ||
             (!!proofExpiry && proofExpiry === expiredProof)
               ? "Selected report facts are unavailable. Choose the latest facts and review again."
@@ -336,7 +337,9 @@ export default function IntelligenceScreen({
       />
       {previewCurrent && preview && (
         <>
-          <Text>{preview.sources.map((s) => s.label).join(" · ")}</Text>
+          <Text style={copyStyle.text}>
+            {preview.sources.map((s) => s.label).join(" · ")}
+          </Text>
           <Action
             title="I agree to local processing of these selected sources"
             selected={optIn}
@@ -371,7 +374,7 @@ export default function IntelligenceScreen({
             onPress={() => void cancel()}
           />
           {result?.reasonCode && (
-            <Text>
+            <Text style={copyStyle.text}>
               {result.reasonCode.replaceAll("_", " ")}. Continue manually or
               reselect sources.
             </Text>
@@ -411,7 +414,7 @@ export default function IntelligenceScreen({
       )}
       {history.ready && history.data && (
         <>
-          <Text>Your local request history</Text>
+          <Text style={copyStyle.text}>Your local request history</Text>
           {history.data.jobs.map((j, i) => (
             <Action
               key={j.jobId}
@@ -431,7 +434,7 @@ export default function IntelligenceScreen({
         </>
       )}
       {error !== "" && <Text accessibilityRole="alert">{error}</Text>}
-      <Text>
+      <Text style={copyStyle.text}>
         Continue manually using the existing conversation, task, finance or
         report tools.
       </Text>

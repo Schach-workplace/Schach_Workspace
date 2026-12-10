@@ -31,6 +31,7 @@ import {
 } from "./execution";
 import type { ScheduleContext } from "../../shared/business/types";
 import { commitmentLabel } from "../../shared/business/types";
+import { copy as copyStyle } from "./copy";
 export function ExecutionField({
   label,
   value,
@@ -45,9 +46,10 @@ export function ExecutionField({
   multiline?: boolean;
 }) {
   return (
-    <View>
-      <Text>{label}</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>{label}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
@@ -64,8 +66,10 @@ export function ExecutionStatus({
   query: { loading: boolean; error?: string; retry: () => void };
 }) {
   return (
-    <View>
-      {query.loading && <Text>Checking current source access…</Text>}
+    <View style={copyStyle.stack}>
+      {query.loading && (
+        <Text style={copyStyle.text}>Checking current source access…</Text>
+      )}
       {!!query.error && (
         <>
           <Text accessibilityRole="alert">{query.error}</Text>
@@ -81,11 +85,11 @@ export function ExecutionAttempt({
   action: ReturnType<typeof useExecutionMutation>;
 }) {
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {!!action.error && <Text accessibilityRole="alert">{action.error}</Text>}
       {!!action.attempt && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             The result may already exist. Retry the frozen submission, or
             abandon it deliberately before authoring another.
           </Text>
@@ -133,7 +137,7 @@ export function NativeDeadline({
     if (e instanceof DeadlineChoiceError) choices = e.candidates;
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {onTimezone && (
         <ExecutionField
           label="Commitment timezone"
@@ -175,7 +179,7 @@ export function NativeProjects() {
   const w = useWorkspace();
   const q = useExecutionRead<{ projects: ExecutionProject[] }>("/projects");
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>Projects</Text>
       <ExecutionStatus query={q} />
       {q.data?.projects.map((p) => (
@@ -191,7 +195,7 @@ export function NativeProjects() {
         />
       ))}
       {q.ready && !q.data?.projects.length && (
-        <Text>No authorized projects.</Text>
+        <Text style={copyStyle.text}>No authorized projects.</Text>
       )}
     </View>
   );
@@ -199,19 +203,23 @@ export function NativeProjects() {
 export function NativeImpact({ id }: { id: string }) {
   const q = useExecutionRead<TaskImpactView>(`/tasks/${id}/impact`);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>Dependency impact</Text>
       <ExecutionStatus query={q} />
       {q.data && (
         <>
-          <Text>{q.data.notice}</Text>
+          <Text style={copyStyle.text}>{q.data.notice}</Text>
           {q.data.nodes.map((n) => (
             <View key={n.id}>
-              <Text>
+              <Text style={copyStyle.text}>
                 {n.code} · {n.title}
               </Text>
-              <Text>Original: {commitmentLabel(n.originalCommitment)}</Text>
-              <Text>Current: {commitmentLabel(n.currentCommitment)}</Text>
+              <Text style={copyStyle.text}>
+                Original: {commitmentLabel(n.originalCommitment)}
+              </Text>
+              <Text style={copyStyle.text}>
+                Current: {commitmentLabel(n.currentCommitment)}
+              </Text>
             </View>
           ))}
           {q.data.edges.map((e) => (
@@ -327,9 +335,9 @@ export function NativeSchedule({
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>Reviewed schedule</Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Review original, current and proposed commitments. Cancel changes no
         tasks.
       </Text>
@@ -373,7 +381,7 @@ export function NativeSchedule({
                     );
                   }}
                 />
-                <Text>
+                <Text style={copyStyle.text}>
                   Original:{" "}
                   {ready &&
                     commitmentLabel({
@@ -386,7 +394,7 @@ export function NativeSchedule({
                       dueTimezone: t?.originalDueTimezone,
                     })}
                 </Text>
-                <Text>
+                <Text style={copyStyle.text}>
                   Current:{" "}
                   {ready &&
                     commitmentLabel({
@@ -512,23 +520,33 @@ export function NativeSchedule({
           <ExecutionStatus query={q} />
           {q.data && (
             <>
-              <Text>Expires: {q.data.proposal.expiresAt}</Text>
-              <Text>{q.data.proposal.notice}</Text>
+              <Text style={copyStyle.text}>
+                Expires: {q.data.proposal.expiresAt}
+              </Text>
+              <Text style={copyStyle.text}>{q.data.proposal.notice}</Text>
               {q.data.proposal.rows.map((r) => (
                 <View key={r.taskId}>
-                  <Text>{r.title}</Text>
-                  <Text>Original: {commitmentLabel(r.original)}</Text>
-                  <Text>Before preview: {commitmentLabel(r.before)}</Text>
-                  <Text>Current: {commitmentLabel(r.current)}</Text>
-                  <Text>Proposed: {commitmentLabel(r.after)}</Text>
-                  <Text>Reason: {r.reason}</Text>
+                  <Text style={copyStyle.text}>{r.title}</Text>
+                  <Text style={copyStyle.text}>
+                    Original: {commitmentLabel(r.original)}
+                  </Text>
+                  <Text style={copyStyle.text}>
+                    Before preview: {commitmentLabel(r.before)}
+                  </Text>
+                  <Text style={copyStyle.text}>
+                    Current: {commitmentLabel(r.current)}
+                  </Text>
+                  <Text style={copyStyle.text}>
+                    Proposed: {commitmentLabel(r.after)}
+                  </Text>
+                  <Text style={copyStyle.text}>Reason: {r.reason}</Text>
                 </View>
               ))}
               {q.data.proposal.advisories.map((a) => (
                 <Text key={a}>{a}</Text>
               ))}
               {q.data.proposal.expired && (
-                <Text>
+                <Text style={copyStyle.text}>
                   This preview expired. Inspect and make a fresh preview.
                 </Text>
               )}
@@ -544,7 +562,9 @@ export function NativeSchedule({
                     : "Confirm reviewed schedule"
                 }
                 disabled={
-                  !ready || apply.busy || (q.data.proposal.expired && !apply.attempt)
+                  !ready ||
+                  apply.busy ||
+                  (q.data.proposal.expired && !apply.attempt)
                 }
                 primary
                 onPress={() =>
@@ -618,7 +638,7 @@ function ScheduleDeadline({
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <NativeDeadline
         timezone={zone}
         onTimezone={(zone) => publish(row.dueDate, time, "", zone)}
@@ -696,7 +716,7 @@ export function NativeTemplates({
       void Promise.resolve().then(() => scrubTemplate());
   }, [source.denied, p.denied]);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>
         {task ? "Reusable checklist" : "Task templates"}
       </Text>
@@ -715,8 +735,10 @@ export function NativeTemplates({
       ))}
       {source.data && (
         <>
-          <Text>{source.data.template.description}</Text>
-          <Text>{source.data.template.defaults.checklist.join("\n")}</Text>
+          <Text style={copyStyle.text}>{source.data.template.description}</Text>
+          <Text style={copyStyle.text}>
+            {source.data.template.defaults.checklist.join("\n")}
+          </Text>
           {!task && (
             <>
               <Action
@@ -780,14 +802,16 @@ export function NativeTemplates({
             </>
           )}
           {task && task.status === "done" && (
-            <Text>
+            <Text style={copyStyle.text}>
               Accepted work must be reopened through its existing review
               workflow before changing structure.
             </Text>
           )}
           {source.data && (preview || task || action.attempt) && (
             <>
-              <Text>Review concrete values before confirming.</Text>
+              <Text style={copyStyle.text}>
+                Review concrete values before confirming.
+              </Text>
               {preview?.unresolved.map((v) => (
                 <Text key={v}>Required choice: {v}</Text>
               ))}
@@ -833,7 +857,7 @@ export function NativeTemplates({
                     }
                     disabled={locked}
                   />
-                  <Text>
+                  <Text style={copyStyle.text}>
                     {reviewedFields.requiresApproval
                       ? "Independent review is required."
                       : "No independent approval required by these defaults."}
@@ -1053,8 +1077,8 @@ function NativeTemplateForm({
           },
   });
   return (
-    <View>
-      <Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>
         {template
           ? "Edit captured template version " + version
           : "New template"}
@@ -1307,8 +1331,8 @@ export function NativeProjectChoice({
   const [error, setError] = useState("");
   const capture = useExecutionGuard("project-choice");
   return (
-    <View>
-      <Text>Selected project</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>Selected project</Text>
       <ExecutionStatus query={q} />
       <Action
         title="Independent task"

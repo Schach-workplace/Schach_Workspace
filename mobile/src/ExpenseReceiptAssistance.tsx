@@ -6,6 +6,7 @@ import { Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import FinanceReceiptReview from "./FinanceReceiptReview";
+import { copy as copyStyle } from "./copy";
 export default function ExpenseReceiptAssistance({
   expenseId,
   receiptId,
@@ -45,10 +46,12 @@ export default function ExpenseReceiptAssistance({
   const current = q.data?.expense;
   const exists = current?.receipts.some((r) => r.id === receiptId);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {q.ready && exists && (
         <>
-          <Text>Choose reviewed extraction destination</Text>
+          <Text style={copyStyle.text}>
+            Choose reviewed extraction destination
+          </Text>
           {w.work?.departments
             .filter((d) => authority || d.id === w.work?.me.departmentId)
             .map((d) => (
@@ -79,7 +82,7 @@ export default function ExpenseReceiptAssistance({
                 .catch(() => {})
             }
           />
-          <Text>{done}</Text>
+          <Text style={copyStyle.text}>{done}</Text>
           <Action
             title="Use local extraction and review all candidates"
             selected={optIn}
@@ -122,7 +125,7 @@ export default function ExpenseReceiptAssistance({
           />
         </>
       )}
-      {job && (
+      {!!job && (
         <FinanceReceiptReview
           jobId={job}
           onClose={() => setJob("")}

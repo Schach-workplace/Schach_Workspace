@@ -11,6 +11,7 @@ import { isRunningInExpoGo } from "expo";
 import { Page, useWorkspace, styles } from "./Workspace";
 import { Action } from "./ConnectUI";
 import { client } from "./client";
+import { copy as copyStyle } from "./copy";
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -63,7 +64,7 @@ export default function AccountScreen() {
   if (!w.foreground || disclosedScope !== scope)
     return (
       <Page>
-        <Text>Checking current account access.</Text>
+        <Text style={copyStyle.text}>Checking current account access.</Text>
       </Page>
     );
   return (
@@ -77,7 +78,7 @@ export default function AccountScreen() {
           Notifications
         </Text>
         {isRunningInExpoGo() ? (
-          <Text>
+          <Text style={copyStyle.text}>
             Push notifications are unavailable in Expo Go. Inbox updates still
             refresh while Workspace is open.
           </Text>
@@ -107,6 +108,7 @@ export default function AccountScreen() {
               }
             />
             <TextInput
+              placeholderTextColor="#6b7588"
               style={styles.input}
               accessibilityLabel="Quiet hours start"
               placeholder="Quiet hours start HH:MM"
@@ -114,6 +116,7 @@ export default function AccountScreen() {
               onChangeText={setQuietStart}
             />
             <TextInput
+              placeholderTextColor="#6b7588"
               style={styles.input}
               accessibilityLabel="Quiet hours end"
               placeholder="Quiet hours end HH:MM"
@@ -141,7 +144,7 @@ export default function AccountScreen() {
         />
         {devices.map((d) => (
           <View key={d.id}>
-            <Text>
+            <Text style={copyStyle.text}>
               {d.name} · {d.platform} · {d.active ? "Active" : "Revoked"}
             </Text>
             {d.active && (
@@ -173,6 +176,7 @@ export default function AccountScreen() {
           Authenticator protection
         </Text>
         <TextInput
+          placeholderTextColor="#6b7588"
           style={styles.input}
           accessibilityLabel="Current password for authenticator"
           secureTextEntry
@@ -193,12 +197,13 @@ export default function AccountScreen() {
           }
         />
         {!!secret && (
-          <View>
+          <View style={copyStyle.stack}>
             <Text selectable>{secret}</Text>
-            <Text>
+            <Text style={copyStyle.text}>
               Add this secret to your authenticator, then enter a current code.
             </Text>
             <TextInput
+              placeholderTextColor="#6b7588"
               style={styles.input}
               accessibilityLabel="Authenticator confirmation code"
               value={code}
@@ -223,8 +228,10 @@ export default function AccountScreen() {
           </View>
         )}
         {recovery.length > 0 && (
-          <View>
-            <Text>Store these single-use recovery codes privately.</Text>
+          <View style={copyStyle.stack}>
+            <Text style={copyStyle.text}>
+              Store these single-use recovery codes privately.
+            </Text>
             {recovery.map((c) => (
               <Text selectable key={c}>
                 {c}

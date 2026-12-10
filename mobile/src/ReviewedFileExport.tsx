@@ -5,6 +5,7 @@ import { useWorkspace } from "./Workspace";
 import { useExecutionRead, useExecutionGuard } from "./execution";
 import { client } from "./client";
 import { shareDocument } from "./shareDocument";
+import { copy as copyStyle } from "./copy";
 export default function ReviewedFileExport<T extends object>({
   title,
   path,
@@ -82,9 +83,11 @@ export default function ReviewedFileExport<T extends object>({
         it after your access is revoked.
       </Text>
       {!q.ready || !q.data ? (
-        <Text>{q.error || "Checking current source access…"}</Text>
+        <Text style={copyStyle.text}>
+          {q.error || "Checking current source access…"}
+        </Text>
       ) : (
-        <View>
+        <View style={copyStyle.stack}>
           {summarize(q.data).map((s, i) => (
             <Text key={i} style={ui.subtitle}>
               {s}

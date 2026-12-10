@@ -146,7 +146,13 @@ function useController() {
   const [selected, setSelected] = useState("");
   const [work, setWork] = useState<WorkData | null>(null);
   const [inbox, setInbox] = useState<
-    { eventId: string; conversationId: string; read: boolean; kind?: string }[]
+    {
+      eventId: string;
+      conversationId: string;
+      read: boolean;
+      kind?: string;
+      createdAt?: string;
+    }[]
   >([]);
   const [foreground, setForeground] = useState(
     AppState.currentState === "active",

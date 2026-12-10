@@ -25,6 +25,7 @@ import {
   PeopleMembershipFields,
   SessionEffect,
 } from "./PeopleControls";
+import { copy as copyStyle } from "./copy";
 export default function AccessReview() {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -122,11 +123,13 @@ export default function AccessReview() {
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text>Checking current company authority…</Text>
+        <Text style={copyStyle.text}>Checking current company authority…</Text>
       </View>
       {unknown ? (
         <>
-          <Text>The captured completion may already have succeeded.</Text>
+          <Text style={copyStyle.text}>
+            The captured completion may already have succeeded.
+          </Text>
           <Action
             title="Retry the same submission"
             disabled={!ready || action.busy}
@@ -144,7 +147,7 @@ export default function AccessReview() {
         <>
           {ready && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 Access attestation completed. Handover is recorded separately.
               </Text>
               {done.decisions.map((d) => (
@@ -198,7 +201,7 @@ export default function AccessReview() {
             return (
               <View key={d.userId}>
                 <PeopleProjection current={ready}>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     {p?.name} · {p?.role}
                   </Text>
                 </PeopleProjection>
@@ -249,10 +252,12 @@ export default function AccessReview() {
               </View>
             );
           })}
-          <Text>Filtered members remain in the complete captured review.</Text>
+          <Text style={copyStyle.text}>
+            Filtered members remain in the complete captured review.
+          </Text>
           {draft.decisions.some((d) => d.action === "revoke_access") && (
             <>
-              <Text>{directRevocationCopy}</Text>
+              <Text style={copyStyle.text}>{directRevocationCopy}</Text>
               <Action
                 title="I confirm the explicit company access revocations"
                 selected={confirmed}
@@ -273,7 +278,7 @@ export default function AccessReview() {
           />
           {current && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 Captured review version {current.version}. Pending departures do
                 not certify a completed handover.
               </Text>

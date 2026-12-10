@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
 import { client } from "./client";
 import { Action, ui } from "./ConnectUI";
+import { copy as copyStyle } from "./copy";
 interface Source {
   messageId: string;
   revision: number;
@@ -63,14 +64,14 @@ export default function LinkedWork({
     };
   }, [w.company, conversation, w.foreground, w.recordEpoch]);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>Current linked work</Text>
       <Text style={ui.subtitle}>
         Source and task access are checked independently.
       </Text>
       {rows.map(({ task, sources }) => (
         <View key={task.id}>
-          <Text>
+          <Text style={copyStyle.text}>
             {task.title} · {task.status} · {task.dueDate || "No deadline"}
           </Text>
           <Action
@@ -88,7 +89,7 @@ export default function LinkedWork({
           />
           {sources.map((s) => (
             <View key={s.messageId}>
-              <Text>
+              <Text style={copyStyle.text}>
                 {s.outOfDate
                   ? "Source changed; published excerpt remains its reviewed revision."
                   : "Published source is current."}{" "}
@@ -102,7 +103,7 @@ export default function LinkedWork({
           ))}
         </View>
       ))}
-      {error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </View>
   );
 }

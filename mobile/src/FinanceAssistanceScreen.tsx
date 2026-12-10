@@ -24,6 +24,7 @@ import FinanceReceiptReview from "./FinanceReceiptReview";
 import FinanceStatementReview from "./FinanceStatementReview";
 import FinanceDuplicateReview from "./FinanceDuplicateReview";
 import FinanceReconciliation from "./FinanceReconciliation";
+import { copy as copyStyle } from "./copy";
 export default function FinanceAssistanceScreen({
   initialJob = "",
   initialIntake = "",
@@ -193,22 +194,24 @@ export default function FinanceAssistanceScreen({
     <Page scroll={false} safeBottom>
       <Text style={styles.heading}>Finance assistance</Text>
       {!ready ? (
-        <Text>Checking current finance access…</Text>
+        <Text style={copyStyle.text}>Checking current finance access…</Text>
       ) : w.work?.me.role === "viewer" ? (
-        <Text>Your role cannot access finance.</Text>
+        <Text style={copyStyle.text}>Your role cannot access finance.</Text>
       ) : (
         <>
           <FlatList
             data={list.data?.items ?? []}
             keyExtractor={(i) => i.id}
             ListHeaderComponent={
-              <View>
-                <Text>
+              <View style={copyStyle.stack}>
+                <Text style={copyStyle.text}>
                   Manual finance remains available. Extraction candidates
                   require human review; statement associations never pay
                   expenses.
                 </Text>
-                <Text>Receipt destination department</Text>
+                <Text style={copyStyle.text}>
+                  Receipt destination department
+                </Text>
                 {w.work?.departments
                   .filter((d) => authority || d.id === w.work?.me.departmentId)
                   .map((d) => (
@@ -266,12 +269,12 @@ export default function FinanceAssistanceScreen({
                 <Text accessibilityRole="alert">
                   {error || m.error || list.error}
                 </Text>
-                <Text>Your current private sources</Text>
+                <Text style={copyStyle.text}>Your current private sources</Text>
               </View>
             }
             renderItem={({ item: i }) => (
               <View style={styles.message}>
-                <Text>
+                <Text style={copyStyle.text}>
                   {i.fileName || "Camera reservation"} · {i.state}
                 </Text>
                 <Action
@@ -281,8 +284,8 @@ export default function FinanceAssistanceScreen({
               </View>
             )}
             ListFooterComponent={
-              <View>
-                <Text>Your extraction requests</Text>
+              <View style={copyStyle.stack}>
+                <Text style={copyStyle.text}>Your extraction requests</Text>
                 {jobs.data?.items.map((j) => (
                   <Action
                     key={j.id}

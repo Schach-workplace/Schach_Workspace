@@ -3,6 +3,7 @@ import { useState, useCallback } from "react";
 import { Text } from "react-native";
 import { useWorkspace } from "../Workspace";
 import DeadlineAgenda from "../DeadlineAgenda";
+import { copy as copyStyle } from "../copy";
 export default function Route() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ company: string }>();
@@ -14,10 +15,10 @@ export default function Route() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring) return <Text>Checking session…</Text>;
+  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
   if (p.company !== w.company) return <Redirect href="/(tabs)/work" />;
   if (!w.foreground || !w.work)
-    return <Text>Checking current company access…</Text>;
+    return <Text style={copyStyle.text}>Checking current company access…</Text>;
   return <DeadlineAgenda key={w.company + ":" + w.session.user.id} />;
 }

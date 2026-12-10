@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { FlatList, Text, TextInput, View } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { selectablePeople, type SelectablePerson } from "./personSelection";
+import { copy as copyStyle } from "./copy";
 export default function PersonPicker({
   people,
   value,
@@ -37,7 +38,7 @@ export default function PersonPicker({
     if (authorized && value && !valid) invalidate();
   }, [value, valid, authorized]);
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Action
         title={label + ": " + (selected?.name ?? "Choose person")}
         disabled={disabled || !authorized}
@@ -54,6 +55,7 @@ export default function PersonPicker({
           onClose={() => setOpen(false)}
         >
           <TextInput
+            placeholderTextColor="#6b7588"
             autoFocus
             accessibilityLabel={"Find " + label.toLowerCase()}
             value={query}
@@ -78,7 +80,9 @@ export default function PersonPicker({
             }
             keyExtractor={(p) => p.id}
             keyboardShouldPersistTaps="handled"
-            ListEmptyComponent={<Text>No authorized people match.</Text>}
+            ListEmptyComponent={
+              <Text style={copyStyle.text}>No authorized people match.</Text>
+            }
             renderItem={({ item: p }) => (
               <Action
                 title={

@@ -19,6 +19,7 @@ import {
   PeopleMembershipFields,
 } from "./PeopleControls";
 import type { TaskTemplateView } from "../../shared/business/types";
+import { copy as copyStyle } from "./copy";
 export default function PeoplePresetEditor() {
   const context = usePeopleRead<PeopleContext>("/people/context");
   const list = usePeopleRead<{ items: PeoplePreset[] }>("/people/presets");
@@ -93,11 +94,13 @@ export default function PeoplePresetEditor() {
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text>Checking current preset access…</Text>
+        <Text style={copyStyle.text}>Checking current preset access…</Text>
       </View>
       <Text accessibilityLiveRegion="polite">{error || action.error}</Text>
       {saved && ready && (
-        <Text>Preset saved. Select it to inspect its current version.</Text>
+        <Text style={copyStyle.text}>
+          Preset saved. Select it to inspect its current version.
+        </Text>
       )}
       {
         <PeopleProjection current={ready}>
@@ -136,7 +139,7 @@ export default function PeoplePresetEditor() {
         context={context.data}
         disabled={locked}
       />
-      <Text>Optional starting task templates</Text>
+      <Text style={copyStyle.text}>Optional starting task templates</Text>
       {templates.ready &&
         templates.data?.templates
           .filter((t) => t.kind === "task" && !t.archived)
@@ -156,7 +159,7 @@ export default function PeoplePresetEditor() {
               }
             />
           ))}
-      {draft.id && (
+      {!!draft.id && (
         <Action
           title="Archive this preset"
           selected={draft.archived}
@@ -164,7 +167,7 @@ export default function PeoplePresetEditor() {
           onPress={() => setDraft({ ...draft, archived: !draft.archived })}
         />
       )}
-      <View>
+      <View style={copyStyle.stack}>
         <Action
           title={
             action.attempt

@@ -15,6 +15,7 @@ import {
   DeadlineChoiceError,
 } from "./workDates";
 import type { MeasuredGoal, GoalDetail } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 export default function GoalMetadataForm({
   item,
   ready,
@@ -177,15 +178,16 @@ export default function GoalMetadataForm({
       onClose={onClose}
       busy={action.busy}
     >
-      <Text>
+      <Text style={copyStyle.text}>
         Current result changes only through an explicit, reasoned measurement.
         Unit changes require a new measurement in the same transaction.
       </Text>
       {(["name", "description", "unit", "baseline", "target"] as const).map(
         (k) => (
           <View key={k}>
-            <Text>{k}</Text>
+            <Text style={copyStyle.text}>{k}</Text>
             <TextInput
+              placeholderTextColor="#6b7588"
               accessibilityLabel={"Goal " + k}
               style={ui.input}
               value={ready || draft.authored ? draft[k] : ""}
@@ -202,7 +204,7 @@ export default function GoalMetadataForm({
         authorized={ready}
         onChange={(id) => set("ownerId", id)}
       />
-      <Text>Department</Text>
+      <Text style={copyStyle.text}>Department</Text>
       <View style={ui.row}>
         <Action
           title="Company"
@@ -226,7 +228,7 @@ export default function GoalMetadataForm({
         label="Goal target date"
         onChange={(v) => set("dueDate", v.date)}
       />
-      <Text>Contributing tasks</Text>
+      <Text style={copyStyle.text}>Contributing tasks</Text>
       {(ready ? w.work?.tasks : [])?.map((t) => (
         <Action
           key={t.id}
@@ -244,8 +246,9 @@ export default function GoalMetadataForm({
       ))}
       {item && (
         <>
-          <Text>Metadata reason</Text>
+          <Text style={copyStyle.text}>Metadata reason</Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Goal metadata reason"
             value={draft.reason}
@@ -260,8 +263,9 @@ export default function GoalMetadataForm({
       )}
       {need && (
         <>
-          <Text>Initial or new measured value</Text>
+          <Text style={copyStyle.text}>Initial or new measured value</Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Initial measured value"
             style={ui.input}
             keyboardType="decimal-pad"
@@ -288,8 +292,11 @@ export default function GoalMetadataForm({
                 selected={draft.instant === at}
               />
             ))}
-          <Text>Measurement reason shared with goal audience</Text>
+          <Text style={copyStyle.text}>
+            Measurement reason shared with goal audience
+          </Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Initial measurement reason"
             value={draft.measurementReason}
@@ -297,7 +304,7 @@ export default function GoalMetadataForm({
           />
         </>
       )}
-      <Text>{error || action.error}</Text>
+      <Text style={copyStyle.text}>{error || action.error}</Text>
       {action.attempt && (
         <Action
           title="Discard submitted intent and edit"

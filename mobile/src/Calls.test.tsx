@@ -70,7 +70,9 @@ vi.mock("@livekit/react-native", () => ({
   isTrackReference: () => true,
   useTracks: () => [],
   useLocalParticipant: () => env.participant,
-  useRoomContext: () => ({ localParticipant: env.participant.localParticipant }),
+  useRoomContext: () => ({
+    localParticipant: env.participant.localParticipant,
+  }),
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
@@ -89,6 +91,10 @@ vi.mock("react-native", () => ({
       },
       title,
     ),
+}));
+// Button now comes from the shared compat component; reuse this file's Button mock.
+vi.mock("./ButtonCompat", async () => ({
+  Button: ((await import("react-native")) as any).Button,
 }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 function workspace(overrides: Record<string, unknown> = {}) {
@@ -123,7 +129,8 @@ function button(title: string) {
   const found = [...container.querySelectorAll("button")].find(
     (b) => b.textContent === title,
   );
-  if (!found) throw Error("Missing button " + title + ": " + container.textContent);
+  if (!found)
+    throw Error("Missing button " + title + ": " + container.textContent);
   return found as HTMLButtonElement;
 }
 async function press(title: string) {
@@ -143,7 +150,11 @@ beforeEach(() => {
   env.respond = (path, method) => {
     if (method === "POST" && path.endsWith("/calls")) return { id: "call-1" };
     if (path.endsWith("/token"))
-      return { token: "t", url: "wss://x", call: { id: "call-1", kind: "audio", version: 1 } };
+      return {
+        token: "t",
+        url: "wss://x",
+        call: { id: "call-1", kind: "audio", version: 1 },
+      };
     return { calls: [] };
   };
   workspace();
@@ -158,12 +169,21 @@ it("plans retries only for the same scope, conversation and kind", () => {
   const attempt = createPendingCall(scope, "c", "a", "audio", "k");
   expect(Object.isFrozen(attempt.body)).toBe(true);
   expect(attempt.path).toBe("/companies/c/conversations/a/calls");
-  expect(planCallStart(attempt, scope, "a", "audio")).toEqual({ type: "retry", attempt });
+  expect(planCallStart(attempt, scope, "a", "audio")).toEqual({
+    type: "retry",
+    attempt,
+  });
   expect(planCallStart(attempt, scope, "a", "video").type).toBe("conflict");
   expect(planCallStart(attempt, scope, "b", "audio").type).toBe("conflict");
-  expect(planCallStart(attempt, callScope("e", "d", "u", 1), "a", "video")).toEqual({ type: "new" });
-  expect(planCallStart(attempt, callScope("e", "c", "v", 1), "a", "audio")).toEqual({ type: "new" });
-  expect(planCallStart(attempt, callScope("e", "c", "u", 2), "a", "audio")).toEqual({ type: "new" });
+  expect(
+    planCallStart(attempt, callScope("e", "d", "u", 1), "a", "video"),
+  ).toEqual({ type: "new" });
+  expect(
+    planCallStart(attempt, callScope("e", "c", "v", 1), "a", "audio"),
+  ).toEqual({ type: "new" });
+  expect(
+    planCallStart(attempt, callScope("e", "c", "u", 2), "a", "audio"),
+  ).toEqual({ type: "new" });
   expect(planCallStart(null, scope, "a", "audio")).toEqual({ type: "new" });
 });
 
@@ -174,15 +194,23 @@ it("does not silently re-send a failed attempt for a different call and retries 
   await render();
   await press("Audio call");
   expect(posts()).toEqual([
-    { path: "/companies/c/conversations/a/calls", method: "POST", body: { kind: "audio", retryKey: "key-1" } },
+    {
+      path: "/companies/c/conversations/a/calls",
+      method: "POST",
+      body: { kind: "audio", retryKey: "key-1" },
+    },
   ]);
-  expect(container.textContent).toContain("Your audio call in Alpha did not start");
+  expect(container.textContent).toContain(
+    "Your audio call in Alpha did not start",
+  );
   // The user moves to another conversation and asks for a video call.
   workspace({ selected: "b" });
   await render();
   await press("Video call");
   expect(posts()).toHaveLength(1);
-  expect(container.textContent).toContain("before starting a video call in Beta");
+  expect(container.textContent).toContain(
+    "before starting a video call in Beta",
+  );
   // Explicit retry re-sends exactly the original kind, conversation and key.
   await press("Retry audio call");
   expect(posts()).toHaveLength(2);
@@ -202,7 +230,9 @@ it("retries the same call with the same key and joins the already-created call",
   env.mic = { granted: false, canAskAgain: true };
   await render();
   await press("Audio call");
-  expect(env.w.setError).toHaveBeenLastCalledWith("Microphone permission is required to join a call.");
+  expect(env.w.setError).toHaveBeenLastCalledWith(
+    "Microphone permission is required to join a call.",
+  );
   env.mic = { granted: true, canAskAgain: true };
   await press("Audio call");
   // The call was already created, so it is not re-created. Permission is asked
@@ -238,11 +268,17 @@ it("requests camera permission only for video calls with specific denial message
   await requestCallPermissions("audio");
   expect(env.cameraRequests).toBe(0);
   env.camera = { granted: false, canAskAgain: true };
-  await expect(requestCallPermissions("video")).rejects.toThrow("Camera permission is required for video calls");
+  await expect(requestCallPermissions("video")).rejects.toThrow(
+    "Camera permission is required for video calls",
+  );
   env.camera = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(/Enable it in device Settings/);
+  await expect(requestCallPermissions("video")).rejects.toThrow(
+    /Enable it in device Settings/,
+  );
   env.mic = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(/Microphone access is off/);
+  await expect(requestCallPermissions("video")).rejects.toThrow(
+    /Microphone access is off/,
+  );
 });
 
 it("offers a conversation picker, explains a missing device and refreshes active calls while focused", async () => {
@@ -279,7 +315,11 @@ it("offers a conversation picker, explains a missing device and refreshes active
 });
 
 it("shows camera controls only in video calls and reflects the actual local track state", async () => {
-  const call = { token: "t", url: "u", call: { id: "1", kind: "audio", version: 1 } };
+  const call = {
+    token: "t",
+    url: "u",
+    call: { id: "1", kind: "audio", version: 1 },
+  };
   workspace({ call });
   await render(createElement(ActiveCall));
   expect(container.textContent).toContain("Mute microphone");
@@ -288,10 +328,16 @@ it("shows camera controls only in video calls and reflects the actual local trac
   env.participant.isCameraEnabled = false;
   await render(createElement(ActiveCall));
   expect(container.textContent).toContain("Start camera");
-  env.participant.localParticipant.setCameraEnabled.mockRejectedValueOnce(Error("Camera busy"));
+  env.participant.localParticipant.setCameraEnabled.mockRejectedValueOnce(
+    Error("Camera busy"),
+  );
   await press("Start camera");
-  expect(env.w.setError).toHaveBeenCalledWith("Could not change the camera: Camera busy");
-  expect(container.querySelector('[role="alert"]')?.textContent).toContain("Camera busy");
+  expect(env.w.setError).toHaveBeenCalledWith(
+    "Could not change the camera: Camera busy",
+  );
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+    "Camera busy",
+  );
   env.participant.isCameraEnabled = true;
   env.participant.isMicrophoneEnabled = false;
   await render(createElement(ActiveCall));

@@ -1,6 +1,7 @@
 import { captureImage, captureOwner } from "./capture";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Button, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import * as Picker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { File, Paths } from "expo-file-system";
@@ -14,6 +15,7 @@ import {
   useAudioPlayer,
 } from "expo-audio";
 import { client } from "./client";
+import { copy as copyStyle } from "./copy";
 /** Only audio and video selections have something to play back. */
 export function playablePreview(mime: string | undefined) {
   return !!mime && (mime.startsWith("audio/") || mime.startsWith("video/"));
@@ -290,7 +292,7 @@ function Media({
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Button
         title="Take photo"
         disabled={disabled || busy || retry || recording || picking || !!file}
@@ -312,8 +314,8 @@ function Media({
         onPress={() => void voice().catch((e) => setError(e.message))}
       />
       {file && (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             {name} · {file.size} bytes
           </Text>
           {selected?.mime.startsWith("image/") && (

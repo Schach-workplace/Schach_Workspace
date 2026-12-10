@@ -7,6 +7,7 @@ import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import GoalMetadataForm from "./GoalMetadataForm";
 import type { MeasuredGoal } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 export default function GoalsScreen() {
   const w = useWorkspace();
   const q = useExecutionRead<{ goals: MeasuredGoal[] }>("/goals");
@@ -30,7 +31,7 @@ export default function GoalsScreen() {
         data={q.ready ? (q.data?.goals ?? []) : []}
         keyExtractor={(g) => g.id}
         ListEmptyComponent={
-          <Text>
+          <Text style={copyStyle.text}>
             {q.error ??
               (q.ready
                 ? "No goals in current scope."
@@ -42,7 +43,7 @@ export default function GoalsScreen() {
             <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
               {g.name}
             </Text>
-            <Text>
+            <Text style={copyStyle.text}>
               Current: {g.current} {g.unit} · Baseline: {g.baseline} · Target:{" "}
               {g.target}
               {g.target < g.baseline ? " · Lower is better" : ""}

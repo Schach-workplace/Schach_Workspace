@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Text } from "react-native";
 import { Page, useWorkspace } from "../../Workspace";
 import IntakeQueue from "../../Intake";
+import { copy as copyStyle } from "../../copy";
 export default function IntakeRoute() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ id: string; company: string }>();
@@ -14,11 +15,11 @@ export default function IntakeRoute() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring) return <Text>Checking session…</Text>;
+  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== p.company) return <Redirect href="/(tabs)/work" />;
   if (!w.foreground || !w.work)
-    return <Text>Checking current company access…</Text>;
+    return <Text style={copyStyle.text}>Checking current company access…</Text>;
   return (
     <Page>
       <IntakeQueue

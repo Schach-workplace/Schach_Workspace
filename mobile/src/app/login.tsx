@@ -7,6 +7,7 @@ import { configuredServer, serverHost } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame from "../LoginFrame";
 import { colors, typeScale } from "../mobileTheme";
+import { copy as copyStyle } from "../copy";
 export default function Login() {
   const w = useWorkspace();
   // Distribution builds sign in to the configured server; only development
@@ -30,6 +31,7 @@ export default function Login() {
       {custom && <Text style={s.label}>Company server</Text>}
       {custom ? (
         <TextInput
+          placeholderTextColor="#6b7588"
           style={ui.input}
           accessibilityLabel="Company server"
           placeholder="https://workspace.example.in"
@@ -49,9 +51,10 @@ export default function Login() {
           onPress={() => setCustom(true)}
         />
       )}
-      <View>
+      <View style={copyStyle.stack}>
         <Text style={s.label}>Email</Text>
         <TextInput
+          placeholderTextColor="#6b7588"
           style={ui.input}
           accessibilityLabel="Email"
           placeholder="you@company.com"
@@ -65,9 +68,10 @@ export default function Login() {
           onChangeText={setEmail}
         />
       </View>
-      <View>
+      <View style={copyStyle.stack}>
         <Text style={s.label}>Password</Text>
         <TextInput
+          placeholderTextColor="#6b7588"
           style={ui.input}
           accessibilityLabel="Password"
           placeholder="Your password"
@@ -100,6 +104,7 @@ export default function Login() {
           </Text>
           <Text style={s.label}>Authenticator code</Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Authenticator code"
             autoComplete="one-time-code"
@@ -113,6 +118,7 @@ export default function Login() {
           />
           <Text style={s.label}>Recovery code</Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             style={ui.input}
             accessibilityLabel="Recovery code"
             autoCapitalize="none"

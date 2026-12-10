@@ -122,9 +122,7 @@ it("filters visible exact-money records and explains an empty status without any
     expect(h.push).not.toHaveBeenCalled();
     await act(async () =>
       [...node.querySelectorAll("button")]
-        .find(
-          (b) => b.getAttribute("aria-label") === "All authorized expenses",
-        )!
+        .find((b) => b.getAttribute("aria-label") === "All expenses")!
         .click(),
     );
     await act(async () =>

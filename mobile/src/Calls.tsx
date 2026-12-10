@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Button, NativeModules, Platform, Text, View } from "react-native";
+import { NativeModules, Platform, Text, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
@@ -16,6 +17,7 @@ import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { useWorkspace, type CallConnection } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 
 export type CallKind = "audio" | "video";
 
@@ -152,7 +154,7 @@ function Tracks({ kind }: { kind: string }) {
     (lastCameraError && `Camera: ${lastCameraError.message}`) ||
     "";
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {tracks.filter(isTrackReference).map((t) => (
         <VideoTrack
           key={t.publication.trackSid}
@@ -217,7 +219,9 @@ export function ActiveCall() {
     >
       <PrivacyCallState />
       <View style={{ padding: 12, backgroundColor: "#e6f4ee" }}>
-        <Text>Active {connection.call.kind} call · Recording off</Text>
+        <Text style={copyStyle.text}>
+          Active {connection.call.kind} call · Recording off
+        </Text>
         {w.foreground && <Tracks kind={connection.call.kind} />}
         <Button title="Leave call" onPress={leave} />
         <Button
@@ -242,10 +246,10 @@ export function CallConversationPicker() {
   const w = useWorkspace();
   const rows = w.conversations.filter((c) => !c.archived);
   return (
-    <View>
-      <Text>Conversation to call</Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>Conversation to call</Text>
       {rows.length === 0 && (
-        <Text>
+        <Text style={copyStyle.text}>
           No conversations are available yet. Start or join one in Chats.
         </Text>
       )}
@@ -414,11 +418,11 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
 
   const canStart = !busy && !w.call && !!w.device && !!w.selected;
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <CallConversationPicker />
       {!w.device && (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             This device is not registered for calls yet. Calls need a registered
             device so the server can issue a call token for it.
           </Text>
@@ -436,12 +440,12 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
       )}
       {pending && (
         <View accessibilityRole="alert">
-          <Text>
+          <Text style={copyStyle.text}>
             Your {pending.kind} call in {title(pending.conversationId)} did not
             start. Retrying sends the same call request again.
           </Text>
           {visibleConflict && (
-            <Text>
+            <Text style={copyStyle.text}>
               Retry or discard it before starting a {visibleConflict.kind} call
               {visibleConflict.conversationId !== pending.conversationId
                 ? ` in ${title(visibleConflict.conversationId)}`
@@ -465,7 +469,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
         </View>
       )}
       {w.selected ? (
-        <View>
+        <View style={copyStyle.stack}>
           <Button
             disabled={!canStart}
             title="Audio call"
@@ -489,12 +493,14 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
               />
             ))}
           <Button title="Refresh active calls" onPress={() => void load()} />
-          {!!loadError && <Text>{loadError}</Text>}
+          {!!loadError && <Text style={copyStyle.text}>{loadError}</Text>}
         </View>
       ) : (
-        <Text>Choose a conversation above to start or join a call.</Text>
+        <Text style={copyStyle.text}>
+          Choose a conversation above to start or join a call.
+        </Text>
       )}
-      <Text>
+      <Text style={copyStyle.text}>
         Recording is off. Active-call audio uses the native audio session and
         Android foreground service. Background, headset and network behavior
         must pass device validation before rollout.

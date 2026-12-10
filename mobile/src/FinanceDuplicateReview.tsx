@@ -5,6 +5,7 @@ import { Sheet, Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import type { FinanceDuplicate } from "../../shared/finance/assistanceIntent";
+import { copy as copyStyle } from "./copy";
 function Dismiss({
   id,
   onClose,
@@ -22,11 +23,12 @@ function Dismiss({
     <Sheet title="Review possible duplicate" onClose={onClose} busy={m.busy}>
       {q.data && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {q.data.reason.replaceAll("_", " ")}. This is a review suggestion;
             dismissal does not merge or delete expenses.
           </Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Duplicate dismissal reason"
             style={styles.input}
             placeholder="Explain the false positive (12 characters minimum)"
@@ -88,8 +90,8 @@ export default function FinanceDuplicateReview({
         data={q.data?.items ?? []}
         keyExtractor={(i) => i.id}
         ListHeaderComponent={
-          <View>
-            <Text>
+          <View style={copyStyle.stack}>
+            <Text style={copyStyle.text}>
               Generate suggestions only from expenses you can currently read.
             </Text>
             {w.foreground &&
@@ -124,7 +126,7 @@ export default function FinanceDuplicateReview({
                   }
                 />
               ))}
-            {comparison.cursor && (
+            {!!comparison.cursor && (
               <Action
                 title="Compare next expenses"
                 disabled={source.busy || !!source.attempt}
@@ -155,7 +157,7 @@ export default function FinanceDuplicateReview({
         }
         renderItem={({ item }) => (
           <View style={styles.message}>
-            <Text>
+            <Text style={copyStyle.text}>
               {w.work?.expenses.find((e) => e.id === item.sourceId)?.title ??
                 "Reviewed extraction"}{" "}
               /{" "}
@@ -170,7 +172,7 @@ export default function FinanceDuplicateReview({
           </View>
         )}
       />
-      {selected && (
+      {!!selected && (
         <Dismiss
           id={selected}
           onClose={() => setSelected("")}

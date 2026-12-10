@@ -8,6 +8,7 @@ import {
   type IntelligenceJob,
 } from "./intelligenceClient";
 import { intelligenceSourcePath } from "../../shared/intelligence/resultLifecycle";
+import { copy as copyStyle } from "./copy";
 export default function IntelligenceResult({
   job,
   onReview,
@@ -102,7 +103,7 @@ export default function IntelligenceResult({
       />
     ));
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {result.limitations.map((text, i) => (
         <Text key={i}>{text}</Text>
       ))}
@@ -111,7 +112,7 @@ export default function IntelligenceResult({
         <>
           {result.segments.slice(page * 40, (page + 1) * 40).map((s, i) => (
             <View key={i}>
-              <Text>
+              <Text style={copyStyle.text}>
                 {(s.startMs / 1000).toFixed(1)}–{(s.endMs / 1000).toFixed(1)}s:{" "}
                 {s.text}
               </Text>
@@ -137,7 +138,7 @@ export default function IntelligenceResult({
       {result.operation === "summary" &&
         result.claims.map((c, i) => (
           <View key={i}>
-            <Text>
+            <Text style={copyStyle.text}>
               {c.text} · {c.confidence}
             </Text>
             {citations(c.sourceKeys)}
@@ -146,16 +147,18 @@ export default function IntelligenceResult({
       {result.operation === "report_explanation" &&
         result.items.map((item, i) => (
           <View key={i}>
-            <Text>{item.text}</Text>
+            <Text style={copyStyle.text}>{item.text}</Text>
             {citations(item.sourceKeys)}
           </View>
         ))}
       {result.operation === "action_draft" &&
         result.candidates.map((candidate, i) => (
           <View key={i}>
-            <Text>{candidate.title}</Text>
-            <Text>{candidate.description}</Text>
-            <Text>Resolve: {candidate.unresolved.join(", ")}</Text>
+            <Text style={copyStyle.text}>{candidate.title}</Text>
+            <Text style={copyStyle.text}>{candidate.description}</Text>
+            <Text style={copyStyle.text}>
+              Resolve: {candidate.unresolved.join(", ")}
+            </Text>
             {citations(candidate.sourceKeys)}
             <Action
               title={"Review " + candidate.kind + " draft"}
@@ -168,7 +171,7 @@ export default function IntelligenceResult({
           </View>
         ))}
       {job.publication?.allowed === false && (
-        <Text>
+        <Text style={copyStyle.text}>
           This selection combines private conversations and is read-only.
         </Text>
       )}

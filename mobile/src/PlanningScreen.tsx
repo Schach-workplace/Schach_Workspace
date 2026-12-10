@@ -18,6 +18,7 @@ import type {
   PlanningWarning,
 } from "../../shared/planning/types";
 import type { ScheduleContext } from "../../shared/business/types";
+import { copy as copyStyle } from "./copy";
 export default function PlanningScreen() {
   const w = useWorkspace();
   const zone = w.work?.company.timezone ?? "UTC";
@@ -131,7 +132,7 @@ export default function PlanningScreen() {
           >
             <Action title="‹ Back" onPress={() => router.back()} />
             <ScreenHeading
-              title="Planning authorized work"
+              title="Planning"
               description="Inspect capacity, then review a selected schedule."
             />
             <IntelligenceLauncher
@@ -179,14 +180,11 @@ export default function PlanningScreen() {
               allowNone
               onChange={(id) => change("ownerId", id)}
             />
-            <Action
-              title="All authorized owners"
-              onPress={() => change("ownerId", "")}
-            />
-            <Text>Planning department</Text>
+            <Action title="Everyone" onPress={() => change("ownerId", "")} />
+            <Text style={copyStyle.text}>Planning department</Text>
             <View style={ui.row}>
               <Action
-                title="All authorized departments"
+                title="All departments"
                 onPress={() => change("departmentId", "")}
               />
               {w.work?.departments.map((d) => (
@@ -200,15 +198,15 @@ export default function PlanningScreen() {
             </View>
             {view ? (
               <>
-                <Text>{view.methodDescription}</Text>
-                <Text>
+                <Text style={copyStyle.text}>{view.methodDescription}</Text>
+                <Text style={copyStyle.text}>
                   Unique selected effort:{" "}
                   {view.coverage.uniqueSelectedRemainingHours} h
                 </Text>
-                <Text>
+                <Text style={copyStyle.text}>
                   Weekly exposure: {view.coverage.weeklyExposureHours} h
                 </Text>
-                <Text>
+                <Text style={copyStyle.text}>
                   Visible coverage: {view.coverage.undated} undated ·{" "}
                   {view.coverage.invalidInterval} invalid intervals ·{" "}
                   {view.coverage.recordedZeroEstimate} recorded zero ·{" "}
@@ -234,7 +232,7 @@ export default function PlanningScreen() {
                     <Text style={ui.title}>
                       {week.from} – {week.to}
                     </Text>
-                    <Text>
+                    <Text style={copyStyle.text}>
                       {week.partial
                         ? "Partial selected week; whole recorded weekly capacity."
                         : "Whole recorded weekly capacity."}{" "}
@@ -242,7 +240,7 @@ export default function PlanningScreen() {
                     </Text>
                     {week.people.map((p) => (
                       <View key={p.id} style={mobileUI.recordBody}>
-                        <Text>
+                        <Text style={copyStyle.text}>
                           {p.name} · Recorded capacity {p.recordedCapacity} h ·
                           Remaining {p.remainingHours} h ·{" "}
                           {p.utilization === null
@@ -272,7 +270,7 @@ export default function PlanningScreen() {
                 {warnings.ready &&
                   warnings.data?.warnings.map((warning, i) => (
                     <View key={i} style={mobileUI.surface}>
-                      <Text>{warning.description}</Text>
+                      <Text style={copyStyle.text}>{warning.description}</Text>
                       <Action
                         title="Inspect warning work"
                         onPress={() => {
@@ -284,7 +282,7 @@ export default function PlanningScreen() {
                   ))}
               </>
             ) : (
-              <Text>
+              <Text style={copyStyle.text}>
                 {summary.error ?? "Checking current planning sources…"}
               </Text>
             )}
@@ -306,7 +304,7 @@ export default function PlanningScreen() {
                 })
               }
             />
-            <Text>
+            <Text style={copyStyle.text}>
               {t.remainingHours} h · {t.dueDate || t.state}
             </Text>
             <Action
@@ -375,6 +373,8 @@ function StableSchedule({
       onDone={onDone}
     />
   ) : (
-    <Text>Checking current selected tasks and prerequisites…</Text>
+    <Text style={copyStyle.text}>
+      Checking current selected tasks and prerequisites…
+    </Text>
   );
 }

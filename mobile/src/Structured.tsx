@@ -13,10 +13,12 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { Button, FlatList, Text, TextInput, View } from "react-native";
+import { FlatList, Text, TextInput, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import { client } from "./client";
 import { useWorkspace, styles, type Message } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 interface RecordItem {
   anchorMessageId: string;
   id: string;
@@ -252,13 +254,13 @@ export default function Structured({
       <Text style={styles.heading}>
         Acknowledgements, polls, events and decisions
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         These responses never approve tasks or payments. Material edits require
         a new revision.
       </Text>
       {source && (
         <>
-          <Text>Source revision {source.revision}</Text>
+          <Text style={copyStyle.text}>Source revision {source.revision}</Text>
           {["ack", "poll", "event", "decision"].map((k) => (
             <Button
               key={k}
@@ -268,6 +270,7 @@ export default function Structured({
             />
           ))}
           <TextInput
+            placeholderTextColor="#6b7588"
             style={styles.input}
             placeholder="Record title"
             accessibilityLabel="Record title"
@@ -276,6 +279,7 @@ export default function Structured({
             onChangeText={setTitle}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             style={styles.input}
             placeholder="Selected record content"
             accessibilityLabel="Selected record content"
@@ -286,6 +290,7 @@ export default function Structured({
           />
           {kind === "poll" && (
             <TextInput
+              placeholderTextColor="#6b7588"
               style={styles.input}
               placeholder="One poll option per line"
               accessibilityLabel="Poll options"
@@ -330,13 +335,16 @@ export default function Structured({
               onPress={() => setFold(instant)}
             />
           ))}
-          <Text>
+          <Text style={copyStyle.text}>
             {kind === "decision"
               ? "Independent reviewer"
               : "Fixed recipients with source access"}
           </Text>
-          {!sourceCurrent && <Text>Checking current source access…</Text>}
+          {!sourceCurrent && (
+            <Text style={copyStyle.text}>Checking current source access…</Text>
+          )}
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Search eligible people"
             placeholder="Search eligible people"
             value={search}
@@ -389,7 +397,7 @@ export default function Structured({
             onPress={() => void create()}
           />
           {!!pending && (
-            <Text>
+            <Text style={copyStyle.text}>
               Submitted intent is frozen. Retry it unchanged. If you close,
               inspect existing records before creating another.
             </Text>
@@ -425,11 +433,13 @@ export default function Structured({
         );
         return (
           <View style={styles.message} key={item.id}>
-            <Text>
+            <Text style={copyStyle.text}>
               {item.title} · revision {item.revision} · {item.state}
             </Text>
-            <Text>{item.body}</Text>
-            {mine?.response && <Text>Your response: {mine.response}</Text>}
+            <Text style={copyStyle.text}>{item.body}</Text>
+            {!!mine?.response && (
+              <Text style={copyStyle.text}>Your response: {mine.response}</Text>
+            )}
             {mine &&
               item.state === "open" &&
               w.work?.me.role !== "viewer" &&
@@ -463,6 +473,7 @@ export default function Structured({
       {editing && (
         <>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="New revision content"
             multiline
             style={styles.input}
@@ -470,6 +481,7 @@ export default function Structured({
             onChangeText={setRevisionBody}
           />
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Revision reason"
             placeholder="Reason for new revision"
             style={styles.input}

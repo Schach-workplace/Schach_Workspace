@@ -296,7 +296,7 @@ it("native capture retries its frozen key and period after lost ACK, remount and
   await render(null);
   await render(<HistoricalReports />);
   const input = c.querySelector<HTMLInputElement>(
-    'input[aria-label="Historical end date YYYY-MM-DD"]',
+    'input[aria-label="End date"]',
   )!;
   // Keep the authored edit inside the completed period regardless of today's
   // month; a fixed September date eventually precedes the default start date.

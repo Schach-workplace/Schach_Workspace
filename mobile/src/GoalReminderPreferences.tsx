@@ -11,6 +11,7 @@ import type {
   GoalReminderPreference,
   GoalReminderInput,
 } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 export default function GoalReminderPreferences({
   goalId,
   ready,
@@ -97,7 +98,7 @@ export default function GoalReminderPreferences({
   return (
     <View style={{ gap: 12 }}>
       <Text style={ui.title}>My goal update reminder</Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Opt-in, current owner only. Resolving the reminder does not record a
         measurement.
       </Text>
@@ -120,16 +121,18 @@ export default function GoalReminderPreferences({
           />
         ))}
       </View>
-      <Text>Weekday Monday 1–Sunday 7</Text>
+      <Text style={copyStyle.text}>Weekday Monday 1–Sunday 7</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder weekday"
         keyboardType="number-pad"
         value={draft.authored || q.ready ? String(draft.weekday) : ""}
         onChangeText={(v) => set("weekday", Number(v))}
       />
-      <Text>Month day 1–28</Text>
+      <Text style={copyStyle.text}>Month day 1–28</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder month day"
         keyboardType="number-pad"
@@ -146,14 +149,15 @@ export default function GoalReminderPreferences({
         retainWhilePending
         onChange={(v) => set("localTime", v.time)}
       />
-      <Text>Preference reason</Text>
+      <Text style={copyStyle.text}>Preference reason</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         style={ui.input}
         accessibilityLabel="Reminder preference reason"
         value={draft.reason}
         onChangeText={(v) => set("reason", v)}
       />
-      <Text>
+      <Text style={copyStyle.text}>
         {error ||
           action.error ||
           (!q.ready ? "Checking current preference…" : "")}

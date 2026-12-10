@@ -7,6 +7,7 @@ import { agendaPath, type AgendaView } from "./deadlineAgenda";
 import { client } from "./client";
 import { calendarExport } from "../../shared/integrations/calendar";
 import { shareDocument } from "./shareDocument";
+import { copy as copyStyle } from "./copy";
 export default function CalendarExport({
   from,
   to,
@@ -70,9 +71,11 @@ export default function CalendarExport({
         included.
       </Text>
       {!ready ? (
-        <Text>{q.error || "Checking complete current calendar…"}</Text>
+        <Text style={copyStyle.text}>
+          {q.error || "Checking complete current calendar…"}
+        </Text>
       ) : (
-        <View>
+        <View style={copyStyle.stack}>
           <Text style={ui.name}>
             {q.data!.tasks.length} deadlines · {q.data!.timezone}
           </Text>

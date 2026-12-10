@@ -490,7 +490,7 @@ func (s *Server) peopleOnboardingApply(w http.ResponseWriter, r *http.Request) e
 				if e := tx.Model(&PeoplePreview{}).Where("id=? AND applied_result_id=''", preview.ID).Update("applied_result_id", app.ID).Error; e != nil {
 					return BusinessResult{}, e
 				}
-				if e := audit(tx, a.Company.ID, "", a.User.ID, "onboarding_applied", app.ID+": reviewed company onboarding."); e != nil {
+				if e := audit(tx, a.Company.ID, "", a.User.ID, "onboarding_applied", "Reviewed company onboarding applied."); e != nil {
 					return BusinessResult{}, e
 				}
 				return BusinessResult{Kind: "onboarding", IDs: []string{app.ID}, Versions: []int64{1}}, nil

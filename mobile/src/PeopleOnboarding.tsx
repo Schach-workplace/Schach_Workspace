@@ -34,6 +34,7 @@ import type {
   TaskTemplateView,
   ExecutionProject,
 } from "../../shared/business/types";
+import { copy as copyStyle } from "./copy";
 export default function PeopleOnboarding() {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -139,20 +140,20 @@ export default function PeopleOnboarding() {
   return (
     <Page>
       <Text accessibilityRole="header">Add person</Text>
-      <Text>{onboardingStages.join(" → ")}</Text>
+      <Text style={copyStyle.text}>{onboardingStages.join(" → ")}</Text>
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text>Checking current company access…</Text>
+        <Text style={copyStyle.text}>Checking current company access…</Text>
       </View>
       <Text accessibilityLiveRegion="polite">
         {error || action.error || previewAction.error}
       </Text>
       {unknown ? (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             Submitted request: its original preview, password, version and
             action key remain frozen while the result is unknown.
           </Text>
@@ -176,10 +177,10 @@ export default function PeopleOnboarding() {
           />
         </View>
       ) : stage === 4 ? (
-        <View>
+        <View style={copyStyle.stack}>
           {ready && done && (
             <>
-              <Text>Company onboarding completed.</Text>
+              <Text style={copyStyle.text}>Company onboarding completed.</Text>
               <SessionEffect effect={done.sessionEffect} />
               <Action
                 title="Open current People"
@@ -254,7 +255,7 @@ export default function PeopleOnboarding() {
               context={context.data}
               disabled={!ready}
             />
-            <Text>{privateInviteCopy}</Text>
+            <Text style={copyStyle.text}>{privateInviteCopy}</Text>
             <Action title="Back to person" onPress={() => setStage(0)} />
             <Action
               title="Continue to starting work"
@@ -263,7 +264,7 @@ export default function PeopleOnboarding() {
             />
           </View>
           <View style={stage === 2 ? undefined : { display: "none" }}>
-            <Text>Optional starting task templates</Text>
+            <Text style={copyStyle.text}>Optional starting task templates</Text>
             {templates.ready &&
               templates.data?.templates
                 .filter((t) => t.kind === "task" && !t.archived)
@@ -300,7 +301,7 @@ export default function PeopleOnboarding() {
                 });
               return (
                 <View key={task.templateId}>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     {templates.ready
                       ? (templates.data?.templates.find(
                           (t) => t.id === task.templateId,
@@ -389,7 +390,7 @@ export default function PeopleOnboarding() {
             {presented ? (
               <>
                 <PeopleProjection current={!!current}>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     {presented.person.name} · {presented.person.email}
                   </Text>
                   {presented.grants.map((g) => (
@@ -397,7 +398,7 @@ export default function PeopleOnboarding() {
                   ))}
                   {presented.taskPreviews.map((t, i) => (
                     <View key={i}>
-                      <Text>
+                      <Text style={copyStyle.text}>
                         {String(t.fields.title ?? "Starting task")} · template
                         version {t.templateVersion}
                       </Text>
@@ -423,7 +424,7 @@ export default function PeopleOnboarding() {
                     secret
                   />
                 ) : (
-                  <Text>
+                  <Text style={copyStyle.text}>
                     The existing account name, password and account settings are
                     preserved.
                   </Text>
@@ -442,7 +443,7 @@ export default function PeopleOnboarding() {
                 />
               </>
             ) : (
-              <Text>
+              <Text style={copyStyle.text}>
                 Review your choices again to capture current source versions.
               </Text>
             )}
@@ -456,7 +457,7 @@ export default function PeopleOnboarding() {
               }}
             />
             {!identityReady && (
-              <Text>
+              <Text style={copyStyle.text}>
                 Re-enter name and email, then review current access and starting
                 work.
               </Text>

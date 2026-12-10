@@ -4,6 +4,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import { Action, ui } from "./ConnectUI";
 import { companyDate } from "./workDates";
 import { pickerFields, pickerInstant } from "./deadlinePickerModel";
+import { copy as copyStyle } from "./copy";
 export default function DeadlinePicker({
   date,
   time,
@@ -96,12 +97,13 @@ export default function DeadlinePicker({
     }
   }
   return (
-    <View>
-      <Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>
         {label} · {timezone}
       </Text>
       {!timeOnly && (
         <TextInput
+          placeholderTextColor="#6b7588"
           accessibilityLabel={dateLabel}
           placeholder="YYYY-MM-DD"
           value={date}
@@ -112,6 +114,7 @@ export default function DeadlinePicker({
       )}
       {!calendarOnly && (
         <TextInput
+          placeholderTextColor="#6b7588"
           accessibilityLabel={timeLabel}
           placeholder={
             requireTime
@@ -175,8 +178,8 @@ export default function DeadlinePicker({
         <Action title="Done with picker" onPress={() => setMode(null)} />
       )}
       {retainWhilePending && pendingChoice && (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             Selected {timeOnly ? pendingChoice.time : pendingChoice.date}
           </Text>
           <Action

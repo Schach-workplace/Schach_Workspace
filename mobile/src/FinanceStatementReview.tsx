@@ -12,6 +12,7 @@ import {
   type FinanceIntake,
 } from "../../shared/finance/assistanceIntent";
 import { formatExactMoney } from "../../shared/finance/money";
+import { copy as copyStyle } from "./copy";
 export default function FinanceStatementReview({
   intakeId,
   onClose,
@@ -67,8 +68,8 @@ export default function FinanceStatementReview({
     setPageCursor("");
   };
   const header = (
-    <View>
-      <Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>
         Explicit CSV mapping. Debits/outflows are negative; this records
         evidence without paying expenses.
       </Text>
@@ -81,7 +82,7 @@ export default function FinanceStatementReview({
         groupingSeparator: ["none", "comma", "dot", "space"],
       }).map(([key, values]) => (
         <View key={key}>
-          <Text>{statementLabels[key]}</Text>
+          <Text style={copyStyle.text}>{statementLabels[key]}</Text>
           {values.map((v) => (
             <Action
               key={v}
@@ -105,6 +106,7 @@ export default function FinanceStatementReview({
         ] as (keyof typeof choices)[]
       ).map((key) => (
         <TextInput
+          placeholderTextColor="#6b7588"
           key={key}
           style={styles.input}
           keyboardType="number-pad"
@@ -154,7 +156,7 @@ export default function FinanceStatementReview({
       />
       {p.data && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             Debit{" "}
             {formatExactMoney(
               p.data.preview.totals.debit,
@@ -196,13 +198,13 @@ export default function FinanceStatementReview({
         ListHeaderComponent={header}
         keyExtractor={(r) => String(r.recordOrdinal)}
         renderItem={({ item: r }) => (
-          <Text>
+          <Text style={copyStyle.text}>
             Record {r.recordOrdinal} · {r.bookedDate} ·{" "}
             {formatExactMoney(r.signedAmountMinor, r.currency)} · {r.reference}
           </Text>
         )}
         ListFooterComponent={
-          <View>
+          <View style={copyStyle.stack}>
             {p.data && (
               <>
                 {p.data.hasMore && (
@@ -219,6 +221,7 @@ export default function FinanceStatementReview({
                   onPress={() => setConfirmed(!confirmed)}
                 />
                 <TextInput
+                  placeholderTextColor="#6b7588"
                   style={styles.input}
                   accessibilityLabel="Reason for deliberate repeated import"
                   placeholder="Reason for deliberate repeated import, if applicable"

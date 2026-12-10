@@ -19,6 +19,7 @@ import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaboration";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
+import { copy as copyStyle } from "./copy";
 export default function TaskDetailScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const [task, setTask] = useState<WorkTask | null>(null);
@@ -194,7 +195,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
         }
       />
       <Action
-        title="Planning authorized work"
+        title="Planning"
         onPress={() =>
           router.push({ pathname: "/planning", params: { company: w.company } })
         }
@@ -208,22 +209,22 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       <Action title="‹ Back" disabled={busy} onPress={() => router.back()} />
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {loading || !task ? (
-        <Text>
+        <Text style={copyStyle.text}>
           {loading ? "Checking current task access…" : "Task unavailable."}
         </Text>
       ) : (
-        <View>
+        <View style={copyStyle.stack}>
           <Surface>
             <Text style={mobileUI.eyebrow}>Current task</Text>
             <Text accessibilityRole="header" style={ui.title}>
               {task.title}
             </Text>
-            <Text>
+            <Text style={copyStyle.text}>
               {task.status.replaceAll("_", " ")} · {dateLabel(task)}
             </Text>
             <Text style={ui.body}>{task.description}</Text>
           </Surface>
-          {task.projectId && (
+          {!!task.projectId && (
             <Action
               title="Open current project"
               onPress={() =>
@@ -322,6 +323,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           {editable && (
             <>
               <TextInput
+                placeholderTextColor="#6b7588"
                 accessibilityLabel="Review reason"
                 placeholder="Review or change reason"
                 value={reason}

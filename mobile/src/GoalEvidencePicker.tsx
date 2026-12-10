@@ -3,6 +3,7 @@ import { Text, View, FlatList } from "react-native";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import type { GoalEvidenceInput } from "../../shared/goals/types";
+import { copy as copyStyle } from "./copy";
 type Option = { sourceId: string; label: string };
 type Preview = GoalEvidenceInput & {
   label: string;
@@ -128,7 +129,7 @@ export default function GoalEvidencePicker({
         />
       )}
       ListEmptyComponent={
-        <Text>
+        <Text style={copyStyle.text}>
           {(choosingParent ? parents.error : opts.error) ??
             "Checking current evidence options…"}
         </Text>
@@ -137,7 +138,7 @@ export default function GoalEvidencePicker({
         <View style={{ gap: 10 }}>
           {header}
           <Text style={ui.title}>Optional evidence</Text>
-          <Text>
+          <Text style={copyStyle.text}>
             Choose a currently authorized source by its human label. Measurement
             reason is visible to the goal audience.
           </Text>
@@ -180,13 +181,15 @@ export default function GoalEvidencePicker({
       }
       ListFooterComponent={
         <View style={{ gap: 10 }}>
-          {chosen && (
+          {!!chosen && (
             <View style={{ minHeight: 80 }}>
               {preview.ready && preview.data ? (
                 <>
-                  <Text>{preview.data.label}</Text>
-                  <Text>{preview.data.excerpt}</Text>
-                  <Text>{preview.data.audienceNotice}</Text>
+                  <Text style={copyStyle.text}>{preview.data.label}</Text>
+                  <Text style={copyStyle.text}>{preview.data.excerpt}</Text>
+                  <Text style={copyStyle.text}>
+                    {preview.data.audienceNotice}
+                  </Text>
                   <Action
                     title="Use selected evidence"
                     disabled={!editable || value.length >= 50}
@@ -215,11 +218,13 @@ export default function GoalEvidencePicker({
                   />
                 </>
               ) : (
-                <Text>{preview.error ?? "Authorizing this exact source…"}</Text>
+                <Text style={copyStyle.text}>
+                  {preview.error ?? "Authorizing this exact source…"}
+                </Text>
               )}
             </View>
           )}
-          <Text>{value.length} evidence selections</Text>
+          <Text style={copyStyle.text}>{value.length} evidence selections</Text>
           {selected(ready)}
         </View>
       }
@@ -254,7 +259,9 @@ function Bound({
   return (
     <>
       <View style={{ minHeight: 44 }}>
-        <Text>{q.ready ? q.data?.label : "Checking selected evidence…"}</Text>
+        <Text style={copyStyle.text}>
+          {q.ready ? q.data?.label : "Checking selected evidence…"}
+        </Text>
         <Action
           title="Remove evidence"
           disabled={!editable}

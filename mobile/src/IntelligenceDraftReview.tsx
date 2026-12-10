@@ -35,6 +35,7 @@ import {
   intelligenceReviewIdentity,
   type IntelligenceAuthored,
 } from "../../shared/intelligence/publication";
+import { copy as copyStyle } from "./copy";
 export default function IntelligenceDraftReview({
   jobId,
   index,
@@ -292,15 +293,15 @@ export default function IntelligenceDraftReview({
   }
   return (
     <View style={{ gap: 12 }}>
-      <Text>Review selected draft</Text>
+      <Text style={copyStyle.text}>Review selected draft</Text>
       {!job && (
         <Text accessibilityRole="alert">
           Checking current sources. Authored fields remain here.
         </Text>
       )}
       {success ? (
-        <View>
-          <Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
             {success.outcome === "existing"
               ? "This action already has work. Reviewed fields were not applied."
               : "Created work successfully."}
@@ -426,14 +427,14 @@ export default function IntelligenceDraftReview({
           />
           {job && actionsCurrent && preview && (
             <>
-              <Text>{preview.notice}</Text>
+              <Text style={copyStyle.text}>{preview.notice}</Text>
               {preview.outcome === "existing" && (
-                <Text>
+                <Text style={copyStyle.text}>
                   Existing work: {preview.existingTaskTitle}. Reviewed fields
                   will not be applied.
                 </Text>
               )}
-              <Text>
+              <Text style={copyStyle.text}>
                 {preview.audienceUserIds
                   .map(
                     (id) =>

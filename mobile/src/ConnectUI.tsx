@@ -12,12 +12,28 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+// Navigation and inline message controls stay text-style; every other action
+// renders as a visible button (iOS shows bare text otherwise).
+const QUIET_TITLES = new Set([
+  "Close",
+  "Back",
+  "Details",
+  "Reply",
+  "Thread",
+  "More",
+  "Show password",
+  "Hide password",
+]);
+export function isQuietAction(title: string) {
+  return QUIET_TITLES.has(title) || title.startsWith("‹");
+}
 export function Action({
   title,
   onPress,
   disabled = false,
   primary = false,
   selected = false,
+  quiet,
   style,
 }: {
   title: string;
@@ -25,8 +41,10 @@ export function Action({
   disabled?: boolean;
   primary?: boolean;
   selected?: boolean;
+  quiet?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const plain = quiet ?? (!primary && !selected && isQuietAction(title));
   return (
     <Pressable
       accessibilityRole="button"
@@ -36,6 +54,7 @@ export function Action({
       onPress={onPress}
       style={({ pressed }) => [
         ui.action,
+        !plain && !primary && !selected && ui.secondary,
         primary && ui.primary,
         selected && ui.selected,
         style,
@@ -45,6 +64,8 @@ export function Action({
       <Text
         style={[
           ui.actionText,
+          !plain && !primary && !selected && ui.secondaryText,
+          plain && ui.quietText,
           primary && { color: "#fff" },
           selected && { color: "#a8480f" },
         ]}
@@ -95,7 +116,7 @@ export function Sheet({
     >
       <SafeAreaView style={ui.sheet}>
         <KeyboardFrame enabled={keyboard}>
-          <View style={ui.header}>
+          <View style={[ui.header, ui.sheetHeader]}>
             <Text style={ui.title}>{title}</Text>
             <Action title="Close" disabled={busy} onPress={onClose} />
           </View>
@@ -117,6 +138,7 @@ export function Sheet({
 export const ui = StyleSheet.create({
   sheet: { flex: 1, backgroundColor: "#fff" },
   sheetBody: { padding: 18, gap: 14 },
+  sheetHeader: { paddingHorizontal: 18, paddingTop: 16 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -155,7 +177,18 @@ export const ui = StyleSheet.create({
     color: colors.secondary,
   },
   primary: { backgroundColor: colors.accent },
-  selected: { backgroundColor: "#fff1e5" },
+  selected: {
+    backgroundColor: "#fff1e5",
+    borderWidth: 1,
+    borderColor: "#f2c7a4",
+  },
+  secondary: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  secondaryText: { color: colors.text },
+  quietText: { color: colors.accent },
   row: {
     flexDirection: "row",
     flexWrap: "wrap",

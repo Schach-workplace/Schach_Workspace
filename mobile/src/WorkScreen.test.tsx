@@ -575,9 +575,9 @@ it("opens the read-only deadline agenda for the current company", async () => {
 it("keeps task content and filters in the virtualized scroll, with tools behind an explicit action", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   expect(container.textContent).toContain("2 matching authorized tasks");
-  expect(container.textContent).not.toContain("Planning authorized work");
+  expect(container.textContent).not.toContain("Planning");
   await click("Work tools");
-  expect(container.textContent).toContain("Planning authorized work");
+  expect(container.textContent).toContain("Planning");
   await click("Close");
   const open = container.querySelector(
     '[aria-label="Open: Prepare handover"]',

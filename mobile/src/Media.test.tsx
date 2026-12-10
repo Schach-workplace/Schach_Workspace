@@ -30,7 +30,9 @@ vi.mock("expo-file-system", () => {
     size = 10;
     type = "image/png";
     constructor(...parts: any[]) {
-      this.uri = parts.map((p) => (typeof p === "string" ? p : "cache")).join("/");
+      this.uri = parts
+        .map((p) => (typeof p === "string" ? p : "cache"))
+        .join("/");
     }
     copy() {}
     delete() {
@@ -55,6 +57,10 @@ vi.mock("react-native", () => ({
     createElement("img", { alt: accessibilityLabel }),
   Button: ({ title, onPress, disabled }: any) =>
     createElement("button", { onClick: onPress, disabled }, title),
+}));
+// Button now comes from the shared compat component; reuse this file's Button mock.
+vi.mock("./ButtonCompat", async () => ({
+  Button: ((await import("react-native")) as any).Button,
 }));
 let root: Root, container: HTMLDivElement;
 const scope = {

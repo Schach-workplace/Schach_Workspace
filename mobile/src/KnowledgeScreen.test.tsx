@@ -154,7 +154,7 @@ it("requires explicit publication audience review and saves a draft without self
         (b) => b.textContent === "Save guidance draft",
       )!.disabled,
     ).toBe(true);
-    await fill("Guidance review due YYYY-MM-DD", "2026-12-31");
+    await fill("Guidance review due", "2026-12-31");
     await act(async () => {
       const select = node.querySelector(
         '[aria-label="Independent guidance reviewer"]',

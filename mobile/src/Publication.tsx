@@ -4,7 +4,8 @@ import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { Button, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import { client } from "./client";
 import {
@@ -14,6 +15,7 @@ import {
   type Conversation,
 } from "./Workspace";
 import { exactMinor } from "./publication";
+import { copy as copyStyle } from "./copy";
 // Mirrors backend previewTaskConversion. "existing" means this instruction
 // action already has a task: no new task is created, the message links to
 // that task and the audience listed is the existing task's audience.
@@ -61,11 +63,7 @@ export default function Publication({
     "title",
     source.body.slice(0, 200),
   );
-  const [excerpt, setExcerpt, retireExcerpt] = useRamInput(
-    form,
-    "excerpt",
-    "",
-  );
+  const [excerpt, setExcerpt, retireExcerpt] = useRamInput(form, "excerpt", "");
   const [owner, setOwner, retireOwner] = useRamInput(
     form,
     "owner",
@@ -81,36 +79,16 @@ export default function Publication({
     "department",
     w.work?.me.departmentId ?? "",
   );
-  const [dueDate, setDueDate, retireDueDate] = useRamInput(
-    form,
-    "dueDate",
-    "",
-  );
-  const [timed, setTimed, retireTimed] = useRamInput(
-    form,
-    "timed",
-    false,
-  );
-  const [instant, setInstant, retireInstant] = useRamInput(
-    form,
-    "instant",
-    "",
-  );
+  const [dueDate, setDueDate, retireDueDate] = useRamInput(form, "dueDate", "");
+  const [timed, setTimed, retireTimed] = useRamInput(form, "timed", false);
+  const [instant, setInstant, retireInstant] = useRamInput(form, "instant", "");
   const [zone] = useRamInput(
     form,
     "zone",
     w.work?.company.timezone ?? "Asia/Kolkata",
   );
-  const [vendor, setVendor, retireVendor] = useRamInput(
-    form,
-    "vendor",
-    "",
-  );
-  const [amount, setAmount, retireAmount] = useRamInput(
-    form,
-    "amount",
-    "",
-  );
+  const [vendor, setVendor, retireVendor] = useRamInput(form, "vendor", "");
+  const [amount, setAmount, retireAmount] = useRamInput(form, "amount", "");
   const [category, setCategory, retireCategory] = useRamInput(
     form,
     "category",
@@ -119,10 +97,8 @@ export default function Publication({
   const [preview, setPreview] = useState<Preview | null>(null);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [key, , retireKey] = useRamInput(
-    form,
-    "key",
-    () => Crypto.randomUUID(),
+  const [key, , retireKey] = useRamInput(form, "key", () =>
+    Crypto.randomUUID(),
   );
   const [pending, setPending, retirePending] = useRamInput<{
     path: string;
@@ -349,6 +325,7 @@ export default function Publication({
     "\u201d and confirming opens it; the fields above are not applied.";
   const field = (label: string, value: string, set: (v: string) => void) => (
     <TextInput
+      placeholderTextColor="#6b7588"
       key={label}
       accessibilityLabel={label}
       placeholder={label}
@@ -367,10 +344,10 @@ export default function Publication({
   return (
     <View style={styles.message}>
       <Text style={styles.heading}>
-        {only ? "Create task from message" : "Publish selected work"} ·
-        revision {source.revision}
+        {only ? "Create task from message" : "Publish selected work"} · revision{" "}
+        {source.revision}
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         This creates an independent work record. Review the current server
         audience before committing.
       </Text>
@@ -385,23 +362,24 @@ export default function Publication({
           }}
         />
       ))}
-      {only && (
+      {!!only && (
         <>
-          <Text>Instruction action</Text>
-          {[{ id: "primary", title: "Primary instruction" }, ...workActions].map(
-            (a) => (
-              <Button
-                key={a.id}
-                title={a.title + (actionId === a.id ? " ✓" : "")}
-                disabled={locked}
-                onPress={() => {
-                  setActionId(a.id);
-                  if (a.id !== "primary") setTitle(a.title);
-                  change();
-                }}
-              />
-            ),
-          )}
+          <Text style={copyStyle.text}>Instruction action</Text>
+          {[
+            { id: "primary", title: "Primary instruction" },
+            ...workActions,
+          ].map((a) => (
+            <Button
+              key={a.id}
+              title={a.title + (actionId === a.id ? " ✓" : "")}
+              disabled={locked}
+              onPress={() => {
+                setActionId(a.id);
+                if (a.id !== "primary") setTitle(a.title);
+                change();
+              }}
+            />
+          ))}
         </>
       )}
       {field(only ? "Task title" : "Published title", title, setTitle)}
@@ -472,7 +450,7 @@ export default function Publication({
         </>
       ) : (
         <>
-          <Text>Responsible department</Text>
+          <Text style={copyStyle.text}>Responsible department</Text>
           {w.work?.departments.map((d) => (
             <Button
               key={d.id}
@@ -506,34 +484,38 @@ export default function Publication({
             ))}
         </>
       )}
-      {preview && only && (
+      {!!(preview && only) && (
         <View accessibilityLabel="Task disclosure">
-          <Text>{preview.notice}</Text>
+          <Text style={copyStyle.text}>{preview.notice}</Text>
           {existing ? (
             <>
-              <Text>{"Task title: " + (preview.existingTaskTitle ?? "")}</Text>
-              <Text>{existingNotice}</Text>
+              <Text style={copyStyle.text}>
+                {"Task title: " + (preview.existingTaskTitle ?? "")}
+              </Text>
+              <Text style={copyStyle.text}>{existingNotice}</Text>
             </>
           ) : (
             <>
-              <Text>{"Task title: " + title}</Text>
-              <Text>{"Owner: " + personName(owner)}</Text>
-              <Text>
+              <Text style={copyStyle.text}>{"Task title: " + title}</Text>
+              <Text style={copyStyle.text}>
+                {"Owner: " + personName(owner)}
+              </Text>
+              <Text style={copyStyle.text}>
                 {"Reviewer: " + (reviewer ? personName(reviewer) : "None")}
               </Text>
-              <Text>
+              <Text style={copyStyle.text}>
                 {"Due: " +
                   dueDate +
                   (timed && localTime ? " " + localTime : "")}
               </Text>
-              <Text>
+              <Text style={copyStyle.text}>
                 {excerpt
                   ? "Published excerpt: " + excerpt
                   : "No message excerpt is published."}
               </Text>
             </>
           )}
-          <Text>
+          <Text style={copyStyle.text}>
             {"Visible to: " +
               preview.audienceUserIds.map(personName).join(", ")}
           </Text>
@@ -552,23 +534,24 @@ export default function Publication({
           />
         </View>
       )}
-      {pending && !preview && only && (
-        <Text>
+      {!!(pending && !preview && only) && (
+        <Text style={copyStyle.text}>
           {"Retrying the already confirmed task: " +
-            ((pending.body as { task?: { title?: string } }).task?.title ??
-              "")}
+            ((pending.body as { task?: { title?: string } }).task?.title ?? "")}
         </Text>
       )}
       {preview && !only && (
         <>
-          <Text>{preview.notice}</Text>
+          <Text style={copyStyle.text}>{preview.notice}</Text>
           {existing && (
             <>
-              <Text>{"Existing task: " + (preview.existingTaskTitle ?? "")}</Text>
-              <Text>{existingNotice}</Text>
+              <Text style={copyStyle.text}>
+                {"Existing task: " + (preview.existingTaskTitle ?? "")}
+              </Text>
+              <Text style={copyStyle.text}>{existingNotice}</Text>
             </>
           )}
-          <Text>
+          <Text style={copyStyle.text}>
             Current audience:{" "}
             {preview.audienceUserIds.map(personName).join(", ")}
           </Text>
@@ -583,7 +566,7 @@ export default function Publication({
           />
         </>
       )}
-      {error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
       <Button
         title={only ? "Preview task audience" : "Preview server audience"}
         disabled={locked || !title.trim() || (!!only && !taskReady)}
@@ -597,7 +580,7 @@ export default function Publication({
               ? "Link to existing task"
               : only
                 ? "Create task"
-              : "Publish selected record"
+                : "Publish selected record"
         }
         disabled={busy || (!pending && (!preview || !ack))}
         onPress={() => void perform(true)}

@@ -155,4 +155,8 @@ func TestInboxProjectsSanitizedEventKind(t *testing.T) {
 	if len(rows) != 1 || rows[0].(map[string]any)["kind"] != "message_created" {
 		t.Fatal(rows)
 	}
+	// The Inbox shows when the update happened, so the event time is returned.
+	if at, _ := rows[0].(map[string]any)["createdAt"].(string); at == "" || strings.HasPrefix(at, "0001") {
+		t.Fatal("inbox event time missing", rows[0])
+	}
 }

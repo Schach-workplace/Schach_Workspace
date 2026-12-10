@@ -6,6 +6,7 @@ import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";
 import { useWorkspace, styles } from "./Workspace";
 import { parseExactMoney } from "../../shared/finance/money";
+import { copy as copyStyle } from "./copy";
 export default function FinanceDraftForm({
   onClose,
   onCreated,
@@ -63,7 +64,7 @@ export default function FinanceDraftForm({
       onClose={onClose}
       busy={m.busy}
     >
-      <Text>
+      <Text style={copyStyle.text}>
         Exact company currency:{" "}
         {ready ? w.work?.company.currency : "Checking access…"}. Saving a draft
         does not submit, approve or pay it.
@@ -80,6 +81,7 @@ export default function FinanceDraftForm({
         ] as const
       ).map((key) => (
         <TextInput
+          placeholderTextColor="#6b7588"
           key={key}
           style={styles.input}
           accessibilityLabel={
@@ -111,8 +113,8 @@ export default function FinanceDraftForm({
         />
       ))}
       {ready && (
-        <View>
-          <Text>Expense department</Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>Expense department</Text>
           {departments.map((d) => (
             <Action
               key={d.id}
@@ -122,7 +124,7 @@ export default function FinanceDraftForm({
               onPress={() => set("departmentId", d.id)}
             />
           ))}
-          <Text>Expense category</Text>
+          <Text style={copyStyle.text}>Expense category</Text>
           {w.work?.expenseCategories
             .filter((c) => c.active)
             .map((c) => (
@@ -134,7 +136,7 @@ export default function FinanceDraftForm({
                 onPress={() => set("categoryId", c.id)}
               />
             ))}
-          <Text>Linked project (optional)</Text>
+          <Text style={copyStyle.text}>Linked project (optional)</Text>
           <NativeProjectChoice
             value={draft.projectId}
             disabled={frozen || !ready}
@@ -143,7 +145,7 @@ export default function FinanceDraftForm({
                 set("projectId", p?.id ?? "");
             }}
           />
-          <Text>Linked task (optional)</Text>
+          <Text style={copyStyle.text}>Linked task (optional)</Text>
           <Action
             title="No task"
             disabled={frozen}
@@ -168,7 +170,7 @@ export default function FinanceDraftForm({
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       {m.attempt && (
-        <Text>
+        <Text style={copyStyle.text}>
           Result unknown. Retry the same frozen draft. Before abandoning,
           inspect the ledger: prior work may already exist.
         </Text>

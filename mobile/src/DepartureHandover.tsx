@@ -27,6 +27,7 @@ import {
   PeopleChoice,
   SessionEffect,
 } from "./PeopleControls";
+import { copy as copyStyle } from "./copy";
 export function DirectCompanyRevocation({ userId }: { userId: string }) {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -61,9 +62,9 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text accessibilityRole="header">Revoke company access</Text>
-      <Text>{directRevocationCopy}</Text>
+      <Text style={copyStyle.text}>{directRevocationCopy}</Text>
       <Text accessibilityLiveRegion="polite">
         {error}
         {done ? "Company access revoked. Handover was not performed." : ""}
@@ -167,7 +168,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
   return (
     <Page>
       <Text accessibilityRole="header">Review company departure</Text>
-      <Text>{departureStages.join(" → ")}</Text>
+      <Text style={copyStyle.text}>{departureStages.join(" → ")}</Text>
       <Text accessibilityLiveRegion="polite">
         {error || action.error || previewAction.error}
       </Text>
@@ -176,11 +177,11 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text>Checking current company access…</Text>
+        <Text style={copyStyle.text}>Checking current company access…</Text>
       </View>
       {unknown ? (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             The original reviewed departure may already have completed.
           </Text>
           <Action
@@ -200,7 +201,9 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         <>
           {ready && (
             <>
-              <Text>Reviewed company departure completed.</Text>
+              <Text style={copyStyle.text}>
+                Reviewed company departure completed.
+              </Text>
               <SessionEffect effect={done.sessionEffect} />
             </>
           )}
@@ -227,7 +230,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
               {presented.liveItems.map((item) => (
                 <View key={item.kind + item.sourceId}>
                   <PeopleProjection current={ready}>
-                    <Text>
+                    <Text style={copyStyle.text}>
                       {item.title} · {replacementLabel(item.kind)} ·{" "}
                       {item.state}
                     </Text>
@@ -324,19 +327,19 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                 <Text accessibilityRole="header">
                   Retained accepted history
                 </Text>
-                <Text>
+                <Text style={copyStyle.text}>
                   {presented.retainedHistory.tasks ?? 0} accepted or cancelled
                   tasks retain historical ownership and reviewers.
                 </Text>
-                <Text>
+                <Text style={copyStyle.text}>
                   {presented.retainedHistory.milestones ?? 0} accepted
                   milestones and {presented.retainedHistory.projects ?? 0}{" "}
                   completed or archived projects remain unchanged.
                 </Text>
                 {presented.unresolved.map((u, i) => (
                   <View key={i}>
-                    <Text>{u.message}</Text>
-                    {u.projectId && (
+                    <Text style={copyStyle.text}>{u.message}</Text>
+                    {!!u.projectId && (
                       <Action
                         title="Open project for authorized request changes"
                         onPress={() =>
@@ -358,7 +361,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
               />
               {presented.readyToApply && stage >= 2 && (
                 <>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     Leave this company after transferring the reviewed
                     responsibilities. Existing account sessions will end; other
                     company memberships remain.

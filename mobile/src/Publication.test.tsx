@@ -40,6 +40,10 @@ vi.mock("react-native", () => ({
       onChange: (e: any) => onChangeText(e.target.value),
     }),
 }));
+// Button now comes from the shared compat component; reuse this file's Button mock.
+vi.mock("./ButtonCompat", async () => ({
+  Button: ((await import("react-native")) as any).Button,
+}));
 afterEach(() => {
   clearAllDrafts();
   env.request.mockReset();

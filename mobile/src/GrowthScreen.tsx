@@ -26,6 +26,7 @@ import type {
   DevelopmentPlan,
   DevelopmentMutationResult,
 } from "../../shared/growth/types";
+import { copy as copyStyle } from "./copy";
 
 export default function GrowthScreen() {
   const w = useWorkspace();
@@ -74,7 +75,7 @@ function GrowthHome() {
           keyExtractor={(p) => p.id}
           contentContainerStyle={mobileUI.listContent}
           ListHeaderComponent={
-            <View>
+            <View style={copyStyle.stack}>
               <ScreenHeading
                 title="Development"
                 description="Your learning, evidence and mentor conversations."
@@ -165,8 +166,10 @@ function GrowthDetail({
     <View style={{ flex: 1 }}>
       <Action title="‹ Development plans" onPress={onBack} />
       {!q.ready || !q.data ? (
-        <View>
-          <Text>{q.error || "Checking current plan access…"}</Text>
+        <View style={copyStyle.stack}>
+          <Text style={copyStyle.text}>
+            {q.error || "Checking current plan access…"}
+          </Text>
           <Action title="Retry current plan" onPress={() => q.retry()} />
         </View>
       ) : (
@@ -174,7 +177,7 @@ function GrowthDetail({
           data={q.data.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={
-            <View>
+            <View style={copyStyle.stack}>
               <ScreenHeading
                 title={q.data.plan.title}
                 description={
@@ -274,9 +277,10 @@ function Field({
   multiline?: boolean;
 }) {
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}

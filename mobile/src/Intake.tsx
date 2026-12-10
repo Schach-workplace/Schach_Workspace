@@ -10,9 +10,11 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { Button, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
+import { Button } from "./ButtonCompat";
 import { client } from "./client";
 import { styles, useWorkspace } from "./Workspace";
+import { copy as copyStyle } from "./copy";
 interface Intake {
   id: string;
   title: string;
@@ -21,13 +23,25 @@ interface Intake {
   version: number;
   departmentId: string;
 }
-export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
+export default function IntakeQueue({
+  initialId = "",
+}: { initialId?: string } = {}) {
   const w = useWorkspace();
-  const [loaded, setLoaded] = useState<{scope:string;items:Intake[]}|null>(null);
-  const scope=[w.company,w.session?.user.id,w.work?.readBasis,w.recordEpoch,w.attentionEpoch,initialId].join(":");
-  const items=loaded?.scope===scope?loaded.items:[];
+  const [loaded, setLoaded] = useState<{
+    scope: string;
+    items: Intake[];
+  } | null>(null);
+  const scope = [
+    w.company,
+    w.session?.user.id,
+    w.work?.readBasis,
+    w.recordEpoch,
+    w.attentionEpoch,
+    initialId,
+  ].join(":");
+  const items = loaded?.scope === scope ? loaded.items : [];
   const [selectedId, setSelectedId, retireSelected] = useRamInput(
-    "$intake:"+initialId,
+    "$intake:" + initialId,
     "selectedId",
     initialId,
   );
@@ -91,20 +105,27 @@ export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
   }, [due, time, instant, w.work?.company.timezone]);
   async function refresh() {
     const generation = client.generation;
-    const v = initialId ? {requests:[(await client.request<{request:Intake}>(root+"/"+initialId)).request]} : await client.request<{ requests: Intake[] }>(root);
+    const v = initialId
+      ? {
+          requests: [
+            (await client.request<{ request: Intake }>(root + "/" + initialId))
+              .request,
+          ],
+        }
+      : await client.request<{ requests: Intake[] }>(root);
     if (
       alive.current &&
       current.current.root === root &&
       generation === client.generation
     )
-      setLoaded({scope,items:v.requests});
+      setLoaded({ scope, items: v.requests });
   }
   const load = useEffectEvent(() =>
     refresh().catch((e) => w.setError(e.message)),
   );
   useEffect(() => {
     void Promise.resolve().then(() => load());
-  }, [root,scope]);
+  }, [root, scope]);
   async function assign() {
     if (!selected || busy.current || !deadline.value) return;
     busy.current = true;
@@ -181,7 +202,7 @@ export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
     }
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={styles.heading}>Published work and intake</Text>
       <Button
         title="Published work briefing"
@@ -195,17 +216,17 @@ export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
         }
       />
       {briefing && (
-        <Text>
+        <Text style={copyStyle.text}>
           {briefing.visibleTaskCount} visible tasks ·{" "}
           {briefing.visibleOpenRequestCount} open requests. {briefing.notice}
         </Text>
       )}
       {items.map((item) => (
         <View key={item.id} style={styles.message}>
-          <Text>
+          <Text style={copyStyle.text}>
             {item.title} · {item.state}
           </Text>
-          <Text>{item.summary}</Text>
+          <Text style={copyStyle.text}>{item.summary}</Text>
           {!["resolved", "cancelled"].includes(item.state) &&
             w.work?.me.role !== "viewer" && (
               <Button
@@ -219,7 +240,7 @@ export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
       ))}
       {selected && (
         <View style={styles.message}>
-          <Text>
+          <Text style={copyStyle.text}>
             {selected.title} · version {selected.version}
           </Text>
           {selected.state === "open" &&
@@ -278,6 +299,7 @@ export default function IntakeQueue({initialId=""}:{initialId?:string}={}) {
               </>
             )}
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Intake outcome reason"
             style={styles.input}
             placeholder="Outcome reason"

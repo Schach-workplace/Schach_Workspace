@@ -54,6 +54,10 @@ vi.mock("react-native", () => ({
       onChange: (e: any) => onChangeText(e.target.value),
     }),
 }));
+// Button now comes from the shared compat component; reuse this file's Button mock.
+vi.mock("./ButtonCompat", async () => ({
+  Button: ((await import("react-native")) as any).Button,
+}));
 afterEach(() => {
   clearAllDrafts();
   env.request.mockReset();
@@ -208,9 +212,11 @@ it("shows a failed commit and retries the same frozen key, body and target", asy
     );
     expect(env.close).not.toHaveBeenCalled();
     expect(
-      (h.container.querySelector(
-        'input[aria-label="Task title"]',
-      ) as HTMLInputElement).disabled,
+      (
+        h.container.querySelector(
+          'input[aria-label="Task title"]',
+        ) as HTMLInputElement
+      ).disabled,
     ).toBe(true);
     await h.click("Retry the same publication");
     expect(h.commits).toHaveLength(2);
@@ -250,13 +256,17 @@ it("offers only current server-declared instruction actions for this revision", 
     expect(h.button("Stale split")).toBeUndefined();
     await h.click("Prepare site survey");
     expect(
-      (h.container.querySelector(
-        'input[aria-label="Task title"]',
-      ) as HTMLInputElement).value,
+      (
+        h.container.querySelector(
+          'input[aria-label="Task title"]',
+        ) as HTMLInputElement
+      ).value,
     ).toBe("Prepare site survey");
     await h.click("Pick date");
     await h.click("Preview task audience");
-    expect(h.container.textContent).toContain("Task title: Prepare site survey");
+    expect(h.container.textContent).toContain(
+      "Task title: Prepare site survey",
+    );
     await h.click("I confirm this task title and audience");
     await h.click("Create task");
     expect(h.commits[0].body.actionId).toBe("a1");

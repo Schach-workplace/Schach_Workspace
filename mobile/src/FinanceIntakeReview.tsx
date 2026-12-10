@@ -19,6 +19,7 @@ import {
   type FinanceIntake,
   type ReceiptJob,
 } from "../../shared/finance/assistanceIntent";
+import { copy as copyStyle } from "./copy";
 export async function financePreviewHash(uri: string) {
   const bytes = await new File(uri).bytes();
   const hash = await Crypto.digest(
@@ -138,7 +139,7 @@ export default function FinanceIntakeReview({
     >
       {q.data && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {q.data.fileName || "Unbound receipt capture reservation"} ·{" "}
             {q.data.state}. Expires {q.data.expiresAt}.
           </Text>
@@ -160,7 +161,7 @@ export default function FinanceIntakeReview({
           )}
           {state.file && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 {state.file.name} · {state.file.size} bytes
               </Text>
               {state.file.mime.startsWith("image/") && (

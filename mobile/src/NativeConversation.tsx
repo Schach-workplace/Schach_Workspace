@@ -40,6 +40,7 @@ import Publication from "./Publication";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
+import { copy as copyStyle } from "./copy";
 const ViewportContext = createContext<{
   model: ConversationViewport;
   measured: () => void;
@@ -710,7 +711,7 @@ export default function NativeConversation() {
               }, 200);
             }}
             ListHeaderComponent={
-              <View>
+              <View style={copyStyle.stack}>
                 {hasMore && (
                   <Action
                     title={
@@ -879,7 +880,9 @@ export default function NativeConversation() {
           scroll={false}
           onClose={() => setShowMentions(false)}
         >
-          <Text>Only currently loaded history is included.</Text>
+          <Text style={copyStyle.text}>
+            Only currently loaded history is included.
+          </Text>
           <FlatList
             data={messages.filter(
               (m) =>
@@ -888,7 +891,9 @@ export default function NativeConversation() {
                   m.mentionIds?.includes(w.session?.user.id ?? "")),
             )}
             keyExtractor={(m) => m.id}
-            ListEmptyComponent={<Text>No mentions in loaded history.</Text>}
+            ListEmptyComponent={
+              <Text style={copyStyle.text}>No mentions in loaded history.</Text>
+            }
             renderItem={({ item: m }) => (
               <Action
                 title={(m.mentionAll ? "@all · " : "") + m.body.slice(0, 100)}
@@ -1034,7 +1039,9 @@ export default function NativeConversation() {
             data={thread.messages}
             keyExtractor={(m) => m.id}
             ListEmptyComponent={
-              <Text>No replies yet. Keep this discussion together.</Text>
+              <Text style={copyStyle.text}>
+                No replies yet. Keep this discussion together.
+              </Text>
             }
             renderItem={({ item: m }) => (
               <View style={ui.bubble}>

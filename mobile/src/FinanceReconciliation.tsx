@@ -10,6 +10,7 @@ import type {
   ReconciliationHistory,
 } from "../../shared/finance/assistanceIntent";
 import { formatExactMoney } from "../../shared/finance/money";
+import { copy as copyStyle } from "./copy";
 function RowDecision({
   item,
   expenses,
@@ -46,12 +47,12 @@ function RowDecision({
       onClose={onClose}
       busy={m.busy}
     >
-      <Text>
+      <Text style={copyStyle.text}>
         Record {item.row.recordOrdinal} · {item.row.bookedDate} ·{" "}
         {formatExactMoney(item.row.signedAmountMinor, item.row.currency)} ·{" "}
         {item.row.reference}
       </Text>
-      <Text>
+      <Text style={copyStyle.text}>
         Choose one already paid expense deliberately. This records an
         association without paying or editing expenses.
       </Text>
@@ -72,6 +73,7 @@ function RowDecision({
         </Text>
       ))}
       <TextInput
+        placeholderTextColor="#6b7588"
         style={styles.input}
         accessibilityLabel="Accounting review reason"
         placeholder="Accounting review reason (12 characters minimum)"
@@ -151,7 +153,9 @@ function RowDecision({
       ))}
       <Text accessibilityRole="alert">{m.error}</Text>
       {m.attempt && (
-        <Text>Confirmation unavailable. Retry the same frozen decision.</Text>
+        <Text style={copyStyle.text}>
+          Confirmation unavailable. Retry the same frozen decision.
+        </Text>
       )}
     </Sheet>
   );
@@ -173,8 +177,9 @@ function Reverse({
   const m = useExecutionMutation("$unmatch:" + allocation.id);
   return (
     <Sheet title="Review association reversal" onClose={onClose} busy={m.busy}>
-      <Text>{allocation.reason}</Text>
+      <Text style={copyStyle.text}>{allocation.reason}</Text>
       <TextInput
+        placeholderTextColor="#6b7588"
         accessibilityLabel="Reversal reason"
         style={styles.input}
         value={reason}
@@ -232,13 +237,13 @@ export default function FinanceReconciliation({
         data={q.data?.items ?? []}
         keyExtractor={(i) => i.row.id}
         ListHeaderComponent={
-          <View>
-            <Text>
+          <View style={copyStyle.stack}>
+            <Text style={copyStyle.text}>
               Review full matches and discrepancies. Debits are negative;
               statement imports remain separate from expense payments.
             </Text>
             <Action
-              title="All authorized imports"
+              title="All imports"
               selected={!importId}
               onPress={() => setImport("")}
             />
@@ -266,13 +271,15 @@ export default function FinanceReconciliation({
                 onPress={() => setState(s)}
               />
             ))}
-            {q.loading && <Text>Checking current bank access…</Text>}
+            {q.loading && (
+              <Text style={copyStyle.text}>Checking current bank access…</Text>
+            )}
             <Text accessibilityRole="alert">{q.error}</Text>
           </View>
         }
         renderItem={({ item }) => (
           <View style={styles.message}>
-            <Text>
+            <Text style={copyStyle.text}>
               Record {item.row.recordOrdinal} · {item.row.bookedDate} ·{" "}
               {formatExactMoney(item.row.signedAmountMinor, item.row.currency)}
             </Text>
@@ -284,7 +291,7 @@ export default function FinanceReconciliation({
               .filter((a) => a.rowId === item.row.id)
               .map((a) => (
                 <View key={a.id}>
-                  <Text>
+                  <Text style={copyStyle.text}>
                     {a.active
                       ? "Active full association"
                       : "Reversed association"}{" "}

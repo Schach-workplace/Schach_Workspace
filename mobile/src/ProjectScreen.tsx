@@ -29,6 +29,7 @@ import {
   type TaskBasis,
 } from "./execution";
 import { commitmentLabel } from "../../shared/business/types";
+import { copy as copyStyle } from "./copy";
 export default function ProjectScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const q = useExecutionRead<ProjectDetail>(`/projects/${id}`);
@@ -44,7 +45,7 @@ export default function ProjectScreen({ id }: { id: string }) {
             title={q.data.project.name}
             description={q.data.project.description}
           />
-          <Text>
+          <Text style={copyStyle.text}>
             Authorized tasks: {q.data.summary.accepted}/{q.data.summary.total}{" "}
             accepted ·{" "}
             {q.data.summary.total
@@ -54,7 +55,9 @@ export default function ProjectScreen({ id }: { id: string }) {
               : 0}
             %
           </Text>
-          <Text>Task owner policy: {q.data.project.taskOwnerPolicy}</Text>
+          <Text style={copyStyle.text}>
+            Task owner policy: {q.data.project.taskOwnerPolicy}
+          </Text>
           {q.data.canEdit && (
             <Action
               title="Edit project task defaults"
@@ -146,8 +149,8 @@ function ProjectDefaults({
   const action = useExecutionMutation("project-defaults:" + project.id);
   const locked = action.busy || !!action.attempt;
   return (
-    <View>
-      <Text>
+    <View style={copyStyle.stack}>
+      <Text style={copyStyle.text}>
         Editing inspected project version {version}. Defaults are reviewed for
         new tasks.
       </Text>
@@ -276,9 +279,9 @@ function NativeMilestones({
     false,
   );
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <ScreenHeading title="Human project milestones" />
-      <Text>
+      <Text style={copyStyle.text}>
         Independent milestone acceptance leaves task acceptance and goal
         measurements in their own workflows.
       </Text>
@@ -396,9 +399,9 @@ function MilestoneForm({
   const [reason, setReason] = useRamInput(form, "reason", "");
   const locked = action.busy || !!action.attempt;
   return (
-    <View>
+    <View style={copyStyle.stack}>
       {!sourceReady && (
-        <Text>
+        <Text style={copyStyle.text}>
           Checking current project access. Save becomes available after the
           check.
         </Text>
@@ -494,7 +497,9 @@ function MilestoneForm({
           disabled={locked}
         />
       )}
-      <Text>Select independently visible tasks in this project.</Text>
+      <Text style={copyStyle.text}>
+        Select independently visible tasks in this project.
+      </Text>
       {sourceReady &&
         w.work?.tasks
           .filter((t) => t.projectId === project.id)
@@ -685,25 +690,25 @@ function MilestoneDetail({
     q.retry();
   }
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <ExecutionStatus query={q} />
       {m && (
         <>
           <ScreenHeading title={m.title} />
-          <Text>
+          <Text style={copyStyle.text}>
             {m.state.replaceAll("_", " ")} · Criteria version{" "}
             {m.criteriaVersion}
           </Text>
-          <Text>
+          <Text style={copyStyle.text}>
             Original: {m.originalDueAt || m.originalDueDate || "No deadline"}
           </Text>
-          <Text>Current: {commitmentLabel(m)}</Text>
+          <Text style={copyStyle.text}>Current: {commitmentLabel(m)}</Text>
           {!m.basisCurrent && (
             <Text accessibilityRole="alert">{m.basisNotice}</Text>
           )}
           {m.criteria.map((c) => (
             <View key={c.id} style={mobileUI.surface}>
-              <Text>{c.text}</Text>
+              <Text style={copyStyle.text}>{c.text}</Text>
               {m.canSubmit && !action.attempt && (
                 <ExecutionField
                   label={"Criterion assertion: " + c.text}
@@ -742,7 +747,9 @@ function MilestoneDetail({
                 onPress={() => void inspectBasis()}
               />
               {basis && (
-                <Text>Inspected {basis.length} currently accepted tasks.</Text>
+                <Text style={copyStyle.text}>
+                  Inspected {basis.length} currently accepted tasks.
+                </Text>
               )}
               <Action
                 title={
@@ -762,7 +769,7 @@ function MilestoneDetail({
           )}
           {m.canReview && !action.attempt && (
             <>
-              <Text>
+              <Text style={copyStyle.text}>
                 Inspect each assertion against current task evidence. Bound task
                 versions: {m.submittedTasks.map((t) => t.version).join(", ")}.
               </Text>
@@ -837,15 +844,15 @@ function MilestoneDetail({
           )}
           {m.acceptances.map((a) => (
             <View key={a.id} style={mobileUI.surface}>
-              <Text>
+              <Text style={copyStyle.text}>
                 Historical acceptance: {a.createdAt} · Criteria version{" "}
                 {a.criteriaVersion} · Project version {a.projectVersion}
               </Text>
-              <Text>{a.note}</Text>
+              <Text style={copyStyle.text}>{a.note}</Text>
               {a.assertions.map((c) => (
                 <Text key={c.criterionId}>{c.statement}</Text>
               ))}
-              <Text>
+              <Text style={copyStyle.text}>
                 Task versions: {a.tasks.map((t) => t.version).join(", ")}
               </Text>
             </View>

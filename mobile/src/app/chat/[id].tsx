@@ -9,6 +9,7 @@ import { Text, View } from "react-native";
 import { useWorkspace } from "../../Workspace";
 import { Action } from "../../ConnectUI";
 import NativeConversation from "../../NativeConversation";
+import { copy as copyStyle } from "../../copy";
 export default function ConversationRoute() {
   const w = useWorkspace();
   const params = useLocalSearchParams<{
@@ -39,16 +40,21 @@ export default function ConversationRoute() {
       return () => setFocused(false);
     }, [userId, company, foreground, routeId, routeCompany]),
   );
-  if (w.restoring) return <Text>Checking your session…</Text>;
+  if (w.restoring)
+    return <Text style={copyStyle.text}>Checking your session…</Text>;
   if (!focused) return null;
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== params.company) return <Redirect href="/(tabs)/chats" />;
   if (!w.foreground)
-    return <Text>Return to the app to check conversation access.</Text>;
+    return (
+      <Text style={copyStyle.text}>
+        Return to the app to check conversation access.
+      </Text>
+    );
   if (w.selected !== params.id)
     return (
-      <View>
-        <Text>
+      <View style={copyStyle.stack}>
+        <Text style={copyStyle.text}>
           Conversation access changed. Open a conversation from the current
           company list.
         </Text>

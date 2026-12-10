@@ -8,6 +8,7 @@ import PeopleOnboarding from "./PeopleOnboarding";
 import PeoplePresetEditor from "./PeoplePresetEditor";
 import AccessReview from "./AccessReview";
 import DepartureHandover from "./DepartureHandover";
+import { copy as copyStyle } from "./copy";
 export default function PeopleRoute({
   flow,
 }: {
@@ -22,7 +23,8 @@ export default function PeopleRoute({
     : actor;
   if (currentActor !== actor) setActor(currentActor);
   const p = useLocalSearchParams<{ id: string; company: string }>();
-  if (w.restoring && !w.session) return <Text>Checking session…</Text>;
+  if (w.restoring && !w.session)
+    return <Text style={copyStyle.text}>Checking session…</Text>;
   if (!w.session) return <Redirect href="/login" />;
   if (p.company && p.company !== w.company)
     return <Redirect href="/(tabs)/work" />;

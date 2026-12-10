@@ -31,6 +31,7 @@ import {
   shiftDate,
   workDeadline,
 } from "./workDates";
+import { copy as copyStyle } from "./copy";
 export default function WorkScreen() {
   const w = useWorkspace();
   // Missing work can mean an outage/background clear, not a confirmed role change.
@@ -262,7 +263,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
         ListHeaderComponent={
-          <View>
+          <View style={copyStyle.stack}>
             <ScreenHeading
               title="Work"
               description={
@@ -275,6 +276,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
               }
             />
             <TextInput
+              placeholderTextColor="#6b7588"
               accessibilityLabel="Search work"
               placeholder="Search work"
               value={query}
@@ -337,7 +339,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
       {tools && (
         <Sheet title="Work tools" onClose={() => setTools(false)}>
           <Action
-            title="Planning authorized work"
+            title="Planning"
             onPress={() => {
               setTools(false);
               router.push({
@@ -402,7 +404,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
           }}
           keyboard
         >
-          <Text>
+          <Text style={copyStyle.text}>
             One owner, a clear deadline and an independent reviewer when
             required.
           </Text>
@@ -447,8 +449,9 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
             onChange={setOwner}
             disabled={busy || !!business.attempt}
           />
-          <Text>Task title</Text>
+          <Text style={copyStyle.text}>Task title</Text>
           <TextInput
+            placeholderTextColor="#6b7588"
             accessibilityLabel="Task title"
             placeholder="What needs to be delivered?"
             editable={!business.attempt}

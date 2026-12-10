@@ -20,6 +20,7 @@ import type {
   ReportSchedule,
   ReportScheduleCommit,
 } from "../../shared/reports/types";
+import { copy as copyStyle } from "./copy";
 export default function SavedReports({
   onOpen,
 }: {
@@ -124,9 +125,9 @@ export default function SavedReports({
         />
       )}
       ListHeaderComponent={
-        <View>
+        <View style={copyStyle.stack}>
           <Text style={ui.title}>Saved reports</Text>
-          <Text>
+          <Text style={copyStyle.text}>
             Fixed dates or previous completed week/month. Each recipient
             receives independently scoped output.
           </Text>
@@ -137,8 +138,10 @@ export default function SavedReports({
               setSelected("");
             }}
           />
-          {q.loading && <Text>Checking definitions…</Text>}
-          {q.error && <Text>{q.error}</Text>}
+          {q.loading && (
+            <Text style={copyStyle.text}>Checking definitions…</Text>
+          )}
+          {!!q.error && <Text style={copyStyle.text}>{q.error}</Text>}
           <OrphanReports onReadState={orphanReadChanged} />
           <DefinitionForm
             key={selected || "new"}
@@ -340,16 +343,20 @@ export function DefinitionForm({
     );
   if (denied)
     return (
-      <Text>
+      <Text style={copyStyle.text}>
         Definition access changed. Start a new definition using current choices.
       </Text>
     );
   return (
-    <View>
+    <View style={copyStyle.stack}>
       <Text style={ui.title}>
         {id ? "Manage saved report" : "Create saved report"}
       </Text>
-      {!ready && <Text>Checking current definition and eligible people…</Text>}
+      {!ready && (
+        <Text style={copyStyle.text}>
+          Checking current definition and eligible people…
+        </Text>
+      )}
       <ReportField
         label="Report name"
         value={config.name}
@@ -376,7 +383,7 @@ export function DefinitionForm({
       {config.periodRule === "fixed" && (
         <>
           <ReportField
-            label="Saved start date YYYY-MM-DD"
+            label="Saved start date"
             calendar="date"
             timezone={
               config.timezonePolicy === "explicit"
@@ -389,7 +396,7 @@ export function DefinitionForm({
             onChange={(from) => edit({ from })}
           />
           <ReportField
-            label="Saved end date YYYY-MM-DD"
+            label="Saved end date"
             calendar="date"
             timezone={
               config.timezonePolicy === "explicit"
@@ -439,7 +446,7 @@ export function DefinitionForm({
             authorized={ready && (index !== 2 || projects.ready)}
             disabled={locked}
             options={[
-              { id: "", name: "All authorized sources" },
+              { id: "", name: "All sources" },
               ...((index === 0
                 ? w.work?.people.filter((p) => p.active)
                 : index === 1
@@ -491,7 +498,7 @@ export function DefinitionForm({
       />
       {review && (
         <>
-          <Text>
+          <Text style={copyStyle.text}>
             {config.name} · {config.periodRule.replaceAll("_", " ")} ·{" "}
             {config.recipientIds.length} recipients · expected version{" "}
             {basis.definitionVersion}
@@ -511,7 +518,7 @@ export function DefinitionForm({
           onPress={() => void submit()}
         />
       )}
-      {id && (
+      {!!id && (
         <>
           <Action
             title={
@@ -552,7 +559,7 @@ export function DefinitionForm({
             onPress={() => confirmState("deleted")}
           />
           <Text style={ui.title}>In-app delivery schedule</Text>
-          <Text>
+          <Text style={copyStyle.text}>
             Only the latest missed occurrence is delivered. Schedule changes
             cancel outputs from earlier versions.
           </Text>
@@ -618,19 +625,21 @@ export function DefinitionForm({
             onPress={() => void saveSchedule("paused")}
           />
           {q.ready && q.data?.schedule?.id && (
-            <Text>
+            <Text style={copyStyle.text}>
               Next occurrence{" "}
               {new Date(q.data.schedule.nextOccurrenceUTC).toLocaleString()}
             </Text>
           )}
         </>
       )}
-      {(error ||
+      {!!(
+        error ||
         save.error ||
         scheduling.error ||
         generate.error ||
         q.error ||
-        people.error) && (
+        people.error
+      ) && (
         <Text accessibilityRole="alert">
           {error ||
             save.error ||
@@ -640,65 +649,67 @@ export function DefinitionForm({
             people.error}
         </Text>
       )}
-      {q.ready && q.data?.schedule?.failureCode && (
-        <Text>
+      {!!(q.ready && q.data?.schedule?.failureCode) && (
+        <Text style={copyStyle.text}>
           Delivery needs attention:{" "}
           {q.data.schedule.failureCode.replaceAll("_", " ")} ·{" "}
           {q.data.schedule.failureCount ?? 0} affected recipients · retry
           attempt {q.data.schedule.attemptCount ?? 0}.
         </Text>
       )}
-      {id &&
+      {!!(
+        id &&
         q.ready &&
         q.data &&
-        q.data.definition.version !== basis.definitionVersion && (
-          <>
-            <Text>
-              Definition changed. Authored input remains. Reconcile explicitly
-              before a new save.
-            </Text>
-            <Action
-              title="Reconcile current definition"
-              onPress={() =>
-                Alert.alert(
-                  "Replace authored input?",
-                  "Use the current definition and version for a new deliberate save.",
-                  [
-                    { text: "Keep input", style: "cancel" },
-                    {
-                      text: "Replace",
-                      onPress: () => {
-                        setConfig(q.data!.definition.configuration);
-                        setSchedule(
-                          q.data!.schedule?.id
-                            ? {
-                                weekdays: q.data!.schedule.weekdays,
-                                localMinute: q.data!.schedule.localMinute,
-                                scheduleZone: q.data!.schedule.scheduleZone,
-                              }
-                            : {
-                                weekdays: [1],
-                                localMinute: "09:00",
-                                scheduleZone:
-                                  w.work?.company.timezone ?? "Asia/Kolkata",
-                              },
-                        );
-                        setBasis({
-                          definitionVersion: q.data!.definition.version,
-                          scheduleVersion: q.data!.schedule?.id
-                            ? q.data!.schedule.version
-                            : 0,
-                        });
-                        save.abandon();
-                        scheduling.abandon();
-                      },
+        q.data.definition.version !== basis.definitionVersion
+      ) && (
+        <>
+          <Text style={copyStyle.text}>
+            Definition changed. Authored input remains. Reconcile explicitly
+            before a new save.
+          </Text>
+          <Action
+            title="Reconcile current definition"
+            onPress={() =>
+              Alert.alert(
+                "Replace authored input?",
+                "Use the current definition and version for a new deliberate save.",
+                [
+                  { text: "Keep input", style: "cancel" },
+                  {
+                    text: "Replace",
+                    onPress: () => {
+                      setConfig(q.data!.definition.configuration);
+                      setSchedule(
+                        q.data!.schedule?.id
+                          ? {
+                              weekdays: q.data!.schedule.weekdays,
+                              localMinute: q.data!.schedule.localMinute,
+                              scheduleZone: q.data!.schedule.scheduleZone,
+                            }
+                          : {
+                              weekdays: [1],
+                              localMinute: "09:00",
+                              scheduleZone:
+                                w.work?.company.timezone ?? "Asia/Kolkata",
+                            },
+                      );
+                      setBasis({
+                        definitionVersion: q.data!.definition.version,
+                        scheduleVersion: q.data!.schedule?.id
+                          ? q.data!.schedule.version
+                          : 0,
+                      });
+                      save.abandon();
+                      scheduling.abandon();
                     },
-                  ],
-                )
-              }
-            />
-          </>
-        )}
+                  },
+                ],
+              )
+            }
+          />
+        </>
+      )}
       {(save.attempt || scheduling.attempt) && (
         <Action
           title="Abandon save retry"

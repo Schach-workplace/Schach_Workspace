@@ -391,14 +391,23 @@ func RecoverAccount(db *gorm.DB, email, newPassword string, resetMFA bool, reaso
 		}
 		for _, m := range memberships {
 			if resetMFA {
-				if e := audit(tx, m.CompanyID, "", "", "operator_mfa_recovery", "Operator recovered MFA for "+u.ID+" after identity verification; the verification reason is kept in the operator's records."); e != nil {
+				if e := audit(tx, m.CompanyID, "", "", "operator_mfa_recovery", "Operator recovered MFA for "+auditName(u)+" after identity verification; the verification reason is kept in the operator's records."); e != nil {
 					return e
 				}
 			}
-			if e := audit(tx, m.CompanyID, "", "", "operator_password_reset", "Operator reset password for "+u.ID+" and revoked all account sessions."); e != nil {
+			if e := audit(tx, m.CompanyID, "", "", "operator_password_reset", "Operator reset password for "+auditName(u)+" and revoked all account sessions."); e != nil {
 				return e
 			}
 		}
 		return nil
 	})
+}
+
+// auditName is the human label written into company activity; internal ids
+// are not meaningful to readers of the activity feed.
+func auditName(u User) string {
+	if name := strings.TrimSpace(u.Name); name != "" {
+		return name
+	}
+	return "a company member"
 }

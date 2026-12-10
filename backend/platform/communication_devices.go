@@ -134,10 +134,11 @@ func (s *Server) devicePreferences(w http.ResponseWriter, r *http.Request) error
 func (s *Server) communicationInbox(w http.ResponseWriter, r *http.Request) error {
 	rows := []struct {
 		CommunicationInbox
-		Kind string `json:"kind"`
+		Kind      string `json:"kind"`
+		CreatedAt string `json:"createdAt"`
 	}{}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		return tx.Table("communication_inboxes AS i").Select("i.*, e.kind AS kind").Joins("JOIN communication_events e ON e.id=i.event_id AND e.company_id=i.company_id").Joins("JOIN conversations c ON c.id=i.conversation_id AND c.company_id=i.company_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=i.company_id AND cm.conversation_id=i.conversation_id AND cm.user_id=i.user_id").Joins("JOIN memberships im ON im.company_id=i.company_id AND im.user_id=i.user_id AND im.active=true AND im.access_epoch=i.membership_epoch").Where("i.recipient_epoch=CASE WHEN cm.active=true THEN cm.epoch ELSE 0 END").Where("i.company_id=? AND i.user_id=? AND (c.public=? OR (cm.active=? AND (e.message_sequence=0 OR e.message_sequence>=cm.history_from_sequence)))", a.CompanyID, a.UserID, true, true).Order("e.created_at DESC,e.id").Limit(100).Scan(&rows).Error
+		return tx.Table("communication_inboxes AS i").Select("i.*, e.kind AS kind, e.created_at AS created_at").Joins("JOIN communication_events e ON e.id=i.event_id AND e.company_id=i.company_id").Joins("JOIN conversations c ON c.id=i.conversation_id AND c.company_id=i.company_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=i.company_id AND cm.conversation_id=i.conversation_id AND cm.user_id=i.user_id").Joins("JOIN memberships im ON im.company_id=i.company_id AND im.user_id=i.user_id AND im.active=true AND im.access_epoch=i.membership_epoch").Where("i.recipient_epoch=CASE WHEN cm.active=true THEN cm.epoch ELSE 0 END").Where("i.company_id=? AND i.user_id=? AND (c.public=? OR (cm.active=? AND (e.message_sequence=0 OR e.message_sequence>=cm.history_from_sequence)))", a.CompanyID, a.UserID, true, true).Order("e.created_at DESC,e.id").Limit(100).Scan(&rows).Error
 	})
 	if e != nil {
 		return e

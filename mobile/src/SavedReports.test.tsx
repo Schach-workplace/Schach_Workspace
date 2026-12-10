@@ -221,7 +221,7 @@ it("real Workspace ordinary refresh retains the authored input element/focus whi
     );
     await act(async () =>
       Array.from(c.querySelectorAll("button"))
-        .find((b) => b.textContent === "Choose Saved start date YYYY-MM-DD")!
+        .find((b) => b.textContent === "Choose Saved start date")!
         .click(),
     );
     const calendar = c.querySelector("[data-native-calendar]");
@@ -240,12 +240,12 @@ it("real Workspace ordinary refresh retains the authored input element/focus whi
     expect(env.picker.onValueChange).toBe(select);
     await act(async () => select({}, new Date("2026-09-03T06:30:00Z")));
     const startInput = c.querySelector<HTMLInputElement>(
-      'input[aria-label="Saved start date YYYY-MM-DD"]',
+      'input[aria-label="Saved start date"]',
     )!;
     expect(startInput.value).toBe("");
     expect(
       Array.from(c.querySelectorAll("button")).find(
-        (b) => b.textContent === "Confirm selected Saved start date YYYY-MM-DD",
+        (b) => b.textContent === "Confirm selected Saved start date",
       )!.disabled,
     ).toBe(true);
     expect(c.textContent).not.toContain("Fresh recipient");
@@ -261,10 +261,7 @@ it("real Workspace ordinary refresh retains the authored input element/focus whi
     expect(input.value).toBe("Authored monthly review");
     await act(async () =>
       Array.from(c.querySelectorAll("button"))
-        .find(
-          (b) =>
-            b.textContent === "Confirm selected Saved start date YYYY-MM-DD",
-        )!
+        .find((b) => b.textContent === "Confirm selected Saved start date")!
         .click(),
     );
     expect(startInput.value).toBe("2026-09-03");

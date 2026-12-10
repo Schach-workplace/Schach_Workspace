@@ -346,11 +346,11 @@ it("Workload filters by visible owner and department, shows them, clears them an
   expect(last().get("ownerId")).toBe("");
   expect(last().get("departmentId")).toBe("");
   expect(r.host.textContent).not.toContain("Clear filters");
-  await r.click("Owner: All authorized owners");
+  await r.click("Owner: Everyone");
   // Only active people from the visible directory are offered.
   expect(r.host.textContent).not.toContain("Former");
   await r.click("Una");
-  await r.click("Department: All authorized departments");
+  await r.click("Department: All departments");
   await r.click("Design");
   expect(last().get("ownerId")).toBe("u");
   expect(last().get("departmentId")).toBe("d1");
@@ -361,7 +361,7 @@ it("Workload filters by visible owner and department, shows them, clears them an
   expect(last().get("ownerId")).toBe("");
   expect(last().get("departmentId")).toBe("");
   expect(r.host.textContent).not.toContain("Filtered:");
-  await r.click("Owner: All authorized owners");
+  await r.click("Owner: Everyone");
   await r.click("Una");
   expect(last().get("ownerId")).toBe("u");
   env.company = "other";
@@ -379,7 +379,7 @@ it("Workload drops a filter that is no longer in the visible directory", async (
   };
   env.read = { loading: true, ready: false, retry: vi.fn() };
   const r = await render(<WorkloadScreen />);
-  await r.click("Department: All authorized departments");
+  await r.click("Department: All departments");
   await r.click("Design");
   expect(env.paths.at(-1)).toContain("departmentId=d1");
   env.work = { ...env.work, departments: [] };
