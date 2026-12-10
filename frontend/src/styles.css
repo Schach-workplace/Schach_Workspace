@@ -4405,6 +4405,42 @@ small,
   min-height: 43px;
   font-size: 12px;
 }
+.login-forgot {
+  display: block;
+  margin: 14px auto 0;
+  padding: 10px 8px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  color: #b64b0b;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.login-forgot:hover,
+.login-forgot:focus-visible {
+  text-decoration: underline;
+}
+.login-back {
+  width: 100%;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+  min-height: 43px;
+}
+.login-reset-sent {
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: #fff1e6;
+  color: #7a3a0d;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.login-form-wrap > p {
+  font-size: 13px;
+  color: #6b7a90;
+  line-height: 1.7;
+}
 .demo-accounts {
   margin-top: 28px;
   padding-top: 24px;

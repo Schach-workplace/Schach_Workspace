@@ -9,6 +9,9 @@ const env = vi.hoisted(() => ({
   error: "",
   setError: vi.fn(),
   actions: new Map<string, () => void>(),
+  publicRequest: vi.fn(async (..._args: unknown[]): Promise<any> => ({
+    available: false,
+  })),
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -24,6 +27,7 @@ vi.mock("./client", () => ({
     get endpoint() {
       return env.endpoint;
     },
+    publicRequest: env.publicRequest,
   },
 }));
 vi.mock("./ConnectUI", () => ({
@@ -74,6 +78,7 @@ beforeEach(() => {
   env.actions.clear();
   env.error = "";
   env.endpoint = "";
+  env.publicRequest.mockReset().mockResolvedValue({ available: false });
   vi.stubGlobal("__DEV__", false);
 });
 afterEach(() => {
@@ -250,5 +255,54 @@ it("keeps optional verification out of the initial form and reveals both alterna
   await press("Use authenticator or recovery code");
   expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
   expect(c.querySelector('[aria-label="Recovery code"]')).not.toBeNull();
+  await unmount();
+});
+
+it("offers an emailed reset link only when the server can send email", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
+  env.publicRequest.mockImplementation(async (_server, path) =>
+    path === "/auth/password-reset"
+      ? { available: true }
+      : {
+          message: "If an account uses this email, a reset link is on its way.",
+        },
+  );
+  const { c, press, unmount } = await render();
+  expect(c.textContent).not.toContain("Forgot password?");
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(env.publicRequest).toHaveBeenCalledWith(
+    "https://work.example.test",
+    "/auth/password-reset",
+  );
+  await press("Forgot password?");
+  const email = c.querySelector('[aria-label="Email"]') as HTMLInputElement;
+  await act(async () => {
+    email.value = "person@example.test";
+    email.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await press("Email me a reset link");
+  expect(env.publicRequest).toHaveBeenLastCalledWith(
+    "https://work.example.test",
+    "/auth/password-reset/request",
+    "POST",
+    { email: "person@example.test" },
+  );
+  expect(c.textContent).toContain("reset link is on its way");
+  expect(env.signIn).not.toHaveBeenCalled();
+  await press("Back to sign in");
+  expect(c.textContent).toContain("Sign in");
+  vi.useRealTimers();
+  await unmount();
+});
+
+it("hides the reset option when the server has no email configured", async () => {
+  vi.useFakeTimers();
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");
+  const { c, unmount } = await render();
+  await act(async () => vi.advanceTimersByTimeAsync(500));
+  expect(env.publicRequest).toHaveBeenCalled();
+  expect(c.textContent).not.toContain("Forgot password?");
+  vi.useRealTimers();
   await unmount();
 });

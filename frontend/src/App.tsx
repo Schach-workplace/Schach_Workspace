@@ -37,6 +37,12 @@ import {
   History,
 } from 'lucide-react';
 import { useWorkspace } from './store';
+import {
+  ConfirmPasswordReset,
+  isResetPasswordHash,
+  RequestPasswordReset,
+  usePasswordResetAvailable,
+} from './components/PasswordReset';
 import './styles/shell.css';
 import './styles/branding.css';
 import type { TaskFilters, View } from './types';
@@ -131,6 +137,14 @@ function Login() {
   const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [screen, setScreen] = useState<'signin' | 'forgot' | 'reset'>(() =>
+    isResetPasswordHash() ? 'reset' : 'signin',
+  );
+  const resetAvailable = usePasswordResetAvailable(store.mode === 'api');
+  function backToSignIn() {
+    if (isResetPasswordHash()) history.replaceState(null, '', window.location.pathname);
+    setScreen('signin');
+  }
   async function login(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -213,104 +227,125 @@ function Login() {
           {store.mode === 'demo' && (
             <span className="pill pill-orange">Interactive demo · fictional sample data</span>
           )}
-          <h2>Welcome back.</h2>
-          <p>Sign in to see the work moving forward.</p>
-          <form onSubmit={login}>
-            <ErrorMessage error={error || store.error} />
-            <label className="field">
-              <span className="field-label">Email address</span>
-              <input
-                type="email"
-                autoComplete="username"
-                required
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@company.com"
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Password</span>
-              <input
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
-              />
-            </label>
-            {store.mode === 'api' && (
-              <>
-                <label className="field">
-                  <span className="field-label">Authenticator code (if enabled)</span>
-                  <input
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    maxLength={6}
-                  />
-                </label>
-                <label className="field">
-                  <span className="field-label">Recovery code (instead of authenticator)</span>
-                  <input
-                    autoComplete="off"
-                    value={recoveryCode}
-                    onChange={(e) => setRecoveryCode(e.target.value)}
-                    maxLength={32}
-                  />
-                </label>
-              </>
-            )}
-            <button
-              className="button button-primary login-submit"
-              disabled={busy || store.loading}
-              type="submit"
-            >
-              {busy ? (
-                <LoaderCircle size={17} className="spin" />
-              ) : (
-                <>
-                  Sign in
-                  <ArrowRight size={17} />
-                </>
-              )}
-            </button>
-          </form>
-          {store.mode === 'demo' ? (
-            <div className="demo-accounts">
-              <h3>Explore a different perspective</h3>
-              <div>
-                {[
-                  { name: 'Founder', email: 'founder@schach.demo' },
-                  { name: 'CEO', email: 'ceo@schach.demo' },
-                  { name: 'Department head', email: 'head@schach.demo' },
-                  { name: 'Team member', email: 'member@schach.demo' },
-                ].map((account) => (
-                  <button
-                    className={email === account.email ? 'active' : ''}
-                    key={account.email}
-                    onClick={() => {
-                      setEmail(account.email);
-                      setPassword('SchachDemo!2026');
-                    }}
-                  >
-                    {account.name}
-                  </button>
-                ))}
-              </div>
-              <p>
-                Sample password: <code>SchachDemo!2026</code>
-                <br />
-                Demonstration people, tasks and business results are fictional.
-              </p>
-            </div>
+          {screen === 'reset' ? (
+            <ConfirmPasswordReset onDone={backToSignIn} />
+          ) : screen === 'forgot' ? (
+            <RequestPasswordReset onBack={backToSignIn} />
           ) : (
-            <div className="login-account-help">
-              <LockKeyhole size={16} />
-              <p>Need an account or password reset? Contact your company administrator.</p>
-            </div>
+            <>
+              <h2>Welcome back.</h2>
+              <p>Sign in to see the work moving forward.</p>
+              <form onSubmit={login}>
+                <ErrorMessage error={error || store.error} />
+                <label className="field">
+                  <span className="field-label">Email address</span>
+                  <input
+                    type="email"
+                    autoComplete="username"
+                    required
+                    autoFocus
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@company.com"
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Password</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                  />
+                </label>
+                {store.mode === 'api' && (
+                  <>
+                    <label className="field">
+                      <span className="field-label">Authenticator code (if enabled)</span>
+                      <input
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={code}
+                        onChange={(e) => setCode(e.target.value)}
+                        maxLength={6}
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Recovery code (instead of authenticator)</span>
+                      <input
+                        autoComplete="off"
+                        value={recoveryCode}
+                        onChange={(e) => setRecoveryCode(e.target.value)}
+                        maxLength={32}
+                      />
+                    </label>
+                  </>
+                )}
+                <button
+                  className="button button-primary login-submit"
+                  disabled={busy || store.loading}
+                  type="submit"
+                >
+                  {busy ? (
+                    <LoaderCircle size={17} className="spin" />
+                  ) : (
+                    <>
+                      Sign in
+                      <ArrowRight size={17} />
+                    </>
+                  )}
+                </button>
+                {resetAvailable && (
+                  <button
+                    type="button"
+                    className="login-forgot"
+                    onClick={() => setScreen('forgot')}
+                  >
+                    Forgot password?
+                  </button>
+                )}
+              </form>
+              {store.mode === 'demo' ? (
+                <div className="demo-accounts">
+                  <h3>Explore a different perspective</h3>
+                  <div>
+                    {[
+                      { name: 'Founder', email: 'founder@schach.demo' },
+                      { name: 'CEO', email: 'ceo@schach.demo' },
+                      { name: 'Department head', email: 'head@schach.demo' },
+                      { name: 'Team member', email: 'member@schach.demo' },
+                    ].map((account) => (
+                      <button
+                        className={email === account.email ? 'active' : ''}
+                        key={account.email}
+                        onClick={() => {
+                          setEmail(account.email);
+                          setPassword('SchachDemo!2026');
+                        }}
+                      >
+                        {account.name}
+                      </button>
+                    ))}
+                  </div>
+                  <p>
+                    Sample password: <code>SchachDemo!2026</code>
+                    <br />
+                    Demonstration people, tasks and business results are fictional.
+                  </p>
+                </div>
+              ) : (
+                <div className="login-account-help">
+                  <LockKeyhole size={16} />
+                  <p>
+                    {resetAvailable
+                      ? 'Need an account? Ask your company administrator to add you.'
+                      : 'Need an account or password reset? Contact your company administrator.'}
+                  </p>
+                </div>
+              )}
+            </>
           )}
           <p className="login-privacy">
             <ShieldCheck size={14} />

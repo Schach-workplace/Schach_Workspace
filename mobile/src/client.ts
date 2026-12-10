@@ -120,6 +120,47 @@ export class NativeClient {
   async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     return this.send<T>(path, method, body);
   }
+  /** Signed-out request (password reset). Never sends or changes the session. */
+  async publicRequest<T>(
+    endpoint: string,
+    path: "/auth/password-reset" | "/auth/password-reset/request",
+    method = "GET",
+    body?: unknown,
+  ): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let response: Response;
+    try {
+      response = await fetch(this.address(endpoint) + "/api" + path, {
+        method,
+        headers: {
+          Accept: "application/json",
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: controller.signal,
+        credentials: "omit",
+      });
+    } catch {
+      throw new NativeApiError(
+        0,
+        "network",
+        "Cannot reach the company server. Check the connection and try again.",
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    const data = (await response.json().catch(() => ({}))) as {
+      error?: { message?: string; code?: string };
+    } & T;
+    if (!response.ok)
+      throw new NativeApiError(
+        response.status,
+        data.error?.code ?? "request_failed",
+        data.error?.message || "Request failed (" + response.status + ").",
+      );
+    return data;
+  }
   async requestThread<T>(path: string): Promise<T> {
     if (
       !/^\/companies\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/thread$/.test(

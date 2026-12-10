@@ -91,8 +91,17 @@ SESSION_HOURS=72
 # 172.16.0.0/12; check with `docker network inspect` if your bridge differs.
 TRUSTED_PROXY_CIDRS=172.16.0.0/12
 
-# Authenticator (MFA) encryption
+# Authenticator (MFA) encryption; also seals queued email bodies at rest
 MFA_ENCRYPTION_KEY=<64 hex characters>
+
+# Email for "Forgot password?" links (optional but recommended)
+PUBLIC_BASE_URL=https://work.example.com
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=<smtp user>
+SMTP_PASSWORD=<smtp password or app password>
+SMTP_FROM="Schach Workspace <no-reply@example.com>"
+SMTP_TLS=starttls        # or tls for port 465
 
 # New-employee onboarding
 PEOPLE_CREDENTIAL_RETRY_ACTIVE_KEY_ID=prod-2026

@@ -154,6 +154,9 @@ func run() error {
 	if err := platform.ConfigureCommunication(&options); err != nil {
 		return err
 	}
+	if err := platform.ConfigureEmail(&options, production); err != nil {
+		return err
+	}
 	reportRoot := ""
 	if !production {
 		reportRoot = filepath.Join(filepath.Dir(*localDB), "report-artifacts")

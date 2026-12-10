@@ -8,6 +8,9 @@ Prefix `/api`. JSON field names/types are authoritative in `frontend/src/types.t
 - GET `/auth/session` → Session; 401 when not logged in.
 - POST `/auth/logout` → OK; revoke session and clear cookie.
 - POST `/auth/password` `{currentPassword,newPassword}` → OK; enforce length >=12, revoke other sessions.
+- GET `/auth/password-reset` → `{available}`; true only when email delivery is configured.
+- POST `/auth/password-reset/request` `{email}` → 202 `{ok,message}` identical for known and unknown emails; 422 for a malformed email; 429 when the client address exceeds its limit. Queues one email with a 30-minute single-use link.
+- POST `/auth/password-reset/confirm` `{token,password}` → `{ok,message}`; 400 `reset_link_invalid` for an expired, used or replaced link; 422 for a weak password. Revokes every session; MFA remains required.
 
 ## Companies
 

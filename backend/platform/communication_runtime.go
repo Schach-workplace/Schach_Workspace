@@ -81,6 +81,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 				}
 			}
 			step("communication outbox", func(c context.Context) error { _, e := s.RunCommunicationOutbox(c, 100); return e })
+			step("email outbox", func(c context.Context) error { _, e := s.RunEmailOutbox(c, 20); return e })
 			step("call revocation", func(c context.Context) error { _, e := s.RunCallRevocations(c); return e })
 			step("call outcomes", func(c context.Context) error { _, e := s.RunMissedCalls(c, time.Now().UTC()); return e })
 			step("call cleanup", func(c context.Context) error { _, e := s.RunCallCleanup(c); return e })

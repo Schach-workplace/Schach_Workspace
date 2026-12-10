@@ -1,11 +1,12 @@
 import { Action, ui } from "../ConnectUI";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { client } from "../client";
 import { configuredServer, serverHost } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame from "../LoginFrame";
+import ForgotPassword from "../ForgotPassword";
 import { colors, typeScale } from "../mobileTheme";
 import { copy as copyStyle } from "../copy";
 export default function Login() {
@@ -25,7 +26,35 @@ export default function Login() {
   const [visible, setVisible] = useState(false);
   const [verification, setVerification] = useState(false);
   const pending = useRef(false);
+  const [forgot, setForgot] = useState(false);
+  const [resetServer, setResetServer] = useState("");
+  // Offer "Forgot password?" only when this server can send email.
+  useEffect(() => {
+    let live = true;
+    const target = server.trim();
+    const timer = setTimeout(() => {
+      if (!target) return;
+      void client
+        .publicRequest<{ available?: boolean }>(target, "/auth/password-reset")
+        .then((r) => live && setResetServer(r.available ? target : ""))
+        .catch(() => live && setResetServer(""));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [server]);
   if (w.session) return <Redirect href="/(tabs)/chats" />;
+  if (forgot && resetServer)
+    return (
+      <LoginFrame>
+        <ForgotPassword
+          server={resetServer}
+          initialEmail={email}
+          onBack={() => setForgot(false)}
+        />
+      </LoginFrame>
+    );
   return (
     <LoginFrame>
       {custom && <Text style={s.label}>Company server</Text>}
@@ -154,6 +183,14 @@ export default function Login() {
             });
         }}
       />
+      {!!resetServer && resetServer === server.trim() && (
+        <Action
+          title="Forgot password?"
+          quiet
+          disabled={busy}
+          onPress={() => setForgot(true)}
+        />
+      )}
       {!!w.error && (
         <Text style={ui.error} accessibilityRole="alert">
           {w.error}

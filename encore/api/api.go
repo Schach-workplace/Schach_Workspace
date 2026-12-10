@@ -112,6 +112,9 @@ func initService() (*Service, error) {
 	if err := platform.ConfigureCommunication(&options); err != nil {
 		return nil, err
 	}
+	if err := platform.ConfigureEmail(&options, production); err != nil {
+		return nil, err
+	}
 	reportRoot := ""
 	if meta.Environment.Cloud == encore.CloudLocal {
 		reportRoot = ".encore/report-artifacts"
