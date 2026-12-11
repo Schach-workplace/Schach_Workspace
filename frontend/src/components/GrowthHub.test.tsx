@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   execute: vi.fn(async () => ({ id: 'p', version: 1 })),
   company: 'co',
   existing: false,
+  catalogReady: true,
   version: 1,
   attempt: null as null | { payload: Record<string, unknown> },
 }));
@@ -42,19 +43,21 @@ vi.mock('../store', () => ({
 }));
 vi.mock('../data/execution', () => ({
   useExecutionRead: (path: string) => ({
-    ready: true,
+    ready: !path.endsWith('catalog') || h.catalogReady,
     retry: vi.fn(),
     data: path.endsWith('catalog')
-      ? {
-          pilots: ['engineering', 'office', 'field'].map((id) => ({
-            id,
-            label: id,
-            careerRoles: ['Learner'],
-            levels: ['foundation'],
-            competencies: [{ id: id + '.one', label: id + ' competency' }],
-            suggestedLearning: ['Practice'],
-          })),
-        }
+      ? h.catalogReady
+        ? {
+            pilots: ['engineering', 'office', 'field'].map((id) => ({
+              id,
+              label: id,
+              careerRoles: ['Learner'],
+              levels: ['foundation'],
+              competencies: [{ id: id + '.one', label: id + ' competency' }],
+              suggestedLearning: ['Practice'],
+            })),
+          }
+        : undefined
       : path.endsWith('/plans')
         ? { plans: h.existing ? [plan()] : [] }
         : {
@@ -76,6 +79,7 @@ afterEach(() => {
   cleanup();
   clearAllDrafts();
   h.existing = false;
+  h.catalogReady = true;
   h.version = 1;
   h.attempt = null;
   h.execute.mockClear();
@@ -114,7 +118,7 @@ it.each(['engineering', 'office', 'field'])(
   },
 );
 
-it('binds an edited v1 plan and raw learning draft to v1 after a v2 remount', () => {
+it('keeps a stale plan draft until the employee chooses to review the latest version', () => {
   h.existing = true;
   const view = render(<GrowthHub />);
   fireEvent.click(screen.getByText('Created plan'));
@@ -122,23 +126,36 @@ it('binds an edited v1 plan and raw learning draft to v1 after a v2 remount', ()
   fireEvent.change(screen.getByLabelText('Learning actions (one per line)'), {
     target: { value: 'Authored practice\n' },
   });
-  view.unmount();
+  h.catalogReady = false;
   h.version = 2;
-  render(<GrowthHub />);
-  fireEvent.click(screen.getByText('Created plan'));
-  fireEvent.click(screen.getByText('Edit development plan'));
+  view.rerender(<GrowthHub />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  h.catalogReady = true;
+  view.rerender(<GrowthHub />);
   expect(
     (screen.getByLabelText('Learning actions (one per line)') as HTMLTextAreaElement).value,
   ).toBe('Authored practice\n');
+  const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save development plan' });
+  expect(save.disabled).toBe(true);
+  fireEvent.click(save);
+  expect(h.execute).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Discard draft and review latest plan'));
+  expect((screen.getByLabelText('Development objective') as HTMLTextAreaElement).value).toBe(
+    'Concurrent objective',
+  );
+  expect(
+    (screen.getByLabelText('Learning actions (one per line)') as HTMLTextAreaElement).value,
+  ).toBe('Practice');
+  expect(save.disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('I reviewed this plan and audience'));
-  fireEvent.click(screen.getByText('Save development plan'));
+  fireEvent.click(save);
   expect(h.execute.mock.calls[0]?.slice(0, 3)).toMatchObject([
     '/growth/plans/p',
-    { objective: 'Original objective', expectedVersion: 1, learningActions: ['Authored practice'] },
+    { objective: 'Concurrent objective', expectedVersion: 2, learningActions: ['Practice'] },
     'PATCH',
   ]);
 });
-it('retains original mentor review version and source across a v2 remount', () => {
+it('keeps stale mentor feedback until the mentor chooses to review the latest version', () => {
   h.existing = true;
   const view = render(<GrowthHub />);
   fireEvent.click(screen.getByText('Created plan'));
@@ -153,13 +170,33 @@ it('retains original mentor review version and source across a v2 remount', () =
   fireEvent.click(screen.getByText('Add mentor feedback'));
   expect(screen.getByRole('dialog').textContent).toContain('reviewed version 1');
   expect(screen.getByRole('dialog').textContent).toContain('Original objective');
+  expect((screen.getByLabelText('Mentor observations') as HTMLTextAreaElement).value).toBe(
+    'Original review',
+  );
   fireEvent.change(screen.getByLabelText('Next development step'), {
     target: { value: 'Practice again' },
   });
-  fireEvent.click(screen.getByText('Publish mentor feedback'));
+  const publish = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Publish mentor feedback',
+  });
+  expect(publish.disabled).toBe(true);
+  fireEvent.click(publish);
+  expect(h.execute).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Discard feedback draft and review latest plan'));
+  expect(screen.getByRole('dialog').textContent).toContain('reviewed version 2');
+  expect(screen.getByRole('dialog').textContent).toContain('Concurrent objective');
+  expect((screen.getByLabelText('Mentor observations') as HTMLTextAreaElement).value).toBe('');
+  expect((screen.getByLabelText('Next development step') as HTMLTextAreaElement).value).toBe('');
+  fireEvent.change(screen.getByLabelText('Mentor observations'), {
+    target: { value: 'Review of the current plan' },
+  });
+  fireEvent.change(screen.getByLabelText('Next development step'), {
+    target: { value: 'Practice again' },
+  });
+  fireEvent.click(publish);
   expect(h.execute.mock.calls[0]?.slice(0, 2)).toMatchObject([
     '/growth/plans/p/reviews',
-    { expectedVersion: 1, feedback: 'Original review' },
+    { expectedVersion: 2, feedback: 'Review of the current plan' },
   ]);
 });
 

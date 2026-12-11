@@ -137,6 +137,7 @@ function Detail({
     return () => clearInterval(timer);
   }, []);
   const d = q.ready ? q.data : undefined;
+  const canEdit = d?.canEdit && pilots.length > 0;
   return (
     <section>
       <button className="text-button" onClick={onBack}>
@@ -154,7 +155,7 @@ function Detail({
               </p>
             </div>
             <div className="development-actions">
-              {d.canEdit && !!pilots.length && (
+              {canEdit && (
                 <button className="button button-secondary" onClick={() => setEditing(true)}>
                   Edit development plan
                 </button>
@@ -201,7 +202,7 @@ function Detail({
               </small>
             </article>
           ))}
-          {editing && d.canEdit && (
+          {editing && canEdit && (
             <Editor
               plan={d.plan}
               pilots={pilots}
@@ -264,6 +265,8 @@ function Editor({
   const action = useExecutionMutation(form, plan ? ['/growth/plans/' + plan.id] : []);
   const shown = developmentSubmission(draft, action.attempt),
     locked = action.busy || !!action.attempt;
+  const staleDraft =
+    !action.attempt && !!plan && !!latestPlan && plan.version !== latestPlan.version;
   const [confirmed, setConfirmed] = useState(false),
     [error, setError] = useState('');
   const pilot = pilots.find((p) => p.id === shown.pilot)!;
@@ -275,7 +278,7 @@ function Editor({
     w.data?.people.find((p) => p.id === shown.mentorId)?.name ??
     (shown.mentorId ? 'Previously selected mentor' : 'Only you');
   async function save() {
-    if (!confirmed && !action.attempt) return;
+    if (staleDraft || (!confirmed && !action.attempt)) return;
     try {
       setAuthored(authored);
       const { state, ...create } = { ...draft, learningActions: learningLines(learning) };
@@ -449,7 +452,7 @@ function Editor({
             automatically.
           </p>
         </aside>
-        {!action.attempt && (
+        {!action.attempt && !staleDraft && (
           <label className="development-check">
             <input
               type="checkbox"
@@ -465,14 +468,17 @@ function Editor({
             Result unknown. The original plan, audience and retry identity are frozen.
           </p>
         )}
+        {staleDraft && (
+          <p role="status">A newer plan version is available. Review it before saving.</p>
+        )}
         {(error || action.error) && <p role="alert">{error || action.error}</p>}
         <button
           className="button button-primary"
-          disabled={action.busy || (!confirmed && !action.attempt)}
+          disabled={action.busy || staleDraft || (!confirmed && !action.attempt)}
         >
           {action.attempt ? 'Retry original plan submission' : 'Save development plan'}
         </button>
-        {action.attempt && (
+        {(action.attempt || staleDraft) && (
           <button
             type="button"
             className="button button-secondary"
@@ -484,7 +490,9 @@ function Editor({
               setError('');
             }}
           >
-            Discard attempt and review current plan
+            {action.attempt
+              ? 'Discard attempt and review current plan'
+              : 'Discard draft and review latest plan'}
           </button>
         )}
       </form>
@@ -511,10 +519,12 @@ function Review({
     }),
   );
   const { source: plan, fields: draft } = authored;
+  const staleDraft = !action.attempt && plan.version !== latestPlan.version;
   const setDraft = (update: (fields: typeof draft) => typeof draft) =>
     setAuthored((d) => ({ ...d, fields: update(d.fields) }));
   const shown = (action.attempt?.payload as typeof draft | undefined) ?? draft;
   async function save() {
+    if (staleDraft) return;
     try {
       setAuthored(authored);
       await action.execute(
@@ -576,14 +586,17 @@ function Review({
             onChange={(e) => setDraft((d) => ({ ...d, nextStep: e.target.value }))}
           />
         </label>
+        {staleDraft && (
+          <p role="status">A newer plan version is available. Review it before leaving feedback.</p>
+        )}
         {action.error && <p role="alert">{action.error}</p>}
         <button
           className="button button-primary"
-          disabled={action.busy || !shown.feedback.trim() || !shown.nextStep.trim()}
+          disabled={action.busy || staleDraft || !shown.feedback.trim() || !shown.nextStep.trim()}
         >
           {action.attempt ? 'Retry original mentor feedback' : 'Publish mentor feedback'}
         </button>
-        {action.attempt && (
+        {(action.attempt || staleDraft) && (
           <button
             type="button"
             className="button button-secondary"
@@ -593,7 +606,9 @@ function Review({
               retireAuthored(authored);
             }}
           >
-            Discard feedback attempt and review latest
+            {action.attempt
+              ? 'Discard feedback attempt and review latest'
+              : 'Discard feedback draft and review latest plan'}
           </button>
         )}
       </form>
