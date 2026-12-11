@@ -6522,8 +6522,8 @@ small,
     font-size: 0.875rem;
     line-height: 1.5;
   }
-  .login-welcome,
-  .login-welcome + p {
+  .login-intro-heading,
+  .login-intro-heading + p {
     text-align: center;
   }
   .login-form-wrap .field {
@@ -6544,10 +6544,9 @@ small,
     margin-top: 3px;
     font-size: 0.875rem;
   }
-  .login-form-wrap .login-sign-in {
+  .login-form-wrap .login-submit-centered {
     position: relative;
     justify-content: center;
-    padding-inline: 40px;
     text-align: center;
   }
   .login-sign-in-arrow {

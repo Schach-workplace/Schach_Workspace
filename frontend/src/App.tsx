@@ -255,7 +255,7 @@ function Login() {
             <RequestPasswordReset onBack={backToSignIn} />
           ) : (
             <>
-              <h2 className="login-welcome">Welcome back.</h2>
+              <h2 className="login-intro-heading">Welcome back.</h2>
               <p>Sign in to see the work moving forward.</p>
               <form onSubmit={login}>
                 <ErrorMessage error={error || store.error} />
@@ -306,7 +306,7 @@ function Login() {
                   </>
                 )}
                 <button
-                  className="button button-primary login-submit login-sign-in"
+                  className="button button-primary login-submit login-submit-centered"
                   disabled={busy || store.loading}
                   type="submit"
                 >

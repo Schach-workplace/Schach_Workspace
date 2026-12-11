@@ -54,7 +54,7 @@ export function RequestPasswordReset({ onBack }: { onBack: () => void }) {
   }
   return (
     <>
-      <h2>Reset your password</h2>
+      <h2 className="login-intro-heading">Reset your password</h2>
       <p>Enter the email you sign in with. We will send a link to choose a new password.</p>
       {sent ? (
         <p role="status" className="login-reset-sent">
@@ -75,7 +75,11 @@ export function RequestPasswordReset({ onBack }: { onBack: () => void }) {
               placeholder="you@company.com"
             />
           </label>
-          <button className="button button-primary login-submit" disabled={busy} type="submit">
+          <button
+            className="button button-primary login-submit login-submit-centered"
+            disabled={busy}
+            type="submit"
+          >
             {busy ? <LoaderCircle size={17} className="spin" /> : 'Email me a reset link'}
           </button>
         </form>
