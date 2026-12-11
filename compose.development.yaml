@@ -1,0 +1,16 @@
+# Use with compose.yaml and a local environment file.
+services:
+  app:
+    ports:
+      - "${WORKSPACE_LAN_IP:-127.0.0.1}:8080:8080"
+    develop:
+      watch:
+        - action: rebuild
+          path: ./backend
+          include:
+            - "**/*.go"
+            - go.mod
+            - go.sum
+            - platform/sample.json
+          ignore:
+            - "**/*_test.go"

@@ -2,6 +2,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
+import { lanReload } from './scripts/lanReload.ts';
 
 const demoModule = fileURLToPath(new URL('./src/data/demo.ts', import.meta.url));
 const demoStub = fileURLToPath(new URL('./src/data/demo.stub.ts', import.meta.url));
@@ -21,6 +22,7 @@ function excludeDemoData(keep: boolean): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    ...(mode === 'lan' ? [lanReload()] : []),
     excludeDemoData(
       mode === 'demo' ||
         { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }.VITE_DATA_MODE === 'demo',
@@ -29,6 +31,7 @@ export default defineConfig(({ mode }) => ({
   base: './',
   server: {
     port: 5173,
+    ...(mode === 'lan' ? { hmr: false, ws: false } : {}),
     fs: { allow: ['.', '../shared'] },
     proxy: {
       '/api': {

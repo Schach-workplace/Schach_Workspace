@@ -75,6 +75,8 @@ npm run dev
 
 Open **http://127.0.0.1:5173**. Vite forwards `/api` requests to the backend. API mode is the default and never silently falls back to sample data when the server is unavailable.
 
+For testing on a phone on the same network, run `npm run dev:lan -- --host <PC-LAN-IP>` from `frontend/` and open `http://<PC-LAN-IP>:5173`. The browser reloads when frontend files change and can recover from a temporary network interruption with the current page still open.
+
 For the browser-only demonstration during frontend development, use `npm run dev -- --mode demo` instead. Keep the distinction visible when gathering stakeholder feedback.
 
 For a guided product walkthrough, read [USER_GUIDE.md](docs/USER_GUIDE.md).
