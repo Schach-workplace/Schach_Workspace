@@ -581,6 +581,12 @@ function WorkspaceApp() {
       </div>
     );
   const unread = data.notifications.filter((n) => !n.read).length;
+  const inboxLabel = `Inbox, ${unread} unread notifications`;
+  const unreadBadge = unread > 0 && (
+    <span className="notification-count" aria-hidden="true">
+      {unread}
+    </span>
+  );
   const role = data.me.role;
   const matches = search.trim()
     ? data.tasks
@@ -838,12 +844,12 @@ function WorkspaceApp() {
             </button>
             <button
               className="icon-button notification-button"
-              aria-label={`Inbox, ${unread} unread notifications`}
+              aria-label={inboxLabel}
               data-tooltip={unread ? `Inbox · ${unread} unread` : 'Inbox'}
               onClick={() => navigate('inbox')}
             >
               <Bell size={18} />
-              {unread > 0 && <span />}
+              {unreadBadge}
             </button>
             <button
               className="topbar-avatar"
@@ -966,12 +972,13 @@ function WorkspaceApp() {
           <button
             key={n.id}
             className={view === n.id ? 'active' : ''}
+            aria-label={n.id === 'inbox' ? inboxLabel : undefined}
             aria-current={view === n.id ? 'page' : undefined}
             onClick={() => navigate(n.id as View)}
           >
             <n.icon size={20} />
             <span>{n.label}</span>
-            {n.id === 'inbox' && unread > 0 && <i />}
+            {n.id === 'inbox' && unreadBadge}
           </button>
         ))}
         <button onClick={() => setMobileNav(true)}>

@@ -1181,15 +1181,24 @@ small,
 .notification-button {
   position: relative;
 }
-.notification-button > span {
+.notification-count {
   position: absolute;
-  top: 6px;
-  right: 8px;
-  width: 5px;
-  height: 5px;
-  background: #f58d49;
-  border: 1px solid white;
-  border-radius: 50%;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 3px;
+  border: 1px solid #fff;
+  border-radius: 999px;
+  background: #a64715;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  pointer-events: none;
 }
 .topbar-avatar {
   display: flex;
@@ -5458,15 +5467,8 @@ small,
   .mobile-bottom-nav > button.active svg {
     stroke-width: 1.85;
   }
-  .mobile-bottom-nav i {
-    position: absolute;
-    width: 5px;
-    height: 5px;
-    background: #e3a36f;
-    border-radius: 50%;
-    top: 2px;
-    right: calc(50% - 10px);
-    border: 1px solid white;
+  .mobile-bottom-nav .notification-count {
+    right: max(0px, calc(50% - 24px));
   }
   .toast {
     bottom: 81px;
