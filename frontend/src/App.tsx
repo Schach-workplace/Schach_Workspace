@@ -45,6 +45,7 @@ import {
   ArrowRightLeft,
 } from 'lucide-react';
 import { useWorkspace } from './store';
+import { ApiError } from './data/api';
 import {
   ConfirmPasswordReset,
   isResetPasswordHash,
@@ -174,8 +175,8 @@ function Login() {
   const [email, setEmail] = useState(readSignInEmail);
   const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
   const [showPassword, setShowPassword] = useState(false);
-  const [code, setCode] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState('');
+  const [verification, setVerification] = useState<'authenticator' | 'recovery' | null>(null);
+  const [verificationCode, setVerificationCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [screen, setScreen] = useState<'signin' | 'forgot' | 'reset' | 'invite'>(() =>
@@ -190,14 +191,40 @@ function Login() {
     if (isResetPasswordHash()) history.replaceState(null, '', window.location.pathname);
     setScreen('signin');
   }
+  function changeVerification(method: typeof verification) {
+    setVerification(method);
+    setVerificationCode('');
+    setError('');
+    store.clearError();
+  }
+  const verificationReady =
+    verification === 'authenticator' ? /^\d{6}$/.test(verificationCode) : !!verificationCode;
   async function login(event: FormEvent) {
     event.preventDefault();
+    if (busy || (verification && !verificationReady)) return;
     setShowPassword(false);
     setBusy(true);
     setError('');
     try {
-      await store.login(email, password, code, recoveryCode);
+      await store.login(
+        email,
+        password,
+        verification === 'authenticator' ? verificationCode : '',
+        verification === 'recovery' ? verificationCode : '',
+      );
     } catch (e) {
+      if (e instanceof ApiError) {
+        if (e.code === 'mfa_required' && !verification) {
+          changeVerification('authenticator');
+          return;
+        }
+        if (verification && (e.code === 'invalid_credentials' || e.code === 'inactive_account')) {
+          changeVerification(null);
+          setPassword('');
+        } else if (e.code === 'invalid_mfa') {
+          setVerificationCode('');
+        }
+      }
       setError(e instanceof Error ? e.message : 'Unable to sign in.');
     } finally {
       setBusy(false);
@@ -284,6 +311,69 @@ function Login() {
             <ConfirmPasswordReset onDone={backToSignIn} />
           ) : screen === 'forgot' ? (
             <RequestPasswordReset onBack={backToSignIn} />
+          ) : verification ? (
+            <>
+              <h2 className="login-intro-heading">Verify your sign-in</h2>
+              <p>
+                {verification === 'recovery'
+                  ? 'Enter one of your single-use recovery codes.'
+                  : 'Enter the six-digit code from your authenticator app.'}
+              </p>
+              <form onSubmit={login}>
+                <ErrorMessage error={error || store.error} />
+                <label className="field">
+                  <span className="field-label">
+                    {verification === 'recovery' ? 'Recovery code' : 'Authenticator code'}
+                  </span>
+                  <input
+                    key={verification}
+                    autoFocus
+                    required
+                    disabled={busy}
+                    inputMode={verification === 'authenticator' ? 'numeric' : 'text'}
+                    autoComplete={verification === 'authenticator' ? 'one-time-code' : 'off'}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={verificationCode}
+                    onChange={(e) =>
+                      setVerificationCode(
+                        verification === 'authenticator'
+                          ? e.target.value.replace(/\D/g, '').slice(0, 6)
+                          : e.target.value.trim().toLowerCase().slice(0, 32),
+                      )
+                    }
+                  />
+                </label>
+                <button
+                  className="button button-primary login-submit login-submit-centered"
+                  disabled={busy || store.loading || !verificationReady}
+                  type="submit"
+                >
+                  {busy ? 'Verifying…' : 'Verify and sign in'}
+                </button>
+                <button
+                  type="button"
+                  className="login-forgot"
+                  disabled={busy}
+                  onClick={() =>
+                    changeVerification(verification === 'authenticator' ? 'recovery' : 'authenticator')
+                  }
+                >
+                  {verification === 'authenticator' ? 'Use a recovery code' : 'Use an authenticator code'}
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary login-back"
+                  disabled={busy}
+                  onClick={() => {
+                    changeVerification(null);
+                    setPassword('');
+                  }}
+                >
+                  Back to sign in
+                </button>
+              </form>
+            </>
           ) : (
             <>
               <h2 className="login-intro-heading">Welcome back.</h2>
@@ -295,6 +385,7 @@ function Login() {
                   <input
                     type="email"
                     autoComplete="username"
+                    disabled={busy}
                     required
                     autoFocus
                     value={email}
@@ -313,6 +404,7 @@ function Login() {
                       autoComplete="current-password"
                       autoCapitalize="none"
                       spellCheck={false}
+                      disabled={busy}
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
@@ -323,35 +415,13 @@ function Login() {
                       className="icon-button login-password-toggle"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
                       aria-controls="sign-in-password"
+                      disabled={busy}
                       onClick={() => setShowPassword((visible) => !visible)}
                     >
                       {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
                     </button>
                   </div>
                 </div>
-                {store.mode === 'api' && (
-                  <>
-                    <label className="field">
-                      <span className="field-label">Authenticator code (if enabled)</span>
-                      <input
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        value={code}
-                        onChange={(e) => setCode(e.target.value)}
-                        maxLength={6}
-                      />
-                    </label>
-                    <label className="field">
-                      <span className="field-label">Recovery code (instead of authenticator)</span>
-                      <input
-                        autoComplete="off"
-                        value={recoveryCode}
-                        onChange={(e) => setRecoveryCode(e.target.value)}
-                        maxLength={32}
-                      />
-                    </label>
-                  </>
-                )}
                 <button
                   className="button button-primary login-submit login-submit-centered"
                   disabled={busy || store.loading}
@@ -370,6 +440,7 @@ function Login() {
                   <button
                     type="button"
                     className="login-forgot"
+                    disabled={busy}
                     onClick={() => {
                       setShowPassword(false);
                       setScreen('forgot');
