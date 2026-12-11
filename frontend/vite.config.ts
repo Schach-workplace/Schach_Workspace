@@ -1,11 +1,11 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { lanReload } from './scripts/lanReload.ts';
 
-const demoModule = fileURLToPath(new URL('./src/data/demo.ts', import.meta.url));
-const demoStub = fileURLToPath(new URL('./src/data/demo.stub.ts', import.meta.url));
+const demoModule = normalizePath(fileURLToPath(new URL('./src/data/demo.ts', import.meta.url)));
+const demoStub = normalizePath(fileURLToPath(new URL('./src/data/demo.stub.ts', import.meta.url)));
 /** Keeps the demo dataset out of every build except the demo build. */
 function excludeDemoData(keep: boolean): Plugin {
   return {

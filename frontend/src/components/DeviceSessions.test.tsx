@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import React from 'react';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ConfirmationProvider } from './ConfirmationDialog';
 const request = vi.fn();
 vi.mock('../data/api', () => ({ request: (...args: unknown[]) => request(...args) }));
 vi.mock('../store', () => ({ useWorkspace: () => ({ session: { user: { id: 'user-1' } } }) }));
@@ -54,21 +55,34 @@ it('marks the device registered by this browser', async () => {
 it('asks before revoking this browser and ignores double clicks', async () => {
   localStorage.setItem('schach.web-device.user-1', 'dev-2');
   request.mockResolvedValueOnce({ devices: [device('dev-1'), device('dev-2')] });
-  render(<DeviceSessions />);
+  render(
+    <ConfirmationProvider>
+      <DeviceSessions />
+    </ConfirmationProvider>,
+  );
   const rows = await screen.findAllByRole('listitem');
-  fireEvent.click(rows[1].querySelector('button')!);
+  fireEvent.click(within(rows[1]).getByRole('button', { name: 'Revoke device session' }));
+  const current = screen.getByRole('alertdialog', { name: 'Revoke this device session?' });
   expect(request).toHaveBeenCalledTimes(1);
-  expect(rows[1].textContent).toContain('This signs you out here.');
-  fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
-  expect(rows[1].textContent).not.toContain('This signs you out here.');
+  expect(current.textContent).toContain(
+    'Revoking this device will sign you out of Workspace in this browser.',
+  );
+  fireEvent.click(within(current).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
 
   let finish: (v: unknown) => void = () => {};
   request.mockReturnValueOnce(new Promise((r) => (finish = r)));
-  const other = rows[0].querySelector('button')!;
+  const other = within(rows[0]).getByRole('button', { name: 'Revoke device session' });
   fireEvent.click(other);
   fireEvent.click(other);
-  expect(request.mock.calls.filter((c) => String(c[0]).includes('/revoke'))).toHaveLength(1);
+  expect(request).toHaveBeenCalledTimes(1);
+  const remote = screen.getByRole('alertdialog', { name: 'Revoke this device session?' });
+  fireEvent.click(within(remote).getByRole('button', { name: 'Revoke session' }));
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(request).toHaveBeenLastCalledWith('/devices/dev-1/revoke', { method: 'POST', body: {} });
   request.mockResolvedValueOnce({ devices: [device('dev-1', false), device('dev-2')] });
   finish({ ok: true });
   expect(await screen.findByText('Revoked')).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
 });

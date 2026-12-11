@@ -59,7 +59,7 @@ it('routes latest activity rows by their actual target and leaves untargeted row
   expect(onNavigate).toHaveBeenLastCalledWith('projects');
   fireEvent.click(screen.getByRole('button', { name: /person added/ }));
   expect(onNavigate).toHaveBeenLastCalledWith('people');
-  fireEvent.click(screen.getByRole('button', { name: /comment added/ }));
+  fireEvent.click(screen.getByRole('button', { name: /added a comment/ }));
   expect(onTask).toHaveBeenCalledWith(base.tasks[0].id);
   expect(screen.queryByRole('button', { name: /operator password reset/ })).toBeNull();
   expect(screen.getByText(/operator password reset/)).toBeTruthy();

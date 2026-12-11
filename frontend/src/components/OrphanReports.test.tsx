@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
+import { ConfirmationProvider } from './ConfirmationDialog';
 import OrphanReports from './OrphanReports';
 import sample from '../data/sample.json';
 import { clearAllBusinessAttempts } from '../../../shared/business/attempts';
@@ -34,19 +35,23 @@ it('leadership reviews only orphan metadata and retries the original state/versi
         ),
     ),
   );
-  vi.stubGlobal(
-    'confirm',
-    vi.fn(() => true),
-  );
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <OrphanReports />
+      <ConfirmationProvider>
+        <OrphanReports />
+      </ConfirmationProvider>
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByText('Pause orphan'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Pause orphan' }));
+  expect(s.store.mutate).not.toHaveBeenCalled();
+  const confirmation = screen.getByRole('alertdialog', { name: 'Pause orphaned definition?' });
+  fireEvent.click(within(confirmation).getByRole('button', { name: 'Pause definition' }));
   await screen.findByText('Lost response');
   const first = s.store.mutate.mock.calls[0][1];
-  fireEvent.click(screen.getByText('Retry original orphan action'));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry original orphan action' }));
+  expect(s.store.mutate).toHaveBeenCalledTimes(1);
+  const retry = screen.getByRole('alertdialog', { name: 'Pause orphaned definition?' });
+  fireEvent.click(within(retry).getByRole('button', { name: 'Pause definition' }));
   await waitFor(() => expect(s.store.mutate).toHaveBeenCalledTimes(2));
   expect(s.store.mutate.mock.calls[1][1]).toEqual(first);
   expect(first.state).toBe('paused');

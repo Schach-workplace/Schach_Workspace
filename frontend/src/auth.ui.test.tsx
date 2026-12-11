@@ -77,9 +77,16 @@ it('keeps the email and form mounted during a rejected sign-in', async () => {
 it('restores only the email after reloading the sign-in form and clears it on success', async () => {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (input: string) => {
+    vi.fn(async (input: string, options?: RequestInit) => {
       if (input.endsWith('/auth/session')) return unauthenticated();
       if (input.endsWith('/auth/login')) {
+        const { code } = JSON.parse(String(options?.body));
+        if (!code) {
+          return reply(
+            { error: { code: 'mfa_required', message: 'Authenticator code required.' } },
+            401,
+          );
+        }
         return reply({ user: { id: 'qa-account', name: 'QA Account', email }, companies: [] });
       }
       return reply({});
@@ -88,17 +95,22 @@ it('restores only the email after reloading the sign-in form and clears it on su
   const first = mount();
   fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: email } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
-  fireEvent.change(screen.getByLabelText('Authenticator code (if enabled)'), {
-    target: { value: '123456' },
-  });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  const firstCode = await screen.findByLabelText('Authenticator code');
+  fireEvent.change(firstCode, { target: { value: '123456' } });
   first.unmount();
 
   mount();
   expect((await screen.findByLabelText<HTMLInputElement>('Email address')).value).toBe(email);
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
-  expect(screen.getByLabelText<HTMLInputElement>('Authenticator code (if enabled)').value).toBe('');
+  expect(screen.queryByLabelText('Authenticator code')).toBeNull();
+  expect(screen.queryByLabelText('Recovery code')).toBeNull();
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
-  await waitFor(() => expect(screen.queryByLabelText('Email address')).toBeNull());
+  const code = await screen.findByLabelText<HTMLInputElement>('Authenticator code');
+  expect(code.value).toBe('');
+  fireEvent.change(code, { target: { value: '234567' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+  await waitFor(() => expect(screen.queryByLabelText('Authenticator code')).toBeNull());
   expect(sessionStorage.length).toBe(0);
 });
