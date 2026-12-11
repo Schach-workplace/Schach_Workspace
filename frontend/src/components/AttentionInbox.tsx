@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useWorkspace } from '../store';
 import { ApiError } from '../data/api';
 import { attentionDetail, useAttention } from '../data/attention';
+import { businessKey } from '../data/businessAttempts';
 import { attentionIntent } from '../../../shared/attention/types';
 import type { AttentionView, AttentionTransitionInput } from '../types';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
@@ -409,16 +410,16 @@ function AttentionAction({
     busyRef.current = true;
     setBusy(true);
     setError('');
-    const payload =
-      attempt ??
-      attentionIntent(
-        source,
-        action,
-        { reason, recipientId: recipient, snoozedUntil: snooze },
-        crypto.randomUUID(),
-      );
-    setAttempt(payload);
     try {
+      const payload =
+        attempt ??
+        attentionIntent(
+          source,
+          action,
+          { reason, recipientId: recipient, snoozedUntil: snooze },
+          businessKey(),
+        );
+      setAttempt(payload);
       await store.mutate(`/attention/${encodeURIComponent(id)}/transition`, payload);
       if (current.current) {
         retireDraft();

@@ -69,8 +69,14 @@ beforeEach(() => {
       : { items: [item], hasMore: false, cursor: '', readBasis: 'basis' },
   );
 });
-afterEach(cleanup);
-it('keeps resolution separate and preserves one payload/key through lost-response retry', async () => {
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+it('reuses one resolution payload through lost-response retry without randomUUID', async () => {
+  vi.stubGlobal('crypto', {
+    getRandomValues: crypto.getRandomValues.bind(crypto),
+  });
   env.mutate
     .mockRejectedValueOnce(new Error('Network interrupted'))
     .mockResolvedValue({ ok: true });
@@ -92,6 +98,9 @@ it('keeps resolution separate and preserves one payload/key through lost-respons
   expect(env.mutate.mock.calls[1][1]).toEqual(first);
   expect(first.action).toBe('resolve');
   expect(first.expectedVersion).toBe(1);
+  expect(first.retryKey).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
   expect(screen.getByText(/does not approve the work/)).toBeTruthy();
 });
 it('purges a preview on failed refresh and ignores a delayed old-company response', async () => {
