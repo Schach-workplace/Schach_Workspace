@@ -159,6 +159,10 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       expect(within(dialog).getByLabelText('Task title').closest('fieldset')?.disabled).toBe(false),
     );
     expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('in_progress');
+    expect(within(dialog).queryByRole('button', { name: 'Save changes' })).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText('Task title'), {
+      target: { value: 'Updated first-article dimensional inspection' },
+    });
     expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeTruthy();
     expect(
       (within(dialog).getByLabelText('Status') as HTMLSelectElement)

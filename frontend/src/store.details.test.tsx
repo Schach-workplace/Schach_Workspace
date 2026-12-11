@@ -331,8 +331,22 @@ it('preserves only user edits through same-scope version loading and retains the
   ]);
   fireEvent.click(screen.getByRole('button', { name: 'Load latest version' }));
   await screen.findByDisplayValue('Updated by another user');
-  expect(screen.getByText('Editing version 2')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
   expect(screen.queryByDisplayValue('My unsaved editing work')).toBeNull();
+});
+
+it('does not submit an opened task until a field has been edited', async () => {
+  const state = await setup('task', { watchSource: false });
+  const form = screen.getByDisplayValue('Private task context').closest('form')!;
+  expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  fireEvent.submit(form);
+  expect(state.patches).toEqual([]);
+
+  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+    target: { value: 'Deliberate task edit' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(state.patches).toHaveLength(1));
 });
 it('clears user edits as well as fetched content on confirmed task exclusion, including when later access is restored', async () => {
   const state = await setup('task');
@@ -536,7 +550,7 @@ it.each(['task', 'expense'] as const)(
     expect(screen.queryByDisplayValue('Revoked same-key finance note')).toBeNull();
     if (kind === 'task') {
       expect(screen.getByDisplayValue('Private task context')).toBeTruthy();
-      expect(screen.getByText('Editing version 1')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
       expect(

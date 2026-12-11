@@ -453,15 +453,17 @@ function Store({ children }: { children: ReactNode }) {
             rememberCompany(result.id);
           }
         } else if (path === '' || path.startsWith('/people')) await refreshSession();
-        notify(
-          path === '/tasks/import'
-            ? `${result.created ?? (body as { rows?: unknown[] })?.rows?.length ?? 0} tasks imported.`
-            : path === '/automations/run'
-              ? `${result.created ?? 0} recurring tasks and ${result.reminders ?? 0} reminders created.`
-              : path.endsWith('/nudge')
-                ? 'Update requested in the owner’s inbox.'
-                : 'Changes saved.',
-        );
+        if (path !== '/notifications/read') {
+          notify(
+            path === '/tasks/import'
+              ? `${result.created ?? (body as { rows?: unknown[] })?.rows?.length ?? 0} tasks imported.`
+              : path === '/automations/run'
+                ? `${result.created ?? 0} recurring tasks and ${result.reminders ?? 0} reminders created.`
+                : path.endsWith('/nudge')
+                  ? 'Update requested in the owner’s inbox.'
+                  : 'Changes saved.',
+          );
+        }
         return result;
       } catch (e) {
         setError((e as Error).message);

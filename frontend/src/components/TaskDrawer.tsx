@@ -349,6 +349,7 @@ function TaskDrawerBody({
   const pendingChip = (id: string) =>
     pendingTools[id] ? <span className="pill pill-orange">Needs attention</span> : null;
   const writable = canEditTask(data, task);
+  const canSave = writable && task?.status !== 'done' && (!task || dirty);
   const structural = !task || canStructureTask(data, task);
   const canComment = data.me.role !== 'viewer';
   const canNudge = data.me.role !== 'viewer' && (writable || task?.reviewerId === data.me.id);
@@ -389,7 +390,7 @@ function TaskDrawerBody({
   const submitting = useRef(false);
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (!canSave || store.saving || submitting.current) return;
     submitting.current = true;
     await perform(async () => {
       let dueAt = '';
@@ -1225,7 +1226,7 @@ function TaskDrawerBody({
                       </div>
                     </details>
                   </fieldset>
-                  {writable && task?.status !== 'done' && (
+                  {canSave && (
                     <div className="form-actions task-save">
                       <span>
                         {task ? `Editing version ${version}` : 'Every task has a clear owner.'}
