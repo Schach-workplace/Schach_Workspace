@@ -8,6 +8,7 @@ import sample from '../data/sample.json';
 import { clearAllBusinessAttempts } from '../../../shared/business/attempts';
 import { clearAllDrafts } from '../communication/drafts';
 import { fetchHistoricalCSV } from '../data/api';
+import { addDays, today } from './UI';
 const s = vi.hoisted(() => ({ store: {} as any }));
 vi.mock('../store', () => ({ useWorkspace: () => s.store }));
 beforeEach(() => {
@@ -56,6 +57,28 @@ afterEach(() => {
 const wrap = (view: React.ReactNode) => (
   <QueryClientProvider client={new QueryClient()}>{view}</QueryClientProvider>
 );
+it('explains why an open report period cannot be generated', () => {
+  render(wrap(<HistoricalReports onTask={() => {}} />));
+  const date = today('Asia/Kolkata');
+  fireEvent.change(screen.getByLabelText('Report timezone'), {
+    target: { value: 'Asia/Kolkata' },
+  });
+  fireEvent.change(screen.getByLabelText('Historical start date'), {
+    target: { value: addDays(date, -1) },
+  });
+  fireEvent.change(screen.getByLabelText('Historical end date'), { target: { value: date } });
+  const generate = screen.getByRole<HTMLButtonElement>('button', {
+    name: 'Generate historical report',
+  });
+  expect(generate.disabled).toBe(true);
+  expect(screen.getByRole('status').textContent).toContain('Current state → Accepted in period');
+  expect(s.store.mutate).not.toHaveBeenCalled();
+
+  fireEvent.change(screen.getByLabelText('Historical end date'), {
+    target: { value: addDays(date, -1) },
+  });
+  expect(generate.disabled).toBe(false);
+});
 it('retries the exact historical capture after lost ACK and remount despite new authored dates', async () => {
   let view = render(wrap(<HistoricalReports onTask={() => {}} />));
   fireEvent.change(screen.getByLabelText('Historical start date'), {
@@ -70,7 +93,7 @@ it('retries the exact historical capture after lost ACK and remount despite new 
   view.unmount();
   view = render(wrap(<HistoricalReports onTask={() => {}} />));
   fireEvent.change(screen.getByLabelText('Historical end date'), {
-    target: { value: '2026-09-20' },
+    target: { value: today('Asia/Kolkata') },
   });
   fireEvent.click(screen.getByText('Retry same report generation'));
   await waitFor(() => expect(s.store.mutate).toHaveBeenCalledTimes(2));

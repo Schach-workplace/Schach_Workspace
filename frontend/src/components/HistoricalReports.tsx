@@ -226,6 +226,8 @@ export default function HistoricalReports({
   }
   const busyMessage = result.loading ? 'Checking all current report sources…' : '';
   const anyError = error || capture.error || result.error?.message || job.error?.message;
+  const validRequest = validHistoricalRequest(input);
+  const periodStillOpen = validRequest && input.to >= today(input.reportZone);
   return (
     <div className="historical-reports">
       <section className="panel report-controls">
@@ -355,12 +357,21 @@ export default function HistoricalReports({
           )}
           <button
             className="button button-primary"
-            disabled={capture.busy || !validHistoricalRequest(input)}
+            disabled={capture.busy || (!capture.attempt && (!validRequest || periodStillOpen))}
+            aria-describedby={
+              periodStillOpen && !capture.attempt ? 'historical-period-open' : undefined
+            }
             onClick={() => void generate()}
           >
             {capture.attempt ? 'Retry same report generation' : 'Generate historical report'}
           </button>
         </div>
+        {periodStillOpen && !capture.attempt && (
+          <p className="notice notice-warning" id="historical-period-open" role="status">
+            Historical reports use completed dates in the selected timezone. For approvals from
+            today, use Current state → Accepted in period.
+          </p>
+        )}
       </section>
       {anyError && (
         <div className="inline-error" role="alert">
