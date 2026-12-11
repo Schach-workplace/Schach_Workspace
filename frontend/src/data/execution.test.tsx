@@ -1,16 +1,22 @@
 // @vitest-environment happy-dom
 import { useState } from 'react';
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { useExecutionRead, useExecutionMutation } from './execution';
-const state = vi.hoisted(() => ({ mutate: vi.fn(), company: 'c' }));
+const state = vi.hoisted(() => ({
+  mutate: vi.fn(),
+  company: 'c',
+  authorizing: false,
+  projectListed: true,
+}));
 vi.mock('../store', () => ({
   useWorkspace: () => ({
     mode: 'api',
     companyId: state.company,
     session: { user: { id: 'u' } },
-    data: { readBasis: 'unchanged' },
+    data: { readBasis: 'unchanged', projects: state.projectListed ? [{ id: 'p' }] : [] },
+    authorizing: state.authorizing,
     mutate: state.mutate,
   }),
 }));
@@ -23,11 +29,73 @@ beforeEach(() => {
   clearAllDrafts();
   state.mutate.mockReset();
   state.company = 'c';
+  state.authorizing = false;
+  state.projectListed = true;
 });
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
+it('keeps an authorized project editor mounted during polling and foreground checks', async () => {
+  let visible = true;
+  vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() =>
+    visible ? 'visible' : 'hidden',
+  );
+  const response = () => Response.json({ title: 'Authorized project' });
+  const fetchProject = vi.fn().mockImplementation(async () => response());
+  vi.stubGlobal('fetch', fetchProject);
+  const client = new QueryClient();
+  function ProjectEditor() {
+    const project = useExecutionRead<{ title: string }>('/projects/p');
+    return project.data ? (
+      <input aria-label="Project title" defaultValue={project.data.title} />
+    ) : (
+      <p>Checking project</p>
+    );
+  }
+  const renderProject = () => (
+    <QueryClientProvider client={client}>
+      <ProjectEditor />
+    </QueryClientProvider>
+  );
+  const view = render(renderProject());
+  const input = await screen.findByRole('textbox');
+  input.focus();
+  fireEvent.change(input, { target: { value: 'Unsaved edit' } });
+
+  state.authorizing = true;
+  view.rerender(renderProject());
+  expect(screen.getByRole('textbox')).toBe(input);
+  expect(document.activeElement).toBe(input);
+
+  let complete!: (value: Response) => void;
+  fetchProject.mockImplementationOnce(
+    () => new Promise<Response>((resolve) => (complete = resolve)),
+  );
+  for (const foreground of [false, true]) {
+    visible = foreground;
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.getByRole('textbox')).toBe(input);
+  }
+  await waitFor(() => expect(fetchProject).toHaveBeenCalledTimes(2));
+  expect((input as HTMLInputElement).value).toBe('Unsaved edit');
+  await act(async () => complete(response()));
+
+  state.authorizing = false;
+  state.projectListed = false;
+  fetchProject.mockImplementationOnce(
+    () => new Promise<Response>((resolve) => (complete = resolve)),
+  );
+  view.rerender(renderProject());
+  expect(screen.queryByRole('textbox')).toBeNull();
+  await waitFor(() => expect(fetchProject).toHaveBeenCalledTimes(3));
+  await act(async () =>
+    complete(Response.json({ error: { message: 'Project unavailable' } }, { status: 404 })),
+  );
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
 it('hides fetched source during same-basis reauthorization and after audience revocation', async () => {
   let denied = false;
   let release!: () => void;

@@ -143,7 +143,7 @@ export default function TaskTemplates({
     `/projects/${project}`,
     !!project,
   );
-  const projectVersion = projectDetail.data?.project?.version;
+  const projectVersion = projectDetail.ready ? projectDetail.data?.project?.version : undefined;
   useEffect(() => {
     setPreview(undefined);
     setError('');

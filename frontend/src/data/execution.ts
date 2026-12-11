@@ -3,7 +3,7 @@ import { clearExecutionForm } from './executionInput';
 import { clearFormPrefix, readDraft } from '../communication/drafts';
 import { mergeExecutionPage } from '../../../shared/business/pagination';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryFilters } from '@tanstack/react-query';
 import { useWorkspace } from '../store';
 import { ApiError, request } from './api';
 import { readDemoWorkspace, readDemoPeopleWorkflow } from './demo';
@@ -129,14 +129,28 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
   const user = store.session?.user.id ?? store.data?.me.id ?? '';
   const company = store.companyId ?? store.data?.company.id ?? '';
   const prefix = ['workspace', store.mode, user, company, 'execution'];
+  const projectId = body === undefined ? path.match(/^\/projects\/([^/?]+)$/)?.[1] : undefined;
+  const projectListed =
+    !!projectId && !!store.data?.projects?.some((project) => project.id === projectId);
+  const queryKey = [
+    ...prefix,
+    store.data?.readBasis,
+    path,
+    ...(projectId ? [projectListed] : []),
+    ...(body === undefined ? [] : [JSON.stringify(body)]),
+  ];
   useEffect(() => {
+    const clearOnHide: QueryFilters = {
+      queryKey: prefix,
+      predicate: (query) => !query.meta?.projectListed,
+    };
     const changed = () => {
       const visible = document.visibilityState !== 'hidden';
       setForeground(visible);
       if (!visible) {
         void queryClient.cancelQueries({ queryKey: prefix });
-        queryClient.removeQueries({ queryKey: prefix });
-      } else void queryClient.invalidateQueries({ queryKey: prefix });
+        queryClient.removeQueries(clearOnHide);
+      } else void queryClient.invalidateQueries(clearOnHide);
     };
     const event = (e: Event) => {
       const h = (e as CustomEvent).detail;
@@ -157,15 +171,14 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
     };
   }, [company, user, store.mode, queryClient]);
   const query = useQuery({
-    queryKey:
-      body === undefined
-        ? [...prefix, store.data?.readBasis, path]
-        : [...prefix, store.data?.readBasis, path, JSON.stringify(body)],
+    queryKey,
     enabled: enabled && foreground && !!store.data,
     staleTime: 0,
+    meta: { projectListed },
     retry: false,
     queryFn: ({ signal }) => executionRead<T>(store.mode, company, user, path, body, signal),
   });
+  const projectInvalidated = !!projectId && !!queryClient.getQueryState(queryKey)?.isInvalidated;
   const ready =
     enabled &&
     foreground &&
@@ -173,7 +186,13 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
     !store.authorizing &&
     query.isFetchedAfterMount &&
     !query.isFetching &&
+    !projectInvalidated &&
     !query.error;
+  // Project metadata is already visible in the workspace list. Keep its view mounted
+  // during routine checks of the same scope. Re-enabling the stale query on foreground
+  // fetches again, and an explicit invalidation still requires a fresh result.
+  const keepProjectVisible =
+    enabled && projectListed && query.isFetchedAfterMount && !query.error && !projectInvalidated;
   const denied =
     enabled &&
     foreground &&
@@ -250,7 +269,7 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
     if (template) clearExecutionForm(company, user, '$template-manage:' + template[1]);
   }, [denied, company, user, path]);
   return {
-    data: ready ? query.data : undefined,
+    data: ready || keepProjectVisible ? query.data : undefined,
     ready,
     loading: enabled && foreground && (query.isFetching || query.isPending),
     error: query.error,
