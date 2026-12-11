@@ -21,6 +21,14 @@ import IntelligenceResult from './IntelligenceResult';
 import IntelligenceDraftReview from './IntelligenceDraftReview';
 import '../styles/shell.css';
 import { canonicalSelection } from '../../../shared/intelligence/selection';
+
+const operationLabels: Record<IntelligenceOperation, string> = {
+  summary: 'Summarize selected sources',
+  transcript: 'Transcribe selected audio',
+  action_draft: 'Suggest reviewed actions',
+  report_explanation: 'Explain selected facts',
+};
+
 export default function IntelligencePanel({
   choices = [],
   initialOperation = 'summary',
@@ -50,7 +58,13 @@ export default function IntelligencePanel({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [transcript, setTranscript] = useState<IntelligenceChoice>();
-  const capabilities = useExecutionRead<IntelligenceCapabilities>('/intelligence/capabilities');
+  const capabilities = useExecutionRead<IntelligenceCapabilities>(
+    '/intelligence/capabilities',
+    w.mode === 'api',
+  );
+  const availableOperations = capabilities.data?.operations;
+  const operationAvailable = availableOperations?.[operation] === true;
+  const hasAvailableOperation = Object.values(availableOperations ?? {}).some(Boolean);
   const history = useExecutionRead<{ jobs: IntelligenceJob[] }>('/intelligence/jobs');
   const job = useIntelligence(jobId);
   // Summary GETs issue new handles even for identical facts. Reauthorize the
@@ -94,6 +108,7 @@ export default function IntelligencePanel({
   const selectionBasis = JSON.stringify([
     selected,
     operation,
+    operationAvailable,
     scope,
     current,
     !!sourceRead?.denied,
@@ -126,6 +141,7 @@ export default function IntelligencePanel({
     !sourceRead || (reportProofReady && Date.parse(selectedReport.data!.expiresAt) > Date.now());
   const sourcesCurrent = current && !sourceRead?.denied && reportProofReady;
   const previewCurrent =
+    operationAvailable &&
     sourcesCurrent &&
     preview &&
     (!sourceRead ||
@@ -172,7 +188,7 @@ export default function IntelligencePanel({
     };
   }, []);
   async function inspect() {
-    if (!sourcesCurrent || !reportProofCurrent() || !selected.length) return;
+    if (!operationAvailable || !sourcesCurrent || !reportProofCurrent() || !selected.length) return;
     const captured = scope;
     const serial = revision.current;
     const capturedRetirement = businessAttemptGeneration();
@@ -255,31 +271,64 @@ export default function IntelligencePanel({
     }
   }
   const result = job.ready ? job.data : undefined;
+  let availabilityMessage = '';
+  if (w.mode === 'demo') {
+    availabilityMessage =
+      'Local assistance requires a connected Workspace server with local models.';
+  } else if (capabilities.error) {
+    availabilityMessage = 'Could not check local assistance availability. Try checking again.';
+  } else if (!availableOperations) {
+    availabilityMessage = 'Checking local assistance availability…';
+  } else if (!hasAvailableOperation) {
+    availabilityMessage =
+      'No verified local models are available on this Workspace server. Ask your administrator to check the local model setup.';
+  } else if (!operationAvailable) {
+    availabilityMessage =
+      'This operation is unavailable. Choose an available operation to continue.';
+  }
+
   return (
     <section className="intelligence-panel">
       <h2>Local assistance</h2>
-      <p>
-        {capabilities.data?.notice ??
-          'Select sources explicitly. You can continue normal work while local assistance is unavailable.'}
-      </p>
-      {w.mode === 'demo' && <p>Local inference is unavailable in demo mode. Continue manually.</p>}
+      {availabilityMessage ? (
+        <div className="notice intelligence-availability">
+          <p role="status">{availabilityMessage}</p>
+          {w.mode === 'api' && !hasAvailableOperation && (
+            <button
+              className="button button-secondary"
+              disabled={!current || capabilities.loading}
+              onClick={() => void capabilities.retry()}
+            >
+              Check availability again
+            </button>
+          )}
+        </div>
+      ) : (
+        capabilities.data?.notice && <p>{capabilities.data.notice}</p>
+      )}
       <label>
         Operation
         <select
           value={operation}
+          disabled={!hasAvailableOperation}
           onChange={(e) => setOperation(e.target.value as IntelligenceOperation)}
         >
-          <option value="summary">Summarize selected sources</option>
-          <option value="transcript">Transcribe selected audio</option>
-          <option value="action_draft">Suggest reviewed actions</option>
-          <option value="report_explanation">Explain selected facts</option>
+          {Object.entries(operationLabels).map(([value, label]) => (
+            <option
+              key={value}
+              value={value}
+              disabled={availableOperations?.[value as IntelligenceOperation] !== true}
+            >
+              {label}
+            </option>
+          ))}
         </select>
       </label>
       <IntelligenceSelection
         choices={currentChoices}
         selected={selected}
         onChange={setSelected}
-        disabled={!current || busy}
+        disabled={!operationAvailable || !current || busy}
       />
       {sourceRead && selected.length > 0 && (
         <>
@@ -299,9 +348,7 @@ export default function IntelligencePanel({
       )}
       <button
         className="button"
-        disabled={
-          !sourcesCurrent || busy || !selected.length || !capabilities.data?.operations[operation]
-        }
+        disabled={!operationAvailable || !sourcesCurrent || busy || !selected.length}
         onClick={() => void inspect()}
       >
         Review selected sources

@@ -644,6 +644,11 @@
   color: #667085;
   line-height: 1.6;
 }
+.intelligence-availability {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
 .intelligence-panel > label:not(:has(input[type='checkbox'])) {
   display: flex;
   flex-direction: column;

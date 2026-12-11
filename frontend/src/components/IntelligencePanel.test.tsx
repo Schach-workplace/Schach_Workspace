@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ComponentProps } from 'react';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import IntelligencePanel from './IntelligencePanel';
 import IntelligenceResult from './IntelligenceResult';
@@ -52,6 +53,8 @@ const job = {
 };
 let held: Promise<Response> | undefined;
 let release: (r: Response) => void;
+let capabilityBody: unknown;
+let capabilityStatus: number;
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 beforeEach(() => {
   clearAllDrafts();
@@ -60,6 +63,8 @@ beforeEach(() => {
   state.user = 'actor';
   state.mutate.mockReset();
   held = undefined;
+  capabilityBody = { operations: { summary: true }, notice: 'Local only' };
+  capabilityStatus = 200;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo) => {
@@ -72,8 +77,7 @@ beforeEach(() => {
           notice: 'Publish to the reviewed audience.',
           intelligenceReviewHash: 'audience',
         });
-      if (path.endsWith('/capabilities'))
-        return response({ operations: { summary: true }, notice: 'Local only' });
+      if (path.endsWith('/capabilities')) return response(capabilityBody, capabilityStatus);
       return response({ jobs: [] });
     }),
   );
@@ -82,15 +86,65 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-function mount() {
+function mount(props: ComponentProps<typeof IntelligencePanel> = { initialJob: 'job' }) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <IntelligencePanel initialJob="job" />
+      <IntelligencePanel {...props} />
     </QueryClientProvider>,
   );
 }
+
+it('explains missing models and enables source review after a successful availability check', async () => {
+  capabilityBody = {
+    operations: {
+      summary: false,
+      transcript: false,
+      action_draft: false,
+      report_explanation: false,
+    },
+    reasonCode: 'provider_unavailable',
+  };
+  mount({
+    choices: [
+      {
+        label: 'Task context',
+        source: { kind: 'task_fields', id: 'task', selectedFieldSet: 'narrative' },
+      },
+    ],
+  });
+  await screen.findByText(/No verified local models are available/);
+  const source = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Task context' });
+  const review = screen.getByRole<HTMLButtonElement>('button', { name: 'Review selected sources' });
+  expect(source.closest('fieldset')?.disabled).toBe(true);
+  expect(review.disabled).toBe(true);
+  expect(screen.getByLabelText('Operation')).toHaveProperty('disabled', true);
+
+  capabilityBody = { operations: { summary: true, transcript: false }, notice: 'Local only' };
+  fireEvent.click(screen.getByRole('button', { name: 'Check availability again' }));
+  await screen.findByText('Local only');
+  expect(source.closest('fieldset')?.disabled).toBe(false);
+  expect(screen.getByRole('option', { name: 'Transcribe selected audio' })).toHaveProperty(
+    'disabled',
+    true,
+  );
+  fireEvent.click(source);
+  expect(review.disabled).toBe(false);
+  expect(state.mutate).not.toHaveBeenCalled();
+});
+
+it('distinguishes a failed availability request from missing local models', async () => {
+  capabilityStatus = 503;
+  capabilityBody = { error: { code: 'temporary_error', message: 'Temporarily unavailable' } };
+  mount({});
+  await screen.findByText('Could not check local assistance availability. Try checking again.');
+  expect(screen.queryByText(/No verified local models are available/)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Check availability again' })).toHaveProperty(
+    'disabled',
+    false,
+  );
+});
 async function edit(candidateIndex = 0) {
   await screen.findByText('Generated seed');
   fireEvent.click(screen.getAllByText('Review task draft')[candidateIndex]);
