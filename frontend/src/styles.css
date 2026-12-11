@@ -1365,8 +1365,8 @@ small,
   width: 286px;
   max-width: 90vw;
   z-index: 101;
-  background: #101114;
-  color: #8a8b94;
+  background: #fff;
+  color: #344054;
   display: flex;
   flex-direction: column;
   padding: 0 15px;
@@ -1375,23 +1375,76 @@ small,
   position: absolute;
   right: 8px;
   top: 11px;
-  color: #aaa;
+  color: var(--muted);
 }
+.mobile-sidebar .nav-item:hover,
+.mobile-sidebar .signout-button:hover,
 .mobile-sidebar-close:hover {
-  background: #29292e;
-  color: white;
+  background: var(--subtle);
+  color: #344054;
 }
 .mobile-sidebar .sidebar-brand {
   height: 91px;
 }
+.mobile-sidebar .sidebar-brand.workspace-brand > span {
+  color: inherit;
+}
+.mobile-sidebar :is(.workspace-switch, .sidebar-demo, .nav-count) {
+  background: var(--subtle);
+}
+.mobile-sidebar :is(.workspace-switch, .nav-group-tools, .sidebar-demo, .sidebar-user) {
+  border-color: var(--line);
+}
+.mobile-sidebar .workspace-select-wrap option {
+  background: #fff;
+}
+.mobile-sidebar :is(
+  .workspace-select-wrap select,
+  .workspace-select-wrap option,
+  .sidebar-demo strong,
+  .user-profile-button strong
+) {
+  color: #344054;
+}
+.mobile-sidebar :is(
+  .workspace-switch-label,
+  .workspace-chevron,
+  .nav-group-label,
+  .nav-item > svg,
+  .nav-count,
+  .sidebar-demo div > span,
+  .user-profile-button small,
+  .signout-button
+) {
+  color: var(--muted);
+}
 .mobile-sidebar .sidebar-nav {
   padding-bottom: 0;
+  scrollbar-color: #c9d1dc transparent;
 }
 .mobile-sidebar .nav-group {
   margin-bottom: 13px;
 }
 .mobile-sidebar .nav-item {
   min-height: 37px;
+  color: #475467;
+}
+.mobile-sidebar .nav-item.active {
+  position: relative;
+  background: #fff4ed;
+  color: #9a4b16;
+}
+.mobile-sidebar .nav-item.active::before {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.mobile-sidebar .nav-item.active > svg {
+  color: currentColor;
+}
+.mobile-sidebar :is(.nav-badge, .sidebar-user .avatar) {
+  background: #fff1e6;
+  border-color: var(--line);
+  color: #7a3a0d;
 }
 .mobile-sidebar .sidebar-demo {
   margin-bottom: 8px;
