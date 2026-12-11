@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
+import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
   Bell,
   Building2,
@@ -258,14 +259,17 @@ export function SettingsPage() {
               )}
             </div>
             <div className="company-settings-brand">
-              <span style={{ background: data.company.color }}>
+              <CompanyMark company={data.company} style={{ background: data.company.color }}>
                 <Building2 size={29} />
-              </span>
+              </CompanyMark>
               <div>
                 <h2>{data.company.name}</h2>
                 <p>{data.company.industry || 'Company workspace'}</p>
               </div>
             </div>
+            {canAdmin(data) && store.mode === 'api' && (
+              <CompanyLogoControls key={data.company.id} company={data.company} />
+            )}
             <dl className="settings-facts">
               <div>
                 <dt>Company identifier</dt>
@@ -326,12 +330,13 @@ export function SettingsPage() {
                         );
                   }}
                 >
-                  <span
+                  <CompanyMark
+                    company={c}
                     className="company-initial"
                     style={{ background: `${c.color}18`, color: c.color }}
                   >
                     {c.name.slice(0, 1)}
-                  </span>
+                  </CompanyMark>
                   <div>
                     <strong>{c.name}</strong>
                     <span>{c.industry || c.slug}</span>

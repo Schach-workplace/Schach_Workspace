@@ -64,6 +64,7 @@ import './styles/shell.css';
 import './styles/branding.css';
 import type { TaskFilters, View } from './types';
 import { Avatar, cx, ErrorMessage } from './components/UI';
+import { CompanyMark } from './components/CompanyLogo';
 import TaskDrawer from './components/TaskDrawer';
 import Overview from './pages/Overview';
 import TasksPage, { emptyFilters } from './pages/Tasks';
@@ -729,9 +730,13 @@ function WorkspaceApp() {
       </div>
       <div className="workspace-switch">
         <label>
-          <span className="workspace-icon" style={{ background: data.company.color }}>
+          <CompanyMark
+            company={data.company}
+            className="workspace-icon"
+            style={{ background: data.company.color }}
+          >
             {data.company.name.slice(0, 1)}
-          </span>
+          </CompanyMark>
           <span className="workspace-select-wrap">
             <span className="workspace-switch-label">COMPANY WORKSPACE</span>
             <select

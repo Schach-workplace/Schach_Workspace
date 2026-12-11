@@ -10,6 +10,7 @@ type Company struct {
 	Industry             string `json:"industry"`
 	Timezone             string `json:"timezone"`
 	Color                string `json:"color"`
+	LogoID               string `json:"logoId,omitempty" gorm:"size:80;not null;default:''"`
 	CreatedAt            string `json:"createdAt"`
 	NextTaskNumber       int64  `json:"-"`
 	Currency             string `json:"currency" gorm:"default:INR"`

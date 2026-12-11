@@ -27,6 +27,7 @@ export interface Company {
   industry: string;
   timezone: string;
   color: string;
+  logoId?: string;
   createdAt: string;
   currency: string;
   fiscalYearStartMonth: number;

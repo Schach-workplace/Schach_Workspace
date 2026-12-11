@@ -141,7 +141,7 @@ func initService() (*Service, error) {
 
 // HTTP forwards every /api route to the shared authenticated, company-scoped handler.
 //
-//encore:api public raw method=GET,POST,PATCH,OPTIONS,HEAD path=/api/*path
+//encore:api public raw method=GET,POST,PATCH,PUT,DELETE,OPTIONS,HEAD path=/api/*path
 func (s *Service) HTTP(w http.ResponseWriter, r *http.Request) { s.app.ServeHTTP(w, r) }
 
 var _ = cron.NewJob("workspace-automations", cron.JobConfig{Title: "Create recurring work and deadline reminders", Every: 5 * cron.Minute, Endpoint: RunScheduled})
