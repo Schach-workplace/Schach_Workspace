@@ -21,9 +21,11 @@ import { Modal, Field, ErrorMessage } from './UI';
 import MembershipFields from './PeopleMembershipFields';
 import SessionEffect from './SessionEffect';
 import PasswordField from './PasswordField';
+import { useConfirmation } from './ConfirmationDialog';
 import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
   const w = useWorkspace();
+  const confirm = useConfirmation();
   const context = usePeopleRead<PeopleContext>('/people/context');
   const presets = usePeopleRead<{ items: PeoplePreset[] }>('/people/presets');
   const templates = usePeopleRead<{ templates: TaskTemplateView[] }>('/task-templates');
@@ -164,11 +166,14 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
               <button
                 className="button button-secondary"
                 disabled={!ready}
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
-                      'The original submission may already have succeeded. Inspect current People records before discarding this recovery request.',
-                    )
+                    await confirm({
+                      title: 'Discard this recovery request?',
+                      description:
+                        'Inspect the current People records first. The original onboarding may already have completed.',
+                      confirmLabel: 'Discard request',
+                    })
                   ) {
                     action.abandon();
                     setStage(0);

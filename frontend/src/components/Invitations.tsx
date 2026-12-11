@@ -5,6 +5,7 @@ import { useWorkspace } from '../store';
 import { ErrorMessage } from './UI';
 import PasswordField from './PasswordField';
 import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
+import { useConfirmation } from './ConfirmationDialog';
 
 export interface Invitation {
   id: string;
@@ -169,7 +170,13 @@ export function InvitationsBanner() {
 }
 
 /** Full page for an account that belongs to no company yet. */
-export function NoCompanyScreen() {
+export function NoCompanyScreen({
+  onSignOut,
+  signOutError,
+}: {
+  onSignOut: () => Promise<void>;
+  signOutError: string;
+}) {
   const store = useWorkspace();
   const { rows, busy, error, answer } = useMyInvitations(store.mode === 'api');
   return (
@@ -186,9 +193,9 @@ export function NoCompanyScreen() {
           ? 'Accept an invitation to open its workspace.'
           : 'This account is not part of a company. Ask your company administrator to invite you.'}
       </p>
-      <ErrorMessage error={error} />
+      <ErrorMessage error={signOutError || error} />
       <InvitationCards rows={rows} busy={busy} answer={answer} />
-      <button className="text-button" onClick={() => store.logout()}>
+      <button className="text-button" onClick={() => void onSignOut()}>
         Sign out
       </button>
     </div>
@@ -333,6 +340,7 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
 /** Leadership panel: invite by email and manage pending invitations. */
 export function InvitePeoplePanel() {
   const store = useWorkspace();
+  const confirm = useConfirmation();
   const data = store.data!;
   const roles = grantableRoles(data.me.role);
   const [rows, setRows] = useState<Invitation[]>([]);
@@ -500,16 +508,24 @@ export function InvitePeoplePanel() {
                   <button
                     className="button button-secondary"
                     disabled={!!busy}
-                    onClick={() =>
-                      run(
+                    onClick={async () => {
+                      if (
+                        !(await confirm({
+                          title: 'Withdraw this invitation?',
+                          description: `${i.email} will no longer be able to join using this invitation link.`,
+                          confirmLabel: 'Withdraw invitation',
+                        }))
+                      )
+                        return;
+                      await run(
                         i.id,
                         () =>
                           request(`/companies/${company}/invitations/${i.id}/revoke`, {
                             method: 'POST',
                           }),
                         'Invitation withdrawn.',
-                      )
-                    }
+                      );
+                    }}
                   >
                     <X size={15} />
                     Withdraw

@@ -19,6 +19,7 @@ import { deadlineCandidates, localDeadline, deadlineChanged } from '../data/dead
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useDialogBack } from './DialogHistory';
+import { useConfirmation } from './ConfirmationDialog';
 import '../styles/work.css';
 import {
   ArrowDownToLine,
@@ -208,6 +209,7 @@ function TaskDrawerBody({
   initialProject?: string;
 }) {
   const store = useWorkspace();
+  const confirm = useConfirmation();
   const completionOwner = useMemo(() => ({}), [memory, taskId]);
   const activeCompletionOwner = useRef<object | null>(null);
   useLayoutEffect(() => {
@@ -1096,12 +1098,20 @@ function TaskDrawerBody({
                             type="button"
                             className="icon-button"
                             aria-label={`Remove ${c.text}`}
-                            onClick={() =>
+                            onClick={async () => {
+                              if (
+                                !(await confirm({
+                                  title: 'Remove this checklist item?',
+                                  description: `“${c.text}” will be removed when you save the task.`,
+                                  confirmLabel: 'Remove checklist item',
+                                }))
+                              )
+                                return;
                               set(
                                 'checklist',
                                 draft.checklist.filter((v) => v.id !== c.id),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Trash2 size={14} />
                           </button>

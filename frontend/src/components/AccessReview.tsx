@@ -1,3 +1,4 @@
+import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
@@ -17,8 +18,10 @@ import {
 import { Modal, Field, ErrorMessage } from './UI';
 import MembershipFields from './PeopleMembershipFields';
 import SessionEffect from './SessionEffect';
+
 export default function AccessReview({ onClose }: { onClose: () => void }) {
   const w = useWorkspace();
+  const confirm = useConfirmation();
   const context = usePeopleRead<PeopleContext>('/people/context');
   const history = usePeopleRead<{ items: AccessReviewView[] }>('/people/access-reviews');
   const [draft, setDraft, , retire] = useExecutionInput('$people-review', 'draft', () => ({
@@ -110,11 +113,14 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
               </button>
               <button
                 className="button button-secondary"
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
-                      'Inspect current access-review history before discarding this unknown request.',
-                    )
+                    await confirm({
+                      title: 'Discard this recovery request?',
+                      description:
+                        'Inspect the current access-review history first. The original submission may already have completed.',
+                      confirmLabel: 'Discard request',
+                    })
                   )
                     action.abandon();
                 }}

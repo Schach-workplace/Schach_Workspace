@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from "react";
-import { Alert, Image, Text, View } from "react-native";
+import { Image, Text, View } from "react-native";
+import { confirmAction } from "./confirmAction";
 import { Action, ui } from "./ConnectUI";
 import {
   captureOwner,
@@ -106,20 +107,16 @@ export default function CaptureControl({
           <Action
             title="Discard selected file"
             disabled={busy || state.phase === "uploading"}
-            onPress={() =>
-              Alert.alert(
-                "Discard selected file?",
-                "The owned preview will be removed.",
-                [
-                  { text: "Keep", style: "cancel" },
-                  {
-                    text: "Discard",
-                    style: "destructive",
-                    onPress: () => owner.clear(),
-                  },
-                ],
+            onPress={async () => {
+              if (
+                await confirmAction({
+                  title: "Discard selected file?",
+                  description: "The preview will be removed from this draft.",
+                  confirmLabel: "Discard file",
+                })
               )
-            }
+                owner.clear();
+            }}
           />
         </View>
       )}

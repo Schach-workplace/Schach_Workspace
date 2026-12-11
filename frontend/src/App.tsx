@@ -46,6 +46,8 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from './store';
 import { ApiError } from './data/api';
+import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
+import { signOutConfirmation } from '../../shared/auth/confirmation';
 import {
   ConfirmPasswordReset,
   isResetPasswordHash,
@@ -501,16 +503,20 @@ function Login() {
 }
 
 export default function App() {
+  const { companyId, session } = useWorkspace();
   return (
     <DialogHistoryProvider>
-      <PeopleTools>
-        <WorkspaceApp />
-      </PeopleTools>
+      <ConfirmationProvider scope={`${session?.user.id ?? ''}:${companyId}`}>
+        <PeopleTools>
+          <WorkspaceApp />
+        </PeopleTools>
+      </ConfirmationProvider>
     </DialogHistoryProvider>
   );
 }
 function WorkspaceApp() {
   const store = useWorkspace();
+  const confirm = useConfirmation();
   const navigateHash = useNavigateWorkspaceHash();
   const { data, session } = store;
   useEffect(() => {
@@ -546,6 +552,19 @@ function WorkspaceApp() {
   const [mobileSearch, setMobileSearch] = useState(false);
   const [assistOpen, setAssistOpen] = useState(false);
   const [localError, setLocalError] = useState('');
+  const signingOut = useRef(false);
+  async function signOut() {
+    if (signingOut.current || !(await confirm(signOutConfirmation))) return;
+    signingOut.current = true;
+    setLocalError('');
+    try {
+      await store.logout();
+    } catch (e) {
+      setLocalError(e instanceof Error ? e.message : 'Unable to sign out.');
+    } finally {
+      signingOut.current = false;
+    }
+  }
   const searchRef = useRef<HTMLInputElement>(null);
   const previousCompany = useRef('');
   useEffect(() => {
@@ -654,7 +673,8 @@ function WorkspaceApp() {
       </div>
     );
   if (!session) return <Login />;
-  if (store.mode === 'api' && session.companies.length === 0) return <NoCompanyScreen />;
+  if (store.mode === 'api' && session.companies.length === 0)
+    return <NoCompanyScreen onSignOut={signOut} signOutError={localError} />;
   if (!data)
     return (
       <div className="app-loading">
@@ -672,11 +692,11 @@ function WorkspaceApp() {
         ) : (
           <>
             <h2>We couldn't open this workspace.</h2>
-            <ErrorMessage error={store.error} />
+            <ErrorMessage error={localError || store.error} />
             <button className="button button-primary" onClick={refresh}>
               Try again
             </button>
-            <button className="text-button" onClick={() => store.logout()}>
+            <button className="text-button" onClick={() => void signOut()}>
               Sign out
             </button>
           </>
@@ -800,13 +820,7 @@ function WorkspaceApp() {
             className="icon-button signout-button"
             title="Sign out"
             aria-label="Sign out"
-            onClick={async () => {
-              try {
-                await store.logout();
-              } catch (e) {
-                setLocalError(e instanceof Error ? e.message : 'Unable to sign out.');
-              }
-            }}
+            onClick={() => void signOut()}
           >
             <LogOut size={16} />
           </button>

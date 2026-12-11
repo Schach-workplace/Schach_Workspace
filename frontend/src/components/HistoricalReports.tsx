@@ -1,3 +1,4 @@
+import { useConfirmation } from './ConfirmationDialog';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -27,6 +28,7 @@ export default function HistoricalReports({
   initialSnapshot?: string;
 }) {
   const store = useWorkspace();
+  const confirm = useConfirmation();
   const data = store.data!;
   const queryClient = useQueryClient();
   const todayValue = today(data.company.timezone);
@@ -336,11 +338,14 @@ export default function HistoricalReports({
           {capture.attempt && (
             <button
               className="button button-secondary"
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  window.confirm(
-                    'Abandon this unresolved request? It may already have created a report. A new generation uses a new identity.',
-                  )
+                  await confirm({
+                    title: 'Abandon this report retry?',
+                    description:
+                      'The original request may already have created a report. A new generation creates a separate report.',
+                    confirmLabel: 'Abandon retry',
+                  })
                 )
                   capture.abandon();
               }}

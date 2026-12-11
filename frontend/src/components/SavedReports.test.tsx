@@ -5,6 +5,7 @@ import { it, expect, vi, afterEach } from 'vitest';
 import { ReportsPage } from '../pages/GoalsReports';
 import sample from '../data/sample.json';
 import SavedReports from './SavedReports';
+import { ConfirmationProvider } from './ConfirmationDialog';
 import { clearAllDrafts } from '../communication/drafts';
 import { clearAllBusinessAttempts } from '../../../shared/business/attempts';
 const env = vi.hoisted(() => ({ mode: 'demo' as 'api' | 'demo', mutate: vi.fn() }));
@@ -133,13 +134,11 @@ it.each(['creation', 'definition', 'schedule'])(
         return result;
       },
     );
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => true),
-    );
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <SavedReports onOpen={() => {}} />
+        <ConfirmationProvider>
+          <SavedReports onOpen={() => {}} />
+        </ConfirmationProvider>
       </QueryClientProvider>,
     );
     if (kind !== 'creation') {
@@ -172,7 +171,10 @@ it.each(['creation', 'definition', 'schedule'])(
       kind === 'schedule' ? '10:00' : '09:00',
     );
     fireEvent.click(screen.getByText('Reconcile current definition'));
-    expect((screen.getByLabelText('Schedule local time') as HTMLInputElement).value).toBe('14:00');
+    fireEvent.click(screen.getByRole('button', { name: 'Replace changes' }));
+    await waitFor(() =>
+      expect((screen.getByLabelText('Schedule local time') as HTMLInputElement).value).toBe('14:00'),
+    );
     expect((screen.getByLabelText('Schedule timezone') as HTMLInputElement).value).toBe(
       'Asia/Kolkata',
     );

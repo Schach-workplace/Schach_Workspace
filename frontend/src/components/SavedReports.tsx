@@ -1,3 +1,4 @@
+import { useConfirmation } from './ConfirmationDialog';
 import { useEffect, useState } from 'react';
 import OrphanReports from './OrphanReports';
 import { Bookmark, Plus } from 'lucide-react';
@@ -12,6 +13,7 @@ import {
   type ReportSchedule,
   type ReportScheduleCommit,
 } from '../data/historicalReports';
+
 export default function SavedReports({ onOpen }: { onOpen: (id: string) => void }) {
   const w = useWorkspace();
   const list = useExecutionRead<{ definitions: SavedDefinition[] }>('/reports/definitions');
@@ -120,6 +122,7 @@ function DefinitionForm({
   onOpen: (id: string) => void;
 }) {
   const w = useWorkspace();
+  const confirm = useConfirmation();
   const data = w.data!;
   const form = '$report-definition:' + (id || 'new');
   const source = useExecutionRead<{ definition: SavedDefinition; schedule: ReportSchedule | null }>(
@@ -200,9 +203,11 @@ function DefinitionForm({
       if (
         !save.attempt &&
         state !== 'active' &&
-        !window.confirm(
-          `${state === 'deleted' ? 'Delete' : 'Pause'} this definition and cancel its queued, running and ready exports and delivery?`,
-        )
+        !(await confirm({
+          title: state === 'deleted' ? 'Delete report definition?' : 'Pause report definition?',
+          description: 'Queued, running, and ready exports and their delivery will be canceled.',
+          confirmLabel: state === 'deleted' ? 'Delete definition' : 'Pause definition',
+        }))
       )
         return;
       setBasis(basis);
@@ -551,11 +556,14 @@ function DefinitionForm({
       {(save.attempt || scheduling.attempt) && (
         <button
           className="button button-secondary"
-          onClick={() => {
+          onClick={async () => {
             if (
-              window.confirm(
-                'Abandon the unresolved save? It may already have committed. Recheck the definition before a new save.',
-              )
+              await confirm({
+                title: 'Abandon this save retry?',
+                description:
+                  'The original save may already have completed. Recheck the definition before saving again.',
+                confirmLabel: 'Abandon retry',
+              })
             ) {
               save.abandon();
               scheduling.abandon();
@@ -599,11 +607,14 @@ function DefinitionForm({
             </p>
             <button
               className="button button-secondary"
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  window.confirm(
-                    'Replace authored inputs with the current definition and versions?',
-                  )
+                  await confirm({
+                    title: 'Replace your unsaved changes?',
+                    description:
+                      'The current saved definition and scheduling settings will replace the values in this form.',
+                    confirmLabel: 'Replace changes',
+                  })
                 ) {
                   setConfig(source.data!.definition.configuration);
                   setSchedule(

@@ -4,6 +4,7 @@ import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import type { GoalEvidenceInput } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { confirmAction } from "./confirmAction";
 type Option = { sourceId: string; label: string };
 type Preview = GoalEvidenceInput & {
   label: string;
@@ -265,7 +266,17 @@ function Bound({
         <Action
           title="Remove evidence"
           disabled={!editable}
-          onPress={onRemove}
+          onPress={async () => {
+            if (
+              await confirmAction({
+                title: "Remove this evidence?",
+                description:
+                  "This link will be removed from the goal when you save your changes.",
+                confirmLabel: "Remove evidence",
+              })
+            )
+              onRemove();
+          }}
         />
       </View>
       {children(q.ready)}

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from "react";
-import { Alert, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { confirmAction } from "./confirmAction";
 import { useWorkspace } from "./Workspace";
 import { Action } from "./ConnectUI";
 import { useExecutionRead, useExecutionMutation } from "./execution";
@@ -48,15 +49,20 @@ function OrphanRow({
     "/reports/definitions/orphans",
   ]);
   const [error, setError] = useState("");
-  function confirm(state: "paused" | "deleted") {
-    Alert.alert(
-      "Stop orphaned report delivery?",
-      "Exports and Inbox links are cancelled. Ownership and report contents remain private.",
-      [
-        { text: "Keep", style: "cancel" },
-        { text: "Confirm", onPress: () => void apply(state) },
-      ],
-    );
+  async function confirm(state: "paused" | "deleted") {
+    if (
+      await confirmAction({
+        title:
+          state === "deleted"
+            ? "Delete orphaned definition?"
+            : "Pause orphaned definition?",
+        description:
+          "Exports and Inbox links for this definition will stop. Ownership and report contents remain private.",
+        confirmLabel:
+          state === "deleted" ? "Delete definition" : "Pause definition",
+      })
+    )
+      await apply(state);
   }
   async function apply(state: "paused" | "deleted") {
     try {

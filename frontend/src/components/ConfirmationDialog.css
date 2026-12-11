@@ -1,0 +1,32 @@
+.dialog-overlay.confirmation-overlay {
+  z-index: 1000;
+}
+
+.dialog-content.confirmation-dialog {
+  z-index: 1001;
+  width: 440px;
+}
+
+.confirmation-dialog .dialog-header p {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px 25px;
+}
+
+@media (max-width: 700px) {
+  .confirmation-actions {
+    padding-inline: 20px;
+  }
+
+  .confirmation-actions .button {
+    flex: 1 1 110px;
+    justify-content: center;
+  }
+}

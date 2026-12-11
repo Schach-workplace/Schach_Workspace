@@ -6,6 +6,7 @@ import { grantableRoles, InviteSheet, MyInvitations } from "./Invitations";
 
 const env = vi.hoisted(() => ({
   request: vi.fn(),
+  confirm: vi.fn(),
   reloadSession: vi.fn(async (_id?: string) => {}),
 }));
 vi.mock("./client", () => ({ client: { request: env.request } }));
@@ -32,6 +33,17 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: any) => createElement("main", {}, children),
 }));
 vi.mock("react-native", () => ({
+  Alert: {
+    alert: (
+      _title: string,
+      _description: string,
+      buttons: { text: string; onPress: () => void }[],
+    ) => {
+      env.confirm.mockImplementation(
+        buttons.find((button) => button.text === "Withdraw invitation")!.onPress,
+      );
+    },
+  },
   View: ({ children }: any) => createElement("div", {}, children),
   ScrollView: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children }: any) => createElement("span", {}, children),
@@ -135,6 +147,12 @@ it("sends an invitation with the chosen role and department", async () => {
   );
   expect(c.textContent).toContain("Invitation emailed to next@example.test.");
   await press("Withdraw");
+  expect(env.request).not.toHaveBeenCalledWith(
+    "/companies/c1/invitations/inv1/revoke",
+    "POST",
+    {},
+  );
+  await act(async () => env.confirm());
   expect(env.request).toHaveBeenCalledWith(
     "/companies/c1/invitations/inv1/revoke",
     "POST",

@@ -1,4 +1,5 @@
 import { captureImage, captureOwner } from "./capture";
+import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Image, Text, View } from "react-native";
 import { Button } from "./ButtonCompat";
@@ -339,7 +340,16 @@ function Media({
           <Button
             title="Discard selected file"
             disabled={busy || retry}
-            onPress={() => {
+            onPress={async () => {
+              if (
+                !(await confirmAction({
+                  title: "Discard selected file?",
+                  description:
+                    "The file will be removed from this unsent message.",
+                  confirmLabel: "Discard file",
+                }))
+              )
+                return;
               player.pause();
               if (file.exists) file.delete();
               setFile(null);

@@ -1,3 +1,4 @@
+import { useConfirmation } from './ConfirmationDialog';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
 import PeopleProjection from './PeopleProjection';
 import { useState } from 'react';
@@ -12,7 +13,9 @@ import { useExecutionInput } from '../data/executionInput';
 import type { TaskTemplateView } from '../../../shared/business/types';
 import { Modal, Field, ErrorMessage } from './UI';
 import MembershipFields from './PeopleMembershipFields';
+
 export default function PeoplePresetEditor({ onClose }: { onClose: () => void }) {
+  const confirm = useConfirmation();
   const context = usePeopleRead<PeopleContext>('/people/context');
   const list = usePeopleRead<{ items: PeoplePreset[] }>('/people/presets');
   const templates = usePeopleRead<{ templates: TaskTemplateView[] }>('/task-templates');
@@ -180,9 +183,14 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
           {action.attempt && (
             <button
               className="button button-secondary"
-              onClick={() => {
+              onClick={async () => {
                 if (
-                  window.confirm('Inspect the current preset before discarding an unknown result.')
+                  await confirm({
+                    title: 'Discard this recovery request?',
+                    description:
+                      'Inspect the current preset first. The original save may already have completed.',
+                    confirmLabel: 'Discard request',
+                  })
                 )
                   action.abandon();
               }}

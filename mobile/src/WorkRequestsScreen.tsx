@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import { useCallback, useEffect, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -516,8 +517,17 @@ export default function WorkRequestsScreen() {
           {r.state === "open" && (
             <Action
               title="Withdraw"
-              onPress={() =>
-                client
+              onPress={async () => {
+                if (
+                  !(await confirmAction({
+                    title: "Withdraw this work request?",
+                    description:
+                      "The receiving team will no longer be able to schedule it.",
+                    confirmLabel: "Withdraw request",
+                  }))
+                )
+                  return;
+                await client
                   .request(
                     `/companies/${company}/work-requests/${r.id}/cancel`,
                     "POST",
@@ -527,8 +537,8 @@ export default function WorkRequestsScreen() {
                     setNotice("Request withdrawn.");
                     return load();
                   })
-                  .catch((e: Error) => setError(e.message))
-              }
+                  .catch((e: Error) => setError(e.message));
+              }}
             />
           )}
         </RequestCard>

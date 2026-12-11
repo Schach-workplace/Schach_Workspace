@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { LockKeyhole, Globe2 } from 'lucide-react';
 import { Avatar } from '../components/UI';
+import { useConfirmation } from '../components/ConfirmationDialog';
 import type { Conversation, Member } from './types';
 import type { WorkspaceData } from '../types';
 import '../styles/connect-dialogs.css';
@@ -18,6 +19,7 @@ export default function ConversationSettings({
   const [uid, setUid] = useState('');
   const [role, setRole] = useState('member');
   const [error, setError] = useState('');
+  const confirm = useConfirmation();
   const mine = members.find((m) => m.userId === data.me.id);
   const canManage = ['owner', 'moderator'].includes(mine?.role ?? '') && data.me.role !== 'viewer';
   async function change(userId: string, active: boolean, nextRole: string) {
@@ -75,7 +77,16 @@ export default function ConversationSettings({
                     <button
                       className="button button-secondary button-small connect-danger"
                       aria-label={`Remove participant ${name}`}
-                      onClick={() => void change(m.userId, false, m.role)}
+                      onClick={async () => {
+                        if (
+                          await confirm({
+                            title: 'Remove this participant?',
+                            description: `${name} will lose their membership in this conversation.`,
+                            confirmLabel: 'Remove participant',
+                          })
+                        )
+                          await change(m.userId, false, m.role);
+                      }}
                     >
                       Remove
                     </button>

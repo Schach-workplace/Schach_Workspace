@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { ConfirmationProvider } from './ConfirmationDialog';
 import {
   grantableRoles,
   InvitationLanding,
@@ -119,7 +120,11 @@ it('invites with the chosen role and lists pending invitations with withdraw', a
       ? { invitation }
       : { invitations: [{ ...invitation, companyName: undefined }], available: true },
   );
-  render(<InvitePeoplePanel />);
+  render(
+    <ConfirmationProvider>
+      <InvitePeoplePanel />
+    </ConfirmationProvider>,
+  );
   expect(await screen.findByText('new@example.test')).toBeTruthy();
   expect(screen.queryByRole('option', { name: 'CEO' })).toBeNull();
   fireEvent.change(screen.getByLabelText('Email address'), {
@@ -140,6 +145,13 @@ it('invites with the chosen role and lists pending invitations with withdraw', a
     }),
   );
   fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+  expect(env.request).not.toHaveBeenCalledWith(
+    '/companies/c1/invitations/inv1/revoke',
+    expect.anything(),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Withdraw invitation' }));
   await waitFor(() =>
     expect(env.request).toHaveBeenCalledWith('/companies/c1/invitations/inv1/revoke', {
       method: 'POST',

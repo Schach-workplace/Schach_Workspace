@@ -1,4 +1,5 @@
 import GoalMetadataForm from './GoalMetadataForm';
+import { useConfirmation } from './ConfirmationDialog';
 import { useState, type FormEvent } from 'react';
 import { useWorkspace } from '../store';
 import { SUPPORTED_CURRENCIES } from '../data/finance';
@@ -30,6 +31,7 @@ function GenericEntityForm({
   onClose: () => void;
 }) {
   const { data: workspace, mutate, saving } = useWorkspace();
+  const confirm = useConfirmation();
   const data = workspace!;
   const initial = item ? { ...item } : {};
   const [values, setValues] = useState<Record<string, unknown>>({
@@ -95,9 +97,12 @@ function GenericEntityForm({
       item &&
       values.active === false &&
       (item as Person).active &&
-      !window.confirm(
-        'Revoke company access now? Account sessions will end. Existing responsibilities remain assigned and handover is not performed.',
-      )
+      !(await confirm({
+        title: 'Revoke company access?',
+        description:
+          'Account sessions will end. Existing responsibilities stay assigned to this person.',
+        confirmLabel: 'Revoke access',
+      }))
     )
       return;
     setError('');

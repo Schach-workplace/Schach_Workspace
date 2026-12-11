@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useConfirmation } from './ConfirmationDialog';
 import { useWorkspace } from '../store';
 import { useExecutionRead, useExecutionMutation } from '../data/execution';
 import type { OrphanDefinition } from '../../../shared/reports/types';
@@ -49,12 +50,16 @@ function OrphanRow({
   changed: () => void;
 }) {
   const action = useExecutionMutation('$report-orphan:' + d.id, ['/reports/definitions/orphans']);
+  const confirm = useConfirmation();
   const [error, setError] = useState('');
   async function apply(state: 'paused' | 'deleted') {
     if (
-      !window.confirm(
-        'Stop this orphaned definition’s exports and Inbox links? Ownership and report contents remain private.',
-      )
+      !(await confirm({
+        title: state === 'deleted' ? 'Delete orphaned definition?' : 'Pause orphaned definition?',
+        description:
+          'Exports and Inbox links for this definition will stop. Ownership and report contents remain private.',
+        confirmLabel: state === 'deleted' ? 'Delete definition' : 'Pause definition',
+      }))
     )
       return;
     try {

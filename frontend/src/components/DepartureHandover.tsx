@@ -1,3 +1,4 @@
+import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
 import { businessAttemptGeneration } from '../data/businessAttempts';
 import { useState } from 'react';
@@ -68,6 +69,7 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
     </section>
   );
 }
+
 export default function DepartureHandover({
   userId,
   onClose,
@@ -78,6 +80,7 @@ export default function DepartureHandover({
   onProject?: (id: string) => void;
 }) {
   const w = useWorkspace();
+  const confirm = useConfirmation();
   const context = usePeopleRead<PeopleContext>('/people/context');
   const [draft, setDraft, , retire] = useExecutionInput(
     '$people-departure:' + userId,
@@ -186,11 +189,14 @@ export default function DepartureHandover({
               </button>
               <button
                 className="button button-secondary"
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    window.confirm(
-                      'Inspect current departure outcomes before discarding this unknown request.',
-                    )
+                    await confirm({
+                      title: 'Discard this recovery request?',
+                      description:
+                        'Inspect the current departure outcomes first. The original submission may already have completed.',
+                      confirmLabel: 'Discard request',
+                    })
                   )
                     action.abandon();
                 }}

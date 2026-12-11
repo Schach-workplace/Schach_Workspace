@@ -1,3 +1,4 @@
+import { confirmAction } from "./confirmAction";
 import {
   useCallback,
   useEffect,
@@ -332,15 +333,21 @@ export function DefinitionForm({
       setError((e as Error).message);
     }
   }
-  const confirmState = (state: string) =>
-    Alert.alert(
-      state === "deleted" ? "Delete definition?" : "Pause definition?",
-      "Queued, running and ready exports and delivery for this version are cancelled.",
-      [
-        { text: "Keep", style: "cancel" },
-        { text: "Confirm", onPress: () => void submit(state) },
-      ],
-    );
+  async function confirmState(state: string) {
+    if (
+      await confirmAction({
+        title:
+          state === "deleted"
+            ? "Delete report definition?"
+            : "Pause report definition?",
+        description:
+          "Queued, running, and ready exports and their delivery will be canceled.",
+        confirmLabel:
+          state === "deleted" ? "Delete definition" : "Pause definition",
+      })
+    )
+      await submit(state);
+  }
   if (denied)
     return (
       <Text style={copyStyle.text}>

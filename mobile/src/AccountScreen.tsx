@@ -14,6 +14,8 @@ import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
 import PasswordInput from "./PasswordInput";
+import { confirmAction } from "./confirmAction";
+import { signOutConfirmation } from "../../shared/auth/confirmation";
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -152,8 +154,22 @@ export default function AccountScreen() {
             {d.active && (
               <Action
                 title="Revoke this device session in every company"
-                onPress={() =>
-                  void guardedRequest(
+                onPress={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: "Revoke this device session?",
+                      description:
+                        d.id === w.device
+                          ? "Revoking this device will sign you out of Workspace here."
+                          : `${d.name} will be signed out of Workspace in every company.`,
+                      confirmLabel:
+                        d.id === w.device
+                          ? "Revoke and sign out"
+                          : "Revoke session",
+                    }))
+                  )
+                    return;
+                  await guardedRequest(
                     "/devices/" + d.id + "/revoke",
                     "POST",
                     {},
@@ -166,8 +182,8 @@ export default function AccountScreen() {
                         ),
                       );
                     })
-                    .catch((e) => w.setError(e.message))
-                }
+                    .catch((e) => w.setError(e.message));
+                }}
               />
             )}
           </View>
@@ -248,7 +264,11 @@ export default function AccountScreen() {
       <ChangePassword />
       <Action
         title="Sign out"
-        onPress={() => void w.signOut().catch((e) => w.setError(e.message))}
+        onPress={async () => {
+          if (await confirmAction(signOutConfirmation)) {
+            await w.signOut().catch((e) => w.setError(e.message));
+          }
+        }}
       />
     </Page>
   );

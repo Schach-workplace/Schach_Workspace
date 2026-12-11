@@ -1,3 +1,4 @@
+import { useConfirmation } from '../components/ConfirmationDialog';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CalendarClock, Inbox, Send, TriangleAlert } from 'lucide-react';
 import { request } from '../data/api';
@@ -474,6 +475,7 @@ export function ScheduleForm({
 
 export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => void }) {
   const store = useWorkspace();
+  const confirm = useConfirmation();
   const data = store.data!;
   const company = data.company.id;
   const [listing, setListing] = useState<Listing>({
@@ -510,6 +512,14 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
   const open = useMemo(() => listing.incoming.filter((r) => r.state === 'open'), [listing]);
   const rest = useMemo(() => listing.incoming.filter((r) => r.state !== 'open'), [listing]);
   async function withdraw(item: WorkRequest) {
+    if (
+      !(await confirm({
+        title: 'Withdraw this work request?',
+        description: 'The receiving team will no longer be able to schedule it.',
+        confirmLabel: 'Withdraw request',
+      }))
+    )
+      return;
     try {
       await request(`/companies/${company}/work-requests/${item.id}/cancel`, {
         method: 'POST',

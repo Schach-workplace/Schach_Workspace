@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
+import { confirmAction } from "./confirmAction";
 import { Button } from "./ButtonCompat";
 import { client } from "./client";
 import {
@@ -81,28 +82,25 @@ export default function ChatControls({
               />
               <Button
                 title="Remove selected message"
-                onPress={() =>
-                  Alert.alert(
-                    "Remove message?",
-                    "This removes the message for conversation participants.",
-                    [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Remove",
-                        style: "destructive",
-                        onPress: () =>
-                          void act(
-                            root + "/messages/" + message.id,
-                            {
-                              expectedRevision: message.revision,
-                              removed: true,
-                            },
-                            "PATCH",
-                          ),
-                      },
-                    ],
+                onPress={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: "Remove message?",
+                      description:
+                        "This removes the message for conversation participants.",
+                      confirmLabel: "Remove message",
+                    }))
                   )
-                }
+                    return;
+                  await act(
+                    root + "/messages/" + message.id,
+                    {
+                      expectedRevision: message.revision,
+                      removed: true,
+                    },
+                    "PATCH",
+                  );
+                }}
               />
             </>
           )}
@@ -183,14 +181,25 @@ export default function ChatControls({
                 <>
                   <Button
                     title="Remove participant"
-                    onPress={() =>
-                      void act(root + "/members", {
+                    onPress={async () => {
+                      const name =
+                        w.work?.people.find((p) => p.id === m.userId)?.name ??
+                        "This person";
+                      if (
+                        !(await confirmAction({
+                          title: "Remove this participant?",
+                          description: `${name} will lose their membership in this conversation.`,
+                          confirmLabel: "Remove participant",
+                        }))
+                      )
+                        return;
+                      await act(root + "/members", {
                         expectedVersion: conversation.version,
                         userId: m.userId,
                         active: false,
                         role: m.role,
-                      })
-                    }
+                      });
+                    }}
                   />
                   {mine?.role === "owner" && (
                     <Button

@@ -1,3 +1,5 @@
+import { confirmAction } from "./confirmAction";
+import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -157,7 +159,14 @@ export function NoCompanyScreen() {
           Accept an invitation to open its workspace.
         </Text>
         <MyInvitations empty="No invitations are waiting. Ask your company administrator to invite this email address." />
-        <Action title="Sign out" onPress={() => void w.signOut()} />
+        <Action
+          title="Sign out"
+          onPress={async () => {
+            if (await confirmAction(signOutConfirmation)) {
+              await w.signOut().catch((e) => w.setError(e.message));
+            }
+          }}
+        />
       </ScrollView>
     </SafeAreaView>
   );
@@ -342,14 +351,22 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
               <Action
                 title="Withdraw"
                 disabled={!!busy}
-                onPress={() =>
-                  void run(
+                onPress={async () => {
+                  if (
+                    !(await confirmAction({
+                      title: "Withdraw this invitation?",
+                      description: `${i.email} will no longer be able to join using this invitation link.`,
+                      confirmLabel: "Withdraw invitation",
+                    }))
+                  )
+                    return;
+                  await run(
                     i.id,
                     `/companies/${company}/invitations/${i.id}/revoke`,
                     {},
                     "Invitation withdrawn.",
-                  )
-                }
+                  );
+                }}
               />
             )}
           </View>

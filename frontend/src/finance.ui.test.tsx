@@ -298,21 +298,20 @@ describe('finance workflows (DOM simulation)', () => {
     await waitFor(() => expect(submit.disabled).toBe(false));
     expect(section.queryByRole('alert')).toBeNull();
 
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    vi.stubGlobal('confirm', confirm);
-    try {
-      const remove = section.getByRole('button', { name: 'Remove receipt.txt' });
-      await actor.click(remove);
-      expect(section.getByText('receipt.txt')).toBeTruthy();
-      await actor.click(remove);
-      await section.findByText('No receipts attached.');
-      expect(section.queryByRole('button', { name: 'Download receipt.txt' })).toBeNull();
-      expect(submit.disabled).toBe(true);
-      expect(dialog.getByText('Receipt removed')).toBeTruthy();
-      expect(confirm).toHaveBeenCalledWith('Remove receipt.txt from this draft?');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    const remove = section.getByRole('button', { name: 'Remove receipt.txt' });
+    await actor.click(remove);
+    const confirmation = within(
+      await screen.findByRole('alertdialog', { name: 'Remove this receipt?' }),
+    );
+    expect(confirmation.getByText(/receipt.txt will be removed/)).toBeTruthy();
+    await actor.click(confirmation.getByRole('button', { name: 'Cancel' }));
+    expect(section.getByText('receipt.txt')).toBeTruthy();
+    await actor.click(remove);
+    await actor.click(screen.getByRole('button', { name: /^Remove receipt$/ }));
+    await section.findByText('No receipts attached.');
+    expect(section.queryByRole('button', { name: 'Download receipt.txt' })).toBeNull();
+    expect(submit.disabled).toBe(true);
+    expect(dialog.getByText('Receipt removed')).toBeTruthy();
   });
 
   it('requires a fresh review after a receipt is appended and preserves exception acknowledgement', async () => {

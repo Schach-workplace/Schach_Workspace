@@ -1,5 +1,6 @@
 import IntelligenceLauncher from './IntelligenceLauncher';
 import ExpenseReceiptAssistance from './ExpenseReceiptAssistance';
+import { useConfirmation } from './ConfirmationDialog';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
@@ -199,6 +200,7 @@ function FinanceDetailBody({
       new Map([...store.data!.people, ...(resolvedPeople ?? [])].map((p) => [p.id, p])).values(),
     ),
   };
+  const confirm = useConfirmation();
   const [error, setError] = useState('');
   const [action, setAction] = useUserDraftState<Decision | null>(memory, 'action', null);
   const [actionVersion, setActionVersion] = useUserDraftState(
@@ -897,7 +899,14 @@ function FinanceDetailBody({
                         title="Remove receipt"
                         disabled={store.saving}
                         onClick={async () => {
-                          if (!window.confirm(`Remove ${receipt.fileName} from this draft?`)) return;
+                          if (
+                            !(await confirm({
+                              title: 'Remove this receipt?',
+                              description: `${receipt.fileName} will be removed from this expense draft.`,
+                              confirmLabel: 'Remove receipt',
+                            }))
+                          )
+                            return;
                           setReceiptError('');
                           try {
                             await store.removeExpenseReceipt(expense.id, receipt.id);

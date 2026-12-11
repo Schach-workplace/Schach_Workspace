@@ -30,7 +30,7 @@ vi.mock("react-native", () => ({
     createElement("img", { alt: accessibilityLabel }),
   Alert: {
     alert: (_t: any, _m: any, buttons: any) => {
-      env.confirm = buttons.find((b: any) => b.text === "Discard").onPress;
+      env.confirm = buttons.find((b: any) => b.text === "Discard file").onPress;
     },
   },
 }));

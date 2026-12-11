@@ -3,6 +3,7 @@ import { request } from '../data/api';
 import { MonitorSmartphone } from 'lucide-react';
 import { storedWebDevice, useSignedInUserId } from '../communication/webDevice';
 import { useWorkspace } from '../store';
+import { useConfirmation } from './ConfirmationDialog';
 interface Device {
   id: string;
   name: string;
@@ -17,8 +18,8 @@ export default function DeviceSessions() {
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const [confirming, setConfirming] = useState('');
   const store = useWorkspace();
+  const confirm = useConfirmation();
   // GET /devices does not identify the caller's session, so the only device this
   // browser can recognise is the web call device it registered itself.
   const thisBrowser = storedWebDevice(userId);
@@ -34,11 +35,22 @@ export default function DeviceSessions() {
   useEffect(load, []);
   async function revoke(d: Device) {
     if (busy) return;
+    const current = d.id === thisBrowser;
+    if (
+      !(await confirm({
+        title: 'Revoke this device session?',
+        description: current
+          ? 'Revoking this device will sign you out of Workspace in this browser.'
+          : `${d.name} will be signed out of Workspace in every company.`,
+        confirmLabel: current ? 'Revoke and sign out' : 'Revoke session',
+      }))
+    )
+      return;
     setBusy(d.id);
     setError('');
     try {
       await request(`/devices/${d.id}/revoke`, { method: 'POST', body: {} });
-      if (d.id === thisBrowser) {
+      if (current) {
         // This browser's session has ended; leave cleanly instead of failing
         // on the next request.
         await store.logout?.().catch(() => {});
@@ -49,7 +61,6 @@ export default function DeviceSessions() {
       setError((e as Error).message || 'Unable to revoke the device.');
     } finally {
       setBusy('');
-      setConfirming('');
     }
   }
   return (
@@ -97,38 +108,14 @@ export default function DeviceSessions() {
                     {d.lastSeenAt && <>Last seen {new Date(d.lastSeenAt).toLocaleString()}</>}
                   </span>
                 </div>
-                {d.active && confirming === d.id ? (
-                  <span
-                    className="device-confirm"
-                    role="group"
-                    aria-label="Confirm revoking this browser"
+                {d.active && (
+                  <button
+                    className="button button-secondary button-small"
+                    disabled={!!busy}
+                    onClick={() => void revoke(d)}
                   >
-                    <span>This signs you out here.</span>
-                    <button
-                      className="button button-secondary button-small"
-                      onClick={() => setConfirming('')}
-                      disabled={busy === d.id}
-                    >
-                      Keep
-                    </button>
-                    <button
-                      className="button button-primary button-small"
-                      onClick={() => void revoke(d)}
-                      disabled={busy === d.id}
-                    >
-                      Revoke and sign out
-                    </button>
-                  </span>
-                ) : (
-                  d.active && (
-                    <button
-                      className="button button-secondary button-small"
-                      disabled={!!busy}
-                      onClick={() => (d.id === thisBrowser ? setConfirming(d.id) : void revoke(d))}
-                    >
-                      {busy === d.id ? 'Revoking…' : 'Revoke device session'}
-                    </button>
-                  )
+                    {busy === d.id ? 'Revoking…' : 'Revoke device session'}
+                  </button>
                 )}
               </li>
             ))}
