@@ -4406,6 +4406,23 @@ small,
   min-height: 43px;
   color: #8b9fbc;
 }
+.login-password-control {
+  position: relative;
+}
+.login-form-wrap .field .login-password-control input {
+  padding-inline-end: 50px;
+}
+.login-password-control input::-ms-reveal {
+  display: none;
+}
+.login-password-control .login-password-toggle {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 44px;
+  height: auto;
+  outline-offset: -2px;
+}
 .login-submit {
   width: 100%;
   justify-content: space-between;

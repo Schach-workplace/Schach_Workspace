@@ -22,6 +22,8 @@ import {
   CircleHelp,
   ClipboardList,
   Command,
+  Eye,
+  EyeOff,
   FolderKanban,
   Gauge,
   LayoutDashboard,
@@ -171,6 +173,7 @@ function Login() {
   const store = useWorkspace();
   const [email, setEmail] = useState(readSignInEmail);
   const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
+  const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -189,6 +192,7 @@ function Login() {
   }
   async function login(event: FormEvent) {
     event.preventDefault();
+    setShowPassword(false);
     setBusy(true);
     setError('');
     try {
@@ -298,17 +302,33 @@ function Login() {
                     placeholder="you@company.com"
                   />
                 </label>
-                <label className="field">
-                  <span className="field-label">Password</span>
-                  <input
-                    type="password"
-                    autoComplete="current-password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Enter your password"
-                  />
-                </label>
+                <div className="field">
+                  <label className="field-label" htmlFor="sign-in-password">
+                    Password
+                  </label>
+                  <div className="login-password-control">
+                    <input
+                      id="sign-in-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                    />
+                    <button
+                      type="button"
+                      className="icon-button login-password-toggle"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-controls="sign-in-password"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                    >
+                      {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+                    </button>
+                  </div>
+                </div>
                 {store.mode === 'api' && (
                   <>
                     <label className="field">
@@ -350,7 +370,10 @@ function Login() {
                   <button
                     type="button"
                     className="login-forgot"
-                    onClick={() => setScreen('forgot')}
+                    onClick={() => {
+                      setShowPassword(false);
+                      setScreen('forgot');
+                    }}
                   >
                     Forgot password?
                   </button>
