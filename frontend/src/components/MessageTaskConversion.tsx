@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import CommitmentFields, { commitmentInstant, type CommitmentDraft } from './CommitmentFields';
 import type { Conversation, Message } from '../communication/types';
 import type { CreateTaskInput, WorkspaceData } from '../types';
+import { businessKey } from '../data/businessAttempts';
 import '../styles/connect-dialogs.css';
 // Mirrors backend previewTaskConversion. "existing" means this instruction
 // action already has a task: nothing new is created and the listed audience
@@ -47,7 +48,7 @@ export default function MessageTaskConversion({
   const [ack, setAck] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [key] = useState(() => crypto.randomUUID());
+  const [key] = useState(businessKey);
   const [commitment, setCommitment] = useState<CommitmentDraft>({
     dueDate: '',
     deadlineMode: 'all_day',

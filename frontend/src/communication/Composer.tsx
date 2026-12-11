@@ -1,4 +1,5 @@
 import { useState, useId, useSyncExternalStore, useEffect, useRef } from 'react';
+import { businessKey } from '../data/businessAttempts';
 import { readDraft, writeDraft, subscribeDraft, type DraftScope } from './drafts';
 import type { Message, Member } from './types';
 interface Send {
@@ -91,15 +92,19 @@ export default function Composer({
       onSubmit={(e) => {
         e.preventDefault();
         if (!draft.trim() || busy || disabled) return;
-        void submit(
-          pending ?? {
-            clientMessageId: crypto.randomUUID(),
-            body: draft,
-            replyToId: reply?.id ?? '',
-            mentionIds: mentions,
-            mentionAll: all,
-          },
-        );
+        try {
+          void submit(
+            pending ?? {
+              clientMessageId: businessKey(),
+              body: draft,
+              replyToId: reply?.id ?? '',
+              mentionIds: mentions,
+              mentionAll: all,
+            },
+          );
+        } catch {
+          writeDraft(scope, { error: 'Could not prepare this message. Your draft is still here.' });
+        }
       }}
     >
       {reply && (

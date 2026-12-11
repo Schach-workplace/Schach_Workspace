@@ -44,3 +44,29 @@ it('does not describe an unsent changed quote as an ambiguous committed send', (
   );
   expect(screen.getByRole('alert').textContent).not.toMatch(/frozen retry|waiting for/i);
 });
+
+it('sends on LAN HTTP and preserves the message ID when retrying a lost response', async () => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto);
+  vi.stubGlobal('crypto', { getRandomValues });
+  try {
+    const send = vi
+      .fn()
+      .mockRejectedValueOnce(Error('ACK lost'))
+      .mockResolvedValue({ message: {} });
+    render(<Composer send={send} disabled={false} reply={null} onClearReply={() => {}} />);
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'LAN test message' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByText(/ACK lost/);
+    expect(send.mock.calls[0][0]).toMatchObject({
+      body: 'LAN test message',
+      clientMessageId: expect.stringMatching(
+        /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/,
+      ),
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry same message' }));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
