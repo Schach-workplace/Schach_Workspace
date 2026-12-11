@@ -70,13 +70,22 @@ type Draft = CreateTaskInput & {
   blockerReason: string;
   deadlineChangeReason: string;
 };
+
+function isTaskField(target: EventTarget | null) {
+  return target instanceof HTMLElement && target.matches('input, textarea, select');
+}
+
 export default function TaskDrawer(props: {
   taskId: string;
   onClose: () => void;
   initialProject?: string;
 }) {
   const [assistanceOpen, setAssistanceOpen] = useState(false);
-  const detail = useTaskDetail(props.taskId);
+  const [editing, setEditing] = useState(false);
+  const detail = useTaskDetail(props.taskId, editing);
+  useEffect(() => {
+    if (!detail.task) setEditing(false);
+  }, [detail.task]);
   const store = useWorkspace();
   const data = store.data;
   const memory = useRecordDraft(
@@ -123,27 +132,58 @@ export default function TaskDrawer(props: {
             : []
         }
       />
-      {props.taskId !== 'new' && !detail.task ? (
-        <div role="dialog" aria-label="Task details">
-          <button onClick={props.onClose}>Close</button>
-          <p role={detail.error ? 'alert' : 'status'}>{detail.error || 'Loading task details…'}</p>
-        </div>
-      ) : (
-        <TaskDrawerBody
-          {...props}
-          onAssist={() => setAssistanceOpen(true)}
-          assistanceOpen={assistanceOpen}
-          memory={memory}
-          resolvedTask={detail.task}
-          resolvedPeople={detail.people}
-        />
-      )}
+      <Dialog.Root open modal={!assistanceOpen} onOpenChange={(open) => !open && props.onClose()}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="dialog-overlay" />
+          <Dialog.Content
+            className="task-sheet"
+            onFocusCapture={(event) =>
+              setEditing(event.currentTarget.contains(event.target) && isTaskField(event.target))
+            }
+            onBlurCapture={(event) =>
+              setEditing(
+                event.currentTarget.contains(event.relatedTarget) && isTaskField(event.relatedTarget),
+              )
+            }
+            onOpenAutoFocus={(event) => {
+              if (assistanceOpen) event.preventDefault();
+            }}
+            onCloseAutoFocus={(event) => {
+              if (assistanceOpen) event.preventDefault();
+            }}
+          >
+            {props.taskId !== 'new' && !detail.task ? (
+              <>
+                <header className="sheet-header">
+                  <span className="sheet-breadcrumb">Tasks</span>
+                  <Dialog.Close className="icon-button" aria-label="Close task details">
+                    <X size={20} />
+                  </Dialog.Close>
+                </header>
+                <div className="sheet-title">
+                  <Dialog.Title>Task details</Dialog.Title>
+                  <Dialog.Description role={detail.error ? 'alert' : 'status'}>
+                    {detail.error || 'Loading task details…'}
+                  </Dialog.Description>
+                </div>
+              </>
+            ) : (
+              <TaskDrawerBody
+                {...props}
+                onAssist={() => setAssistanceOpen(true)}
+                memory={memory}
+                resolvedTask={detail.task}
+                resolvedPeople={detail.people}
+              />
+            )}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     </>
   );
 }
 function TaskDrawerBody({
   onAssist,
-  assistanceOpen,
   memory,
   resolvedTask,
   resolvedPeople,
@@ -152,7 +192,6 @@ function TaskDrawerBody({
   initialProject = '',
 }: {
   onAssist: () => void;
-  assistanceOpen: boolean;
   memory: RecordDraftMemory;
   resolvedTask?: Task;
   resolvedPeople?: Person[];
@@ -384,7 +423,9 @@ function TaskDrawerBody({
             version,
           },
           'PATCH',
+          onClose,
         );
+        return;
       } else {
         const {
           progress: _progress,
@@ -512,18 +553,7 @@ function TaskDrawerBody({
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     : [];
   return (
-    <Dialog.Root open modal={!assistanceOpen} onOpenChange={(open) => !open && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content
-          className="task-sheet"
-          onOpenAutoFocus={(event) => {
-            if (assistanceOpen) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (assistanceOpen) event.preventDefault();
-          }}
-        >
+    <>
           <header className="sheet-header">
             <div className="sheet-breadcrumb">
               <ClipboardList size={17} />
@@ -1518,8 +1548,6 @@ function TaskDrawerBody({
               Saving your changes…
             </div>
           )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    </>
   );
 }

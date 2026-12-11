@@ -15,7 +15,10 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
-async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
+async function setup(
+  kind: 'task' | 'expense',
+  { afterFirstPage = false, watchSource = true } = {},
+) {
   const data = structuredClone(fixture.workspaces[0]) as WorkspaceData;
   const task: Task = {
     ...data.tasks[0],
@@ -52,6 +55,8 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
     version: 1,
     detailCalls: 0,
     pause: false,
+    saveSucceeds: false,
+    closeTask: vi.fn(),
     patches: [] as { version: number; description: string }[],
     receiptUploads: [] as string[],
     polledComment: 'Private task comment',
@@ -70,6 +75,7 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
       }
       if (init?.method === 'PATCH') {
         state.patches.push(JSON.parse(String(init.body)));
+        if (state.saveSucceeds) return reply({ ok: true, id: task.id });
         return new Response(
           JSON.stringify({
             error: { code: 'conflict', message: 'Version conflict. Refresh task before retrying.' },
@@ -181,7 +187,7 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
     const rows = kind === 'task' ? store.data.tasks : store.data.expenses;
     return (
       <>
-        <SelectedReadProbe />
+        {watchSource && <SelectedReadProbe />}
         <span>List version {rows[0]?.version ?? 'absent'}</span>
         <button
           onClick={() =>
@@ -202,7 +208,7 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
           Poll list
         </button>
         {kind === 'task' ? (
-          <TaskDrawer taskId={task.id} onClose={() => {}} />
+          <TaskDrawer taskId={task.id} onClose={state.closeTask} />
         ) : (
           <FinanceDetail
             expense={expense}
@@ -298,7 +304,7 @@ it.each([false, true])(
 );
 
 it('opens an authorized routed task beyond the first hundred list rows after all pages are confirmed', async () => {
-  const state = await setup('task', true);
+  const state = await setup('task', { afterFirstPage: true });
   expect(state.detailCalls).toBe(1);
   expect(screen.getByDisplayValue('Private task context')).toBeTruthy();
 });
@@ -356,6 +362,45 @@ it('polls selected evidence even when the task version and membership basis do n
   expect(screen.getByText('List version 1')).toBeTruthy();
 });
 
+it('keeps a focused task field through a background poll and resumes polling after blur', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const state = await setup('task', { watchSource: false });
+  const editor = screen.getByDisplayValue<HTMLInputElement>('Private task context');
+  const drawer = screen.getByRole('dialog');
+  act(() => editor.focus());
+  fireEvent.change(editor, { target: { value: 'In-progress QA edit' } });
+  state.pause = true;
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+
+  expect(state.detailCalls).toBe(1);
+  expect(document.activeElement).toBe(editor);
+  expect(editor.value).toBe('In-progress QA edit');
+  act(() => editor.blur());
+  await act(async () => vi.advanceTimersByTimeAsync(30000));
+  await waitFor(() => expect(state.detailCalls).toBeGreaterThan(1));
+  expect(screen.getByRole('dialog')).toBe(drawer);
+  expect(screen.queryByDisplayValue('In-progress QA edit')).toBeNull();
+
+  state.pause = false;
+  state.resolve!();
+  await screen.findByDisplayValue('In-progress QA edit');
+  expect(screen.getByRole('dialog')).toBe(drawer);
+});
+
+it('closes a successfully saved task before the following detail refresh completes', async () => {
+  const state = await setup('task', { watchSource: false });
+  state.saveSucceeds = true;
+  state.pause = true;
+  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+    target: { value: 'Saved QA edit' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  await waitFor(() => expect(state.closeTask).toHaveBeenCalledOnce());
+  await waitFor(() => expect(state.resolve).toBeDefined());
+  state.pause = false;
+  state.resolve!();
+});
+
 it('preserves an expense decision note and its inspected version through loading, requiring deliberate review before any decision', async () => {
   const state = await setup('expense');
   fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
@@ -399,6 +444,7 @@ it.each(['task', 'expense'] as const)(
   'withholds same-key pending %s source and people, then restores authored input with its original inspected version',
   async (kind) => {
     const state = await setup(kind);
+    const drawer = screen.getByRole('dialog');
     expect(screen.getByLabelText('Selected people').textContent).toBe('Private resolved person');
     if (kind === 'task') {
       fireEvent.change(screen.getByDisplayValue('Private task context'), {
@@ -417,6 +463,7 @@ it.each(['task', 'expense'] as const)(
     state.version = 2;
     fireEvent.click(screen.getByText('Poll detail'));
     await waitFor(() => expect(state.resolve).toBeDefined());
+    if (kind === 'task') expect(screen.getByRole('dialog')).toBe(drawer);
     expect(screen.getByLabelText('Selected source').getAttribute('data-description')).toBeNull();
     expect(screen.getByLabelText('Selected people').textContent).toBe('');
     expect(screen.queryByText('Private task comment')).toBeNull();

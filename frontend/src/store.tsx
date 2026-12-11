@@ -674,7 +674,7 @@ export function useWorkspace(): WorkspaceStore {
 
 // Details are independent read scopes. Mounting must reauthorize before a cached
 // record can be displayed, including when returning to the same company/role.
-export function useTaskDetail(id: string) {
+export function useTaskDetail(id: string, editing = false) {
   const store = useWorkspace();
   const data = store.data;
   // The web store assembles every authorized list page before publishing data.
@@ -695,7 +695,10 @@ export function useTaskDetail(id: string) {
     enabled: store.mode === 'api' && !!record && id !== '' && id !== 'new',
     staleTime: 0,
     retry: false,
-    refetchInterval: store.mode === 'api' ? 30000 : false,
+    // Scope and version changes still select a new query, and explicit invalidations still run.
+    refetchInterval: store.mode === 'api' && !editing ? 30000 : false,
+    refetchOnWindowFocus: !editing,
+    refetchOnReconnect: !editing,
     queryFn: ({ signal }) =>
       readDetail<{ task: Task; people?: Person[] }>(
         `/companies/${encodeURIComponent(store.companyId)}/tasks/${encodeURIComponent(id)}`,
