@@ -8318,6 +8318,30 @@ small,
 .wr-toolbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .wr-form-single, .wr-form { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
 
+@media (max-width: 700px) {
+  .dialog-content :is(.wr-form, .wr-form-single) {
+    padding: 16px 20px 20px;
+  }
+  .dialog-content :is(.wr-form, .wr-form-single) .field {
+    margin-bottom: 0;
+  }
+  .dialog-content :is(.wr-form, .wr-form-single) .form-actions {
+    margin-top: 0;
+    padding-top: 12px;
+  }
+  .dialog-content .wr-form .form-actions > .button {
+    width: 100%;
+  }
+}
+@media (max-width: 430px) {
+  .dialog-content :is(.wr-form, .wr-form-single) {
+    padding-inline: 18px;
+  }
+  .dialog-content .wr-form-single .wr-dates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Installed web app (iPhone notch / status bar). viewport-fit=cover lets the
    page reach under the status bar, so the sticky top bar pads itself. */
 .topbar {
