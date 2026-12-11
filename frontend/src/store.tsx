@@ -78,6 +78,7 @@ function Store({ children }: { children: ReactNode }) {
         authGeneration.current++;
         applySession(null);
         setAuthLoading(false);
+        setSessionCheckError('');
         client.clear();
       } else if (/\/(bootstrap|workspace)$/.test(path) && session) {
         const userId = session.user.id,
@@ -112,6 +113,7 @@ function Store({ children }: { children: ReactNode }) {
   );
   const [companyId, setCompanyId] = useState(() => readPreference());
   const [authLoading, setAuthLoading] = useState(MODE === 'api');
+  const [sessionCheckError, setSessionCheckError] = useState('');
   const [pending, setPending] = useState(0);
   const [deniedCompanies, setDeniedCompanies] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -123,23 +125,27 @@ function Store({ children }: { children: ReactNode }) {
       next?.companies.some((c) => c.id === old) ? old : (next?.companies[0]?.id ?? ''),
     );
   }, []);
+  const checkSession = useCallback(async (signal?: AbortSignal) => {
+    setAuthLoading(true);
+    setSessionCheckError('');
+    const generation = authGeneration.current;
+    const current = () => !signal?.aborted && authGeneration.current === generation;
+    try {
+      const next = await request<Session>('/auth/session', { signal });
+      if (current()) applySession(next);
+    } catch (e) {
+      if (current() && !(e instanceof ApiError && e.status === 401))
+        setSessionCheckError(e instanceof Error ? e.message : 'Unable to verify your session.');
+    } finally {
+      if (current()) setAuthLoading(false);
+    }
+  }, [applySession]);
   useEffect(() => {
     if (MODE !== 'api') return;
     const abort = new AbortController();
-    const generation = authGeneration.current;
-    request<Session>('/auth/session', { signal: abort.signal })
-      .then((s) => {
-        if (authGeneration.current === generation) applySession(s);
-      })
-      .catch((e) => {
-        if (e.name !== 'AbortError' && !(e instanceof ApiError && e.status === 401))
-          setError(e.message);
-      })
-      .finally(() => {
-        if (authGeneration.current === generation) setAuthLoading(false);
-      });
+    void checkSession(abort.signal);
     return () => abort.abort();
-  }, [applySession]);
+  }, [checkSession]);
   useEffect(() => {
     if (session && !session.companies.some((c) => c.id === companyId))
       setCompanyId(session.companies[0]?.id ?? '');
@@ -350,10 +356,11 @@ function Store({ children }: { children: ReactNode }) {
   const clearError = useCallback(() => setError(''), []);
   const refresh = useCallback(async () => {
     setError('');
+    if (MODE === 'api' && !session) return checkSession();
     await client.invalidateQueries({
       queryKey: ['workspace', MODE, session?.user.id ?? '', companyId],
     });
-  }, [client, session, companyId]);
+  }, [checkSession, client, session, companyId]);
   const refreshSession = useCallback(async () => {
     if (!session) return null;
     const next =
@@ -366,7 +373,6 @@ function Store({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string, code = '', recoveryCode = '') => {
       setError('');
-      setAuthLoading(true);
       authGeneration.current++;
       try {
         const next =
@@ -383,8 +389,6 @@ function Store({ children }: { children: ReactNode }) {
       } catch (e) {
         setError((e as Error).message);
         throw e;
-      } finally {
-        setAuthLoading(false);
       }
     },
     [client, applySession, notify],
@@ -605,6 +609,7 @@ function Store({ children }: { children: ReactNode }) {
       authorizing: workspace.isFetching || authLoading,
       companyId,
       loading: authLoading || workspace.isLoading || (MODE === 'api' && authorized && !scopedData),
+      sessionCheckError,
       saving: pending > 0,
       error,
       toast,
@@ -632,6 +637,7 @@ function Store({ children }: { children: ReactNode }) {
       workspace.isLoading,
       companyId,
       authLoading,
+      sessionCheckError,
       pending,
       error,
       toast,

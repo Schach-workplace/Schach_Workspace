@@ -329,6 +329,7 @@ export interface WorkspaceStore {
   data: WorkspaceData | null;
   companyId: string;
   loading: boolean;
+  sessionCheckError?: string;
   saving: boolean;
   error: string;
   toast: string;

@@ -49,6 +49,7 @@ export async function request<T>(
     }
     if (
       capturedGeneration === businessAttemptGeneration() &&
+      path !== '/auth/login' &&
       !isIntelligenceRawExpiry(path, method, response.status, code) &&
       (response.status === 401 || (response.status === 403 && path.startsWith('/companies/')))
     )

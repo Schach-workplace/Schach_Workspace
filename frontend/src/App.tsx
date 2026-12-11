@@ -138,6 +138,24 @@ const headings: Record<View, { title: string; description: string }> = {
 };
 // Build-time constant so the demo sign-in is dropped from production bundles.
 const DEMO_BUILD = import.meta.env.VITE_DATA_MODE === 'demo';
+const SIGN_IN_EMAIL_KEY = 'schach.sign-in.email';
+function readSignInEmail() {
+  if (DEMO_BUILD) return 'founder@schach.demo';
+  try {
+    return sessionStorage.getItem(SIGN_IN_EMAIL_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+function rememberSignInEmail(email: string) {
+  if (DEMO_BUILD) return;
+  try {
+    if (email) sessionStorage.setItem(SIGN_IN_EMAIL_KEY, email);
+    else sessionStorage.removeItem(SIGN_IN_EMAIL_KEY);
+  } catch {
+    // A browser can disable session storage while leaving the form usable.
+  }
+}
 function hashView(): View {
   const value = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   if (value === 'report') return 'reports';
@@ -146,7 +164,7 @@ function hashView(): View {
 
 function Login() {
   const store = useWorkspace();
-  const [email, setEmail] = useState(DEMO_BUILD ? 'founder@schach.demo' : '');
+  const [email, setEmail] = useState(readSignInEmail);
   const [password, setPassword] = useState(DEMO_BUILD ? 'SchachDemo!2026' : '');
   const [code, setCode] = useState('');
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -156,6 +174,10 @@ function Login() {
     isResetPasswordHash() ? 'reset' : isInvitationHash() ? 'invite' : 'signin',
   );
   const resetAvailable = usePasswordResetAvailable(store.mode === 'api');
+  function changeEmail(value: string) {
+    setEmail(value);
+    rememberSignInEmail(value);
+  }
   function backToSignIn() {
     if (isResetPasswordHash()) history.replaceState(null, '', window.location.pathname);
     setScreen('signin');
@@ -245,7 +267,7 @@ function Login() {
           {screen === 'invite' ? (
             <InvitationLanding
               onSignIn={(invited) => {
-                if (invited) setEmail(invited);
+                if (invited) changeEmail(invited);
                 setScreen('signin');
               }}
             />
@@ -267,7 +289,7 @@ function Login() {
                     required
                     autoFocus
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => changeEmail(e.target.value)}
                     placeholder="you@company.com"
                   />
                 </label>
@@ -389,6 +411,9 @@ export default function App() {
 function WorkspaceApp() {
   const store = useWorkspace();
   const { data, session } = store;
+  useEffect(() => {
+    if (session) rememberSignInEmail('');
+  }, [session]);
   const [view, setView] = useState<View>(hashView);
   const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
   const [taskId, setTaskId] = useState('');
@@ -500,8 +525,8 @@ function WorkspaceApp() {
       setLocalError(e instanceof Error ? e.message : 'Unable to refresh workspace.');
     }
   }
-  if (!session)
-    return store.loading ? (
+  if (!session && (store.loading || store.sessionCheckError))
+    return (
       <div className="app-loading">
         <img
           className="brand-symbol workspace-mark"
@@ -509,12 +534,23 @@ function WorkspaceApp() {
           alt=""
           aria-hidden="true"
         />
-        <LoaderCircle className="spin" size={22} />
-        <h2>Opening your workspace…</h2>
+        {store.loading ? (
+          <>
+            <LoaderCircle className="spin" size={22} />
+            <h2>Opening your workspace…</h2>
+          </>
+        ) : (
+          <>
+            <h2>Couldn’t verify your session.</h2>
+            <ErrorMessage error={store.sessionCheckError ?? ''} />
+            <button className="button button-primary" onClick={refresh}>
+              Try again
+            </button>
+          </>
+        )}
       </div>
-    ) : (
-      <Login />
     );
+  if (!session) return <Login />;
   if (store.mode === 'api' && session.companies.length === 0) return <NoCompanyScreen />;
   if (!data)
     return (

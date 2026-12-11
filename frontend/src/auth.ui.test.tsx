@@ -1,0 +1,104 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import App from './App';
+import { WorkspaceProvider } from './store';
+
+const email = 'qa@example.invalid';
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const unauthenticated = () => reply({ error: { message: 'Sign in required.' } }, 401);
+const mount = () =>
+  render(
+    <WorkspaceProvider>
+      <App />
+    </WorkspaceProvider>,
+  );
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  localStorage.clear();
+});
+
+it('waits for a confirmed session result after a temporary local backend error', async () => {
+  let checks = 0;
+  let finishCheck: (response: Response) => void = () => {};
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (!input.endsWith('/auth/session')) return reply({});
+      checks++;
+      if (checks === 1) return reply({ error: { message: 'Server is restarting.' } }, 503);
+      return new Promise<Response>((resolve) => {
+        finishCheck = resolve;
+      });
+    }),
+  );
+  mount();
+
+  expect(
+    await screen.findByRole('heading', { name: 'Couldn’t verify your session.' }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText('Email address')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(checks).toBe(2));
+  expect(screen.queryByLabelText('Email address')).toBeNull();
+  await act(async () => finishCheck(unauthenticated()));
+  expect(await screen.findByLabelText('Email address')).toBeTruthy();
+});
+
+it('keeps the email and form mounted during a rejected sign-in', async () => {
+  let finishLogin: (response: Response) => void = () => {};
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.endsWith('/auth/session')) return unauthenticated();
+      if (input.endsWith('/auth/login')) {
+        return new Promise<Response>((resolve) => {
+          finishLogin = resolve;
+        });
+      }
+      return reply({});
+    }),
+  );
+  mount();
+  const input = await screen.findByLabelText<HTMLInputElement>('Email address');
+  fireEvent.change(input, { target: { value: email } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  expect(screen.getByLabelText('Email address')).toBe(input);
+  await act(async () => finishLogin(reply({ error: { message: 'Invalid sign-in.' } }, 401)));
+  expect(await screen.findByText('Invalid sign-in.')).toBeTruthy();
+  expect(input.value).toBe(email);
+});
+
+it('restores only the email after reloading the sign-in form and clears it on success', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string) => {
+      if (input.endsWith('/auth/session')) return unauthenticated();
+      if (input.endsWith('/auth/login')) {
+        return reply({ user: { id: 'qa-account', name: 'QA Account', email }, companies: [] });
+      }
+      return reply({});
+    }),
+  );
+  const first = mount();
+  fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: email } });
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  fireEvent.change(screen.getByLabelText('Authenticator code (if enabled)'), {
+    target: { value: '123456' },
+  });
+  first.unmount();
+
+  mount();
+  expect((await screen.findByLabelText<HTMLInputElement>('Email address')).value).toBe(email);
+  expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
+  expect(screen.getByLabelText<HTMLInputElement>('Authenticator code (if enabled)').value).toBe('');
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(screen.queryByLabelText('Email address')).toBeNull());
+  expect(sessionStorage.length).toBe(0);
+});
