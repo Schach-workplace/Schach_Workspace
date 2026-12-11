@@ -41,6 +41,30 @@ async function current(): Promise<WorkspaceData> {
 }
 
 describe('rendered workspace workflows (DOM simulation)', () => {
+  it('reads notifications from their row and clears the remaining unread updates in bulk', async () => {
+    await mount();
+    const inbox = screen.getByRole('button', { name: /^Inbox, \d+ unread notifications$/ });
+    const before = (await current()).notifications.filter((notification) => !notification.read);
+    expect(before.length).toBeGreaterThan(1);
+    fireEvent.click(inbox);
+    const target = before.find((notification) => notification.taskId)!;
+    const row = (await screen.findByText(target.body, { exact: true })).closest('article')!;
+    expect(row.classList.contains('unread')).toBe(true);
+    fireEvent.click(within(row).getByRole('button', { name: `Open task: ${target.title}` }));
+    const drawer = await screen.findByRole('dialog');
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Close task details' }));
+    await waitFor(() => expect(row.classList.contains('read')).toBe(true));
+    expect(inbox.getAttribute('aria-label')).toBe(`Inbox, ${before.length - 1} unread notifications`);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Unread/ }));
+    expect(screen.queryByText(target.body, { exact: true })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all read' }));
+    await screen.findByText('All updates marked as read.');
+    expect(screen.getByText("You're all caught up")).toBeTruthy();
+    expect(inbox.getAttribute('aria-label')).toBe('Inbox, 0 unread notifications');
+    expect((await current()).notifications.filter((notification) => !notification.read)).toEqual([]);
+  });
+
   it('creates an empty company with its own currency, financial year and setup guide', async () => {
     await mount();
     const actor = user();

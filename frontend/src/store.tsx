@@ -431,6 +431,18 @@ function Store({ children }: { children: ReactNode }) {
       if (!session) throw new Error('Please sign in.');
       const targetCompany = companyId;
       const targetUser = session.user.id;
+      const workspaceKey = ['workspace', MODE, targetUser, targetCompany, 'bootstrap'];
+      const markingRead = path === '/notifications/read';
+      const requestedIds = markingRead ? ((body as { ids?: string[] }).ids ?? []) : [];
+      // For mark-all, track the cached unread rows the request started with. A
+      // notification that arrives later stays unread until the server says otherwise.
+      const readIds = new Set(
+        markingRead && !requestedIds.length
+          ? client.getQueryData<WorkspaceData>(workspaceKey)?.notifications
+              .filter((notification) => !notification.read)
+              .map((notification) => notification.id)
+          : requestedIds,
+      );
       setPending((p) => p + 1);
       setError('');
       try {
@@ -440,6 +452,18 @@ function Store({ children }: { children: ReactNode }) {
           MODE === 'demo'
             ? await demoMutate(targetCompany, targetUser, path, body, method)
             : await request<MutationResult>(endpoint, { method, body });
+        if (readIds.size) {
+          client.setQueryData<WorkspaceData>(workspaceKey, (data) =>
+            data && {
+              ...data,
+              notifications: data.notifications.map((notification) =>
+                !notification.read && readIds.has(notification.id)
+                  ? { ...notification, read: true }
+                  : notification,
+              ),
+            },
+          );
+        }
         onCommitted?.(result);
         try {
           await invalidate(path, targetUser, targetCompany);
@@ -453,7 +477,7 @@ function Store({ children }: { children: ReactNode }) {
             rememberCompany(result.id);
           }
         } else if (path === '' || path.startsWith('/people')) await refreshSession();
-        if (path !== '/notifications/read') {
+        if (!markingRead) {
           notify(
             path === '/tasks/import'
               ? `${result.created ?? (body as { rows?: unknown[] })?.rows?.length ?? 0} tasks imported.`

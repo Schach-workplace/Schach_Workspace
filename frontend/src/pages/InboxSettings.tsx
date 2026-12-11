@@ -3,7 +3,6 @@ import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
 import {
-  ArrowRight,
   Bell,
   Building2,
   Check,
@@ -46,17 +45,22 @@ export function InboxPage({
   const data = store.data!;
   const [filter, setFilter] = useState('all');
   const [error, setError] = useState('');
+  const [bulkRead, setBulkRead] = useState<'idle' | 'pending' | 'complete'>('idle');
   const unread = data.notifications.filter((n) => !n.read);
   const shown = data.notifications
     .filter((n) => filter !== 'unread' || !n.read)
     .slice()
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   async function read(ids: string[]) {
+    const all = ids.length === 0;
+    setBulkRead(all ? 'pending' : 'idle');
     setError('');
     try {
       await store.mutate('/notifications/read', { ids });
+      if (all) setBulkRead('complete');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to update notifications.');
+      if (all) setBulkRead('idle');
     }
   }
   return (
@@ -85,13 +89,16 @@ export function InboxPage({
         </div>
         <button
           className="button button-secondary"
-          disabled={!unread.length || store.saving}
-          onClick={() => read([])}
+          disabled={!unread.length || store.saving || bulkRead === 'pending'}
+          onClick={() => void read([])}
         >
           <CheckCheck size={15} />
-          Mark all read
+          {bulkRead === 'pending' ? 'Marking all as read…' : 'Mark all read'}
         </button>
       </div>
+      <p className="inbox-read-status" role="status">
+        {bulkRead === 'complete' && !unread.length ? 'All updates marked as read.' : ''}
+      </p>
       <ErrorMessage error={error} />
       <div className="panel notifications-list">
         {shown.map((n) => {
@@ -102,8 +109,14 @@ export function InboxPage({
               : n.kind.includes('deadline') || n.kind.includes('overdue')
                 ? Clock3
                 : Bell;
+          const bodyId = `notification-body-${n.id}`;
+          const openLabel = n.expenseId
+            ? `Open expense: ${n.title}`
+            : n.taskId
+              ? `Open task: ${n.title}`
+              : `Mark ${n.title} as read`;
           return (
-            <article className={`notification ${n.read ? '' : 'unread'}`} key={n.id}>
+            <article className={`notification ${n.read ? 'read' : 'unread'}`} key={n.id}>
               <span
                 className={`notification-icon notification-${n.kind.includes('review') ? 'purple' : n.kind.includes('overdue') ? 'red' : 'orange'}`}
               >
@@ -114,44 +127,37 @@ export function InboxPage({
                   <strong>{n.title}</strong>
                   {!n.read && <span className="unread-dot" aria-label="Unread" />}
                 </div>
-                <p>{n.body}</p>
+                <p id={bodyId}>{n.body}</p>
                 <div className="notification-actions">
                   <time>{relativeTime(n.createdAt)}</time>
-                  {n.expenseId && (
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        if (!n.read) void read([n.id]);
-                        onExpense(n.expenseId!);
-                      }}
-                    >
-                      Open expense <ArrowRight size={13} />
-                    </button>
-                  )}
-                  {n.taskId && (
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        if (!n.read) read([n.id]);
-                        if (data.tasks.some((t) => t.id === n.taskId)) onTask(n.taskId);
-                        else
-                          store.notify(
-                            'This task is no longer available in your current access scope.',
-                          );
-                      }}
-                    >
-                      Open task
-                      <ArrowRight size={13} />
-                    </button>
-                  )}
                 </div>
               </div>
-              {!n.read && (
+              {(n.expenseId || n.taskId || !n.read) && (
                 <button
-                  className="icon-button"
+                  type="button"
+                  className="notification-open"
+                  aria-label={openLabel}
+                  aria-describedby={bodyId}
+                  onClick={() => {
+                    if (!n.read) void read([n.id]);
+                    if (n.expenseId) onExpense(n.expenseId);
+                    else if (n.taskId) {
+                      if (data.tasks.some((t) => t.id === n.taskId)) onTask(n.taskId);
+                      else
+                        store.notify(
+                          'This task is no longer available in your current access scope.',
+                        );
+                    }
+                  }}
+                />
+              )}
+              {!n.read && (n.expenseId || n.taskId) && (
+                <button
+                  type="button"
+                  className="icon-button notification-mark-read"
                   disabled={store.saving}
                   aria-label={`Mark ${n.title} as read`}
-                  onClick={() => read([n.id])}
+                  onClick={() => void read([n.id])}
                 >
                   <Check size={16} />
                 </button>
