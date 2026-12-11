@@ -1,4 +1,5 @@
 import IntelligenceLauncher from './IntelligenceLauncher';
+import CompletedTaskStatusDialog from './CompletedTaskStatusDialog';
 import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
@@ -319,6 +320,7 @@ function TaskDrawerBody({
   };
   const [tab, setTab] = useUserDraftState(memory, 'tab', 'details');
   const [error, setError] = useState('');
+  const [returnToProgress, setReturnToProgress] = useState<Task>();
   const [checkText, setCheckText] = useUserDraftState(memory, 'checkText', '');
   const [comment, setComment] = useUserDraftState(memory, 'comment', '');
   const [tagText, setTagText, setFetchedTagText] = useUserDraftState(
@@ -561,6 +563,17 @@ function TaskDrawerBody({
     : [];
   return (
     <>
+          {returnToProgress && task && writable && (
+            <CompletedTaskStatusDialog
+              task={returnToProgress}
+              currentVersion={task.version}
+              status="in_progress"
+              onClose={() => setReturnToProgress(undefined)}
+              onSaved={() => {
+                if (currentCompletion()) setDirty(false);
+              }}
+            />
+          )}
           <header className="sheet-header">
             <div className="sheet-breadcrumb">
               <ClipboardList size={17} />
@@ -636,25 +649,15 @@ function TaskDrawerBody({
             {!writable && <div className="notice">Task fields are read-only for your role.</div>}
             {task?.status === 'done' && tab === 'details' && (
               <div className="notice">
-                <strong>Accepted task.</strong> Reopen it before editing task fields. A required
-                review must be repeated before completion.
+                <strong>Accepted task.</strong> Task fields are locked while the status is Done.
                 {writable && (
                   <button
                     type="button"
                     className="text-button"
                     disabled={store.saving}
-                    onClick={() =>
-                      perform(async () => {
-                        await store.mutate(
-                          `/tasks/${task.id}`,
-                          { status: 'in_progress', version: task.version },
-                          'PATCH',
-                        );
-                        setDirty(false);
-                      })
-                    }
+                    onClick={() => setReturnToProgress(task)}
                   >
-                    Reopen task
+                    Return to In progress
                     <ArrowRight size={14} />
                   </button>
                 )}

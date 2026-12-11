@@ -1,4 +1,5 @@
 import ExecutionRecovery from '../components/ExecutionRecovery';
+import CompletedTaskStatusDialog from '../components/CompletedTaskStatusDialog';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
 import {
@@ -215,11 +216,21 @@ export default function TasksPage({
   const [importBusy, setImportBusy] = useState(false);
   const [moving, setMoving] = useState('');
   const [moveError, setMoveError] = useState('');
+  const [completedMove, setCompletedMove] = useState<{
+    task: Task;
+    status: TaskStatus;
+    scope: string;
+  }>();
   const fileRef = useRef<HTMLInputElement>(null);
   const date = today(data.company.timezone);
   const source = mine
     ? data.tasks.filter((t) => t.ownerId === data.me.id || t.reviewerId === data.me.id)
     : data.tasks;
+  const scope = JSON.stringify([data.company.id, data.me.id, data.readBasis]);
+  const taskToMove =
+    completedMove?.scope === scope
+      ? source.find((task) => task.id === completedMove.task.id && canEditTask(data, task))
+      : undefined;
   const shown = filterTasks(source, filters, date).sort((a, b) =>
     sort === 'deadline'
       ? (a.dueDate || '9999').localeCompare(b.dueDate || '9999')
@@ -245,6 +256,10 @@ export default function TasksPage({
         'This task needs an independent review. Use the review controls in its details.',
       );
       onTask(task.id);
+      return;
+    }
+    if (task.status === 'done') {
+      setCompletedMove({ task, status, scope });
       return;
     }
     setMoving(task.id);
@@ -547,6 +562,14 @@ export default function TasksPage({
               );
             })}
         </div>
+      )}
+      {completedMove && taskToMove && (
+        <CompletedTaskStatusDialog
+          task={completedMove.task}
+          currentVersion={taskToMove.version}
+          status={completedMove.status}
+          onClose={() => setCompletedMove(undefined)}
+        />
       )}
       <Modal
         open={importOpen}

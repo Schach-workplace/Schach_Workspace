@@ -72,7 +72,9 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await screen.findByText('All updates marked as read.');
     expect(screen.getByText("You're all caught up")).toBeTruthy();
     expectUnreadCount(0);
-    expect((await current()).notifications.filter((notification) => !notification.read)).toEqual([]);
+    expect((await current()).notifications.filter((notification) => !notification.read)).toEqual(
+      [],
+    );
   });
 
   it('creates an empty company with its own currency, financial year and setup guide', async () => {
@@ -188,7 +190,19 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Task title').closest('fieldset')?.disabled).toBe(true);
     expect(within(dialog).queryByRole('button', { name: 'Save changes' })).toBeNull();
-    await actor.click(within(dialog).getByRole('button', { name: 'Reopen task' }));
+    const action = within(dialog).getByRole('button', { name: 'Return to In progress' });
+    await actor.click(action);
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Change status to In progress?',
+    });
+    expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('done');
+    await actor.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(confirmation.isConnected).toBe(false));
+    expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('done');
+
+    await actor.click(action);
+    const confirmed = await screen.findByRole('dialog', { name: 'Change status to In progress?' });
+    await actor.click(within(confirmed).getByRole('button', { name: 'Move to In progress' }));
     await waitFor(() =>
       expect(within(dialog).getByLabelText('Task title').closest('fieldset')?.disabled).toBe(false),
     );
@@ -203,6 +217,30 @@ describe('rendered workspace workflows (DOM simulation)', () => {
         .querySelector('option[value="done"]')
         ?.hasAttribute('disabled'),
     ).toBe(true);
+  });
+
+  it('confirms before moving an accepted task from the Board', async () => {
+    await mount();
+    const actor = user();
+    await actor.click(screen.getByRole('button', { name: 'All tasks' }));
+    await actor.click(screen.getByRole('button', { name: 'Board' }));
+    const status = screen.getByRole<HTMLSelectElement>('combobox', {
+      name: 'Move Finish first-article dimensional inspection to status',
+    });
+    await actor.selectOptions(status, 'in_progress');
+    const confirmation = await screen.findByRole('dialog', {
+      name: 'Change status to In progress?',
+    });
+    expect(status.value).toBe('done');
+    await actor.click(within(confirmation).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(confirmation.isConnected).toBe(false));
+    expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('done');
+
+    await actor.selectOptions(status, 'in_progress');
+    const confirmed = await screen.findByRole('dialog', { name: 'Change status to In progress?' });
+    await actor.click(within(confirmed).getByRole('button', { name: 'Move to In progress' }));
+    await waitFor(() => expect(confirmed.isConnected).toBe(false));
+    expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('in_progress');
   });
 
   it('switches companies without carrying a task drawer or filters into the next scope', async () => {
