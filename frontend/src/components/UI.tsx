@@ -278,6 +278,7 @@ export function Modal({
   description,
   children,
   wide = false,
+  className = '',
 }: {
   open: boolean;
   modal?: boolean;
@@ -287,6 +288,7 @@ export function Modal({
   description?: string;
   children: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   return (
     <Dialog.Root modal={modal} open={open} onOpenChange={(v) => !v && onClose()}>
@@ -300,7 +302,7 @@ export function Modal({
           onCloseAutoFocus={(event) => {
             if (!modal) event.preventDefault();
           }}
-          className={cx('dialog-content', wide && 'dialog-wide')}
+          className={cx('dialog-content', wide && 'dialog-wide', className)}
         >
           <div className="dialog-header">
             <div>
