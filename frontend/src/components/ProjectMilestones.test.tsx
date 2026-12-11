@@ -16,6 +16,30 @@ vi.mock('../data/execution', () => ({
   executionRead: vi.fn(),
 }));
 afterEach(cleanup);
+it('opens a draft whose review assertions have not been stored yet', async () => {
+  const milestone = {
+    id: 'draft-milestone',
+    title: 'Draft release',
+    version: 1,
+    criteriaVersion: 1,
+    state: 'draft',
+    criteria: [{ id: 'c', text: 'Inspect delivery' }],
+    submittedTasks: null,
+    assertions: null,
+    taskIds: ['task'],
+    basisCurrent: true,
+    canSubmit: true,
+  };
+  state.query.mockImplementation((path) => ({
+    ready: true,
+    data: path.includes('project-milestones') ? { milestone } : { milestones: [milestone] },
+  }));
+  render(<ProjectMilestones project={{ id: 'project', version: 1 } as never} canEdit={false} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Open milestone: Draft release' }));
+  await screen.findByRole('heading', { name: 'Draft release' });
+  expect(screen.getByLabelText('Criterion assertion: Inspect delivery')).toBeTruthy();
+});
+
 it('shows immutable history and independently reviews the captured task basis', async () => {
   const milestone = {
     id: 'milestone',

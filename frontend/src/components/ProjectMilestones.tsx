@@ -1,7 +1,7 @@
 import ExecutionRecovery from './ExecutionRecovery';
 import { useExecutionInput, useExecutionBasis, clearExecutionForm } from '../data/executionInput';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
-import { clearAttemptScope } from '../data/businessAttempts';
+import { businessKey, clearAttemptScope } from '../data/businessAttempts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '../store';
 import {
@@ -271,7 +271,7 @@ function MilestoneForm({
             title,
             description,
             criteria: lines.map((text, i) => ({
-              id: milestone?.criteria[i]?.id ?? crypto.randomUUID(),
+              id: milestone?.criteria[i]?.id ?? businessKey(),
               text,
             })),
             taskIds: selected,
@@ -543,12 +543,13 @@ function MilestoneDetail({
       setBasis(tasks.map((t) => ({ taskId: t.task.id, version: t.task.version })));
     });
   const data = store.data!;
+  const submittedAssertions = m?.assertions ?? [];
   const assertionFor = (criterionId: string) =>
-    m?.assertions.find((a) => a.criterionId === criterionId)?.statement;
+    submittedAssertions.find((a) => a.criterionId === criterionId)?.statement;
   // Statements submitted against criteria that are no longer current are still
   // part of what was submitted; the reviewer must be able to read them.
   const otherAssertions = m
-    ? m.assertions.filter((a) => !m.criteria.some((c) => c.id === a.criterionId))
+    ? submittedAssertions.filter((a) => !m.criteria.some((c) => c.id === a.criterionId))
     : [];
   const missingAssertions = !!m && m.criteria.some((c) => !assertions[c.id]?.trim());
   return (

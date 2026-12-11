@@ -35,6 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 it('restores authored project milestone fields/basis and reachable frozen retry after source recheck unmount and drawer remount', async () => {
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
   let pause = false,
     denied = false,
     release!: () => void;
@@ -67,7 +68,7 @@ it('restores authored project milestone fields/basis and reachable frozen retry 
     target: { value: 'Authored release' },
   });
   fireEvent.change(screen.getByLabelText('Acceptance criteria, one per line'), {
-    target: { value: 'Inspect release' },
+    target: { value: 'Inspect release\nVerify handoff' },
   });
   const reviewer = s.store.data.people.find(
     (p: any) => p.active && p.role !== 'viewer' && p.id !== s.store.data.me.id,
@@ -79,6 +80,12 @@ it('restores authored project milestone fields/basis and reachable frozen retry 
   fireEvent.click(screen.getByText('Save milestone criteria'));
   await screen.findByText('Lost milestone response');
   const original = s.store.mutate.mock.calls[0][1];
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  expect(original.criteria).toEqual([
+    { id: expect.stringMatching(uuid), text: 'Inspect release' },
+    { id: expect.stringMatching(uuid), text: 'Verify handoff' },
+  ]);
+  expect(original.criteria[0].id).not.toBe(original.criteria[1].id);
   pause = true;
   await act(() => {
     window.dispatchEvent(
