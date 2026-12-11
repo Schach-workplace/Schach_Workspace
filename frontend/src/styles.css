@@ -6490,6 +6490,7 @@ small,
   .login-mobile-brand {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
   }
   .login-mobile-brand > .brand-symbol {
@@ -6521,6 +6522,10 @@ small,
     font-size: 0.875rem;
     line-height: 1.5;
   }
+  .login-welcome,
+  .login-welcome + p {
+    text-align: center;
+  }
   .login-form-wrap .field {
     gap: 6px;
     margin-bottom: 13px;
@@ -6538,6 +6543,18 @@ small,
     min-height: 48px;
     margin-top: 3px;
     font-size: 0.875rem;
+  }
+  .login-form-wrap .login-sign-in {
+    position: relative;
+    justify-content: center;
+    padding-inline: 40px;
+    text-align: center;
+  }
+  .login-sign-in-arrow {
+    position: absolute;
+    inset-inline-end: 16px;
+    top: 50%;
+    transform: translateY(-50%);
   }
   .login-form-wrap .login-back {
     min-height: 44px;
