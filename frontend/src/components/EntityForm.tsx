@@ -198,7 +198,10 @@ function GenericEntityForm({
             : `Keep ownership and expectations clear for this ${names[kind]}.`
       }
     >
-      <form onSubmit={submit} className="entity-form">
+      <form
+        onSubmit={submit}
+        className={kind === 'project' ? 'entity-form entity-form-project' : 'entity-form'}
+      >
         <ErrorMessage error={error} />
         <Field label={kind === 'person' ? 'Full name' : 'Name'}>
           <input
@@ -274,7 +277,7 @@ function GenericEntityForm({
                   ))}
               </select>
             </Field>
-            <label>
+            <label className="project-review-setting">
               <input
                 type="checkbox"
                 checked={!!values.defaultRequiresApproval}

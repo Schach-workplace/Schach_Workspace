@@ -7865,6 +7865,28 @@ small,
   .dialog-content .form-actions {
     flex-wrap: wrap;
   }
+  .entity-form-project .project-review-setting {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    margin: 0 0 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #475467;
+    cursor: pointer;
+  }
+  .entity-form-project .project-review-setting > input {
+    margin: 0;
+  }
+  .entity-form-project > .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    margin-bottom: 17px;
+  }
+  .entity-form-project > .form-grid > .field {
+    margin: 0;
+  }
   .main-content .toolbar-actions {
     flex-wrap: wrap;
   }
