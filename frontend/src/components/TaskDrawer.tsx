@@ -16,6 +16,7 @@ import {
 import { deadlineCandidates, localDeadline, deadlineChanged } from '../data/deadlines';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useDialogBack } from './DialogHistory';
 import '../styles/work.css';
 import {
   ArrowDownToLine,
@@ -81,6 +82,7 @@ export default function TaskDrawer(props: {
   onClose: () => void;
   initialProject?: string;
 }) {
+  useDialogBack(true, props.onClose);
   const [assistanceOpen, setAssistanceOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const detail = useTaskDetail(props.taskId, editing);
@@ -138,6 +140,9 @@ export default function TaskDrawer(props: {
           <Dialog.Overlay className="dialog-overlay" />
           <Dialog.Content
             className="task-sheet"
+            onInteractOutside={(event) => {
+              if (assistanceOpen) event.preventDefault();
+            }}
             onFocusCapture={(event) =>
               setEditing(event.currentTarget.contains(event.target) && isTaskField(event.target))
             }

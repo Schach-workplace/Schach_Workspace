@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useDialogBack } from './DialogHistory';
 import {
   ArrowDown,
   ArrowUp,
@@ -290,12 +291,16 @@ export function Modal({
   wide?: boolean;
   className?: string;
 }) {
+  useDialogBack(open, onClose);
   return (
     <Dialog.Root modal={modal} open={open} onOpenChange={(v) => !v && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" style={{ zIndex: layer }} />
         <Dialog.Content
           style={{ zIndex: layer + 1 }}
+          onInteractOutside={(event) => {
+            if (!modal) event.preventDefault();
+          }}
           onOpenAutoFocus={(event) => {
             if (!modal) event.preventDefault();
           }}

@@ -1,6 +1,11 @@
 import IntelligenceLauncher from './components/IntelligenceLauncher';
 import PeopleTools from './components/PeopleTools';
 import AsyncView from './components/AsyncView';
+import {
+  DialogHistoryProvider,
+  useDialogBack,
+  useNavigateWorkspaceHash,
+} from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
@@ -403,13 +408,16 @@ function Login() {
 
 export default function App() {
   return (
-    <PeopleTools>
-      <WorkspaceApp />
-    </PeopleTools>
+    <DialogHistoryProvider>
+      <PeopleTools>
+        <WorkspaceApp />
+      </PeopleTools>
+    </DialogHistoryProvider>
   );
 }
 function WorkspaceApp() {
   const store = useWorkspace();
+  const navigateHash = useNavigateWorkspaceHash();
   const { data, session } = store;
   useEffect(() => {
     if (session) rememberSignInEmail('');
@@ -437,6 +445,7 @@ function WorkspaceApp() {
   const [initialProject, setInitialProject] = useState('');
   const [projectId, setProjectId] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
+  useDialogBack(mobileNav, () => setMobileNav(false));
   const [collapsed, setCollapsed] = useState(false);
   const [search, setSearch] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
@@ -484,12 +493,12 @@ function WorkspaceApp() {
       const next =
         data.me.role === 'finance' ? 'finance' : data.me.role === 'member' ? 'my-work' : 'overview';
       setView(next);
-      window.location.hash = next;
+      navigateHash(next);
     }
-  }, [data?.company.id, data?.me.id]);
+  }, [data?.company.id, data?.me.id, navigateHash]);
   function navigate(next: View, nextFilters?: Partial<TaskFilters>) {
     setView(next);
-    window.location.hash = next;
+    navigateHash(next);
     setMobileNav(false);
     setSearchFocused(false);
     setMobileSearch(false);

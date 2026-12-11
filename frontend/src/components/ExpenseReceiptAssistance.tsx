@@ -5,6 +5,7 @@ import { useExecutionMutation, demoUnavailableMessage } from '../data/execution'
 import { Field } from './UI';
 import type { Expense } from '../types';
 import ReceiptExtractionReview from './ReceiptExtractionReview';
+import { useNavigateWorkspaceHash } from './DialogHistory';
 export default function ExpenseReceiptAssistance({
   expense,
   receiptId,
@@ -13,6 +14,7 @@ export default function ExpenseReceiptAssistance({
   receiptId: string;
 }) {
   const w = useWorkspace();
+  const navigateHash = useNavigateWorkspaceHash();
   const expenseId = expense.id;
   const [job, setJob] = useExecutionInput('$existing-receipt:' + receiptId, 'job', '');
   const [department, setDepartment] = useExecutionInput(
@@ -133,7 +135,7 @@ export default function ExpenseReceiptAssistance({
         <ReceiptExtractionReview
           jobId={job}
           onCreated={(id) => {
-            window.location.hash = '#finance?expense=' + encodeURIComponent(id);
+            navigateHash('finance?expense=' + encodeURIComponent(id));
           }}
         />
       )}

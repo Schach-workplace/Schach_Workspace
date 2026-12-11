@@ -8,6 +8,7 @@ import { attentionIntent } from '../../../shared/attention/types';
 import type { AttentionView, AttentionTransitionInput } from '../types';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
 import { Modal, ErrorMessage, Field, cx } from './UI';
+import { useNavigateWorkspaceHash } from './DialogHistory';
 import {
   ArrowRight,
   Bell,
@@ -59,6 +60,7 @@ export default function AttentionInbox({
   sourceTaskId?: string;
 }) {
   const store = useWorkspace();
+  const navigateHash = useNavigateWorkspaceHash();
   const [state, setState] = useState('open');
   const [decisionFilter, setDecisionFilter] = useState('all');
   const query = useAttention({ state, decisionsOnly, sourceTaskId });
@@ -249,7 +251,7 @@ export default function AttentionInbox({
                       else if (item.sourceKind === 'expense') onExpense(item.sourceId);
                       else if (item.sourceKind === 'intake' || item.sourceKind === 'record')
                         setBusiness(item.id);
-                      else window.location.hash = item.link;
+                      else navigateHash(item.link);
                     }}
                   >
                     {item.canDecide ? 'Open business decision' : 'Open source'}

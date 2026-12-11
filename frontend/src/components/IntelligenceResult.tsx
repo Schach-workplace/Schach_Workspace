@@ -3,6 +3,7 @@ import type { IntelligenceJob } from '../data/intelligence';
 import { intelligenceSourcePath } from '../../../shared/intelligence/resultLifecycle';
 import { useWorkspace } from '../store';
 import { executionRead } from '../data/execution';
+import { useNavigateWorkspaceHash } from './DialogHistory';
 export default function IntelligenceResult({
   job,
   onReview,
@@ -15,6 +16,7 @@ export default function IntelligenceResult({
   onOpenJob: (id: string) => void;
 }) {
   const w = useWorkspace();
+  const navigateHash = useNavigateWorkspaceHash();
   const [error, setError] = useState('');
   const [page, setPage] = useState(0);
   const result = job.result;
@@ -44,7 +46,7 @@ export default function IntelligenceResult({
         params.set('conversation', source.conversationId);
         params.set('message', source.kind === 'message' ? source.id : (source.parentId ?? ''));
         if (source.kind === 'record') params.set('record', source.id);
-        window.location.hash = 'connect?' + params;
+        navigateHash('connect?' + params);
       } else if (source.kind === 'task_fields' || source.kind === 'task_comment') {
         window.dispatchEvent(
           new CustomEvent('schach-open-task', {
@@ -54,19 +56,21 @@ export default function IntelligenceResult({
       } else if (source.kind === 'expense_fields') {
         window.dispatchEvent(new CustomEvent('schach-open-expense', { detail: { id: source.id } }));
       } else if (source.kind === 'report_current') {
-        window.location.hash = 'reports';
+        navigateHash('reports');
       } else if (source.kind === 'planning_projection') {
-        window.location.hash = 'planning';
+        navigateHash('planning');
       } else if (source.kind === 'report_snapshot')
-        window.location.hash =
+        navigateHash(
           'report?company=' +
-          encodeURIComponent(w.companyId) +
-          '&snapshot=' +
-          encodeURIComponent(source.id);
+            encodeURIComponent(w.companyId) +
+            '&snapshot=' +
+            encodeURIComponent(source.id),
+        );
       else if (source.kind === 'goal_fields' || source.kind === 'goal_measurement')
-        window.location.hash =
+        navigateHash(
           'goals?goal=' +
-          encodeURIComponent(source.kind === 'goal_fields' ? source.id : (source.parentId ?? ''));
+            encodeURIComponent(source.kind === 'goal_fields' ? source.id : (source.parentId ?? '')),
+        );
     } catch {
       setError('This source is unavailable. Reselect current sources.');
     }
