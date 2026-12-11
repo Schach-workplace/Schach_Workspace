@@ -14,6 +14,7 @@ import {
   Pencil,
   ReceiptText,
   ShieldCheck,
+  Trash2,
   Upload,
   X,
 } from 'lucide-react';
@@ -888,6 +889,28 @@ function FinanceDetailBody({
                     >
                       <Download size={16} />
                     </button>
+                    {onAttachReceipt && expense.status === 'draft' && (
+                      <button
+                        className="icon-button bordered finance-danger-button"
+                        type="button"
+                        aria-label={`Remove ${receipt.fileName}`}
+                        title="Remove receipt"
+                        disabled={store.saving}
+                        onClick={async () => {
+                          if (!window.confirm(`Remove ${receipt.fileName} from this draft?`)) return;
+                          setReceiptError('');
+                          try {
+                            await store.removeExpenseReceipt(expense.id, receipt.id);
+                          } catch (err) {
+                            setReceiptError(
+                              err instanceof Error ? err.message : 'Unable to remove this receipt.',
+                            );
+                          }
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
                   </div>
                   <ExpenseReceiptAssistance expense={expense} receiptId={receipt.id} />
                 </div>
@@ -906,8 +929,8 @@ function FinanceDetailBody({
           )}
           {onAttachReceipt && (
             <p className="finance-form-hint">
-              PDF, PNG, JPG, WebP, TXT or CSV · up to 10 MiB each. Receipts are added to the history
-              and cannot be replaced.
+              PDF, PNG, JPG, WebP, TXT or CSV · up to 10 MiB each. Receipt changes are recorded in
+              expense history.
             </p>
           )}
         </section>

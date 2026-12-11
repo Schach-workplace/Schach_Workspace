@@ -347,6 +347,7 @@ export interface WorkspaceStore {
   upload: (taskId: string, file: File) => Promise<void>;
   downloadAttachment: (attachment: Attachment) => Promise<void>;
   uploadExpenseReceipt: (expenseId: string, file: File) => Promise<void>;
+  removeExpenseReceipt: (expenseId: string, receiptId: string) => Promise<void>;
   downloadExpenseReceipt: (attachment: Attachment) => Promise<void>;
   notify: (message: string) => void;
   clearError: () => void;

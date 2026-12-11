@@ -66,7 +66,7 @@ Paid financial details are final. A void expense is also final. This release doe
 
 The creator may void a draft, rejected or submitted expense with a reason. An independent eligible reviewer may void an approved expense with a reason. Paid records cannot be voided through this workflow.
 
-Receipt files remain append-only, including after payment or voiding, and only the creator or a company financial authority may append them. Uploading evidence increments the expense version. If a reviewer had a decision open, it must be reopened against the new version before proceeding. Existing files and previous decisions are not silently overwritten.
+The expense creator or a company financial authority can attach receipts and remove mistaken attachments from a draft. In **Receipts & evidence**, select the trash icon beside the file and confirm. To correct an expense awaiting approval, the creator can withdraw it to draft. Uploading or removing evidence increments the expense version and records the action in history. A category that requires a receipt still needs evidence or a recorded exception before submission. Receipts on expenses outside draft can only be added, and an open review must be reopened against a new version after evidence changes.
 
 ## Reading the numbers
 

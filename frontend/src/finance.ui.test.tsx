@@ -262,7 +262,7 @@ describe('finance workflows (DOM simulation)', () => {
     expect(within(dialog).getByRole('heading', { name: 'Recorded payment' })).toBeTruthy();
   });
 
-  it('shows a rejected upload next to Attach receipt and enables submission after a valid receipt', async () => {
+  it('shows receipt upload errors and requires a replacement when the draft receipt is removed', async () => {
     const data = await demo.readDemoWorkspace('c-schach', 'u-member');
     const { todayInTimezone } = await import('./data/metrics');
     const category = data.expenseCategories.find((entry) => entry.receiptRequired)!;
@@ -297,6 +297,22 @@ describe('finance workflows (DOM simulation)', () => {
     await section.findByRole('button', { name: 'Download receipt.txt' });
     await waitFor(() => expect(submit.disabled).toBe(false));
     expect(section.queryByRole('alert')).toBeNull();
+
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+    vi.stubGlobal('confirm', confirm);
+    try {
+      const remove = section.getByRole('button', { name: 'Remove receipt.txt' });
+      await actor.click(remove);
+      expect(section.getByText('receipt.txt')).toBeTruthy();
+      await actor.click(remove);
+      await section.findByText('No receipts attached.');
+      expect(section.queryByRole('button', { name: 'Download receipt.txt' })).toBeNull();
+      expect(submit.disabled).toBe(true);
+      expect(dialog.getByText('Receipt removed')).toBeTruthy();
+      expect(confirm).toHaveBeenCalledWith('Remove receipt.txt from this draft?');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('requires a fresh review after a receipt is appended and preserves exception acknowledgement', async () => {
@@ -350,6 +366,7 @@ describe('finance workflows (DOM simulation)', () => {
     expect(
       within(dialog).getByRole('button', { name: 'Download travel-receipt.txt' }),
     ).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Remove travel-receipt.txt' })).toBeNull();
     await actor.click(within(dialog).getByRole('button', { name: 'Review latest version' }));
     await actor.click(within(dialog).getByRole('button', { name: 'Review & approve' }));
     expect((within(dialog).getByLabelText(/^Approval note/) as HTMLTextAreaElement).required).toBe(

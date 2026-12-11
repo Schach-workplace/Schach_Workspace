@@ -89,7 +89,8 @@ Company-relative endpoints share the same session and current-membership checks.
 | POST | `/expenses` | `{departmentId,categoryId,title,description?,vendor,invoiceNumber?,expenseDate,amountMinor,projectId?,taskId?,receiptExceptionReason?}`. Creates the authenticated person's draft. |
 | PATCH | `/expenses/:id` | Editable financial fields plus required `version`; creator's draft/rejected expense only. |
 | POST | `/expenses/:id/transition` | `{version,action,note?,overrideReason?,paidDate?,paymentMethod?,paymentReference?}`. Actions submit, withdraw, approve, reject, pay, void. |
-| POST | `/expenses/:id/receipts` | Multipart `file`; append-only, up to 10 MiB. Returns receipt ID. This additive operation needs no expected version, but increments the expense version. |
+| POST | `/expenses/:id/receipts` | Multipart `file`; up to 10 MiB. Returns receipt ID and increments the expense version. |
+| DELETE | `/expenses/:id/receipts/:receiptId` | Removes the specified receipt and file from a draft. Allowed for the expense creator or company financial authority. Increments the expense version and records the removal in history. |
 | GET | `/expense-receipts/:id` | Authenticated, expense-scoped download bytes; no task visibility is granted by financial access. |
 
 All updates and decisions reject stale versions with HTTP 409. Category and budget names, notes, statuses and relevant amounts are recorded in finance history. Expense history records before/after financial field changes; linked work changes are recorded without leaking hidden identifiers.

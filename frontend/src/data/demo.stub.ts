@@ -16,6 +16,7 @@ export const demoMutate = unavailable;
 export const demoUpload = unavailable;
 export const demoDownload = unavailable;
 export const demoUploadExpenseReceipt = unavailable;
+export const demoRemoveExpenseReceipt = unavailable;
 export const demoDownloadExpenseReceipt = unavailable;
 export const demoAttentionRead = unavailable;
 export const demoAttentionDetail = unavailable;

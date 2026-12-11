@@ -34,6 +34,7 @@ import {
   currentDemoSession,
   demoDownload,
   demoDownloadExpenseReceipt,
+  demoRemoveExpenseReceipt,
   demoUploadExpenseReceipt,
   demoLogin,
   demoLogout,
@@ -543,6 +544,29 @@ function Store({ children }: { children: ReactNode }) {
     },
     [session, companyId, client, notify, invalidate],
   );
+  const removeExpenseReceipt = useCallback(
+    async (expenseId: string, receiptId: string) => {
+      if (!session) throw new Error('Please sign in.');
+      const target = companyId;
+      const path = `/expenses/${encodeURIComponent(expenseId)}/receipts/${encodeURIComponent(receiptId)}`;
+      setPending((p) => p + 1);
+      setError('');
+      try {
+        if (MODE === 'demo')
+          await demoRemoveExpenseReceipt(target, session.user.id, expenseId, receiptId);
+        else
+          await request(`/companies/${encodeURIComponent(target)}${path}`, { method: 'DELETE' });
+        await invalidate(path, session.user.id, target);
+        notify('Receipt removed.');
+      } catch (e) {
+        setError((e as Error).message);
+        throw e;
+      } finally {
+        setPending((p) => p - 1);
+      }
+    },
+    [session, companyId, notify, invalidate],
+  );
   const downloadExpenseReceipt = useCallback(
     async (attachment: Attachment) => {
       if (!session) return;
@@ -593,6 +617,7 @@ function Store({ children }: { children: ReactNode }) {
       upload,
       downloadAttachment,
       uploadExpenseReceipt,
+      removeExpenseReceipt,
       downloadExpenseReceipt,
       notify,
       clearError,
@@ -619,6 +644,7 @@ function Store({ children }: { children: ReactNode }) {
       upload,
       downloadAttachment,
       uploadExpenseReceipt,
+      removeExpenseReceipt,
       downloadExpenseReceipt,
       notify,
       clearError,

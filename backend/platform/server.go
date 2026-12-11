@@ -326,6 +326,7 @@ func (s *Server) routes() {
 	s.route("PATCH /api/companies/{cid}/expenses/{id}", s.patchExpense)
 	s.route("POST /api/companies/{cid}/expenses/{id}/transition", s.transitionExpense)
 	s.route("POST /api/companies/{cid}/expenses/{id}/receipts", s.uploadExpenseReceipt)
+	s.route("DELETE /api/companies/{cid}/expenses/{id}/receipts/{receiptId}", s.removeExpenseReceipt)
 	s.route("GET /api/companies/{cid}/expense-receipts/{id}", s.downloadExpenseReceipt)
 	s.route("/api/", func(w http.ResponseWriter, r *http.Request) error { return missing() })
 }
@@ -355,7 +356,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Origin")
 	}
 	if r.Method == "OPTIONS" {
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 		w.WriteHeader(204)
 		return

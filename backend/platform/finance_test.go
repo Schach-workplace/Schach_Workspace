@@ -413,6 +413,63 @@ func TestFinanceReceiptsAuthorizationAndStaleDecision(t *testing.T) {
 	}
 }
 
+func TestFinanceRemoveDraftReceipt(t *testing.T) {
+	f := newFinanceFixture(t)
+	member, uid := f.person(t, "receipt-owner@example.com", "member", f.department)
+	head, _ := f.person(t, "receipt-head@example.com", "head", f.department)
+	finance, _ := f.person(t, "receipt-finance@example.com", "finance", "")
+	f.category = financeOK(t, f.s, "POST", f.base()+"/expense-categories", map[string]any{
+		"name": "Receipt required", "color": "#F97316", "receiptRequired": true,
+	}, f.cookie)["id"].(string)
+	id := f.addExpense(t, 100, member)
+	other := f.addExpense(t, 200, member)
+	path := f.base() + "/expenses/" + id
+	attach := func(name string) string {
+		t.Helper()
+		w := financeUpload(t, f.s, path+"/receipts", name, "Receipt evidence", member)
+		if w.Code != 200 {
+			t.Fatalf("upload: %d %s", w.Code, w.Body.String())
+		}
+		var result struct{ ID string }
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil || result.ID == "" {
+			t.Fatalf("invalid upload result: %s", w.Body.String())
+		}
+		return result.ID
+	}
+	receipt := attach("mistake.txt")
+	endpoint := path + "/receipts/" + receipt
+	if status, _, _ := req(t, f.s, "DELETE", f.base()+"/expenses/"+other+"/receipts/"+receipt, nil, member); status != 404 {
+		t.Fatalf("mismatched expense returned %d", status)
+	}
+	if status, _, _ := req(t, f.s, "DELETE", endpoint, nil, head); status != 403 {
+		t.Fatalf("department reviewer removed someone else's receipt: %d", status)
+	}
+	financeOK(t, f.s, "DELETE", endpoint, nil, member)
+	if status, _, _ := req(t, f.s, "GET", f.base()+"/expense-receipts/"+receipt, nil, member); status != 404 {
+		t.Fatalf("removed receipt remained downloadable: %d", status)
+	}
+	state := f.state(t, id, member)
+	if state["version"] != float64(3) || state["amountMinor"] != float64(100) || len(state["receipts"].([]any)) != 0 {
+		t.Fatalf("unexpected expense after removal: %v", state)
+	}
+	detail := financeOK(t, f.s, "GET", path, nil, member)
+	removed := detail["financeEvents"].([]any)[0].(map[string]any)
+	if removed["action"] != "receipt_removed" || removed["userId"] != uid || !strings.Contains(removed["detail"].(string), "mistake.txt") {
+		t.Fatalf("missing receipt removal audit: %v", removed)
+	}
+	if status, _, _ := req(t, f.s, "POST", path+"/transition", map[string]any{"version": 3, "action": "submit"}, member); status != 422 {
+		t.Fatalf("submitted after removing the last required receipt: %d", status)
+	}
+	replacement := attach("correct.txt")
+	financeOK(t, f.s, "POST", path+"/transition", map[string]any{"version": 4, "action": "submit"}, member)
+	endpoint = path + "/receipts/" + replacement
+	if status, _, _ := req(t, f.s, "DELETE", endpoint, nil, finance); status != 422 {
+		t.Fatalf("removed a receipt while the expense was under review: %d", status)
+	}
+	financeOK(t, f.s, "POST", path+"/transition", map[string]any{"version": 5, "action": "withdraw"}, member)
+	financeOK(t, f.s, "DELETE", endpoint, nil, finance)
+}
+
 func TestFinanceRejectedWithdrawalVoidingAndPaymentDates(t *testing.T) {
 	f := newFinanceFixture(t)
 	finance, _ := f.person(t, "finance@example.com", "finance", "")

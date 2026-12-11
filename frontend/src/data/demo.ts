@@ -1265,15 +1265,18 @@ async function fileDB(): Promise<IDBDatabase | null> {
     r.onerror = () => reject(r.error);
   });
 }
-async function saveBlob(key: string, file: Blob) {
+async function setBlob(key: string, file: Blob | null) {
   const db = await fileDB();
   if (!db) {
-    filesInMemory.set(key, file);
+    if (file) filesInMemory.set(key, file);
+    else filesInMemory.delete(key);
     return;
   }
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('files', 'readwrite');
-    tx.objectStore('files').put(file, key);
+    const files = tx.objectStore('files');
+    if (file) files.put(file, key);
+    else files.delete(key);
     tx.oncomplete = () => {
       db.close();
       resolve();
@@ -1312,7 +1315,7 @@ export async function demoUpload(companyId: string, userId: string, taskId: stri
     uploadedBy: userId,
     createdAt: stamp(),
   };
-  await saveBlob(a.id, file);
+  await setBlob(a.id, file);
   t.attachments.push(a);
   t.version++;
   t.updatedAt = stamp();
@@ -1355,12 +1358,34 @@ export async function demoUploadExpenseReceipt(
     uploadedBy: userId,
     createdAt: stamp(),
   };
-  await saveBlob(attachment.id, file);
+  await setBlob(attachment.id, file);
   const db = readDB();
   const { w, me } = context(db, companyId, userId);
   appendDemoReceipt(w, me, expenseId, attachment);
   saveDB(db);
 }
+
+export async function demoRemoveExpenseReceipt(
+  companyId: string,
+  userId: string,
+  expenseId: string,
+  receiptId: string,
+) {
+  const db = readDB();
+  const { w, me } = context(db, companyId, userId);
+  const expense = receiptExpense(w, me, expenseId);
+  if (expense.status !== 'draft') fail('Receipts can only be removed from a draft expense.');
+  const receipt = expense.receipts.find((item) => item.id === receiptId);
+  if (!receipt) throw new Error('Receipt unavailable.');
+  expense.receipts = expense.receipts.filter((item) => item.id !== receiptId);
+  expense.version++;
+  expense.updatedAt = stamp();
+  financeAudit(w, me, 'expense', expense.id, expense.departmentId, 'receipt_removed', receipt.fileName);
+  saveDB(db);
+  // The persisted expense governs access even if browser blob storage is unavailable.
+  await setBlob(receiptId, null).catch(() => {});
+}
+
 export async function demoDownloadExpenseReceipt(
   companyId: string,
   userId: string,

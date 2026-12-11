@@ -101,6 +101,45 @@ func (s *Server) uploadExpenseReceipt(w http.ResponseWriter, r *http.Request) er
 	}
 	return ok(w, receipt.ID)
 }
+
+func (s *Server) removeExpenseReceipt(w http.ResponseWriter, r *http.Request) error {
+	a, err := s.access(r)
+	if err != nil {
+		return err
+	}
+	id := r.PathValue("receiptId")
+	err = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
+		e, err := scopedExpense(tx, a, r.PathValue("id"))
+		if err != nil {
+			return err
+		}
+		if e.CreatedBy != a.User.ID && !financeAuthority(a.Member.Role) {
+			return denied()
+		}
+		if e.Status != "draft" {
+			return invalid("Receipts can only be removed from a draft expense.")
+		}
+		var receipt ExpenseReceipt
+		if err := tx.Omit("Data").Where("id = ? AND company_id = ? AND expense_id = ?", id, a.Company.ID, e.ID).First(&receipt).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&receipt).Error; err != nil {
+			return err
+		}
+		if err := saveExpenseVersion(tx, &e, e.Version); err != nil {
+			return err
+		}
+		if err := staleFinanceDuplicates(tx, e.CompanyID, e.ID); err != nil {
+			return err
+		}
+		return financeEvent(tx, e.CompanyID, e.DepartmentID, "expense", e.ID, a.User.ID, "receipt_removed", receipt.FileName+" removed from draft "+e.Code+".")
+	})
+	if err != nil {
+		return err
+	}
+	return ok(w, id)
+}
+
 func (s *Server) downloadExpenseReceipt(w http.ResponseWriter, r *http.Request) error {
 	a, err := s.access(r)
 	if err != nil {
