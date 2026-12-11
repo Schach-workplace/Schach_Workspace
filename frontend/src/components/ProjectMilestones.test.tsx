@@ -41,6 +41,7 @@ it('opens a draft whose review assertions have not been stored yet', async () =>
 });
 
 it('shows immutable history and independently reviews the captured task basis', async () => {
+  const acceptedAt = '2026-12-11T12:00:35.50140329Z';
   const milestone = {
     id: 'milestone',
     projectId: 'project',
@@ -52,7 +53,15 @@ it('shows immutable history and independently reviews the captured task basis', 
     submittedTasks: [{ taskId: 'task', version: 7 }],
     assertions: [{ criterionId: 'c', statement: 'Inspected' }],
     taskIds: ['task'],
-    acceptances: [],
+    acceptances: [
+      {
+        id: 'previous-acceptance',
+        createdAt: acceptedAt,
+        criteriaVersion: 1,
+        projectVersion: 2,
+        note: 'Previous review accepted',
+      },
+    ],
     basisCurrent: true,
     canReview: true,
   };
@@ -64,6 +73,9 @@ it('shows immutable history and independently reviews the captured task basis', 
   render(<ProjectMilestones project={{ id: 'project', version: 3 } as never} canEdit={false} />);
   fireEvent.click(screen.getByRole('button', { name: 'Open milestone: Release ready' }));
   await screen.findByText('Accepted delivery');
+  expect(screen.getByRole('heading', { name: 'Acceptance history' })).toBeTruthy();
+  expect(screen.getByText('11 Dec 2026, 5:30 pm').getAttribute('datetime')).toBe(acceptedAt);
+  expect(screen.getByText('Previous review accepted')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Accept milestone independently' }));
   await waitFor(() => expect(state.execute).toHaveBeenCalledTimes(1));
   expect(state.execute.mock.calls[0][1]).toMatchObject({

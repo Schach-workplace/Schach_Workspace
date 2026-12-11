@@ -838,12 +838,23 @@ function MilestoneDetail({
           />
           {m.acceptances && m.acceptances.length > 0 && (
             <div className="wk-steps">
-              <h5 className="wk-sub-title">Historical human acceptance</h5>
+              <h5 className="wk-sub-title">Acceptance history</h5>
               <ul className="wk-list wk-history">
                 {m.acceptances.map((a) => (
                   <li key={a.id}>
                     <span className="wk-code">
-                      {a.createdAt} · Criteria {a.criteriaVersion} · Project {a.projectVersion}
+                      <time dateTime={a.createdAt}>
+                        {new Date(a.createdAt).toLocaleString('en-GB', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: 'numeric',
+                          minute: '2-digit',
+                          hour12: true,
+                          timeZone: data.company.timezone,
+                        })}
+                      </time>{' '}
+                      · Criteria {a.criteriaVersion} · Project {a.projectVersion}
                     </span>
                     {a.note && <p>{a.note}</p>}
                   </li>
