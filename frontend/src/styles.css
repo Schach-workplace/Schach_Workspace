@@ -8317,6 +8317,26 @@ small,
 }
 .wr-toolbar { display: flex; justify-content: flex-end; margin-bottom: 4px; }
 .wr-form-single, .wr-form { grid-template-columns: minmax(0, 1fr) !important; gap: 12px !important; }
+.wr-date-control {
+  display: grid;
+  position: relative;
+}
+.wr-date-empty > input:not(:focus-visible) {
+  color: transparent;
+}
+.wr-date-placeholder {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 12px;
+  display: flex;
+  align-items: center;
+  color: #667085;
+  font-size: 12px;
+  pointer-events: none;
+}
+.wr-date-control > input:focus-visible + .wr-date-placeholder {
+  visibility: hidden;
+}
 
 @media (max-width: 700px) {
   .dialog-content :is(.wr-form, .wr-form-single) {
@@ -8354,6 +8374,9 @@ small,
 @media (max-width: 700px) {
   .topbar {
     height: calc(59px + env(safe-area-inset-top));
+  }
+  .wr-date-placeholder {
+    font-size: 16px;
   }
 }
 .device-confirm { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #b54708; }

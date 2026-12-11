@@ -68,6 +68,29 @@ it('converts open hours to weeks of capacity', () => {
   expect(pipelineWeeks({ ...people[0], capacityHours: 0 })).toBe(0);
 });
 
+it('prompts for a date when the optional needed-by field is empty and sends the selected date', async () => {
+  env.request.mockResolvedValue({ departments: [{ id: 'tech', name: 'Tech' }] });
+  render(<WorkRequestsPage onTask={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Request work' }));
+  const date = await screen.findByLabelText<HTMLInputElement>(/Needed by \(optional\)/);
+  expect(date.required).toBe(false);
+  expect(screen.getByText('Choose a date')).toBeTruthy();
+
+  fireEvent.change(date, { target: { value: '2099-01-10' } });
+  expect(screen.queryByText('Choose a date')).toBeNull();
+  fireEvent.change(screen.getByLabelText('What do you need?'), { target: { value: 'QA request' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
+  await waitFor(() =>
+    expect(env.request).toHaveBeenCalledWith(
+      '/companies/c1/work-requests',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.objectContaining({ neededBy: '2099-01-10' }),
+      }),
+    ),
+  );
+});
+
 it('requires a reason when delivery is later than needed, then commits the timeline', async () => {
   env.request.mockResolvedValue({ ok: true });
   const done = vi.fn();

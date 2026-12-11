@@ -228,12 +228,22 @@ function NewRequestForm({
         label="Needed by (optional)"
         hint="The team commits its own delivery date from its current workload."
       >
-        <input
-          type="date"
-          value={neededBy}
-          min={today()}
-          onChange={(e) => setNeededBy(e.target.value)}
-        />
+        <span className={cx('wr-date-control', !neededBy && 'wr-date-empty')}>
+          <input
+            type="date"
+            value={neededBy}
+            min={today()}
+            onChange={(e) => setNeededBy(e.target.value)}
+            onClick={(e) => {
+              if (!neededBy) e.currentTarget.showPicker?.();
+            }}
+          />
+          {!neededBy && (
+            <span className="wr-date-placeholder" aria-hidden="true">
+              Choose a date
+            </span>
+          )}
+        </span>
       </Field>
       <div className="form-actions">
         <button className="button button-primary" type="submit" disabled={busy || !title.trim()}>
