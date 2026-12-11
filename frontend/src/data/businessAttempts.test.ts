@@ -1,4 +1,5 @@
-import { beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { businessKey } from './businessAttempts';
 import {
   beginAttempt,
   readAttempt,
@@ -15,6 +16,16 @@ const scope = {
   formId: 'create',
 };
 beforeEach(() => clearAttemptScope(scope));
+it('generates an expense retry key when crypto.randomUUID is unavailable over LAN HTTP', () => {
+  const getRandomValues = vi.fn((bytes: Uint8Array) => bytes.fill(0xff));
+  vi.stubGlobal('crypto', { getRandomValues });
+  try {
+    expect(businessKey()).toBe('ffffffff-ffff-4fff-bfff-ffffffffffff');
+    expect(getRandomValues).toHaveBeenCalledOnce();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 it('freezes one concrete intent and keeps the same key across remount and midnight', () => {
   const payload = { dueDate: '2026-10-11', rows: [{ title: 'One' }] };
   const a = beginAttempt(scope, payload, 'one');
