@@ -16,17 +16,21 @@
   letter-spacing: -0.6px;
   color: #fff;
 }
-.sidebar .sidebar-brand.workspace-brand {
+:is(.sidebar, .mobile-sidebar) .sidebar-brand.workspace-brand {
   flex-direction: row;
   align-items: center;
   justify-content: flex-start;
   gap: 10px;
 }
-.sidebar .sidebar-brand.workspace-brand img {
+:is(.sidebar, .mobile-sidebar) .sidebar-brand.workspace-brand img {
   display: block;
   width: 34px;
   height: 34px;
   flex-shrink: 0;
+}
+.mobile-sidebar .sidebar-brand.workspace-brand img {
+  width: 29px;
+  height: 29px;
 }
 .sidebar-brand.workspace-brand > span {
   margin: 0;
