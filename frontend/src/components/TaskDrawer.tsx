@@ -1,5 +1,6 @@
 import IntelligenceLauncher from './IntelligenceLauncher';
 import CompletedTaskStatusDialog from './CompletedTaskStatusDialog';
+import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
@@ -932,11 +933,11 @@ function TaskDrawerBody({
                             />
                           </Field>
                           <Field label="Commitment timezone">
-                            <input
-                              required
-                              value={draft.dueTimezone || data.company.timezone}
-                              onChange={(e) => {
-                                set('dueTimezone', e.target.value);
+                            <CommitmentTimezoneSelect
+                              value={draft.dueTimezone ?? ''}
+                              workspaceTimezone={data.company.timezone}
+                              onChange={(timezone) => {
+                                set('dueTimezone', timezone);
                                 setFoldChoice('');
                               }}
                             />

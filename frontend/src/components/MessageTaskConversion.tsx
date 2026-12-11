@@ -206,6 +206,7 @@ export default function MessageTaskConversion({
         <div className="connect-conversion-wide connect-conversion-commitment">
           <CommitmentFields
             value={commitment}
+            workspaceTimezone={data.company.timezone}
             onChange={(next) => {
               setCommitment(next);
               changed();

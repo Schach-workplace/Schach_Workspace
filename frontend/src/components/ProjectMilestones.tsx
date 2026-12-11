@@ -1,6 +1,7 @@
 import ExecutionRecovery from './ExecutionRecovery';
 import { useExecutionInput, useExecutionBasis, clearExecutionForm } from '../data/executionInput';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
+import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 import { businessKey, clearAttemptScope } from '../data/businessAttempts';
 import { useEffect, useState } from 'react';
 import { useWorkspace } from '../store';
@@ -370,10 +371,11 @@ function MilestoneForm({
                 />
               </Field>
               <Field label="Milestone commitment timezone">
-                <input
+                <CommitmentTimezoneSelect
                   value={zone}
-                  onChange={(e) => {
-                    setZone(e.target.value);
+                  workspaceTimezone={data.company.timezone}
+                  onChange={(timezone) => {
+                    setZone(timezone);
                     setInstant('');
                   }}
                 />

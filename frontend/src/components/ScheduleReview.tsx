@@ -1,5 +1,6 @@
 import type { ScheduleContext } from '../../../shared/business/types';
 import ExecutionRecovery from './ExecutionRecovery';
+import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 import { useExecutionInput, clearExecutionForm } from '../data/executionInput';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { commitmentLabel } from '../../../shared/business/types';
@@ -352,9 +353,13 @@ export default function ScheduleReview({
                             />
                           </RowField>
                           <RowField label="Commitment timezone" title={title}>
-                            <input
-                              value={r.dueTimezone || data.company.timezone}
-                              onChange={(e) => update(r.taskId, 'dueTimezone', e.target.value)}
+                            <CommitmentTimezoneSelect
+                              value={r.dueTimezone}
+                              workspaceTimezone={data.company.timezone}
+                              onChange={(timezone) => {
+                                update(r.taskId, 'dueTimezone', timezone);
+                                setFold((choices) => ({ ...choices, [r.taskId]: '' }));
+                              }}
                             />
                           </RowField>
                           {candidates.length > 1 && (
