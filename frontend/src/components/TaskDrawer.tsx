@@ -2,6 +2,7 @@ import IntelligenceLauncher from './IntelligenceLauncher';
 import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
+import { describeActivity } from '../data/taskActivity';
 import TaskTemplates from './TaskTemplates';
 import TaskImpact from './TaskImpact';
 import ScheduleReview from './ScheduleReview';
@@ -1400,19 +1401,32 @@ function TaskDrawerBody({
                   {activity.length === 0 && (
                     <p className="muted small">Changes to this task will appear here.</p>
                   )}
-                  {activity.map((a) => (
-                    <div className="activity-row" key={a.id}>
-                      <span className="activity-dot" />
-                      <div>
-                        <p>
-                          <strong>{personName(data, a.userId)}</strong>{' '}
-                          {a.action.replaceAll('_', ' ')}
-                        </p>
-                        <span>{a.detail}</span>
-                        <time>{new Date(a.createdAt).toLocaleString()}</time>
+                  {activity.map((a) => {
+                    const entry = describeActivity(a.action, a.detail);
+                    return (
+                      <div className="activity-row" key={a.id}>
+                        <span className="activity-dot" />
+                        <div>
+                          <p>
+                            <strong>{personName(data, a.userId)}</strong> {entry.label}
+                          </p>
+                          {entry.detail && <span>{entry.detail}</span>}
+                          <time dateTime={a.createdAt}>
+                            {new Date(a.createdAt).toLocaleString('en-GB', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: 'numeric',
+                              minute: '2-digit',
+                              second: '2-digit',
+                              hour12: true,
+                              timeZone: data.company.timezone,
+                            })}
+                          </time>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}

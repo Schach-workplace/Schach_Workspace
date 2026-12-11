@@ -3,8 +3,7 @@ package platform
 import (
 	"encoding/json"
 	"gorm.io/gorm"
-	"sort"
-	"strings"
+	"slices"
 	"time"
 )
 
@@ -23,6 +22,11 @@ func prepareTaskPatch(tx *gorm.DB, a *access, old Task, version int64, f map[str
 	if old.Version != version {
 		return t, conflict()
 	}
+	// JSON decoding can reuse slice storage, so copy collections before applying a patch.
+	t.Tags = slices.Clone(old.Tags)
+	t.Checklist = slices.Clone(old.Checklist)
+	t.Dependencies = slices.Clone(old.Dependencies)
+	t.Collaborators = slices.Clone(old.Collaborators)
 	if e = applyFields(f, &t); e != nil {
 		return t, e
 	}
@@ -75,19 +79,7 @@ func commitTaskPatch(tx *gorm.DB, a *access, old, t Task, f map[string]json.RawM
 	if e := appendTaskFact(tx, &old, t, ReportFactActor{ID: a.User.ID}, "patch", time.Now().UTC(), authoredDueAt); e != nil {
 		return e
 	}
-	keys := []string{}
-	for k := range f {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	detail := "Changed " + strings.Join(keys, ", ") + "."
-	if old.Status != t.Status {
-		detail += " Status: " + old.Status + " → " + t.Status + "."
-	}
-	if deadlineChanged(old, t) {
-		detail += " Deadline: " + old.DueDate + " → " + t.DueDate + ". Reason: " + t.DeadlineChangeReason
-	}
-	if e = audit(tx, t.CompanyID, t.ID, a.User.ID, "task_updated", detail); e != nil {
+	if e = audit(tx, t.CompanyID, t.ID, a.User.ID, "task_updated", taskUpdateDetail(old, t)); e != nil {
 		return e
 	}
 	if old.OwnerID != t.OwnerID {

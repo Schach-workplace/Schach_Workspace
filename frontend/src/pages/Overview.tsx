@@ -1,4 +1,5 @@
 import AttentionInbox from '../components/AttentionInbox';
+import { describeActivity } from '../data/taskActivity';
 import { useState } from 'react';
 import {
   ArrowRight,
@@ -506,15 +507,15 @@ export default function Overview({
               .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
               .slice(0, 4)
               .map((a) => {
+                const entry = describeActivity(a.action, a.detail);
                 const content = (
                   <>
                     <Avatar person={data.people.find((p) => p.id === a.userId)} size="sm" />
                     <div>
                       <p>
-                        <strong>{personName(data, a.userId)}</strong>{' '}
-                        {a.action.replaceAll('_', ' ')}
+                        <strong>{personName(data, a.userId)}</strong> {entry.label}
                       </p>
-                      <span>{a.detail}</span>
+                      {entry.detail && <span>{entry.detail}</span>}
                     </div>
                     <time>{relativeTime(a.createdAt)}</time>
                   </>
