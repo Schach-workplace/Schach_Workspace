@@ -1068,14 +1068,19 @@ function ConnectView({
         >
           <div className="connect-dialog-body connect-thread">
             <blockquote>{thread.root.body}</blockquote>
-            {thread.messages.map((m) => (
-              <article key={m.id}>
-                <strong>
-                  {data.people.find((p) => p.id === m.senderId)?.name ?? 'Company member'}
-                </strong>
-                <p>{m.removed ? 'Message removed' : m.body}</p>
-              </article>
-            ))}
+            {thread.messages.map((m) => {
+              const own = m.senderId === data.me.id;
+              return (
+                <article key={m.id} className={own ? 'connect-thread-own' : undefined}>
+                  <strong>
+                    {own
+                      ? 'You'
+                      : (data.people.find((p) => p.id === m.senderId)?.name ?? 'Company member')}
+                  </strong>
+                  <p>{m.removed ? 'Message removed' : m.body}</p>
+                </article>
+              );
+            })}
             {!thread.messages.length && (
               <p className="connect-hint">
                 No replies yet. Keep this discussion together with a thread reply.

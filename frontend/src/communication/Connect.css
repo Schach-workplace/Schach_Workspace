@@ -382,6 +382,9 @@
   align-items: flex-start;
   margin-bottom: 19px;
 }
+.connect-message-own {
+  flex-direction: row-reverse;
+}
 .connect-message-content {
   max-width: 85%;
   min-width: 0;
@@ -389,12 +392,14 @@
 .connect-message-meta {
   display: flex;
   align-items: baseline;
+  flex-wrap: wrap;
   gap: 9px;
   margin-bottom: 7px;
 }
 .connect-message-meta strong {
   font-size: 12px;
   color: #475062;
+  overflow-wrap: anywhere;
 }
 .connect-message-meta time,
 .connect-message-meta small {
@@ -402,6 +407,8 @@
   color: #9a9faa;
 }
 .connect-message-body {
+  width: fit-content;
+  max-width: 100%;
   padding: 12px 16px;
   background: #f3f4f7;
   border: 1px solid #ecedf2;
@@ -414,8 +421,10 @@
   font-size: 12px;
 }
 .connect-message-own .connect-message-body {
+  margin-inline-start: auto;
   background: #fff5ed;
   border-color: #f8e8dc;
+  border-radius: 12px 0 12px 12px;
 }
 .connect-message-removed .connect-message-body {
   color: #9b9fac;
@@ -425,8 +434,12 @@
 .connect-message-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 14px;
   margin-top: 5px;
+}
+.connect-message-own :is(.connect-message-meta, .connect-message-actions) {
+  justify-content: flex-end;
 }
 .connect-message-actions button {
   font-size: 10px;
@@ -444,6 +457,10 @@
   border-radius: 5px;
   font-size: 10px;
   margin-bottom: 5px;
+}
+.connect-message-own .connect-reply-anchor {
+  display: block;
+  margin-inline-start: auto;
 }
 .connect-file {
   display: flex;
@@ -904,10 +921,17 @@
   line-height: 1.7;
 }
 .connect-thread article {
+  align-self: flex-start;
+  max-width: 85%;
   padding: 12px;
   background: #f7f8fa;
-  border-radius: 8px;
+  border-radius: 0 8px 8px 8px;
   font-size: 12px;
+}
+.connect-thread article.connect-thread-own {
+  align-self: flex-end;
+  background: #fff5ed;
+  border-radius: 8px 0 8px 8px;
 }
 .connect-thread article p {
   white-space: pre-wrap;

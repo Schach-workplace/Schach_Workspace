@@ -135,7 +135,13 @@ describe('Connect everyday flows', () => {
       messages: [message],
       command: vi.fn(async (path: string) =>
         path.endsWith('/thread')
-          ? { root: message, messages: [] }
+          ? {
+              root: message,
+              messages: [
+                { ...message, id: 'peer-reply', body: 'Reply from Alex' },
+                { ...message, id: 'own-reply', senderId: 'me', body: 'My earlier reply' },
+              ],
+            }
           : path.endsWith('/messages')
             ? { message }
             : { conversations: [] },
@@ -144,6 +150,10 @@ describe('Connect everyday flows', () => {
     render(<Connect />);
     fireEvent.click(screen.getByRole('button', { name: 'Open thread' }));
     const thread = await screen.findByRole('dialog', { name: 'Thread' });
+    expect(within(thread).getByText('Reply from Alex').closest('article')?.className).toBe('');
+    expect(within(thread).getByText('My earlier reply').closest('article')?.className).toBe(
+      'connect-thread-own',
+    );
     fireEvent.change(within(thread).getByLabelText('Message'), {
       target: { value: 'I can attend' },
     });
