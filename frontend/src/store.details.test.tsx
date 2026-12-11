@@ -53,6 +53,7 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
     detailCalls: 0,
     pause: false,
     patches: [] as { version: number; description: string }[],
+    receiptUploads: [] as string[],
     polledComment: 'Private task comment',
     resolve: undefined as undefined | (() => void),
   };
@@ -62,6 +63,11 @@ async function setup(kind: 'task' | 'expense', afterFirstPage = false) {
     'fetch',
     vi.fn(async (input: string, init?: RequestInit) => {
       const path = String(input);
+      if (path.endsWith(`/expenses/${expense.id}/receipts`) && init?.method === 'POST') {
+        const file = (init.body as FormData).get('file') as File;
+        state.receiptUploads.push(file.name);
+        return reply({ id: 'uploaded-receipt' });
+      }
       if (init?.method === 'PATCH') {
         state.patches.push(JSON.parse(String(init.body)));
         return new Response(
@@ -259,6 +265,37 @@ it('withholds an open expense after authoritative finance list exclusion', async
   await screen.findByText('List version absent');
   await waitFor(() => expect(screen.queryByText('Private expense context')).toBeNull());
 });
+
+it.each([false, true])(
+  'keeps the receipt picker during detail reauthorization and respects a denied result (%s)',
+  async (denied) => {
+    const state = await setup('expense');
+    const input = screen.getByLabelText('Upload expense receipt');
+    state.pause = true;
+    fireEvent.click(screen.getByText('Poll detail'));
+    await screen.findByText('Loading expense details…');
+    expect(screen.queryByText('Private expense context')).toBeNull();
+    expect(screen.getByLabelText('Upload expense receipt')).toBe(input);
+
+    const receipt = new File(['QA receipt'], 'equipment-receipt.txt', { type: 'text/plain' });
+    fireEvent.change(input, { target: { files: [receipt] } });
+    expect(state.receiptUploads).toEqual([]);
+
+    state.accessRevoked = denied;
+    state.pause = false;
+    state.resolve!();
+    if (denied) {
+      await screen.findByText('Task access removed.');
+      expect(screen.queryByLabelText('Upload expense receipt')).toBeNull();
+      state.accessRevoked = false;
+      fireEvent.click(screen.getByText('Poll detail'));
+      await screen.findByText('Private expense context');
+      expect(state.receiptUploads).toEqual([]);
+    } else {
+      await waitFor(() => expect(state.receiptUploads).toEqual(['equipment-receipt.txt']));
+    }
+  },
+);
 
 it('opens an authorized routed task beyond the first hundred list rows after all pages are confirmed', async () => {
   const state = await setup('task', true);

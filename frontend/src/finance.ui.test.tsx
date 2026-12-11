@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // DOM workflow coverage. These tests do not verify browser layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -262,6 +262,43 @@ describe('finance workflows (DOM simulation)', () => {
     expect(within(dialog).getByRole('heading', { name: 'Recorded payment' })).toBeTruthy();
   });
 
+  it('shows a rejected upload next to Attach receipt and enables submission after a valid receipt', async () => {
+    const data = await demo.readDemoWorkspace('c-schach', 'u-member');
+    const { todayInTimezone } = await import('./data/metrics');
+    const category = data.expenseCategories.find((entry) => entry.receiptRequired)!;
+    await demo.demoMutate('c-schach', 'u-member', '/expenses', {
+      title: 'Expense with a required receipt',
+      vendor: 'QA receipt supplier',
+      departmentId: data.me.departmentId,
+      categoryId: category.id,
+      expenseDate: todayInTimezone(data.company.timezone),
+      amountMinor: 25075,
+    });
+    await openFinance('member@schach.demo');
+    const actor = userEvent.setup();
+    await actor.click(screen.getByRole('button', { name: /Expense with a required receipt/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const section = within(
+      dialog.getByRole('heading', { name: 'Receipts & evidence' }).closest('section')!,
+    );
+    const input = screen.getByLabelText('Upload expense receipt');
+    const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Submit for approval' });
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(input, {
+      target: { files: [new File(['unsupported'], 'receipt.heic', { type: 'image/heic' })] },
+    });
+    expect((await section.findByRole('alert')).textContent).toContain('Supported receipts');
+    expect(submit.disabled).toBe(true);
+
+    fireEvent.change(input, {
+      target: { files: [new File(['Fictional QA receipt'], 'receipt.txt', { type: 'text/plain' })] },
+    });
+    await section.findByRole('button', { name: 'Download receipt.txt' });
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    expect(section.queryByRole('alert')).toBeNull();
+  });
+
   it('requires a fresh review after a receipt is appended and preserves exception acknowledgement', async () => {
     const data = await demo.readDemoWorkspace('c-schach', 'u-member');
     const { todayInTimezone } = await import('./data/metrics');
@@ -286,12 +323,15 @@ describe('finance workflows (DOM simulation)', () => {
     );
     const dialog = await screen.findByRole('dialog');
     await actor.click(within(dialog).getByRole('button', { name: 'Review & approve' }));
-    await actor.upload(
-      within(dialog).getByLabelText('Upload expense receipt'),
-      new File(['Supplier receipt: travel, INR 28.00'], 'travel-receipt.txt', {
-        type: 'text/plain',
-      }),
-    );
+    fireEvent.change(screen.getByLabelText('Upload expense receipt'), {
+      target: {
+        files: [
+          new File(['Supplier receipt: travel, INR 28.00'], 'travel-receipt.txt', {
+            type: 'text/plain',
+          }),
+        ],
+      },
+    });
     await waitFor(async () => {
       const expense = (await demo.readDemoWorkspace('c-schach', 'u-founder')).expenses.find(
         (entry) => entry.id === created.id,

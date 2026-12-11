@@ -1,6 +1,6 @@
 import IntelligenceLauncher from './IntelligenceLauncher';
 import ExpenseReceiptAssistance from './ExpenseReceiptAssistance';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight,
   Check,
@@ -53,21 +53,70 @@ export default function FinanceDetail(props: {
   const detail = useExpenseDetail(props.expense.id);
   const store = useWorkspace();
   const data = store.data;
-  const memory = useRecordDraft(
-    JSON.stringify([
-      store.mode,
-      store.session?.user.id,
-      store.companyId,
-      props.expense.id,
-      data?.readBasis,
-      data?.me.role,
-      data?.me.departmentId,
-      data?.me.managerId,
-    ]),
-    detail.accessRevoked || (!!data && !data.expenses.some((e) => e.id === props.expense.id)),
-  );
+  const scope = JSON.stringify([
+    store.mode,
+    store.session?.user.id,
+    store.companyId,
+    props.expense.id,
+    data?.readBasis,
+    data?.me.role,
+    data?.me.departmentId,
+    data?.me.managerId,
+    data?.me.memberAccessEpoch,
+  ]);
+  const listed = data?.expenses.find((expense) => expense.id === props.expense.id);
+  const memory = useRecordDraft(scope, detail.accessRevoked || (!!data && !listed));
+  const canUpload =
+    !!data &&
+    !!listed &&
+    !detail.accessRevoked &&
+    (listed.createdBy === data.me.id || financeManager(data));
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [selection, setSelection] = useState<{ scope: string; file: File } | null>(null);
+  const [receiptIssue, setReceiptIssue] = useState<{ scope: string; message: string } | null>(null);
+  const { uploadExpenseReceipt } = store;
+  const setReceiptError = (message: string) => setReceiptIssue(message ? { scope, message } : null);
+
+  useEffect(() => {
+    if (!selection) return;
+    if (!canUpload || selection.scope !== scope) {
+      setSelection(null);
+      return;
+    }
+    if (!detail.expense) return;
+    setSelection(null);
+    void uploadExpenseReceipt(detail.expense.id, selection.file).catch((err) => {
+      setReceiptIssue({
+        scope,
+        message: err instanceof Error ? err.message : 'Unable to attach this receipt.',
+      });
+    });
+  }, [canUpload, detail.expense, scope, selection, uploadExpenseReceipt]);
+
   return (
     <>
+      {/* The native picker can return a file while the expense dialog is reloading. */}
+      {canUpload && (
+        <input
+          key={scope}
+          ref={fileRef}
+          type="file"
+          hidden
+          accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
+          aria-label="Upload expense receipt"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = '';
+            if (!file) return;
+            if (file.size > 10 * 1024 * 1024) {
+              setReceiptError('Choose a receipt no larger than 10 MiB.');
+              return;
+            }
+            setReceiptError('');
+            setSelection({ scope, file });
+          }}
+        />
+      )}
       <IntelligenceLauncher
         controlledOpen={assistanceOpen}
         onClose={() => setAssistanceOpen(false)}
@@ -91,7 +140,10 @@ export default function FinanceDetail(props: {
       {!detail.expense ? (
         <div role="dialog" aria-label="Expense details" className="finance-detail-loading">
           <p role={detail.error ? 'alert' : 'status'}>
-            {detail.error || 'Loading expense details…'}
+            {detail.error ||
+              (selection?.scope === scope && canUpload
+                ? 'Receipt selected. Waiting for expense details to reload.'
+                : 'Loading expense details…')}
           </p>
           <button className="button button-secondary button-small" onClick={props.onClose}>
             Close
@@ -105,6 +157,9 @@ export default function FinanceDetail(props: {
           memory={memory}
           expense={detail.expense}
           resolvedPeople={detail.people}
+          onAttachReceipt={canUpload ? () => fileRef.current?.click() : undefined}
+          receiptError={receiptIssue?.scope === scope ? receiptIssue.message : ''}
+          setReceiptError={setReceiptError}
           onEdit={() => props.onEdit(detail.expense!)}
         />
       )}
@@ -116,6 +171,9 @@ function FinanceDetailBody({
   assistanceOpen,
   memory,
   resolvedPeople,
+  onAttachReceipt,
+  receiptError,
+  setReceiptError,
   expense,
   onClose,
   onEdit,
@@ -125,6 +183,9 @@ function FinanceDetailBody({
   assistanceOpen: boolean;
   memory: RecordDraftMemory;
   resolvedPeople?: Person[];
+  onAttachReceipt?: () => void;
+  receiptError: string;
+  setReceiptError: (message: string) => void;
   expense: Expense;
   onClose: () => void;
   onEdit: () => void;
@@ -162,13 +223,11 @@ function FinanceDetailBody({
     'bank_transfer',
   );
   const [paymentReference, setPaymentReference] = useUserDraftState(memory, 'paymentReference', '');
-  const fileRef = useRef<HTMLInputElement>(null);
   const own = expense.createdBy === data.me.id;
   const manager = financeManager(data);
   const approver =
     !own && (manager || (data.me.role === 'head' && expense.departmentId === data.me.departmentId));
   const editable = own && ['draft', 'rejected'].includes(expense.status);
-  const canUpload = own || manager;
   const canVoid =
     (own && ['draft', 'rejected', 'submitted'].includes(expense.status)) ||
     (approver && expense.status === 'approved');
@@ -786,37 +845,18 @@ function FinanceDetailBody({
             <ReceiptText size={18} />
             <h3>Receipts & evidence</h3>
             <span>{expense.receipts.length}</span>
-            {canUpload && (
+            {onAttachReceipt && (
               <button
                 className="button button-secondary"
                 disabled={store.saving}
-                onClick={() => fileRef.current?.click()}
+                onClick={onAttachReceipt}
               >
                 <Upload size={14} />
                 Attach receipt
               </button>
             )}
           </div>
-          <input
-            ref={fileRef}
-            type="file"
-            hidden
-            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv"
-            aria-label="Upload expense receipt"
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (!file) return;
-              setError('');
-              try {
-                if (file.size > 10 * 1024 * 1024)
-                  throw new Error('Choose a receipt no larger than 10 MiB.');
-                await store.uploadExpenseReceipt(expense.id, file);
-              } catch (err) {
-                setError(err instanceof Error ? err.message : 'Unable to attach this receipt.');
-              }
-            }}
-          />
+          <ErrorMessage error={receiptError} />
           {expense.receipts.length ? (
             <div className="finance-receipt-list">
               {expense.receipts.map((receipt) => (
@@ -836,11 +876,11 @@ function FinanceDetailBody({
                       className="icon-button bordered"
                       aria-label={`Download ${receipt.fileName}`}
                       onClick={async () => {
-                        setError('');
+                        setReceiptError('');
                         try {
                           await store.downloadExpenseReceipt(receipt);
                         } catch (err) {
-                          setError(
+                          setReceiptError(
                             err instanceof Error ? err.message : 'Unable to download this receipt.',
                           );
                         }
@@ -864,7 +904,7 @@ function FinanceDetailBody({
               </span>
             </div>
           )}
-          {canUpload && (
+          {onAttachReceipt && (
             <p className="finance-form-hint">
               PDF, PNG, JPG, WebP, TXT or CSV · up to 10 MiB each. Receipts are added to the history
               and cannot be replaced.
