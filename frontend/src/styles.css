@@ -920,13 +920,13 @@ small,
   left: 0;
 }
 .nav-count {
-  font-weight: 400;
-  background: #2b2b34;
+  font-weight: 600;
+  background: #fef3f2;
   min-width: 19px;
   height: 18px;
   text-align: center;
   border-radius: 4px;
-  color: #96949f;
+  color: #b42318;
   font-size: 9px;
   padding: 3px 4px;
   margin-left: auto;
@@ -1389,7 +1389,7 @@ small,
 .mobile-sidebar .sidebar-brand.workspace-brand > span {
   color: inherit;
 }
-.mobile-sidebar :is(.workspace-switch, .sidebar-demo, .nav-count) {
+.mobile-sidebar :is(.workspace-switch, .sidebar-demo) {
   background: var(--subtle);
 }
 .mobile-sidebar :is(.workspace-switch, .nav-group-tools, .sidebar-demo, .sidebar-user) {
@@ -1411,7 +1411,6 @@ small,
   .workspace-chevron,
   .nav-group-label,
   .nav-item > svg,
-  .nav-count,
   .sidebar-demo div > span,
   .user-profile-button small,
   .signout-button
