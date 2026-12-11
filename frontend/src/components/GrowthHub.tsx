@@ -299,7 +299,7 @@ function Editor({
       wide
     >
       <form
-        className="development-form"
+        className="entity-form development-form"
         onSubmit={(e) => {
           e.preventDefault();
           void save();

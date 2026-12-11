@@ -56,7 +56,9 @@
 }
 .development-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
+  overflow-wrap: anywhere;
 }
 .development-form label:not(.development-check) {
   display: grid;
@@ -89,11 +91,15 @@
   gap: 10px;
   min-height: 48px;
 }
+.development-check input {
+  flex-shrink: 0;
+}
 .development-form fieldset {
   border: 1px solid #dce2eb;
   border-radius: 12px;
   padding: 12px;
   min-width: 0;
+  margin-inline: 0;
 }
 .development-prose {
   white-space: pre-wrap;
