@@ -6478,76 +6478,100 @@ small,
     display: none;
   }
   .login-form-section {
-    min-height: 100dvh;
-    padding: 28px 28px 39px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
+    display: grid;
+    grid-template-columns: minmax(0, 400px);
+    align-content: start;
+    row-gap: clamp(26px, 7vw, 40px);
+    padding-block: max(24px, calc(env(safe-area-inset-top) + 12px))
+      max(24px, calc(env(safe-area-inset-bottom) + 12px));
+    padding-inline: max(clamp(16px, 5vw, 28px), env(safe-area-inset-left))
+      max(clamp(16px, 5vw, 28px), env(safe-area-inset-right));
   }
   .login-mobile-brand {
     display: flex;
     align-items: center;
-    gap: 11px;
-    align-self: flex-start;
-    margin-bottom: 43px;
+    gap: 10px;
   }
   .login-mobile-brand > .brand-symbol {
-    width: 35px;
-    height: 35px;
-    font-size: 22px;
-    border-radius: 9px;
+    width: 32px;
+    height: 32px;
+    flex: none;
   }
   .login-mobile-brand strong {
-    font-family: Chivo;
-    font-size: 24px;
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: -1px;
-    display: flex;
-    align-items: flex-end;
-    gap: 10px;
-    color: #4b5e79;
-  }
-  .login-mobile-brand strong > span {
-    font-family: 'IBM Plex Sans';
-    font-size: 9px;
-    font-weight: 400;
-    letter-spacing: 1px;
-    color: #a4b5cd;
-    padding-bottom: 3px;
+    font-family: var(--font-heading);
+    font-size: 1.375rem;
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.5px;
+    color: #344054;
   }
   .login-form-wrap {
-    width: 360px;
-    margin-top: auto;
-    margin-bottom: auto;
+    width: 100%;
   }
   .login-form-wrap h2 {
-    font-size: 31px;
+    font-size: clamp(1.75rem, 7.5vw, 2.125rem);
+    line-height: 1.15;
   }
   .login-form-wrap > .pill {
-    margin-bottom: 22px;
-    font-size: 9px;
+    margin-bottom: 16px;
+    font-size: 0.625rem;
   }
   .login-form-wrap > p:first-of-type {
-    font-size: 12px;
+    margin: 8px 0 20px;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .login-form-wrap .field {
+    gap: 6px;
+    margin-bottom: 13px;
+  }
+  .login-form-wrap .field-label {
+    font-size: 0.8125rem;
+    line-height: 1.3;
+  }
+  .login-form-wrap .field input {
+    min-height: 48px;
+    padding: 10px 12px;
+    font-size: 1rem;
+  }
+  .login-form-wrap .login-submit {
+    min-height: 48px;
+    margin-top: 3px;
+    font-size: 0.875rem;
+  }
+  .login-form-wrap .login-back {
+    min-height: 44px;
+  }
+  .login-forgot {
+    margin-top: 4px;
+    font-size: 0.875rem;
+  }
+  .login-account-help {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .login-account-help,
+  .login-form-wrap > p.login-privacy {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+  .login-form-wrap > p.login-privacy {
+    align-items: flex-start;
+    margin: 14px 0 0;
+  }
+  :is(.login-account-help, .login-privacy) > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+    margin-top: 1px;
   }
   .demo-accounts button {
     font-size: 10px;
   }
   .demo-accounts p {
     font-size: 10px;
-  }
-  .login-privacy {
-    font-size: 9px;
-  }
-  .login-form-wrap .field input {
-    font-size: 14px;
-    min-height: 45px;
-  }
-  .login-submit {
-    min-height: 43px;
-    font-size: 12px;
   }
   .global-error {
     font-size: 11px;
@@ -7473,32 +7497,6 @@ small,
   .form-actions .button {
     font-size: 11px;
   }
-  .login-form-section {
-    padding: 26px 26px 37px;
-  }
-  .login-mobile-brand {
-    margin-bottom: 38px;
-  }
-  .login-form-wrap h2 {
-    font-size: 30px;
-  }
-  .login-form-wrap > .pill {
-    font-size: 8px;
-    margin-bottom: 22px;
-  }
-  .login-form-wrap > p:first-of-type {
-    font-size: 12px;
-    margin-bottom: 27px;
-  }
-  .login-form-wrap .field-label {
-    font-size: 11px;
-  }
-  .login-form-wrap .field input {
-    font-size: 14px;
-  }
-  .login-privacy {
-    font-size: 8px;
-  }
   .demo-accounts h3 {
     font-size: 11px;
   }
@@ -8316,9 +8314,6 @@ small,
 @media (max-width: 700px) {
   .topbar {
     height: calc(59px + env(safe-area-inset-top));
-  }
-  .login-page {
-    padding-top: max(28px, calc(env(safe-area-inset-top) + 12px));
   }
 }
 .device-confirm { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: #b54708; }
