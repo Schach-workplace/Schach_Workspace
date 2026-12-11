@@ -45,7 +45,7 @@ export default function ProjectMilestones({
     <section className="panel wk-panel" aria-label="Project milestones">
       <div className="section-header">
         <div>
-          <h2>Human project milestones</h2>
+          <h2>Project milestones</h2>
           <p>
             Milestone acceptance records an independent decision. Task acceptance and goal
             measurements keep their own workflows.
