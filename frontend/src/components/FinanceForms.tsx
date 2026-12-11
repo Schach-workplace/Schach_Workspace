@@ -463,15 +463,18 @@ export function BudgetForm({
         throw new Error('A budget period must fit within one company financial year.');
       if (reasonRequired && Array.from(values.reason.trim()).length < 12)
         throw new Error('Explain the budget change in at least 12 characters.');
-      const { amount: _amount, ...input } = values;
+      const input = {
+        departmentId: values.departmentId,
+        name: values.name.trim(),
+        amountMinor,
+        startDate: values.startDate,
+        endDate: values.endDate,
+        status: values.status,
+        notes: values.notes,
+      };
       await store.mutate(
         item ? `/budgets/${item.id}` : '/budgets',
-        {
-          ...input,
-          name: values.name.trim(),
-          amountMinor,
-          ...(item ? { version: item.version } : {}),
-        },
+        item ? { ...input, version: item.version, reason: values.reason } : input,
         item ? 'PATCH' : 'POST',
       );
       onClose();
