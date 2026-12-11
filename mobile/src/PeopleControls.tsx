@@ -14,7 +14,6 @@ export function PeopleField({
   label,
   value,
   onChange,
-  secret = false,
   disabled = false,
   numeric = false,
   multiline = false,
@@ -22,7 +21,6 @@ export function PeopleField({
   label: string;
   value: string;
   onChange: (v: string) => void;
-  secret?: boolean;
   disabled?: boolean;
   numeric?: boolean;
   multiline?: boolean;
@@ -35,10 +33,9 @@ export function PeopleField({
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
-        secureTextEntry={secret}
         editable={!disabled}
         keyboardType={numeric ? "decimal-pad" : "default"}
-        autoCapitalize={secret ? "none" : "sentences"}
+        autoCapitalize="sentences"
         multiline={multiline}
         style={ui.input}
       />

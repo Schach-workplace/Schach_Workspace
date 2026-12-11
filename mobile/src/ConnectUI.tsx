@@ -21,8 +21,6 @@ const QUIET_TITLES = new Set([
   "Reply",
   "Thread",
   "More",
-  "Show password",
-  "Hide password",
 ]);
 export function isQuietAction(title: string) {
   return QUIET_TITLES.has(title) || title.startsWith("‹");

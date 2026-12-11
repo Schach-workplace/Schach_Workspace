@@ -49,6 +49,8 @@ vi.mock("expo-router", () => ({
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s },
   View: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
+    createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
   ScrollView: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children, onPress }: any) =>
     createElement("span", { onClick: onPress }, children),
@@ -91,7 +93,7 @@ async function render() {
   await act(async () => root.render(createElement(Login)));
   const press = async (label: string) => {
     const target = [...c.querySelectorAll("button, span")].find(
-      (e) => e.textContent === label,
+      (e) => e.textContent === label || e.getAttribute("aria-label") === label,
     ) as HTMLElement;
     await act(async () => target.click());
   };
@@ -183,6 +185,10 @@ it("has visible credential labels and password-manager hints with an explicit vi
       .querySelector('[aria-label="Authenticator code"]')
       ?.getAttribute("autocomplete"),
   ).toBe("one-time-code");
+  await act(async () => {
+    password.value = "Example1";
+    password.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await press("Show password");
   expect(password.type).toBe("text");
   await press("Hide password");

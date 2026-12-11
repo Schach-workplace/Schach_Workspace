@@ -9,15 +9,20 @@ vi.mock("./client", () => ({ client: { request: env.request } }));
 vi.mock("./Workspace", () => ({ styles: {} }));
 vi.mock("./MobileUI", () => ({ mobileUI: {} }));
 vi.mock("./ConnectUI", () => ({
+  ui: {},
   Action: ({ title, onPress, disabled }: any) =>
     createElement("button", { onClick: onPress, disabled }, title),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
+    createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
-  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
+  TextInput: ({ accessibilityLabel, value, onChangeText, secureTextEntry }: any) =>
     createElement("input", {
       "aria-label": accessibilityLabel,
+      type: secureTextEntry ? "password" : "text",
       value,
       onInput: (e: any) => onChangeText(e.target.value),
     }),
@@ -37,7 +42,9 @@ it("validates like the server", () => {
   expect(
     changePasswordProblem("", "a-long-password!", "a-long-password!"),
   ).toMatch(/current/);
-  expect(changePasswordProblem("old", "short", "short")).toMatch(/12/);
+  expect(changePasswordProblem("old", "1234567", "1234567")).toMatch(/8/);
+  expect(changePasswordProblem("old", "🔑".repeat(7), "🔑".repeat(7))).toMatch(/8/);
+  expect(changePasswordProblem("old", "🔑".repeat(8), "🔑".repeat(8))).toBe("");
   expect(
     changePasswordProblem("old", "a-long-password!", "different-pass!!"),
   ).toMatch(/match/);
@@ -71,15 +78,28 @@ it("changes the password and clears the fields", async () => {
     ) as HTMLButtonElement;
   expect(button().disabled).toBe(true);
   await type("Current password", "Old-password!2026");
-  await type("New password", "New-password!2026");
-  await type("Repeat new password", "New-password!2026");
+  await type("New password", "New1234");
+  await type("Repeat new password", "New1234");
+  expect(button().disabled).toBe(true);
+  await type("New password", "New12345");
+  await type("Repeat new password", "New12345");
+  const newPassword = c.querySelector<HTMLInputElement>('[aria-label="New password"]')!;
+  const toggle = (label: string) => act(async () => c.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!.click());
+  expect(newPassword.type).toBe("password");
+  await toggle("Show new password");
+  expect(newPassword.type).toBe("text");
+  expect(c.querySelector<HTMLInputElement>('[aria-label="Repeat new password"]')!.type).toBe("password");
+  await toggle("Hide new password");
+  expect(newPassword.type).toBe("password");
+  await toggle("Show new password");
   expect(button().disabled).toBe(false);
   await act(async () => button().click());
   expect(env.request).toHaveBeenCalledWith("/auth/password", "POST", {
     currentPassword: "Old-password!2026",
-    newPassword: "New-password!2026",
+    newPassword: "New12345",
   });
   expect(c.textContent).toContain("Password changed.");
+  expect(newPassword.type).toBe("password");
   expect(
     (c.querySelector('[aria-label="New password"]') as HTMLInputElement).value,
   ).toBe("");

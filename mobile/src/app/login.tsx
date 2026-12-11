@@ -7,6 +7,7 @@ import { configuredServer, serverHost } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame from "../LoginFrame";
 import ForgotPassword from "../ForgotPassword";
+import PasswordInput from "../PasswordInput";
 import { colors, typeScale } from "../mobileTheme";
 import { copy as copyStyle } from "../copy";
 export default function Login() {
@@ -23,7 +24,6 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [recovery, setRecovery] = useState("");
   const [busy, setBusy] = useState(false);
-  const [visible, setVisible] = useState(false);
   const [verification, setVerification] = useState(false);
   const pending = useRef(false);
   const [forgot, setForgot] = useState(false);
@@ -99,23 +99,14 @@ export default function Login() {
       </View>
       <View style={copyStyle.stack}>
         <Text style={s.label}>Password</Text>
-        <TextInput
-          placeholderTextColor="#6b7588"
-          style={ui.input}
+        <PasswordInput
           accessibilityLabel="Password"
           placeholder="Your password"
           autoComplete="current-password"
           textContentType="password"
-          autoCapitalize="none"
-          autoCorrect={false}
           editable={!busy}
-          secureTextEntry={!visible}
           value={password}
           onChangeText={setPassword}
-        />
-        <Action
-          title={visible ? "Hide password" : "Show password"}
-          onPress={() => setVisible(!visible)}
         />
       </View>
       {!verification && (

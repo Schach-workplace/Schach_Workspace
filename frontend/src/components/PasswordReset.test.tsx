@@ -36,28 +36,37 @@ it('requests a link and shows the same neutral confirmation', async () => {
   expect(screen.getByRole('status').textContent).toContain('reset link is on its way');
 });
 
-it('refuses mismatched passwords locally and submits the token once they match', async () => {
+it('validates the length and confirmation, and can reveal either password', async () => {
   window.location.hash = '#/reset-password?token=' + token;
   env.request.mockResolvedValue({ message: 'Password changed. Sign in with your new password.' });
   const onDone = vi.fn();
   render(<ConfirmPasswordReset onDone={onDone} />);
-  fireEvent.change(screen.getByLabelText('New password'), {
-    target: { value: 'A-new-strong-pass!1' },
-  });
-  fireEvent.change(screen.getByLabelText('Repeat new password'), {
-    target: { value: 'Different-pass!123' },
-  });
-  fireEvent.submit(screen.getByRole('button', { name: 'Change password' }).closest('form')!);
+  const password = screen.getByLabelText<HTMLInputElement>('New password');
+  const repeat = screen.getByLabelText<HTMLInputElement>('Repeat new password');
+  const submit = screen.getByRole('button', { name: 'Change password' }).closest('form')!;
+  fireEvent.change(password, { target: { value: '🔑'.repeat(7) } });
+  fireEvent.change(repeat, { target: { value: '🔑'.repeat(7) } });
+  fireEvent.submit(submit);
+  expect(screen.getByRole('alert').textContent).toContain('Use at least 8 characters.');
+  expect(env.request).not.toHaveBeenCalled();
+
+  fireEvent.change(password, { target: { value: '🔑'.repeat(8) } });
+  expect(password.type).toBe('password');
+  fireEvent.click(screen.getByRole('button', { name: 'Show new password' }));
+  expect(password.type).toBe('text');
+  expect(repeat.type).toBe('password');
+  expect(env.request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Hide new password' }));
+  expect(password.type).toBe('password');
+  fireEvent.submit(submit);
   expect(await screen.findByText('The two passwords do not match.')).toBeTruthy();
   expect(env.request).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Repeat new password'), {
-    target: { value: 'A-new-strong-pass!1' },
-  });
-  fireEvent.submit(screen.getByRole('button', { name: 'Change password' }).closest('form')!);
+  fireEvent.change(repeat, { target: { value: '🔑'.repeat(8) } });
+  fireEvent.submit(submit);
   await waitFor(() =>
     expect(env.request).toHaveBeenCalledWith('/auth/password-reset/confirm', {
       method: 'POST',
-      body: { token, password: 'A-new-strong-pass!1' },
+      body: { token, password: '🔑'.repeat(8) },
     }),
   );
   fireEvent.click(await screen.findByRole('button', { name: 'Go to sign in' }));

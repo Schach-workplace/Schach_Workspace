@@ -195,7 +195,7 @@ it('erases local and submitted credentials before dependent refresh fails after 
   state.mutate.mockImplementation(
     (_path, body, _method, onCommitted) =>
       new Promise((_resolve, reject) => {
-        expect(body.password).toBe('fictional-secret-123');
+        expect(body.password).toBe('Onbrd123');
         ack = () => {
           onCommitted({ id: 'joined', sessionEffect: effect });
           refresh = () => reject(Error('dependent refresh unavailable'));
@@ -225,7 +225,9 @@ it('erases local and submitted credentials before dependent refresh fails after 
   expect(screen.getByText('Exact reviewed description')).toBeTruthy();
   expect(screen.getByText(/Read the handbook/)).toBeTruthy();
   expect(screen.getByText(/Asia\/Kolkata/)).toBeTruthy();
-  fireEvent.change(password, { target: { value: 'fictional-secret-123' } });
+  fireEvent.change(password, { target: { value: 'Onbrd12' } });
+  expect((screen.getByText('Confirm onboarding') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(password, { target: { value: 'Onbrd123' } });
   fireEvent.click(screen.getByText('Confirm onboarding'));
   await waitFor(() => expect(state.mutate).toHaveBeenCalledOnce());
   expect(screen.queryByLabelText(/New account password/)).toBeNull();

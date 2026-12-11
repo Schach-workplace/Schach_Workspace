@@ -3,6 +3,8 @@ import { Check, LoaderCircle, Mail, RotateCw, X } from 'lucide-react';
 import { request } from '../data/api';
 import { useWorkspace } from '../store';
 import { ErrorMessage } from './UI';
+import PasswordField from './PasswordField';
+import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 
 export interface Invitation {
   id: string;
@@ -222,6 +224,11 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
   }, [token]);
   async function join(event: FormEvent) {
     event.preventDefault();
+    const problem = newPasswordProblem(password);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     if (password !== confirm) {
       setError('The two passwords do not match.');
       return;
@@ -297,30 +304,21 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <label className="field">
-          <span className="field-label">Choose a password</span>
-          <input
-            type="password"
-            required
-            minLength={12}
-            maxLength={256}
-            autoComplete="new-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">Repeat password</span>
-          <input
-            type="password"
-            required
-            minLength={12}
-            maxLength={256}
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </label>
+        <PasswordField
+          label="Choose a password"
+          hint={passwordRequirement}
+          required
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <PasswordField
+          label="Repeat password"
+          required
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
         <button className="button button-primary login-submit" disabled={busy} type="submit">
           {busy ? <LoaderCircle size={17} className="spin" /> : 'Create account and join'}
         </button>

@@ -2,6 +2,11 @@ import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
 import { businessAttemptGeneration } from "./businessAttempts";
 import { onboardingTaskReview } from "../../shared/people/taskReview";
+import {
+  newPasswordProblem,
+  passwordRequirement,
+} from "../../shared/auth/password";
+import PasswordInput from "./PasswordInput";
 import DeadlinePicker from "./DeadlinePicker";
 import { useState } from "react";
 import { Text, View } from "react-native";
@@ -66,6 +71,7 @@ export default function PeopleOnboarding() {
   );
   const basis = usePeopleEditorBasis(w.work?.readBasis);
   const ready = context.ready && w.foreground;
+  const passwordProblem = newPasswordProblem(password);
   const identityReady = !!draft.name.trim() && draft.email.includes("@");
   const presented = preview?.basis === basis ? preview.value : undefined;
   const current = ready ? presented : undefined;
@@ -417,12 +423,18 @@ export default function PeopleOnboarding() {
                   <SessionEffect effect={presented.sessionEffect} />
                 </PeopleProjection>
                 {presented.accountMode === "new_account" ? (
-                  <PeopleField
-                    label="New account password"
-                    value={password}
-                    onChange={setPassword}
-                    secret
-                  />
+                  <View style={copyStyle.stack}>
+                    <Text style={copyStyle.text}>New account password</Text>
+                    <PasswordInput
+                      accessibilityLabel="New account password"
+                      autoComplete="new-password"
+                      value={password}
+                      onChangeText={setPassword}
+                    />
+                    <Text style={copyStyle.text}>
+                      {passwordProblem || passwordRequirement}
+                    </Text>
+                  </View>
                 ) : (
                   <Text style={copyStyle.text}>
                     The existing account name, password and account settings are
@@ -436,8 +448,7 @@ export default function PeopleOnboarding() {
                     !ready ||
                     action.busy ||
                     presented.unresolved.length > 0 ||
-                    (presented.accountMode === "new_account" &&
-                      Array.from(password).length < 12)
+                    (presented.accountMode === "new_account" && !!passwordProblem)
                   }
                   onPress={() => void apply()}
                 />

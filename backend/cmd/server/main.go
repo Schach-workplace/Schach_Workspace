@@ -128,7 +128,7 @@ func run() error {
 		} else {
 			email, password, name := os.Getenv("BOOTSTRAP_EMAIL"), os.Getenv("BOOTSTRAP_PASSWORD"), os.Getenv("BOOTSTRAP_NAME")
 			if email == "" || password == "" || name == "" {
-				return errors.New("empty database: set BOOTSTRAP_EMAIL, BOOTSTRAP_PASSWORD (12+ characters) and BOOTSTRAP_NAME; for local evaluation explicitly pass --demo")
+				return errors.New("empty database: set BOOTSTRAP_EMAIL, BOOTSTRAP_PASSWORD (8+ characters) and BOOTSTRAP_NAME; for local evaluation explicitly pass --demo")
 			}
 			if err = platform.Bootstrap(db, email, password, name); err != nil {
 				return err

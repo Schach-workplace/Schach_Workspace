@@ -131,16 +131,18 @@ func TestNewPersonCreatesAccountFromLink(t *testing.T) {
 	if st != 200 || b["accountExists"] != false || b["invitation"].(map[string]any)["email"] != "new.person@example.com" {
 		t.Fatal(st, b)
 	}
-	if st, b, _ := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "name": "New Person", "password": "short"}, nil); st != 422 {
+	if st, b, _ := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "name": "New Person", "password": "Join123"}, nil); st != 422 {
 		t.Fatal("weak password must be refused", st, b)
 	}
-	if st, b, _ := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "name": "New Person", "password": strongPassword}, nil); st != 201 {
+	if st, b, _ := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "name": "New Person", "password": "Join1234"}, nil); st != 201 {
 		t.Fatal(st, b)
 	}
 	if m, ok := f.member(t, "new.person@example.com"); !ok || m.Role != "member" {
 		t.Fatal("membership missing", m)
 	}
-	login(t, f.s, "new.person@example.com")
+	if st, _ := loginFrom(t, f.s, "192.0.2.5:1", "", "new.person@example.com", "Join1234"); st != 200 {
+		t.Fatalf("new password rejected: %d", st)
+	}
 	if st, _, _ := req(t, f.s, "POST", "/api/invitations/join", map[string]any{"token": token, "name": "Again", "password": strongPassword}, nil); st != 400 {
 		t.Fatalf("link must be single use: %d", st)
 	}

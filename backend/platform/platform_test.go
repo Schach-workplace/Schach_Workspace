@@ -641,7 +641,10 @@ func TestPasswordChangeRevokesOtherSessions(t *testing.T) {
 	s, db := testServer(t)
 	c := login(t, s, "founder@example.com")
 	other := login(t, s, "founder@example.com")
-	st, _, _ := req(t, s, "POST", "/api/auth/password", map[string]any{"currentPassword": "A-strong-password!2026", "newPassword": "New-strong-password!2026"}, c)
+	if st, _, _ := req(t, s, "POST", "/api/auth/password", map[string]any{"currentPassword": "A-strong-password!2026", "newPassword": "New1234"}, c); st != 422 {
+		t.Fatalf("seven-character password change returned %d", st)
+	}
+	st, _, _ := req(t, s, "POST", "/api/auth/password", map[string]any{"currentPassword": "A-strong-password!2026", "newPassword": "New12345"}, c)
 	if st != 200 {
 		t.Fatal(st)
 	}
@@ -657,13 +660,13 @@ func TestPasswordChangeRevokesOtherSessions(t *testing.T) {
 	if st != 401 {
 		t.Fatal("old password accepted")
 	}
-	st, _, _ = req(t, s, "POST", "/api/auth/login", map[string]any{"email": "founder@example.com", "password": "New-strong-password!2026"}, nil)
+	st, _, _ = req(t, s, "POST", "/api/auth/login", map[string]any{"email": "founder@example.com", "password": "New12345"}, nil)
 	if st != 200 {
 		t.Fatal("new password rejected")
 	}
 	var u User
 	db.First(&u)
-	if u.PasswordHash == "New-strong-password!2026" || !strings.HasPrefix(u.PasswordHash, "pbkdf2-sha256$600000$") {
+	if u.PasswordHash == "New12345" || !strings.HasPrefix(u.PasswordHash, "pbkdf2-sha256$600000$") {
 		t.Fatal("password hash not stored correctly")
 	}
 }
@@ -872,11 +875,17 @@ func TestReadOnlyViewerCannotBeAssignedRequiredReview(t *testing.T) {
 }
 
 func TestPasswordMinimumCountsUnicodeCharacters(t *testing.T) {
-	if e := validatePassword("éééééé"); e == nil {
-		t.Fatal("six Unicode characters were accepted as twelve bytes")
+	if e := validatePassword(strings.Repeat("🔑", 7)); e == nil {
+		t.Fatal("seven Unicode characters were accepted")
 	}
-	if e := validatePassword("éééééééééééé"); e != nil {
+	if e := validatePassword(strings.Repeat("🔑", 8)); e != nil {
 		t.Fatal(e)
+	}
+	if e := validatePassword(strings.Repeat("🔑", 64)); e != nil {
+		t.Fatal(e)
+	}
+	if e := validatePassword(strings.Repeat("🔑", 65)); e == nil {
+		t.Fatal("more than 256 UTF-8 bytes were accepted")
 	}
 }
 

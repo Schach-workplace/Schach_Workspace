@@ -53,8 +53,8 @@ func passwordMatches(hash, password string) bool {
 	return e == nil && subtle.ConstantTimeCompare(key, want) == 1
 }
 func validatePassword(s string) error {
-	if utf8.RuneCountInString(s) < 12 || len(s) > 256 {
-		return invalid("Password must contain at least 12 characters and at most 256 UTF-8 bytes.")
+	if utf8.RuneCountInString(s) < 8 || len(s) > 256 {
+		return invalid("Password must contain at least 8 characters and at most 256 UTF-8 bytes.")
 	}
 	return nil
 }

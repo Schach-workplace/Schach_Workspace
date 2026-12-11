@@ -1,6 +1,7 @@
 import DeviceSessions from './DeviceSessions';
 import { useEffect, useState } from 'react';
 import { request } from '../data/api';
+import PasswordField from './PasswordField';
 interface MFAStatus {
   enabled: boolean;
   configured: boolean;
@@ -131,15 +132,12 @@ export default function AuthenticatorSettings() {
               )}
               <div className="security-fields">
                 {(!secret || status.enabled) && (
-                  <label className="field">
-                    <span className="field-label">Current password</span>
-                    <input
-                      type="password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                    />
-                  </label>
+                  <PasswordField
+                    label="Current password"
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
                 )}
                 {(secret || status.enabled) && (
                   <label className="field">

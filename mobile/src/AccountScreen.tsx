@@ -13,6 +13,7 @@ import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
+import PasswordInput from "./PasswordInput";
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -176,11 +177,10 @@ export default function AccountScreen() {
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Authenticator protection
         </Text>
-        <TextInput
-          placeholderTextColor="#6b7588"
+        <PasswordInput
           style={styles.input}
           accessibilityLabel="Current password for authenticator"
-          secureTextEntry
+          autoComplete="current-password"
           value={password}
           onChangeText={setPassword}
         />

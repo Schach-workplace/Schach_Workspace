@@ -18,12 +18,15 @@ vi.mock("./Workspace", () => ({
 }));
 vi.mock("./client", () => ({ client: { generation: 1 } }));
 vi.mock("./ConnectUI", () => ({
+  ui: {},
   Action: ({ title, onPress }: any) =>
     createElement("button", { onClick: onPress }, title),
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ accessibilityLabel, onPress, children }: any) =>
+    createElement("button", { "aria-label": accessibilityLabel, onClick: onPress }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   TextInput: ({ accessibilityLabel }: any) =>
     createElement("input", { "aria-label": accessibilityLabel }),

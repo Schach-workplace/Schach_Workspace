@@ -1,13 +1,14 @@
 import { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, View } from "react-native";
 import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { mobileUI } from "./MobileUI";
-import { styles } from "./Workspace";
-
-/** Matches the server rule: at least 12 characters. */
-export const minimumPasswordLength = 12;
+import PasswordInput from "./PasswordInput";
+import {
+  newPasswordProblem,
+  passwordRequirement,
+} from "../../shared/auth/password";
 
 export function changePasswordProblem(
   current: string,
@@ -15,8 +16,8 @@ export function changePasswordProblem(
   repeat: string,
 ) {
   if (!current) return "Enter your current password.";
-  if (next.length < minimumPasswordLength)
-    return `Use at least ${minimumPasswordLength} characters.`;
+  const problem = newPasswordProblem(next);
+  if (problem) return problem;
   if (next !== repeat) return "The new passwords do not match.";
   if (next === current) return "Choose a password you are not using now.";
   return "";
@@ -37,14 +38,11 @@ export default function ChangePassword() {
       </Text>
       <Text style={copyStyle.text}>
         Changing your password keeps this device signed in and signs out your
-        other devices.
+        other devices. {passwordRequirement}
       </Text>
-      <TextInput
-        placeholderTextColor="#6b7588"
-        style={styles.input}
+      <PasswordInput
         accessibilityLabel="Current password"
         placeholder="Current password"
-        secureTextEntry
         autoComplete="current-password"
         value={current}
         onChangeText={(v) => {
@@ -52,22 +50,16 @@ export default function ChangePassword() {
           setDone(false);
         }}
       />
-      <TextInput
-        placeholderTextColor="#6b7588"
-        style={styles.input}
+      <PasswordInput
         accessibilityLabel="New password"
-        placeholder="New password (12+ characters)"
-        secureTextEntry
+        placeholder="New password"
         autoComplete="new-password"
         value={next}
         onChangeText={setNext}
       />
-      <TextInput
-        placeholderTextColor="#6b7588"
-        style={styles.input}
+      <PasswordInput
         accessibilityLabel="Repeat new password"
         placeholder="Repeat new password"
-        secureTextEntry
         autoComplete="new-password"
         value={repeat}
         onChangeText={setRepeat}

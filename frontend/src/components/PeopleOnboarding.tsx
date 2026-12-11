@@ -20,6 +20,8 @@ import type { TaskTemplateView, ExecutionProject } from '../../../shared/busines
 import { Modal, Field, ErrorMessage } from './UI';
 import MembershipFields from './PeopleMembershipFields';
 import SessionEffect from './SessionEffect';
+import PasswordField from './PasswordField';
+import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>('/people/context');
@@ -59,6 +61,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
     setPreview(undefined);
   }
   const ready = context.ready && !action.busy && !w.authorizing;
+  const passwordProblem = newPasswordProblem(password);
   const identityReady = !!draft.name.trim() && draft.email.includes('@');
   const change = () => {
     setPreview(undefined);
@@ -458,17 +461,13 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                     <SessionEffect effect={presented.sessionEffect} />
                   </PeopleProjection>
                   {presented.accountMode === 'new_account' ? (
-                    <Field
+                    <PasswordField
                       label="New account password"
-                      hint="At least 12 characters; only the submitted request retains it while its result is unknown."
-                    >
-                      <input
-                        type="password"
-                        autoComplete="new-password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
-                    </Field>
+                      hint={passwordProblem || passwordRequirement}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
                   ) : (
                     <p className="people-note">
                       The existing account name, password and account settings are preserved.
@@ -480,8 +479,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                       disabled={
                         !ready ||
                         presented.unresolved.length > 0 ||
-                        (presented.accountMode === 'new_account' &&
-                          Array.from(password).length < 12)
+                        (presented.accountMode === 'new_account' && !!passwordProblem)
                       }
                       onClick={() => void apply()}
                     >

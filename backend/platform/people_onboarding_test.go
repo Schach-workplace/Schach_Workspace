@@ -71,7 +71,11 @@ func TestOnboardingCanonicalRetry(t *testing.T) {
 	owner := me(t, s, c)
 	template := financeOK(t, s, "POST", base+"/task-templates", templateBody(owner, "task"), c)["id"].(string)
 	preview := financeOK(t, s, "POST", base+"/people/onboarding/preview", map[string]any{"retryKey": "review-person", "name": "Fictional Onboard", "email": "canonical-onboard@example.invalid", "membership": map[string]any{"role": "member", "capacityHours": 40}, "tasks": []any{map[string]any{"templateId": template, "expectedTemplateVersion": 1, "anchorDate": "2026-10-11", "fields": map[string]any{}}}}, c)
-	body := map[string]any{"retryKey": "apply-person", "previewId": preview["id"], "expectedPreviewVersion": 1, "password": "FictionalOnly!2026"}
+	body := map[string]any{"retryKey": "apply-person", "previewId": preview["id"], "expectedPreviewVersion": 1, "password": "Onbrd12"}
+	if st, _, _ := req(t, s, "POST", base+"/people/onboarding/apply", body, c); st != 422 {
+		t.Fatalf("seven-character onboarding password returned %d", st)
+	}
+	body["password"] = "Onbrd123"
 	result := financeOK(t, s, "POST", base+"/people/onboarding/apply", body, c)
 	uid := result["userId"].(string)
 	var user User
@@ -83,7 +87,7 @@ func TestOnboardingCanonicalRetry(t *testing.T) {
 		t.Fatal("durable credential binding missing")
 	}
 	metadata, _ := json.Marshal(stored)
-	if bytes.Contains(metadata, []byte("FictionalOnly")) || bytes.Contains(metadata, []byte(originalHash)) {
+	if bytes.Contains(metadata, []byte("Onbrd123")) || bytes.Contains(metadata, []byte(originalHash)) {
 		t.Fatal("credential material leaked in serialized retry")
 	}
 	if e := ResetPassword(db, "canonical-onboard@example.invalid", "FictionalReset!2026"); e != nil {

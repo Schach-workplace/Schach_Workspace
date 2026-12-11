@@ -33,7 +33,7 @@ Create a private workspace by omitting `--demo` and supplying `BOOTSTRAP_EMAIL`,
 | `ALLOWED_ORIGINS` | Comma-separated exact browser origins. No wildcard. Same-origin requests are permitted. |
 | `SECURE_COOKIES=true` | Sets Secure on the HttpOnly, SameSite=Lax session cookie. Required in production. |
 | `SESSION_HOURS` | Absolute session lifetime, 1–720 hours; default 72. |
-| `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD`, `BOOTSTRAP_NAME` | Deliberate first-account initialization; password length at least 12 characters, at most 256 UTF-8 bytes. |
+| `BOOTSTRAP_EMAIL`, `BOOTSTRAP_PASSWORD`, `BOOTSTRAP_NAME` | Deliberate first-account initialization; password length at least 8 characters, at most 256 UTF-8 bytes. |
 | `DISABLE_SCHEDULER=true` | Disables the standalone five-minute in-process automation scan. |
 | `--migrate` | Explicit PostgreSQL development AutoMigrate. Production rejects it; SQLite local schema setup is automatic. |
 

@@ -4,6 +4,8 @@ import { useWorkspace } from '../store';
 import { SUPPORTED_CURRENCIES } from '../data/finance';
 import type { Company, Department, Goal, Person, Project } from '../types';
 import { canAdmin, ErrorMessage, Field, Modal, ownsScope, SaveButton } from './UI';
+import PasswordField from './PasswordField';
+import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 
 export type EntityKind = 'project' | 'goal' | 'person' | 'department' | 'company';
 type Entity = Project | Goal | Person | Department | Company;
@@ -81,6 +83,13 @@ function GenericEntityForm({
   };
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (kind === 'person' && !item) {
+      const problem = newPasswordProblem(get('password'));
+      if (problem) {
+        setError(problem);
+        return;
+      }
+    }
     if (
       kind === 'person' &&
       item &&
@@ -385,19 +394,14 @@ function GenericEntityForm({
               />
             </Field>
             {!item && (
-              <Field
+              <PasswordField
                 label="Initial password"
-                hint="At least 12 characters. Share credentials directly; no invitation email is sent."
-              >
-                <input
-                  required
-                  minLength={12}
-                  type="password"
-                  autoComplete="new-password"
-                  value={get('password')}
-                  onChange={(e) => set('password', e.target.value)}
-                />
-              </Field>
+                hint={`${passwordRequirement} Share credentials directly. No invitation email is sent.`}
+                required
+                autoComplete="new-password"
+                value={get('password')}
+                onChange={(e) => set('password', e.target.value)}
+              />
             )}
             <div className="form-grid">
               <Field label="Job title">

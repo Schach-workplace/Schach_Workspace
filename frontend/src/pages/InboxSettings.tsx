@@ -20,13 +20,14 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store';
 import EntityForm from '../components/EntityForm';
+import PasswordField from '../components/PasswordField';
+import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 import {
   Avatar,
   canAdmin,
   dateLabel,
   EmptyState,
   ErrorMessage,
-  Field,
   Modal,
   relativeTime,
   SaveButton,
@@ -193,6 +194,11 @@ export function SettingsPage() {
   const [error, setError] = useState('');
   async function password(event: FormEvent) {
     event.preventDefault();
+    const problem = newPasswordProblem(newPassword);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     setError('');
     if (newPassword !== repeatPassword) {
       setError('Your new passwords do not match.');
@@ -400,40 +406,33 @@ export function SettingsPage() {
             <div className="section-header">
               <div>
                 <h2>Change password</h2>
-                <p>Use at least 12 characters. Your other sessions will be signed out.</p>
+                <p>Your other sessions will be signed out.</p>
               </div>
               <LockKeyhole size={19} />
             </div>
             <form className="password-form" onSubmit={password}>
-              <Field label="Current password">
-                <input
-                  required
-                  type="password"
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                />
-              </Field>
-              <Field label="New password">
-                <input
-                  required
-                  minLength={12}
-                  type="password"
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </Field>
-              <Field label="Repeat new password">
-                <input
-                  required
-                  minLength={12}
-                  type="password"
-                  autoComplete="new-password"
-                  value={repeatPassword}
-                  onChange={(e) => setRepeatPassword(e.target.value)}
-                />
-              </Field>
+              <PasswordField
+                label="Current password"
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+              />
+              <PasswordField
+                label="New password"
+                hint={passwordRequirement}
+                required
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+              <PasswordField
+                label="Repeat new password"
+                required
+                autoComplete="new-password"
+                value={repeatPassword}
+                onChange={(e) => setRepeatPassword(e.target.value)}
+              />
               <div className="password-actions">
                 <SaveButton saving={store.saving}>Update password</SaveButton>
               </div>

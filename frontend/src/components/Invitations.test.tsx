@@ -75,18 +75,16 @@ it('creates an account from the link and signs in', async () => {
   expect(await screen.findByText('Join Fictional Works')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'New Person' } });
   fireEvent.change(screen.getByLabelText('Choose a password'), {
-    target: { value: 'A-strong-pass!2026' },
+    target: { value: 'Join1234' },
   });
   fireEvent.change(screen.getByLabelText('Repeat password'), {
-    target: { value: 'A-strong-pass!2026' },
+    target: { value: 'Join1234' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
-  await waitFor(() =>
-    expect(env.login).toHaveBeenCalledWith('new@example.test', 'A-strong-pass!2026'),
-  );
+  await waitFor(() => expect(env.login).toHaveBeenCalledWith('new@example.test', 'Join1234'));
   expect(env.request).toHaveBeenCalledWith('/invitations/join', {
     method: 'POST',
-    body: { token, name: 'New Person', password: 'A-strong-pass!2026' },
+    body: { token, name: 'New Person', password: 'Join1234' },
   });
 });
 

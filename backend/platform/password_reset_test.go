@@ -95,14 +95,17 @@ func TestPasswordResetByEmailChangesPasswordOnceAndSignsOut(t *testing.T) {
 				t.Fatal("raw token must never be stored")
 			}
 
-			st, b, _ := req(t, s, "POST", "/api/auth/password-reset/confirm", map[string]any{"token": token, "password": "Another-strong-pass!2026"}, nil)
+			if st, _, _ := req(t, s, "POST", "/api/auth/password-reset/confirm", map[string]any{"token": token, "password": "Reset12"}, nil); st != 422 {
+				t.Fatalf("seven-character reset password returned %d", st)
+			}
+			st, b, _ := req(t, s, "POST", "/api/auth/password-reset/confirm", map[string]any{"token": token, "password": "Reset123"}, nil)
 			if st != 200 {
 				t.Fatalf("confirm: %d %v", st, b)
 			}
 			if st, _, _ := req(t, s, "GET", "/api/auth/session", nil, old); st != 401 {
 				t.Fatalf("existing session must be revoked: %d", st)
 			}
-			if st, _ := loginFrom(t, s, "192.0.2.1:1", "", "founder@example.com", "Another-strong-pass!2026"); st != 200 {
+			if st, _ := loginFrom(t, s, "192.0.2.1:1", "", "founder@example.com", "Reset123"); st != 200 {
 				t.Fatalf("new password must work: %d", st)
 			}
 			st, b, _ = req(t, s, "POST", "/api/auth/password-reset/confirm", map[string]any{"token": token, "password": "Third-strong-pass!2026"}, nil)

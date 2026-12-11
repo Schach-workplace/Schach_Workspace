@@ -5,6 +5,7 @@ import {
   type DemoPeopleState,
 } from './demo-people';
 import { ApiError } from './api';
+import { newPasswordProblem } from '../../../shared/auth/password';
 import {
   defaultAttentionPreference,
   attentionIntent,
@@ -588,8 +589,8 @@ export async function demoMutate(
   if (path === '/auth/password') {
     if ((db.passwords[userId] ?? 'SchachDemo!2026') !== b.currentPassword)
       fail('Current password is incorrect.');
-    if (String(b.newPassword ?? '').length < 12)
-      fail('Use a new password of at least 12 characters.');
+    const problem = newPasswordProblem(String(b.newPassword ?? ''));
+    if (problem) fail(problem);
     db.passwords[userId] = b.newPassword;
     saveDB(db);
     return { ok: true };
@@ -1035,8 +1036,8 @@ export async function demoMutate(
       if (w.people.some((p) => p.email.toLowerCase() === email))
         fail('This person is already in the company.');
       if (!s) {
-        if (String(b.password ?? '').length < 12)
-          fail('Set an initial password of at least 12 characters.');
+        const problem = newPasswordProblem(String(b.password ?? ''));
+        if (problem) fail(problem);
         s = { user: { id: id(), name, email, isPlatformAdmin: false }, companies: [] };
         db.sessions.push(s);
         db.passwords[s.user.id] = b.password;

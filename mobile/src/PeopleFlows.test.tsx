@@ -50,6 +50,8 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },
   Text: ({ children }: any) => createElement("span", {}, children),
   View: ({ children, style }: any) => createElement("div", { style }, children),
+  Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
+    createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
   TextInput: ({
     value,
     onChangeText,

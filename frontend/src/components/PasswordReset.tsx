@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, LoaderCircle } from 'lucide-react';
 import { request } from '../data/api';
 import { ErrorMessage } from './UI';
+import PasswordField from './PasswordField';
+import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 
 /** Reset token from a `#/reset-password?token=…` link, or '' when absent. */
 export function resetTokenFromHash(hash = window.location.hash): string {
@@ -101,6 +103,11 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
   const [done, setDone] = useState('');
   async function submit(event: FormEvent) {
     event.preventDefault();
+    const problem = newPasswordProblem(password);
+    if (problem) {
+      setError(problem);
+      return;
+    }
     if (password !== confirm) {
       setError('The two passwords do not match.');
       return;
@@ -144,34 +151,25 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
   return (
     <>
       <h2>Choose a new password</h2>
-      <p>Use at least 12 characters. Changing it signs you out on every device.</p>
+      <p>Changing it signs you out on every device.</p>
       <form onSubmit={submit}>
         <ErrorMessage error={error} />
-        <label className="field">
-          <span className="field-label">New password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={256}
-            autoFocus
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span className="field-label">Repeat new password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={12}
-            maxLength={256}
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-          />
-        </label>
+        <PasswordField
+          label="New password"
+          hint={passwordRequirement}
+          autoComplete="new-password"
+          required
+          autoFocus
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <PasswordField
+          label="Repeat new password"
+          autoComplete="new-password"
+          required
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+        />
         <button className="button button-primary login-submit" disabled={busy} type="submit">
           {busy ? <LoaderCircle size={17} className="spin" /> : 'Change password'}
         </button>

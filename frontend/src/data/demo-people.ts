@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { newPasswordProblem } from '../../../shared/auth/password';
 import type { Person, WorkspaceData } from '../types';
 import type {
   PeoplePreset,
@@ -410,8 +411,10 @@ export function mutateDemoPeople(
     const v = p.view as OnboardingPreview,
       intent = p.intent as OnboardingIntent;
     const account = existingAccount(intent.email);
-    if (v.accountMode === 'new_account' && Array.from(String(b.password ?? '')).length < 12)
-      invalid('Use at least 12 characters for the fictional form.');
+    if (v.accountMode === 'new_account') {
+      const problem = newPasswordProblem(String(b.password ?? ''));
+      if (problem) invalid(problem);
+    }
     let person = w.people.find((x) => x.id === account?.id);
     if (person) {
       invalid(
