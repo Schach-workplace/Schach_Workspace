@@ -77,7 +77,9 @@ export default function PlanningView({
   const [moreOpen, setMoreOpen] = useState(!compact);
   const coverageRef = useRef<HTMLElement>(null);
   const qs = new URLSearchParams(period).toString();
-  const summary = usePlanningRead<View>('/planning/summary?' + qs);
+  const summary = usePlanningRead<View>('/planning/summary?' + qs, true, undefined, {
+    keepVisibleDuringRefresh: true,
+  });
   const view = summary.ready ? summary.data : undefined;
   const basis = view?.projectionBasis ?? '';
   const warnings = usePlanningRead<{ warnings: PlanningWarning[] }>(

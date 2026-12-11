@@ -168,9 +168,10 @@ function Store({ children }: { children: ReactNode }) {
     connectOwner.current = nextConnectOwner;
   }, [nextConnectOwner]);
   const key = ['workspace', MODE, session?.user.id ?? '', companyId];
+  const bootstrapKey = [...key, 'bootstrap'];
   const scopeEnabled = !!session && !!companyId && !deniedCompanies.includes(companyId);
   const workspace = useQuery({
-    queryKey: [...key, 'bootstrap'],
+    queryKey: bootstrapKey,
     enabled: scopeEnabled,
     retry: (count, error) =>
       !(error instanceof ApiError && [401, 403].includes(error.status)) && count < 1,
@@ -187,6 +188,8 @@ function Store({ children }: { children: ReactNode }) {
     workspace.isFetchedAfterMount &&
     !!workspace.data &&
     !(workspace.error instanceof ApiError && [401, 403].includes(workspace.error.status));
+  const reauthorizing =
+    authLoading || !authorized || client.getQueryState(bootstrapKey)?.isInvalidated === true;
   const connectAuthorization = useRef<{
     owner: string;
     basis: string;
@@ -633,6 +636,7 @@ function Store({ children }: { children: ReactNode }) {
       session,
       data: accessDenied ? null : scopedData,
       authorizing: workspace.isFetching || authLoading,
+      reauthorizing,
       companyId,
       loading: authLoading || workspace.isLoading || (MODE === 'api' && authorized && !scopedData),
       sessionCheckError,
@@ -658,6 +662,8 @@ function Store({ children }: { children: ReactNode }) {
       session,
       scopedData,
       authorized,
+      workspace.isFetching,
+      reauthorizing,
       workspace.data,
       accessDenied,
       workspace.isLoading,

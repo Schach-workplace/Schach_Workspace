@@ -33,7 +33,9 @@ import {
 import '../styles/goals-reports.css';
 export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void }) {
   const w = useWorkspace();
-  const q = useGoalRead<{ goals: MeasuredGoal[] }>('/goals');
+  const q = useGoalRead<{ goals: MeasuredGoal[] }>('/goals', true, undefined, {
+    keepVisibleDuringRefresh: true,
+  });
   const [id, setId] = useState(
     () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('goal') ?? '',
   );
@@ -228,7 +230,9 @@ function GoalCard({ goal, onOpen }: { goal: MeasuredGoal; onOpen: () => void }) 
 
 function GoalPanel({ goalId, onTask }: { goalId: string; onTask: (id: string) => void }) {
   const w = useWorkspace();
-  const q = useGoalRead<GoalDetail>('/goals/' + goalId);
+  const q = useGoalRead<GoalDetail>('/goals/' + goalId, true, undefined, {
+    keepVisibleDuringRefresh: true,
+  });
   const [correction, setCorrection] = useState<GoalMeasurement>();
   const [measure, setMeasure] = useState(false);
   const [editing, setEditing] = useState(false);

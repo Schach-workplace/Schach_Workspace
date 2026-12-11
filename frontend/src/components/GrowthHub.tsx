@@ -24,8 +24,12 @@ export default function GrowthHub() {
 }
 function Home() {
   const w = useWorkspace(),
-    catalog = useExecutionRead<DevelopmentCatalogResult>('/growth/catalog'),
-    list = useExecutionRead<DevelopmentListResult>('/growth/plans');
+    catalog = useExecutionRead<DevelopmentCatalogResult>('/growth/catalog', true, undefined, {
+      keepVisibleDuringRefresh: true,
+    }),
+    list = useExecutionRead<DevelopmentListResult>('/growth/plans', true, undefined, {
+      keepVisibleDuringRefresh: true,
+    });
   const [selected, setSelected] = useState(''),
     [creating, setCreating] = useState(false);
   const refreshPlans = useEffectEvent(() => list.retry());
@@ -122,7 +126,9 @@ function Detail({
   pilots: DevelopmentPilot[];
   onBack: () => void;
 }) {
-  const q = useExecutionRead<DevelopmentDetailResult>('/growth/plans/' + id);
+  const q = useExecutionRead<DevelopmentDetailResult>('/growth/plans/' + id, true, undefined, {
+    keepVisibleDuringRefresh: true,
+  });
   const [editing, setEditing] = useState(false),
     [reviewing, setReviewing] = useState(false);
   const refreshPlan = useEffectEvent(() => q.retry());

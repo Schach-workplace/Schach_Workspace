@@ -325,6 +325,7 @@ export interface MutationResult {
 }
 export interface WorkspaceStore {
   authorizing?: boolean;
+  reauthorizing?: boolean;
   mode: 'demo' | 'api';
   session: Session | null;
   data: WorkspaceData | null;

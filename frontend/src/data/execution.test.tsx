@@ -96,6 +96,48 @@ it('keeps an authorized project editor mounted during polling and foreground che
   expect(screen.queryByRole('textbox')).toBeNull();
 });
 
+it('keeps an authorized editor focused during a routine refresh and hides it on denial', async () => {
+  const response = () => Response.json({ title: 'QA guidance' });
+  const fetchGuidance = vi.fn().mockImplementation(async () => response());
+  vi.stubGlobal('fetch', fetchGuidance);
+
+  function Probe() {
+    const guidance = useExecutionRead<{ title: string }>('/knowledge/g', true, undefined, {
+      keepVisibleDuringRefresh: true,
+    });
+    return (
+      <>
+        <button onClick={() => void guidance.retry()}>Refresh guidance</button>
+        {guidance.ready && <input aria-label="Title" defaultValue={guidance.data?.title} />}
+        {guidance.denied && <p>Unavailable</p>}
+      </>
+    );
+  }
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Probe />
+    </QueryClientProvider>,
+  );
+  const input = await screen.findByRole<HTMLInputElement>('textbox');
+  input.focus();
+  fireEvent.change(input, { target: { value: 'Unsaved guidance' } });
+
+  let finish!: (value: Response) => void;
+  fetchGuidance.mockImplementationOnce(() => new Promise<Response>((resolve) => (finish = resolve)));
+  fireEvent.click(screen.getByText('Refresh guidance'));
+  await waitFor(() => expect(fetchGuidance).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole('textbox')).toBe(input);
+  expect(document.activeElement).toBe(input);
+  expect(input.value).toBe('Unsaved guidance');
+  await act(async () => finish(response()));
+
+  fetchGuidance.mockResolvedValueOnce(Response.json({ error: {} }, { status: 404 }));
+  fireEvent.click(screen.getByText('Refresh guidance'));
+  await screen.findByText('Unavailable');
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
 it('hides fetched source during same-basis reauthorization and after audience revocation', async () => {
   let denied = false;
   let release!: () => void;
@@ -115,7 +157,9 @@ it('hides fetched source during same-basis reauthorization and after audience re
     }),
   );
   function Probe() {
-    const q = useExecutionRead<{ title: string }>('/task-templates/source');
+    const q = useExecutionRead<{ title: string }>('/task-templates/source', true, undefined, {
+      keepVisibleDuringRefresh: true,
+    });
     return (
       <>
         {q.data && <p>{q.data.title}</p>}

@@ -76,6 +76,8 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const agenda = useExecutionRead<CalendarView>(
     '/planning/calendar?' + calendarQuery,
     mode !== 'demo',
+    undefined,
+    { keepVisibleDuringRefresh: true },
   );
   const demo = mode === 'demo';
   const complete = demo || (agenda.ready && agenda.data?.complete === true);

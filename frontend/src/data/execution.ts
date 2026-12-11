@@ -122,7 +122,12 @@ export async function executionRead<T>(
   }
   return result;
 }
-export function useExecutionRead<T>(path: string, enabled = true, body?: unknown) {
+export function useExecutionRead<T>(
+  path: string,
+  enabled = true,
+  body?: unknown,
+  { keepVisibleDuringRefresh = false } = {},
+) {
   const store = useWorkspace();
   const queryClient = useQueryClient();
   const [foreground, setForeground] = useState(document.visibilityState !== 'hidden');
@@ -178,21 +183,25 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
     retry: false,
     queryFn: ({ signal }) => executionRead<T>(store.mode, company, user, path, body, signal),
   });
-  const projectInvalidated = !!projectId && !!queryClient.getQueryState(queryKey)?.isInvalidated;
+  const invalidated = queryClient.getQueryState(queryKey)?.isInvalidated === true;
+  // Ordinary views can keep a previously authorized GET visible while polling.
+  // A new or invalidated scope still requires a fresh read.
+  const checkingAccess =
+    keepVisibleDuringRefresh && body === undefined
+      ? (store.reauthorizing ?? store.authorizing) || invalidated
+      : store.authorizing || query.isFetching || (!!projectId && invalidated);
   const ready =
     enabled &&
     foreground &&
     !!store.data &&
-    !store.authorizing &&
+    !checkingAccess &&
     query.isFetchedAfterMount &&
-    !query.isFetching &&
-    !projectInvalidated &&
     !query.error;
   // Project metadata is already visible in the workspace list. Keep its view mounted
   // during routine checks of the same scope. Re-enabling the stale query on foreground
   // fetches again, and an explicit invalidation still requires a fresh result.
   const keepProjectVisible =
-    enabled && projectListed && query.isFetchedAfterMount && !query.error && !projectInvalidated;
+    enabled && projectListed && query.isFetchedAfterMount && !query.error && !invalidated;
   const denied =
     enabled &&
     foreground &&
@@ -271,7 +280,7 @@ export function useExecutionRead<T>(path: string, enabled = true, body?: unknown
   return {
     data: ready || keepProjectVisible ? query.data : undefined,
     ready,
-    loading: enabled && foreground && (query.isFetching || query.isPending),
+    loading: enabled && foreground && !ready && (query.isFetching || query.isPending),
     error: query.error,
     denied,
     retry: query.refetch,

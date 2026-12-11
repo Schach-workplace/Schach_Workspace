@@ -32,6 +32,9 @@ function Home() {
     [asked, setAsked] = useState<{ articleIds: string[]; question: string }>();
   const list = useExecutionRead<KnowledgeList>(
       '/knowledge?query=' + encodeURIComponent(query) + '&pilot=' + pilot,
+      true,
+      undefined,
+      { keepVisibleDuringRefresh: true },
     ),
     answer = useExecutionRead<KnowledgeAnswer>('/knowledge/answers', !!asked, asked);
   const refresh = useEffectEvent(() => {
@@ -216,7 +219,9 @@ function Home() {
   );
 }
 function Detail({ id, onBack }: { id: string; onBack: () => void }) {
-  const q = useExecutionRead<KnowledgeDetail>('/knowledge/' + id);
+  const q = useExecutionRead<KnowledgeDetail>('/knowledge/' + id, true, undefined, {
+    keepVisibleDuringRefresh: true,
+  });
   const [editing, setEditing] = useState(false),
     [reviewing, setReviewing] = useState(false),
     [exporting, setExporting] = useState(false);
