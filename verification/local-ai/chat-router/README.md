@@ -19,7 +19,17 @@ Use `--quantize-on-cpu` if the accelerator can train with NF4 tensors and its qu
 
 Use `--device cpu --last-layers 6` for a local pilot when accelerator kernels fail. This freezes the earlier blocks and limits the adapter to six blocks.
 
-Use `--validation-sample 12` to compare predictions with the adapter on and off before exporting. This probe uses the same Transformers decoding for both runs. The Ollama comparison below exercises the deployed structured-output format.
+Use `--validation-sample 12` to compare predictions with the adapter on and off before exporting. The Transformers probe constrains both runs to the same allowed JSON selections. The Ollama comparison below measures behavior through the serving runtime.
+
+## Offline reinforcement stage
+
+Start with the supervised adapter and run `reward_train.py`. Each question is a one-step decision. The trainer compares a small set of valid query selections, scores the exact expected selection, and penalizes a guess when the question requires clarification. An anchoring penalty limits drift from the supervised adapter. This stage uses the synthetic training split. The model's deployed contract and Workspace permission checks still govern which query can run.
+
+```powershell
+python verification/local-ai/chat-router/reward_train.py --base D:/ai/qwen3-base --adapter D:/ai/workspace-router-sft/adapter --output D:/ai/workspace-router-reward --device cpu --steps 2 --validation-sample 3
+```
+
+The run writes the reward and gradient for each step, saves a new adapter, verifies that its weights changed, and optionally compares it against the supervised adapter on separate validation questions. Use the application and model evaluation below to decide whether to promote a candidate.
 
 ## Evaluation
 
