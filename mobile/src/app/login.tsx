@@ -2,7 +2,7 @@ import { Action, ui } from "../ConnectUI";
 import { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import { StyleSheet, Text, TextInput, View } from "react-native";
-import { client } from "../client";
+import { client, NativeApiError } from "../client";
 import { configuredServer, serverHost } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame from "../LoginFrame";
@@ -21,10 +21,9 @@ export default function Login() {
   const server = custom ? endpoint : configured;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [recovery, setRecovery] = useState("");
+  const [verification, setVerification] = useState<"authenticator" | "recovery" | null>(null);
+  const [verificationCode, setVerificationCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [verification, setVerification] = useState(false);
   const pending = useRef(false);
   const [forgot, setForgot] = useState(false);
   const [resetServer, setResetServer] = useState("");
@@ -44,6 +43,48 @@ export default function Login() {
       clearTimeout(timer);
     };
   }, [server]);
+  function changeVerification(method: typeof verification) {
+    setVerification(method);
+    setVerificationCode("");
+    w.setError("");
+  }
+  const codeReady = verification === "authenticator"
+    ? /^\d{6}$/.test(verificationCode)
+    : !!verificationCode;
+  async function submit() {
+    if (pending.current || (verification && !codeReady)) return;
+    pending.current = true;
+    setBusy(true);
+    w.setError("");
+    try {
+      await w.signIn(
+        server,
+        email,
+        password,
+        verification === "authenticator" ? verificationCode : "",
+        verification === "recovery" ? verificationCode : "",
+      );
+      setPassword("");
+      setVerificationCode("");
+    } catch (error) {
+      if (error instanceof NativeApiError) {
+        if (error.code === "mfa_required" && !verification) {
+          changeVerification("authenticator");
+          return;
+        }
+        if (verification && ["invalid_credentials", "inactive_account"].includes(error.code)) {
+          changeVerification(null);
+          setPassword("");
+        } else if (error.code === "invalid_mfa") {
+          setVerificationCode("");
+        }
+      }
+      w.setError(error instanceof Error ? error.message : "Unable to sign in.");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
   if (w.session) return <Redirect href="/(tabs)/chats" />;
   if (forgot && resetServer)
     return (
@@ -55,6 +96,61 @@ export default function Login() {
         />
       </LoginFrame>
     );
+  if (verification) {
+    const authenticator = verification === "authenticator";
+    return (
+      <LoginFrame>
+        <Text accessibilityRole="header" style={s.label}>Verify your sign-in</Text>
+        <Text style={s.hint}>
+          {authenticator
+            ? "Enter the six-digit code from your authenticator app."
+            : "Enter one of your single-use recovery codes."}
+        </Text>
+        <Text style={s.label}>{authenticator ? "Authenticator code" : "Recovery code"}</Text>
+        <TextInput
+          key={verification}
+          placeholderTextColor="#6b7588"
+          style={ui.input}
+          accessibilityLabel={authenticator ? "Authenticator code" : "Recovery code"}
+          autoComplete={authenticator ? "one-time-code" : "off"}
+          textContentType={authenticator ? "oneTimeCode" : "none"}
+          keyboardType={authenticator ? "number-pad" : "default"}
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry={!authenticator}
+          editable={!busy}
+          value={verificationCode}
+          onChangeText={(value) =>
+            setVerificationCode(authenticator
+              ? value.replace(/\D/g, "").slice(0, 6)
+              : value.trim().toLowerCase().slice(0, 32))
+          }
+        />
+        <Action
+          primary
+          title={busy ? "Signing in…" : "Verify and sign in"}
+          disabled={busy || !codeReady}
+          onPress={() => void submit()}
+        />
+        <Action
+          quiet
+          title={authenticator ? "Use a recovery code" : "Use an authenticator code"}
+          disabled={busy}
+          onPress={() => changeVerification(authenticator ? "recovery" : "authenticator")}
+        />
+        <Action
+          quiet
+          title="Back to sign in"
+          disabled={busy}
+          onPress={() => {
+            setPassword("");
+            changeVerification(null);
+          }}
+        />
+        {!!w.error && <Text style={ui.error} accessibilityRole="alert">{w.error}</Text>}
+      </LoginFrame>
+    );
+  }
   return (
     <LoginFrame>
       {custom && <Text style={s.label}>Company server</Text>}
@@ -109,70 +205,11 @@ export default function Login() {
           onChangeText={setPassword}
         />
       </View>
-      {!verification && (
-        <Action
-          title="Use authenticator or recovery code"
-          onPress={() => setVerification(true)}
-        />
-      )}
-      {verification && (
-        <View style={s.security}>
-          <Text style={s.label}>Additional verification</Text>
-          <Text style={s.hint}>
-            If your account uses two-step verification, enter an authenticator
-            code or a recovery code.
-          </Text>
-          <Text style={s.label}>Authenticator code</Text>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            style={ui.input}
-            accessibilityLabel="Authenticator code"
-            autoComplete="one-time-code"
-            textContentType="oneTimeCode"
-            editable={!busy}
-            placeholder="6-digit code"
-            keyboardType="number-pad"
-            value={code}
-            maxLength={6}
-            onChangeText={setCode}
-          />
-          <Text style={s.label}>Recovery code</Text>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            style={ui.input}
-            accessibilityLabel="Recovery code"
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-            editable={!busy}
-            placeholder="Single-use recovery code"
-            value={recovery}
-            maxLength={32}
-            onChangeText={setRecovery}
-          />
-        </View>
-      )}
       <Action
         primary
         disabled={busy}
         title={busy ? "Signing in…" : "Sign in"}
-        onPress={() => {
-          if (pending.current) return;
-          pending.current = true;
-          setBusy(true);
-          void w
-            .signIn(server, email, password, code, recovery)
-            .then(() => {
-              setPassword("");
-              setCode("");
-              setRecovery("");
-            })
-            .catch((e) => w.setError(e.message))
-            .finally(() => {
-              pending.current = false;
-              setBusy(false);
-            });
-        }}
+        onPress={() => void submit()}
       />
       {!!resetServer && resetServer === server.trim() && (
         <Action
@@ -202,11 +239,5 @@ const s = StyleSheet.create({
     color: colors.secondary,
     lineHeight: 21,
     marginTop: 6,
-  },
-  security: {
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    gap: 4,
   },
 });

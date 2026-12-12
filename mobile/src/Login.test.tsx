@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Login from "./app/login";
+import { NativeApiError } from "./client";
 const env = vi.hoisted(() => ({
   signIn: vi.fn(async () => {}),
   endpoint: "",
@@ -22,7 +23,9 @@ vi.mock("./Workspace", () => ({
   }),
   styles: {},
 }));
-vi.mock("./client", () => ({
+vi.mock("expo-secure-store", () => ({}));
+vi.mock("./client", async (original) => ({
+  ...(await original<typeof import("./client")>()),
   client: {
     get endpoint() {
       return env.endpoint;
@@ -161,13 +164,7 @@ async function fill(c: HTMLElement, label: string, value: string) {
 }
 it("has visible credential labels and password-manager hints with an explicit visibility toggle", async () => {
   const { c, press, unmount } = await render();
-  await press("Use authenticator or recovery code");
-  for (const label of [
-    "Email",
-    "Password",
-    "Authenticator code",
-    "Recovery code",
-  ]) {
+  for (const label of ["Email", "Password"]) {
     expect(
       [...c.querySelectorAll("span")].some((e) => e.textContent === label),
     ).toBe(true);
@@ -180,11 +177,6 @@ it("has visible credential labels and password-manager hints with an explicit vi
   expect(
     c.querySelector('[aria-label="Email"]')?.getAttribute("autocomplete"),
   ).toBe("username");
-  expect(
-    c
-      .querySelector('[aria-label="Authenticator code"]')
-      ?.getAttribute("autocomplete"),
-  ).toBe("one-time-code");
   await act(async () => {
     password.value = "Example1";
     password.dispatchEvent(new Event("input", { bubbles: true }));
@@ -195,36 +187,52 @@ it("has visible credential labels and password-manager hints with an explicit vi
   expect(password.type).toBe("password");
   await unmount();
 });
-it("keeps one pending sign-in and clears secrets after the original MFA/recovery request succeeds", async () => {
+it("challenges for only one factor after valid credentials and guards duplicate verification", async () => {
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.schachengineers.com");
   let resolve!: () => void;
-  env.signIn.mockImplementationOnce(
+  env.signIn
+    .mockRejectedValueOnce(new NativeApiError(401, "invalid_credentials", "Invalid credentials"))
+    .mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify your sign-in"))
+    .mockRejectedValueOnce(new NativeApiError(401, "invalid_mfa", "Invalid code"))
+    .mockImplementationOnce(
     () =>
       new Promise<void>((r) => {
         resolve = r;
       }),
   );
   const { c, press, unmount } = await render();
-  await press("Use authenticator or recovery code");
-  for (const [label, value] of [
-    ["Email", "fictional@example.invalid"],
-    ["Password", "Fictional secret"],
-    ["Authenticator code", "123456"],
-    ["Recovery code", "fictional-recovery"],
-  ])
-    await fill(c, label, value);
-  const submit = env.actions.get("Sign in")!;
+  await fill(c, "Email", "fictional@example.invalid");
+  await fill(c, "Password", "Wrong password");
+  await press("Sign in");
+  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  await fill(c, "Password", "Fictional secret");
+  await press("Sign in");
+  expect(env.signIn.mock.calls[1]).toEqual([
+    "https://work.schachengineers.com", "fictional@example.invalid", "Fictional secret", "", "",
+  ]);
+  expect(c.querySelector('[aria-label="Password"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Recovery code"]')).toBeNull();
+  expect(c.querySelector('[aria-label="Authenticator code"]')?.getAttribute("autocomplete"))
+    .toBe("one-time-code");
+  await fill(c, "Authenticator code", "123 456");
+  await press("Verify and sign in");
+  expect(env.signIn.mock.calls[2]?.slice(-2)).toEqual(["123456", ""]);
+  expect((c.querySelector('[aria-label="Authenticator code"]') as HTMLInputElement).value).toBe("");
+  await press("Use a recovery code");
+  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  await fill(c, "Recovery code", " ABCDEF0123 ");
+  const submit = env.actions.get("Verify and sign in")!;
   await act(async () => {
     submit();
     submit();
   });
-  expect(env.signIn).toHaveBeenCalledOnce();
-  expect(env.signIn).toHaveBeenCalledWith(
+  expect(env.signIn).toHaveBeenCalledTimes(4);
+  expect(env.signIn).toHaveBeenLastCalledWith(
     "https://work.schachengineers.com",
     "fictional@example.invalid",
     "Fictional secret",
-    "123456",
-    "fictional-recovery",
+    "",
+    "abcdef0123",
   );
   expect(
     [...c.querySelectorAll("button")].find(
@@ -232,12 +240,9 @@ it("keeps one pending sign-in and clears secrets after the original MFA/recovery
     )?.disabled,
   ).toBe(true);
   await press("Signing in…");
-  expect(env.signIn).toHaveBeenCalledOnce();
+  expect(env.signIn).toHaveBeenCalledTimes(4);
   await act(async () => resolve());
-  for (const label of ["Password", "Authenticator code", "Recovery code"])
-    expect(
-      (c.querySelector(`[aria-label="${label}"]`) as HTMLInputElement).value,
-    ).toBe("");
+  expect((c.querySelector('[aria-label="Recovery code"]') as HTMLInputElement).value).toBe("");
   await unmount();
 });
 it("allows retry after an error without discarding the entered credentials", async () => {
@@ -254,13 +259,18 @@ it("allows retry after an error without discarding the entered credentials", asy
   await unmount();
 });
 
-it("keeps optional verification out of the initial form and reveals both alternatives explicitly", async () => {
+it("clears the password and factor when leaving verification", async () => {
+  env.signIn.mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify"));
   const { c, press, unmount } = await render();
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   expect(c.querySelector('[aria-label="Recovery code"]')).toBeNull();
-  await press("Use authenticator or recovery code");
+  await fill(c, "Password", "Fictional secret");
+  await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
-  expect(c.querySelector('[aria-label="Recovery code"]')).not.toBeNull();
+  await fill(c, "Authenticator code", "123456");
+  await press("Back to sign in");
+  expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
+  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   await unmount();
 });
 
