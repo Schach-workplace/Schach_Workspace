@@ -110,7 +110,7 @@ export default function PeoplePresetEditor() {
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
-        style={{ opacity: ready ? 0 : 1 }}
+        style={ready ? { display: "none" } : undefined}
       >
         {access.error ? (
           <StatusNotice

@@ -271,6 +271,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
         in; others create their account from the email. Invitations expire after
         14 days.
       </Text>
+      <Text style={ui.name}>Email address</Text>
       <TextInput
         placeholderTextColor="#6b7588"
         style={ui.input}

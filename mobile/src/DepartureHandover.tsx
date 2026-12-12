@@ -3,6 +3,7 @@ import { businessAttemptGeneration } from "./businessAttempts";
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
+import { backOrReplace } from "./backNavigation";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
@@ -179,6 +180,15 @@ export default function DepartureHandover({ userId }: { userId: string }) {
   }
   return (
     <Page>
+      <Action
+        title="‹ Back to People"
+        onPress={() =>
+          backOrReplace({
+            pathname: "/people/[id]",
+            params: { id: userId, company: w.company },
+          })
+        }
+      />
       <ScreenHeading
         title="Review company departure"
         description="Inspect current responsibilities and review the handover before confirming departure."
@@ -194,7 +204,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
-        style={{ opacity: ready ? 0 : 1 }}
+        style={ready ? { display: "none" } : undefined}
       >
         {context.error ? (
           <StatusNotice
@@ -440,7 +450,6 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         </>
       )}
       <DirectCompanyRevocation userId={userId} />
-      <Action title="Back to People" onPress={() => router.back()} />
     </Page>
   );
 }
