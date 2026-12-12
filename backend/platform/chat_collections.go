@@ -67,6 +67,7 @@ var chatNamedOwnerPossessive = regexp.MustCompile(`^(.+?) (?:ke|ki|ka) (.+)$`)
 var chatNamedOwnerEnglish = regexp.MustCompile(`^((?:which|what|show me|show|list|how many) .+?) (?:assigned to|owned by|belong to) (.+)$`)
 var chatNamedOwnerOwns = regexp.MustCompile(`^((?:which|what|how many) .+?) does (.+?) own$`)
 var chatNamedOwnerWorkingEnglish = regexp.MustCompile(`^((?:which|what|how many)(?: .+?)?) (?:is|are) (.+?) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
+var chatNamedOwnerWorkingTopic = regexp.MustCompile(`^(@?[^@,:]+?)[,:]? ((?:which|what|how many)(?: .+?)?) (?:(?:is|are) (?:she|he|they)|(?:she|he|they) (?:is|are)|(?:she|he)['’]s|they['’]re) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
 var chatNamedOwnerWorkingHinglish = regexp.MustCompile(`^(.+?) (kaun se|kaunse|kon se|konse|kaun sa|kaunsa|konsa|kitne|kitni|kya|kis)(?: (.+?))? (?:par kaam )?kar (?:raha|rahi|rahe) (?:hai|hain|he)$`)
 var chatNamedOwnerMentionTasks = regexp.MustCompile(`^(?:(?:which|what|show me|show|list|how many) )?(?:(?:is|are) )?(@[^@]+?) ((?:tasks?|jobs?|work items?|kaam)(?: .*)?)$`)
 
@@ -85,21 +86,10 @@ func chatNamedOwnerIntent(question string) (mode, reference string) {
 		}
 	}
 	if match := chatNamedOwnerWorkingEnglish.FindStringSubmatch(question); match != nil {
-		if match[4] != "" {
-			return "clarify", ""
-		}
-		taskQuestion := match[1]
-		if in(taskQuestion, "which", "what") {
-			taskQuestion = "which tasks"
-		}
-		selection := "pending"
-		if match[3] != "" {
-			selection = "in_progress"
-		}
-		if mode, ref := chatMatchOwnerTasks(match[2], taskQuestion, selection); mode != "" {
-			return mode, ref
-		}
-		return "clarify", ""
+		return chatMatchWorkingOwner(match[2], match[1], match[3], match[4])
+	}
+	if match := chatNamedOwnerWorkingTopic.FindStringSubmatch(question); match != nil {
+		return chatMatchWorkingOwner(match[1], match[2], match[3], match[4])
 	}
 	if match := chatNamedOwnerWorkingHinglish.FindStringSubmatch(question); match != nil {
 		subject := match[3]
@@ -119,6 +109,23 @@ func chatNamedOwnerIntent(question string) (mode, reference string) {
 		return "clarify", ""
 	}
 	return "", ""
+}
+
+func chatMatchWorkingOwner(name, question, activity, suffix string) (string, string) {
+	if suffix != "" {
+		return "clarify", ""
+	}
+	if in(question, "which", "what") {
+		question = "which tasks"
+	}
+	selection := "pending"
+	if activity != "" {
+		selection = "in_progress"
+	}
+	if mode, ref := chatMatchOwnerTasks(name, question, selection); mode != "" {
+		return mode, ref
+	}
+	return "clarify", ""
 }
 
 func chatMatchOwnerTasks(name, question, defaultSelection string) (string, string) {

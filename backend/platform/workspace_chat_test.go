@@ -216,6 +216,10 @@ func TestChatNamedOwnerWorkingQuestionsKeepOwnerAndScope(t *testing.T) {
 			}{
 				{"which task is Priya Menon doing", scope.unfinished, scope.pending},
 				{"What is Priya working on?", scope.unfinished, scope.pending},
+				{"Priya Menon, what is she working on?", scope.unfinished, scope.pending},
+				{"@Priya Menon what she is doing", scope.unfinished, scope.pending},
+				{"@Priya Menon what they're currently doing", "in progress", scope.inProgress},
+				{"@Priya Menon which tasks in review is she working on?", "1 visible task awaiting review", []string{"task_8"}},
 				{"How many tasks is Priya Menon doing?", scope.unfinished, scope.pending},
 				{"Priya Menon kaunse tasks kar rahi hai?", scope.unfinished, scope.pending},
 				{"Priya Menon kis task par kaam kar rahi hai?", scope.unfinished, scope.pending},
@@ -266,11 +270,21 @@ func TestChatNamedOwnerMentionUsesSelectedVisibleOwner(t *testing.T) {
 		{"/chat", "What is @Ananya Nair task are on going", f.memberID, "answered", nil},
 		{"/chat", "What is @Ananya Nair task are on going", "", "clarify", nil},
 		{"/chat", "What is @Another Person task are on going", f.peerID, "clarify", nil},
+		{"/chat", "@Ananya Nair what she is doing", f.peerID, "answered", []string{"task_8", "task_7"}},
+		{"/chat", "@Ananya Nair what she is doing in another company", f.peerID, "clarify", nil},
+		{"/projects/project_from_task/chat", "@Ananya Nair what she is doing in this project", f.peerID, "answered", []string{"task_8"}},
+		{"/projects/project_hidden/chat", "@Ananya Nair what she is doing", f.peerID, "missing", nil},
 		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.peerID, "answered", []string{"task_8"}},
 		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.memberID, "clarify", nil},
 	} {
 		status, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+tc.path,
 			map[string]string{"question": tc.question, "personId": tc.personID}, f.member)
+		if tc.state == "missing" {
+			if status != http.StatusNotFound || body["sources"] != nil {
+				t.Fatalf("unavailable project returned records: %s", response.Body.String())
+			}
+			continue
+		}
 		var ids []string
 		sources, _ := body["sources"].([]any)
 		for _, source := range sources {
