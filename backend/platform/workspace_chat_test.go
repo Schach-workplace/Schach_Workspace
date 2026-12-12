@@ -215,6 +215,9 @@ func TestChatNamedOwnerWorkingQuestionsKeepOwnerAndScope(t *testing.T) {
 				taskIDs          []string
 			}{
 				{"which task is Priya Menon doing", scope.unfinished, scope.pending},
+				{"on which task @Priya Menon is working", scope.unfinished, scope.pending},
+				{"On which tasks is Priya Menon working?", scope.unfinished, scope.pending},
+				{"On which task is Priya Menon currently working?", "in progress", scope.inProgress},
 				{"What is Priya working on?", scope.unfinished, scope.pending},
 				{"Priya Menon, what is she working on?", scope.unfinished, scope.pending},
 				{"@Priya Menon what she is doing", scope.unfinished, scope.pending},
@@ -243,7 +246,11 @@ func TestChatNamedOwnerWorkingQuestionsKeepOwnerAndScope(t *testing.T) {
 					}
 				})
 			}
-			for _, question := range []string{"Which task is Unknown Person doing?", "Which tasks is Priya Menon doing in another company?"} {
+			for _, question := range []string{
+				"Which task is Unknown Person doing?",
+				"Which tasks is Priya Menon doing in another company?",
+				"On which tasks is Priya Menon working in another company?",
+			} {
 				_, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+scope.path,
 					map[string]string{"question": question}, f.member)
 				if body["state"] != "clarify" || body["sources"] != nil {
@@ -273,6 +280,8 @@ func TestChatNamedOwnerMentionUsesSelectedVisibleOwner(t *testing.T) {
 		{"/chat", "@Ananya Nair what she is doing", f.peerID, "answered", []string{"task_8", "task_7"}},
 		{"/chat", "@Ananya Nair what she is doing in another company", f.peerID, "clarify", nil},
 		{"/projects/project_from_task/chat", "@Ananya Nair what she is doing in this project", f.peerID, "answered", []string{"task_8"}},
+		{"/projects/project_from_task/chat", "on which task @Ananya Nair is working", f.peerID, "answered", []string{"task_8"}},
+		{"/projects/project_from_task/chat", "on which task @Ananya Nair is working", f.memberID, "clarify", nil},
 		{"/projects/project_hidden/chat", "@Ananya Nair what she is doing", f.peerID, "missing", nil},
 		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.peerID, "answered", []string{"task_8"}},
 		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.memberID, "clarify", nil},

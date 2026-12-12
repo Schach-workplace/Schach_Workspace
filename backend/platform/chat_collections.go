@@ -67,6 +67,7 @@ var chatNamedOwnerPossessive = regexp.MustCompile(`^(.+?) (?:ke|ki|ka) (.+)$`)
 var chatNamedOwnerEnglish = regexp.MustCompile(`^((?:which|what|show me|show|list|how many) .+?) (?:assigned to|owned by|belong to) (.+)$`)
 var chatNamedOwnerOwns = regexp.MustCompile(`^((?:which|what|how many) .+?) does (.+?) own$`)
 var chatNamedOwnerWorkingEnglish = regexp.MustCompile(`^((?:which|what|how many)(?: .+?)?) (?:is|are) (.+?) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
+var chatNamedOwnerWorkingOnFirst = regexp.MustCompile(`^on ((?:which|what|how many) .+?) (?:(?:is|are) (.+?)|(.+?) (?:is|are)) (?:(actively|currently) )?working(?: (.+))?$`)
 var chatNamedOwnerWorkingTopic = regexp.MustCompile(`^(@?[^@,:]+?)[,:]? ((?:which|what|how many)(?: .+?)?) (?:(?:is|are) (?:she|he|they)|(?:she|he|they) (?:is|are)|(?:she|he)['’]s|they['’]re) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
 var chatNamedOwnerWorkingHinglish = regexp.MustCompile(`^(.+?) (kaun se|kaunse|kon se|konse|kaun sa|kaunsa|konsa|kitne|kitni|kya|kis)(?: (.+?))? (?:par kaam )?kar (?:raha|rahi|rahe) (?:hai|hain|he)$`)
 var chatNamedOwnerMentionTasks = regexp.MustCompile(`^(?:(?:which|what|show me|show|list|how many) )?(?:(?:is|are) )?(@[^@]+?) ((?:tasks?|jobs?|work items?|kaam)(?: .*)?)$`)
@@ -87,6 +88,13 @@ func chatNamedOwnerIntent(question string) (mode, reference string) {
 	}
 	if match := chatNamedOwnerWorkingEnglish.FindStringSubmatch(question); match != nil {
 		return chatMatchWorkingOwner(match[2], match[1], match[3], match[4])
+	}
+	if match := chatNamedOwnerWorkingOnFirst.FindStringSubmatch(question); match != nil {
+		name := match[2]
+		if name == "" {
+			name = match[3]
+		}
+		return chatMatchWorkingOwner(name, match[1], match[4], match[5])
 	}
 	if match := chatNamedOwnerWorkingTopic.FindStringSubmatch(question); match != nil {
 		return chatMatchWorkingOwner(match[1], match[2], match[3], match[4])
