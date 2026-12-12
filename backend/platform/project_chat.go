@@ -22,6 +22,7 @@ const workspaceChatRoutingDeadline = 45 * time.Second
 
 var projectChatTaskCode = regexp.MustCompile(`(?i)\b[a-z][a-z0-9]{1,20}-[0-9]+\b`)
 var projectChatWriteVerb = regexp.MustCompile(`^\s*(?:(?:please|can you|could you|would you) )*(?:delete|change|update|send|mark|edit|cancel|create|approve|assign|close|publish)\b`)
+var chatUnsupportedModelScope = regexp.MustCompile(`\b(?:(?:last|previous|prior|past) (?:(?:[0-9]+|one|two|three|few) )?(?:days?|weeks?|months?|quarters?|years?)|yesterday|[0-9]{4}-[0-9]{2}-[0-9]{2}|(?:another|different|other) (?:company|workspace|project))\b`)
 
 const projectChatCountWording = `how many (?:open |pending |active |unfinished )?(?:tasks?|jobs?)(?: (?:are|is))?(?: (?:there|going(?: on)?|ongoing|in progress|pending|left|open|active))?`
 const projectChatPeopleWording = `(?:who (?:is|are) (?:working|assigned)|who works|who's working|which people are working|how many (?:people|peoples|team members)(?: are)? (?:working|assigned))`
@@ -97,8 +98,12 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	mode, taskRef := projectChatIntent(input.Question, previous, snapshot.project.Name)
-	if mode == "" && input.PersonID == "" {
-		mode = s.routeProjectChat(r.Context(), snapshot.access.User.ID, input.Question)
+	if mode == "" {
+		if input.PersonID != "" || strings.Contains(input.Question, "@") {
+			mode, taskRef = s.routeChatOwner(r.Context(), snapshot.access, input)
+		} else {
+			mode = s.routeProjectChat(r.Context(), snapshot.access.User.ID, input.Question)
+		}
 		if mode != "" {
 			fresh, err := s.loadProjectChat(r)
 			if err != nil {
@@ -171,7 +176,14 @@ func (s *Server) loadProjectChat(r *http.Request) (projectChatSnapshot, error) {
 }
 
 func normalizeChatQuestion(question string) string {
-	return strings.ToLower(normalizeWords(strings.TrimRight(strings.TrimSpace(question), "?.!।")))
+	wording := strings.ToLower(normalizeWords(strings.TrimRight(strings.TrimSpace(question), "?.!।")))
+	if rest, ok := strings.CutPrefix(wording, "how may "); ok {
+		subject, _, _ := strings.Cut(rest, " ")
+		if in(subject, "people", "peoples", "team", "task", "tasks", "job", "jobs", "project", "projects") {
+			return "how many " + rest
+		}
+	}
+	return wording
 }
 
 func projectChatIntent(question, previous, projectName string) (string, string) {
@@ -248,6 +260,9 @@ func (s *Server) routeProjectChat(parent context.Context, actor, question string
 }
 
 func projectChatModeAllowed(mode string) bool {
+	if in(mode, "project_people", "task_counts", "project_today") {
+		return true
+	}
 	for _, candidate := range projectChatGroups {
 		if mode == candidate.mode {
 			return true
@@ -256,7 +271,59 @@ func projectChatModeAllowed(mode string) bool {
 	return false
 }
 
+type chatOwnerRouter interface {
+	ProposeChatOwnerQuestion(context.Context, string) (json.RawMessage, error)
+}
+
+func chatOwnerSelectionAllowed(selection string) bool {
+	return in(selection, "pending", "in_progress", "overdue", "blocked", "review", "done", "deadlines", "next_week", "project_today", "task_counts")
+}
+
+func (s *Server) routeChatOwner(ctx context.Context, a *access, input chatQuestion) (string, string) {
+	router, ok := s.opts.ReportQuestionRouter.(chatOwnerRouter)
+	if !ok {
+		return "", ""
+	}
+	before, rest, ok := strings.Cut(normalizeChatQuestion(input.Question), "@")
+	if !ok || strings.Contains(rest, "@") || (before != "" && !strings.HasSuffix(before, " ")) {
+		return "", ""
+	}
+	// Bind the owner before inference. The model only sees the question with
+	// one placeholder and can select a supported task status or date view.
+	var matchedName, suffix string
+	for id, user := range a.Users {
+		if (input.PersonID != "" && id != input.PersonID) || !a.activeUser(id) {
+			continue
+		}
+		name := strings.ToLower(normalizeWords(user.Name))
+		after, found := strings.CutPrefix(rest, name)
+		if name == "" || !found {
+			continue
+		}
+		first, _ := utf8.DecodeRuneInString(after)
+		if after != "" && !strings.ContainsRune(" ,.;!:?)'’", first) {
+			continue
+		}
+		if matchedName != "" {
+			return "", ""
+		}
+		matchedName, suffix = name, after
+	}
+	if matchedName == "" {
+		return "", ""
+	}
+	selection := s.routeChat(ctx, a.User.ID, before+"[person]"+suffix, router.ProposeChatOwnerQuestion, chatOwnerSelectionAllowed)
+	if selection == "" {
+		return "", ""
+	}
+	return "owner_tasks:" + selection, "@" + matchedName
+}
+
 func (s *Server) routeChat(parent context.Context, actor, question string, propose func(context.Context, string) (json.RawMessage, error), allowed func(string) bool) string {
+	// Current snapshots cannot answer historical or cross-scope questions.
+	if chatUnsupportedModelScope.MatchString(normalizeChatQuestion(question)) {
+		return ""
+	}
 	ctx, cancel := context.WithTimeout(parent, workspaceChatRoutingDeadline)
 	defer cancel()
 	if _, busy := s.reportQuestionActors.LoadOrStore(actor, struct{}{}); busy {

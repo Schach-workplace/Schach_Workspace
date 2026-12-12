@@ -102,6 +102,7 @@ func TestChatCountsDistinctPeopleFromVisibleUnfinishedTasks(t *testing.T) {
 		sources              []string
 	}{
 		{"how many peoples are working in this project", "/projects/project_from_task/chat", "2 active people", visible},
+		{"how may peoples are working on this project", "/projects/project_from_task/chat", "2 active people", visible},
 		{"How many people are assigned to this project?", "/projects/project_from_task/chat", "2 active people", visible},
 		{"Is project mein kitne log kaam kar rahe hain?", "/projects/project_from_task/chat", "2 active people", visible},
 		{"How many people are working on the Linked project?", "/chat", "2 active people", visible},
@@ -145,6 +146,9 @@ func TestProjectChatValidatesModelProposalsWithoutUsingThemAsAnswers(t *testing.
 			if question == "Which work is at the handoff stage?" {
 				return json.RawMessage(`{"selection":"review"}`), nil
 			}
+			if question == "What's the size of the crew handling the remaining work?" {
+				return json.RawMessage(`{"selection":"project_people"}`), nil
+			}
 			return json.RawMessage(`{"selection":"review","answer":"invented data"}`), nil
 		},
 	})
@@ -155,7 +159,9 @@ func TestProjectChatValidatesModelProposalsWithoutUsingThemAsAnswers(t *testing.
 		{"Mark QA-8 complete", "clarify", 0},
 		{"i want to see pending task from this project", "answered", 0},
 		{"Which work is at the handoff stage?", "answered", 1},
-		{"Something that needs clarification", "clarify", 2},
+		{"What's the size of the crew handling the remaining work?", "answered", 2},
+		{"Who worked on this project during the previous quarter?", "clarify", 2},
+		{"Something that needs clarification", "clarify", 3},
 	} {
 		status, body, response := req(t, server, http.MethodPost, path, map[string]string{"question": test.question}, f.member)
 		if status != http.StatusOK || body["state"] != test.want || calls != test.calls {

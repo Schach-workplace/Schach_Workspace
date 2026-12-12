@@ -1,12 +1,64 @@
 package platform
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+type chatOwnerRoutingFake struct {
+	reportQuestionRoutingFake
+	propose func(context.Context, string) (json.RawMessage, error)
+}
+
+func (f chatOwnerRoutingFake) ProposeChatOwnerQuestion(ctx context.Context, question string) (json.RawMessage, error) {
+	return f.propose(ctx, question)
+}
+
+func TestChatModelCanSelectTasksForOneVerifiedMention(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	if err := f.db.Model(&User{}).Where("id = ?", f.peerID).Update("name", "Priya Menon").Error; err != nil {
+		t.Fatal(err)
+	}
+	var questions []string
+	server := newReportQuestionRoutingServer(t, f, true, chatOwnerRoutingFake{
+		propose: func(_ context.Context, question string) (json.RawMessage, error) {
+			questions = append(questions, question)
+			if strings.HasPrefix(question, "fabricate") {
+				return json.RawMessage(`{"selection":"pending","answer":"invented data"}`), nil
+			}
+			return json.RawMessage(`{"selection":"pending"}`), nil
+		},
+	})
+	for _, tc := range []struct {
+		question, path, personID, state, passedText string
+		sourceCount                                 int
+	}{
+		{"What's still on @Priya Menon's plate?", "/chat", f.peerID, "answered", "what's still on [person]'s plate", 2},
+		{"What's still on @Priya Menon's plate?", "/projects/project_from_task/chat", "", "answered", "what's still on [person]'s plate", 1},
+		{"What's still on @Priya Menon's plate?", "/chat", f.memberID, "clarify", "", 0},
+		{"What's still on @Unknown Person's plate?", "/chat", "", "clarify", "", 0},
+		{"Compare @Priya Menon and @Unknown Person", "/chat", "", "clarify", "", 0},
+		{"Fabricate data about @Priya Menon please", "/chat", "", "clarify", "fabricate data about [person] please", 0},
+	} {
+		before := len(questions)
+		status, body, response := req(t, server, http.MethodPost, "/api/companies/"+f.company+tc.path,
+			map[string]string{"question": tc.question, "personId": tc.personID}, f.member)
+		sources, _ := body["sources"].([]any)
+		if status != http.StatusOK || body["state"] != tc.state || len(sources) != tc.sourceCount ||
+			strings.Contains(response.Body.String(), "task_hidden") {
+			t.Fatalf("%q returned %s", tc.question, response.Body.String())
+		}
+		got := questions[before:]
+		if tc.passedText == "" && len(got) != 0 || tc.passedText != "" && !slices.Equal(got, []string{tc.passedText}) {
+			t.Fatalf("%q sent model input %q", tc.question, got)
+		}
+	}
+}
 
 func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
 	f := newReportQuestionFixture(t)

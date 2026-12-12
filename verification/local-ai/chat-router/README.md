@@ -2,7 +2,7 @@
 
 This lab trains a QLoRA adapter for `Qwen/Qwen3-4B-Instruct-2507`. Its output is the Workspace chat JSON object `{"selection":"pending"}` or another allowed selection. The application runs the selected read-only query with the caller's permissions. A question that needs an unavailable filter or operation should produce `clarify`.
 
-The synthetic examples cover workspace and project scope in English, Hindi, and Hinglish. The validation and held-out questions use separate wording. The dataset validator checks for repeated questions within each scope and requires every routing label in each split. The routing contract records the two system prompts and their allowed selections from `backend/platform/report_question_ollama.go`.
+The synthetic examples cover workspace and project scope in English, Hindi, and Hinglish. The validation and held-out questions use separate wording. The dataset validator checks for repeated questions within each scope and requires every routing label in each split. The routing contract pins the two system prompts and selection sets used by this training pilot. The serving application has since added project headcount, task totals, due today, and a separate route for explicit people mentions. Measure those capabilities through the Workspace API and browser as part of deployment evaluation.
 
 ## Local pilot
 

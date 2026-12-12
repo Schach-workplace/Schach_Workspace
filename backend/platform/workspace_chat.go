@@ -92,8 +92,10 @@ func (s *Server) workspaceChat(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	mode, reference := workspaceChatIntent(input.Question, previous)
-	if mode == "" && input.PersonID == "" {
-		if router, ok := s.opts.ReportQuestionRouter.(workspaceChatRouter); ok {
+	if mode == "" {
+		if input.PersonID != "" || strings.Contains(input.Question, "@") {
+			mode, reference = s.routeChatOwner(r.Context(), a, input)
+		} else if router, ok := s.opts.ReportQuestionRouter.(workspaceChatRouter); ok {
 			mode = s.routeChat(r.Context(), a.User.ID, input.Question, router.ProposeWorkspaceQuestion, workspaceChatModeAllowed)
 		}
 	}
@@ -132,7 +134,8 @@ func workspaceChatModeAllowed(mode string) bool {
 			return true
 		}
 	}
-	return projectChatModeAllowed(mode)
+	// These reads need a project selected by the user.
+	return !in(mode, "project_people", "task_counts", "project_today") && projectChatModeAllowed(mode)
 }
 
 func workspaceChatIntent(question, previous string) (string, string) {
