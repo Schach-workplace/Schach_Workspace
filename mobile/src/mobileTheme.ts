@@ -1,25 +1,46 @@
 // Shared native presentation only; business state and authority live elsewhere.
 export const colors = {
-  canvas: "#f4f6fa",
+  canvas: "#f7f6f2",
   surface: "#ffffff",
-  text: "#172235",
-  secondary: "#526079",
-  border: "#dce2eb",
-  accent: "#b64b0b",
-  accentSoft: "#fff1e6",
-  error: "#923b32",
-  errorSurface: "#fff1ee",
+  surfaceMuted: "#efefeb",
+  text: "#19251f",
+  secondary: "#4b5851",
+  border: "#d7dbd4",
+  controlBorder: "#818b82",
+  accent: "#a73c12",
+  accentPressed: "#842d0d",
+  accentSoft: "#fff0e5",
+  onAccent: "#ffffff",
+  focus: "#a73c12",
+  error: "#902e29",
+  errorSurface: "#fff0ed",
+  success: "#255b43",
+  successSurface: "#e9f5ec",
+  attention: "#8e2929",
+  disabled: "#59625c",
 } as const;
+export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const metrics = {
   touch: 48,
   input: 52,
   gutter: 20,
   radius: 12,
+  panelRadius: 16,
+  maxContent: 920,
+  maxForm: 560,
 } as const;
 export const typeScale = {
-  heading: 26,
+  display: 34,
+  heading: 30,
   title: 20,
   body: 16,
   support: 14,
   meta: 13,
+} as const;
+export const leading = {
+  heading: 36,
+  title: 27,
+  body: 24,
+  support: 21,
+  meta: 19,
 } as const;

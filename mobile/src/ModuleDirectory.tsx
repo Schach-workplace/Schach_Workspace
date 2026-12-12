@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Action } from "./ConnectUI";
-import { colors, metrics, typeScale } from "./mobileTheme";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { overviewAvailable } from "./overviewModel";
 
 export type ModulePath =
@@ -119,6 +120,12 @@ const personalEntries: Entry[] = [
     group: "Your workspace",
   },
 ];
+const groups = [
+  "Plan & deliver",
+  "Measure & manage",
+  "Learn & grow",
+  "Your workspace",
+];
 export default function ModuleDirectory({
   workReady,
   role,
@@ -131,6 +138,7 @@ export default function ModuleDirectory({
   onAccount: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [focused, setFocused] = useState(false);
   const term = query.trim().toLocaleLowerCase();
   const entries = [
     ...(workReady
@@ -146,93 +154,110 @@ export default function ModuleDirectory({
   );
   return (
     <View style={s.directory}>
-      <View style={s.intro}>
-        <Text style={s.title} accessibilityRole="header">
-          Explore your workspace
-        </Text>
-        <Text style={s.description}>
-          Find the tools you need for your next step.
-        </Text>
+      <ScreenHeading title="Explore your workspace" />
+      <View style={s.searchBlock}>
+        <Text style={s.groupTitle}>Find a module</Text>
+        <View style={s.searchRow}>
+          <TextInput
+            placeholderTextColor={colors.secondary}
+            accessibilityLabel="Search modules"
+            placeholder="Search by name or activity"
+            value={query}
+            onChangeText={setQuery}
+            autoCorrect={false}
+            returnKeyType="search"
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            style={[s.search, focused && s.focus]}
+          />
+          {!!query && (
+            <Action title="Clear search" onPress={() => setQuery("")} />
+          )}
+        </View>
       </View>
-      <TextInput
-        placeholderTextColor="#6b7588"
-        accessibilityLabel="Search modules"
-        placeholder="Search modules or what you want to do"
-        value={query}
-        onChangeText={setQuery}
-        autoCorrect={false}
-        style={s.search}
-      />
-      {!!query && <Action title="Clear search" onPress={() => setQuery("")} />}
       {!workReady && (
-        <Text style={s.description}>
+        <StatusNotice>
           Company tools appear when current company access is available.
-        </Text>
+        </StatusNotice>
       )}
       {entries.length === 0 ? (
-        <View style={s.empty}>
-          <Text style={s.emptyTitle}>No matching modules</Text>
-          <Text style={s.description}>
-            Try another word or clear your search.
-          </Text>
-        </View>
+        <EmptyState
+          title="No matching modules"
+          description="Try another word or clear your search."
+        />
       ) : (
-        [...new Set(entries.map((e) => e.group))].map((group) => (
-          <View key={group} style={s.group}>
-            <Text accessibilityRole="header" style={s.groupTitle}>
-              {group}
-            </Text>
-            <View style={s.card}>
-              {entries
-                .filter((e) => e.group === group)
-                .map((entry) => (
-                  <Pressable
-                    key={entry.path}
-                    accessibilityRole="button"
-                    accessibilityLabel={entry.title}
-                    accessibilityHint={entry.description}
-                    onPress={() =>
-                      entry.path === "/account"
-                        ? onAccount()
-                        : onOpen(entry.path)
-                    }
-                    style={({ pressed }) => [s.row, pressed && s.pressed]}
-                  >
-                    <View style={s.rowBody}>
-                      <Text style={s.rowTitle}>{entry.title}</Text>
-                      <Text style={s.description}>{entry.description}</Text>
-                    </View>
-                    <Text style={s.chevron} accessible={false}>
-                      ›
-                    </Text>
-                  </Pressable>
-                ))}
+        groups
+          .filter((group) => entries.some((entry) => entry.group === group))
+          .map((group) => (
+            <View key={group} style={s.group}>
+              <Text accessibilityRole="header" style={s.groupTitle}>
+                {group}
+              </Text>
+              <View style={s.card}>
+                {entries
+                  .filter((e) => e.group === group)
+                  .map((entry, index) => (
+                    <Pressable
+                      key={entry.path}
+                      accessibilityRole="button"
+                      accessibilityLabel={entry.title}
+                      accessibilityHint={entry.description}
+                      onPress={() =>
+                        entry.path === "/account"
+                          ? onAccount()
+                          : onOpen(entry.path)
+                      }
+                      style={({ pressed }) => [
+                        s.row,
+                        index > 0 && s.divider,
+                        pressed && s.pressed,
+                      ]}
+                    >
+                      <View style={s.rowBody}>
+                        <Text style={s.rowTitle}>{entry.title}</Text>
+                        <Text style={s.description}>{entry.description}</Text>
+                      </View>
+                      <Text style={s.chevron} accessible={false}>
+                        ›
+                      </Text>
+                    </Pressable>
+                  ))}
+              </View>
             </View>
-          </View>
-        ))
+          ))
       )}
     </View>
   );
 }
 const s = StyleSheet.create({
-  directory: { gap: 16 },
-  intro: { gap: 8, paddingTop: 8 },
-  title: { fontSize: typeScale.heading, color: colors.text, fontWeight: "700" },
+  directory: { gap: space.lg },
+  searchBlock: { gap: space.sm },
+  searchRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.sm,
+  },
   description: {
     fontSize: typeScale.support,
     color: colors.secondary,
-    lineHeight: 21,
+    lineHeight: leading.support,
   },
   search: {
     minHeight: metrics.input,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 180,
+    minWidth: 0,
     backgroundColor: colors.surface,
     padding: 14,
     borderRadius: metrics.radius,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.controlBorder,
     color: colors.text,
     fontSize: typeScale.body,
   },
+  focus: { borderColor: colors.focus },
   group: { gap: 10 },
   groupTitle: {
     fontSize: typeScale.support,
@@ -240,7 +265,7 @@ const s = StyleSheet.create({
     fontWeight: "700",
   },
   card: {
-    borderRadius: 16,
+    borderRadius: metrics.panelRadius,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
@@ -252,22 +277,10 @@ const s = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
-  rowBody: { flex: 1, gap: 5 },
+  divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  rowBody: { flex: 1, minWidth: 0, gap: space.xs },
   rowTitle: { fontSize: typeScale.body, fontWeight: "600", color: colors.text },
   chevron: { fontSize: 26, color: colors.secondary },
   pressed: { backgroundColor: colors.accentSoft },
-  empty: {
-    padding: 20,
-    gap: 10,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
-  },
-  emptyTitle: {
-    fontSize: typeScale.title,
-    fontWeight: "600",
-    color: colors.text,
-  },
 });

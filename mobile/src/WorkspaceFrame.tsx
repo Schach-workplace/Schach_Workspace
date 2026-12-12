@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
-import { colors, metrics, typeScale } from "./mobileTheme";
+import { StatusNotice } from "./MobileUI";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 export interface WorkspaceFrameProps {
   children: ReactNode;
@@ -33,6 +34,8 @@ export default function WorkspaceFrame({
   onSwitchCompany,
   onDismissError,
 }: WorkspaceFrameProps) {
+  const companyName =
+    companies.find((entry) => entry.id === company)?.name ?? "Workspace";
   return (
     <SafeAreaView
       edges={
@@ -43,16 +46,37 @@ export default function WorkspaceFrame({
       style={s.root}
     >
       <View style={s.header}>
-        {/* One compact line: current company and person. The switcher only
-            appears when there is more than one company to switch between. */}
-        <Text style={s.brand} accessibilityRole="header" numberOfLines={1}>
-          {companies.find((c) => c.id === company)?.name ?? "Workspace"}
-        </Text>
-        {!!userName && (
-          <Text style={s.user} numberOfLines={1}>
-            {userName}
-          </Text>
-        )}
+        <View style={s.identity}>
+          <View
+            style={s.companyMark}
+            accessible={false}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <Text style={s.companyMarkText} maxFontSizeMultiplier={1.4}>
+              {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
+            </Text>
+          </View>
+          <View style={s.identityText}>
+            <Text
+              style={s.brand}
+              accessibilityRole="header"
+              accessibilityLabel={companyName}
+              numberOfLines={2}
+            >
+              {companyName}
+            </Text>
+            {!!userName && (
+              <Text
+                style={s.user}
+                accessibilityLabel={userName}
+                numberOfLines={2}
+              >
+                {userName}
+              </Text>
+            )}
+          </View>
+        </View>
         {companies.length > 1 && (
           <ScrollView
             horizontal
@@ -67,12 +91,15 @@ export default function WorkspaceFrame({
                 accessibilityHint="Switch company workspace"
                 accessibilityState={{ selected: company === c.id }}
                 onPress={() => onSwitchCompany(c.id)}
-                hitSlop={4}
-                style={[s.company, company === c.id && s.activeCompany]}
+                style={({ pressed }) => [
+                  s.company,
+                  company === c.id && s.activeCompany,
+                  pressed && s.pressed,
+                ]}
               >
                 <Text
                   style={[s.companyText, company === c.id && s.activeText]}
-                  numberOfLines={1}
+                  numberOfLines={2}
                 >
                   {company === c.id ? "✓ " : ""}
                   {c.name}
@@ -84,10 +111,12 @@ export default function WorkspaceFrame({
       </View>
       {!!error && (
         <View style={s.error}>
-          <Text style={s.errorText} accessibilityRole="alert">
+          <StatusNotice
+            tone="error"
+            action={<Action title="Dismiss error" onPress={onDismissError} />}
+          >
             {error}
-          </Text>
-          <Action title="Dismiss error" onPress={onDismissError} />
+          </StatusNotice>
         </View>
       )}
       {foreground || preserveMounted ? (
@@ -102,7 +131,9 @@ export default function WorkspaceFrame({
         >
           {scroll ? (
             <ScrollView
+              automaticallyAdjustKeyboardInsets
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               contentContainerStyle={s.body}
             >
               {children}
@@ -112,9 +143,11 @@ export default function WorkspaceFrame({
           )}
         </View>
       ) : (
-        <Text style={s.notice}>
-          Return to the app to check current company access.
-        </Text>
+        <View style={s.notice}>
+          <StatusNotice>
+            Return to the app to check current company access.
+          </StatusNotice>
+        </View>
       )}
     </SafeAreaView>
   );
@@ -123,18 +156,46 @@ export default function WorkspaceFrame({
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
   header: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxContent,
     paddingHorizontal: metrics.gutter,
     paddingTop: 8,
     paddingBottom: 10,
-    gap: 2,
+    gap: space.xs,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  brand: { fontSize: typeScale.title, fontWeight: "700", color: colors.text },
-  user: { fontSize: typeScale.support, color: colors.secondary },
+  identity: { flexDirection: "row", alignItems: "center", gap: space.md },
+  identityText: { flex: 1, minWidth: 0 },
+  companyMark: {
+    minHeight: 40,
+    minWidth: 40,
+    padding: space.xs,
+    borderRadius: metrics.radius,
+    backgroundColor: colors.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  companyMarkText: {
+    color: colors.accent,
+    fontSize: typeScale.title,
+    fontWeight: "700",
+  },
+  brand: {
+    fontSize: typeScale.title,
+    lineHeight: leading.title,
+    fontWeight: "700",
+    color: colors.text,
+  },
+  user: {
+    fontSize: typeScale.support,
+    lineHeight: leading.support,
+    color: colors.secondary,
+  },
   companies: { gap: 8, paddingTop: 8, alignItems: "center" },
   company: {
-    minHeight: 40,
+    minHeight: metrics.touch,
     minWidth: metrics.touch,
     maxWidth: 240,
     paddingHorizontal: 12,
@@ -143,7 +204,7 @@ const s = StyleSheet.create({
     backgroundColor: colors.canvas,
     justifyContent: "center",
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.controlBorder,
   },
   activeCompany: {
     backgroundColor: colors.accentSoft,
@@ -156,19 +217,32 @@ const s = StyleSheet.create({
     flexShrink: 1,
   },
   activeText: { color: colors.accent },
+  pressed: { backgroundColor: colors.accentSoft },
   content: { flex: 1, backgroundColor: colors.canvas },
-  body: { padding: metrics.gutter, paddingBottom: 28, gap: 8 },
-  flexBody: { flex: 1, paddingHorizontal: metrics.gutter, paddingBottom: 8 },
-  error: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 8,
-    backgroundColor: colors.errorSurface,
+  body: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxContent,
+    padding: metrics.gutter,
+    paddingBottom: space.xxl,
+    gap: space.sm,
   },
-  errorText: { color: colors.error, fontSize: typeScale.support },
+  flexBody: {
+    flex: 1,
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxContent,
+    paddingHorizontal: metrics.gutter,
+    paddingBottom: space.sm,
+  },
+  error: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxContent,
+    paddingHorizontal: metrics.gutter,
+    paddingVertical: space.sm,
+  },
   notice: {
     padding: metrics.gutter,
-    fontSize: typeScale.body,
-    color: colors.secondary,
   },
 });

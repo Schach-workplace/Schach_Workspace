@@ -1,6 +1,6 @@
 import KeyboardFrame from "./KeyboardFrame";
-import { colors, metrics, typeScale } from "./mobileTheme";
-import type { ReactNode } from "react";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+import { useState, type ReactNode } from "react";
 import {
   Modal,
   Pressable,
@@ -31,6 +31,10 @@ export function Action({
   disabled = false,
   primary = false,
   selected = false,
+  busy = false,
+  expanded,
+  accessibilityLabel,
+  testID,
   quiet,
   style,
 }: {
@@ -39,24 +43,35 @@ export function Action({
   disabled?: boolean;
   primary?: boolean;
   selected?: boolean;
+  busy?: boolean;
+  expanded?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
   quiet?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const [focused, setFocused] = useState(false);
   const plain = quiet ?? (!primary && !selected && isQuietAction(title));
+  const unavailable = disabled || busy;
   return (
     <Pressable
+      testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={title}
-      accessibilityState={{ disabled, selected }}
-      disabled={disabled}
+      accessibilityLabel={accessibilityLabel ?? title}
+      accessibilityState={{ disabled: unavailable, selected, busy, expanded }}
+      disabled={unavailable}
       onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
       style={({ pressed }) => [
         ui.action,
         !plain && !primary && !selected && ui.secondary,
         primary && ui.primary,
         selected && ui.selected,
         style,
-        (disabled || pressed) && { opacity: disabled ? 0.45 : 0.7 },
+        pressed && (primary && !selected ? ui.primaryPressed : ui.pressed),
+        unavailable && ui.disabled,
+        focused && !unavailable && (primary ? ui.primaryFocus : ui.actionFocus),
       ]}
     >
       <Text
@@ -64,8 +79,9 @@ export function Action({
           ui.actionText,
           !plain && !primary && !selected && ui.secondaryText,
           plain && ui.quietText,
-          primary && { color: "#fff" },
-          selected && { color: "#a8480f" },
+          primary && ui.primaryText,
+          selected && ui.quietText,
+          unavailable && ui.disabledText,
         ]}
       >
         {title}
@@ -106,20 +122,23 @@ export function Sheet({
   return (
     <Modal
       visible
-      animationType="slide"
+      animationType="none"
       presentationStyle="pageSheet"
       onRequestClose={() => {
         if (!busy) onClose();
       }}
     >
-      <SafeAreaView style={ui.sheet}>
+      <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
         <KeyboardFrame enabled={keyboard}>
           <View style={[ui.header, ui.sheetHeader]}>
-            <Text style={ui.title}>{title}</Text>
+            <Text style={ui.title} accessibilityRole="header">
+              {title}
+            </Text>
             <Action title="Close" disabled={busy} onPress={onClose} />
           </View>
           {scroll ? (
             <ScrollView
+              keyboardDismissMode="on-drag"
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={ui.sheetBody}
             >
@@ -134,9 +153,16 @@ export function Sheet({
   );
 }
 export const ui = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: "#fff" },
-  sheetBody: { padding: 18, gap: 14 },
-  sheetHeader: { paddingHorizontal: 18, paddingTop: 16 },
+  sheet: { flex: 1, backgroundColor: colors.surface },
+  sheetBody: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxForm,
+    padding: metrics.gutter,
+    paddingBottom: space.xxl,
+    gap: space.lg,
+  },
+  sheetHeader: { paddingHorizontal: metrics.gutter, paddingTop: space.lg },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -145,7 +171,7 @@ export const ui = StyleSheet.create({
     paddingVertical: 12,
     flexWrap: "wrap",
     borderBottomWidth: 1,
-    borderBottomColor: "#e9ebef",
+    borderBottomColor: colors.border,
   },
   title: {
     fontSize: typeScale.title,
@@ -156,7 +182,7 @@ export const ui = StyleSheet.create({
   subtitle: {
     fontSize: typeScale.support,
     color: colors.secondary,
-    lineHeight: 21,
+    lineHeight: leading.support,
   },
   action: {
     minHeight: metrics.touch,
@@ -164,8 +190,11 @@ export const ui = StyleSheet.create({
     flexShrink: 1,
     justifyContent: "center",
     alignItems: "center",
-    paddingHorizontal: 13,
-    borderRadius: 8,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: metrics.radius,
+    borderWidth: 1,
+    borderColor: "transparent",
   },
   actionText: {
     fontSize: typeScale.support,
@@ -175,15 +204,25 @@ export const ui = StyleSheet.create({
     color: colors.secondary,
   },
   primary: { backgroundColor: colors.accent },
+  primaryPressed: { backgroundColor: colors.accentPressed },
+  primaryText: { color: colors.onAccent },
+  primaryFocus: { borderColor: colors.text },
+  actionFocus: { borderColor: colors.focus },
+  pressed: { backgroundColor: colors.accentSoft },
+  disabled: {
+    backgroundColor: colors.surfaceMuted,
+    borderColor: colors.border,
+  },
+  disabledText: { color: colors.disabled },
   selected: {
-    backgroundColor: "#fff1e5",
+    backgroundColor: colors.accentSoft,
     borderWidth: 1,
-    borderColor: "#f2c7a4",
+    borderColor: colors.accent,
   },
   secondary: {
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.controlBorder,
   },
   secondaryText: { color: colors.text },
   quietText: { color: colors.accent },
@@ -199,9 +238,13 @@ export const ui = StyleSheet.create({
     borderRadius: 13,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#f5e9df",
+    backgroundColor: colors.accentSoft,
   },
-  avatarText: { fontSize: 13, fontWeight: "700", color: "#7a5434" },
+  avatarText: {
+    fontSize: typeScale.meta,
+    fontWeight: "700",
+    color: colors.accent,
+  },
   conversation: {
     paddingVertical: 16,
     paddingHorizontal: 12,
@@ -209,7 +252,7 @@ export const ui = StyleSheet.create({
     gap: 13,
     alignItems: "center",
     borderBottomWidth: 1,
-    borderBottomColor: "#f0f1f4",
+    borderBottomColor: colors.border,
   },
   name: { fontSize: typeScale.body, fontWeight: "600", color: colors.text },
   empty: {
@@ -222,9 +265,9 @@ export const ui = StyleSheet.create({
   input: {
     minHeight: metrics.input,
     borderWidth: 1,
-    borderColor: "#e4e8ee",
-    backgroundColor: "#fcfcfd",
-    borderRadius: 10,
+    borderColor: colors.controlBorder,
+    backgroundColor: colors.surface,
+    borderRadius: metrics.radius,
     padding: 12,
     fontSize: typeScale.body,
     color: colors.text,
@@ -233,8 +276,8 @@ export const ui = StyleSheet.create({
   composer: {
     paddingTop: 10,
     borderTopWidth: 1,
-    borderTopColor: "#e9ebef",
-    backgroundColor: "#fff",
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
   },
   history: { flex: 1 },
   historyBody: { paddingVertical: 14, gap: 16 },
@@ -242,38 +285,43 @@ export const ui = StyleSheet.create({
   bubble: {
     borderRadius: 12,
     borderTopLeftRadius: 0,
-    backgroundColor: "#f1f3f6",
+    backgroundColor: colors.surfaceMuted,
     padding: 13,
     marginTop: 6,
   },
-  ownBubble: { backgroundColor: "#fff2e8" },
-  body: { fontSize: typeScale.body, lineHeight: 24, color: colors.text },
-  metadata: { fontSize: 13, color: "#5f6b7d" },
+  ownBubble: { backgroundColor: colors.accentSoft },
+  body: {
+    fontSize: typeScale.body,
+    lineHeight: leading.body,
+    color: colors.text,
+  },
+  metadata: { fontSize: typeScale.meta, color: colors.secondary },
   error: {
-    color: "#9a3f35",
-    backgroundColor: "#fff4f1",
+    color: colors.error,
+    backgroundColor: colors.errorSurface,
+    borderRadius: metrics.radius,
     padding: 12,
     fontSize: 13,
   },
   badge: {
-    backgroundColor: "#b9520c",
+    backgroundColor: colors.attention,
     borderRadius: 12,
     paddingHorizontal: 7,
     paddingVertical: 3,
-    color: "#fff",
+    color: colors.onAccent,
     fontSize: 13,
   },
   section: { gap: 10, paddingVertical: 12 },
   quote: {
     padding: 12,
     borderLeftWidth: 3,
-    borderLeftColor: "#e99458",
-    backgroundColor: "#fff7f0",
+    borderLeftColor: colors.accent,
+    backgroundColor: colors.accentSoft,
   },
   day: {
     textAlign: "center",
     fontSize: 13,
-    color: "#5f6b7d",
+    color: colors.secondary,
     paddingVertical: 8,
   },
 });
