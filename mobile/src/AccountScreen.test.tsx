@@ -3,7 +3,10 @@ import AccountScreen from "./AccountScreen";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-const runtime = vi.hoisted(() => ({ go: false }));
+const runtime = vi.hoisted(() => ({
+  go: false,
+  request: vi.fn(async () => ({ devices: [] })),
+}));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => runtime.go }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -16,7 +19,9 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: any) => createElement("div", {}, children),
   styles: {},
 }));
-vi.mock("./client", () => ({ client: { generation: 1 } }));
+vi.mock("./client", () => ({
+  client: { generation: 1, request: runtime.request },
+}));
 vi.mock("./ConnectUI", () => ({
   ui: {},
   Action: ({ title, onPress }: any) =>
@@ -48,9 +53,32 @@ it("preserves privacy, quiet-hours, devices, authenticator and sign-out controls
     expect(text).toContain(expected);
   expect(c.querySelector('[aria-label="Quiet hours start"]')).not.toBeNull();
   expect(
+    text.indexOf("Quiet hours save"),
+  ).toBeLessThan(text.indexOf("Mute this company"));
+  expect(
     c.querySelector('[aria-label="Current password for authenticator"]'),
   ).not.toBeNull();
   await act(async () => r.unmount());
+});
+
+it("shows an empty device result only after the user requests their devices", async () => {
+  runtime.go = false;
+  runtime.request.mockClear();
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  try {
+    await act(async () => root.render(createElement(AccountScreen)));
+    expect(c.textContent).not.toContain("No devices are registered");
+    const action = [...c.querySelectorAll("button")].find(
+      (button) => button.textContent === "List my registered devices",
+    );
+    await act(async () => action?.click());
+    expect(runtime.request).toHaveBeenCalledWith("/devices", "GET", undefined);
+    expect(c.textContent).toContain("No devices are registered to this account");
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 it("Expo Go explains unavailable push while keeping account security and device controls", async () => {
   runtime.go = true;

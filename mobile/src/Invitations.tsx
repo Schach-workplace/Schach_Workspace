@@ -8,6 +8,7 @@ import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
+import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 
 export interface Invitation {
   id: string;
@@ -59,26 +60,44 @@ export function MyInvitations({ empty }: { empty?: string }) {
   const [rows, setRows] = useState<Invitation[]>([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const load = useCallback(
-    () =>
-      client
-        .request<{ invitations: Invitation[] }>("/invitations")
-        .then((r) => setRows(r.invitations ?? []))
-        .catch(() => setRows([])),
-    [],
-  );
+  const [reading, setReading] = useState(true);
+  const [readError, setReadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const load = () => {
+    setReading(true);
+    setReadError(false);
+    setAttempt((value) => value + 1);
+  };
   useEffect(() => {
     let live = true;
     void client
       .request<{ invitations: Invitation[] }>("/invitations")
       .then((r) => live && setRows(r.invitations ?? []))
-      .catch(() => live && setRows([]));
+      .catch(() => {
+        if (live) {
+          setRows([]);
+          setReadError(true);
+        }
+      })
+      .finally(() => live && setReading(false));
     return () => {
       live = false;
     };
-  }, []);
-  if (!rows.length)
-    return empty ? <Text style={copyStyle.text}>{empty}</Text> : null;
+  }, [attempt]);
+  if (!rows.length) {
+    if (!empty) return null;
+    if (reading) return <StatusNotice>Checking your invitations…</StatusNotice>;
+    if (readError)
+      return (
+        <StatusNotice
+          tone="error"
+          action={<Action title="Retry invitations" onPress={load} />}
+        >
+          Unable to check invitations.
+        </StatusNotice>
+      );
+    return <EmptyState title="No pending invitations" description={empty} />;
+  }
   return (
     <View style={[copyStyle.stack, { marginBottom: 8 }]}>
       <Text style={ui.title} accessibilityRole="header">
@@ -101,7 +120,7 @@ export function MyInvitations({ empty }: { empty?: string }) {
           <View style={ui.row}>
             <Action
               title="Decline"
-              disabled={!!busy}
+              disabled={!!busy || reading}
               onPress={() => {
                 setBusy(i.id);
                 setError("");
@@ -117,7 +136,7 @@ export function MyInvitations({ empty }: { empty?: string }) {
             <Action
               primary
               title={busy === i.id ? "Joining…" : "Accept and join"}
-              disabled={!!busy}
+              disabled={!!busy || reading}
               onPress={() => {
                 setBusy(i.id);
                 setError("");
@@ -152,13 +171,11 @@ export function NoCompanyScreen() {
         contentContainerStyle={{ padding: metrics.gutter, gap: 16 }}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={[ui.title, { fontSize: 24 }]} accessibilityRole="header">
-          Join a company
-        </Text>
-        <Text style={ui.subtitle}>
-          Accept an invitation to open its workspace.
-        </Text>
-        <MyInvitations empty="No invitations are waiting. Ask your company administrator to invite this email address." />
+        <ScreenHeading
+          title="Join a company"
+          description="Accept an invitation to open its workspace."
+        />
+        <MyInvitations empty="Ask your company administrator to invite this email address." />
         <Action
           title="Sign out"
           onPress={async () => {

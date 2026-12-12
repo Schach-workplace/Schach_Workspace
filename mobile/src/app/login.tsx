@@ -1,27 +1,33 @@
 import { Action, ui } from "../ConnectUI";
 import { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Text, TextInput, View } from "react-native";
 import { client, NativeApiError } from "../client";
-import { configuredServer, serverHost } from "../serverConfig";
+import {
+  configuredServer,
+  expoGoServerPinned,
+  serverHost,
+} from "../serverConfig";
 import { useWorkspace } from "../Workspace";
-import LoginFrame from "../LoginFrame";
+import LoginFrame, { LoginHeading, loginUI } from "../LoginFrame";
 import ForgotPassword from "../ForgotPassword";
 import PasswordInput from "../PasswordInput";
-import { colors, typeScale } from "../mobileTheme";
-import { copy as copyStyle } from "../copy";
+import { colors } from "../mobileTheme";
 export default function Login() {
   const w = useWorkspace();
   // Distribution builds sign in to the configured server; only development
   // builds may type a server (or override the configured one).
   const configured = configuredServer();
-  const dev = typeof __DEV__ !== "undefined" && __DEV__;
+  const dev =
+    typeof __DEV__ !== "undefined" && __DEV__ && !expoGoServerPinned();
   const [custom, setCustom] = useState(!configured);
   const [endpoint, setEndpoint] = useState(client.endpoint || configured);
   const server = custom ? endpoint : configured;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [verification, setVerification] = useState<"authenticator" | "recovery" | null>(null);
+  const [verification, setVerification] = useState<
+    "authenticator" | "recovery" | null
+  >(null);
   const [verificationCode, setVerificationCode] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
@@ -48,9 +54,10 @@ export default function Login() {
     setVerificationCode("");
     w.setError("");
   }
-  const codeReady = verification === "authenticator"
-    ? /^\d{6}$/.test(verificationCode)
-    : !!verificationCode;
+  const codeReady =
+    verification === "authenticator"
+      ? /^\d{6}$/.test(verificationCode)
+      : !!verificationCode;
   async function submit() {
     if (pending.current || (verification && !codeReady)) return;
     pending.current = true;
@@ -72,7 +79,10 @@ export default function Login() {
           changeVerification("authenticator");
           return;
         }
-        if (verification && ["invalid_credentials", "inactive_account"].includes(error.code)) {
+        if (
+          verification &&
+          ["invalid_credentials", "inactive_account"].includes(error.code)
+        ) {
           changeVerification(null);
           setPassword("");
         } else if (error.code === "invalid_mfa") {
@@ -98,89 +108,112 @@ export default function Login() {
     );
   if (verification) {
     const authenticator = verification === "authenticator";
+    const codeLabel = authenticator ? "Authenticator code" : "Recovery code";
     return (
       <LoginFrame>
-        <Text accessibilityRole="header" style={s.label}>Verify your sign-in</Text>
-        <Text style={s.hint}>
-          {authenticator
-            ? "Enter the six-digit code from your authenticator app."
-            : "Enter one of your single-use recovery codes."}
-        </Text>
-        <Text style={s.label}>{authenticator ? "Authenticator code" : "Recovery code"}</Text>
-        <TextInput
-          key={verification}
-          placeholderTextColor="#6b7588"
-          style={ui.input}
-          accessibilityLabel={authenticator ? "Authenticator code" : "Recovery code"}
-          autoComplete={authenticator ? "one-time-code" : "off"}
-          textContentType={authenticator ? "oneTimeCode" : "none"}
-          keyboardType={authenticator ? "number-pad" : "default"}
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry={!authenticator}
-          editable={!busy}
-          value={verificationCode}
-          onChangeText={(value) =>
-            setVerificationCode(authenticator
-              ? value.replace(/\D/g, "").slice(0, 6)
-              : value.trim().toLowerCase().slice(0, 32))
+        <LoginHeading
+          title="Verify your sign-in"
+          description={
+            authenticator
+              ? "Enter the six-digit code from your authenticator app."
+              : "Enter one of your single-use recovery codes."
           }
         />
-        <Action
-          primary
-          title={busy ? "Signing in…" : "Verify and sign in"}
-          disabled={busy || !codeReady}
-          onPress={() => void submit()}
-        />
-        <Action
-          quiet
-          title={authenticator ? "Use a recovery code" : "Use an authenticator code"}
-          disabled={busy}
-          onPress={() => changeVerification(authenticator ? "recovery" : "authenticator")}
-        />
-        <Action
-          quiet
-          title="Back to sign in"
-          disabled={busy}
-          onPress={() => {
-            setPassword("");
-            changeVerification(null);
-          }}
-        />
-        {!!w.error && <Text style={ui.error} accessibilityRole="alert">{w.error}</Text>}
+        <View style={loginUI.field}>
+          <Text style={loginUI.label}>{codeLabel}</Text>
+          <TextInput
+            key={verification}
+            placeholderTextColor={colors.secondary}
+            style={[ui.input, loginUI.input]}
+            accessibilityLabel={codeLabel}
+            autoComplete={authenticator ? "one-time-code" : "off"}
+            textContentType={authenticator ? "oneTimeCode" : "none"}
+            keyboardType={authenticator ? "number-pad" : "default"}
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry={!authenticator}
+            editable={!busy}
+            value={verificationCode}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+            onChangeText={(value) =>
+              setVerificationCode(
+                authenticator
+                  ? value.replace(/\D/g, "").slice(0, 6)
+                  : value.trim().toLowerCase().slice(0, 32),
+              )
+            }
+          />
+          {!!w.error && (
+            <Text
+              style={[ui.error, loginUI.feedback]}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+            >
+              {w.error}
+            </Text>
+          )}
+        </View>
+        <View style={loginUI.actions}>
+          <Action
+            primary
+            busy={busy}
+            title={busy ? "Signing in…" : "Verify and sign in"}
+            disabled={!codeReady}
+            onPress={() => void submit()}
+          />
+          <Action
+            title={
+              authenticator
+                ? "Use a recovery code"
+                : "Use an authenticator code"
+            }
+            disabled={busy}
+            onPress={() =>
+              changeVerification(authenticator ? "recovery" : "authenticator")
+            }
+          />
+          <Action
+            quiet
+            title="Back to sign in"
+            disabled={busy}
+            onPress={() => {
+              setPassword("");
+              changeVerification(null);
+            }}
+          />
+        </View>
       </LoginFrame>
     );
   }
   return (
     <LoginFrame>
-      {custom && <Text style={s.label}>Company server</Text>}
-      {custom ? (
-        <TextInput
-          placeholderTextColor="#6b7588"
-          style={ui.input}
-          accessibilityLabel="Company server"
-          placeholder="https://workspace.example.in"
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!busy}
-          value={endpoint}
-          onChangeText={setEndpoint}
-        />
-      ) : (
-        <Text style={serverStyle}>{serverHost(configured)}</Text>
+      <LoginHeading
+        title="Sign in to Workspace"
+        description="Use your company email and password."
+      />
+      {custom && (
+        <View style={loginUI.field}>
+          <Text style={loginUI.label}>Company server</Text>
+          <TextInput
+            placeholderTextColor={colors.secondary}
+            style={[ui.input, loginUI.input]}
+            accessibilityLabel="Company server"
+            placeholder="https://workspace.example.in"
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!busy}
+            value={endpoint}
+            keyboardType="url"
+            onChangeText={setEndpoint}
+          />
+        </View>
       )}
-      {!custom && dev && (
-        <Action
-          title="Use a different server"
-          disabled={busy}
-          onPress={() => setCustom(true)}
-        />
-      )}
-      <View style={copyStyle.stack}>
-        <Text style={s.label}>Email</Text>
+      <View style={loginUI.field}>
+        <Text style={loginUI.label}>Email</Text>
         <TextInput
-          placeholderTextColor="#6b7588"
-          style={ui.input}
+          placeholderTextColor={colors.secondary}
+          style={[ui.input, loginUI.input]}
           accessibilityLabel="Email"
           placeholder="you@company.com"
           autoComplete="username"
@@ -193,8 +226,8 @@ export default function Login() {
           onChangeText={setEmail}
         />
       </View>
-      <View style={copyStyle.stack}>
-        <Text style={s.label}>Password</Text>
+      <View style={loginUI.field}>
+        <Text style={loginUI.label}>Password</Text>
         <PasswordInput
           accessibilityLabel="Password"
           placeholder="Your password"
@@ -203,41 +236,50 @@ export default function Login() {
           editable={!busy}
           value={password}
           onChangeText={setPassword}
+          style={loginUI.input}
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
         />
       </View>
-      <Action
-        primary
-        disabled={busy}
-        title={busy ? "Signing in…" : "Sign in"}
-        onPress={() => void submit()}
-      />
-      {!!resetServer && resetServer === server.trim() && (
-        <Action
-          title="Forgot password?"
-          quiet
-          disabled={busy}
-          onPress={() => setForgot(true)}
-        />
-      )}
       {!!w.error && (
-        <Text style={ui.error} accessibilityRole="alert">
+        <Text
+          style={[ui.error, loginUI.feedback]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
           {w.error}
         </Text>
+      )}
+      <View style={loginUI.actions}>
+        <Action
+          primary
+          busy={busy}
+          title={busy ? "Signing in…" : "Sign in"}
+          onPress={() => void submit()}
+        />
+        {!!resetServer && resetServer === server.trim() && (
+          <Action
+            title="Forgot password?"
+            quiet
+            disabled={busy}
+            onPress={() => setForgot(true)}
+          />
+        )}
+      </View>
+      {!custom && (
+        <View style={loginUI.server}>
+          <Text style={loginUI.label}>Company server</Text>
+          <Text style={ui.subtitle}>{serverHost(configured)}</Text>
+          {dev && (
+            <Action
+              title="Use a different server"
+              quiet
+              disabled={busy}
+              onPress={() => setCustom(true)}
+            />
+          )}
+        </View>
       )}
     </LoginFrame>
   );
 }
-const serverStyle = {
-  fontSize: typeScale.support,
-  color: colors.secondary,
-  marginBottom: 6,
-};
-const s = StyleSheet.create({
-  label: { fontSize: typeScale.support, color: colors.text, fontWeight: "600" },
-  hint: {
-    fontSize: typeScale.support,
-    color: colors.secondary,
-    lineHeight: 21,
-    marginTop: 6,
-  },
-});

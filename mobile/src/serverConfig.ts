@@ -5,6 +5,10 @@
 export function configuredServer(): string {
   return (process.env.EXPO_PUBLIC_SERVER_URL ?? "").trim();
 }
+
+export function expoGoServerPinned(): boolean {
+  return process.env.EXPO_PUBLIC_EXPO_GO_SERVER_PIN === "1";
+}
 export function serverHost(server: string): string {
   try {
     return new URL(server).host || server;

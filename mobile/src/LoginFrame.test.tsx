@@ -5,7 +5,8 @@ import { expect, it, vi } from "vitest";
 import LoginFrame from "./LoginFrame";
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s },
-  View: ({ children }: any) => createElement("div", {}, children),
+  View: ({ children, style, testID }: any) =>
+    createElement("div", { style, "data-testid": testID }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   ScrollView: ({
     children,
@@ -47,6 +48,11 @@ it("keeps all sign-in fields and the submit action in one safe-area keyboard-awa
     ).toBe("Sign in");
     expect(c.querySelector('[data-grow="1"]')).not.toBeNull();
     expect(c.textContent).toContain("Workspace");
+    const wordmark = c.querySelector<HTMLElement>(
+      '[data-testid="workspace-wordmark"]',
+    );
+    expect(wordmark?.style.justifyContent).toBe("center");
+    expect(wordmark?.style.alignItems).toBe("center");
   } finally {
     await act(async () => root.unmount());
   }

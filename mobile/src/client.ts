@@ -1,6 +1,7 @@
 import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
 import * as SecureStore from "expo-secure-store";
 import { authorizedSource } from "../../shared/communication/history";
+import { configuredServer, expoGoServerPinned } from "./serverConfig";
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
@@ -50,6 +51,18 @@ export class NativeClient {
       );
     return u.origin;
   }
+  private configuredOrigin() {
+    return expoGoServerPinned() ? this.address(configuredServer()) : "";
+  }
+  private requestAddress(endpoint: string) {
+    const origin = this.address(endpoint);
+    const configured = this.configuredOrigin();
+    if (configured && configured !== origin)
+      throw new Error(
+        "Open Expo Go with the Workspace server you want to use.",
+      );
+    return origin;
+  }
   private persist(generation: number, token: string, endpoint: string) {
     this.vault = this.vault
       .catch(() => {})
@@ -68,8 +81,11 @@ export class NativeClient {
     ]);
     if (current !== this.generation) return;
     try {
-      this.endpoint = endpoint ? this.address(endpoint) : "";
-      this.token = this.endpoint ? (token ?? "") : "";
+      const configured = this.configuredOrigin();
+      const stored = endpoint ? this.address(endpoint) : "";
+      this.endpoint = configured || stored;
+      this.token = stored && stored === this.endpoint ? (token ?? "") : "";
+      if (!this.token) this.userId = "";
     } catch {
       this.token = "";
       this.endpoint = "";
@@ -83,10 +99,11 @@ export class NativeClient {
     code = "",
     recoveryCode = "",
   ) {
+    const origin = this.requestAddress(endpoint);
     this.clearGeneration();
     const current = this.generation;
     this.token = "";
-    this.endpoint = this.address(endpoint);
+    this.endpoint = origin;
     const result = await this.request<{ session: Session; token: string }>(
       "/auth/mobile-login",
       "POST",
@@ -151,7 +168,7 @@ export class NativeClient {
     const timer = setTimeout(() => controller.abort(), 20000);
     let response: Response;
     try {
-      response = await fetch(this.address(endpoint) + "/api" + path, {
+      response = await fetch(this.requestAddress(endpoint) + "/api" + path, {
         method,
         headers: {
           Accept: "application/json",

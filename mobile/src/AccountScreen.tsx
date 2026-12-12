@@ -6,7 +6,7 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { isRunningInExpoGo } from "expo";
 import { Page, useWorkspace, styles } from "./Workspace";
 import { Action } from "./ConnectUI";
@@ -16,6 +16,7 @@ import ChangePassword from "./ChangePassword";
 import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
+import { colors, metrics, space, typeScale } from "./mobileTheme";
 export default function AccountScreen() {
   const w = useWorkspace();
   const scope = [
@@ -45,6 +46,7 @@ export default function AccountScreen() {
   const [devices, setDevices] = useState<
     { id: string; name: string; active: boolean; platform: string }[]
   >([]);
+  const [devicesLoaded, setDevicesLoaded] = useState(false);
   const [muted, setMuted] = useState(false);
   const [quietStart, setQuietStart] = useState("");
   const [quietEnd, setQuietEnd] = useState("");
@@ -54,6 +56,7 @@ export default function AccountScreen() {
   const [recovery, setRecovery] = useState<string[]>([]);
   const scrubFetched = useEffectEvent(() => {
     setDevices([]);
+    setDevicesLoaded(false);
     setSecret("");
     setRecovery([]);
     setPassword("");
@@ -68,14 +71,16 @@ export default function AccountScreen() {
   if (!w.foreground || disclosedScope !== scope)
     return (
       <Page>
-        <Text style={copyStyle.text}>Checking current account access.</Text>
+        <Text style={copyStyle.text} accessibilityLiveRegion="polite">
+          Checking current account access.
+        </Text>
       </Page>
     );
   return (
     <Page>
       <ScreenHeading
         title="Account"
-        description="Notifications, devices and account security"
+        description="Manage sign-in security, devices and notifications."
       />
       <View style={mobileUI.surface}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
@@ -94,6 +99,37 @@ export default function AccountScreen() {
                 void w.registerDevice(true).catch((e) => w.setError(e.message))
               }
             />
+            <View style={accountStyles.fields}>
+              <Text accessibilityRole="header" style={accountStyles.label}>
+                Quiet hours
+              </Text>
+              <Text style={mobileUI.secondary}>
+                Use 24-hour time. Quiet hours save when you mute or unmute
+                this company.
+              </Text>
+              <View style={accountStyles.field}>
+                <Text style={accountStyles.label}>Starts at</Text>
+                <TextInput
+                  placeholderTextColor={colors.secondary}
+                  style={[styles.input, accountStyles.input]}
+                  accessibilityLabel="Quiet hours start"
+                  placeholder="22:00"
+                  value={quietStart}
+                  onChangeText={setQuietStart}
+                />
+              </View>
+              <View style={accountStyles.field}>
+                <Text style={accountStyles.label}>Ends at</Text>
+                <TextInput
+                  placeholderTextColor={colors.secondary}
+                  style={[styles.input, accountStyles.input]}
+                  accessibilityLabel="Quiet hours end"
+                  placeholder="07:00"
+                  value={quietEnd}
+                  onChangeText={setQuietEnd}
+                />
+              </View>
+            </View>
             <Action
               title={muted ? "Unmute this company" : "Mute this company"}
               onPress={() =>
@@ -111,22 +147,6 @@ export default function AccountScreen() {
                   .catch((e) => w.setError(e.message))
               }
             />
-            <TextInput
-              placeholderTextColor="#6b7588"
-              style={styles.input}
-              accessibilityLabel="Quiet hours start"
-              placeholder="Quiet hours start HH:MM"
-              value={quietStart}
-              onChangeText={setQuietStart}
-            />
-            <TextInput
-              placeholderTextColor="#6b7588"
-              style={styles.input}
-              accessibilityLabel="Quiet hours end"
-              placeholder="Quiet hours end HH:MM"
-              value={quietEnd}
-              onChangeText={setQuietEnd}
-            />
           </>
         )}
       </View>
@@ -142,14 +162,24 @@ export default function AccountScreen() {
           title="List my registered devices"
           onPress={() =>
             void guardedRequest<{ devices: typeof devices }>("/devices")
-              .then((v) => setDevices(v.devices))
+              .then((v) => {
+                setDevices(v.devices);
+                setDevicesLoaded(true);
+              })
               .catch((e) => w.setError(e.message))
           }
         />
+        {devicesLoaded && devices.length === 0 && (
+          <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+            No devices are registered to this account.
+          </Text>
+        )}
         {devices.map((d) => (
-          <View key={d.id}>
-            <Text style={copyStyle.text}>
-              {d.name} · {d.platform} · {d.active ? "Active" : "Revoked"}
+          <View key={d.id} style={accountStyles.device}>
+            <Text style={accountStyles.label}>{d.name}</Text>
+            <Text style={mobileUI.secondary}>
+              {d.platform} · {d.active ? "Active" : "Revoked"}
+              {d.id === w.device ? " · This device" : ""}
             </Text>
             {d.active && (
               <Action
@@ -193,13 +223,17 @@ export default function AccountScreen() {
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Authenticator protection
         </Text>
-        <PasswordInput
-          style={styles.input}
-          accessibilityLabel="Current password for authenticator"
-          autoComplete="current-password"
-          value={password}
-          onChangeText={setPassword}
-        />
+        <View style={accountStyles.field}>
+          <Text style={accountStyles.label}>Current password</Text>
+          <PasswordInput
+            style={[styles.input, accountStyles.input]}
+            accessibilityLabel="Current password for authenticator"
+            autoComplete="current-password"
+            textContentType="password"
+            value={password}
+            onChangeText={setPassword}
+          />
+        </View>
         <Action
           title="Set up authenticator"
           onPress={() =>
@@ -214,18 +248,23 @@ export default function AccountScreen() {
           }
         />
         {!!secret && (
-          <View style={copyStyle.stack}>
-            <Text selectable>{secret}</Text>
+          <View style={accountStyles.securityDetail}>
             <Text style={copyStyle.text}>
               Add this secret to your authenticator, then enter a current code.
             </Text>
-            <TextInput
-              placeholderTextColor="#6b7588"
-              style={styles.input}
-              accessibilityLabel="Authenticator confirmation code"
-              value={code}
-              onChangeText={setCode}
-            />
+            <Text selectable style={accountStyles.label}>
+              {secret}
+            </Text>
+            <View style={accountStyles.field}>
+              <Text style={accountStyles.label}>Authenticator code</Text>
+              <TextInput
+                style={[styles.input, accountStyles.input]}
+                accessibilityLabel="Authenticator confirmation code"
+                keyboardType="number-pad"
+                value={code}
+                onChangeText={setCode}
+              />
+            </View>
             <Action
               title="Confirm authenticator"
               onPress={() =>
@@ -245,12 +284,12 @@ export default function AccountScreen() {
           </View>
         )}
         {recovery.length > 0 && (
-          <View style={copyStyle.stack}>
-            <Text style={copyStyle.text}>
+          <View style={accountStyles.securityDetail}>
+            <Text style={copyStyle.text} accessibilityLiveRegion="polite">
               Store these single-use recovery codes privately.
             </Text>
             {recovery.map((c) => (
-              <Text selectable key={c}>
+              <Text selectable key={c} style={accountStyles.label}>
                 {c}
               </Text>
             ))}
@@ -261,7 +300,9 @@ export default function AccountScreen() {
           </View>
         )}
       </View>
-      <ChangePassword />
+      <View style={mobileUI.surface}>
+        <ChangePassword />
+      </View>
       <Action
         title="Sign out"
         onPress={async () => {
@@ -273,3 +314,22 @@ export default function AccountScreen() {
     </Page>
   );
 }
+
+const accountStyles = StyleSheet.create({
+  fields: { gap: space.md },
+  field: { gap: space.sm },
+  label: { fontSize: typeScale.support, fontWeight: "600", color: colors.text },
+  input: { marginVertical: 0 },
+  device: {
+    paddingTop: space.md,
+    gap: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  securityDetail: {
+    padding: space.md,
+    gap: space.sm,
+    borderRadius: metrics.radius,
+    backgroundColor: colors.canvas,
+  },
+});

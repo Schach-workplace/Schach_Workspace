@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { Text, View } from "react-native";
-import { Action } from "./ConnectUI";
+import { useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { mobileUI } from "./MobileUI";
 import PasswordInput from "./PasswordInput";
+import { colors, metrics, space, typeScale } from "./mobileTheme";
 import {
   newPasswordProblem,
   passwordRequirement,
@@ -30,7 +31,35 @@ export default function ChangePassword() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const pending = useRef(false);
   const problem = changePasswordProblem(current, next, repeat);
+
+  async function submit() {
+    if (pending.current || problem) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await client.request("/auth/password", "POST", {
+        currentPassword: current,
+        newPassword: next,
+      });
+      setCurrent("");
+      setNext("");
+      setRepeat("");
+      setDone(true);
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to change the password. Try again.",
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <View style={copyStyle.stack}>
       <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
@@ -38,67 +67,92 @@ export default function ChangePassword() {
       </Text>
       <Text style={copyStyle.text}>
         Changing your password keeps this device signed in and signs out your
-        other devices. {passwordRequirement}
+        other devices.
       </Text>
-      <PasswordInput
-        accessibilityLabel="Current password"
-        placeholder="Current password"
-        autoComplete="current-password"
-        value={current}
-        onChangeText={(v) => {
-          setCurrent(v);
-          setDone(false);
-        }}
-      />
-      <PasswordInput
-        accessibilityLabel="New password"
-        placeholder="New password"
-        autoComplete="new-password"
-        value={next}
-        onChangeText={setNext}
-      />
-      <PasswordInput
-        accessibilityLabel="Repeat new password"
-        placeholder="Repeat new password"
-        autoComplete="new-password"
-        value={repeat}
-        onChangeText={setRepeat}
-      />
+      <View style={passwordStyles.field}>
+        <Text style={passwordStyles.label}>Current password</Text>
+        <PasswordInput
+          accessibilityLabel="Current password"
+          autoComplete="current-password"
+          textContentType="password"
+          style={passwordStyles.input}
+          editable={!busy}
+          value={current}
+          onChangeText={(v) => {
+            setCurrent(v);
+            setDone(false);
+          }}
+        />
+      </View>
+      <View style={passwordStyles.field}>
+        <Text style={passwordStyles.label}>New password</Text>
+        <Text style={mobileUI.secondary}>{passwordRequirement}</Text>
+        <PasswordInput
+          accessibilityLabel="New password"
+          accessibilityHint={passwordRequirement}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          style={passwordStyles.input}
+          editable={!busy}
+          value={next}
+          onChangeText={setNext}
+        />
+      </View>
+      <View style={passwordStyles.field}>
+        <Text style={passwordStyles.label}>Repeat new password</Text>
+        <PasswordInput
+          accessibilityLabel="Repeat new password"
+          autoComplete="new-password"
+          textContentType="newPassword"
+          style={passwordStyles.input}
+          editable={!busy}
+          value={repeat}
+          onChangeText={setRepeat}
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
+      </View>
       {!!next && !!problem && current && (
-        <Text style={copyStyle.text}>{problem}</Text>
-      )}
-      <Action
-        primary
-        title={busy ? "Changing…" : "Change password"}
-        disabled={busy || !!problem}
-        onPress={() => {
-          setBusy(true);
-          setError("");
-          client
-            .request("/auth/password", "POST", {
-              currentPassword: current,
-              newPassword: next,
-            })
-            .then(() => {
-              setCurrent("");
-              setNext("");
-              setRepeat("");
-              setDone(true);
-            })
-            .catch((e: Error) => setError(e.message))
-            .finally(() => setBusy(false));
-        }}
-      />
-      {done && (
-        <Text style={copyStyle.text} accessibilityRole="alert">
-          Password changed. Your other devices were signed out.
+        <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+          {problem}
         </Text>
       )}
       {!!error && (
-        <Text style={{ color: "#923b32" }} accessibilityRole="alert">
+        <Text
+          style={ui.error}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
           {error}
+        </Text>
+      )}
+      <Action
+        primary
+        busy={busy}
+        title={busy ? "Changing…" : "Change password"}
+        disabled={!!problem}
+        onPress={() => void submit()}
+      />
+      {done && (
+        <Text
+          style={[copyStyle.text, passwordStyles.success]}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="polite"
+        >
+          Password changed. Your other devices were signed out.
         </Text>
       )}
     </View>
   );
 }
+
+const passwordStyles = StyleSheet.create({
+  field: { gap: space.sm },
+  label: { fontSize: typeScale.support, fontWeight: "600", color: colors.text },
+  input: { marginVertical: 0 },
+  success: {
+    padding: space.md,
+    borderRadius: metrics.radius,
+    backgroundColor: colors.successSurface,
+  },
+});
