@@ -20,7 +20,6 @@ import { copy as copyStyle } from "./copy";
 import { ReportChoice, ReportField } from "./ReportControls";
 import { ExecutionStatus } from "./ExecutionControls";
 import { confirmAction } from "./confirmAction";
-import NativeMedia from "./Media";
 import type { ExecutionProject } from "./execution";
 import { client } from "./client";
 export default function ReportScreen({
@@ -89,7 +88,11 @@ function CurrentTaskReport() {
   const [departmentId, setDepartment] = useState("");
   const [projectId, setProject] = useState("");
   const [tab, setTab] = useState("commitments");
-  const [page, setPage] = useState({ scope: "", cursors: [] as string[] });
+  const [page, setPage] = useState<{
+    scope: string;
+    cursors: string[];
+    report?: TaskSummary;
+  }>({ scope: "", cursors: [] });
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState("");
   const pendingExport = useRef(false);
@@ -105,16 +108,21 @@ function CurrentTaskReport() {
   const projects = useExecutionRead<{ projects: ExecutionProject[] }>(
     "/projects",
   );
-  const q = useExecutionRead<TaskSummary>(
-    base + "/summary?" + params,
-    valid,
-    undefined,
-    {
-      refreshOnWorkspaceUpdate: false,
-    },
-  );
-  const snapshot = q.ready ? (q.data?.snapshot ?? "") : "";
-  const scope = [w.company, snapshot, tab].join(":");
+  const q = useExecutionRead<TaskSummary>(base + "/summary?" + params, valid);
+  const scope = [
+    w.company,
+    w.session?.user.id,
+    w.work?.readBasis,
+    w.policyEpoch,
+    w.recordEpoch,
+    params.toString(),
+    tab,
+  ].join(":");
+  // A cursor stays attached to one snapshot while summary reads recheck access.
+  const report = q.ready
+    ? ((page.scope === scope ? page.report : undefined) ?? q.data)
+    : undefined;
+  const snapshot = report?.snapshot ?? "";
   const cursors = page.scope === scope ? page.cursors : [];
   const rowParams = new URLSearchParams(params);
   rowParams.set("snapshot", snapshot);
@@ -131,7 +139,8 @@ function CurrentTaskReport() {
     paginate: false,
     refreshOnWorkspaceUpdate: false,
   });
-  const stats = q.ready && !rows.denied ? q.data?.summary : undefined;
+  const factsReady = !!snapshot && !rows.denied;
+  const stats = factsReady ? report?.summary : undefined;
   const refresh = () => {
     setPage({ scope: "", cursors: [] });
     q.retry();
@@ -151,6 +160,8 @@ function CurrentTaskReport() {
         confirmLabel: "Export CSV",
       });
       if (!confirmed || generation !== client.generation) return;
+      const { default: NativeMedia } = await import("./Media");
+      if (generation !== client.generation) return;
       await NativeMedia.downloadPath(
         `/companies/${w.company}${base}/export?${csvQuery}`,
         `workspace-report-${Date.now()}.csv`,
@@ -266,12 +277,22 @@ function CurrentTaskReport() {
           )}
           <IntelligenceLauncher
             operation="report_explanation"
-            sourceRead={{ ready: !!stats, denied: !!q.denied || !!rows.denied }}
+            sourceRead={{
+              ready: factsReady,
+              denied: !!q.denied || !!rows.denied,
+            }}
             choices={
-              stats
+              factsReady
                 ? [
                     {
-                      label: "Current report facts",
+                      label:
+                        !ownerId &&
+                        !departmentId &&
+                        !projectId &&
+                        from === date.slice(0, 7) + "-01" &&
+                        to === date
+                          ? "Current month report facts"
+                          : "Current report facts",
                       source: {
                         kind: "report_current",
                         id: snapshot,
@@ -299,7 +320,7 @@ function CurrentTaskReport() {
               <Action
                 title="Previous page"
                 onPress={() =>
-                  setPage({ scope, cursors: cursors.slice(0, -1) })
+                  setPage({ scope, report, cursors: cursors.slice(0, -1) })
                 }
               />
             )}
@@ -307,7 +328,11 @@ function CurrentTaskReport() {
               <Action
                 title="Next page"
                 onPress={() =>
-                  setPage({ scope, cursors: [...cursors, rows.data!.cursor] })
+                  setPage({
+                    scope,
+                    report,
+                    cursors: [...cursors, rows.data!.cursor],
+                  })
                 }
               />
             )}

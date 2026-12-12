@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   },
   push: vi.fn(),
   read: vi.fn(),
+  snapshot: "report-1",
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => h.w,
@@ -27,7 +28,7 @@ vi.mock("./execution", () => ({
       return {
         ready: true,
         data: {
-          snapshot: "report-1",
+          snapshot: h.snapshot,
           summary: {
             cohort: 1,
             blocked: 0,
@@ -113,7 +114,10 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
   const click = async (label: string) =>
     act(async () =>
       [...node.querySelectorAll("button")]
-        .find((b) => b.getAttribute("aria-label") === label)!
+        .find(
+          (b) =>
+            b.getAttribute("aria-label") === label || b.textContent === label,
+        )!
         .click(),
     );
   try {
@@ -128,6 +132,15 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
     await click("Exceptions");
     expect(h.read).toHaveBeenCalledWith(
       expect.stringContaining("snapshot=report-1&tab=exceptions"),
+      true,
+    );
+    await click("Next page");
+    h.snapshot = "report-2";
+    await act(async () => root.render(<ReportScreen />));
+    expect(h.read).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "snapshot=report-1&tab=exceptions&limit=100&cursor=page-2",
+      ),
       true,
     );
     await click("Inspect drawings · todo");
@@ -146,6 +159,7 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
     expect(node.textContent).not.toContain("Inspect drawings");
   } finally {
     h.w.foreground = true;
+    h.snapshot = "report-1";
     await act(async () => root.unmount());
   }
 });
