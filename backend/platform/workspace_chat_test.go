@@ -249,3 +249,35 @@ func TestChatNamedOwnerWorkingQuestionsKeepOwnerAndScope(t *testing.T) {
 		})
 	}
 }
+
+func TestChatNamedOwnerMentionUsesSelectedVisibleOwner(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	if err := f.db.Model(&User{}).Where("id IN ?", []string{f.peerID, f.memberID}).Update("name", "Ananya Nair").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Task{}).Where("id = ?", "task_7").Update("status", "in_progress").Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path, question, personID, state string
+		taskIDs                         []string
+	}{
+		{"/chat", "What is @Ananya Nair task are on going", f.peerID, "answered", []string{"task_7"}},
+		{"/chat", "What is @Ananya Nair task are on going", f.memberID, "answered", nil},
+		{"/chat", "What is @Ananya Nair task are on going", "", "clarify", nil},
+		{"/chat", "What is @Another Person task are on going", f.peerID, "clarify", nil},
+		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.peerID, "answered", []string{"task_8"}},
+		{"/projects/project_from_task/chat", "@Ananya Nair kaunse tasks kar rahi hai?", f.memberID, "clarify", nil},
+	} {
+		status, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+tc.path,
+			map[string]string{"question": tc.question, "personId": tc.personID}, f.member)
+		var ids []string
+		sources, _ := body["sources"].([]any)
+		for _, source := range sources {
+			ids = append(ids, source.(map[string]any)["taskId"].(string))
+		}
+		if status != http.StatusOK || body["state"] != tc.state || !slices.Equal(ids, tc.taskIDs) {
+			t.Fatalf("unexpected response for %q in %s: %s", tc.question, tc.path, response.Body.String())
+		}
+	}
+}

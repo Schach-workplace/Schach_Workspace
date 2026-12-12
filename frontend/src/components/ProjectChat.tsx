@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUp,
@@ -14,7 +14,7 @@ import {
   type ReportQuestionResult,
   runReportQuestion,
 } from '../data/reportQuestions';
-import type { View, WorkspaceData } from '../types';
+import type { Person, View, WorkspaceData } from '../types';
 import { ErrorMessage, Modal } from './UI';
 import { TaskSourceDialog } from './ReportQuestions';
 import '../styles/project-chat.css';
@@ -42,6 +42,30 @@ const workspaceExamples = [
   'How are our goals doing?',
 ];
 
+function mentionAt(text: string, caret: number | null) {
+  if (caret === null) return;
+  const before = text.slice(0, caret);
+  const token = /(?:^|[\s([{])@([\p{L}\p{M} .'’-]{0,120})$/u.exec(before);
+  if (!token) return;
+  return {
+    start: before.lastIndexOf('@'),
+    end: caret + (text.slice(caret).match(/^[\p{L}\p{M}'’.-]+/u)?.[0].length ?? 0),
+    query: token[1].trim(),
+  };
+}
+
+function hasPersonMention(text: string, person: Person) {
+  const label = `@${person.name}`;
+  const start = text.indexOf(label);
+  if (start < 0) return false;
+  const after = text.slice(start + label.length);
+  return !after || /^[\s.,!?:;)}\]]|^['’]s\b/u.test(after);
+}
+
+function normalizedName(name: string) {
+  return name.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase();
+}
+
 export function WorkspaceChatLauncher({
   data,
   currentProjectId,
@@ -66,13 +90,16 @@ export function WorkspaceChatLauncher({
         { signal },
       ),
   });
-  const frame = (children: ReactNode) => (
+  const frame = (children: ReactNode, dismissSuggestions?: () => boolean) => (
     <Modal
       title="Workspace chat"
       description="Ask about work and records you can access."
       className="workspace-chat-dialog"
       open={open}
       onClose={() => setOpen(false)}
+      onEscapeKeyDown={(event) => {
+        if (dismissSuggestions?.()) event.preventDefault();
+      }}
       wide
     >
       <div className="workspace-chat-body">{children}</div>
@@ -100,6 +127,7 @@ export function WorkspaceChatLauncher({
           <Conversation
             key={selected?.id ?? 'workspace'}
             companyId={data.company.id}
+            directory={data}
             projectId={selected?.id}
             frame={frame}
             header={
@@ -146,7 +174,12 @@ export default function ProjectChat({ data }: { data: WorkspaceData }) {
           <ProjectSelector data={data} project={selected?.id ?? ''} onChange={setProject} />
         </div>
         {selected ? (
-          <Conversation key={selected.id} companyId={data.company.id} projectId={selected.id} />
+          <Conversation
+            key={selected.id}
+            companyId={data.company.id}
+            directory={data}
+            projectId={selected.id}
+          />
         ) : (
           <p className="project-chat-empty">
             {data.projects.length
@@ -189,14 +222,16 @@ function ProjectSelector({
 
 function Conversation({
   companyId,
+  directory,
   projectId,
   frame,
   header,
   onDestination,
 }: {
   companyId: string;
+  directory: Pick<WorkspaceData, 'people' | 'departments'>;
   projectId?: string;
-  frame?: (children: ReactNode) => ReactNode;
+  frame?: (children: ReactNode, dismissSuggestions?: () => boolean) => ReactNode;
   header?: ReactNode;
   onDestination?: (destination: ChatDestination) => void;
 }) {
@@ -204,6 +239,10 @@ function Conversation({
     { id: number; question: string; reply?: Answer; stopped?: boolean }[]
   >([]);
   const [draft, setDraft] = useState('');
+  const [caret, setCaret] = useState<number | null>(null);
+  const [highlighted, setHighlighted] = useState(0);
+  const [selectedPerson, setSelectedPerson] = useState<Person>();
+  const suggestionsId = useId();
   const [pending, setPending] = useState(false);
   const [slow, setSlow] = useState(false);
   const [error, setError] = useState('');
@@ -218,6 +257,22 @@ function Conversation({
   const composer = useRef<HTMLTextAreaElement>(null);
   const lastVisible = useRef<{ container: HTMLDivElement; id: number } | undefined>(undefined);
   const prompt = projectId ? 'Ask about this project' : 'Ask about Workspace';
+  const mention = mentionAt(draft, caret);
+  const suggestionsOpen =
+    !!mention &&
+    !(
+      selectedPerson &&
+      hasPersonMention(draft, selectedPerson) &&
+      draft.slice(mention.start, caret ?? 0).startsWith(`@${selectedPerson.name}`)
+    );
+  const query = normalizedName(mention?.query ?? '');
+  const people = suggestionsOpen
+    ? directory.people
+        .filter((person) => person.name && normalizedName(person.name).includes(query))
+        .slice(0, 6)
+    : [];
+  const activeIndex = highlighted < people.length ? highlighted : 0;
+  const activePerson = people[activeIndex];
   useEffect(
     () => () => {
       pendingRequest.current?.controller.abort();
@@ -265,8 +320,31 @@ function Conversation({
     context.current = undefined;
     setMessages([]);
     setDraft('');
+    setCaret(null);
+    setSelectedPerson(undefined);
     setError('');
     composer.current?.focus({ preventScroll: true });
+  }
+
+  function dismissSuggestions() {
+    if (!suggestionsOpen) return false;
+    setCaret(null);
+    return true;
+  }
+
+  function selectPerson(person: Person) {
+    if (!mention) return;
+    const suffix = draft.slice(mention.end);
+    const label = `@${person.name}`;
+    const separator = !suffix || !/^[\s.,!?:;)}\]]/u.test(suffix) ? ' ' : '';
+    const value = draft.slice(0, mention.start) + label + separator + suffix;
+    if (value.length > 500) return;
+    const nextCaret = mention.start + label.length + separator.length;
+    setDraft(value);
+    setSelectedPerson(person);
+    setCaret(null);
+    composer.current?.focus({ preventScroll: true });
+    requestAnimationFrame(() => composer.current?.setSelectionRange(nextCaret, nextCaret));
   }
 
   async function send(question: string) {
@@ -276,6 +354,7 @@ function Conversation({
     const controller = new AbortController();
     pendingRequest.current = { controller, id, text };
     setDraft('');
+    setCaret(null);
     setError('');
     setSlow(false);
     setPending(true);
@@ -288,6 +367,8 @@ function Conversation({
           method: 'POST',
           body: {
             question: text.replace(/\r\n?|\n/g, ' '),
+            ...(selectedPerson &&
+              hasPersonMention(text, selectedPerson) && { personId: selectedPerson.id }),
             ...(context.current && { context: context.current }),
           },
           signal: controller.signal,
@@ -451,23 +532,98 @@ function Conversation({
           composer.current?.focus({ preventScroll: true });
         }}
       >
-        <label>
-          <span className="sr-only">{prompt}</span>
-          <textarea
-            ref={composer}
-            placeholder="Write a question…"
-            value={draft}
-            rows={2}
-            enterKeyHint="send"
-            maxLength={500}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void send(draft);
-            }}
-          />
-        </label>
+        <div className="project-chat-input">
+          {suggestionsOpen &&
+            (people.length ? (
+              <ul
+                className="project-chat-people"
+                id={suggestionsId}
+                role="listbox"
+                aria-label="People suggestions"
+              >
+                {people.map((person, index) => {
+                  const department = directory.departments.find(
+                    ({ id }) => id === person.departmentId,
+                  )?.name;
+                  const description = [person.title, department].filter(Boolean).join(' · ');
+                  return (
+                    <li
+                      key={person.id}
+                      id={`${suggestionsId}-${index}`}
+                      role="option"
+                      aria-selected={activePerson?.id === person.id}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => selectPerson(person)}
+                    >
+                      <strong>{person.name}</strong>
+                      {description && <span>{description}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="project-chat-people project-chat-people-empty" role="status">
+                No matching people.
+              </p>
+            ))}
+          <label>
+            <span className="sr-only">{prompt}</span>
+            <textarea
+              ref={composer}
+              placeholder="Write a question…"
+              value={draft}
+              rows={2}
+              enterKeyHint="send"
+              maxLength={500}
+              aria-autocomplete="list"
+              aria-controls={people.length ? suggestionsId : undefined}
+              aria-activedescendant={activePerson ? `${suggestionsId}-${activeIndex}` : undefined}
+              onChange={(event) => {
+                const { value, selectionStart, selectionEnd } = event.currentTarget;
+                setDraft(value);
+                setCaret(selectionStart === selectionEnd ? selectionEnd : null);
+                setHighlighted(0);
+                if (selectedPerson && !hasPersonMention(value, selectedPerson))
+                  setSelectedPerson(undefined);
+              }}
+              onSelect={(event) => {
+                const { selectionStart, selectionEnd } = event.currentTarget;
+                setCaret(selectionStart === selectionEnd ? selectionEnd : null);
+              }}
+              onBlur={() => setCaret(null)}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (suggestionsOpen && event.key === 'Escape') {
+                  event.preventDefault();
+                  dismissSuggestions();
+                  return;
+                }
+                if (people.length && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+                  event.preventDefault();
+                  const step = event.key === 'ArrowDown' ? 1 : -1;
+                  const index = (activeIndex + step + people.length) % people.length;
+                  setHighlighted(index);
+                  document
+                    .getElementById(`${suggestionsId}-${index}`)
+                    ?.scrollIntoView({ block: 'nearest' });
+                  return;
+                }
+                if (
+                  activePerson &&
+                  !event.shiftKey &&
+                  (event.key === 'Tab' || event.key === 'Enter')
+                ) {
+                  event.preventDefault();
+                  selectPerson(activePerson);
+                  return;
+                }
+                if (event.key !== 'Enter' || event.shiftKey) return;
+                event.preventDefault();
+                void send(draft);
+              }}
+            />
+          </label>
+        </div>
         {pending ? (
           <button
             key="stop"
@@ -497,7 +653,7 @@ function Conversation({
   );
   return (
     <>
-      {frame ? frame(body) : body}
+      {frame ? frame(body, dismissSuggestions) : body}
       <TaskSourceDialog
         source={source}
         onSource={openSource}

@@ -275,6 +275,7 @@ export function Modal({
   modal = true,
   layer = 100,
   onClose,
+  onEscapeKeyDown,
   title,
   description,
   children,
@@ -285,6 +286,7 @@ export function Modal({
   modal?: boolean;
   layer?: number;
   onClose: () => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   title: string;
   description?: string;
   children: ReactNode;
@@ -298,6 +300,7 @@ export function Modal({
         <Dialog.Overlay className="dialog-overlay" style={{ zIndex: layer }} />
         <Dialog.Content
           style={{ zIndex: layer + 1 }}
+          onEscapeKeyDown={onEscapeKeyDown}
           onInteractOutside={(event) => {
             if (!modal) event.preventDefault();
           }}

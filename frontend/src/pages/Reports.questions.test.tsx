@@ -325,6 +325,48 @@ it('stops a pending chat request and restores the question for retry', async () 
   expect(screen.queryByText('Stale response')).toBeNull();
 });
 
+it('finds a person by surname and sends the selected directory entry with the question', async () => {
+  state.request.mockImplementation(async (path: string) =>
+    path.endsWith('/capabilities')
+      ? { ...capabilities, workspaceChat: true }
+      : { state: 'answered', answer: 'Selected owner response' },
+  );
+  const data = state.data!;
+  data.people = [
+    { ...data.me, id: 'first', name: 'Ananya Nair', title: 'Engineering' },
+    { ...data.me, id: 'second', name: 'Ananya Nair', title: 'Operations' },
+    { ...data.me, id: 'other', name: 'Priya Menon' },
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceChatLauncher data={data} scope="test" onDestination={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace chat' }));
+  const composer = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+    name: 'Ask about Workspace',
+  });
+  fireEvent.change(composer, { target: { value: 'What is @nai' } });
+  const options = within(screen.getByRole('listbox', { name: 'People suggestions' }));
+  expect(options.getAllByRole('option')).toHaveLength(2);
+  fireEvent.keyDown(composer, { key: 'ArrowDown' });
+  expect(options.getByRole('option', { selected: true }).textContent).toContain('Operations');
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  expect(composer.value).toBe('What is @Ananya Nair ');
+  expect(screen.queryByRole('listbox')).toBeNull();
+  expect(state.request.mock.calls.some(([path]) => path.endsWith('/chat'))).toBe(false);
+  fireEvent.change(composer, { target: { value: composer.value + 'task are on going' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  expect(state.request).toHaveBeenLastCalledWith(
+    expect.stringMatching(/\/chat$/),
+    expect.objectContaining({
+      body: { question: 'What is @Ananya Nair task are on going', personId: 'second' },
+    }),
+  );
+  await screen.findByText('Selected owner response');
+});
+
 it('starts a fresh Workspace chat after close and aborts the previous request', async () => {
   let finish!: (reply: { state: string; answer: string }) => void;
   const suspended = new Promise<{ state: string; answer: string }>((resolve) => {

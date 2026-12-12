@@ -183,6 +183,53 @@
   line-height: 1.4;
 }
 
+.project-chat-input {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.project-chat-people {
+  position: absolute;
+  z-index: 2;
+  inset-inline-start: 0;
+  inset-block-end: calc(100% + 8px);
+  inline-size: min(100%, 24rem);
+  max-block-size: min(15rem, 36dvh);
+  margin: 0;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+  box-shadow: 0 8px 22px #0c1b3a24;
+}
+
+.project-chat-people [role='option'] {
+  display: grid;
+  gap: 2px;
+  min-block-size: 44px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.project-chat-people [role='option']:is(:hover, [aria-selected='true']) {
+  background: var(--subtle);
+}
+
+.project-chat-people span,
+.project-chat-people-empty {
+  color: var(--text-secondary, #526079);
+  font-size: 0.8125rem;
+}
+
+.project-chat-people-empty {
+  padding: 12px;
+}
+
 .project-chat-form textarea::placeholder {
   color: var(--text-secondary, #526079);
   opacity: 1;

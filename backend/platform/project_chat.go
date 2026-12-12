@@ -96,7 +96,7 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	mode, taskRef := projectChatIntent(input.Question, previous, snapshot.project.Name)
-	if mode == "" {
+	if mode == "" && input.PersonID == "" {
 		mode = s.routeProjectChat(r.Context(), snapshot.access.User.ID, input.Question)
 		if mode != "" {
 			fresh, err := s.loadProjectChat(r)
@@ -109,7 +109,7 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) error {
 			snapshot = fresh
 		}
 	}
-	answer, followUp := snapshot.answer(mode, taskRef)
+	answer, followUp := snapshot.answer(mode, taskRef, input.PersonID)
 	if followUp != "" {
 		payload := encodeReadCursor(readCursor{Basis: snapshot.basis, Created: snapshot.asOf.Format(time.RFC3339Nano), ID: followUp})
 		answer.Context = payload + "." + s.signReportQuestionCursor(payload)
@@ -120,17 +120,21 @@ func (s *Server) projectChat(w http.ResponseWriter, r *http.Request) error {
 type chatQuestion struct {
 	Question string `json:"question"`
 	Context  string `json:"context"`
+	PersonID string `json:"personId"`
 }
 
 func readChatQuestion(w http.ResponseWriter, r *http.Request) (chatQuestion, error) {
 	var input chatQuestion
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 8<<10))
-	if err != nil || !utf8.Valid(raw) || !decodeReportQuestionObject(raw, &input, "question", "context") {
+	if err != nil || !utf8.Valid(raw) || !decodeReportQuestionObject(raw, &input, "question", "context", "personId") {
 		return input, invalid("Enter a chat question.")
 	}
 	input.Question = strings.TrimSpace(input.Question)
 	if input.Question == "" || utf8.RuneCountInString(input.Question) > 500 || strings.IndexFunc(input.Question, unicode.IsControl) >= 0 {
 		return input, invalid("Enter a question of up to 500 characters.")
+	}
+	if len(input.PersonID) > 120 || strings.IndexFunc(input.PersonID, unicode.IsSpace) >= 0 || strings.IndexFunc(input.PersonID, unicode.IsControl) >= 0 {
+		return input, invalid("Choose a person from the Workspace directory.")
 	}
 	return input, nil
 }
@@ -279,9 +283,9 @@ func (s *Server) routeChat(parent context.Context, actor, question string, propo
 	return ""
 }
 
-func (p projectChatSnapshot) answer(mode, taskRef string) (projectChatResponse, string) {
+func (p projectChatSnapshot) answer(mode, taskRef, personID string) (projectChatResponse, string) {
 	if selection, ok := strings.CutPrefix(mode, "owner_tasks:"); ok {
-		return p.ownerTasks(selection, taskRef), ""
+		return p.ownerTasks(selection, taskRef, personID), ""
 	}
 	answer := projectChatResponse{State: "answered"}
 	switch mode {

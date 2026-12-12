@@ -25,7 +25,7 @@ var chatTaskStates = []chatCollectionState{
 		"baaki", "baki", "poore nahi hue", "pure nahi hue", "poora nahi hua", "complete nahi hue",
 		"बाकी", "पूरे नहीं हुए", "पूरा नहीं हुआ",
 	}},
-	{"in_progress", []string{"in progress", "currently underway", "underway", "being worked on"}},
+	{"in_progress", []string{"in progress", "ongoing", "on going", "currently underway", "underway", "being worked on"}},
 	{"overdue", []string{
 		"overdue", "past due", "late", "with missed deadlines", "deadline nikal chuki", "deadline nikal gayi",
 		"ki deadline nikal chuki", "ki deadline nikal gayi", "की डेडलाइन निकल चुकी", "की डेडलाइन निकल गई",
@@ -68,6 +68,7 @@ var chatNamedOwnerEnglish = regexp.MustCompile(`^((?:which|what|show me|show|lis
 var chatNamedOwnerOwns = regexp.MustCompile(`^((?:which|what|how many) .+?) does (.+?) own$`)
 var chatNamedOwnerWorkingEnglish = regexp.MustCompile(`^((?:which|what|how many)(?: .+?)?) (?:is|are) (.+?) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
 var chatNamedOwnerWorkingHinglish = regexp.MustCompile(`^(.+?) (kaun se|kaunse|kon se|konse|kaun sa|kaunsa|konsa|kitne|kitni|kya|kis)(?: (.+?))? (?:par kaam )?kar (?:raha|rahi|rahe) (?:hai|hain|he)$`)
+var chatNamedOwnerMentionTasks = regexp.MustCompile(`^(?:(?:which|what|show me|show|list|how many) )?(?:(?:is|are) )?(@[^@]+?) ((?:tasks?|jobs?|work items?|kaam)(?: .*)?)$`)
 
 func chatNamedOwnerIntent(question string) (mode, reference string) {
 	if match := chatNamedOwnerPossessive.FindStringSubmatch(question); match != nil {
@@ -110,13 +111,21 @@ func chatNamedOwnerIntent(question string) (mode, reference string) {
 		}
 		return "clarify", ""
 	}
+	if match := chatNamedOwnerMentionTasks.FindStringSubmatch(question); match != nil {
+		name := strings.TrimSuffix(strings.TrimSuffix(match[1], "'s"), "’s")
+		if mode, ref := chatMatchOwnerTasks(name, "which "+match[2], "task_counts"); mode != "" {
+			return mode, ref
+		}
+		return "clarify", ""
+	}
 	return "", ""
 }
 
 func chatMatchOwnerTasks(name, question, defaultSelection string) (string, string) {
 	name = strings.Trim(name, " :\"'")
-	if name == "" || len([]rune(name)) > 120 || len(strings.Fields(name)) > 6 ||
-		strings.IndexFunc(name, func(r rune) bool {
+	label := strings.TrimPrefix(name, "@")
+	if label == "" || len([]rune(label)) > 120 || len(strings.Fields(label)) > 6 ||
+		strings.IndexFunc(label, func(r rune) bool {
 			return !unicode.IsLetter(r) && !unicode.IsMark(r) && !strings.ContainsRune(" .'-’", r)
 		}) >= 0 {
 		return "", ""
@@ -304,18 +313,23 @@ func chatCollectionStateFor(subject, noun string, states []chatCollectionState) 
 	return "", false
 }
 
-func (p projectChatSnapshot) ownerTasks(selection, ref string) projectChatResponse {
+func (p projectChatSnapshot) ownerTasks(selection, ref, personID string) projectChatResponse {
 	exact, prefixes := map[string]string{}, map[string]string{}
-	if in(ref, "me", "myself", "mujhe") {
+	ref, mentioned := strings.CutPrefix(ref, "@")
+	selected := mentioned && personID != ""
+	if !selected && in(ref, "me", "myself", "mujhe") {
 		exact[p.access.User.ID] = p.access.User.Name
 	} else {
 		for _, task := range p.tasks {
+			if selected && task.OwnerID != personID {
+				continue
+			}
 			if person := reportQuestionRecordedOwner(p.access, task.OwnerID, &reportQuestionCoverage{}); person.Name != "" {
 				name := strings.ToLower(normalizeWords(person.Name))
 				switch {
 				case name == ref:
 					exact[task.OwnerID] = person.Name
-				case strings.HasPrefix(name, ref+" "):
+				case !selected && strings.HasPrefix(name, ref+" "):
 					prefixes[task.OwnerID] = person.Name
 				}
 			}

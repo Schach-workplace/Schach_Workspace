@@ -92,7 +92,7 @@ func (s *Server) workspaceChat(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	mode, reference := workspaceChatIntent(input.Question, previous)
-	if mode == "" {
+	if mode == "" && input.PersonID == "" {
 		if router, ok := s.opts.ReportQuestionRouter.(workspaceChatRouter); ok {
 			mode = s.routeChat(r.Context(), a.User.ID, input.Question, router.ProposeWorkspaceQuestion, workspaceChatModeAllowed)
 		}
@@ -113,7 +113,7 @@ func (s *Server) workspaceChat(w http.ResponseWriter, r *http.Request) error {
 		if accessBasis(fresh) != accessBasis(a) {
 			return denied()
 		}
-		answer, followUp, err = workspaceChatAnswer(tx, fresh, now, mode, reference)
+		answer, followUp, err = workspaceChatAnswer(tx, fresh, now, mode, reference, input.PersonID)
 		return err
 	}, options)
 	if err != nil {
@@ -226,7 +226,7 @@ func workspaceChatView(label string) (string, bool) {
 	return "", false
 }
 
-func workspaceChatAnswer(tx *gorm.DB, a *access, now time.Time, mode, reference string) (projectChatResponse, string, error) {
+func workspaceChatAnswer(tx *gorm.DB, a *access, now time.Time, mode, reference, personID string) (projectChatResponse, string, error) {
 	switch mode {
 	case "new_task":
 		if a.Member.Role == "viewer" {
@@ -308,7 +308,7 @@ func workspaceChatAnswer(tx *gorm.DB, a *access, now time.Time, mode, reference 
 	if in(mode, "today", "my_pending", "my_overdue", "my_today", "my_reviews") {
 		return snapshot.personalOrToday(mode), mode, nil
 	}
-	answer, followUp := snapshot.answer(mode, reference)
+	answer, followUp := snapshot.answer(mode, reference, personID)
 	if answer.State == "answered" {
 		answer.Destinations = []workspaceChatDestination{chatDestination("tasks")}
 	}
@@ -481,7 +481,7 @@ func chatProjects(tx *gorm.DB, a *access, now time.Time, ref, status, answerMode
 		if err != nil {
 			return projectChatResponse{}, err
 		}
-		answer, _ := p.answer(answerMode, "")
+		answer, _ := p.answer(answerMode, "", "")
 		answer.Destinations = []workspaceChatDestination{{View: "projects", ProjectID: p.project.ID, Label: "Open " + p.project.Name}}
 		return answer, nil
 	}
