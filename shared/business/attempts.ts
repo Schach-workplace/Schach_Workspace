@@ -224,6 +224,7 @@ export function canonicalBusinessTarget(
     /^\/growth\/plans(?:\/[^/?]+\/reviews)?$/.test(path) ||
     /^\/knowledge(?:\/[^/?]+\/review)?$/.test(path) ||
     path === "/tasks" ||
+    path === "/projects" ||
     path === "/intelligence/jobs" ||
     /^\/conversations\/[^/?]+\/(task-conversions|expense-conversions|requests)$/.test(
       path,

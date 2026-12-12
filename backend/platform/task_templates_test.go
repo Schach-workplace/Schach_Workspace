@@ -100,6 +100,32 @@ func TestProjectOptimisticDefaults(t *testing.T) {
 	}
 }
 
+func TestProjectCreateCanonicalRetry(t *testing.T) {
+	s, db := testServer(t)
+	c := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, c)
+	uid := me(t, s, c)
+	path := "/api/companies/" + cid + "/projects"
+	body := map[string]any{"name": "Native project", "ownerId": uid, "retryKey": "create-project"}
+
+	st, first, w := req(t, s, "POST", path, body, c)
+	if st != 200 {
+		t.Fatal(st, w.Body.String())
+	}
+	st, replay, w := req(t, s, "POST", path, body, c)
+	if st != 200 || replay["id"] != first["id"] {
+		t.Fatal("retry should return the original project", st, w.Body.String())
+	}
+	body["name"] = "Different project"
+	if st, _, _ := req(t, s, "POST", path, body, c); st != 409 {
+		t.Fatal("changed retry should conflict", st)
+	}
+	var count int64
+	if e := db.Model(&Project{}).Where("company_id = ? AND name = ?", cid, "Native project").Count(&count).Error; e != nil || count != 1 {
+		t.Fatal("project creation committed more than once", count, e)
+	}
+}
+
 func TestTemplateScopeAndDefaults(t *testing.T) {
 	s, db := testServer(t)
 	c := login(t, s, "founder@example.com")

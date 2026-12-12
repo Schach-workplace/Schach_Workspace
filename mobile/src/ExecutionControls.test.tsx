@@ -47,6 +47,9 @@ vi.mock("./ConnectUI", () => ({
 vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },
   Platform: { OS: "android" },
+  ScrollView: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ children, onPress }: any) =>
+    createElement("button", { onClick: onPress }, children),
   FlatList: ({ data, renderItem }: any) =>
     createElement("div", {}, ...data.map((item: any) => renderItem({ item }))),
   View: ({ children }: any) => createElement("div", {}, children),
@@ -80,7 +83,7 @@ beforeEach(() => {
     attentionEpoch: 0,
     work: {
       readBasis: "basis",
-      me: { role: "founder" },
+      me: { id: "actor", role: "founder", departmentId: "" },
       people: [
         { id: "actor", name: "Human owner", role: "founder", active: true },
         {
@@ -179,6 +182,30 @@ const fill = async (label: string, value: string) =>
     )!.set!.call(e, value);
     e.dispatchEvent(new Event("input", { bubbles: true }));
   });
+it("creates a native project and retains the same payload through a lost response", async () => {
+  let attempts = 0;
+  s.request.mockImplementation(async (path: string, method?: string) => {
+    if (path === "/companies/co/projects" && method === "POST") {
+      if (++attempts === 1) throw Error("Connection interrupted");
+      return { id: "new-project" };
+    }
+    return { projects: [] };
+  });
+  await render(createElement(NativeProjects));
+  await click("New project");
+  await fill("Project name", "Native handover");
+  await click("Create project");
+  await click("Retry same project creation");
+  const sends = s.request.mock.calls.filter(([, method]) => method === "POST");
+  expect(sends).toHaveLength(2);
+  expect(sends[1]).toEqual(sends[0]);
+  expect(sends[0][2]).toMatchObject({
+    name: "Native handover",
+    ownerId: "actor",
+    retryKey: expect.any(String),
+  });
+  expect(c.querySelector('[aria-label="New project"]')).toBeNull();
+});
 const task = {
   id: "a",
   title: "A",

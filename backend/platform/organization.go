@@ -440,10 +440,19 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	f, e := readFields(w, r, "name", "description", "departmentId", "ownerId", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval")
+	allowed := []string{"name", "description", "departmentId", "ownerId", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval"}
+	if r.Method == "POST" {
+		allowed = append(allowed, "retryKey")
+	}
+	f, e := readFields(w, r, allowed...)
 	if e != nil {
 		return e
 	}
+	retryKey, e := optionalBusinessKey(f)
+	if e != nil {
+		return e
+	}
+	delete(f, "retryKey")
 	id := r.PathValue("id")
 	if id == "" {
 		id = newID("prj")
@@ -480,12 +489,37 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 		if r.Method == "PATCH" {
 			p.Version = expected + 1
 			return commitProjectRevision(tx, a, p, expected)
-		} else {
+		}
+		create := func() (BusinessResult, error) {
 			if e := tx.Create(&p).Error; e != nil {
+				return BusinessResult{}, e
+			}
+			if e := audit(tx, a.Company.ID, "", a.User.ID, "project_updated", p.Name+" saved."); e != nil {
+				return BusinessResult{}, e
+			}
+			return BusinessResult{Kind: "project", IDs: []string{p.ID}, Versions: []int64{p.Version}}, nil
+		}
+		if retryKey == "" {
+			_, e := create()
+			return e
+		}
+		result, e := businessMutation(tx, a, "project_create", retryKey, f, func() error { return nil }, func(result BusinessResult) error {
+			var current Project
+			if e := tx.Where("id = ? AND company_id = ?", result.IDs[0], a.Company.ID).First(&current).Error; e != nil {
+				if e == gorm.ErrRecordNotFound {
+					return missing()
+				}
 				return e
 			}
+			if !a.canCreate(current.OwnerID, current.DepartmentID) {
+				return denied()
+			}
+			return nil
+		}, create)
+		if e == nil {
+			id = result.IDs[0]
 		}
-		return audit(tx, a.Company.ID, "", a.User.ID, "project_updated", p.Name+" saved.")
+		return e
 	})
 	if e != nil {
 		return e

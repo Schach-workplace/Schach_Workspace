@@ -32,6 +32,8 @@ import {
 import type { ScheduleContext } from "../../shared/business/types";
 import { commitmentLabel } from "../../shared/business/types";
 import { copy as copyStyle } from "./copy";
+import { FilterBar } from "./MobileUI";
+import { canAdmin, ownsScope } from "./taskCollaboration";
 export function ExecutionField({
   label,
   value,
@@ -178,10 +180,18 @@ export function NativeDeadline({
 export function NativeProjects() {
   const w = useWorkspace();
   const q = useExecutionRead<{ projects: ExecutionProject[] }>("/projects");
+  const [creating, setCreating] = useState(false);
+  const manage =
+    w.foreground &&
+    w.work &&
+    ["founder", "ceo", "admin", "head", "manager"].includes(w.work.me.role);
   return (
     <View style={copyStyle.stack}>
       <Text style={ui.title}>Projects</Text>
       <ExecutionStatus query={q} />
+      {!!manage && (
+        <Action title="New project" primary onPress={() => setCreating(true)} />
+      )}
       {q.data?.projects.map((p) => (
         <Action
           key={p.id}
@@ -197,7 +207,202 @@ export function NativeProjects() {
       {q.ready && !q.data?.projects.length && (
         <Text style={copyStyle.text}>No authorized projects.</Text>
       )}
+      {creating && manage && (
+        <NewProject
+          onClose={() => setCreating(false)}
+          onCreated={(id) => {
+            setCreating(false);
+            q.retry();
+            router.push({
+              pathname: "/project/[id]",
+              params: { id, company: w.company },
+            });
+          }}
+        />
+      )}
     </View>
+  );
+}
+
+function NewProject({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const w = useWorkspace();
+  const work = w.work!;
+  const authority = canAdmin(work);
+  const baseline = {
+    name: "",
+    description: "",
+    ownerId: work.me.id,
+    departmentId: work.me.departmentId ?? "",
+    dueDate: "",
+    color: "#F97316",
+    status: "active",
+    taskOwnerPolicy: "actor",
+    defaultTaskOwnerId: "",
+    defaultReviewerId: "",
+    defaultRequiresApproval: false,
+  };
+  const [draft, setDraft, retire] = useRamInput(
+    "$project-new",
+    "form",
+    baseline,
+  );
+  const action = useExecutionMutation("project-create");
+  const locked = action.busy || !!action.attempt;
+  const set = (patch: Partial<typeof baseline>) => {
+    if (!locked) setDraft((old) => ({ ...old, ...patch }));
+  };
+  const people = work.people.filter((person) => ownsScope(work, person.id));
+  const departments = work.departments.filter(
+    (department) => authority || department.id === work.me.departmentId,
+  );
+  const independentOf =
+    draft.taskOwnerPolicy === "fixed"
+      ? draft.defaultTaskOwnerId
+      : draft.ownerId;
+  const valid =
+    draft.name.trim() &&
+    draft.name.trim().length <= 160 &&
+    draft.description.length <= 8000 &&
+    draft.ownerId &&
+    (work.me.role !== "head" || draft.departmentId) &&
+    /^#[0-9a-fA-F]{6}$/.test(draft.color) &&
+    (draft.taskOwnerPolicy !== "fixed" || draft.defaultTaskOwnerId) &&
+    (!draft.defaultRequiresApproval || draft.defaultReviewerId);
+  const choices = (values: [string, string][]) =>
+    values.map(([value, label]) => ({ value, label }));
+
+  return (
+    <Sheet keyboard busy={action.busy} title="New project" onClose={onClose}>
+      <ExecutionField
+        label="Project name"
+        value={draft.name}
+        onChange={(name) => set({ name })}
+        disabled={locked}
+      />
+      <ExecutionField
+        label="Description"
+        value={draft.description}
+        onChange={(description) => set({ description })}
+        multiline
+        disabled={locked}
+      />
+      <PersonPicker
+        label="Project owner"
+        people={people}
+        value={draft.ownerId}
+        onChange={(ownerId) => set({ ownerId })}
+        disabled={locked}
+      />
+      <FilterBar
+        label="Department"
+        value={draft.departmentId}
+        options={[
+          ...(work.me.role !== "head"
+            ? [{ value: "", label: "No department" }]
+            : []),
+          ...departments.map((department) => ({
+            value: department.id,
+            label: department.name,
+          })),
+        ]}
+        onChange={(departmentId) => set({ departmentId })}
+      />
+      <DeadlinePicker
+        calendarOnly
+        date={draft.dueDate}
+        time=""
+        timezone={work.company.timezone}
+        label="Target date"
+        dateLabel="Project target date"
+        disabled={locked}
+        onChange={({ date }) => set({ dueDate: date })}
+      />
+      <FilterBar
+        label="Status"
+        value={draft.status}
+        options={choices([
+          ["active", "Active"],
+          ["on_hold", "On hold"],
+          ["completed", "Completed"],
+          ["archived", "Archived"],
+        ])}
+        onChange={(status) => set({ status })}
+      />
+      <ExecutionField
+        label="Colour (hex)"
+        value={draft.color}
+        onChange={(color) => set({ color })}
+        disabled={locked}
+      />
+      <FilterBar
+        label="Task owner default"
+        value={draft.taskOwnerPolicy}
+        options={choices([
+          ["actor", "Task creator"],
+          ["project_owner", "Project owner"],
+          ["fixed", "Selected person"],
+        ])}
+        onChange={(taskOwnerPolicy) => set({ taskOwnerPolicy })}
+      />
+      {draft.taskOwnerPolicy === "fixed" && (
+        <PersonPicker
+          label="Default task owner"
+          people={people}
+          value={draft.defaultTaskOwnerId}
+          onChange={(defaultTaskOwnerId) => set({ defaultTaskOwnerId })}
+          disabled={locked}
+        />
+      )}
+      <PersonPicker
+        label="Default independent reviewer"
+        people={work.people}
+        excludeIds={[independentOf]}
+        value={draft.defaultReviewerId}
+        allowNone
+        disabled={locked}
+        onChange={(defaultReviewerId) => set({ defaultReviewerId })}
+      />
+      <Action
+        title="Require independent task review"
+        selected={draft.defaultRequiresApproval}
+        disabled={locked}
+        onPress={() =>
+          set({ defaultRequiresApproval: !draft.defaultRequiresApproval })
+        }
+      />
+      <Action
+        title={
+          action.attempt ? "Retry same project creation" : "Create project"
+        }
+        primary
+        disabled={action.busy || (!action.attempt && !valid)}
+        onPress={() => {
+          void action
+            .execute<{ id: string }>(
+              "/projects",
+              {
+                ...draft,
+                name: draft.name.trim(),
+                defaultTaskOwnerId:
+                  draft.taskOwnerPolicy === "fixed"
+                    ? draft.defaultTaskOwnerId
+                    : "",
+              },
+              "POST",
+              () => retire(draft),
+            )
+            .then((result) => onCreated(result.id))
+            .catch(() => {});
+        }}
+      />
+      <ExecutionAttempt action={action} />
+    </Sheet>
   );
 }
 export function NativeImpact({ id }: { id: string }) {
