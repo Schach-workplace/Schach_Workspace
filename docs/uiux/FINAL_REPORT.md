@@ -21,7 +21,7 @@ Shared contrast pairs, named controls, form states, native picker preservation, 
 | Before and after evidence | 54 matched core PNGs, two tab captures, six follow-up screenshots and geometry reports |
 | UI/UX scores | Baseline and final numeric scores withheld. Device and assistive evidence is missing. |
 | Critical workflow source checks | Component coverage for key workflows. Native end-to-end completion remains unverified. |
-| Build checks | Android prebuild and both Hermes exports passed. See independent binary and device rows in the test report. |
+| Build checks | Android prebuild, signed ARM64 debug APK and both Hermes exports passed. iOS binary build and native runtime checks remain blocked. |
 | Source regression | 559/559 tests, type checking and lint passed |
 | Paid tool subscriptions | 0 |
 | Production readiness | Pending native device acceptance |
