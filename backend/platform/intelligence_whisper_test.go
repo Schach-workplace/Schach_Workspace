@@ -15,9 +15,9 @@ import (
 )
 
 type checkedVoice struct {
-	t       *testing.T
-	calls   int
-	blocked bool
+	t      *testing.T
+	calls  int
+	cancel context.CancelFunc
 }
 
 func (p *checkedVoice) Transcribe(ctx context.Context, in TranscriptionInput) (TranscriptionOutput, error) {
@@ -26,8 +26,8 @@ func (p *checkedVoice) Transcribe(ctx context.Context, in TranscriptionInput) (T
 	if e != nil || st.Mode().Perm() != 0600 {
 		p.t.Fatal("decoded file not owner-only", e)
 	}
-	if p.blocked {
-		<-ctx.Done()
+	if p.cancel != nil {
+		p.cancel()
 		return TranscriptionOutput{}, ctx.Err()
 	}
 	return TranscriptionOutput{Language: "en", Segments: []IntelligenceSegment{{StartMS: 0, EndMS: 1000, Text: "Fictional audio", SourceKey: in.SourceKey}}}, nil
@@ -59,7 +59,12 @@ func TestIntelligenceVoiceBoundsAndCleanup(t *testing.T) {
 				t.Fatal(e)
 			}
 			s.opts.MediaStore = store
-			p := &checkedVoice{t: t, blocked: tc == "cancel"}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			p := &checkedVoice{t: t}
+			if tc == "cancel" {
+				p.cancel = cancel
+			}
 			s.opts.Intelligence = &IntelligenceConfig{ScratchRoot: root, FFprobe: "/usr/bin/ffprobe", FFmpeg: "/usr/bin/ffmpeg", Transcription: p}
 			wave := ownedWave()
 			if tc == "corrupt" {
@@ -82,18 +87,20 @@ func TestIntelligenceVoiceBoundsAndCleanup(t *testing.T) {
 				os.WriteFile(script, []byte("#!/bin/sh\nprintf '%s' '"+body+"'\n"), 0700)
 				s.opts.Intelligence.FFprobe = script
 			}
-			ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
-			defer cancel()
 			raw, e := s.transcribeIntelligence(ctx, IntelligenceLease{}, SourceManifest{Sources: []BoundIntelligenceSource{{SourceKey: "selected", Value: media}}}, DeterministicFacts{})
-			if tc == "success" {
+			switch tc {
+			case "success":
 				if e != nil || len(raw) == 0 || p.calls != 1 {
-					t.Fatal(e)
+					t.Fatalf("expected one successful transcription, got %d calls, %d bytes, and error %v", p.calls, len(raw), e)
 				}
-			} else if e == nil {
-				t.Fatal("unsafe audio succeeded")
-			}
-			if tc != "success" && tc != "cancel" && p.calls != 0 {
-				t.Fatal("invalid audio reached model")
+			case "cancel":
+				if !errors.Is(e, context.Canceled) || len(raw) != 0 || p.calls != 1 {
+					t.Fatalf("expected cancellation during transcription, got %d calls, %d bytes, and error %v", p.calls, len(raw), e)
+				}
+			default:
+				if e == nil || p.calls != 0 {
+					t.Fatalf("expected rejection before transcription, got %d calls and error %v", p.calls, e)
+				}
 			}
 			entries, e := os.ReadDir(root)
 			if e != nil || len(entries) != 0 {
