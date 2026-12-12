@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -68,6 +69,60 @@ func TestProjectChatUsesVisibleProjectRecordsAndFollowUps(t *testing.T) {
 		"question": "Who owns those?", "context": context,
 	}, f.member); status != http.StatusOK || body["state"] != "clarify" || body["sources"] != nil {
 		t.Fatalf("previous project context survived a project switch: %s", response.Body.String())
+	}
+}
+
+func TestChatCountsDistinctPeopleFromVisibleUnfinishedTasks(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	var task Task
+	if err := f.db.First(&task, "id = ?", "task_8").Error; err != nil {
+		t.Fatal(err)
+	}
+	// A person can own one task and review another. Count them once.
+	task.ID, task.Code, task.OwnerID, task.ReviewerID = "team-visible", "QA-88", f.memberID, f.peerID
+	if err := f.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	task.ID, task.Code, task.ReviewerID = "team-inactive-reviewer", "QA-89", f.formerID
+	if err := f.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	task.ID, task.Code, task.OwnerID, task.ReviewerID = "team-hidden", "QA-90", me(t, f.server, f.viewer), ""
+	if err := f.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	task.ID, task.Code, task.Status, task.ReviewerID = "team-completed", "QA-91", "done", f.memberID
+	if err := f.db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	company := "/api/companies/" + f.company
+	visible := []string{"task_8", "team-inactive-reviewer", "team-visible"}
+	for _, test := range []struct {
+		question, path, want string
+		sources              []string
+	}{
+		{"how many peoples are working in this project", "/projects/project_from_task/chat", "2 active people", visible},
+		{"How many people are assigned to this project?", "/projects/project_from_task/chat", "2 active people", visible},
+		{"Is project mein kitne log kaam kar rahe hain?", "/projects/project_from_task/chat", "2 active people", visible},
+		{"How many people are working on the Linked project?", "/chat", "2 active people", visible},
+		{"How many people are working on this project?", "/projects/project_empty/chat", "0 active people", nil},
+	} {
+		t.Run(test.question+test.path, func(t *testing.T) {
+			status, body, response := req(t, f.server, http.MethodPost, company+test.path, map[string]string{"question": test.question}, f.member)
+			if status != http.StatusOK || body["state"] != "answered" || !strings.HasPrefix(body["answer"].(string), test.want+" ") {
+				t.Fatalf("expected headcount %s, got %d: %s", test.want, status, response.Body.String())
+			}
+			var got []string
+			if sources, ok := body["sources"].([]any); ok {
+				for _, source := range sources {
+					got = append(got, source.(map[string]any)["taskId"].(string))
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, test.sources) {
+				t.Fatalf("sources = %v, want %v", got, test.sources)
+			}
+		})
 	}
 }
 

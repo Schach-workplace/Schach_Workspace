@@ -24,10 +24,11 @@ var projectChatTaskCode = regexp.MustCompile(`(?i)\b[a-z][a-z0-9]{1,20}-[0-9]+\b
 var projectChatWriteVerb = regexp.MustCompile(`^\s*(?:(?:please|can you|could you|would you) )*(?:delete|change|update|send|mark|edit|cancel|create|approve|assign|close|publish)\b`)
 
 const projectChatCountWording = `how many (?:open |pending |active |unfinished )?(?:tasks?|jobs?)(?: (?:are|is))?(?: (?:there|going(?: on)?|ongoing|in progress|pending|left|open|active))?`
-const projectChatPeopleWording = `(?:who (?:is|are) (?:working|assigned)|who works|who's working|which people are working)`
+const projectChatPeopleWording = `(?:who (?:is|are) (?:working|assigned)|who works|who's working|which people are working|how many (?:people|peoples|team members)(?: are)? (?:working|assigned))`
 
 var projectChatCountQuestion = regexp.MustCompile(`^` + projectChatCountWording + `$`)
 var projectChatPeopleQuestion = regexp.MustCompile(`^` + projectChatPeopleWording + `$`)
+var projectChatPeopleCountHinglish = regexp.MustCompile(`^(?:is|iss) project (?:me|mein|mai) kitne log kaam kar rahe (?:hai|hain)$`)
 
 var projectChatGroups = []struct {
 	mode, label string
@@ -202,11 +203,12 @@ func projectChatIntent(question, previous, projectName string) (string, string) 
 		}
 		return "clarify", ""
 	}
+	if projectChatPeopleQuestion.MatchString(wording) || projectChatPeopleCountHinglish.MatchString(wording) ||
+		in(wording, "project team", "who is on the project team") {
+		return "project_people", ""
+	}
 	if mode, ref := chatNamedOwnerIntent(wording); mode != "" {
 		return mode, ref
-	}
-	if projectChatPeopleQuestion.MatchString(wording) || in(wording, "project team", "who is on the project team") {
-		return "project_people", ""
 	}
 	if mode, ref := chatCollectionIntent(wording, projectName == ""); mode != "" {
 		return mode, ref
@@ -358,17 +360,17 @@ func (p projectChatSnapshot) answer(mode, taskRef, personID string) (projectChat
 
 func (p projectChatSnapshot) peopleAnswer() projectChatResponse {
 	tasks := p.matches("pending")
-	if len(tasks) == 0 {
-		return chatAnswer("There are no visible unfinished tasks in " + p.project.Name + ".")
-	}
 	owners, reviewers := map[string]int{}, map[string]int{}
 	for _, task := range tasks {
-		owners[task.OwnerID]++
+		if task.OwnerID != "" {
+			owners[task.OwnerID]++
+		}
 		if task.ReviewerID != "" {
 			reviewers[task.ReviewerID]++
 		}
 	}
-	answer := chatAnswer(fmt.Sprintf("People assigned to unfinished work on %s.", p.project.Name))
+	activePeople := map[string]struct{}{}
+	var breakdown strings.Builder
 	for _, group := range []struct {
 		label string
 		count map[string]int
@@ -376,15 +378,28 @@ func (p projectChatSnapshot) peopleAnswer() projectChatResponse {
 		if len(group.count) == 0 {
 			continue
 		}
-		answer.Answer += "\n\n" + group.label
+		breakdown.WriteString("\n\n" + group.label)
 		var lines []string
 		for id, count := range group.count {
 			owner := reportQuestionRecordedOwner(p.access, id, &reportQuestionCoverage{})
-			lines = append(lines, fmt.Sprintf("%s · %d %s", projectChatOwner(owner), count, projectChatNoun(count)))
+			name := projectChatOwner(owner)
+			switch owner.State {
+			case "active":
+				activePeople[owner.ID] = struct{}{}
+			case "inactive":
+				name += " (inactive)"
+			}
+			lines = append(lines, fmt.Sprintf("%s · %d %s", name, count, projectChatNoun(count)))
 		}
 		sort.Strings(lines)
-		answer.Answer += "\n" + strings.Join(lines, "\n")
+		breakdown.WriteString("\n" + strings.Join(lines, "\n"))
 	}
+	people := "people have"
+	if len(activePeople) == 1 {
+		people = "person has"
+	}
+	answer := chatAnswer(fmt.Sprintf("%d active %s owner or reviewer assignments on visible unfinished tasks in %s.%s",
+		len(activePeople), people, p.project.Name, breakdown.String()))
 	answer.Sources = p.sources(tasks)
 	return answer
 }
