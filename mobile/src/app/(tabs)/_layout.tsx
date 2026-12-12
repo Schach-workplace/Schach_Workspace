@@ -54,7 +54,7 @@ const icons = {
 };
 const maxLabelScale = 1.6;
 
-function tabLabel({ children, color }: { children: string; color: string }) {
+function tabLabel({ children, color }: { children: string; color: ColorValue }) {
   return (
     <Text numberOfLines={1} maxFontSizeMultiplier={maxLabelScale} style={[s.label, { color }]}>
       {children}

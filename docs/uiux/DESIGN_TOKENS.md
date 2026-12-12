@@ -14,6 +14,6 @@ Use the live palette in `mobileTheme.ts`. Workspace keeps its orange brand and a
 | Attention badge | `#8e2929` |
 | Disabled text | `#59625c` |
 
-Native sizes are logical points on iOS and density-independent pixels on Android. Spacing is 4, 8, 12, 16, 24 and 32. Common touch controls start at 48 and text inputs at 52. Gutter is 20. Control and panel radii are 12 and 16. The frame caps content at 920 and sheet forms at 560. Headlines use 30 with 36 leading, body uses 16 with 24 leading, and supporting copy uses 14 with 21 leading. A 34 display role and a 20 title role support major headings. Native text scaling still applies to content.
+Native sizes are logical points on iOS and density-independent pixels on Android. Spacing is 4, 8, 12, 16, 24 and 32. Common touch controls start at 48 and text inputs at 52. Gutter is 20. Control and panel radii are 12 and 16. The frame caps content at 920 and sheet forms at 560. Headlines use 28 with 36 leading, body uses 16 with 24 leading, and supporting copy uses 14 with 21 leading. A 34 display role and a 20 title role support major headings. Native text scaling still applies to content.
 
 The system uses borders instead of a custom elevation stack. Shared sheets open without custom animation. Navigation retains the platform stack transition. Use a shared token when adding a color or dimension that recurs across modules.

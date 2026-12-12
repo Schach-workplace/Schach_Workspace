@@ -31,7 +31,7 @@ export const metrics = {
 } as const;
 export const typeScale = {
   display: 34,
-  heading: 30,
+  heading: 28,
   title: 20,
   body: 16,
   support: 14,

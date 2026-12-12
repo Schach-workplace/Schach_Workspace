@@ -52,6 +52,9 @@ export function Action({
 }) {
   const [focused, setFocused] = useState(false);
   const plain = quiet ?? (!primary && !selected && isQuietAction(title));
+  const back =
+    plain &&
+    (title === "Back" || title.startsWith("Back to ") || title.startsWith("‹"));
   const unavailable = disabled || busy;
   return (
     <Pressable
@@ -68,6 +71,7 @@ export function Action({
         !plain && !primary && !selected && ui.secondary,
         primary && ui.primary,
         selected && ui.selected,
+        back && ui.backAction,
         style,
         pressed && (primary && !selected ? ui.primaryPressed : ui.pressed),
         unavailable && ui.disabled,
@@ -77,6 +81,7 @@ export function Action({
       <Text
         style={[
           ui.actionText,
+          back && ui.backActionText,
           !plain && !primary && !selected && ui.secondaryText,
           plain && ui.quietText,
           primary && ui.primaryText,
@@ -131,7 +136,7 @@ export function Sheet({
       <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
         <KeyboardFrame enabled={keyboard}>
           <View style={[ui.header, ui.sheetHeader]}>
-            <Text style={ui.title} accessibilityRole="header">
+            <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">
               {title}
             </Text>
             <Action title="Close" disabled={busy} onPress={onClose} />
@@ -162,7 +167,15 @@ export const ui = StyleSheet.create({
     paddingBottom: space.xxl,
     gap: space.lg,
   },
-  sheetHeader: { paddingHorizontal: metrics.gutter, paddingTop: space.lg },
+  sheetHeader: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxForm,
+    flexWrap: "nowrap",
+    paddingHorizontal: metrics.gutter,
+    paddingTop: space.lg,
+  },
+  sheetTitle: { flex: 1, minWidth: 0 },
   header: {
     flexDirection: "row",
     alignItems: "center",
@@ -203,6 +216,13 @@ export const ui = StyleSheet.create({
     textAlign: "center",
     color: colors.secondary,
   },
+  backAction: {
+    alignSelf: "flex-start",
+    alignItems: "flex-start",
+    maxWidth: "100%",
+    paddingStart: 0,
+  },
+  backActionText: { textAlign: "left" },
   primary: { backgroundColor: colors.accent },
   primaryPressed: { backgroundColor: colors.accentPressed },
   primaryText: { color: colors.onAccent },

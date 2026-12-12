@@ -205,6 +205,8 @@ export const mobileUI = StyleSheet.create({
     lineHeight: leading.heading,
     letterSpacing: -0.6,
     flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "100%",
   },
   eyebrow: {
     fontSize: typeScale.meta,
@@ -249,6 +251,8 @@ export const mobileUI = StyleSheet.create({
   filter: {
     minHeight: metrics.touch,
     minWidth: metrics.touch,
+    maxWidth: "100%",
+    flexShrink: 1,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -265,6 +269,7 @@ export const mobileUI = StyleSheet.create({
     fontSize: typeScale.support,
     color: colors.secondary,
     fontWeight: "600",
+    flexShrink: 1,
   },
   activeFilterText: { color: colors.accent },
   disabledFilter: { backgroundColor: colors.surfaceMuted },
