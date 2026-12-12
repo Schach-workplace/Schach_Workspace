@@ -7,7 +7,7 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { client, NativeApiError } from "./client";
@@ -24,6 +24,7 @@ import {
   type AttentionTransitionInput,
 } from "../../shared/attention/types";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 type Draft = {
   reason: string;
   recipientId: string;
@@ -223,6 +224,7 @@ export default function AttentionInbox({
       />
       {tab === "updates" ? (
         <View style={copyStyle.stack}>
+          {!sourceTaskId && <WorkspaceUpdates />}
           <Text style={copyStyle.text}>
             Reading conversation updates does not resolve attention or approve
             business work.
@@ -380,6 +382,87 @@ export default function AttentionInbox({
     </View>
   );
 }
+
+function WorkspaceUpdates() {
+  const w = useWorkspace();
+  const [filter, setFilter] = useState("all");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const rows = w.foreground ? (w.work?.notifications ?? []) : [];
+  const unread = rows.filter((row) => !row.read);
+  const shown = (filter === "unread" ? unread : rows)
+    .slice()
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  async function open(row?: (typeof rows)[number]) {
+    if (pending.current || !w.foreground) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    const generation = client.generation;
+    const current = () => active.current && generation === client.generation;
+    try {
+      if (!row || !row.read) {
+        await client.request(`/companies/${w.company}/notifications/read`, "POST", {
+          ids: row ? [row.id] : [],
+        });
+        if (!current()) return;
+        await w.refresh("attention");
+      }
+      if (!current()) return;
+      if (row?.expenseId)
+        router.push({ pathname: "/expense/[id]", params: { id: row.expenseId, company: w.company } });
+      else if (row?.taskId)
+        router.push({ pathname: "/task/[id]", params: { id: row.taskId, company: w.company } });
+    } catch (e) {
+      if (current()) setError(e instanceof Error ? e.message : "Unable to update notifications.");
+    } finally {
+      pending.current = false;
+      if (active.current) setBusy(false);
+    }
+  }
+  return (
+    <Surface>
+      <Text style={mobileUI.sectionTitle}>Workspace notifications</Text>
+      <FilterBar
+        label="Workspace notification filter"
+        value={filter}
+        options={[{ value: "all", label: "All notifications" }, { value: "unread", label: `Unread (${unread.length})` }]}
+        onChange={setFilter}
+      />
+      <Action title="Mark all read" disabled={busy || !unread.length} onPress={() => void open()} />
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {!shown.length && <Text style={mobileUI.secondary}>No notifications in this view.</Text>}
+      {shown.map((row) => (
+        <Pressable
+          key={row.id}
+          accessibilityRole="button"
+          accessibilityLabel={row.title}
+          disabled={busy || (row.read && !row.taskId && !row.expenseId)}
+          onPress={() => void open(row)}
+          style={{
+            backgroundColor: row.read ? colors.canvas : colors.surface,
+            borderBottomWidth: 1,
+            borderBottomColor: colors.border,
+            padding: 12,
+            gap: 4,
+          }}
+        >
+          <Text style={mobileUI.recordTitle}>{row.title}</Text>
+          <Text style={copyStyle.text}>{row.body}</Text>
+          <Text style={mobileUI.secondary}>{updateTime(row.createdAt)}</Text>
+        </Pressable>
+      ))}
+    </Surface>
+  );
+}
+
 function AttentionAction({
   id,
   action,

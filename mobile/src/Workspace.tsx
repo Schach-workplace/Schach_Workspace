@@ -92,6 +92,8 @@ export interface NativeExpense {
 }
 export interface WorkTask {
   comments?: { id: string; body: string }[];
+  checklist?: { id: string; text: string; done: boolean }[];
+  createdBy?: string;
   departmentId?: string;
   code?: string;
   projectId?: string;
@@ -121,6 +123,15 @@ export interface WorkData {
   departments: { id: string; name: string }[];
   expenseCategories: { id: string; name: string; active: boolean }[];
   expenses: NativeExpense[];
+  notifications?: {
+    id: string;
+    taskId?: string;
+    expenseId?: string;
+    title: string;
+    body: string;
+    read: boolean;
+    createdAt: string;
+  }[];
   me: Person;
   company: { id: string; timezone: string; currency: string };
 }

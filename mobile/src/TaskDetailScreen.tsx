@@ -11,15 +11,24 @@ import {
   useRef,
   useState,
 } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Pressable, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
+import { canAdmin, canEditTask } from "./taskCollaboration";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
+type TaskChange = Partial<Pick<WorkTask, "title" | "description" | "checklist" | "status">>;
+type Draft = {
+  version: number;
+  title?: string;
+  description?: string;
+  checks?: Record<string, boolean>;
+};
+
 export default function TaskDetailScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const [task, setTask] = useState<WorkTask | null>(null);
@@ -29,12 +38,20 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const [execution, setExecution] = useState<
     "templates" | "impact" | "schedule" | ""
   >("");
-  const [reason, setReason] = useRamInput("$task:" + id, "reason", "");
+  const [reason, setReason, retireReason] = useRamInput("$task:" + id, "reason", "");
+  const [draft, setDraft, retireDraft] = useRamInput<Draft | null>("$task:" + id, "details", null);
   const pending = useRef<object | null>(null);
   const completionOwner = useRef<object | null>(null);
   const alive = useRef(true);
   const requestRevision = useRef(0);
-  const editable = !!w.work && w.work.me.role !== "viewer";
+  const editable = !!w.work && !!task && canEditTask(w.work, task);
+  const open = task?.status !== "done" && task?.status !== "cancelled";
+  const canReview = !!w.work && !!task &&
+    w.work.me.role !== "viewer" &&
+    task.status === "in_review" &&
+    task.ownerId !== w.work.me.id &&
+    (task.reviewerId === w.work.me.id || canAdmin(w.work));
+  const staleDraft = !!draft && draft.version !== task?.version;
   const zone = w.work?.company.timezone ?? "Asia/Kolkata";
   const completionIdentity = useMemo(
     () => ({
@@ -66,10 +83,11 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     };
   }, [completionIdentity]);
 
-  async function load() {
+  async function load(background = false) {
     if (!w.foreground || !w.work) return;
+    if (background && pending.current) return;
     const revision = ++requestRevision.current;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const v = await readNativeDetail<{ task: WorkTask }>(
         (path) => client.request(path),
@@ -97,7 +115,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       requestRevision.current++;
     };
     void Promise.resolve().then(() => reload());
-    const timer = setInterval(() => void reload(), 15000);
+    const timer = setInterval(() => void reload(true), 15000);
     return () => {
       alive.current = false;
       invalidate();
@@ -115,8 +133,28 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           (t.dueTimezone || zone)
       : t.dueDate || "No deadline";
   }
-  function actOnTask(current: WorkTask, status: string, review = false) {
-    if (pending.current || !editable) return;
+  function edit(current: WorkTask, change: Omit<Draft, "version">) {
+    setDraft((old) => ({ version: current.version, ...old, ...change }));
+  }
+  function authoredChange(current: WorkTask): TaskChange {
+    if (!draft) return {};
+    return {
+      ...(draft.title !== undefined ? { title: draft.title.trim() } : {}),
+      ...(draft.description !== undefined ? { description: draft.description } : {}),
+      ...(draft.checks ? {
+        checklist: (current.checklist ?? []).map((item) => ({
+          ...item,
+          done: draft.checks?.[item.id] ?? item.done,
+        })),
+      } : {}),
+    };
+  }
+  function actOnTask(
+    current: WorkTask,
+    change: TaskChange | { decision: "approve" | "request_changes"; comment: string },
+  ) {
+    const review = "decision" in change;
+    if (pending.current || (review ? !canReview : !editable || staleDraft)) return;
     const attempt = {};
     const owner = completionOwner.current;
     const generation = client.generation;
@@ -145,14 +183,16 @@ export default function TaskDetailScreen({ id }: { id: string }) {
         await client.request(
           `/companies/${w.company}/tasks/${id}/review`,
           "POST",
-          { version: current.version, decision: "approve", comment: reason },
+          { version: current.version, ...change },
         );
       else
         await client.request(`/companies/${w.company}/tasks/${id}`, "PATCH", {
           version: current.version,
-          status,
+          ...change,
         });
       if (!currentAttempt()) return;
+      if (review) retireReason(reason);
+      else if (draft) retireDraft(draft);
       await w.refresh("tasks");
       if (currentAttempt()) await load();
     })()
@@ -224,6 +264,62 @@ export default function TaskDetailScreen({ id }: { id: string }) {
             </Text>
             <Text style={ui.body}>{task.description}</Text>
           </Surface>
+          {editable && open && (
+            <Surface>
+              <SectionHeading title="Task details" />
+              <TextInput
+                style={ui.input}
+                accessibilityLabel="Task title"
+                value={draft?.title ?? task.title}
+                onChangeText={(title) => edit(task, { title })}
+                editable={!busy && !staleDraft}
+                maxLength={240}
+              />
+              <TextInput
+                style={ui.input}
+                accessibilityLabel="Outcome and context"
+                value={draft?.description ?? task.description}
+                onChangeText={(description) => edit(task, { description })}
+                editable={!busy && !staleDraft}
+                multiline
+              />
+            </Surface>
+          )}
+          {!!task.checklist?.length && (
+            <Surface>
+              <SectionHeading title="Acceptance checklist" />
+              {task.checklist.map((item) => {
+                const checked = draft?.checks?.[item.id] ?? item.done;
+                const disabled = !editable || !open || busy || staleDraft;
+                return (
+                  <Pressable
+                    key={item.id}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={item.text}
+                    accessibilityState={{ checked, disabled }}
+                    disabled={disabled}
+                    onPress={() => edit(task, { checks: { ...draft?.checks, [item.id]: !checked } })}
+                    style={mobileUI.surface}
+                  >
+                    <Text style={copyStyle.text}>{checked ? "☑" : "☐"} {item.text}</Text>
+                  </Pressable>
+                );
+              })}
+            </Surface>
+          )}
+          {editable && open && draft && (
+            <Surface>
+              {staleDraft && (
+                <Text accessibilityRole="alert">This task changed. Discard your draft and review the current task.</Text>
+              )}
+              <Action
+                title="Save changes"
+                disabled={busy || staleDraft || !(draft.title ?? task.title).trim()}
+                onPress={() => actOnTask(task, authoredChange(task))}
+              />
+              <Action title="Discard draft" disabled={busy} onPress={() => retireDraft()} />
+            </Surface>
+          )}
           {!!task.projectId && (
             <Action
               title="Open current project"
@@ -320,46 +416,49 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               }}
             />
           )}
-          {editable && (
+          {editable && open && (
             <>
+              <Action
+                title="Mark in progress"
+                disabled={busy || !!draft || task.status === "in_progress" || task.status === "in_review"}
+                onPress={() => actOnTask(task, { status: "in_progress" })}
+              />
+              <Action
+                title="Submit for review / complete"
+                primary
+                disabled={busy || staleDraft || task.status === "in_review" || !(draft?.title ?? task.title).trim()}
+                onPress={() => actOnTask(task, {
+                  ...authoredChange(task),
+                  status: task.requiresApproval ? "in_review" : "done",
+                })}
+              />
+            </>
+          )}
+          {canReview && (
+            <Surface>
+              <SectionHeading title="Your review is needed" />
               <TextInput
                 placeholderTextColor="#6b7588"
-                accessibilityLabel="Review reason"
-                placeholder="Review or change reason"
+                accessibilityLabel="Review feedback"
+                placeholder="Describe the outcome or the changes needed"
                 value={reason}
                 onChangeText={setReason}
+                editable={!busy}
+                maxLength={10000}
                 style={ui.input}
               />
-              {!["done", "cancelled"].includes(task.status) && (
-                <>
-                  <Action
-                    title="Mark in progress"
-                    disabled={busy}
-                    onPress={() => actOnTask(task, "in_progress")}
-                  />
-                  <Action
-                    title="Submit for review / complete"
-                    primary
-                    disabled={busy}
-                    onPress={() =>
-                      actOnTask(
-                        task,
-                        task.requiresApproval ? "in_review" : "done",
-                      )
-                    }
-                  />
-                </>
-              )}
-              {task.reviewerId === w.session?.user.id &&
-                task.ownerId !== w.session?.user.id &&
-                task.status === "in_review" && (
-                  <Action
-                    title="Accept submitted evidence"
-                    disabled={busy}
-                    onPress={() => actOnTask(task, "", true)}
-                  />
-                )}
-            </>
+              <Action
+                title="Request changes"
+                disabled={busy || !reason.trim()}
+                onPress={() => actOnTask(task, { decision: "request_changes", comment: reason.trim() })}
+              />
+              <Action
+                title="Accept work"
+                primary
+                disabled={busy}
+                onPress={() => actOnTask(task, { decision: "approve", comment: reason.trim() })}
+              />
+            </Surface>
           )}
           <TaskCollaboration
             task={task}

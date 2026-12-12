@@ -76,13 +76,18 @@ vi.mock("react-native", () => ({
     onPress,
     accessibilityLabel,
     accessibilityState,
+    accessibilityRole,
+    disabled,
   }: any) =>
     createElement(
       "button",
       {
         onClick: onPress,
+        role: accessibilityRole,
+        disabled,
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
+        "aria-checked": accessibilityState?.checked,
       },
       children,
     ),
@@ -305,6 +310,71 @@ it("requires reviewing changed task details before a versioned write", async () 
   expect(state.request.mock.calls[0][1]).toBeUndefined();
   expect(state.w.refresh).toHaveBeenCalled();
   expect(container.textContent).toContain("Task changed or access changed");
+});
+it("saves checklist completion, requests changes, then accepts the resubmitted task", async () => {
+  let task = {
+    ...state.w.work.tasks[0],
+    requiresApproval: true,
+    reviewerId: "reviewer",
+    checklist: [{ id: "check", text: "Inspect the signed handover", done: false }],
+  };
+  const writes: Record<string, unknown>[] = [];
+  state.request.mockImplementation(async (path: string, method?: string, payload?: any) => {
+    if (method === "PATCH" || method === "POST") {
+      expect(payload.version).toBe(task.version);
+      writes.push(payload);
+      if (method === "PATCH") task = { ...task, ...payload, version: task.version + 1 };
+      else {
+        expect(path).toBe("/companies/company/tasks/open/review");
+        task = {
+          ...task,
+          status: payload.decision === "approve" ? "done" : "in_progress",
+          version: task.version + 1,
+        };
+      }
+    }
+    return { task };
+  });
+  const open = async (role: string, actor: string, key: string) => {
+    state.w = {
+      ...state.w,
+      session: { user: { id: actor } },
+      work: { ...state.w.work, me: { ...state.w.work.me, id: actor, role } },
+    };
+    await act(async () => root.render(createElement(TaskDetailScreen, { id: "open", key })));
+  };
+  await open("member", "me", "member");
+  await click("Inspect the signed handover");
+  expect(container.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
+  expect(writes).toHaveLength(0);
+  await click("Submit for review / complete");
+  expect(writes[0]).toMatchObject({
+    version: 1,
+    status: "in_review",
+    checklist: [{ id: "check", done: true }],
+  });
+  expect(container.textContent).not.toContain("Accept work");
+
+  await open("head", "reviewer", "reviewer");
+  const request = () => Array.from(container.querySelectorAll("button")).find(
+    (button) => button.textContent === "Request changes",
+  );
+  expect(request()?.disabled).toBe(true);
+  await fill("Review feedback", "Record the handover results.");
+  await click("Request changes");
+  expect(writes[1]).toEqual({
+    version: 2,
+    decision: "request_changes",
+    comment: "Record the handover results.",
+  });
+
+  await open("member", "me", "resubmission");
+  expect(container.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
+  await click("Submit for review / complete");
+  await open("ceo", "leader", "leader");
+  await click("Accept work");
+  expect(writes[3]).toMatchObject({ version: 4, decision: "approve" });
+  expect(task.status).toBe("done");
 });
 it("keeps an already submitted A write separate from B after a fast route jump", async () => {
   let finish!: (v: unknown) => void;

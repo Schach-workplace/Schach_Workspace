@@ -10,6 +10,9 @@ const env = vi.hoisted(() => ({
   epoch: 0,
   foreground: true,
   push: vi.fn(),
+  notifications: [] as {
+    id: string; title: string; body: string; read: boolean; createdAt: string; taskId?: string;
+  }[],
 }));
 vi.mock("./Invitations", () => ({ MyInvitations: () => null }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "native-attention-key" }));
@@ -38,6 +41,7 @@ vi.mock("./Workspace", () => ({
       company: { timezone: "Asia/Kolkata" },
       me: { id: "u" },
       people: [],
+      notifications: env.notifications,
     },
     refresh: async () => {},
     select: vi.fn(),
@@ -146,6 +150,7 @@ beforeEach(() => {
   env.company = "c";
   env.foreground = true;
   env.epoch = 0;
+  env.notifications = [];
   env.request.mockReset();
   env.push.mockReset();
   env.request.mockImplementation(async (path: string) =>
@@ -159,6 +164,32 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   clearAllDrafts();
+});
+it("marks a tapped workspace notification and all remaining updates as read", async () => {
+  env.notifications = [
+    { id: "one", title: "Task assigned", body: "Review it", read: false, createdAt: "2026-10-11T00:00:00Z", taskId: "t" },
+    { id: "two", title: "Deadline reminder", body: "Due soon", read: false, createdAt: "2026-10-10T00:00:00Z" },
+  ];
+  env.request.mockImplementation(async (path: string, method?: string, payload?: { ids: string[] }) => {
+    if (path.endsWith("/notifications/read") && method === "POST") {
+      env.notifications = env.notifications.map((row) =>
+        payload?.ids.length && !payload.ids.includes(row.id) ? row : { ...row, read: true },
+      );
+      return { ok: true };
+    }
+    return { items: [item], hasMore: false, cursor: "" };
+  });
+  await act(async () => root.render(createElement(AttentionInbox)));
+  await click("Updates");
+  await click("Unread (2)");
+  await act(async () => (container.querySelector('[aria-label="Task assigned"]') as HTMLElement).click());
+  expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: ["one"] });
+  expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "t", company: "c" } });
+  expect(container.querySelector('[aria-label="Task assigned"]')).toBeNull();
+  await click("Mark all read");
+  expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: [] });
+  expect(container.textContent).toContain("No notifications in this view.");
+  expect(env.request.mock.calls.some(([path]) => path.endsWith("/transition"))).toBe(false);
 });
 it("retains the exact reviewed route through transport failure and duplicate retry presses", async () => {
   let payload: any;
