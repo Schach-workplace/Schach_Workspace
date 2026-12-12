@@ -312,6 +312,61 @@ it("offers an emailed reset link only when the server can send email", async () 
   await unmount();
 });
 
+it("resets a password inside Workspace and only accepts a link from the current server", async () => {
+  vi.useFakeTimers();
+  const endpoint = "https://work.example.test";
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", endpoint);
+  env.publicRequest.mockResolvedValue({ available: true });
+  const { c, press, unmount } = await render();
+  const token = "ab".repeat(32);
+  try {
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    await press("Forgot password?");
+    await press("Use an emailed reset link");
+    await fill(
+      c,
+      "Emailed reset link",
+      "https://other.example.test/#/reset-password?token=" + token,
+    );
+    await fill(c, "New password", "tiny");
+    await fill(c, "Repeat new password", "tiny");
+    await press("Change password");
+    expect(c.textContent).toContain(
+      "Paste the complete reset link from this Workspace server.",
+    );
+    await fill(
+      c,
+      "Emailed reset link",
+      endpoint + "/#/reset-password?token=" + token,
+    );
+    await press("Change password");
+    expect(c.textContent).toContain("Use at least 8 characters.");
+    await fill(c, "New password", "new-qa-password");
+    await press("Change password");
+    expect(c.textContent).toContain("The two passwords do not match.");
+    expect(env.publicRequest).toHaveBeenCalledTimes(1);
+    await fill(c, "Repeat new password", "new-qa-password");
+    await press("Change password");
+    expect(env.publicRequest).toHaveBeenLastCalledWith(
+      endpoint,
+      "/auth/password-reset/confirm",
+      "POST",
+      {
+        token,
+        password: "new-qa-password",
+      },
+    );
+    expect(c.textContent).toContain("Password changed");
+    expect(c.querySelector('[aria-label="Emailed reset link"]')).toBeNull();
+    expect(c.querySelector('[aria-label="New password"]')).toBeNull();
+    await press("Back to sign in");
+    expect(c.textContent).toContain("Sign in");
+  } finally {
+    vi.useRealTimers();
+    await unmount();
+  }
+});
+
 it("hides the reset option when the server has no email configured", async () => {
   vi.useFakeTimers();
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://work.example.test");

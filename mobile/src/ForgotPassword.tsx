@@ -1,11 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
+import ConfirmPasswordReset from "./ConfirmPasswordReset";
 
-/** Requests an emailed reset link. The link opens the web workspace, where the
- * new password is chosen; the app never handles reset tokens. */
 export default function ForgotPassword({
   server,
   initialEmail,
@@ -19,6 +18,12 @@ export default function ForgotPassword({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sent, setSent] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const pending = useRef(false);
+
+  if (confirming)
+    return <ConfirmPasswordReset server={server} onBack={onBack} />;
+
   return (
     <View style={copyStyle.stack}>
       <Text style={ui.title} accessibilityRole="header">
@@ -53,6 +58,8 @@ export default function ForgotPassword({
             disabled={busy || !email.trim()}
             title={busy ? "Sending…" : "Email me a reset link"}
             onPress={() => {
+              if (pending.current || !email.trim()) return;
+              pending.current = true;
               setBusy(true);
               setError("");
               void client
@@ -69,7 +76,10 @@ export default function ForgotPassword({
                   ),
                 )
                 .catch((e: Error) => setError(e.message))
-                .finally(() => setBusy(false));
+                .finally(() => {
+                  pending.current = false;
+                  setBusy(false);
+                });
             }}
           />
         </>
@@ -79,6 +89,18 @@ export default function ForgotPassword({
           {error}
         </Text>
       )}
+      {sent && (
+        <Text style={copyStyle.text}>
+          Copy the link from your email and paste it here to finish in
+          Workspace.
+        </Text>
+      )}
+      <Action
+        title="Use an emailed reset link"
+        quiet
+        disabled={busy}
+        onPress={() => setConfirming(true)}
+      />
       <Action title="Back to sign in" quiet disabled={busy} onPress={onBack} />
     </View>
   );

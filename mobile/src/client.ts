@@ -140,7 +140,10 @@ export class NativeClient {
   /** Signed-out request (password reset). Never sends or changes the session. */
   async publicRequest<T>(
     endpoint: string,
-    path: "/auth/password-reset" | "/auth/password-reset/request",
+    path:
+      | "/auth/password-reset"
+      | "/auth/password-reset/request"
+      | "/auth/password-reset/confirm",
     method = "GET",
     body?: unknown,
   ): Promise<T> {
