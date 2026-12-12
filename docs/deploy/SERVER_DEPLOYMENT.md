@@ -4,7 +4,7 @@
 
 This deploys a **fresh** installation with no existing data. It uses Docker Compose (PostgreSQL, the app, a database-migration step and the ClamAV virus scanner), with Caddy in front for HTTPS.
 
-Repository: https://github.com/Schach-workplace/Schach_Workspace (private). Use commit `e02ae3f` or later; it includes `compose.production.yaml` and the production image fixes.
+Repository: https://github.com/Schach-workplace/Schach_Workspace. Use commit `e02ae3f` or later for the production Compose configuration.
 
 ---
 
@@ -35,7 +35,7 @@ sudo usermod -aG docker $USER
 
 ## 2. Get the code
 
-The repository is private, so use a GitHub deploy key or a read-only access token.
+The public repository can be cloned anonymously over HTTPS.
 
 ```bash
 sudo mkdir -p /opt/schach && sudo chown $USER /opt/schach
@@ -301,6 +301,25 @@ scripts/deploy.sh           # deploy (asks you to type "deploy")
 ```
 
 Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every deploy in `/backups/deploy.log`. The script never deletes old backups.
+
+### Automatic updates after passing CI
+
+On the existing systemd server, the deploy timer runs as the `deploy` checkout owner. It polls every five minutes and deploys the exact fetched `main` commit only after its push-triggered CI workflow succeeds. The timer uses outbound HTTPS to GitHub and the public repository's CI API. Keep production settings in `/opt/schach/.env`.
+
+Before installing the timer, verify that `deploy` can fetch `origin/main`, read `.env`, use Docker, and write the backup directory. Rehearse the database and private-file restore from section 9 before enabling the timer for a server with data. If Compose uses additional overlays, configure `COMPOSE_FILES` in `/etc/schach-deploy.conf` with the same files in the same order.
+
+From a trusted local copy at the reviewed revision, install `scripts/deploy.sh` as `/usr/local/libexec/schach-deploy` with mode `0755`, owned by root. Install `deploy/systemd/schach-deploy.service` and `deploy/systemd/schach-deploy.timer` under `/etc/systemd/system` with mode `0644`, owned by root. Review and replace the installed script when updating deployment tooling.
+
+```bash
+sudo systemctl daemon-reload
+sudo -u deploy env SCHACH_DEPLOY_ROOT=/opt/schach \
+  /usr/local/libexec/schach-deploy --check --require-ci
+sudo systemctl enable --now schach-deploy.timer
+systemctl list-timers schach-deploy.timer
+sudo journalctl -u schach-deploy.service -n 80 --no-pager
+```
+
+Stop future scheduled updates with `sudo systemctl disable --now schach-deploy.timer`. If a deployment stops after changing the checkout, the script keeps `.git/schach-deploy.incomplete` with the old and attempted commits. Review that file and `/backups/deploy.log`, restore or complete the release, and clear the marker after verifying the checkout, database and running app match the chosen revision.
 
 Doing the same by hand, always backing up first (after a database migration, an older version of the app cannot simply be put back):
 

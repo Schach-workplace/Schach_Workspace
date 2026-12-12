@@ -1,0 +1,15 @@
+[Unit]
+Description=Deploy Schach Workspace after passing GitHub CI
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+User=deploy
+WorkingDirectory=/opt/schach
+Environment=SCHACH_DEPLOY_ROOT=/opt/schach
+Environment=GIT_TERMINAL_PROMPT=0
+EnvironmentFile=-/etc/schach-deploy.conf
+ExecStart=/usr/bin/bash /usr/local/libexec/schach-deploy --yes --require-ci
+SuccessExitStatus=3

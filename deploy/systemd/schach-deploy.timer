@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a CI-verified Schach Workspace release every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+Unit=schach-deploy.service
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,5 @@
-# Checks every push and pull request. Needs no secrets and never touches the
-# production server; deployment stays a manual step (scripts/deploy.sh).
+# Checks every branch push. The server can use a passing main run to deploy
+# with scripts/deploy.sh --require-ci.
 name: CI
 
 on:

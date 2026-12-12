@@ -5,6 +5,7 @@
 #   scripts/deploy.sh            # show what will change, ask, then deploy
 #   scripts/deploy.sh --check    # only show what would change
 #   scripts/deploy.sh --yes      # no question (for a scheduled or remote run)
+#   scripts/deploy.sh --yes --require-ci  # deploy only a main commit with passing CI
 #
 # What it does, in order, stopping at the first problem:
 #   1. Refuses if the checkout has local edits, is not on main, or cannot
@@ -26,16 +27,18 @@
 #   COMPOSE_FILES  compose files, space separated  (default compose.yaml
 #                  compose.production.yaml, plus deploy/compose.livekit.yaml
 #                  when deploy/livekit.yaml exists)
+#   SCHACH_DEPLOY_ROOT  checkout path when this script is installed outside Git
 set -euo pipefail
 
-YES=0 CHECK=0 SKIP_CI=0
+YES=0 CHECK=0 SKIP_CI=0 REQUIRE_CI=0
 for arg in "$@"; do
   case "$arg" in
     --yes | -y) YES=1 ;;
     --check) CHECK=1 ;;
     --skip-ci-check) SKIP_CI=1 ;;
+    --require-ci) REQUIRE_CI=1 ;;
     -h | --help)
-      sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,/^set -euo pipefail/{ /^#/p; }' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -45,7 +48,7 @@ for arg in "$@"; do
   esac
 done
 
-cd "$(dirname "$0")/.."
+cd "${SCHACH_DEPLOY_ROOT:-$(dirname "$0")/..}"
 ROOT=$(pwd)
 BACKUP_DIR=${BACKUP_DIR:-/backups}
 HEALTH_URL=${HEALTH_URL:-http://127.0.0.1:8080/api/health}
@@ -69,6 +72,7 @@ log() {
 }
 
 # 1. Preconditions -----------------------------------------------------------
+[ "$SKIP_CI" = 0 ] || [ "$REQUIRE_CI" = 0 ] || fail "Choose either --skip-ci-check or --require-ci."
 [ -f .env ] || fail "No .env in $ROOT. Run this from the server checkout."
 command -v docker >/dev/null || fail "docker is not installed."
 docker compose version >/dev/null 2>&1 || fail "docker compose is not available."
@@ -78,11 +82,17 @@ if ! git diff --quiet || ! git diff --cached --quiet; then
   git status --short
   fail "The checkout has local edits (listed above). Commit them to the repository or discard them; the server copy must match main."
 fi
+exec {deploy_lock}>"$(git rev-parse --git-path schach-deploy.lock)"
+flock -n "$deploy_lock" || fail "Another deployment is running."
+incomplete=$(git rev-parse --git-path schach-deploy.incomplete)
+if [ -e "$incomplete" ]; then
+  fail "A previous deployment needs review. See $ROOT/$incomplete and $BACKUP_DIR/deploy.log."
+fi
 
 say "Fetching origin/main"
-git fetch --quiet origin main
+git fetch --quiet origin refs/heads/main:refs/remotes/origin/main
 OLD=$(git rev-parse HEAD)
-NEW=$(git rev-parse origin/main)
+NEW=$(git rev-parse refs/remotes/origin/main)
 if [ "$OLD" = "$NEW" ]; then
   echo "Already running the latest main (${OLD:0:7}). Nothing to deploy."
   exit 0
@@ -93,18 +103,46 @@ git merge-base --is-ancestor "$OLD" "$NEW" ||
 # 2. What will change ---------------------------------------------------------
 say "Deploying ${OLD:0:7} -> ${NEW:0:7}"
 git --no-pager log --oneline --no-decorate "$OLD..$NEW"
-migrations=$(git diff --name-only --diff-filter=A "$OLD" "$NEW" -- 'backend/migrations/*.up.sql' || true)
+migrations=$(git diff --name-only "$OLD" "$NEW" -- 'backend/migrations/*.up.sql')
 if [ -n "$migrations" ]; then
   echo
-  echo "New database migrations (the previous version cannot simply be put back afterwards):"
+  echo "Database migration changes (the previous version cannot simply be put back afterwards):"
   echo "$migrations" | sed 's/^/  /'
 else
   echo
   echo "No new database migrations."
 fi
+dc config --quiet || fail "The production Compose configuration is invalid."
 
-# 3. CI status (when the GitHub CLI is available) -----------------------------
-if [ "$SKIP_CI" = 0 ] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
+# 3. CI status ---------------------------------------------------------------
+if [ "$REQUIRE_CI" = 1 ]; then
+  command -v python3 >/dev/null || fail "python3 is required for the CI check."
+  workflow_url=https://api.github.com/repos/Schach-workplace/Schach_Workspace/actions/workflows/ci.yml/runs
+  if ! ci=$(curl --fail --silent --show-error --max-time 20 \
+    -H 'Accept: application/vnd.github+json' -G "$workflow_url" \
+    --data-urlencode branch=main --data-urlencode event=push \
+    --data-urlencode "head_sha=$NEW" --data-urlencode per_page=1 |
+    python3 -c '
+import json
+import sys
+
+runs = json.load(sys.stdin)["workflow_runs"]
+if runs:
+    run = runs[0]
+    if (run["head_sha"] != sys.argv[1] or run["head_branch"] != "main"
+            or run["event"] != "push"
+            or run["head_repository"]["full_name"] != "Schach-workplace/Schach_Workspace"):
+        raise ValueError("GitHub returned an unexpected workflow run")
+    print(run["status"], run["conclusion"])
+' "$NEW"); then
+    fail "Could not verify CI for ${NEW:0:7}."
+  fi
+  if [ "$ci" != "completed success" ]; then
+    echo "Waiting for passing CI on ${NEW:0:7} (${ci:-no push run})."
+    exit 3
+  fi
+  echo "CI passed for ${NEW:0:7}."
+elif [ "$SKIP_CI" = 0 ] && command -v gh >/dev/null && gh auth status >/dev/null 2>&1; then
   ci=$(gh run list --workflow CI --commit "$NEW" --limit 1 --json status,conclusion \
     --jq '.[0] | "\(.status) \(.conclusion)"' 2>/dev/null || true)
   case "$ci" in
@@ -132,7 +170,7 @@ log "start ${OLD:0:7} -> ${NEW:0:7}"
 say "Backing up the database"
 mkdir -p "$BACKUP_DIR"
 backup="$BACKUP_DIR/pre-update-$(date +%Y%m%d-%H%M%S)-${OLD:0:7}.dump"
-dc exec -T db pg_dump -U schach -d schach_workspace --format=custom >"$backup" ||
+(umask 077; dc exec -T db pg_dump -U schach -d schach_workspace --format=custom >"$backup") ||
   fail "Backup failed; nothing was changed."
 [ -s "$backup" ] || fail "Backup file is empty; nothing was changed."
 dc exec -T db pg_restore --list <"$backup" >/dev/null ||
@@ -141,9 +179,11 @@ echo "Backup: $backup ($(du -h "$backup" | cut -f1))"
 
 # 5. Update code and build while the old version keeps running ----------------
 say "Updating code and building"
+printf '%s %s\n' "$OLD" "$NEW" >"$incomplete"
 git merge --ff-only --quiet "$NEW"
 if ! dc build; then
   git reset --keep "$OLD"
+  rm -f -- "$incomplete"
   log "build failed for ${NEW:0:7}; code put back to ${OLD:0:7}"
   fail "Build failed. The code is back at ${OLD:0:7} and the running version was not touched."
 fi
@@ -158,11 +198,14 @@ healthy() {
   return 1
 }
 migrate_ok() {
-  local id code
-  id=$(dc ps -a -q migrate | head -n1)
-  [ -n "$id" ] || return 0 # no migrate service in this compose setup
-  code=$(docker inspect -f '{{.State.ExitCode}}' "$id")
-  [ "$code" = 0 ]
+  local id state
+  id=$(dc ps -a -q migrate) || return 1
+  if [ -z "$id" ]; then
+    [ "$REQUIRE_CI" = 0 ]
+    return
+  fi
+  state=$(docker inspect -f '{{.State.Status}} {{.State.ExitCode}}' "$id") || return 1
+  [ "$state" = 'exited 0' ]
 }
 start_failed() {
   echo
@@ -172,6 +215,7 @@ start_failed() {
     say "Putting ${OLD:0:7} back (this release had no migrations)"
     git reset --keep "$OLD"
     if dc up -d --build && healthy; then
+      rm -f -- "$incomplete"
       log "failed ${NEW:0:7}: $1; rolled back to ${OLD:0:7}"
       fail "$1 The previous version ${OLD:0:7} is running again."
     fi
@@ -209,5 +253,6 @@ if [ -n "$public" ]; then
 fi
 
 log "deployed ${NEW:0:7} (backup $backup)"
+rm -f -- "$incomplete"
 say "Deployed ${NEW:0:7}"
 echo "Backup kept at $backup. Old backups are never deleted by this script."
