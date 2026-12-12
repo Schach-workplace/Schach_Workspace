@@ -1,0 +1,185 @@
+package platform
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	for id, status := range map[string]string{"project_from_task": "active", "project_empty": "on_hold", "project_hidden": "active", "project_external": "active"} {
+		if err := f.db.Model(&Project{}).Where("id = ?", id).Update("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, expense := range []Expense{
+		{ID: "chat-own", Code: "EXP-QA1", CompanyID: f.company, CreatedBy: f.memberID, Title: "Visible expense", Status: "submitted", AmountMinor: 12345, Currency: "INR"},
+		{ID: "chat-private", Code: "EXP-QA2", CompanyID: f.company, CreatedBy: f.peerID, Title: "Hidden expense", Status: "submitted", AmountMinor: 77777, Currency: "INR"},
+	} {
+		if err := f.db.Create(&expense).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, work := range []WorkRequest{
+		{ID: "chat-own", CompanyID: f.company, RequestedBy: f.memberID, DepartmentID: "dept_focus", RetryKey: "own", Title: "Visible request", State: "open", NeededBy: "2027-01-01"},
+		{ID: "chat-private", CompanyID: f.company, RequestedBy: f.peerID, DepartmentID: "dept_hidden", RetryKey: "hidden", Title: "Hidden request", State: "open"},
+	} {
+		if err := f.db.Create(&work).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, conversation := range []Conversation{
+		{ID: "chat-shared", CompanyID: f.company, Kind: "channel", Public: true, Title: "Visible channel"},
+		{ID: "chat-private", CompanyID: f.company, Kind: "channel", Title: "Hidden channel"},
+	} {
+		if err := f.db.Create(&conversation).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, goal := range []Goal{
+		{ID: "chat-own", CompanyID: f.company, OwnerID: f.memberID, Name: "Visible goal"},
+		{ID: "chat-private", CompanyID: f.company, OwnerID: f.peerID, Name: "Hidden goal"},
+	} {
+		if err := f.db.Create(&goal).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, notification := range []Notification{
+		{ID: "chat-visible-alert", CompanyID: f.company, UserID: f.memberID, TaskID: "task_8", Title: "Visible update"},
+		{ID: "chat-hidden-alert", CompanyID: f.company, UserID: f.memberID, TaskID: "task_hidden", Title: "Hidden update"},
+		{ID: "chat-other-recipient", CompanyID: f.company, UserID: f.peerID, TaskID: "task_8", Title: "Other recipient"},
+	} {
+		if err := f.db.Create(&notification).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := "/api/companies/" + f.company + "/chat"
+	for _, test := range []struct {
+		question, text, hidden, view string
+	}{
+		{"Which expenses are waiting for approval?", "INR 123.45", "Hidden expense", "finance"},
+		{"What work requests are open?", "Visible request", "Hidden request", "requests"},
+		{"What channels can I see?", "Visible channel", "Hidden channel", "connect"},
+		{"How are our goals doing?", "Visible goal", "Hidden goal", "goals"},
+		{"Project status for Linked", "Linked", "Hidden project", "projects"},
+		{"how many project is ongoing", "1 active project", "Hidden project", "projects"},
+		{"how many project are ongoing", "1 active project", "Hidden project", "projects"},
+		{"What is the number of projects still underway?", "1 active project", "Hidden project", "projects"},
+		{"How many projects are on hold right now?", "1 project on hold", "Hidden project", "projects"},
+		{"Kitne projects chal rahe hain?", "1 active project", "Hidden project", "projects"},
+		{"कितने प्रोजेक्ट चल रहे हैं?", "1 active project", "Hidden project", "projects"},
+		{"How many work items are waiting for review?", "1 visible task awaiting review", "task_hidden", "tasks"},
+		{"How many tasks are in progress?", "1 visible task in progress", "task_hidden", "tasks"},
+		{"Abhi tak kaunse kaam poore nahi hue?", "visible tasks pending", "task_hidden", "tasks"},
+		{"Kitne kaam baki hain?", "visible tasks pending", "task_hidden", "tasks"},
+		{"अभी तक कौन से काम पूरे नहीं हुए?", "visible tasks pending", "task_hidden", "tasks"},
+		{"Jin kaamon ki deadline nikal chuki hai unki list do", "visible tasks overdue", "task_hidden", "tasks"},
+		{"Which tasks are assigned to me?", "visible tasks in", "task_hidden", "tasks"},
+		{"How many expense are awaiting approval?", "INR 123.45", "Hidden expense", "finance"},
+		{"how many task are going in the : Linked project", "1 unfinished and 0 completed. Unfinished work includes 0 in progress, 1 in review", "task_hidden", "projects"},
+		{"Who is working on Linked?", "Task owners", "task_hidden", "projects"},
+		{"Linked who is working for this project", "Assigned reviewers", "task_hidden", "projects"},
+		{"Who is assigned to QA-8?", "QA-8", "task_hidden", "tasks"},
+		{"Who is working on QA-8?", "QA-8", "task_hidden", "tasks"},
+		{"What is due today?", "tasks due today", "task_hidden", "calendar"},
+		{"What needs my attention?", "1 unread inbox update.", "Hidden update", "inbox"},
+		{"Workload this week", "recorded remaining effort", "task_hidden", "workload"},
+		{"Workspace summary", "tasks", "task_hidden", "reports"},
+		{"Open Settings", "Settings", "task_hidden", "settings"},
+		{"How do I create a task?", "Open the task form", "task_hidden", "tasks"},
+	} {
+		t.Run(test.question, func(t *testing.T) {
+			status, body, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": test.question}, f.member)
+			if status != http.StatusOK || body["state"] != "answered" || !strings.Contains(response.Body.String(), test.text) ||
+				strings.Contains(response.Body.String(), test.hidden) {
+				t.Fatalf("unexpected response %d: %s", status, response.Body.String())
+			}
+			destinations, _ := body["destinations"].([]any)
+			if len(destinations) == 0 || destinations[0].(map[string]any)["view"] != test.view {
+				t.Fatalf("incorrect destination: %s", response.Body.String())
+			}
+		})
+	}
+	for _, question := range []string{"How many projects were active last month?", "How many projects are active in Procurement?", "How many projects are not active?"} {
+		_, body, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": question}, f.member)
+		if body["state"] != "clarify" || body["sources"] != nil || body["destinations"] != nil {
+			t.Fatalf("unsupported filter changed the scope of %q: %s", question, response.Body.String())
+		}
+	}
+	_, count, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": "How many projects are running?"}, f.member)
+	context, ok := count["context"].(string)
+	if !ok || strings.Contains(count["answer"].(string), "Linked") {
+		t.Fatalf("expected a count with follow-up context: %s", response.Body.String())
+	}
+	_, list, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": "Which ones?", "context": context}, f.member)
+	if list["state"] != "answered" || !strings.Contains(list["answer"].(string), "Linked") ||
+		strings.Contains(list["answer"].(string), "Same company name") || strings.Contains(list["answer"].(string), "Hidden project") {
+		t.Fatalf("follow-up lost the prior status filter: %s", response.Body.String())
+	}
+	for _, question := range []string{"How many tasks are in Hidden project?", "Who is working on a missing project?"} {
+		_, body, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": question}, f.member)
+		if body["state"] != "clarify" || body["sources"] != nil || body["destinations"] != nil {
+			t.Fatalf("inaccessible project data or link was returned: %s", response.Body.String())
+		}
+	}
+	_, body, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": "What expenses can I approve?"}, f.viewer)
+	if body["state"] != "clarify" || body["sources"] != nil || body["destinations"] != nil {
+		t.Fatalf("viewer acquired a finance link or records: %s", response.Body.String())
+	}
+	_, body, response = req(t, f.server, http.MethodPost, path, map[string]string{"question": "create a task"}, f.viewer)
+	if body["state"] != "clarify" || body["destinations"] != nil {
+		t.Fatalf("viewer acquired a creation link: %s", response.Body.String())
+	}
+	if status, _, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.foreign+"/chat",
+		map[string]string{"question": "Workspace summary"}, f.member); status != http.StatusForbidden {
+		t.Fatalf("cross-company status %d: %s", status, response.Body.String())
+	}
+}
+
+func TestChatNamedOwnerHinglishPreservesScopeAndTaskStatus(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	_, inProgress, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+"/projects/project_from_task/chat",
+		map[string]string{"question": "How many tasks are in progress?"}, f.member)
+	if inProgress["state"] != "answered" || !strings.Contains(inProgress["answer"].(string), "0 visible tasks in progress") {
+		t.Fatalf("expected a project-scoped count for in-progress tasks: %s", response.Body.String())
+	}
+	_, pending, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+"/projects/project_from_task/chat",
+		map[string]string{"question": "Abhi tak kaunse kaam poore nahi hue?"}, f.member)
+	sources, _ := pending["sources"].([]any)
+	if pending["state"] != "answered" || !strings.Contains(pending["answer"].(string), "1 visible task pending") ||
+		len(sources) != 1 || sources[0].(map[string]any)["taskId"] != "task_8" {
+		t.Fatalf("expected only eligible tasks in the selected project: %s", response.Body.String())
+	}
+	if err := f.db.Model(&User{}).Where("id = ?", f.peerID).Update("name", "Ananya Nair").Error; err != nil {
+		t.Fatal(err)
+	}
+	yesterday := time.Now().UTC().AddDate(0, 0, -2).Format(time.DateOnly)
+	if err := f.db.Model(&Task{}).Where("id IN ?", []string{"task_8", "task_hidden"}).Updates(map[string]any{
+		"due_date": yesterday, "deadline_mode": "all_day", "due_at": nil, "due_timezone": "",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/chat", "/projects/project_from_task/chat"} {
+		for _, question := range []string{
+			"Ananya Nair ke overdue task konse hai",
+			"Ananya ke kitne overdue kaam hain?",
+			"Ananya Nair ke overdue tasks batao",
+			"Which overdue tasks are assigned to Ananya Nair?",
+		} {
+			status, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+path, map[string]string{"question": question}, f.member)
+			sources, _ := body["sources"].([]any)
+			if status != http.StatusOK || body["state"] != "answered" || len(sources) != 1 ||
+				sources[0].(map[string]any)["taskId"] != "task_8" || !strings.Contains(body["answer"].(string), "Ananya Nair has 1 visible overdue task") {
+				t.Fatalf("unexpected result for %q in %s: %s", question, path, response.Body.String())
+			}
+		}
+	}
+	path := "/api/companies/" + f.company + "/projects/project_from_task/chat"
+	status, body, response := req(t, f.server, http.MethodPost, path, map[string]string{"question": "Ananya Nair ke blocked task kaun se hain?"}, f.member)
+	if status != http.StatusOK || body["state"] != "answered" || body["sources"] != nil ||
+		!strings.Contains(body["answer"].(string), "Ananya Nair has 0 visible blocked tasks") {
+		t.Fatalf("zero-count query returned: %s", response.Body.String())
+	}
+}

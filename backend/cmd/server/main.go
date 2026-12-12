@@ -147,7 +147,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("TRUSTED_PROXY_CIDRS: %w", err)
 	}
-	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies}
+	options := platform.Options{AllowedOrigins: origins, SecureCookies: secure, SessionHours: hours, TrustedProxies: proxies, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return err
 	}

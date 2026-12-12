@@ -116,12 +116,16 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 
 type conversationListCursor struct{ Company, User, CreatedAt, ID string }
 
+func conversationListQuery(tx *gorm.DB, companyID, userID string) *gorm.DB {
+	return tx.Model(&Conversation{}).Where("company_id = ? AND (public = ? OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?))", companyID, true, userID, true)
+}
+
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error {
 	rows := []Conversation{}
 	cursor := ""
 	hasMore := false
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		q := tx.Where("company_id = ? AND (public = ? OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?))", a.CompanyID, true, a.UserID, true)
+		q := conversationListQuery(tx, a.CompanyID, a.UserID)
 		if raw := r.URL.Query().Get("cursor"); raw != "" {
 			data, e := base64.RawURLEncoding.DecodeString(raw)
 			var position conversationListCursor

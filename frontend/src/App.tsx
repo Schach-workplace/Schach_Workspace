@@ -1,4 +1,5 @@
 import IntelligenceLauncher from './components/IntelligenceLauncher';
+import { WorkspaceChatLauncher } from './components/ProjectChat';
 import PeopleTools from './components/PeopleTools';
 import AsyncView from './components/AsyncView';
 import {
@@ -46,6 +47,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from './store';
 import { ApiError } from './data/api';
+import { reportQuestionScope } from './data/reportQuestions';
 import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
 import { signOutConfirmation } from '../../shared/auth/confirmation';
 import {
@@ -942,6 +944,20 @@ function WorkspaceApp() {
               )}
             </div>
             {store.mode === 'demo' && <span className="topbar-demo">DEMO</span>}
+            {store.mode === 'api' && (
+              <WorkspaceChatLauncher
+                key={reportQuestionScope(store)}
+                scope={reportQuestionScope(store)}
+                data={data}
+                currentProjectId={view === 'projects' ? projectId : undefined}
+                onDestination={(destination) => {
+                  if (!navItems.some((item) => item.id === destination.view)) return;
+                  navigate(destination.view, { projectId: destination.projectId });
+                  if (destination.view === 'finance' && destination.expenseId) setExpenseId(destination.expenseId);
+                  if (destination.view === 'tasks' && destination.create && role !== 'viewer') openTask('new');
+                }}
+              />
+            )}
             <button
               type="button"
               className="icon-button assist-button"

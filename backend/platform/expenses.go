@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -16,16 +17,12 @@ func canReadProject(tx *gorm.DB, a *access, p Project) (bool, error) {
 	if leadership(a.Member.Role) || a.Member.Role == "viewer" || a.ownsScope(p.OwnerID) || (a.Member.Role == "head" && p.DepartmentID != "" && p.DepartmentID == a.Member.DepartmentID) {
 		return true, nil
 	}
-	var tasks []Task
-	if err := tx.Where("company_id = ? AND project_id = ?", a.Company.ID, p.ID).Find(&tasks).Error; err != nil {
-		return false, err
+	var task Task
+	err := taskReadQuery(tx, a).Select("id").Where("project_id = ?", p.ID).Take(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
 	}
-	for _, t := range tasks {
-		if a.canRead(t) {
-			return true, nil
-		}
-	}
-	return false, nil
+	return err == nil, err
 }
 func expenseCategory(tx *gorm.DB, cid, id string) (ExpenseCategory, error) {
 	var c ExpenseCategory
