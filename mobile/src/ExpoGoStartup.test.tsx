@@ -3,11 +3,22 @@ import { act, createElement, useEffect, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-const env = vi.hoisted(() => ({ go: true, events: [] as string[] }));
+const env = vi.hoisted(() => ({
+  go: true,
+  platform: "android",
+  active: false,
+  missingNativeCall: false,
+  events: [] as string[],
+}));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("@livekit/react-native", () => {
   if (env.go) throw Error("LiveKit native module is unavailable in Expo Go");
-  return { registerGlobals: () => env.events.push("register") };
+  return {
+    registerGlobals: () => {
+      if (env.missingNativeCall) throw Error("Native call module could not load");
+      env.events.push("register");
+    },
+  };
 });
 vi.mock("./Calls", () => {
   if (env.go) throw Error("Calls must not load in Expo Go");
@@ -19,6 +30,7 @@ vi.mock("./Calls", () => {
 });
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
 vi.mock("./Workspace", () => ({
+  useWorkspace: () => ({ call: env.active ? { id: "call" } : null }),
   WorkspaceProvider: ({ children }: { children: ReactNode }) => children,
   Page: ({ children }: { children: ReactNode }) =>
     createElement("main", {}, children),
@@ -28,6 +40,11 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
 }));
 vi.mock("react-native", () => ({
+  Platform: {
+    get OS() {
+      return env.platform;
+    },
+  },
   Text: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
   View: ({ children }: { children: ReactNode }) =>
@@ -39,6 +56,9 @@ afterEach(async () => {
   await cleanup();
   vi.resetModules();
   env.events = [];
+  env.active = false;
+  env.platform = "android";
+  env.missingNativeCall = false;
 });
 
 async function render(Component: React.ComponentType) {
@@ -74,6 +94,7 @@ it("opens the Calls destination in Expo Go with an honest unavailable state", as
 
 it("initializes and renders native calls outside Expo Go", async () => {
   env.go = false;
+  env.active = true;
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
   await act(async () => {
@@ -81,4 +102,25 @@ it("initializes and renders native calls outside Expo Go", async () => {
   });
   expect(container.textContent).toContain("Native active call");
   expect(env.events).toEqual(["register", "calls-module"]);
+});
+
+it("does not load the call engine before opening Calls in a native build", async () => {
+  env.go = false;
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(container.textContent).toContain("Workspace routes");
+  expect(env.events).toEqual([]);
+});
+
+it("shows an unavailable state when the installed build lacks native calling modules", async () => {
+  env.go = false;
+  env.missingNativeCall = true;
+  const { default: CallsRoute } = await import("./app/(tabs)/calls");
+  const container = await render(CallsRoute);
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(container.textContent).toContain(
+    "This build could not start the call runtime.",
+  );
 });
