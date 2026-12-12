@@ -1,6 +1,6 @@
 import FinanceExport from "./FinanceExport";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import {
@@ -10,8 +10,9 @@ import {
   EmptyState,
   mobileUI,
 } from "./MobileUI";
-import { Action } from "./ConnectUI";
+import { Action, ui } from "./ConnectUI";
 import FinanceDraftForm from "./FinanceDraftForm";
+import FinanceManagement, { canManageFinance } from "./FinanceManagement";
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
 export default function FinanceScreen() {
@@ -19,11 +20,37 @@ export default function FinanceScreen() {
   const [exporting, setExporting] = useState(false);
   const [create, setCreate] = useState(false);
   const [status, setStatus] = useState("all");
+  const [manage, setManage] = useState(false);
+  const [year, setYear] = useState("");
+  const [department, setDepartment] = useState("");
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
   const ready = w.foreground && !!w.work;
   const allowed = ready && w.work?.me.role !== "viewer";
-  const rows = (w.work?.expenses ?? []).filter(
-    (e) => status === "all" || e.status === status,
+  const fiscalMonth = w.work?.company?.fiscalYearStartMonth ?? 4;
+  const expenses = w.work?.expenses ?? [];
+  const fiscalYear = (date: string) => {
+    const [year, month] = (date || "").split("-").map(Number);
+    return year ? String(month < fiscalMonth ? year - 1 : year) : "";
+  };
+  const years = Array.from(
+    new Set(expenses.map((e) => fiscalYear(e.expenseDate)).filter(Boolean)),
+  )
+    .sort()
+    .reverse();
+  const term = search.trim().toLowerCase();
+  const rows = expenses.filter(
+    (e) =>
+      (status === "all" || e.status === status) &&
+      (!year || fiscalYear(e.expenseDate) === year) &&
+      (!department || e.departmentId === department) &&
+      (!category || e.categoryId === category) &&
+      (!term ||
+        [e.title, e.vendor, e.invoiceNumber].some((value) =>
+          value?.toLowerCase().includes(term),
+        )),
   );
+  const manageAllowed = !!allowed && canManageFinance(w.work?.me.role ?? "");
   return (
     <Page scroll={false} safeBottom>
       {!allowed ? (
@@ -51,6 +78,12 @@ export default function FinanceScreen() {
                     />
                   }
                 />
+                {manageAllowed && (
+                  <Action
+                    title="Manage budgets and categories"
+                    onPress={() => setManage(true)}
+                  />
+                )}
                 <Action
                   title="Receipt extraction, duplicates and statements"
                   onPress={() =>
@@ -59,6 +92,52 @@ export default function FinanceScreen() {
                       params: { company: w.company },
                     })
                   }
+                />
+                <TextInput
+                  accessibilityLabel="Search expenses"
+                  placeholder="Search title, vendor or invoice"
+                  value={search}
+                  onChangeText={setSearch}
+                  style={ui.input}
+                />
+                <FilterBar
+                  label="Financial year"
+                  value={year}
+                  onChange={setYear}
+                  options={[
+                    { value: "", label: "All years" },
+                    ...years.map((value) => ({
+                      value,
+                      label:
+                        fiscalMonth === 1
+                          ? `FY ${value}`
+                          : `FY ${value}–${String(Number(value) + 1).slice(-2)}`,
+                    })),
+                  ]}
+                />
+                <FilterBar
+                  label="Department"
+                  value={department}
+                  onChange={setDepartment}
+                  options={[
+                    { value: "", label: "All departments" },
+                    ...(w.work?.departments ?? []).map((d) => ({
+                      value: d.id,
+                      label: d.name,
+                    })),
+                  ]}
+                />
+                <FilterBar
+                  label="Category"
+                  value={category}
+                  onChange={setCategory}
+                  options={[
+                    { value: "", label: "All categories" },
+                    ...(w.work?.expenseCategories ?? []).map((c) => ({
+                      value: c.id,
+                      label: c.name,
+                    })),
+                  ]}
                 />
                 <FilterBar
                   label="Expense status"
@@ -116,6 +195,9 @@ export default function FinanceScreen() {
           expenses={rows}
           onClose={() => setExporting(false)}
         />
+      )}
+      {manage && manageAllowed && (
+        <FinanceManagement onClose={() => setManage(false)} />
       )}
       {create && ready && allowed && (
         <FinanceDraftForm

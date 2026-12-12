@@ -10,7 +10,14 @@ const h = vi.hoisted(() => ({
   foreground: true,
   company: "owned-company",
   work: {
-    me: { role: "member" },
+    me: { role: "member", departmentId: "eng" },
+    company: {
+      currency: "INR",
+      timezone: "Asia/Kolkata",
+      fiscalYearStartMonth: 4,
+    },
+    departments: [{ id: "eng", name: "Engineering" }],
+    expenseCategories: [],
     expenses: [
       {
         id: "e",
@@ -18,10 +25,33 @@ const h = vi.hoisted(() => ({
         status: "draft",
         amountMinor: 130050,
         currency: "INR",
+        expenseDate: "2026-12-12",
       },
     ],
   },
   push: vi.fn(),
+  request: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
+  refresh: vi.fn(async () => {}),
+}));
+vi.mock("./client", () => ({
+  client: { generation: 1, request: h.request },
+  NativeApiError: class extends Error {},
+}));
+vi.mock("./DeadlinePicker", () => ({
+  default: ({ dateLabel, date, onChange }: any) =>
+    createElement("input", {
+      "aria-label": dateLabel,
+      value: date,
+      onInput: (e: any) => onChange({ date: e.target.value }),
+    }),
+}));
+vi.mock("./ExecutionControls", () => ({
+  ExecutionField: ({ label, value, onChange }: any) =>
+    createElement("input", {
+      "aria-label": label,
+      value,
+      onInput: (e: any) => onChange(e.target.value),
+    }),
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => h,
@@ -29,8 +59,10 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: any) => createElement("div", {}, children),
 }));
 vi.mock("./ConnectUI", () => ({
-  Action: ({ title, onPress }: any) =>
-    createElement("button", { onClick: onPress }, title),
+  ui: {},
+  Action: ({ title, onPress, disabled }: any) =>
+    createElement("button", { onClick: onPress, disabled }, title),
+  Sheet: ({ children }: any) => createElement("section", {}, children),
 }));
 vi.mock("./FinanceDraftForm", () => ({
   default: () => createElement("div", {}, "Human draft form"),
@@ -56,6 +88,7 @@ vi.mock("react-native", () => ({
     ),
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children }: any) => createElement("span", {}, children),
+  TextInput: () => createElement("input"),
   FlatList: ({
     data,
     renderItem,
@@ -136,5 +169,73 @@ it("filters visible exact-money records and explains an empty status without any
     });
   } finally {
     await act(async () => root.unmount());
+  }
+});
+
+it("lets Finance create a department budget and category through the company API", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  h.request.mockClear();
+  h.work.me.role = "finance";
+  const node = document.createElement("div"),
+    root = createRoot(node);
+  const press = async (label: string) =>
+    act(async () => {
+      [...node.querySelectorAll("button")]
+        .find(
+          (b) =>
+            b.textContent === label || b.getAttribute("aria-label") === label,
+        )!
+        .click();
+    });
+  const fill = async (label: string, value: string) =>
+    act(async () => {
+      const input = node.querySelector<HTMLInputElement>(
+        `input[aria-label="${label}"]`,
+      )!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  try {
+    await act(async () => root.render(createElement(FinanceScreen)));
+    await press("Manage budgets and categories");
+    await press("Set budget");
+    await fill("Name", "Equipment allowance");
+    await fill("Budget start date", "2026-04-01");
+    await fill("Budget end date", "2027-03-31");
+    await fill("Budget amount (INR)", "2000.50");
+    await press("Create record");
+    expect(h.request).toHaveBeenLastCalledWith(
+      "/companies/owned-company/budgets",
+      "POST",
+      {
+        name: "Equipment allowance",
+        departmentId: "eng",
+        startDate: "2026-04-01",
+        endDate: "2027-03-31",
+        amountMinor: 200050,
+        status: "active",
+        notes: "",
+      },
+    );
+    await press("Categories");
+    await press("New expense category");
+    await fill("Name", "Fictional supplies");
+    await press("Create record");
+    expect(h.request).toHaveBeenLastCalledWith(
+      "/companies/owned-company/expense-categories",
+      "POST",
+      {
+        name: "Fictional supplies",
+        color: "#64748B",
+        active: true,
+        receiptRequired: true,
+      },
+    );
+  } finally {
+    await act(async () => root.unmount());
+    h.work.me.role = "member";
   }
 });

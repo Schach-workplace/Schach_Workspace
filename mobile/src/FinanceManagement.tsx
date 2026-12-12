@@ -1,0 +1,333 @@
+import { useRef, useState } from "react";
+import { Text, View } from "react-native";
+import { client, NativeApiError } from "./client";
+import { Action, Sheet } from "./ConnectUI";
+import DeadlinePicker from "./DeadlinePicker";
+import { ExecutionField } from "./ExecutionControls";
+import { FilterBar, RecordCard, SectionHeading } from "./MobileUI";
+import {
+  useWorkspace,
+  type NativeBudget,
+  type NativeExpenseCategory,
+} from "./Workspace";
+import { formatExactMoney, parseExactMoney } from "../../shared/finance/money";
+import { copy } from "./copy";
+
+export function canManageFinance(role: string) {
+  return ["founder", "ceo", "admin", "finance"].includes(role);
+}
+
+type Editor =
+  | { kind: "budget"; record?: NativeBudget }
+  | {
+      kind: "category";
+      record?: NativeExpenseCategory;
+    };
+
+export default function FinanceManagement({
+  onClose,
+}: {
+  onClose: () => void;
+}) {
+  const w = useWorkspace();
+  const [editor, setEditor] = useState<Editor>();
+  const [tab, setTab] = useState("budgets");
+  if (editor)
+    return (
+      <FinanceEditor editor={editor} onClose={() => setEditor(undefined)} />
+    );
+
+  return (
+    <Sheet title="Manage finance" onClose={onClose}>
+      <FilterBar
+        label="Manage finance"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "budgets", label: "Budgets" },
+          { value: "categories", label: "Categories" },
+        ]}
+      />
+      {tab === "budgets" ? (
+        <>
+          <Action
+            title="Set budget"
+            onPress={() => setEditor({ kind: "budget" })}
+          />
+          {(w.work?.budgets ?? []).map((record) => (
+            <RecordCard
+              key={record.id}
+              title={record.name}
+              label={"Edit budget: " + record.name}
+              status={record.status}
+              detail={`${record.startDate} to ${record.endDate}`}
+              trailing={formatExactMoney(record.amountMinor, record.currency)}
+              onPress={() => setEditor({ kind: "budget", record })}
+            />
+          ))}
+        </>
+      ) : (
+        <>
+          <Action
+            title="New expense category"
+            onPress={() => setEditor({ kind: "category" })}
+          />
+          {(w.work?.expenseCategories ?? []).map((record) => (
+            <RecordCard
+              key={record.id}
+              title={record.name}
+              label={"Edit category: " + record.name}
+              status={record.active ? "active" : "archived"}
+              onPress={() => setEditor({ kind: "category", record })}
+            />
+          ))}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+function FinanceEditor({
+  editor,
+  onClose,
+}: {
+  editor: Editor;
+  onClose: () => void;
+}) {
+  const w = useWorkspace();
+  const work = w.work!;
+  const budget = editor.kind === "budget" ? editor.record : undefined;
+  const category = editor.kind === "category" ? editor.record : undefined;
+  const [name, setName] = useState(editor.record?.name ?? "");
+  const [color, setColor] = useState(category?.color ?? "#64748B");
+  const [active, setActive] = useState(category?.active ?? true);
+  const [receiptRequired, setReceiptRequired] = useState(
+    category?.receiptRequired ?? true,
+  );
+  const [departmentId, setDepartment] = useState(
+    budget?.departmentId ?? work.me.departmentId,
+  );
+  const [startDate, setStart] = useState(budget?.startDate ?? "");
+  const [endDate, setEnd] = useState(budget?.endDate ?? "");
+  const [amount, setAmount] = useState(
+    budget ? (budget.amountMinor / 100).toFixed(2) : "",
+  );
+  const [status, setStatus] = useState(budget?.status ?? "active");
+  const [notes, setNotes] = useState(budget?.notes ?? "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [reconcile, setReconcile] = useState(false);
+  const pending = useRef(false);
+  const fixedPeriod = !!budget && budget.status !== "draft";
+  const statusOptions =
+    budget?.status === "closed" || budget?.status === "active"
+      ? ["active", "closed"]
+      : ["draft", "active"];
+  const prefix = editor.kind === "budget" ? "/budgets" : "/expense-categories";
+
+  async function save() {
+    if (
+      pending.current ||
+      reconcile ||
+      !w.foreground ||
+      !canManageFinance(work.me.role)
+    )
+      return;
+    setError("");
+    let fields: Record<string, unknown>;
+    try {
+      fields =
+        editor.kind === "category"
+          ? { name: name.trim(), color, active, receiptRequired }
+          : {
+              name: name.trim(),
+              departmentId,
+              startDate,
+              endDate,
+              amountMinor: parseExactMoney(amount),
+              status,
+              notes,
+              ...(budget && reason.trim() ? { reason: reason.trim() } : {}),
+            };
+      if (editor.record) fields.version = editor.record.version;
+    } catch (e) {
+      setError((e as Error).message);
+      return;
+    }
+    pending.current = true;
+    setBusy(true);
+    const generation = client.generation;
+    try {
+      await client.request(
+        `/companies/${w.company}${prefix}${editor.record ? "/" + editor.record.id : ""}`,
+        editor.record ? "PATCH" : "POST",
+        fields,
+      );
+      if (generation !== client.generation) return;
+      await w
+        .refresh("finance")
+        .catch(() =>
+          w.setError("Saved. Refresh Finance to see the current record."),
+        );
+      if (generation === client.generation) onClose();
+    } catch (e) {
+      if (generation !== client.generation) return;
+      if (
+        !(e instanceof NativeApiError) ||
+        e.status === 409 ||
+        e.status >= 500
+      ) {
+        setReconcile(true);
+        setError(
+          "Refresh the records and check the current result before trying again.",
+        );
+      } else setError(e.message);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  const locked = busy || reconcile;
+  return (
+    <Sheet
+      keyboard
+      busy={busy}
+      title={
+        editor.kind === "budget" ? "Department budget" : "Expense category"
+      }
+      onClose={onClose}
+    >
+      <ExecutionField
+        label="Name"
+        value={name}
+        onChange={setName}
+        disabled={locked}
+      />
+      {editor.kind === "category" ? (
+        <View style={copy.stack}>
+          <ExecutionField
+            label="Colour (hex)"
+            value={color}
+            onChange={setColor}
+            disabled={locked}
+          />
+          <Action
+            title="Category is active"
+            selected={active}
+            disabled={locked}
+            onPress={() => setActive(!active)}
+          />
+          <Action
+            title="Receipt required"
+            selected={receiptRequired}
+            disabled={locked}
+            onPress={() => setReceiptRequired(!receiptRequired)}
+          />
+        </View>
+      ) : (
+        <View style={copy.stack}>
+          <SectionHeading title="Budget period" />
+          {fixedPeriod ? (
+            <Text>
+              {work.departments.find((d) => d.id === departmentId)?.name} ·{" "}
+              {startDate} to {endDate}
+            </Text>
+          ) : (
+            <>
+              <FilterBar
+                label="Department"
+                value={departmentId}
+                options={work.departments.map((d) => ({
+                  value: d.id,
+                  label: d.name,
+                }))}
+                onChange={(value) => {
+                  if (!locked) setDepartment(value);
+                }}
+              />
+              <DeadlinePicker
+                calendarOnly
+                date={startDate}
+                time=""
+                timezone={work.company.timezone}
+                label="Budget starts"
+                dateLabel="Budget start date"
+                disabled={locked}
+                onChange={({ date }) => setStart(date)}
+              />
+              <DeadlinePicker
+                calendarOnly
+                date={endDate}
+                time=""
+                timezone={work.company.timezone}
+                label="Budget ends"
+                dateLabel="Budget end date"
+                disabled={locked}
+                onChange={({ date }) => setEnd(date)}
+              />
+            </>
+          )}
+          <ExecutionField
+            label={`Budget amount (${work.company.currency})`}
+            value={amount}
+            onChange={setAmount}
+            disabled={locked}
+          />
+          <FilterBar
+            label="Budget status"
+            value={status}
+            options={statusOptions.map((value) => ({
+              value,
+              label: value[0].toUpperCase() + value.slice(1),
+            }))}
+            onChange={(value) => {
+              if (!locked) setStatus(value);
+            }}
+          />
+          <ExecutionField
+            label="Budget notes"
+            value={notes}
+            onChange={setNotes}
+            disabled={locked}
+            multiline
+          />
+          {fixedPeriod && (
+            <ExecutionField
+              label="Reason for controlled change"
+              value={reason}
+              onChange={setReason}
+              disabled={locked}
+              multiline
+            />
+          )}
+        </View>
+      )}
+      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {reconcile ? (
+        <Action
+          title="Refresh finance records"
+          onPress={() => {
+            void w
+              .refresh("finance")
+              .then(onClose)
+              .catch(() => setError("Finance could not be refreshed."));
+          }}
+        />
+      ) : (
+        <Action
+          title={editor.record ? "Save changes" : "Create record"}
+          primary
+          disabled={
+            busy ||
+            !name.trim() ||
+            (editor.kind === "budget" &&
+              (!departmentId || !startDate || !endDate || !amount))
+          }
+          onPress={() => void save()}
+        />
+      )}
+    </Sheet>
+  );
+}

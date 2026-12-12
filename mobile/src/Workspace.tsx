@@ -84,6 +84,7 @@ export interface NativeExpense {
   currency: string;
   createdBy: string;
   departmentId: string;
+  categoryId?: string;
   vendor: string;
   invoiceNumber: string;
   expenseDate: string;
@@ -121,7 +122,8 @@ export interface WorkData {
   tasks: WorkTask[];
   people: Person[];
   departments: { id: string; name: string }[];
-  expenseCategories: { id: string; name: string; active: boolean }[];
+  expenseCategories: NativeExpenseCategory[];
+  budgets?: NativeBudget[];
   expenses: NativeExpense[];
   notifications?: {
     id: string;
@@ -133,7 +135,32 @@ export interface WorkData {
     createdAt: string;
   }[];
   me: Person;
-  company: { id: string; timezone: string; currency: string };
+  company: {
+    id: string;
+    timezone: string;
+    currency: string;
+    fiscalYearStartMonth?: number;
+  };
+}
+export interface NativeExpenseCategory {
+  id: string;
+  name: string;
+  active: boolean;
+  color?: string;
+  receiptRequired?: boolean;
+  version?: number;
+}
+export interface NativeBudget {
+  id: string;
+  departmentId: string;
+  name: string;
+  amountMinor: number;
+  currency: string;
+  startDate: string;
+  endDate: string;
+  status: string;
+  notes: string;
+  version: number;
 }
 export interface CallConnection {
   token: string;
