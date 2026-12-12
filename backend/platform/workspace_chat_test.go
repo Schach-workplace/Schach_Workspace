@@ -2,6 +2,7 @@ package platform
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -181,5 +182,70 @@ func TestChatNamedOwnerHinglishPreservesScopeAndTaskStatus(t *testing.T) {
 	if status != http.StatusOK || body["state"] != "answered" || body["sources"] != nil ||
 		!strings.Contains(body["answer"].(string), "Ananya Nair has 0 visible blocked tasks") {
 		t.Fatalf("zero-count query returned: %s", response.Body.String())
+	}
+}
+
+func TestChatNamedOwnerWorkingQuestionsKeepOwnerAndScope(t *testing.T) {
+	f := newReportQuestionFixture(t)
+	if err := f.db.Model(&User{}).Where("id = ?", f.peerID).Update("name", "Priya Menon").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Task{}).Where("id = ?", "task_7").Update("status", "in_progress").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Task{}).Where("id = ?", "task_4").Updates(map[string]any{
+		"owner_id": f.peerID, "created_by": f.memberID, "project_id": "project_from_task",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.Model(&Task{}).Where("id = ?", "task_5").Update("reviewer_id", f.peerID).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	for _, scope := range []struct {
+		path, name, unfinished string
+		pending, inProgress    []string
+	}{
+		{"/chat", "My company", "2 visible pending tasks", []string{"task_7", "task_8"}, []string{"task_7"}},
+		{"/projects/project_from_task/chat", "Linked", "1 visible pending task", []string{"task_8"}, nil},
+	} {
+		t.Run(scope.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				question, answer string
+				taskIDs          []string
+			}{
+				{"which task is Priya Menon doing", scope.unfinished, scope.pending},
+				{"What is Priya working on?", scope.unfinished, scope.pending},
+				{"How many tasks is Priya Menon doing?", scope.unfinished, scope.pending},
+				{"Priya Menon kaunse tasks kar rahi hai?", scope.unfinished, scope.pending},
+				{"Priya Menon kis task par kaam kar rahi hai?", scope.unfinished, scope.pending},
+				{"Which tasks is Priya Menon actively working on?", "in progress", scope.inProgress},
+				{"Which in progress tasks is Priya Menon doing?", "in progress", scope.inProgress},
+				{"Which tasks in review is Priya Menon working on?", "1 visible task awaiting review", []string{"task_8"}},
+			} {
+				t.Run(tc.question, func(t *testing.T) {
+					status, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+scope.path,
+						map[string]string{"question": tc.question}, f.member)
+					answer, _ := body["answer"].(string)
+					var ids []string
+					sources, _ := body["sources"].([]any)
+					for _, source := range sources {
+						ids = append(ids, source.(map[string]any)["taskId"].(string))
+					}
+					slices.Sort(ids)
+					if status != http.StatusOK || body["state"] != "answered" || !slices.Equal(ids, tc.taskIDs) ||
+						!strings.Contains(answer, tc.answer) || !strings.Contains(answer, "Priya Menon") || !strings.Contains(answer, scope.name) {
+						t.Fatalf("unexpected answer: %s", response.Body.String())
+					}
+				})
+			}
+			for _, question := range []string{"Which task is Unknown Person doing?", "Which tasks is Priya Menon doing in another company?"} {
+				_, body, response := req(t, f.server, http.MethodPost, "/api/companies/"+f.company+scope.path,
+					map[string]string{"question": question}, f.member)
+				if body["state"] != "clarify" || body["sources"] != nil {
+					t.Fatalf("unresolved owner or scope returned records: %s", response.Body.String())
+				}
+			}
+		})
 	}
 }

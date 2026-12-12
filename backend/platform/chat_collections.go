@@ -66,6 +66,8 @@ var chatHinglishQuestion = regexp.MustCompile(` (?:kaun(?:[ -]?se|[ -]?si|[ -]?s
 var chatNamedOwnerPossessive = regexp.MustCompile(`^(.+?) (?:ke|ki|ka) (.+)$`)
 var chatNamedOwnerEnglish = regexp.MustCompile(`^((?:which|what|show me|show|list|how many) .+?) (?:assigned to|owned by|belong to) (.+)$`)
 var chatNamedOwnerOwns = regexp.MustCompile(`^((?:which|what|how many) .+?) does (.+?) own$`)
+var chatNamedOwnerWorkingEnglish = regexp.MustCompile(`^((?:which|what|how many)(?: .+?)?) (?:is|are) (.+?) (?:(actively|currently) )?(?:doing|working on)(?: (.+))?$`)
+var chatNamedOwnerWorkingHinglish = regexp.MustCompile(`^(.+?) (kaun se|kaunse|kon se|konse|kaun sa|kaunsa|konsa|kitne|kitni|kya|kis)(?: (.+?))? (?:par kaam )?kar (?:raha|rahi|rahe) (?:hai|hain|he)$`)
 
 func chatNamedOwnerIntent(question string) (mode, reference string) {
 	if match := chatNamedOwnerPossessive.FindStringSubmatch(question); match != nil {
@@ -74,17 +76,44 @@ func chatNamedOwnerIntent(question string) (mode, reference string) {
 		if !isQuestion {
 			taskQuestion = "which " + taskQuestion
 		}
-		return chatMatchOwnerTasks(match[1], taskQuestion)
+		return chatMatchOwnerTasks(match[1], taskQuestion, "task_counts")
 	}
 	for _, pattern := range []*regexp.Regexp{chatNamedOwnerEnglish, chatNamedOwnerOwns} {
 		if match := pattern.FindStringSubmatch(question); match != nil {
-			return chatMatchOwnerTasks(match[2], match[1])
+			return chatMatchOwnerTasks(match[2], match[1], "task_counts")
 		}
+	}
+	if match := chatNamedOwnerWorkingEnglish.FindStringSubmatch(question); match != nil {
+		if match[4] != "" {
+			return "clarify", ""
+		}
+		taskQuestion := match[1]
+		if in(taskQuestion, "which", "what") {
+			taskQuestion = "which tasks"
+		}
+		selection := "pending"
+		if match[3] != "" {
+			selection = "in_progress"
+		}
+		if mode, ref := chatMatchOwnerTasks(match[2], taskQuestion, selection); mode != "" {
+			return mode, ref
+		}
+		return "clarify", ""
+	}
+	if match := chatNamedOwnerWorkingHinglish.FindStringSubmatch(question); match != nil {
+		subject := match[3]
+		if subject == "" {
+			subject = "tasks"
+		}
+		if mode, ref := chatMatchOwnerTasks(match[1], "which "+subject, "pending"); mode != "" {
+			return mode, ref
+		}
+		return "clarify", ""
 	}
 	return "", ""
 }
 
-func chatMatchOwnerTasks(name, question string) (string, string) {
+func chatMatchOwnerTasks(name, question, defaultSelection string) (string, string) {
 	name = strings.Trim(name, " :\"'")
 	if name == "" || len([]rune(name)) > 120 || len(strings.Fields(name)) > 6 ||
 		strings.IndexFunc(name, func(r rune) bool {
@@ -100,7 +129,11 @@ func chatMatchOwnerTasks(name, question string) (string, string) {
 		question = "how many " + subject
 	}
 	selection, _ := chatCollectionIntent(question, false)
-	if !in(selection, "task_counts", "pending", "overdue", "in_progress", "blocked", "review", "done", "deadlines", "next_week", "project_today") {
+	if selection == "task_counts" {
+		selection = defaultSelection
+	}
+	if !in(selection, "task_counts", "pending", "overdue", "in_progress", "blocked", "review", "done", "deadlines", "next_week", "project_today") ||
+		(defaultSelection == "in_progress" && selection != "in_progress") {
 		return "", ""
 	}
 	return "owner_tasks:" + selection, name
