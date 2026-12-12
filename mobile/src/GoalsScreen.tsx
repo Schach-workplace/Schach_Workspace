@@ -8,6 +8,7 @@ import {
 import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { router } from "expo-router";
+import { backOrReplace } from "./backNavigation";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
@@ -20,7 +21,7 @@ export default function GoalsScreen() {
   return (
     <Page scroll={false} safeBottom>
       <View style={ui.row}>
-        <Action title="‹ Back" onPress={() => router.back()} />
+        <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/more")} />
         {["founder", "ceo", "admin", "head", "manager"].includes(
           w.work?.me.role ?? "",
         ) && (
