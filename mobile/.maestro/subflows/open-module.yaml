@@ -1,0 +1,13 @@
+appId: com.schachengineers.workspace
+---
+- tapOn: More
+- assertVisible: Explore your workspace
+- tapOn: '(Search modules|Search by name or activity)'
+- inputText: "${QA_MODULE}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "${QA_MODULE}"
+    direction: DOWN
+- tapOn:
+    text: "${QA_MODULE}"

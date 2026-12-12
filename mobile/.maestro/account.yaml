@@ -1,0 +1,25 @@
+appId: com.schachengineers.workspace
+name: Account security and canceling sign-out
+tags: [smoke, account]
+---
+- runFlow: subflows/sign-in.yaml
+- runFlow:
+    file: subflows/open-module.yaml
+    env:
+      QA_MODULE: Account
+- assertVisible: Notifications
+- scrollUntilVisible:
+    element: Privacy and devices
+    direction: DOWN
+- assertVisible: Privacy and devices
+- scrollUntilVisible:
+    element: Authenticator protection
+    direction: DOWN
+- assertVisible: Authenticator protection
+- scrollUntilVisible:
+    element: Sign out
+    direction: DOWN
+- tapOn: Sign out
+- assertVisible: 'Sign out of Workspace[?]'
+- tapOn: Cancel
+- assertVisible: Sign out

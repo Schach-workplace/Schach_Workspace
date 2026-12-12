@@ -49,6 +49,7 @@ vi.mock("./Workspace", () => ({
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./ConnectUI", () => ({
+  ui: {},
   Action: ({ title, onPress, disabled }: any) =>
     createElement("button", { onClick: onPress, disabled }, title),
   Sheet: ({ title, children, onClose }: any) =>
@@ -182,10 +183,10 @@ it("marks a tapped workspace notification and all remaining updates as read", as
   await act(async () => root.render(createElement(AttentionInbox)));
   await click("Updates");
   await click("Unread (2)");
-  await act(async () => (container.querySelector('[aria-label="Task assigned"]') as HTMLElement).click());
+  await act(async () => (container.querySelector('[aria-label="Task assigned. Review it. Unread"]') as HTMLElement).click());
   expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: ["one"] });
   expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "t", company: "c" } });
-  expect(container.querySelector('[aria-label="Task assigned"]')).toBeNull();
+  expect(container.querySelector('[aria-label^="Task assigned"]')).toBeNull();
   await click("Mark all read");
   expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: [] });
   expect(container.textContent).toContain("No notifications in this view.");

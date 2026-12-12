@@ -7,6 +7,7 @@ export function Button({
   onPress,
   disabled,
   color,
+  accessibilityLabel,
   accessibilityState,
 }: {
   title: string;
@@ -21,6 +22,7 @@ export function Button({
       title={title}
       disabled={disabled || accessibilityState?.disabled}
       primary={!!color}
+      accessibilityLabel={accessibilityLabel}
       selected={!!accessibilityState?.selected}
       onPress={() => onPress?.()}
     />

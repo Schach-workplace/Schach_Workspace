@@ -1,0 +1,32 @@
+appId: com.schachengineers.workspace
+---
+- runFlow: open-fixture-login.yaml
+- assertTrue:
+    condition: '${typeof QA_EMAIL === "string" && /@example[.]invalid$/.test(QA_EMAIL) && typeof QA_PASSWORD === "string" && QA_PASSWORD.length >= 8}'
+    label: Supply only fictional fixture credentials
+- tapOn:
+    text: '(Email|you@company[.]com)'
+    below: Email
+- inputText: "${QA_EMAIL}"
+- tapOn:
+    text: '(Password|Your password)'
+    below: Password
+- inputText: "${QA_PASSWORD}"
+- hideKeyboard
+- tapOn: Sign in
+- runFlow:
+    when:
+      visible: Verify your sign-in
+    commands:
+      - assertTrue:
+          condition: '${typeof QA_MFA_CODE === "string" && /^[0-9]{6}$/.test(QA_MFA_CODE)}'
+          label: Supply a fresh fixture authenticator code when MFA is enabled
+      - tapOn:
+          text: Authenticator code
+          below: Authenticator code
+      - inputText: "${QA_MFA_CODE}"
+      - hideKeyboard
+      - tapOn: Verify and sign in
+- extendedWaitUntil:
+    visible: Connect
+    timeout: 20000

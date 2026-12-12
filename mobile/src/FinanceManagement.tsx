@@ -4,7 +4,7 @@ import { client, NativeApiError } from "./client";
 import { Action, Sheet } from "./ConnectUI";
 import DeadlinePicker from "./DeadlinePicker";
 import { ExecutionField } from "./ExecutionControls";
-import { FilterBar, RecordCard, SectionHeading } from "./MobileUI";
+import { EmptyState, FilterBar, RecordCard, SectionHeading, StatusNotice } from "./MobileUI";
 import {
   useWorkspace,
   type NativeBudget,
@@ -32,6 +32,8 @@ export default function FinanceManagement({
   const w = useWorkspace();
   const [editor, setEditor] = useState<Editor>();
   const [tab, setTab] = useState("budgets");
+  const budgets = w.work?.budgets ?? [];
+  const categories = w.work?.expenseCategories ?? [];
   if (editor)
     return (
       <FinanceEditor editor={editor} onClose={() => setEditor(undefined)} />
@@ -52,9 +54,16 @@ export default function FinanceManagement({
         <>
           <Action
             title="Set budget"
+            primary
             onPress={() => setEditor({ kind: "budget" })}
           />
-          {(w.work?.budgets ?? []).map((record) => (
+          {budgets.length === 0 && (
+            <EmptyState
+              title="No department budgets"
+              description="Set a budget to define a spending amount and period."
+            />
+          )}
+          {budgets.map((record) => (
             <RecordCard
               key={record.id}
               title={record.name}
@@ -70,9 +79,16 @@ export default function FinanceManagement({
         <>
           <Action
             title="New expense category"
+            primary
             onPress={() => setEditor({ kind: "category" })}
           />
-          {(w.work?.expenseCategories ?? []).map((record) => (
+          {categories.length === 0 && (
+            <EmptyState
+              title="No expense categories"
+              description="Add a category so people can classify their expenses."
+            />
+          )}
+          {categories.map((record) => (
             <RecordCard
               key={record.id}
               title={record.name}
@@ -199,6 +215,9 @@ function FinanceEditor({
       }
       onClose={onClose}
     >
+      <SectionHeading
+        title={editor.kind === "budget" ? "Budget details" : "Category details"}
+      />
       <ExecutionField
         label="Name"
         value={name}
@@ -230,7 +249,7 @@ function FinanceEditor({
         <View style={copy.stack}>
           <SectionHeading title="Budget period" />
           {fixedPeriod ? (
-            <Text>
+            <Text style={copy.text}>
               {work.departments.find((d) => d.id === departmentId)?.name} ·{" "}
               {startDate} to {endDate}
             </Text>
@@ -239,6 +258,7 @@ function FinanceEditor({
               <FilterBar
                 label="Department"
                 value={departmentId}
+                disabled={locked}
                 options={work.departments.map((d) => ({
                   value: d.id,
                   label: d.name,
@@ -278,6 +298,7 @@ function FinanceEditor({
           <FilterBar
             label="Budget status"
             value={status}
+            disabled={locked}
             options={statusOptions.map((value) => ({
               value,
               label: value[0].toUpperCase() + value.slice(1),
@@ -304,7 +325,7 @@ function FinanceEditor({
           )}
         </View>
       )}
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       {reconcile ? (
         <Action
           title="Refresh finance records"
@@ -319,6 +340,7 @@ function FinanceEditor({
         <Action
           title={editor.record ? "Save changes" : "Create record"}
           primary
+          busy={busy}
           disabled={
             busy ||
             !name.trim() ||

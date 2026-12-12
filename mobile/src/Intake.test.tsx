@@ -8,6 +8,7 @@ const env = vi.hoisted(() => ({
   zone: "Asia/Kolkata",
   request: vi.fn(),
   setError: vi.fn(),
+  role: "admin",
   change: (_v: any) => {},
 }));
 vi.mock("./client", () => ({
@@ -21,7 +22,7 @@ vi.mock("./Workspace", () => ({
     refresh: async () => {},
     setError: env.setError,
     work: {
-      me: { role: "admin" },
+      me: { role: env.role },
       people: [],
       departments: [],
       company: { timezone: env.zone },
@@ -36,21 +37,22 @@ vi.mock("./DeadlinePicker", () => ({
   },
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
-  Button: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
   TextInput: () => null,
 }));
-// Button now comes from the shared compat component; reuse this file's Button mock.
-vi.mock("./ButtonCompat", async () => ({
-  Button: ((await import("react-native")) as any).Button,
+vi.mock("./ConnectUI", () => ({
+  ui: {},
+  Action: ({ title, onPress, disabled }: any) =>
+    createElement("button", { onClick: onPress, disabled }, title),
 }));
 afterEach(() => {
   clearAllDrafts();
   env.request.mockReset();
   env.setError.mockReset();
+  env.role = "admin";
 });
 it.each([
   {
@@ -103,7 +105,7 @@ it.each([
       await act(async () => root.render(<Intake />));
       await click("Review intake action");
       await act(async () => env.change({ date, time }));
-      if (zone === "America/New_York") await click(expected);
+      if (zone === "America/New_York") await click("Use 01:30 AM GMT-5");
       await click("Assign through task workflow");
       expect(submitted.task).toMatchObject({
         dueDate: date,
@@ -145,6 +147,25 @@ it("refuses an intake commitment in a company DST gap", async () => {
     )!;
     expect(assign.disabled).toBe(true);
     expect(container.textContent).toContain("does not exist");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("keeps a deep-linked request read-only for a viewer", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  env.role = "viewer";
+  env.request.mockResolvedValue({
+    request: { id: "r", title: "Visible intake", summary: "Brief", state: "open", version: 1 },
+  });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<Intake initialId="r" />));
+    expect(host.textContent).toContain("Visible intake");
+    expect(host.textContent).not.toContain("Resolve after task acceptance");
+    expect(host.textContent).not.toContain("Cancel with reason");
+    expect(env.request).toHaveBeenCalledTimes(1);
   } finally {
     await act(async () => root.unmount());
   }

@@ -69,6 +69,8 @@ vi.mock("react-native", () => ({
     );
   },
   View: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ children, onPress, accessibilityLabel, disabled }: any) =>
+    createElement("button", { onClick: onPress, "aria-label": accessibilityLabel, disabled }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   TextInput: ({ value, onChangeText, accessibilityLabel }: any) =>
     createElement("input", {
@@ -633,7 +635,7 @@ it("retains only measured planning extent while current deep header reads are he
   });
   expect(c.textContent).toContain("Private planning person");
   await press("Inspect week");
-  expect(c.textContent).toContain("Authorized task drill");
+  expect(c.textContent).toContain("Authorized tasks");
 }, 40000);
 it("actual GoalScreen metadata sheet loads new authority/version despite its stored stale item", async () => {
   let current: any = {

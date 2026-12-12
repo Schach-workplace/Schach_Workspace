@@ -14,8 +14,36 @@ beforeEach(() => {
   storage.clear();
   vi.stubGlobal("__DEV__", false);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 describe("native authorization boundary", () => {
+  it("keeps Expo Go on the chosen test server even when a production session was saved", async () => {
+    const local = "http://192.168.1.9:8080";
+    const previous = "https://workspace.example.in";
+    vi.stubEnv("EXPO_PUBLIC_SERVER_URL", local);
+    vi.stubEnv("EXPO_PUBLIC_EXPO_GO_SERVER_PIN", "1");
+    vi.stubGlobal("__DEV__", true);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    storage.set("schach.endpoint", previous);
+    storage.set("schach.session", "previous-session");
+
+    const c = new NativeClient();
+    await c.restore();
+    expect(c.endpoint).toBe(local);
+    expect(c.token).toBe("");
+    await expect(
+      c.login(previous, "qa@example.invalid", "fictional-password"),
+    ).rejects.toThrow("Open Expo Go");
+    expect(fetch).not.toHaveBeenCalled();
+
+    storage.set("schach.endpoint", local);
+    storage.set("schach.session", "local-session");
+    await c.restore();
+    expect(c.token).toBe("local-session");
+  });
   it("keeps bearer credentials out of URLs and requires HTTPS in release", async () => {
     const c = new NativeClient();
     await expect(
@@ -120,13 +148,11 @@ describe("native authorization boundary", () => {
     storage.set("schach.session", "session");
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockResolvedValue({
-          ok: false,
-          status: 401,
-          json: async () => ({ error: { code: "unauthorized" } }),
-        }),
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        json: async () => ({ error: { code: "unauthorized" } }),
+      }),
     );
     await expect(c.request("/auth/session")).rejects.toThrow();
     await new Promise((r) => setTimeout(r, 0));

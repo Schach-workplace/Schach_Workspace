@@ -7,7 +7,7 @@ import {
   type TextInputProps,
 } from "react-native";
 import { ui } from "./ConnectUI";
-import { colors, metrics } from "./mobileTheme";
+import { colors, metrics, space } from "./mobileTheme";
 
 type Props = Omit<TextInputProps, "secureTextEntry" | "value"> & {
   accessibilityLabel: string;
@@ -21,6 +21,7 @@ export default function PasswordInput({
   ...input
 }: Props) {
   const [visible, setVisible] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [filled, setFilled] = useState(!!value);
   if (filled !== !!value) {
     setFilled(!!value);
@@ -33,26 +34,39 @@ export default function PasswordInput({
       <TextInput
         {...input}
         accessibilityLabel={accessibilityLabel}
-        style={[ui.input, style, styles.input]}
-        placeholderTextColor="#6b7588"
+        style={[ui.input, style, styles.input, focused && styles.focused]}
+        placeholderTextColor={colors.secondary}
         autoCapitalize="none"
         autoCorrect={false}
         spellCheck={false}
         secureTextEntry={!visible}
         value={value}
+        onFocus={(event) => {
+          setFocused(true);
+          input.onFocus?.(event);
+        }}
+        onBlur={(event) => {
+          setFocused(false);
+          input.onBlur?.(event);
+        }}
       />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`${visible ? "Hide" : "Show"} ${accessibilityLabel.toLowerCase()}`}
         accessibilityState={{ disabled }}
         disabled={disabled}
-        onPress={() => setVisible(!visible)}
+        onPress={() => setVisible((shown) => !shown)}
         style={({ pressed }) => [
           styles.toggle,
-          (disabled || pressed) && styles.dimmed,
+          disabled && styles.dimmed,
+          pressed && styles.pressed,
         ]}
       >
-        <View style={styles.eye}>
+        <View
+          style={styles.eye}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
           <View style={styles.pupil} />
         </View>
         {visible && <View style={styles.slash} />}
@@ -63,17 +77,20 @@ export default function PasswordInput({
 
 const styles = StyleSheet.create({
   control: { position: "relative" },
-  input: { paddingEnd: metrics.touch + 8 },
+  input: { paddingEnd: metrics.touch + space.sm },
+  focused: { borderColor: colors.focus },
   toggle: {
     position: "absolute",
     end: 1,
     top: 1,
     bottom: 1,
     width: metrics.touch,
+    borderRadius: metrics.radius,
     alignItems: "center",
     justifyContent: "center",
   },
   dimmed: { opacity: 0.55 },
+  pressed: { backgroundColor: colors.accentSoft },
   eye: {
     width: 15,
     height: 15,

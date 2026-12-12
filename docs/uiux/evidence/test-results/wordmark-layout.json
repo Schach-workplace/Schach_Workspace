@@ -1,0 +1,32 @@
+{
+  "qualification": "Actual RN Web components with explicit fictional fixture; CSS enlarged-text proxy, not physical iOS/Android acceptance",
+  "results": [
+    {
+      "name": "login",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "W\nWorkspace\nSign in to Workspace\nUse your company email and password.\nEmail\nPassword\nSign in\nCompany server\nfictional.example.invalid",
+        "overflow": [],
+        "headingClipping": [],
+        "wordmarkOffset": 0
+      }
+    },
+    {
+      "name": "login-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "W\nWorkspace\nSign in to Workspace\nUse your company email and password.\nEmail\nPassword\nSign in\nCompany server\nfictional.example.invalid",
+        "overflow": [],
+        "headingClipping": [],
+        "wordmarkOffset": -0.0078125
+      }
+    }
+  ],
+  "errors": [],
+  "cancelledInterceptions": [],
+  "blockedExternalRequests": []
+}

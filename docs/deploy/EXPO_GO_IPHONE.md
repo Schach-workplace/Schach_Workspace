@@ -2,12 +2,12 @@
 
 Updated 2 November 2026 for SDK 58. This route runs Workspace's **React Native screens inside Expo Go**. No Mac, Apple Developer membership, EAS device registration, IPA build or paid Expo plan is required for an existing compatible Expo Go installation. The owner accepted this testing mode with native calls and push unavailable.
 
-It opens through Expo Go, with no separate Workspace app/icon. Keep the Linux development server running and connect to the existing HTTPS backend. For standalone distribution with calls/push, the [signed native guide](IOS_TESTING.md) remains separate.
+It opens through Expo Go, with no separate Workspace app icon. Keep Metro and the test API running. For standalone distribution with calls and push, see the [signed native guide](IOS_TESTING.md).
 
 ## Prepare and start
 
 1. Install/update **Expo Go**, published by Expo, on the iPhone. Use a version compatible with this project's SDK 58 / React Native 0.88. If it reports an incompatible SDK, record the exact message; do not downgrade packages blindly. See [Expo Go versions](https://expo.dev/go).
-2. Connect the iPhone and Linux computer to the **same trusted Wi-Fi/LAN**. Guest-network client isolation or VPN routing may prevent access. Allow Expo Go local-network access if iOS asks. The phone also needs Internet access to `https://work.schachengineers.com`.
+2. Connect the iPhone and development computer to the **same trusted Wi-Fi/LAN**. Guest-network client isolation or VPN routing may prevent access. Allow Expo Go local-network access if iOS asks.
 3. Use the existing current main checkout, preserving any local edits. From its repository root:
 
 ```bash
@@ -18,7 +18,7 @@ npm run start:iphone
 
 On a physical iPhone, sign in to Expo Go with the same Expo account as the computer's CLI (`npx expo whoami`; use `npx expo login` if necessary). This is separate from Workspace's application login.
 
-The launcher explicitly selects **Expo Go**, defaults to LAN and supplies `EXPO_PUBLIC_SERVER_URL=https://work.schachengineers.com` when no override is set. It starts no EAS build, Apple authentication or third-party tunnel. Local Metro does not automatically apply the preview profile's `eas.json` environment.
+The launcher selects **Expo Go** and prints the Workspace API origin. It defaults to the development computer's LAN address on port 8080. Enable that binding for your local Compose API and verify `/api/health` from the phone before signing in. The selected origin is used for sign-in and session restore.
 
 Leave the terminal running. Confirm **Using Expo Go**, the QR code and an **`exp://` LAN address** on port 8081. If port 8081 is occupied by this same project, use that server or stop it before restarting. Do not accept port 8082 without verifying that the firewall also permits that port.
 
@@ -44,7 +44,7 @@ For LAN testing, use the correct port and allow it from the trusted local subnet
 
 1. Scan the terminal's QR using the iPhone **Camera** and tap **Open in Expo Go**.
 2. Allow local-network access if requested; wait for Metro to compile/download the project.
-3. Verify the native Workspace sign-in screen displays `work.schachengineers.com`, then sign in with an authorized test account. MFA/recovery remain enforced when configured.
+3. Verify the native Workspace sign-in screen displays your test server, then sign in with an authorized test account. MFA and recovery remain enforced when configured.
 4. If scanning fails, use Expo Go's supported project-link entry or open the printed `exp://<computer-LAN-IP>:<port>` link on the phone. `127.0.0.1` means the phone itself, not Linux.
 
 Apple credentials and `eas device:create` are not used. Stop retrying Apple device registration to fix an Expo Go connection. This is the real native interface served by Metro, rather than the website displayed in Safari. See [Expo's development workflow](https://docs.expo.dev/get-started/start-developing/).

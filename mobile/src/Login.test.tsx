@@ -35,9 +35,9 @@ vi.mock("./client", async (original) => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled }: any) => {
+  Action: ({ title, onPress, disabled, busy }: any) => {
     env.actions.set(title, onPress);
-    return createElement("button", { onClick: onPress, disabled }, title);
+    return createElement("button", { onClick: onPress, disabled: disabled || busy }, title);
   },
 }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -55,8 +55,17 @@ vi.mock("react-native", () => ({
   Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
     createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
   ScrollView: ({ children }: any) => createElement("div", {}, children),
-  Text: ({ children, onPress }: any) =>
-    createElement("span", { onClick: onPress }, children),
+  Text: ({ children, onPress, accessibilityRole, accessibilityLabel, accessibilityLiveRegion }: any) =>
+    createElement(
+      "span",
+      {
+        onClick: onPress,
+        role: accessibilityRole === "header" ? "heading" : accessibilityRole,
+        "aria-label": accessibilityLabel,
+        "aria-live": accessibilityLiveRegion,
+      },
+      children,
+    ),
   TextInput: ({
     accessibilityLabel,
     value,
@@ -65,11 +74,15 @@ vi.mock("react-native", () => ({
     autoComplete,
     textContentType,
     editable,
+    onSubmitEditing,
   }: any) =>
     createElement("input", {
       "aria-label": accessibilityLabel,
       value,
       onInput: (e: any) => onChangeText(e.target.value),
+      onKeyDown: (event: KeyboardEvent) => {
+        if (event.key === "Enter") onSubmitEditing?.();
+      },
       type: secureTextEntry ? "password" : "text",
       autoComplete,
       "data-content-type": textContentType,
@@ -95,7 +108,7 @@ async function render() {
   const root = createRoot(c);
   await act(async () => root.render(createElement(Login)));
   const press = async (label: string) => {
-    const target = [...c.querySelectorAll("button, span")].find(
+    const target = [...c.querySelectorAll("button")].find(
       (e) => e.textContent === label || e.getAttribute("aria-label") === label,
     ) as HTMLElement;
     await act(async () => target.click());
@@ -162,6 +175,35 @@ async function fill(c: HTMLElement, label: string, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
+it("gives the sign-in form a named heading and supports the password keyboard action", async () => {
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://workspace.example.in");
+  const { c, unmount } = await render();
+  try {
+    const heading = c.querySelector('[role="heading"]');
+    expect(heading?.textContent).toBe("Sign in");
+    expect(heading?.getAttribute("aria-label")).toBe(
+      "Sign in to Workspace",
+    );
+    await fill(c, "Email", "member@example.in");
+    await fill(c, "Password", "example-password");
+    await act(async () => {
+      c.querySelector('[aria-label="Password"]')?.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true }),
+      );
+    });
+    expect(env.signIn).toHaveBeenCalledWith(
+      "https://workspace.example.in",
+      "member@example.in",
+      "example-password",
+      "",
+      "",
+    );
+  } finally {
+    await unmount();
+  }
+});
+
 it("has visible credential labels and password-manager hints with an explicit visibility toggle", async () => {
   const { c, press, unmount } = await render();
   for (const label of ["Email", "Password"]) {

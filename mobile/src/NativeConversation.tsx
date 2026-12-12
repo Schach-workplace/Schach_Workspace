@@ -25,6 +25,7 @@ import {
 } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { conversationName, SearchSheet } from "./ConnectList";
+import { backOrReplace } from "./backNavigation";
 import NativeComposer from "./NativeComposer";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
@@ -577,7 +578,7 @@ export default function NativeConversation() {
     });
   }
   return (
-    <Page scroll={false} safeBottom>
+    <Page scroll={false} safeBottom showCompanyHeader={false}>
       <IntelligenceLauncher
         choices={messages
           .filter((m) => !m.removed)
@@ -607,34 +608,49 @@ export default function NativeConversation() {
       />
 
       <KeyboardFrame>
-        <View style={[ui.header, connectStyle.chatHeader]}>
-          <Action title="‹ Back" onPress={() => router.back()} />
-          <View style={{ flex: 1 }}>
-            <Text style={ui.title} numberOfLines={1}>
+        <View style={connectStyle.chatHeader}>
+          {conversation ? (
+            <ConversationTools
+              leading={
+                <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
+              }
+              trailing={
+                <Action
+                  title="Details"
+                  style={connectStyle.chatUtility}
+                  onPress={() => setSettings(true)}
+                />
+              }
+              disabled={disabled}
+              onSearch={() => setSearch(true)}
+              onRecords={() => setRecords(true)}
+              onMentions={() => setShowMentions(true)}
+              onCall={() => router.push("/(tabs)/calls")}
+            />
+          ) : (
+            <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
+          )}
+          <View style={connectStyle.chatIdentity}>
+            <Text accessibilityRole="header" style={ui.title} numberOfLines={2}>
               {conversation
                 ? conversationName(conversation, w.work?.people ?? [])
                 : "Checking access…"}
             </Text>
-            <Text style={ui.subtitle}>
-              {conversation?.public ? "Company channel" : "Private"} ·{" "}
-              {members.length} participants
-            </Text>
+            {conversation && (
+              <Text style={ui.subtitle}>
+                {conversation.public ? "Company channel" : "Private"} ·{" "}
+                {members.length}{" "}
+                {members.length === 1 ? "participant" : "participants"}
+              </Text>
+            )}
           </View>
-          {conversation && (
-            <Action title="Details" onPress={() => setSettings(true)} />
-          )}
         </View>
-        {conversation && (
-          <ConversationTools
-            disabled={disabled}
-            onSearch={() => setSearch(true)}
-            onRecords={() => setRecords(true)}
-            onMentions={() => setShowMentions(true)}
-            onCall={() => router.push("/(tabs)/calls")}
-          />
-        )}
         {!!error && (
-          <Text accessibilityRole="alert" style={ui.error}>
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+            style={ui.error}
+          >
             {error}
           </Text>
         )}
@@ -719,15 +735,17 @@ export default function NativeConversation() {
                         ? "Loading older messages…"
                         : "Load older messages"
                     }
-                    disabled={olderBusy}
+                    busy={olderBusy}
                     onPress={() =>
                       void older().catch((e) => setError(e.message))
                     }
                   />
                 )}
-                {!messages.length && conversation && (
+                {!messages.length && conversation && !error && (
                   <View style={ui.empty}>
-                    <Text style={ui.title}>Start the conversation</Text>
+                    <Text accessibilityRole="header" style={ui.title}>
+                      {disabled ? "No messages yet" : "Start the conversation"}
+                    </Text>
                     <Text style={ui.subtitle}>
                       {conversation.public
                         ? "Messages are visible to all active company members."
@@ -753,10 +771,16 @@ export default function NativeConversation() {
                       })}
                     </Text>
                   )}
-                  <View style={[ui.message, connectStyle.message]}>
-                    <PersonAvatar name={name} />
-                    <View style={{ flex: 1 }}>
-                      <View style={ui.row}>
+                  <View
+                    style={[
+                      ui.message,
+                      connectStyle.message,
+                      own && connectStyle.ownMessage,
+                    ]}
+                  >
+                    {!own && <PersonAvatar name={name} />}
+                    <View style={connectStyle.messageContent}>
+                      <View style={[ui.row, own && connectStyle.ownRow]}>
                         <Text style={ui.name}>{own ? "You" : name}</Text>
                         <Text style={ui.metadata}>
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
@@ -771,9 +795,13 @@ export default function NativeConversation() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `Message from ${name}. Hold for actions.`
+                            : `${own ? "You" : name}: ${m.body || "Attachment"}`
+                        }
+                        accessibilityHint={
+                          m.removed ? undefined : "Opens message actions."
                         }
                         disabled={m.removed}
+                        onPress={() => setActions(m)}
                         onLongPress={() => setActions(m)}
                         style={[
                           ui.bubble,
@@ -789,7 +817,7 @@ export default function NativeConversation() {
                         </Text>
                       </Pressable>
                       {!m.removed && (
-                        <View style={ui.row}>
+                        <View style={[ui.row, own && connectStyle.ownRow]}>
                           <Action
                             title="Reply"
                             disabled={disabled}
@@ -829,7 +857,7 @@ export default function NativeConversation() {
             onPress={() => {
               atBottom.current = true;
               setNewCount(0);
-              historyView.current?.scrollToEnd({ animated: true });
+              historyView.current?.scrollToEnd({ animated: false });
             }}
           />
         )}
@@ -837,7 +865,7 @@ export default function NativeConversation() {
         <View style={connectStyle.composer}>
           {conversation &&
             (disabled ? (
-              <Text style={[ui.subtitle, ui.composer]}>
+              <Text style={ui.subtitle}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
                   : "You have read-only access."}

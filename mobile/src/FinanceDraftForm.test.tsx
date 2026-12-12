@@ -5,6 +5,15 @@ import { expect, it, vi } from "vitest";
 import FinanceDraftForm from "./FinanceDraftForm";
 const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
 vi.mock("./ExecutionControls", () => ({ NativeProjectChoice: () => null }));
+vi.mock("./DeadlinePicker", () => ({
+  default: ({ dateLabel, date, onChange, disabled }: any) =>
+    createElement("input", {
+      "aria-label": dateLabel,
+      value: date,
+      disabled,
+      onInput: (e: any) => onChange({ date: e.target.value }),
+    }),
+}));
 vi.mock("./Workspace", () => ({ useWorkspace: () => s.w, styles: {} }));
 vi.mock("./client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: s.request },
@@ -18,6 +27,7 @@ vi.mock("./ConnectUI", () => ({
     createElement("button", { onClick: onPress, disabled }, title),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   TextInput: ({ value, onChangeText, accessibilityLabel, editable }: any) =>
@@ -62,6 +72,8 @@ it("submits human decimal amount as a keyed exact draft and keeps frozen unknown
       x.value = value;
       x.dispatchEvent(new Event("input", { bubbles: true }));
     });
+  expect(c.textContent).toContain("Purchase details");
+  expect(c.textContent).toContain("Expense title");
   await input("Expense title", "Fictional supplies");
   await input("Vendor", "Demo Stationery");
   await input("Expense date", "2026-10-10");
@@ -73,10 +85,11 @@ it("submits human decimal amount as a keyed exact draft and keeps frozen unknown
   });
   await act(async () => {
     [...c.querySelectorAll("button")]
-      .find((x) => x.textContent === "Create reviewed draft")!
+      .find((x) => x.textContent === "Save expense draft")!
       .click();
   });
   expect(s.request.mock.calls[0][2].amountMinor).toBe(130050);
+  expect(s.request.mock.calls[0][2].expenseDate).toBe("2026-10-10");
   expect(s.request.mock.calls[0][2].retryKey).toBeTruthy();
   const first = s.request.mock.calls[0][2];
   await act(async () => {

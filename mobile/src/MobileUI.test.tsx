@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { FilterBar, RecordCard, EmptyState } from "./MobileUI";
 vi.mock("react-native", () => ({
   StyleSheet: { create: (x: unknown) => x },
-  View: ({ children }: any) => createElement("div", {}, children),
+  View: ({ children, style }: any) => createElement("div", { style }, children),
   ScrollView: ({ children, horizontal }: any) =>
     createElement("div", { "data-horizontal": horizontal }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
@@ -44,7 +44,8 @@ it("exposes selected filters and dispatches only the explicitly chosen value", a
         />,
       ),
     );
-    expect(c.querySelector('[data-horizontal="true"]')).toBeTruthy();
+    const all = c.querySelector<HTMLElement>('[aria-label="All"]');
+    expect(all?.parentElement?.style.flexWrap).toBe("wrap");
     expect(
       c.querySelector('[aria-label="All"]')?.getAttribute("aria-pressed"),
     ).toBe("true");

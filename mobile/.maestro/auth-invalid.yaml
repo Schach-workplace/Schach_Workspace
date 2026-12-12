@@ -1,0 +1,23 @@
+appId: com.schachengineers.workspace
+name: Rejected sign-in and input recovery
+tags: [auth, smoke]
+---
+- runFlow: subflows/open-fixture-login.yaml
+- tapOn:
+    text: '(Email|you@company[.]com)'
+    below: Email
+- inputText: nonexistent-maestro-user@example.invalid
+- tapOn:
+    text: '(Password|Your password)'
+    below: Password
+- inputText: fixture-rejected-password
+- tapOn: Show password
+- assertVisible: Hide password
+- tapOn: Hide password
+- hideKeyboard
+- tapOn: Sign in
+- extendedWaitUntil:
+    visible: 'Email or password is incorrect[.]'
+    timeout: 15000
+- assertVisible: Sign in to Workspace
+- assertVisible: nonexistent-maestro-user@example.invalid

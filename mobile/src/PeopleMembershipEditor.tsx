@@ -9,6 +9,7 @@ import { useRamInput } from "./ramInput";
 import { usePeopleRead, type PeopleContext, type PeoplePerson } from "./people";
 import { PeopleMembershipFields, SessionEffect } from "./PeopleControls";
 import { copy as copyStyle } from "./copy";
+import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
 export default function PeopleMembershipEditor({
   person,
   onClose,
@@ -70,15 +71,13 @@ export default function PeopleMembershipEditor({
     }
   }
   return (
-    <Sheet
-      title={"Edit company access for " + person.name}
-      onClose={onClose}
-      busy={busy}
-    >
-      <Text style={copyStyle.text}>
-        Captured membership version {draft.expectedVersion}. A conflict requires
-        deliberate inspection of current membership.
-      </Text>
+    <Sheet title="Edit company access" onClose={onClose} busy={busy}>
+      <Surface>
+        <SectionHeading
+          title={person.name}
+          description={`Membership version ${draft.expectedVersion}`}
+        />
+      </Surface>
       <PeopleMembershipFields
         value={draft}
         context={context.data}
@@ -112,7 +111,7 @@ export default function PeopleMembershipEditor({
           otherCompanyMembershipsPreserved: true,
         }}
       />
-      <Text accessibilityLiveRegion="polite">{error}</Text>
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       <Action
         title="Save reviewed company access"
         primary

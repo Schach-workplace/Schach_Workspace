@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { colors, metrics, typeScale } from "./mobileTheme";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 // Presentation only. Callers own authorization, data selection and mutations.
 export function ScreenHeading({
@@ -51,32 +51,31 @@ export function FilterBar({
   options,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   options: readonly { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
 }) {
   return (
     <View style={mobileUI.filterBlock}>
       <Text style={mobileUI.filterLabel}>{label}</Text>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={mobileUI.filters}
-      >
+      <View style={mobileUI.filters}>
         {options.map((o) => (
           <Pressable
             key={o.value}
             accessibilityRole="button"
             accessibilityLabel={o.label}
-            accessibilityState={{ selected: o.value === value }}
+            accessibilityState={{ selected: o.value === value, disabled }}
+            disabled={disabled}
             onPress={() => onChange(o.value)}
             style={({ pressed }) => [
               mobileUI.filter,
               o.value === value && mobileUI.activeFilter,
               pressed && mobileUI.pressed,
+              disabled && mobileUI.disabledFilter,
             ]}
           >
             <Text
@@ -89,7 +88,7 @@ export function FilterBar({
             </Text>
           </Pressable>
         ))}
-      </ScrollView>
+      </View>
     </View>
   );
 }
@@ -135,9 +134,11 @@ export function RecordCard({
 export function EmptyState({
   title,
   description,
+  action,
 }: {
   title: string;
   description: string;
+  action?: ReactNode;
 }) {
   return (
     <View style={mobileUI.empty}>
@@ -145,6 +146,39 @@ export function EmptyState({
         {title}
       </Text>
       <Text style={mobileUI.secondary}>{description}</Text>
+      {action}
+    </View>
+  );
+}
+export function StatusNotice({
+  children,
+  tone = "neutral",
+  action,
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "error" | "success";
+  action?: ReactNode;
+}) {
+  return (
+    <View
+      style={[
+        mobileUI.notice,
+        tone === "error" && mobileUI.errorNotice,
+        tone === "success" && mobileUI.successNotice,
+      ]}
+    >
+      <Text
+        accessibilityRole={tone === "error" ? "alert" : undefined}
+        accessibilityLiveRegion={tone === "error" ? "assertive" : "polite"}
+        style={[
+          mobileUI.noticeText,
+          tone === "error" && mobileUI.errorText,
+          tone === "success" && mobileUI.successText,
+        ]}
+      >
+        {children}
+      </Text>
+      {action}
     </View>
   );
 }
@@ -153,9 +187,9 @@ export const mobileUI = StyleSheet.create({
     flexShrink: 0,
     minWidth: 0,
     maxWidth: "100%",
-    gap: 6,
-    paddingTop: 20,
-    paddingBottom: 12,
+    gap: space.sm,
+    paddingTop: space.lg,
+    paddingBottom: space.md,
   },
   headingRow: {
     flexDirection: "row",
@@ -168,7 +202,11 @@ export const mobileUI = StyleSheet.create({
     fontSize: typeScale.heading,
     fontWeight: "700",
     color: colors.text,
+    lineHeight: leading.heading,
+    letterSpacing: -0.6,
     flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "100%",
   },
   eyebrow: {
     fontSize: typeScale.meta,
@@ -177,14 +215,14 @@ export const mobileUI = StyleSheet.create({
     lineHeight: 20,
   },
   secondary: {
-    fontSize: typeScale.support,
+    fontSize: typeScale.body,
     color: colors.secondary,
-    lineHeight: 22,
+    lineHeight: leading.body,
     flexShrink: 1,
   },
   surface: {
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderRadius: metrics.panelRadius,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,
@@ -204,16 +242,23 @@ export const mobileUI = StyleSheet.create({
     fontWeight: "600",
     color: colors.secondary,
   },
-  filters: { gap: 8, paddingVertical: 4, paddingRight: 8 },
+  filters: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: space.sm,
+    paddingVertical: space.xs,
+  },
   filter: {
     minHeight: metrics.touch,
     minWidth: metrics.touch,
+    maxWidth: "100%",
+    flexShrink: 1,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     borderRadius: 24,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.controlBorder,
     backgroundColor: colors.surface,
   },
   activeFilter: {
@@ -224,19 +269,21 @@ export const mobileUI = StyleSheet.create({
     fontSize: typeScale.support,
     color: colors.secondary,
     fontWeight: "600",
+    flexShrink: 1,
   },
   activeFilterText: { color: colors.accent },
+  disabledFilter: { backgroundColor: colors.surfaceMuted },
   record: {
     flexDirection: "row",
     gap: 12,
     alignItems: "center",
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderRadius: metrics.radius,
     borderWidth: 1,
     borderColor: colors.border,
     padding: 16,
     marginVertical: 6,
-    minHeight: 80,
+    minHeight: metrics.touch,
   },
   recordBody: { flex: 1, minWidth: 0, gap: 6 },
   recordTitle: {
@@ -250,18 +297,34 @@ export const mobileUI = StyleSheet.create({
     color: colors.text,
     fontWeight: "700",
     lineHeight: 30,
+    fontVariant: ["tabular-nums"],
   },
   chevron: { fontSize: 28, color: colors.secondary },
   empty: {
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.surface,
-    borderRadius: 16,
+    borderRadius: metrics.panelRadius,
     padding: 24,
     gap: 8,
     marginVertical: 16,
   },
   listContent: { paddingBottom: 24 },
   tools: { gap: 8 },
-  pressed: { opacity: 0.7 },
+  pressed: { backgroundColor: colors.accentSoft },
+  notice: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: metrics.radius,
+    padding: space.lg,
+    gap: space.sm,
+  },
+  noticeText: {
+    fontSize: typeScale.support,
+    lineHeight: leading.support,
+    color: colors.secondary,
+  },
+  errorNotice: { backgroundColor: colors.errorSurface },
+  errorText: { color: colors.error },
+  successNotice: { backgroundColor: colors.successSurface },
+  successText: { color: colors.success },
 });

@@ -789,11 +789,13 @@ export function Page({
   scroll = true,
   safeBottom = false,
   preserveMounted = false,
+  showCompanyHeader = true,
 }: {
   children: ReactNode;
   scroll?: boolean;
   safeBottom?: boolean;
   preserveMounted?: boolean;
+  showCompanyHeader?: boolean;
 }) {
   const w = useWorkspace();
   return (
@@ -806,6 +808,7 @@ export function Page({
       scroll={scroll}
       safeBottom={safeBottom}
       preserveMounted={preserveMounted}
+      showCompanyHeader={showCompanyHeader}
       error={w.error}
       onSwitchCompany={w.switchCompany}
       onDismissError={() => w.setError("")}

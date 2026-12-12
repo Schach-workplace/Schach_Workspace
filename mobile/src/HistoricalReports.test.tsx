@@ -49,6 +49,7 @@ vi.mock("./ConnectUI", () => ({
     createElement("section", { "aria-label": title }, children),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   Alert: { alert: vi.fn() },
   Platform: { OS: "android" },
   FlatList: ({
@@ -144,6 +145,11 @@ it("hides summary, rows and download together during a same-key all-source reche
     },
   };
   s.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/reports/exports/job"))
+      return {
+        job: { id: "job", snapshotId: "snap", state: "ready" },
+        artifact: { id: "csv", expiresAt: "2026-12-31T00:00:00Z" },
+      };
     if (path.includes("/rows")) {
       if (held)
         return new Promise((resolve) => {
@@ -165,17 +171,19 @@ it("hides summary, rows and download together during a same-key all-source reche
     if (path.includes("/snapshots/")) return { snapshot };
     return { projects: [] };
   });
-  await render(<HistoricalReports initialId="snap" />);
+  await render(<HistoricalReports initialJob="job" />);
   expect(c.textContent).toContain("Private historical task");
   expect(c.textContent).toContain("Tasks due as of period end: 150");
+  expect(c.textContent).toContain("Download and share authorized CSV");
   await act(async () => s.size(400, 7200));
   held = true;
   s.w = { ...s.w, executionEpoch: 1 };
-  await render(<HistoricalReports initialId="snap" />);
+  await render(<HistoricalReports initialJob="job" />);
   expect(
     (c.querySelector("[data-report-list]") as HTMLElement).style.minHeight,
   ).toBe("7200px");
   expect(c.textContent).not.toContain("Private historical task");
+  expect(c.textContent).not.toContain("Download and share authorized CSV");
   expect(c.textContent).not.toContain("Tasks due as of period end: 150");
   s.request.mockImplementationOnce(async () => {
     throw new NativeApiError(409, "access_changed", "Unloaded source denied");

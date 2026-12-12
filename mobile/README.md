@@ -4,7 +4,7 @@ Expo SDK 58 / React Native 0.88 clients target native Android and iOS using the 
 
 The [SDK 58 upgrade verification](../verification/expo-sdk58-2026-11-02/README.md) records dependency, type, test and bundle checks. Existing SDK 57 generated native projects and binaries are historical: regenerate them through Expo and build fresh binaries before custom native testing. Expo Go uses the installed SDK 58 runtime; calls and remote push remain unavailable there.
 
-For free iPhone testing from Linux, install Expo Go on the phone, run `npm ci` then `npm run start:iphone` here, and scan the QR on the same trusted LAN. This command explicitly selects LAN and port 8081. It runs the real native core screens **inside Expo Go**, with calls and push explicitly unavailable. Keep Metro running. Follow the [Expo Go guide](../docs/deploy/EXPO_GO_IPHONE.md); no Apple registration or EAS device/build command is needed for this mode.
+For iPhone or Android testing, run the local API on the trusted LAN, install compatible Expo Go, run `npm ci` and `npm run start:iphone` or `npm run start:go`, and scan the QR. The launcher defaults to your computer's LAN API on port 8080. Set `EXPO_PUBLIC_SERVER_URL` before launching to use a different test origin. The sign-in screen displays the selected server and only restores a session from that server. Follow the [Expo Go guide](../docs/deploy/EXPO_GO_IPHONE.md) for device setup and limitations.
 
 From this directory:
 

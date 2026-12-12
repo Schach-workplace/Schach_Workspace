@@ -1,0 +1,26 @@
+appId: com.schachengineers.workspace
+name: Signed-in navigation and search recovery
+tags: [smoke, search]
+---
+- runFlow: subflows/sign-in.yaml
+- tapOn: '(Filter conversations|Find a conversation…)'
+- inputText: no-match-maestro-conversation
+- hideKeyboard
+- scrollUntilVisible:
+    element: No matching conversations
+    direction: DOWN
+- assertVisible: No matching conversations
+- tapOn: Clear filters
+- assertNotVisible: No matching conversations
+- tapOn: Inbox
+- assertVisible: Action required
+- tapOn: Updates
+- assertVisible: Workspace notifications
+- tapOn: More
+- assertVisible: Explore your workspace
+- tapOn: '(Search modules|Search by name or activity)'
+- inputText: no-match-maestro-module
+- hideKeyboard
+- assertVisible: No matching modules
+- tapOn: Clear search
+- assertNotVisible: No matching modules

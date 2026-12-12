@@ -11,8 +11,16 @@ import {
   type CaptureScope,
   type PreviewFile,
 } from "./capture";
-import { Page, useWorkspace, styles } from "./Workspace";
-import { Action } from "./ConnectUI";
+import { Page, useWorkspace } from "./Workspace";
+import { Action, ui } from "./ConnectUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import type {
@@ -70,6 +78,7 @@ export default function FinanceAssistanceScreen({
     w.work?.me.role ?? "",
   );
   const ready = w.foreground && !!w.work;
+  const sourceError = error || m.error || list.error;
   const captured = [
     client.endpoint,
     w.company,
@@ -192,100 +201,139 @@ export default function FinanceAssistanceScreen({
   }
   return (
     <Page scroll={false} safeBottom>
-      <Text style={styles.heading}>Finance assistance</Text>
       {!ready ? (
-        <Text style={copyStyle.text}>Checking current finance access…</Text>
+        <View>
+          <ScreenHeading title="Finance assistance" />
+          <Text style={ui.subtitle} accessibilityRole="progressbar">
+            Checking current finance access…
+          </Text>
+        </View>
       ) : w.work?.me.role === "viewer" ? (
-        <Text style={copyStyle.text}>Your role cannot access finance.</Text>
+        <EmptyState
+          title="Finance access unavailable"
+          description="Your role cannot access finance."
+        />
       ) : (
         <>
           <FlatList
             data={list.data?.items ?? []}
             keyExtractor={(i) => i.id}
+            contentContainerStyle={mobileUI.listContent}
+            keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={copyStyle.stack}>
-                <Text style={copyStyle.text}>
-                  Manual finance remains available. Extraction candidates
-                  require human review; statement associations never pay
-                  expenses.
-                </Text>
-                <Text style={copyStyle.text}>
-                  Receipt destination department
-                </Text>
-                {w.work?.departments
-                  .filter((d) => authority || d.id === w.work?.me.departmentId)
-                  .map((d) => (
+                <ScreenHeading
+                  title="Finance assistance"
+                  description="Review extracted receipt details and reconcile statement records."
+                />
+                <Surface>
+                  <SectionHeading
+                    title="Add a private receipt"
+                    description="Select a destination department first. Review extracted details before creating a draft."
+                  />
+                  <Text style={copyStyle.text}>Receipt destination department</Text>
+                  <View style={ui.row}>
+                    {w.work?.departments
+                      .filter((d) => authority || d.id === w.work?.me.departmentId)
+                      .map((d) => (
+                        <Action
+                          key={d.id}
+                          title={d.name}
+                          selected={department === d.id}
+                          disabled={busy || !!m.attempt}
+                          onPress={() => setDepartment(d.id)}
+                        />
+                      ))}
+                  </View>
+                  {m.attempt && (
                     <Action
-                      key={d.id}
-                      title={d.name}
-                      selected={department === d.id}
-                      disabled={busy || !!m.attempt}
-                      onPress={() => setDepartment(d.id)}
+                      title="Retry same private reservation"
+                      primary
+                      busy={busy}
+                      disabled={busy}
+                      onPress={() =>
+                        void reserve(
+                          m.attempt!.payload.capture === true,
+                          m.attempt!.payload.purpose as "receipt" | "statement",
+                        )
+                      }
                     />
-                  ))}
-                {m.attempt && (
+                  )}
                   <Action
-                    title="Retry same private reservation"
-                    disabled={busy}
-                    onPress={() =>
-                      void reserve(
-                        m.attempt!.payload.capture === true,
-                        m.attempt!.payload.purpose as "receipt" | "statement",
-                      )
+                    title="Choose receipt file"
+                    primary={!m.attempt}
+                    disabled={busy || !department || !!m.attempt}
+                    onPress={() => void reserve(false, "receipt")}
+                  />
+                  <Action
+                    title="Reserve receipt camera capture"
+                    disabled={
+                      busy ||
+                      !department ||
+                      (!!m.attempt && m.attempt.payload.capture !== true)
                     }
+                    onPress={() => void reserve(true, "receipt")}
                   />
-                )}
-                <Action
-                  title="Reserve receipt camera capture"
-                  disabled={
-                    busy ||
-                    !department ||
-                    (!!m.attempt && m.attempt.payload.capture !== true)
-                  }
-                  onPress={() => void reserve(true, "receipt")}
+                </Surface>
+                <SectionHeading
+                  title="Review tools"
+                  description="Statement review links records to payments already made."
                 />
-                <Action
-                  title="Choose receipt file"
-                  disabled={busy || !department || !!m.attempt}
-                  onPress={() => void reserve(false, "receipt")}
-                />
-                {authority && (
+                <View style={ui.row}>
+                  {authority && (
+                    <Action
+                      title="Choose bank CSV"
+                      disabled={busy || !!m.attempt}
+                      onPress={() => void reserve(false, "statement")}
+                    />
+                  )}
                   <Action
-                    title="Choose bank CSV"
-                    disabled={busy || !!m.attempt}
-                    onPress={() => void reserve(false, "statement")}
+                    title="Duplicate review"
+                    onPress={() => setTool("duplicates")}
                   />
+                  {authority && (
+                    <Action
+                      title="Statement reconciliation"
+                      onPress={() => setTool("reconciliation")}
+                    />
+                  )}
+                </View>
+                {busy && (
+                  <Text accessibilityRole="progressbar" style={ui.subtitle}>
+                    Preparing private source…
+                  </Text>
                 )}
-                <Action
-                  title="Duplicate review"
-                  onPress={() => setTool("duplicates")}
-                />
-                {authority && (
-                  <Action
-                    title="Statement reconciliation"
-                    onPress={() => setTool("reconciliation")}
-                  />
+                {!!sourceError && (
+                  <StatusNotice tone="error">{sourceError}</StatusNotice>
                 )}
-                <Text accessibilityRole="alert">
-                  {error || m.error || list.error}
-                </Text>
-                <Text style={copyStyle.text}>Your current private sources</Text>
+                <SectionHeading title="Your current private sources" />
               </View>
             }
-            renderItem={({ item: i }) => (
-              <View style={styles.message}>
-                <Text style={copyStyle.text}>
-                  {i.fileName || "Camera reservation"} · {i.state}
+            ListEmptyComponent={
+              list.loading ? (
+                <Text accessibilityRole="progressbar" style={ui.subtitle}>
+                  Checking private sources…
                 </Text>
+              ) : list.ready ? (
+                <EmptyState
+                  title="No private sources"
+                  description="Add a receipt or another supported file to begin a review."
+                />
+              ) : undefined
+            }
+            renderItem={({ item: i }) => (
+              <Surface>
+                <SectionHeading title={i.fileName || "Camera reservation"} />
+                <Text style={ui.subtitle}>{i.state.replaceAll("_", " ")}</Text>
                 <Action
                   title="Open current intake"
                   onPress={() => setIntake(i.id)}
                 />
-              </View>
+              </Surface>
             )}
             ListFooterComponent={
               <View style={copyStyle.stack}>
-                <Text style={copyStyle.text}>Your extraction requests</Text>
+                <SectionHeading title="Your extraction requests" />
                 {jobs.data?.items.map((j) => (
                   <Action
                     key={j.id}
@@ -293,7 +341,12 @@ export default function FinanceAssistanceScreen({
                     onPress={() => setJob(j.id)}
                   />
                 ))}
-                <Text accessibilityRole="alert">{jobs.error}</Text>
+                {jobs.ready && jobs.data?.items.length === 0 && (
+                  <Text style={ui.subtitle}>No extraction requests yet.</Text>
+                )}
+                {!!jobs.error && (
+                  <StatusNotice tone="error">{jobs.error}</StatusNotice>
+                )}
               </View>
             }
           />

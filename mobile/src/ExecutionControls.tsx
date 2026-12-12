@@ -14,6 +14,7 @@ import {
   workDeadline,
   DeadlineChoiceError,
   deadlineLocalTime,
+  formatWorkDate,
 } from "./workDates";
 import {
   useExecutionBasis,
@@ -32,7 +33,13 @@ import {
 import type { ScheduleContext } from "../../shared/business/types";
 import { commitmentLabel } from "../../shared/business/types";
 import { copy as copyStyle } from "./copy";
-import { FilterBar } from "./MobileUI";
+import {
+  EmptyState,
+  FilterBar,
+  RecordCard,
+  ScreenHeading,
+  SectionHeading,
+} from "./MobileUI";
 import { canAdmin, ownsScope } from "./taskCollaboration";
 export function ExecutionField({
   label,
@@ -187,15 +194,29 @@ export function NativeProjects() {
     ["founder", "ceo", "admin", "head", "manager"].includes(w.work.me.role);
   return (
     <View style={copyStyle.stack}>
-      <Text style={ui.title}>Projects</Text>
+      <ScreenHeading
+        title="Projects"
+        description="Find your projects, milestones and delivery schedules."
+        action={
+          manage ? (
+            <Action
+              title="New project"
+              primary
+              onPress={() => setCreating(true)}
+            />
+          ) : undefined
+        }
+      />
       <ExecutionStatus query={q} />
-      {!!manage && (
-        <Action title="New project" primary onPress={() => setCreating(true)} />
-      )}
       {q.data?.projects.map((p) => (
-        <Action
+        <RecordCard
           key={p.id}
           title={p.name}
+          label={`Open project: ${p.name}`}
+          status={p.status}
+          detail={
+            p.dueDate ? `Target ${formatWorkDate(p.dueDate)}` : "No target date"
+          }
           onPress={() =>
             router.push({
               pathname: "/project/[id]",
@@ -205,7 +226,14 @@ export function NativeProjects() {
         />
       ))}
       {q.ready && !q.data?.projects.length && (
-        <Text style={copyStyle.text}>No authorized projects.</Text>
+        <EmptyState
+          title="No authorized projects."
+          description={
+            manage
+              ? "Create a project to coordinate related work."
+              : "Projects appear here when they are shared with you."
+          }
+        />
       )}
       {creating && manage && (
         <NewProject
@@ -279,6 +307,7 @@ function NewProject({
 
   return (
     <Sheet keyboard busy={action.busy} title="New project" onClose={onClose}>
+      <SectionHeading title="Project details" />
       <ExecutionField
         label="Project name"
         value={draft.name}
@@ -301,6 +330,7 @@ function NewProject({
       />
       <FilterBar
         label="Department"
+        disabled={locked}
         value={draft.departmentId}
         options={[
           ...(work.me.role !== "head"
@@ -325,6 +355,7 @@ function NewProject({
       />
       <FilterBar
         label="Status"
+        disabled={locked}
         value={draft.status}
         options={choices([
           ["active", "Active"],
@@ -340,8 +371,13 @@ function NewProject({
         onChange={(color) => set({ color })}
         disabled={locked}
       />
+      <SectionHeading
+        title="New task defaults"
+        description="Set the starting owner and review requirements for new project tasks."
+      />
       <FilterBar
         label="Task owner default"
+        disabled={locked}
         value={draft.taskOwnerPolicy}
         options={choices([
           ["actor", "Task creator"],
@@ -381,7 +417,8 @@ function NewProject({
           action.attempt ? "Retry same project creation" : "Create project"
         }
         primary
-        disabled={action.busy || (!action.attempt && !valid)}
+        busy={action.busy}
+        disabled={!action.attempt && !valid}
         onPress={() => {
           void action
             .execute<{ id: string }>(

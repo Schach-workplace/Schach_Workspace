@@ -39,3 +39,12 @@ Docs: https://docs.expo.dev/eas/index.md
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
 - Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+
+## Native design and verification
+
+- Follow `../docs/uiux/DESIGN_SYSTEM.md` and reuse `src/mobileTheme.ts`, `src/MobileUI.tsx`, and `src/ConnectUI.tsx` before adding component variants.
+- Use readable wrapping text, visible field labels, accessible roles and states, and at least 48 dp/pt for shared touch controls. Verify narrow and wide layouts, larger text, current safe areas, and keyboard dismissal.
+- Use Android system Back and iOS native presentation. Keep the existing notification and deep-link routes, server authorization, confirmation gates, business logic, and API contracts.
+- Use the installed UI/UX skill for relevant design decisions and evaluate changes against the existing Workspace brand and design hierarchy.
+- Use Mobile MCP on an available native target and the flows in `.maestro/` for critical journeys. Use fictional fixtures or an explicitly isolated test server. Record device, OS, scope, results, and blockers in `../docs/uiux/`.
+- Keep inventory and test evidence current. Bundle builds, component regressions, and browser layout captures each prove different things. Report device evidence only when it was collected.

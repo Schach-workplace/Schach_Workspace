@@ -4,7 +4,7 @@ import type { ConfigContext, ExpoConfig } from "expo/config";
 // Build numbers (ios.buildNumber / android.versionCode) are managed remotely
 // by EAS (cli.appVersionSource "remote" in eas.json), so they are not set here.
 const appId = "com.schachengineers.workspace";
-const background = "#faf9f6"; // app surface; matches the icon and splash background
+const background = "#f7f6f2"; // Matches the first native workspace frame.
 const camera =
   "Capture task evidence and expense receipts, share chat photos and join company video calls.";
 const microphone = "Send voice notes and join company calls.";

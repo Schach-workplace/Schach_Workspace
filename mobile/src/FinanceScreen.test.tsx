@@ -25,6 +25,7 @@ const h = vi.hoisted(() => ({
         status: "draft",
         amountMinor: 130050,
         currency: "INR",
+        departmentId: "eng",
         expenseDate: "2026-12-12",
       },
     ],
@@ -147,7 +148,7 @@ it("filters visible exact-money records and explains an empty status without any
     expect(node.textContent).toContain("1 matching authorized expenses");
     await act(async () =>
       [...node.querySelectorAll("button")]
-        .find((b) => b.getAttribute("aria-label") === "paid")!
+        .find((b) => b.getAttribute("aria-label") === "Paid")!
         .click(),
     );
     expect(node.textContent).not.toContain("₹1,300.50");
@@ -158,6 +159,18 @@ it("filters visible exact-money records and explains an empty status without any
         .find((b) => b.getAttribute("aria-label") === "All expenses")!
         .click(),
     );
+    const toggle = async (label: string) =>
+      act(async () =>
+        [...node.querySelectorAll("button")]
+          .find((b) => b.getAttribute("aria-label") === label || b.textContent === label)!
+          .click(),
+      );
+    expect(node.textContent).not.toContain("All departments");
+    await toggle("Additional filters");
+    await toggle("Engineering");
+    await toggle("Hide additional filters");
+    expect(node.textContent).toContain("Additional filters (1 active)");
+    expect(node.textContent).toContain("₹1,300.50");
     await act(async () =>
       [...node.querySelectorAll("button")]
         .find((b) => b.getAttribute("aria-label") === "Inspect Human draft")!

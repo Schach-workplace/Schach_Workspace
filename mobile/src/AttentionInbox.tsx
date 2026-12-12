@@ -7,13 +7,13 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { client, NativeApiError } from "./client";
 import { MyInvitations } from "./Invitations";
 import { useWorkspace, styles } from "./Workspace";
-import { Action, Sheet } from "./ConnectUI";
+import { Action, Sheet, ui } from "./ConnectUI";
 import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
@@ -24,7 +24,7 @@ import {
   type AttentionTransitionInput,
 } from "../../shared/attention/types";
 import { copy as copyStyle } from "./copy";
-import { colors } from "./mobileTheme";
+import { colors, metrics, space } from "./mobileTheme";
 type Draft = {
   reason: string;
   recipientId: string;
@@ -238,7 +238,7 @@ export default function AttentionInbox({
           {(w.inbox ?? []).map((i) => (
             <RecordCard
               key={i.eventId}
-              status={i.read ? "read" : "new"}
+              status={i.read ? undefined : "new"}
               title={
                 w.conversations.find((c) => c.id === i.conversationId)?.title ||
                 "Conversation"
@@ -270,7 +270,9 @@ export default function AttentionInbox({
         </View>
       ) : (
         <View style={copyStyle.stack}>
-          <Text style={mobileUI.sectionTitle}>Action required</Text>
+          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+            Action required
+          </Text>
           <Text style={copyStyle.text}>
             Resolving an Inbox item does not approve its business decision.
           </Text>
@@ -297,7 +299,11 @@ export default function AttentionInbox({
             }}
           />
           {!items && (
-            <Text style={copyStyle.text}>
+            <Text
+              style={error ? ui.error : copyStyle.text}
+              accessibilityLiveRegion={error ? "assertive" : "polite"}
+              accessibilityRole={error ? "alert" : undefined}
+            >
               {error || "Checking current attention…"}
             </Text>
           )}
@@ -325,28 +331,33 @@ export default function AttentionInbox({
               </Text>
               <Action
                 title={i.canDecide ? "Open business decision" : "Open source"}
+                primary={i.canDecide}
                 onPress={() => open(i)}
               />
-              {i.actions.map((a) => (
-                <Action
-                  key={a}
-                  title={
-                    a === "route"
-                      ? "Route Inbox item"
-                      : a === "resolve"
-                        ? "Resolve Inbox item"
-                        : a === "snooze"
-                          ? "Snooze Inbox item"
-                          : "Unsnooze Inbox item"
-                  }
-                  onPress={() =>
-                    setSelected({
-                      id: i.id,
-                      action: a as AttentionTransitionInput["action"],
-                    })
-                  }
-                />
-              ))}
+              {i.actions.length > 0 && (
+                <View style={ui.row}>
+                  {i.actions.map((a) => (
+                    <Action
+                      key={a}
+                      title={
+                        a === "route"
+                          ? "Route Inbox item"
+                          : a === "resolve"
+                            ? "Resolve Inbox item"
+                            : a === "snooze"
+                              ? "Snooze Inbox item"
+                              : "Unsnooze Inbox item"
+                      }
+                      onPress={() =>
+                        setSelected({
+                          id: i.id,
+                          action: a as AttentionTransitionInput["action"],
+                        })
+                      }
+                    />
+                  ))}
+                </View>
+              )}
             </Surface>
           ))}
           {items?.length === 0 && (
@@ -429,30 +440,51 @@ function WorkspaceUpdates() {
   }
   return (
     <Surface>
-      <Text style={mobileUI.sectionTitle}>Workspace notifications</Text>
+      <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+        Workspace notifications
+      </Text>
       <FilterBar
         label="Workspace notification filter"
         value={filter}
-        options={[{ value: "all", label: "All notifications" }, { value: "unread", label: `Unread (${unread.length})` }]}
+        options={[
+          { value: "all", label: "All notifications" },
+          { value: "unread", label: `Unread (${unread.length})` },
+        ]}
         onChange={setFilter}
       />
-      <Action title="Mark all read" disabled={busy || !unread.length} onPress={() => void open()} />
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      <Action
+        title="Mark all read"
+        busy={busy}
+        disabled={!unread.length}
+        onPress={() => void open()}
+      />
+      {!!error && (
+        <Text
+          style={ui.error}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
+          {error}
+        </Text>
+      )}
       {!shown.length && <Text style={mobileUI.secondary}>No notifications in this view.</Text>}
       {shown.map((row) => (
         <Pressable
           key={row.id}
           accessibilityRole="button"
-          accessibilityLabel={row.title}
+          accessibilityLabel={[row.title, row.body, !row.read && "Unread"]
+            .filter(Boolean)
+            .join(". ")}
+          accessibilityState={{
+            disabled: busy || (row.read && !row.taskId && !row.expenseId),
+          }}
           disabled={busy || (row.read && !row.taskId && !row.expenseId)}
           onPress={() => void open(row)}
-          style={{
-            backgroundColor: row.read ? colors.canvas : colors.surface,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-            padding: 12,
-            gap: 4,
-          }}
+          style={({ pressed }) => [
+            inboxStyles.update,
+            row.read && inboxStyles.readUpdate,
+            pressed && inboxStyles.pressed,
+          ]}
         >
           <Text style={mobileUI.recordTitle}>{row.title}</Text>
           <Text style={copyStyle.text}>{row.body}</Text>
@@ -618,7 +650,11 @@ function AttentionAction({
   return (
     <Sheet title={"Review Inbox " + name} onClose={onClose} busy={busy}>
       {!item ? (
-        <Text style={copyStyle.text}>
+        <Text
+          style={error ? ui.error : copyStyle.text}
+          accessibilityLiveRegion={error ? "assertive" : "polite"}
+          accessibilityRole={error ? "alert" : undefined}
+        >
           {error || "Checking current source access…"}
         </Text>
       ) : (
@@ -628,16 +664,21 @@ function AttentionAction({
             Inbox state only. Business approval uses the source workflow.
           </Text>
           {(action === "route" || action === "resolve") && (
-            <TextInput
-              placeholderTextColor="#6b7588"
-              accessibilityLabel={
-                action === "route" ? "Routing reason" : "Resolution reason"
-              }
-              style={styles.input}
-              value={draft.reason}
-              editable={!locked}
-              onChangeText={(reason) => change({ reason })}
-            />
+            <View style={inboxStyles.field}>
+              <Text style={mobileUI.filterLabel}>
+                {action === "route" ? "Routing reason" : "Resolution reason"}
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel={
+                  action === "route" ? "Routing reason" : "Resolution reason"
+                }
+                style={[styles.input, inboxStyles.input]}
+                value={draft.reason}
+                editable={!locked}
+                onChangeText={(reason) => change({ reason })}
+              />
+            </View>
           )}
           {action === "route" && (
             <PersonPicker
@@ -658,7 +699,9 @@ function AttentionAction({
                 onChange={(v) => change({ ...v, instant: "" })}
               />
               {!!dateError && (
-                <Text accessibilityRole="alert">{dateError}</Text>
+                <Text style={ui.error} accessibilityRole="alert">
+                  {dateError}
+                </Text>
               )}
               {choices.map((choice) => (
                 <Action
@@ -673,6 +716,7 @@ function AttentionAction({
           {!draft.reviewed && !draft.attempt && (
             <Action
               title={"Review " + name}
+              primary
               disabled={
                 busy ||
                 ((action === "route" || action === "resolve") &&
@@ -702,7 +746,8 @@ function AttentionAction({
               </Text>
               <Action
                 title={draft.attempt ? "Retry same action" : "Confirm " + name}
-                disabled={busy}
+                primary
+                busy={busy}
                 onPress={() => void submit()}
               />
               <Action
@@ -714,12 +759,40 @@ function AttentionAction({
               />
             </>
           )}
-          {!!error && <Text accessibilityRole="alert">{error}</Text>}
+          {!!error && (
+            <Text
+              style={ui.error}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+            >
+              {error}
+            </Text>
+          )}
         </>
       )}
     </Sheet>
   );
 }
+
+const inboxStyles = StyleSheet.create({
+  update: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    borderStartWidth: 3,
+    borderStartColor: colors.accent,
+    minHeight: metrics.touch,
+    padding: space.md,
+    gap: space.xs,
+  },
+  readUpdate: {
+    backgroundColor: colors.surfaceMuted,
+    borderStartColor: colors.surfaceMuted,
+  },
+  pressed: { backgroundColor: colors.accentSoft },
+  field: { gap: space.xs },
+  input: { marginVertical: 0 },
+});
 
 const UPDATE_LABELS: Record<string, string> = {
   message_created: "New message",

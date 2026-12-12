@@ -4,6 +4,7 @@ import { Action, ui } from "./ConnectUI";
 import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
 import PasswordInput from "./PasswordInput";
+import { LoginHeading, loginUI } from "./LoginFrame";
 import {
   newPasswordProblem,
   passwordRequirement,
@@ -86,67 +87,94 @@ export default function ConfirmPasswordReset({
   }
 
   return (
-    <View style={copyStyle.stack}>
-      <Text style={ui.title} accessibilityRole="header">
-        {done ? "Password changed" : "Choose a new password"}
-      </Text>
+    <View style={loginUI.form}>
+      <LoginHeading
+        title={done ? "Password changed" : "Choose a new password"}
+        description={
+          done
+            ? undefined
+            : "Paste the link from your reset email. Changing your password signs you out on every device."
+        }
+      />
       {done ? (
-        <Text style={copyStyle.text} accessibilityLiveRegion="polite">
-          Sign in with your new password.
-        </Text>
+        <View style={[loginUI.status, loginUI.success]}>
+          <Text
+            style={copyStyle.text}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
+            Sign in with your new password.
+          </Text>
+        </View>
       ) : (
         <>
-          <Text style={ui.subtitle}>
-            Paste the link from your reset email. Changing your password signs
-            you out on every device.
-          </Text>
-          <Text style={copyStyle.text}>Emailed reset link</Text>
-          <TextInput
-            accessibilityLabel="Emailed reset link"
-            value={link}
-            onChangeText={setLink}
-            editable={!busy}
-            autoComplete="off"
-            textContentType="none"
-            importantForAutofill="no"
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-            style={ui.input}
-          />
-          <Text style={copyStyle.text}>New password</Text>
-          <Text style={ui.subtitle}>{passwordRequirement}</Text>
-          <PasswordInput
-            accessibilityLabel="New password"
-            value={password}
-            onChangeText={setPassword}
-            editable={!busy}
-            autoComplete="new-password"
-            textContentType="newPassword"
-          />
-          <Text style={copyStyle.text}>Repeat new password</Text>
-          <PasswordInput
-            accessibilityLabel="Repeat new password"
-            value={repeat}
-            onChangeText={setRepeat}
-            editable={!busy}
-            autoComplete="new-password"
-            textContentType="newPassword"
-          />
+          <View style={loginUI.field}>
+            <Text style={loginUI.label}>Emailed reset link</Text>
+            <TextInput
+              accessibilityLabel="Emailed reset link"
+              value={link}
+              onChangeText={setLink}
+              editable={!busy}
+              autoComplete="off"
+              textContentType="none"
+              importantForAutofill="no"
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              style={[ui.input, loginUI.input]}
+            />
+          </View>
+          <View style={loginUI.field}>
+            <Text style={loginUI.label}>New password</Text>
+            <Text style={ui.subtitle}>{passwordRequirement}</Text>
+            <PasswordInput
+              accessibilityLabel="New password"
+              accessibilityHint={passwordRequirement}
+              value={password}
+              onChangeText={setPassword}
+              editable={!busy}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              style={loginUI.input}
+            />
+          </View>
+          <View style={loginUI.field}>
+            <Text style={loginUI.label}>Repeat new password</Text>
+            <PasswordInput
+              accessibilityLabel="Repeat new password"
+              value={repeat}
+              onChangeText={setRepeat}
+              editable={!busy}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              style={loginUI.input}
+            />
+          </View>
           {!!error && (
-            <Text style={ui.error} accessibilityRole="alert">
+            <Text
+              style={[ui.error, loginUI.feedback]}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+            >
               {error}
             </Text>
           )}
           <Action
             primary
+            busy={busy}
             title={busy ? "Changing password…" : "Change password"}
-            disabled={busy || !link.trim() || !password || !repeat}
+            disabled={!link.trim() || !password || !repeat}
             onPress={() => void submit()}
           />
         </>
       )}
-      <Action title="Back to sign in" quiet disabled={busy} onPress={onBack} />
+      <Action
+        title="Back to sign in"
+        primary={done}
+        quiet={!done}
+        disabled={busy}
+        onPress={onBack}
+      />
     </View>
   );
 }

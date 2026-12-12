@@ -4,6 +4,8 @@ import { Text } from "react-native";
 import { Page, useWorkspace } from "../../Workspace";
 import IntelligenceScreen from "../../IntelligenceScreen";
 import { copy as copyStyle } from "../../copy";
+import { Action } from "../../ConnectUI";
+import { backOrReplace } from "../../backNavigation";
 export default function IntelligenceRoute() {
   const w = useWorkspace();
   const params = useLocalSearchParams<{ id: string; company: string }>();
@@ -21,6 +23,7 @@ export default function IntelligenceRoute() {
   if (!focused) return null;
   return (
     <Page preserveMounted safeBottom>
+      <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/more")} />
       <IntelligenceScreen
         key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch}
         initialJob={params.id === "history" ? "" : params.id}

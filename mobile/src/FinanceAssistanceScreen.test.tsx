@@ -33,6 +33,7 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: any) => createElement("div", {}, children),
 }));
 vi.mock("./ConnectUI", () => ({
+  ui: {},
   Action: ({ title, onPress, disabled }: any) =>
     createElement("button", { onClick: onPress, disabled }, title),
 }));
@@ -65,6 +66,7 @@ vi.mock("./FinanceDuplicateReview", () => ({ default: () => null }));
 vi.mock("./FinanceReconciliation", () => ({ default: () => null }));
 vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   FlatList: ({ ListHeaderComponent }: any) =>
@@ -81,6 +83,7 @@ it("reserves real receipt source before camera without fabricated identity and h
   const node = document.createElement("div");
   const root = createRoot(node);
   await act(async () => root.render(createElement(FinanceAssistanceScreen)));
+  expect(node.textContent).toContain("Add a private receipt");
   expect(node.textContent).not.toContain("Choose bank CSV");
   await act(async () =>
     [...node.querySelectorAll("button")]
@@ -110,6 +113,7 @@ it("reserves real receipt source before camera without fabricated identity and h
 it("reserves and adopts same original file after chooser foreground reauthorization changes request generation", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.execute.mockClear();
+  h.selected.mockClear();
   h.w.work.me.role = "finance";
   const node = document.createElement("div"),
     root = createRoot(node);
@@ -122,11 +126,9 @@ it("reserves and adopts same original file after chooser foreground reauthorizat
   h.choose.mockImplementation(async () => {
     h.c.generation++;
     h.w.foreground = false;
-    root.render(createElement(FinanceAssistanceScreen));
-    await new Promise((r) => setTimeout(r, 0));
+    flushSync(() => root.render(createElement(FinanceAssistanceScreen)));
     h.w.foreground = true;
-    root.render(createElement(FinanceAssistanceScreen));
-    await new Promise((r) => setTimeout(r, 0));
+    flushSync(() => root.render(createElement(FinanceAssistanceScreen)));
     return file;
   });
   h.hash.mockResolvedValue("exact-original-hash");
@@ -142,7 +144,7 @@ it("reserves and adopts same original file after chooser foreground reauthorizat
     [...node.querySelectorAll("button")]
       .find((b) => b.textContent === "Choose bank CSV")!
       .click();
-    await new Promise((r) => setTimeout(r, 20));
+    await vi.waitFor(() => expect(h.selected).toHaveBeenCalledWith(file));
   });
   expect(h.execute).toHaveBeenCalledWith(
     "/finance/intakes",
@@ -187,17 +189,19 @@ it.each(["policy", "denied"])(
     h.auth.mockImplementation(async () => {
       if (kind === "denied") throw Error("Current finance denied");
     });
-    await act(async () => root.render(createElement(FinanceAssistanceScreen)));
-    await act(async () => {
-      [...node.querySelectorAll("button")]
-        .find((b) => b.textContent === "Choose bank CSV")!
-        .click();
-      await new Promise((r) => setTimeout(r, 10));
-    });
-    expect(h.execute).not.toHaveBeenCalled();
-    expect(h.selected).not.toHaveBeenCalled();
-    expect(file.delete).toHaveBeenCalled();
-    await act(async () => root.unmount());
-    h.w.work.me.role = "member";
+    try {
+      await act(async () => root.render(createElement(FinanceAssistanceScreen)));
+      await act(async () => {
+        [...node.querySelectorAll("button")]
+          .find((b) => b.textContent === "Choose bank CSV")!
+          .click();
+        await vi.waitFor(() => expect(file.delete).toHaveBeenCalled());
+      });
+      expect(h.execute).not.toHaveBeenCalled();
+      expect(h.selected).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount());
+      h.w.work.me.role = "member";
+    }
   },
 );

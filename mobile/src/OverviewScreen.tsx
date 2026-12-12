@@ -1,15 +1,16 @@
-import { ScreenHeading, mobileUI } from "./MobileUI";
-import { useRef, useState, useEffect } from "react";
 import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  Text,
-  View,
-} from "react-native";
+  RecordCard,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  mobileUI,
+} from "./MobileUI";
+import { useRef, useState, useEffect } from "react";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
-import { ui } from "./ConnectUI";
+import { Action, ui } from "./ConnectUI";
+import { colors, space } from "./mobileTheme";
 import {
   overview,
   overviewAvailable,
@@ -83,44 +84,40 @@ export default function OverviewScreen() {
           ))}
         </View>
         <View style={mobileUI.surface}>
-          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-            Needs attention
-          </Text>
-          <Text style={ui.subtitle}>
-            {v.attention.length} distinct tasks need a decision, support or a
-            new plan.
-          </Text>
+          <SectionHeading
+            title="Needs attention"
+            description={
+              v.attention.length
+                ? `${v.attention.length} ${v.attention.length === 1 ? "task needs" : "tasks need"} a decision, support or a new plan.`
+                : undefined
+            }
+          />
           {v.attention.slice(0, 8).map((t) => (
-            <Pressable
+            <RecordCard
               key={t.id}
-              accessibilityRole="button"
-              accessibilityLabel={`Open task ${t.title}`}
-              style={mobileUI.record}
+              title={t.title}
+              label={`Open task ${t.title}`}
+              status={t.status}
+              detail={
+                person(t.ownerId) + (t.dueDate ? " · due " + t.dueDate : "")
+              }
               onPress={() =>
                 router.push({
                   pathname: "/task/[id]",
                   params: { id: t.id, company: w.company },
                 })
               }
-            >
-              <View style={{ flex: 1 }}>
-                <Text style={ui.body}>{t.title}</Text>
-                <Text style={ui.metadata}>
-                  {person(t.ownerId)} · {t.status.replace("_", " ")}
-                  {t.dueDate ? " · due " + t.dueDate : ""}
-                </Text>
-              </View>
-            </Pressable>
+            />
           ))}
           {v.attention.length === 0 && (
             <Text style={ui.subtitle}>Nothing needs attention right now.</Text>
           )}
         </View>
         <View style={mobileUI.surface}>
-          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-            Delivery pulse
-          </Text>
-          <Text style={ui.subtitle}>Accepted work · last 7 days</Text>
+          <SectionHeading
+            title="Delivery pulse"
+            description="Accepted work over the last 7 days"
+          />
           {v.pulse.map((d) => (
             <View
               key={d.day}
@@ -133,8 +130,8 @@ export default function OverviewScreen() {
                 style={{
                   height: 10,
                   borderRadius: 5,
-                  backgroundColor: "#b9520c",
-                  width: `${Math.max(2, (d.accepted / max) * 60)}%`,
+                  backgroundColor: colors.accent,
+                  width: `${Math.max(2, (d.accepted / max) * 45)}%`,
                 }}
               />
               <Text style={ui.metadata}>{String(d.accepted)}</Text>
@@ -206,15 +203,20 @@ export default function OverviewScreen() {
     <Page scroll={false}>
       <ScreenHeading
         title="Overview"
-        description="Read-only · current role and company scope"
+        description="Delivery health, tasks that need attention, and recent activity."
       />
       {!!error && (
-        <Text style={ui.error} accessibilityRole="alert">
+        <StatusNotice
+          tone="error"
+          action={
+            <Action title="Retry overview" onPress={() => void refresh()} />
+          }
+        >
           {error}
-        </Text>
+        </StatusNotice>
       )}
       <ScrollView
-        contentContainerStyle={{ paddingVertical: 12, gap: 8 }}
+        contentContainerStyle={{ paddingVertical: space.md, gap: space.sm }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

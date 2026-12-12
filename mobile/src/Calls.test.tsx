@@ -77,6 +77,10 @@ vi.mock("@livekit/react-native", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   NativeModules: {},
+  StyleSheet: { create: (style: unknown) => style },
+  ScrollView: ({ children, accessibilityLabel }: any) =>
+    createElement("div", { "aria-label": accessibilityLabel }, children),
+  useWindowDimensions: () => ({ width: 320, height: 640, fontScale: 1, scale: 1 }),
   View: ({ children, accessibilityRole }: any) =>
     createElement("div", { role: accessibilityRole }, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -91,6 +95,15 @@ vi.mock("react-native", () => ({
       },
       title,
     ),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  SafeAreaView: ({ children, style }: any) =>
+    createElement("div", { style: Object.assign({}, ...style) }, children),
+}));
+vi.mock("./ConnectUI", () => ({
+  ui: {},
+  Action: ({ title, onPress, disabled, busy }: any) =>
+    createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
 }));
 // Button now comes from the shared compat component; reuse this file's Button mock.
 vi.mock("./ButtonCompat", async () => ({
@@ -322,6 +335,10 @@ it("shows camera controls only in video calls and reflects the actual local trac
   };
   workspace({ call });
   await render(createElement(ActiveCall));
+  const scroll = container.querySelector('[aria-label="Active call controls"]');
+  expect(scroll?.contains(button("End call for everyone"))).toBe(true);
+  expect(scroll?.contains(button("Leave call"))).toBe(false);
+  expect(scroll?.parentElement?.style.maxHeight).toBe("416px");
   expect(container.textContent).toContain("Mute microphone");
   expect(container.textContent).not.toContain("camera");
   workspace({ call: { ...call, call: { ...call.call, kind: "video" } } });
@@ -343,4 +360,17 @@ it("shows camera controls only in video calls and reflects the actual local trac
   await render(createElement(ActiveCall));
   expect(container.textContent).toContain("Stop camera");
   expect(container.textContent).toContain("Unmute microphone");
+});
+
+it("names direct calls by the conversation peer when the stored title is empty", async () => {
+  workspace({
+    selected: "dm",
+    conversations: [
+      { id: "dm", kind: "dm", peerId: "p", title: "", archived: false },
+    ],
+    work: { people: [{ id: "p", name: "Fictional peer" }] },
+  });
+  await render();
+  expect(button("Fictional peer ✓").getAttribute("aria-selected")).toBe("true");
+  expect(container.textContent).toContain("Call Fictional peer");
 });

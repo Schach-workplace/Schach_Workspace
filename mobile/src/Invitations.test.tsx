@@ -33,6 +33,7 @@ vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children }: any) => createElement("main", {}, children),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: <T,>(value: T) => value },
   Alert: {
     alert: (
       _title: string,
@@ -40,7 +41,8 @@ vi.mock("react-native", () => ({
       buttons: { text: string; onPress: () => void }[],
     ) => {
       env.confirm.mockImplementation(
-        buttons.find((button) => button.text === "Withdraw invitation")!.onPress,
+        buttons.find((button) => button.text === "Withdraw invitation")!
+          .onPress,
       );
     },
   },
@@ -92,6 +94,18 @@ async function render(node: any) {
 it("limits roles to the inviter rank", () => {
   expect(grantableRoles("admin")).not.toContain("ceo");
   expect(grantableRoles("admin")).toContain("member");
+});
+
+it("offers retry when the invitation lookup fails instead of showing an empty inbox", async () => {
+  env.request.mockRejectedValueOnce(new Error("offline"));
+  env.request.mockResolvedValueOnce({ invitations: [] });
+  const { c, press } = await render(
+    createElement(MyInvitations, { empty: "Ask an administrator." }),
+  );
+  expect(c.textContent).toContain("Unable to check invitations.");
+  expect(c.textContent).not.toContain("No pending invitations");
+  await press("Retry invitations");
+  expect(c.textContent).toContain("No pending invitations");
 });
 
 it("accepts an invitation and enters the joined company", async () => {

@@ -2,18 +2,20 @@ import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useExecutionRead } from "./execution";
 import { companyDate } from "./workDates";
 import { useRef, useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import {
   ScreenHeading,
+  SectionHeading,
   FilterBar,
   Surface,
   RecordCard,
   EmptyState,
+  StatusNotice,
   mobileUI,
 } from "./MobileUI";
-import { Action } from "./ConnectUI";
+import { Action, ui } from "./ConnectUI";
 import HistoricalReports from "./HistoricalReports";
 import SavedReports from "./SavedReports";
 import { copy as copyStyle } from "./copy";
@@ -22,6 +24,8 @@ import { ExecutionStatus } from "./ExecutionControls";
 import { confirmAction } from "./confirmAction";
 import type { ExecutionProject } from "./execution";
 import { client } from "./client";
+import { colors, space, typeScale } from "./mobileTheme";
+import { backOrReplace } from "./backNavigation";
 export default function ReportScreen({
   id = "",
   kind = "snapshot",
@@ -29,11 +33,19 @@ export default function ReportScreen({
   id?: string;
   kind?: string;
 }) {
+  const { company } = useWorkspace();
   const [basis, setBasis] = useState(id ? "history" : "current");
   const [snapshot, setSnapshot] = useState(id && kind !== "job" ? id : "");
   return (
     <Page scroll={false} safeBottom>
-      <Action title="‹ Back" onPress={() => router.back()} />
+      <Action
+        title="‹ Back"
+        onPress={() =>
+          backOrReplace(
+            id ? { pathname: "/reports", params: { company } } : "/(tabs)/more",
+          )
+        }
+      />
       <ScreenHeading title="Reports" />
       <FilterBar
         label="Report basis"
@@ -88,6 +100,7 @@ function CurrentTaskReport() {
   const [departmentId, setDepartment] = useState("");
   const [projectId, setProject] = useState("");
   const [tab, setTab] = useState("commitments");
+  const [showFilters, setShowFilters] = useState(false);
   const [page, setPage] = useState<{
     scope: string;
     cursors: string[];
@@ -141,6 +154,7 @@ function CurrentTaskReport() {
   });
   const factsReady = !!snapshot && !rows.denied;
   const stats = factsReady ? report?.summary : undefined;
+  const activeFilters = [ownerId, departmentId, projectId].filter(Boolean).length;
   const refresh = () => {
     setPage({ scope: "", cursors: [] });
     q.retry();
@@ -179,69 +193,107 @@ function CurrentTaskReport() {
       data={w.foreground && rows.ready ? (rows.data?.tasks ?? []) : []}
       keyExtractor={(task) => task.id}
       contentContainerStyle={mobileUI.listContent}
+      keyboardShouldPersistTaps="handled"
       ListHeaderComponent={
         <View style={copyStyle.stack}>
           <Surface>
-            <Text style={mobileUI.sectionTitle}>Current visibility</Text>
+            <SectionHeading
+              title="Current visibility"
+              description="Current-state report · later task changes can change these values."
+            />
             <Text style={mobileUI.secondary}>
-              Current-state report · {timezone} · later task changes can change
-              these values.
+              {from || "Start date"} to {to || "End date"} · {timezone}
             </Text>
-            <ReportField
-              label="Report start date"
-              calendar="date"
-              timezone={timezone}
-              value={from}
-              onChange={setFrom}
+            <Action
+              title={
+                showFilters
+                  ? "Hide report filters"
+                  : activeFilters
+                    ? `Report dates and filters (${activeFilters} active)`
+                    : "Report dates and filters"
+              }
+              expanded={showFilters}
+              onPress={() => setShowFilters((value) => !value)}
             />
-            <ReportField
-              label="Report end date"
-              calendar="date"
-              timezone={timezone}
-              value={to}
-              onChange={setTo}
-            />
-            <ReportChoice
-              label="Report owner"
-              value={ownerId}
-              options={w.work?.people ?? []}
-              onChange={setOwner}
-            />
-            <ReportChoice
-              label="Report department"
-              value={departmentId}
-              options={w.work?.departments ?? []}
-              onChange={setDepartment}
-            />
-            <ReportChoice
-              label="Report project"
-              value={projectId}
-              options={projects.data?.projects ?? []}
-              onChange={setProject}
-            />
+            {showFilters && (
+              <View style={copyStyle.stack}>
+                <ReportField
+                  label="Report start date"
+                  calendar="date"
+                  timezone={timezone}
+                  value={from}
+                  onChange={setFrom}
+                />
+                <ReportField
+                  label="Report end date"
+                  calendar="date"
+                  timezone={timezone}
+                  value={to}
+                  onChange={setTo}
+                />
+                <ReportChoice
+                  label="Report owner"
+                  value={ownerId}
+                  options={[
+                    { id: "", name: "All owners" },
+                    ...(w.work?.people ?? []),
+                  ]}
+                  onChange={setOwner}
+                />
+                <ReportChoice
+                  label="Report department"
+                  value={departmentId}
+                  options={[
+                    { id: "", name: "All departments" },
+                    ...(w.work?.departments ?? []),
+                  ]}
+                  onChange={setDepartment}
+                />
+                <ReportChoice
+                  label="Report project"
+                  value={projectId}
+                  options={[
+                    { id: "", name: "All projects" },
+                    ...(projects.data?.projects ?? []),
+                  ]}
+                  onChange={setProject}
+                />
+              </View>
+            )}
             {!valid && (
-              <Text accessibilityRole="alert">
+              <StatusNotice tone="error">
                 Choose a valid start and end date in order.
-              </Text>
+              </StatusNotice>
             )}
           </Surface>
           <ExecutionStatus query={q} />
           {!!stats && (
             <Surface>
-              <Text style={mobileUI.sectionTitle}>Delivery summary</Text>
-              <Text>
-                Commitments {stats.cohort} · Accepted {stats.accepted} · Overdue{" "}
-                {stats.overdue}
-              </Text>
-              <Text>
-                Blocked {stats.blocked} · Changed deadlines {stats.changed}
-              </Text>
-              <Text style={mobileUI.sectionTitle}>Accepted work over time</Text>
-              {(stats.buckets ?? []).map((bucket) => (
-                <Text key={bucket.start}>
-                  {bucket.start} to {bucket.end} · {bucket.count} accepted
-                </Text>
+              <SectionHeading title="Delivery summary" />
+              {([
+                ["Commitments", stats.cohort],
+                ["Accepted", stats.accepted],
+                ["Overdue", stats.overdue],
+                ["Blocked", stats.blocked],
+                ["Changed deadlines", stats.changed],
+              ] as const).map(([label, count]) => (
+                <View key={label} style={reportStyles.metric}>
+                  <Text style={copyStyle.text}>{label}</Text>
+                  <Text style={reportStyles.count}>{count}</Text>
+                </View>
               ))}
+              <SectionHeading title="Accepted work over time" />
+              {stats.buckets?.length ? (
+                stats.buckets.map((bucket) => (
+                  <Text key={bucket.start} style={mobileUI.secondary}>
+                    {bucket.start} to {bucket.end} · {bucket.count} accepted
+                  </Text>
+                ))
+              ) : (
+                <Text style={mobileUI.secondary}>
+                  No accepted work in this period.
+                </Text>
+              )}
             </Surface>
           )}
           <FilterBar
@@ -255,26 +307,27 @@ function CurrentTaskReport() {
             ]}
           />
           {rows.loading && (
-            <Text accessibilityRole="progressbar">
+            <Text accessibilityRole="progressbar" style={ui.subtitle}>
               Loading authorized tasks…
             </Text>
           )}
           {!!rows.error && (
             <>
-              <Text accessibilityRole="alert">{rows.error}</Text>
+              <StatusNotice tone="error">
+                {rows.error}
+              </StatusNotice>
               <Action title="Refresh current report" onPress={refresh} />
             </>
           )}
           {!!stats && rows.ready && (
             <Action
               title="Export current report CSV"
+              busy={exporting}
               disabled={exporting}
               onPress={() => void exportReport()}
             />
           )}
-          {!!exportError && (
-            <Text accessibilityRole="alert">{exportError}</Text>
-          )}
+          {!!exportError && <StatusNotice tone="error">{exportError}</StatusNotice>}
           <IntelligenceLauncher
             operation="report_explanation"
             sourceRead={{
@@ -355,3 +408,22 @@ function CurrentTaskReport() {
     />
   );
 }
+
+const reportStyles = StyleSheet.create({
+  metric: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    paddingBottom: space.sm,
+    gap: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  count: {
+    fontSize: typeScale.title,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+    color: colors.text,
+  },
+});

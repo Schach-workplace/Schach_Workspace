@@ -19,8 +19,10 @@ it("keeps literal JSX text inside native Text in all M8 planning and goal consum
       ts.ScriptKind.TSX,
     );
     function visit(node: ts.Node, text = false) {
-      if (ts.isJsxElement(node))
-        text = node.openingElement.tagName.getText(source) === "Text";
+      if (ts.isJsxElement(node)) {
+        const tag = node.openingElement.tagName.getText(source);
+        text = tag === "Text" || tag === "StatusNotice";
+      }
       if (
         (ts.isJsxText(node) && node.text.trim()) ||
         (ts.isJsxExpression(node) &&

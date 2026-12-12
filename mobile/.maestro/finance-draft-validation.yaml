@@ -1,0 +1,27 @@
+appId: com.schachengineers.workspace
+name: Finance requires complete draft details
+tags: [finance, validation]
+---
+- runFlow: subflows/sign-in.yaml
+- runFlow:
+    file: subflows/open-module.yaml
+    env:
+      QA_MODULE: Finance
+- extendedWaitUntil:
+    visible: Create expense draft
+    timeout: 15000
+- tapOn: Create expense draft
+- assertVisible: New expense draft
+- tapOn:
+    text: '(Expense title|What was purchased[?])'
+    below: Expense title
+- inputText: Maestro fictional draft
+- hideKeyboard
+- scrollUntilVisible:
+    element: Save expense draft
+    direction: DOWN
+- assertVisible:
+    text: Save expense draft
+    enabled: false
+- tapOn: Close
+- assertVisible: Create expense draft

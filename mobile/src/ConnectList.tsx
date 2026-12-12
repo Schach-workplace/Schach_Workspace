@@ -13,6 +13,7 @@ import { client } from "./client";
 import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 export function conversationName(
   c: Conversation,
   people: { id: string; name: string }[],
@@ -45,6 +46,7 @@ function List() {
   const [search, setSearch] = useState(false);
   const [attention, setAttention] = useState<Record<string, number>>({});
   const [refreshing, setRefreshing] = useState(false);
+  const canStartConversation = !!w.work && w.work.me.role !== "viewer";
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -94,11 +96,13 @@ function List() {
       params: { id, company: w.company, messageId },
     });
   }
+  const query = q.trim().toLowerCase();
+  const unreadCount = Object.values(attention).filter((n) => n > 0).length;
   const rows = w.conversations.filter(
     (c) =>
       conversationName(c, w.work?.people ?? [])
         .toLowerCase()
-        .includes(q.toLowerCase()) &&
+        .includes(query) &&
       (filter === "all" ||
         (filter === "unread" && (attention[c.id] ?? 0) > 0) ||
         (filter === "channels" && c.kind === "channel") ||
@@ -111,17 +115,23 @@ function List() {
           <View style={copyStyle.stack}>
             <View style={ui.header}>
               <View style={connectStyle.heading}>
-                <Text style={connectStyle.title}>Connect</Text>
+                <Text accessibilityRole="header" style={connectStyle.title}>
+                  Connect
+                </Text>
                 <Text style={ui.subtitle}>
                   People, teams and company channels
                 </Text>
               </View>
-              {w.work?.me.role !== "viewer" && (
-                <Action title="＋ New" onPress={() => setCreating(true)} />
+              {canStartConversation && (
+                <Action
+                  primary
+                  title="New conversation"
+                  onPress={() => setCreating(true)}
+                />
               )}
             </View>
             <TextInput
-              placeholderTextColor="#6b7588"
+              placeholderTextColor={colors.secondary}
               style={[ui.input, connectStyle.search]}
               accessibilityLabel="Filter conversations"
               placeholder="Find a conversation…"
@@ -143,18 +153,21 @@ function List() {
                 />
               ))}
             </View>
+            <Action
+              title="Search & saved messages"
+              onPress={() => setSearch(true)}
+            />
             <View style={connectStyle.summary}>
-              <Text style={connectStyle.sectionTitle}>
+              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
                 {filter === "unread"
                   ? "Unread conversations"
-                  : q
+                  : query
                     ? "Search results"
                     : "Conversations"}{" "}
                 · {rows.length}
               </Text>
               <Text style={connectStyle.support}>
-                {Object.values(attention).filter((n) => n > 0).length} with
-                unread messages
+                {unreadCount} with unread messages
               </Text>
             </View>
           </View>
@@ -173,7 +186,7 @@ function List() {
             accessibilityLabel={
               conversationName(c, w.work?.people ?? []) +
               ((attention[c.id] ?? 0) > 0
-                ? `, ${attention[c.id]} unread messages`
+                ? `, ${attention[c.id]} unread ${attention[c.id] === 1 ? "message" : "messages"}`
                 : "")
             }
             onPress={() => open(c.id)}
@@ -215,17 +228,19 @@ function List() {
           <View style={copyStyle.stack}>
             {!rows.length && (
               <View style={ui.empty}>
-                <Text style={ui.title}>
-                  {q || filter !== "all"
+                <Text accessibilityRole="header" style={ui.title}>
+                  {query || filter !== "all" || !canStartConversation
                     ? "No matching conversations"
                     : "Start a conversation"}
                 </Text>
                 <Text style={ui.subtitle}>
-                  {q || filter !== "all"
+                  {query || filter !== "all"
                     ? "Try another name or show all conversations."
-                    : "Message a person or bring your team together."}
+                    : canStartConversation
+                      ? "Message a person or bring your team together."
+                      : "Conversations available to you appear here."}
                 </Text>
-                {!!(q || filter !== "all") && (
+                {!!(query || filter !== "all") && (
                   <Action
                     title="Clear filters"
                     onPress={() => {
@@ -234,7 +249,7 @@ function List() {
                     }}
                   />
                 )}
-                {w.work?.me.role !== "viewer" && (
+                {canStartConversation && !query && filter === "all" && (
                   <Action
                     primary
                     title="Message a person"
@@ -250,10 +265,6 @@ function List() {
               />
             )}
             <View style={connectStyle.navigation}>
-              <Action
-                title="Search & saved messages"
-                onPress={() => setSearch(true)}
-              />
               {w.work && w.work.me.role !== "member" && (
                 <Action
                   title="Overview"
@@ -317,6 +328,14 @@ function NewChat({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
+  const creating = useRef(false);
+  const query = q.trim().toLowerCase();
+  const people = (w.work?.people ?? []).filter(
+    (person) =>
+      person.active &&
+      person.id !== w.session?.user.id &&
+      person.name.toLowerCase().includes(query),
+  );
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -324,7 +343,8 @@ function NewChat({
     };
   }, []);
   async function create(participantIds = ids) {
-    if (busy) return;
+    if (creating.current) return;
+    creating.current = true;
     setBusy(true);
     setError("");
     try {
@@ -344,6 +364,7 @@ function NewChat({
     } catch (e) {
       if (alive.current) setError((e as Error).message);
     } finally {
+      creating.current = false;
       if (alive.current) setBusy(false);
     }
   }
@@ -373,20 +394,24 @@ function NewChat({
           will start.
         </Text>
       ) : (
-        <TextInput
-          placeholderTextColor="#6b7588"
-          accessibilityLabel="Conversation name"
-          placeholder="Conversation name"
-          maxLength={120}
-          style={ui.input}
-          editable={!busy}
-          value={title}
-          onChangeText={setTitle}
-        />
+        <View>
+          <Text style={connectStyle.sectionTitle}>Conversation name</Text>
+          <TextInput
+            placeholderTextColor={colors.secondary}
+            accessibilityLabel="Conversation name"
+            placeholder="Name your conversation"
+            maxLength={120}
+            style={ui.input}
+            editable={!busy}
+            value={title}
+            onChangeText={setTitle}
+          />
+        </View>
       )}
       {kind === "channel" && (
         <Action
           title={publicChannel ? "Company channel ✓" : "Private channel"}
+          selected={publicChannel}
           disabled={busy}
           onPress={() => setPublic((v) => !v)}
         />
@@ -396,27 +421,34 @@ function NewChat({
           Every active company member can read retained history.
         </Text>
       )}
-      <TextInput
-        placeholderTextColor="#6b7588"
-        accessibilityLabel="Find a person"
-        placeholder="Find a person…"
-        style={ui.input}
-        value={q}
-        editable={!busy}
-        onChangeText={setQ}
-      />
-      {w.work?.people
-        .filter(
-          (p) =>
-            p.active &&
-            p.id !== w.session?.user.id &&
-            p.name.toLowerCase().includes(q.toLowerCase()),
-        )
-        .map((p) => (
+      <View>
+        <Text style={connectStyle.sectionTitle}>Find a person</Text>
+        <TextInput
+          placeholderTextColor={colors.secondary}
+          accessibilityLabel="Find a person"
+          placeholder="Search by name"
+          style={ui.input}
+          value={q}
+          editable={!busy}
+          onChangeText={setQ}
+        />
+      </View>
+      {kind !== "dm" && (
+        <Text style={ui.subtitle} accessibilityLiveRegion="polite">
+          {ids.length} selected
+        </Text>
+      )}
+      {people.length === 0 && (
+        <Text style={ui.subtitle}>
+          {query ? "No people match your search." : "No people are available to add."}
+        </Text>
+      )}
+      {people.map((p) => (
           <Pressable
             key={p.id}
             accessibilityRole="button"
             accessibilityLabel={p.name}
+            accessibilityState={{ selected: ids.includes(p.id), disabled: busy }}
             disabled={busy}
             style={[ui.conversation, ids.includes(p.id) && ui.selected]}
             onPress={() =>
@@ -441,19 +473,27 @@ function NewChat({
               </Text>
             </View>
           </Pressable>
-        ))}
+      ))}
       {!!error && (
-        <Text accessibilityRole="alert" style={ui.error}>
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          style={ui.error}
+        >
           {error}
         </Text>
       )}
-      {busy && <Text style={ui.subtitle}>Opening conversation…</Text>}
+      {busy && (
+        <Text style={ui.subtitle} accessibilityLiveRegion="polite">
+          Opening conversation…
+        </Text>
+      )}
       {kind !== "dm" && (
         <Action
           primary
+          busy={busy}
           title="Create conversation"
           disabled={
-            busy ||
             !title.trim() ||
             (!(kind === "channel" && publicChannel) && !ids.length)
           }
@@ -479,50 +519,72 @@ export function SearchSheet({
     { id: string; body: string; conversationId: string }[]
   >([]);
   const [error, setError] = useState("");
-  async function find(value: string) {
-    try {
+  const [searching, setSearching] = useState(false);
+  const sequence = useRef(0);
+  async function find(value: string, background = false) {
+    const request = ++sequence.current;
+    const generation = client.generation;
+    const current = () =>
+      request === sequence.current && generation === client.generation;
+    if (!background) {
       setPath(value);
+      setRows([]);
+      setError("");
+      setSearching(true);
+    }
+    try {
       const v = await client.request<{ messages: typeof rows }>(value);
+      if (!current()) return;
       setRows(v.messages);
       setError("");
     } catch (e) {
+      if (!current()) return;
       setRows([]);
       setError((e as Error).message);
+    } finally {
+      if (request === sequence.current) setSearching(false);
     }
   }
   const recheck = useEffectEvent(() => {
-    if (path) void find(path);
+    if (path && !searching) void find(path, true);
   });
   useEffect(() => {
     if (!path) return;
     const timer = setInterval(() => recheck(), 15000);
     return () => clearInterval(timer);
   }, [path]);
+  function searchMessages() {
+    const query = q.trim();
+    if (!query || searching) return;
+    void find(
+      `/companies/${w.company}/communication/search?q=${encodeURIComponent(query)}`,
+    );
+  }
   return (
     <Sheet title="Find messages" onClose={onClose}>
       <Text style={ui.subtitle}>
         Only messages you can currently access are shown.
       </Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         style={ui.input}
         placeholder="Search messages…"
         accessibilityLabel="Search authorized messages"
+        returnKeyType="search"
         value={q}
         onChangeText={setQ}
+        onSubmitEditing={searchMessages}
       />
       <View style={ui.row}>
         <Action
           title="Search"
-          disabled={!q.trim()}
-          onPress={() =>
-            void find(
-              `/companies/${w.company}/communication/search?q=${encodeURIComponent(q)}`,
-            )
-          }
+          primary
+          disabled={!q.trim() || searching}
+          onPress={searchMessages}
         />
         <Action
           title="Saved & reminders"
+          disabled={searching}
           onPress={() =>
             void find(`/companies/${w.company}/communication/saved`)
           }
@@ -530,6 +592,7 @@ export function SearchSheet({
         {!!conversation && (
           <Action
             title="Pins"
+            disabled={searching}
             onPress={() =>
               void find(
                 `/companies/${w.company}/conversations/${conversation}/pins`,
@@ -548,13 +611,25 @@ export function SearchSheet({
           <Text style={ui.body}>{m.body}</Text>
         </Pressable>
       ))}
-      {!!(path && !rows.length && !error) && (
+      {searching && (
+        <Text style={ui.subtitle} accessibilityLiveRegion="polite">
+          Checking messages…
+        </Text>
+      )}
+      {!!(path && !rows.length && !error && !searching) && (
         <Text style={ui.subtitle}>No accessible messages.</Text>
       )}
       {!!error && (
-        <Text accessibilityRole="alert" style={ui.error}>
-          {error}
-        </Text>
+        <View style={copyStyle.stack}>
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+            style={ui.error}
+          >
+            {error}
+          </Text>
+          <Action title="Retry message search" onPress={() => void find(path)} />
+        </View>
       )}
     </Sheet>
   );

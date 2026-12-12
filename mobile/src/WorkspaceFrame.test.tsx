@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import WorkspaceFrame from "./WorkspaceFrame";
 import { Action } from "./ConnectUI";
+import { FilterBar } from "./MobileUI";
 
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s },
@@ -39,6 +40,8 @@ vi.mock("react-native", () => ({
         disabled,
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
+        "aria-busy": accessibilityState?.busy,
+        "aria-expanded": accessibilityState?.expanded,
         style:
           typeof style === "function"
             ? Object.assign({}, ...style({ pressed: false }).filter(Boolean))
@@ -134,12 +137,16 @@ it.each([true, false])(
   async (scroll) => {
     const { c, update } = await render({ preserveMounted: true, scroll });
     await update({ foreground: false });
-    const hidden = c.querySelector('[aria-hidden="true"]') as HTMLElement;
+    const hidden = c.querySelector(
+      '[aria-hidden="true"][data-pointer="none"]',
+    ) as HTMLElement;
     expect(hidden?.textContent).toContain("Private child");
     expect(hidden?.style.opacity).toBe("0");
     expect(hidden?.getAttribute("data-pointer")).toBe("none");
     await update({ foreground: true });
-    expect(c.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(
+      c.querySelector('[aria-hidden="true"][data-pointer="none"]'),
+    ).toBeNull();
   },
 );
 
@@ -183,4 +190,43 @@ it("retains disabled and selected action semantics with comfortable touch target
   expect(button.getAttribute("aria-pressed")).toBe("true");
   expect(parseInt(button.style.minHeight)).toBeGreaterThanOrEqual(48);
   expect(parseInt(button.style.minWidth)).toBeGreaterThanOrEqual(48);
+});
+
+it("announces busy and expanded actions and prevents changes to disabled filters", async () => {
+  const press = vi.fn();
+  const filter = vi.fn();
+  const { c } = await render({
+    children: [
+      createElement(Action, {
+        key: "action",
+        title: "Review filters",
+        expanded: true,
+        busy: true,
+        onPress: press,
+      }),
+      createElement(FilterBar, {
+        key: "filters",
+        label: "Status",
+        value: "open",
+        disabled: true,
+        options: [
+          { value: "open", label: "Open" },
+          { value: "closed", label: "Closed" },
+        ],
+        onChange: filter,
+      }),
+    ],
+  });
+  const action = c.querySelector<HTMLButtonElement>(
+    '[aria-label="Review filters"]',
+  )!;
+  expect(action.getAttribute("aria-expanded")).toBe("true");
+  expect(action.getAttribute("aria-busy")).toBe("true");
+  action.click();
+  const option = c.querySelector<HTMLButtonElement>('[aria-label="Open"]')!;
+  expect(option.getAttribute("aria-pressed")).toBe("true");
+  expect(option.disabled).toBe(true);
+  option.click();
+  expect(press).not.toHaveBeenCalled();
+  expect(filter).not.toHaveBeenCalled();
 });

@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest";
 import { ConversationTools } from "./ConnectPresentation";
 vi.mock("react-native", () => ({
   View: ({ children }: any) => createElement("div", {}, children),
+  ScrollView: ({ children, horizontal }: any) =>
+    createElement("div", { "data-horizontal": horizontal }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   Pressable: ({ children, onPress, accessibilityState }: any) =>
     createElement(
@@ -14,8 +16,12 @@ vi.mock("react-native", () => ({
     ),
 }));
 vi.mock("./ConnectUI", () => ({
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, onPress, disabled, expanded }: any) =>
+    createElement(
+      "button",
+      { onClick: onPress, disabled, "aria-expanded": expanded },
+      title,
+    ),
 }));
 it("discloses secondary tools, preserves their handlers and disabled calls", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -41,6 +47,7 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(host.querySelector('[data-horizontal="true"]')).not.toBeNull();
   for (const [label, callback] of [
     ["Search & pins", search],
     ["Records", records],

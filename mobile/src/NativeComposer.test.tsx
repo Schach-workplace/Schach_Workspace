@@ -35,8 +35,8 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, accessibilityLabel, onPress, disabled }: any) =>
+    createElement("button", { onClick: onPress, disabled, "aria-label": accessibilityLabel }, title),
   Sheet: ({ children }: any) => createElement("section", {}, children),
 }));
 vi.mock("react-native", () => ({
@@ -175,7 +175,7 @@ it("keeps selected reply and mentions frozen across provider A B A and a recover
   const click = async (title: string) =>
     act(async () => {
       const b = [...container.querySelectorAll("button")].find(
-        (b) => b.textContent === title,
+        (b) => b.textContent === title || b.getAttribute("aria-label") === title,
       )!;
       expect(b.disabled).toBe(false);
       b.click();
@@ -190,7 +190,7 @@ it("keeps selected reply and mentions frozen across provider A B A and a recover
     );
     await click("Open A");
     await click("Select reply");
-    await click("@ Mention");
+    await click("Mention participants");
     await click("Selected person");
     await click("Done");
     await act(async () => env.inputs.get("Message")!("Authored A"));
@@ -271,14 +271,14 @@ it("searches only active authorized mention participants and keeps selected chip
   const click = async (title: string) =>
     act(async () =>
       [...c.querySelectorAll("button")]
-        .find((b) => b.textContent === title)!
+        .find((b) => b.textContent === title || b.getAttribute("aria-label") === title)!
         .click(),
     );
   try {
     await act(async () =>
       root.render(<NativeComposer {...props} canMentionAll={false} />),
     );
-    await click("@ Mention");
+    await click("Mention participants");
     expect(c.textContent).not.toContain("Inactive");
     expect(c.textContent).not.toContain("Mention everyone");
     await act(async () => env.inputs.get("Find participant")!("ani"));
@@ -289,7 +289,7 @@ it("searches only active authorized mention participants and keeps selected chip
     await act(async () =>
       root.render(<NativeComposer {...props} canMentionAll />),
     );
-    await click("@ Mentions ✓");
+    await click("Mention participants");
     expect(c.textContent).toContain("Selected: Anita");
     await click("Mention everyone");
     expect(readDraft(scope).mentionAll).toBe(true);

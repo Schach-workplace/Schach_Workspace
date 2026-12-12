@@ -4,6 +4,8 @@ import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ConfirmPasswordReset from "./ConfirmPasswordReset";
+import { LoginHeading, loginUI } from "./LoginFrame";
+import { colors } from "./mobileTheme";
 
 export default function ForgotPassword({
   server,
@@ -21,87 +23,109 @@ export default function ForgotPassword({
   const [confirming, setConfirming] = useState(false);
   const pending = useRef(false);
 
+  async function requestLink() {
+    const address = email.trim();
+    if (pending.current || !address) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const response = await client.publicRequest<{ message?: string }>(
+        server,
+        "/auth/password-reset/request",
+        "POST",
+        { email: address },
+      );
+      setSent(
+        response.message ||
+          "If an account uses this email, a reset link is on its way.",
+      );
+    } catch (error) {
+      setError(
+        error instanceof Error
+          ? error.message
+          : "Unable to send a reset link. Try again.",
+      );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
   if (confirming)
     return <ConfirmPasswordReset server={server} onBack={onBack} />;
 
   return (
-    <View style={copyStyle.stack}>
-      <Text style={ui.title} accessibilityRole="header">
-        Reset your password
-      </Text>
-      <Text style={ui.subtitle}>
-        Enter the email you sign in with. We will email a link to choose a new
-        password.
-      </Text>
+    <View style={loginUI.form}>
+      <LoginHeading
+        title="Reset your password"
+        description={
+          sent
+            ? undefined
+            : "Enter the email you use to sign in. We’ll send a link to choose a new password."
+        }
+      />
       {sent ? (
-        <Text style={copyStyle.text} accessibilityRole="alert">
-          {sent}
-        </Text>
+        <View style={loginUI.status}>
+          <Text
+            style={copyStyle.text}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
+            {sent}
+          </Text>
+          <Text style={ui.subtitle}>
+            Copy the link from your email to finish in Workspace.
+          </Text>
+        </View>
       ) : (
         <>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            style={ui.input}
-            accessibilityLabel="Email"
-            placeholder="you@company.com"
-            autoComplete="username"
-            textContentType="username"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            editable={!busy}
-            value={email}
-            onChangeText={setEmail}
-          />
+          <View style={loginUI.field}>
+            <Text style={loginUI.label}>Email</Text>
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              style={[ui.input, loginUI.input]}
+              accessibilityLabel="Email"
+              placeholder="you@company.com"
+              autoComplete="username"
+              textContentType="username"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              editable={!busy}
+              value={email}
+              onChangeText={setEmail}
+              returnKeyType="go"
+              onSubmitEditing={() => void requestLink()}
+            />
+            {!!error && (
+              <Text
+                style={[ui.error, loginUI.feedback]}
+                accessibilityRole="alert"
+                accessibilityLiveRegion="assertive"
+              >
+                {error}
+              </Text>
+            )}
+          </View>
           <Action
             primary
-            disabled={busy || !email.trim()}
+            busy={busy}
+            disabled={!email.trim()}
             title={busy ? "Sending…" : "Email me a reset link"}
-            onPress={() => {
-              if (pending.current || !email.trim()) return;
-              pending.current = true;
-              setBusy(true);
-              setError("");
-              void client
-                .publicRequest<{ message?: string }>(
-                  server,
-                  "/auth/password-reset/request",
-                  "POST",
-                  { email: email.trim() },
-                )
-                .then((r) =>
-                  setSent(
-                    r.message ||
-                      "If an account uses this email, a reset link is on its way.",
-                  ),
-                )
-                .catch((e: Error) => setError(e.message))
-                .finally(() => {
-                  pending.current = false;
-                  setBusy(false);
-                });
-            }}
+            onPress={() => void requestLink()}
           />
         </>
       )}
-      {!!error && (
-        <Text style={ui.error} accessibilityRole="alert">
-          {error}
-        </Text>
-      )}
-      {sent && (
-        <Text style={copyStyle.text}>
-          Copy the link from your email and paste it here to finish in
-          Workspace.
-        </Text>
-      )}
-      <Action
-        title="Use an emailed reset link"
-        quiet
-        disabled={busy}
-        onPress={() => setConfirming(true)}
-      />
-      <Action title="Back to sign in" quiet disabled={busy} onPress={onBack} />
+      <View style={loginUI.actions}>
+        <Action
+          title="Use an emailed reset link"
+          primary={!!sent}
+          disabled={busy}
+          onPress={() => setConfirming(true)}
+        />
+        <Action title="Back to sign in" quiet disabled={busy} onPress={onBack} />
+      </View>
     </View>
   );
 }
