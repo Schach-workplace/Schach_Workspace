@@ -1,0 +1,21 @@
+appId: com.schachengineers.workspace
+---
+- assertTrue:
+    condition: '${typeof QA_SERVER_HOST === "string" && /^(localhost|127[.]0[.]0[.]1|10([.][0-9]{1,3}){3}|172[.](1[6-9]|2[0-9]|3[01])([.][0-9]{1,3}){2}|192[.]168([.][0-9]{1,3}){2}):[0-9]{1,5}$/.test(QA_SERVER_HOST)}'
+    label: Use a private or loopback fixture host with a port
+- launchApp:
+    clearState: true
+    permissions:
+      all: deny
+- extendedWaitUntil:
+    visible: Sign in to Workspace
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: "${QA_SERVER_HOST.replace(/[.]/g, '[.]')}"
+    direction: DOWN
+- assertVisible:
+    text: "${QA_SERVER_HOST.replace(/[.]/g, '[.]')}"
+- scrollUntilVisible:
+    element: Sign in to Workspace
+    direction: UP

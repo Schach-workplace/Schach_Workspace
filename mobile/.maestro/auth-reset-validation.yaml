@@ -1,0 +1,32 @@
+appId: com.schachengineers.workspace
+name: Password reset rejects a malformed link
+tags: [auth, validation, reset]
+---
+- runFlow: subflows/open-fixture-login.yaml
+- scrollUntilVisible:
+    element: 'Forgot password[?]'
+    direction: DOWN
+- tapOn: 'Forgot password[?]'
+- assertVisible: Reset your password
+- tapOn: Use an emailed reset link
+- assertVisible: Choose a new password
+- tapOn:
+    text: Emailed reset link
+    below: Emailed reset link
+- inputText: 'https://example.invalid/not-a-reset-link'
+- tapOn:
+    text: New password
+    below: New password
+- inputText: fictional-reset-pass
+- tapOn:
+    text: Repeat new password
+    below: Repeat new password
+- inputText: fictional-reset-pass
+- hideKeyboard
+- scrollUntilVisible:
+    element: Change password
+    direction: DOWN
+- tapOn: Change password
+- assertVisible: 'Paste the complete reset link from this Workspace server[.]'
+- tapOn: Back to sign in
+- assertVisible: Sign in to Workspace

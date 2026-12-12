@@ -1,0 +1,628 @@
+{
+  "qualification": "Actual RN Web components with explicit fictional fixture; CSS enlarged-text proxy, not physical iOS/Android acceptance",
+  "results": [
+    {
+      "name": "login",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "W\nWorkspace\nSign in to Workspace\nUse your company email and password.\nEmail\nPassword\nSign in\nCompany server\nfictional.example.invalid",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "login-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "W\nWorkspace\nSign in to Workspace\nUse your company email and password.\nEmail\nPassword\nSign in\nCompany server\nfictional.example.invalid",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "modules",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "search": "",
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nExplore your workspace\nFind a module\nPlan & deliver\nOverview\nCompany delivery and work needing attention\n›\nProjects\nInitiatives, milestones and related tasks\n›\nCalendar\nDeadlines an",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "modules-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "search": "",
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nExplore your workspace\nFind a module\nPlan & deliver\nOverview\nCompany delivery and work needing attention\n›\nProjects\nInitiatives, milestones and related tasks\n›\nCalendar\nDeadlines an",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n3 matching authorized tasks\nWork tools\nin progress\nPr",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n3 matching authorized tasks\nWork tools\nin progress\nPr",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work",
+      "width": 430,
+      "layout": {
+        "documentWidth": 430,
+        "bodyWidth": 430,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n3 matching authorized tasks\nWork tools\nin progress\nPr",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "finance",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFinance\nCreate expense draft\nTrack expenses from draft to payment.\nSearch expenses\nExpense status\nAll expenses\nDraft\nSubmitted\nApproved\nPaid\nRejected\nVoid\nAdditional filters\nReceipt",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "finance",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFinance\nCreate expense draft\nTrack expenses from draft to payment.\nSearch expenses\nExpense status\nAll expenses\nDraft\nSubmitted\nApproved\nPaid\nRejected\nVoid\nAdditional filters\nReceipt",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "finance",
+      "width": 430,
+      "layout": {
+        "documentWidth": 430,
+        "bodyWidth": 430,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFinance\nCreate expense draft\nTrack expenses from draft to payment.\nSearch expenses\nExpense status\nAll expenses\nDraft\nSubmitted\nApproved\nPaid\nRejected\nVoid\nAdditional filters\nReceipt",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "reports",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nReports\nReport basis\nCurrent state\nHistorical reports\nSaved reports\nCurrent visibility\nCurrent-state report · later task changes can change these values.\n2026-12-01 to 2026-1",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "reports",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nReports\nReport basis\nCurrent state\nHistorical reports\nSaved reports\nCurrent visibility\nCurrent-state report · later task changes can change these values.\n2026-12-01 to 2026-1",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "reports",
+      "width": 430,
+      "layout": {
+        "documentWidth": 430,
+        "bodyWidth": 430,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nReports\nReport basis\nCurrent state\nHistorical reports\nSaved reports\nCurrent visibility\nCurrent-state report · later task changes can change these values.\n2026-12-01 to 2026-1",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "inbox",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nInbox\nDecisions and updates, clearly separated.\nInbox view\nAction required\nUpdates\nAction required\nResolving an Inbox item does not approve its business decision.\nPending business d",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "inbox",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nInbox\nDecisions and updates, clearly separated.\nInbox view\nAction required\nUpdates\nAction required\nResolving an Inbox item does not approve its business decision.\nPending business d",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "inbox",
+      "width": 430,
+      "layout": {
+        "documentWidth": 430,
+        "bodyWidth": 430,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nInbox\nDecisions and updates, clearly separated.\nInbox view\nAction required\nUpdates\nAction required\nResolving an Inbox item does not approve its business decision.\nPending business d",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 3\n2 with unread messages\nFC\nFictional colleague\nDirect ",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 3\n2 with unread messages\nFC\nFictional colleague\nDirect ",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect",
+      "width": 430,
+      "layout": {
+        "documentWidth": 430,
+        "bodyWidth": 430,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 3\n2 with unread messages\nFC\nFictional colleague\nDirect ",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n0 matching authorized tasks\nWork tools\nNo tasks yet\nC",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "finance-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFinance\nCreate expense draft\nTrack expenses from draft to payment.\nSearch expenses\nExpense status\nAll expenses\nDraft\nSubmitted\nApproved\nPaid\nRejected\nVoid\nAdditional filters\nReceipt",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 0\n0 with unread messages\nStart a conversation\nMessage a",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "inbox-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nInbox\nDecisions and updates, clearly separated.\nInbox view\nAction required\nUpdates\nAction required\nResolving an Inbox item does not approve its business decision.\nPending business d",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "reports-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nReports\nReport basis\nCurrent state\nHistorical reports\nSaved reports\nCurrent visibility\nCurrent-state report · later task changes can change these values.\n2026-12-01 to 2026-1",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "growth-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nDevelopment\nNew development plan\nYour learning, evidence and mentor conversations.\nOnly you and your current mentor can read your plan. Career roles describe your development.\nRefre",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "knowledge-empty",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nKnowledge\nNew guidance\nReviewed guidance for engineering, office and field work.\nSearch guidance\nSearch guidance\nFind a cited answer\nNo guidance to show\nGuidance appears here when i",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n3 matching authorized tasks\nWork tools\nin progress\nPr",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "finance-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFinance\nCreate expense draft\nTrack expenses from draft to payment.\nSearch expenses\nExpense status\nAll expenses\nDraft\nSubmitted\nApproved\nPaid\nRejected\nVoid\nAdditional filters\nReceipt",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 3\n2 with unread messages\nFC\nFictional colleague with an",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "inbox-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nInbox\nDecisions and updates, clearly separated.\nInbox view\nAction required\nUpdates\nAction required\nResolving an Inbox item does not approve its business decision.\nPending business d",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "reports-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nReports\nReport basis\nCurrent state\nHistorical reports\nSaved reports\nCurrent visibility\nCurrent-state report · later task changes can change these values.\n2026-12-01 to 2026-1",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "growth-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nDevelopment\nNew development plan\nYour learning, evidence and mentor conversations.\nOnly you and your current mentor can read your plan. Career roles describe your development.\nRefre",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "knowledge-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nKnowledge\nNew guidance\nReviewed guidance for engineering, office and field work.\nSearch guidance\nSearch guidance\nFind a cited answer\npublished\nEngineering handover checklist\nenginee",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "chat",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFictional preview: secondary native workflow\n‹ Back\nFictional drawing review\nPrivate · 2 participants\nDetails\nConversation tools\n18 Oct\nFC\nFictional colleague\n03:30 pm\nPlease review",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "overview",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nOverview\nDelivery health, tasks that need attention, and recent activity.\nOpen commitments\n3\nAcross 1 active projects\nOverdue tasks\n3\n2 owners need attention\nAwaiting review\n1\nReady",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "workload",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nWorkload\nCompare recorded capacity with currently visible work.\nDate range\n7 Dec 2026 – 20 Dec 2026 · Asia/Kolkata\nPrevious\nThis week\nNext\n4 weeks\nScope\nOwner: Everyone\nDepar",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "planning",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nPlanning\nInspect capacity, then review a selected schedule.\nPlanning period\n7 Dec 2026 – 13 Dec 2026 · Asia/Kolkata\nChange planning filters\nCapacity and workload\nVisible rema",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "agenda",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nDeadline agenda\n12 Dec 2026 to 8 Jan 2027\nOpen work · Asia/Kolkata\nEarlier\nToday\nLater\nExport calendar\nMon, 19 Oct\n1 deadline\nin review\nReview site inspection evidence\nAll da",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "goals",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nNew measured goal\nMeasured outcomes\nTrack independently recorded results against a baseline and target.\nReduce handover defects\nBaseline 8 · Target 3 · Lower is better\n4.8 de",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "people",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nPeople\nFind a teammate or manage company access.\nSearch people\nFictional member\nmanager\n›\nFictional colleague\nmember\n›",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "account",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nAccount\nManage sign-in security, devices and notifications.\nNotifications\nPush notifications are unavailable in Expo Go. Inbox updates still refresh while Workspace is open.\nPrivacy",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "project",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nFictional Project\nA clearly owned handover initiative.\nDelivery\nAuthorized tasks: 1/3 accepted\n33% accepted\nNo target date\nReview project schedule\nTask defaults\nTask ownershi",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "growth",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nDevelopment\nNew development plan\nYour learning, evidence and mentor conversations.\nOnly you and your current mentor can read your plan. Career roles describe your development.\nRefre",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "knowledge",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nKnowledge\nNew guidance\nReviewed guidance for engineering, office and field work.\nSearch guidance\nSearch guidance\nFind a cited answer\npublished\nEngineering handover checklist\nenginee",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "chat-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFictional preview: secondary native workflow\n‹ Back\nFictional drawing review\nPrivate · 2 participants\nDetails\nConversation tools\n18 Oct\nFC\nFictional colleague with an unusually long",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "overview-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nOverview\nDelivery health, tasks that need attention, and recent activity.\nOpen commitments\n3\nAcross 1 active projects\nOverdue tasks\n3\n2 owners need attention\nAwaiting review\n1\nReady",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "workload-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nWorkload\nCompare recorded capacity with currently visible work.\nDate range\n7 Dec 2026 – 20 Dec 2026 · Asia/Kolkata\nPrevious\nThis week\nNext\n4 weeks\nScope\nOwner: Everyone\nDepar",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "planning-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nPlanning\nInspect capacity, then review a selected schedule.\nPlanning period\n7 Dec 2026 – 13 Dec 2026 · Asia/Kolkata\nChange planning filters\nCapacity and workload\nVisible rema",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "agenda-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nDeadline agenda\n12 Dec 2026 to 8 Jan 2027\nOpen work · Asia/Kolkata\nEarlier\nToday\nLater\nExport calendar\nMon, 19 Oct\n1 deadline\nin review\nReview site inspection evidence\nAll da",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "goals-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nNew measured goal\nMeasured outcomes\nTrack independently recorded results against a baseline and target.\nReduce handover defects\nBaseline 8 · Target 3 · Lower is better\n4.8 de",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "people-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nPeople\nFind a teammate or manage company access.\nSearch people\nFictional member\nmanager\n›\nFictional colleague with an unusually long display name\nmember\n›",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "account-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nAccount\nManage sign-in security, devices and notifications.\nNotifications\nPush notifications are unavailable in Expo Go. Inbox updates still refresh while Workspace is open.\nPrivacy",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "project-large",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\n‹ Back\nFictional Project\nA clearly owned handover initiative.\nDelivery\nAuthorized tasks: 1/3 accepted\n33% accepted\nNo target date\nReview project schedule\nTask defaults\nTask ownershi",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "work-short",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nWork\nNew task\nFind your commitments and review team work you can access.\nSearch work\nTask status\nAll\nFocus\nOpen\nAwaiting review\n3 matching authorized tasks\nWork tools\nin progress\nPr",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "connect-short",
+      "width": 320,
+      "layout": {
+        "documentWidth": 320,
+        "bodyWidth": 320,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nConnect\nPeople, teams and company channels\nNew conversation\nAll\nUnread\nChats\nChannels\nSearch & saved messages\nConversations · 3\n2 with unread messages\nFC\nFictional colleague\nDirect ",
+        "overflow": [],
+        "headingClipping": []
+      }
+    },
+    {
+      "name": "chat-tools",
+      "width": 390,
+      "layout": {
+        "documentWidth": 390,
+        "bodyWidth": 390,
+        "visibleText": "F\nFictional North\nFictional member\n✓ Fictional North\nFictional South\nFictional preview: secondary native workflow\n‹ Back\nFictional drawing review\nPrivate · 2 participants\nDetails\nConversation tools\n18 Oct\nFC\nFictional colleague\n03:30 pm\nPlease review",
+        "overflow": [],
+        "headingClipping": []
+      }
+    }
+  ],
+  "errors": [],
+  "cancelledInterceptions": [
+    "local-fixture/mobile/src/PeopleProjection.tsx"
+  ],
+  "blockedExternalRequests": []
+}

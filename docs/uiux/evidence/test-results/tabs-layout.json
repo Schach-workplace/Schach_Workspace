@@ -1,0 +1,318 @@
+{
+  "method": "Actual Expo Router Tabs, React Native Web. Synthetic Workspace and route-body fixture.",
+  "measurements": [
+    {
+      "width": 320,
+      "height": 740,
+      "scrollWidth": 320,
+      "tabs": [
+        {
+          "label": "Chats",
+          "tab": {
+            "left": 0,
+            "right": 64,
+            "top": 681,
+            "bottom": 740,
+            "width": 64,
+            "height": 59
+          },
+          "glyph": {
+            "left": 14,
+            "right": 50,
+            "top": 687,
+            "bottom": 713,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 15.625,
+            "right": 48.359375,
+            "top": 714,
+            "bottom": 733,
+            "width": 32.734375,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "Work",
+          "tab": {
+            "left": 64,
+            "right": 128,
+            "top": 681,
+            "bottom": 740,
+            "width": 64,
+            "height": 59
+          },
+          "glyph": {
+            "left": 78,
+            "right": 114,
+            "top": 687,
+            "bottom": 713,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 80.1875,
+            "right": 111.8125,
+            "top": 714,
+            "bottom": 733,
+            "width": 31.625,
+            "height": 19
+          },
+          "selected": "true"
+        },
+        {
+          "label": "Inbox, 2 unread notifications",
+          "tab": {
+            "left": 128,
+            "right": 192,
+            "top": 681,
+            "bottom": 740,
+            "width": 64,
+            "height": 59
+          },
+          "glyph": {
+            "left": 142,
+            "right": 178,
+            "top": 687,
+            "bottom": 713,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 143.359375,
+            "right": 176.640625,
+            "top": 714,
+            "bottom": 733,
+            "width": 33.28125,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "Calls",
+          "tab": {
+            "left": 192,
+            "right": 256,
+            "top": 681,
+            "bottom": 740,
+            "width": 64,
+            "height": 59
+          },
+          "glyph": {
+            "left": 206,
+            "right": 242,
+            "top": 687,
+            "bottom": 713,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 210.359375,
+            "right": 237.625,
+            "top": 714,
+            "bottom": 733,
+            "width": 27.265625,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "More",
+          "tab": {
+            "left": 256,
+            "right": 320,
+            "top": 681,
+            "bottom": 740,
+            "width": 64,
+            "height": 59
+          },
+          "glyph": {
+            "left": 270,
+            "right": 306,
+            "top": 687,
+            "bottom": 713,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 272.296875,
+            "right": 303.6875,
+            "top": 714,
+            "bottom": 733,
+            "width": 31.390625,
+            "height": 19
+          },
+          "selected": "false"
+        }
+      ],
+      "body": "Chats\nTab layout fixture\nWork\nTab layout fixture\nInbox\nTab layout fixture\nCalls\nTab layout fixture\nChats\nWork\n2\nInbox\nCalls\nMore",
+      "accessibilityNames": [
+        "Chats",
+        "Work",
+        "Inbox, 2 unread notifications",
+        "Calls",
+        "More"
+      ]
+    },
+    {
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "tabs": [
+        {
+          "label": "Chats",
+          "tab": {
+            "left": 0,
+            "right": 78,
+            "top": 785,
+            "bottom": 844,
+            "width": 78,
+            "height": 59
+          },
+          "glyph": {
+            "left": 21,
+            "right": 57,
+            "top": 791,
+            "bottom": 817,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 22.625,
+            "right": 55.359375,
+            "top": 818,
+            "bottom": 837,
+            "width": 32.734375,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "Work",
+          "tab": {
+            "left": 78,
+            "right": 156,
+            "top": 785,
+            "bottom": 844,
+            "width": 78,
+            "height": 59
+          },
+          "glyph": {
+            "left": 99,
+            "right": 135,
+            "top": 791,
+            "bottom": 817,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 101.1875,
+            "right": 132.8125,
+            "top": 818,
+            "bottom": 837,
+            "width": 31.625,
+            "height": 19
+          },
+          "selected": "true"
+        },
+        {
+          "label": "Inbox, 2 unread notifications",
+          "tab": {
+            "left": 156,
+            "right": 234,
+            "top": 785,
+            "bottom": 844,
+            "width": 78,
+            "height": 59
+          },
+          "glyph": {
+            "left": 177,
+            "right": 213,
+            "top": 791,
+            "bottom": 817,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 178.359375,
+            "right": 211.640625,
+            "top": 818,
+            "bottom": 837,
+            "width": 33.28125,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "Calls",
+          "tab": {
+            "left": 234,
+            "right": 312,
+            "top": 785,
+            "bottom": 844,
+            "width": 78,
+            "height": 59
+          },
+          "glyph": {
+            "left": 255,
+            "right": 291,
+            "top": 791,
+            "bottom": 817,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 259.359375,
+            "right": 286.625,
+            "top": 818,
+            "bottom": 837,
+            "width": 27.265625,
+            "height": 19
+          },
+          "selected": "false"
+        },
+        {
+          "label": "More",
+          "tab": {
+            "left": 312,
+            "right": 390,
+            "top": 785,
+            "bottom": 844,
+            "width": 78,
+            "height": 59
+          },
+          "glyph": {
+            "left": 333,
+            "right": 369,
+            "top": 791,
+            "bottom": 817,
+            "width": 36,
+            "height": 26
+          },
+          "text": {
+            "left": 335.296875,
+            "right": 366.6875,
+            "top": 818,
+            "bottom": 837,
+            "width": 31.390625,
+            "height": 19
+          },
+          "selected": "false"
+        }
+      ],
+      "body": "Chats\nTab layout fixture\nWork\nTab layout fixture\nInbox\nTab layout fixture\nCalls\nTab layout fixture\nChats\nWork\n2\nInbox\nCalls\nMore",
+      "accessibilityNames": [
+        "Chats",
+        "Work",
+        "Inbox, 2 unread notifications",
+        "Calls",
+        "More"
+      ]
+    }
+  ],
+  "external": [],
+  "exceptions": [],
+  "consoleErrors": []
+}

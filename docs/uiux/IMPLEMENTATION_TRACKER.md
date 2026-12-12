@@ -1,0 +1,16 @@
+# Native Workspace redesign tracker
+
+Baseline revision `0ad6737`. Local branch `mobile-uiux-transformation`.
+
+| Work | Owner | State | Evidence gate |
+| --- | --- | --- | --- |
+| Inventory and source audit | Inventory review | Passed | 34 routes, 21 journeys, and 17 source findings mapped |
+| Tool evaluation and baseline | Integration | Passed | 537 existing tests, both exports, 56 browser fixture configurations |
+| Shared design tokens, navigation, page and sheet primitives | Integration | Implemented | Token contrast, shared behavior tests, tab spacing checks |
+| Sign-in, recovery, account and settings | Entry review | Implemented | Focused tests and local API smoke. Centering verified at 320 and 390 CSS pixels. |
+| Work, task, finance and reporting journeys | Workflow review | Implemented | Role, value, version, retry and export permission cases passed |
+| Remaining modules and second-pass review | Integration | Implemented | Scoped module regressions and direct-link recovery reviewed |
+| Android and iOS device verification | Integration | Blocked | No native devices are visible. Android prebuild passed, APK attempt in progress. |
+| Final regressions, docs and local commits | Integration | In progress | Exact-source test rerun after tab change, exports, reviewed diff and local commits |
+
+Production is outside this exercise. Fixture interactions must use test data and local or otherwise isolated infrastructure.

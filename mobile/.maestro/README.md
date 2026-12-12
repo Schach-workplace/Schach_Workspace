@@ -1,0 +1,36 @@
+# Workspace native smoke flows
+
+Run these flows against a **disposable Android emulator or iOS simulator** with the Workspace development build `com.schachengineers.workspace`. Start your isolated application backend with fictional data and point the build's `EXPO_PUBLIC_SERVER_URL` at it. Use `http://10.0.2.2:8080` for a host service on the standard Android emulator, or an address reachable from your selected device. The login screen must display that exact host and port. [Maestro local execution guide](https://docs.maestro.dev/maestro-cli/run-your-first-test-with-the-maestro-cli)
+
+Every entry flow clears app state, starts with device permissions denied and checks the displayed fixture host before typing credentials. Keep a separate simulator for this suite. A retained Keychain session can prevent the sign-in screen from appearing. Resolve it by signing out of the fixture account before testing or by using a fresh dedicated simulator.
+
+| Flow | What it checks |
+| --- | --- |
+| `auth-invalid.yaml` | Password visibility, a rejected sign-in and the email the user entered |
+| `auth-reset-validation.yaml` | Reset entry and client rejection of a malformed pasted link |
+| `navigation-search.yaml` | Sign-in, conversation search recovery, Inbox views and module discovery |
+| `finance-draft-validation.yaml` | A finance-enabled account can open a draft and see that incomplete details block saving |
+| `account.yaml` | Account settings and canceling sign-out |
+
+The reset flow requires password-reset availability on the fixture server. Use the development email logger with `EMAIL_LOG_ONLY=true` and no SMTP credentials. The flow stops at client validation. The finance flow leaves a required field empty and closes the form after checking the disabled save action. The authenticated flows share a sign-in subflow that can accept a fresh six-digit authenticator code. Prefer an isolated smoke account without MFA for the complete suite, and pass `QA_MFA_CODE` for a dedicated MFA run.
+
+Use a fixture address under `example.invalid`, its disposable password and a private network host with port. Maestro can save screenshots and command logs locally. Keep those artifacts private and use fixture credentials for every run. [Maestro parameter reference](https://docs.maestro.dev/maestro-flows/flow-control-and-logic/parameters-and-constants)
+
+Run from `mobile/` on a host with Maestro 2.13.0 and an available device. The shell variables below refer to the isolated fixture and the device selected for this test.
+
+```bash
+maestro list-devices
+maestro check-syntax .maestro/*.yaml .maestro/subflows/*.yaml
+
+maestro --platform android --device "$ANDROID_DEVICE_ID" test \
+  -e QA_SERVER_HOST="$QA_SERVER_HOST" \
+  -e QA_EMAIL="$QA_EMAIL" -e QA_PASSWORD="$QA_PASSWORD" .maestro
+
+maestro --platform ios --device "$IOS_SIMULATOR_ID" test \
+  -e QA_SERVER_HOST="$QA_SERVER_HOST" \
+  -e QA_EMAIL="$QA_EMAIL" -e QA_PASSWORD="$QA_PASSWORD" .maestro
+```
+
+For a single flow, pass its YAML file in place of `.maestro`. The files under `subflows/` are invoked by the entry flows. [Maestro test discovery](https://docs.maestro.dev/maestro-flows/workspace-management/test-discovery-and-tags)
+
+The Windows development workspace had no attached Android emulator or iOS simulator. The YAML check exercises Maestro's parser. Native selector matching, permission prompts, VoiceOver, TalkBack and physical call or push behavior still require a device run.
