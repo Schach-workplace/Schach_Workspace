@@ -191,15 +191,16 @@ def train(args, contract, splits):
         }
         for row in splits["train"]
     ]
+    compute_dtype = torch.float32 if args.device == "cpu" else torch.bfloat16
     quantization = BitsAndBytesConfig(
         load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
+        bnb_4bit_compute_dtype=compute_dtype,
     )
     load_device = "cpu" if args.quantize_on_cpu else target
     print(f"Loading and quantizing the checkpoint on {load_device}", flush=True)
     model = AutoModelForCausalLM.from_pretrained(
         args.base, local_files_only=True, quantization_config=quantization,
-        dtype=torch.bfloat16, device_map={"": load_device}, attn_implementation="eager",
+        dtype=compute_dtype, device_map={"": load_device}, attn_implementation="eager",
     )
     if args.quantize_on_cpu and target != "cpu":
         print(f"Moving the quantized checkpoint to {target}", flush=True)
@@ -223,7 +224,8 @@ def train(args, contract, splits):
             gradient_accumulation_steps=args.accumulation, max_length=512,
             max_steps=args.max_steps, num_train_epochs=2, learning_rate=2e-4,
             gradient_checkpointing=layers is None, completion_only_loss=True,
-            bf16=True, use_cpu=args.device == "cpu", optim="adamw_torch", logging_steps=1, seed=2026,
+            bf16=args.device != "cpu", use_cpu=args.device == "cpu",
+            optim="adamw_torch", logging_steps=1, seed=2026,
             save_steps=20, save_total_limit=2, report_to="none", dataloader_pin_memory=False,
         ),
     )
