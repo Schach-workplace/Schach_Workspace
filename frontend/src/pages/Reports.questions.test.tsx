@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReportsPage } from './GoalsReports';
+import { WorkspaceChatLauncher } from '../components/ProjectChat';
 import sample from '../data/sample.json';
 import { reportQuestionCSV, type ReportQuestionTask } from '../data/reportQuestions';
 import type { WorkspaceData } from '../types';
@@ -322,6 +323,59 @@ it('stops a pending chat request and restores the question for retry', async () 
   expect(screen.getByText('Response stopped.')).toBeTruthy();
   await act(async () => finish({ state: 'answered', answer: 'Stale response' }));
   expect(screen.queryByText('Stale response')).toBeNull();
+});
+
+it('starts a fresh Workspace chat after close and aborts the previous request', async () => {
+  let finish!: (reply: { state: string; answer: string }) => void;
+  const suspended = new Promise<{ state: string; answer: string }>((resolve) => {
+    finish = resolve;
+  });
+  state.request.mockImplementation(async (path: string, options) => {
+    if (path.endsWith('/capabilities')) return { ...capabilities, workspaceChat: true };
+    if (options.body.question === 'Follow-up question') return suspended;
+    return { state: 'answered', answer: 'Fixture response', context: 'prior-context' };
+  });
+  const data = state.data!;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceChatLauncher data={data} scope="test" onDestination={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const launch = screen.getByRole('button', { name: 'Workspace chat' });
+  fireEvent.click(launch);
+  await screen.findByRole('textbox', { name: 'Ask about Workspace' });
+  const dialog = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Scope' }), {
+    target: { value: data.projects[0].id },
+  });
+  const scoped = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
+  const projectComposer = scoped.getByRole('textbox', { name: 'Ask about this project' });
+  fireEvent.change(projectComposer, { target: { value: 'First question' } });
+  fireEvent.keyDown(projectComposer, { key: 'Enter' });
+  await scoped.findByText('Fixture response');
+  fireEvent.change(projectComposer, { target: { value: 'Follow-up question' } });
+  fireEvent.keyDown(projectComposer, { key: 'Enter' });
+  fireEvent.change(projectComposer, { target: { value: 'Unsent draft' } });
+  const requests = () => state.request.mock.calls.filter(([path]) => path.endsWith('/chat'));
+  const followUp = requests().at(-1)![1];
+  expect(followUp.body.context).toBe('prior-context');
+
+  fireEvent.click(scoped.getByRole('button', { name: 'Close dialog' }));
+  expect(followUp.signal.aborted).toBe(true);
+  fireEvent.click(launch);
+  const reopened = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
+  expect((await reopened.findByRole<HTMLTextAreaElement>('textbox')).value).toBe('');
+  expect(reopened.getByRole<HTMLSelectElement>('combobox', { name: 'Scope' }).value).toBe('');
+  expect(reopened.queryByText('First question', { exact: false })).toBeNull();
+  await act(async () => finish({ state: 'answered', answer: 'Late reply' }));
+  expect(reopened.queryByText('Late reply')).toBeNull();
+
+  const newComposer = reopened.getByRole('textbox');
+  fireEvent.change(newComposer, { target: { value: 'Fresh question' } });
+  fireEvent.keyDown(newComposer, { key: 'Enter' });
+  expect(requests().at(-1)![1].body).toEqual({ question: 'Fresh question' });
+  await reopened.findByText('Fixture response');
 });
 
 it.each([

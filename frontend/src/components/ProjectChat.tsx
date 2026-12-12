@@ -54,12 +54,11 @@ export function WorkspaceChatLauncher({
   onDestination: (destination: ChatDestination) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [launched, setLaunched] = useState(false);
   const [project, setProject] = useState('');
   const selected = data.projects.find((item) => item.id === project);
   const capabilities = useQuery({
     queryKey: ['workspace', scope, 'report-question-capabilities'],
-    enabled: launched,
+    enabled: open,
     retry: false,
     queryFn: ({ signal }) =>
       request<ReportQuestionCapabilities>(
@@ -89,22 +88,20 @@ export function WorkspaceChatLauncher({
         aria-expanded={open}
         data-tooltip="Workspace chat"
         onClick={() => {
-          if (!launched) setProject(currentProjectId ?? '');
-          setLaunched(true);
+          setProject(currentProjectId ?? '');
           setOpen(true);
         }}
       >
         <MessageCircle size={18} aria-hidden="true" />
         <span>Chat</span>
       </button>
-      {launched &&
+      {open &&
         (capabilities.data?.workspaceChat ? (
           <Conversation
             key={selected?.id ?? 'workspace'}
             companyId={data.company.id}
             projectId={selected?.id}
             frame={frame}
-            active={open}
             header={
               <ProjectSelector
                 data={data}
@@ -195,14 +192,12 @@ function Conversation({
   projectId,
   frame,
   header,
-  active = true,
   onDestination,
 }: {
   companyId: string;
   projectId?: string;
   frame?: (children: ReactNode) => ReactNode;
   header?: ReactNode;
-  active?: boolean;
   onDestination?: (destination: ChatDestination) => void;
 }) {
   const [messages, setMessages] = useState<
@@ -233,7 +228,7 @@ function Conversation({
   useEffect(() => {
     const container = history.current;
     const id = messages.at(-1)?.id;
-    if (!active || !container || id === undefined) {
+    if (!container || id === undefined) {
       lastVisible.current = undefined;
       return;
     }
@@ -244,7 +239,7 @@ function Conversation({
         turn.getBoundingClientRect().top - container.getBoundingClientRect().top - 12;
     }
     lastVisible.current = { container, id };
-  }, [active, messages]);
+  }, [messages]);
   useEffect(() => {
     if (!pending) return;
     const timer = window.setTimeout(() => setSlow(true), 4000);
@@ -504,7 +499,7 @@ function Conversation({
     <>
       {frame ? frame(body) : body}
       <TaskSourceDialog
-        source={active ? source : undefined}
+        source={source}
         onSource={openSource}
         layer={frame ? 110 : 100}
         onClose={() => {
