@@ -16,7 +16,7 @@ import {
 } from '../data/reportQuestions';
 import type { View, WorkspaceData } from '../types';
 import { ErrorMessage, Modal } from './UI';
-import { TaskReportDetail } from './ReportQuestions';
+import { TaskSourceDialog } from './ReportQuestions';
 import '../styles/project-chat.css';
 
 type Answer = {
@@ -503,19 +503,15 @@ function Conversation({
   return (
     <>
       {frame ? frame(body) : body}
-      <Modal
-        title="Task source"
-        open={active && !!source}
+      <TaskSourceDialog
+        source={active ? source : undefined}
+        onSource={openSource}
         layer={frame ? 110 : 100}
         onClose={() => {
           sourceRequest.current?.abort();
           setSource(undefined);
         }}
-      >
-        {!!source && !source.result && !source.error && <p role="status">Loading task…</p>}
-        <ErrorMessage error={source?.error ?? ''} />
-        {source?.result && <TaskReportDetail result={source.result} onSource={openSource} />}
-      </Modal>
+      />
     </>
   );
 }

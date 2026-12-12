@@ -93,7 +93,7 @@ function TaskReportTable({
   );
 }
 
-export function TaskReportDetail({
+function TaskReportDetail({
   result,
   onSource,
 }: {
@@ -104,7 +104,7 @@ export function TaskReportDetail({
   const detail = result.detail;
   if (!task || !detail) return null;
   return (
-    <div className="report-question-stack">
+    <div className="report-question-stack task-report-detail">
       <h3>
         {task.code} · {task.title}
       </h3>
@@ -118,7 +118,7 @@ export function TaskReportDetail({
           <dd>{task.reviewer ? ownerText(task.reviewer) : '—'}</dd>
         </div>
         <div>
-          <dt>Due</dt>
+          <dt>Due date</dt>
           <dd>{dueText(task)}</dd>
         </div>
         <div>
@@ -128,15 +128,17 @@ export function TaskReportDetail({
           </dd>
         </div>
       </dl>
-      <p>
-        <strong>Recorded blocker</strong> {detail.blockerReason || 'None recorded.'}
-      </p>
+      <section className="task-report-section">
+        <h4>Recorded blocker</h4>
+        <p>{detail.blockerReason || 'None recorded.'}</p>
+      </section>
       {detail.deadlineChangeReason && (
-        <p>
-          <strong>Recorded deadline change</strong> {detail.deadlineChangeReason}
-        </p>
+        <section className="task-report-section">
+          <h4>Recorded deadline change</h4>
+          <p>{detail.deadlineChangeReason}</p>
+        </section>
       )}
-      <div>
+      <section className="task-report-section">
         <h4>Visible prerequisites</h4>
         {detail.dependencies.length ? (
           <ul>
@@ -153,8 +155,37 @@ export function TaskReportDetail({
           <p>No visible prerequisites.</p>
         )}
         {detail.dependenciesTruncated && <p>Showing the first 20 visible prerequisites.</p>}
-      </div>
+      </section>
     </div>
+  );
+}
+
+export function TaskSourceDialog({
+  source,
+  onClose,
+  onSource,
+  layer,
+}: {
+  source: { result?: ReportQuestionResult; error?: string } | undefined;
+  onClose: () => void;
+  onSource: (id: string) => void;
+  layer?: number;
+}) {
+  return (
+    <Modal
+      title="Task source"
+      description="Read-only task details."
+      className="task-source-dialog"
+      open={!!source}
+      onClose={onClose}
+      layer={layer}
+    >
+      <div className="task-source-body">
+        {!!source && !source.result && !source.error && <p role="status">Loading task…</p>}
+        <ErrorMessage error={source?.error ?? ''} />
+        {source?.result && <TaskReportDetail result={source.result} onSource={onSource} />}
+      </div>
+    </Modal>
   );
 }
 
@@ -309,7 +340,6 @@ export default function ReportQuestions({
   const [to, setTo] = useState(currentDay);
   const [view, setView] = useState<{ query: ReportQuestion; result: ReportQuestionResult }>();
   const [source, setSource] = useState<{
-    loading: boolean;
     result?: ReportQuestionResult;
     error?: string;
   }>();
@@ -538,17 +568,16 @@ export default function ReportQuestions({
     sourceJob.current?.abort();
     const controller = new AbortController();
     sourceJob.current = controller;
-    setSource({ loading: true });
+    setSource({});
     try {
       const result = await runReportQuestion(
         data.company.id,
         { intent: 'task_detail', filters: { taskId: id } },
         controller.signal,
       );
-      if (!controller.signal.aborted) setSource({ loading: false, result });
+      if (!controller.signal.aborted) setSource({ result });
     } catch (err) {
-      if (!controller.signal.aborted)
-        setSource({ loading: false, error: reportQuestionError(err) });
+      if (!controller.signal.aborted) setSource({ error: reportQuestionError(err) });
     }
   }
 
@@ -877,18 +906,14 @@ export default function ReportQuestions({
           )}
         </section>
       )}
-      <Modal
-        title="Task source"
-        open={!!source}
+      <TaskSourceDialog
+        source={source}
+        onSource={openSource}
         onClose={() => {
           sourceJob.current?.abort();
           setSource(undefined);
         }}
-      >
-        {source?.loading && <p role="status">Loading task…</p>}
-        <ErrorMessage error={source?.error ?? ''} />
-        {source?.result && <TaskReportDetail result={source.result} onSource={openSource} />}
-      </Modal>
+      />
     </div>
   );
 }

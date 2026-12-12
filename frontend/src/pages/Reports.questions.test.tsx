@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReportsPage } from './GoalsReports';
 import sample from '../data/sample.json';
@@ -141,7 +141,15 @@ it('answers a typed question directly and loads a source outside the workspace t
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/route'))).toBe(false);
   expect(await screen.findByText('Assigned owner')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: task.code }));
-  expect(await screen.findByText('Awaiting review')).toBeTruthy();
+  const source = await screen.findByRole('dialog', {
+    name: 'Task source',
+    description: 'Read-only task details.',
+  });
+  expect(
+    await within(source).findByRole('heading', { name: `${task.code} · ${task.title}` }),
+  ).toBeTruthy();
+  expect(within(source).getByText('Awaiting review')).toBeTruthy();
+  expect(within(source).getByText('No visible prerequisites.')).toBeTruthy();
   const bodies = state.request.mock.calls
     .filter(([path]) => path.endsWith('/reports/questions'))
     .map(([, request]) => request.body);
