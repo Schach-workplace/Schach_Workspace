@@ -8,6 +8,7 @@ import {
   FilterBar,
   RecordCard,
   EmptyState,
+  SectionHeading,
   mobileUI,
 } from "./MobileUI";
 import { Action, ui } from "./ConnectUI";
@@ -25,6 +26,7 @@ export default function FinanceScreen() {
   const [department, setDepartment] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
+  const [showFilters, setShowFilters] = useState(false);
   const ready = w.foreground && !!w.work;
   const allowed = ready && w.work?.me.role !== "viewer";
   const fiscalMonth = w.work?.company?.fiscalYearStartMonth ?? 4;
@@ -51,20 +53,30 @@ export default function FinanceScreen() {
         )),
   );
   const manageAllowed = !!allowed && canManageFinance(w.work?.me.role ?? "");
+  const activeFilters = [year, department, category].filter(Boolean).length;
   return (
     <Page scroll={false} safeBottom>
       {!allowed ? (
-        <Text style={copyStyle.text}>
-          {ready
-            ? "Your current role cannot access finance."
-            : "Checking current finance access…"}
-        </Text>
+        <View>
+          <ScreenHeading title="Finance" />
+          {ready ? (
+            <EmptyState
+              title="Finance access unavailable"
+              description="Your current role cannot access finance."
+            />
+          ) : (
+            <Text style={ui.subtitle} accessibilityRole="progressbar">
+              Checking current finance access…
+            </Text>
+          )}
+        </View>
       ) : (
         <>
           <FlatList
             data={rows}
             keyExtractor={(e) => e.id}
             contentContainerStyle={mobileUI.listContent}
+            keyboardShouldPersistTaps="handled"
             ListHeaderComponent={
               <View style={copyStyle.stack}>
                 <ScreenHeading
@@ -78,66 +90,15 @@ export default function FinanceScreen() {
                     />
                   }
                 />
-                {manageAllowed && (
-                  <Action
-                    title="Manage budgets and categories"
-                    onPress={() => setManage(true)}
-                  />
-                )}
-                <Action
-                  title="Receipt extraction, duplicates and statements"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/finance/assistance",
-                      params: { company: w.company },
-                    })
-                  }
-                />
+                <Text style={mobileUI.filterLabel}>Search expenses</Text>
                 <TextInput
                   accessibilityLabel="Search expenses"
-                  placeholder="Search title, vendor or invoice"
+                  autoCorrect={false}
+                  returnKeyType="search"
+                  placeholder="Title, vendor or invoice"
                   value={search}
                   onChangeText={setSearch}
-                  style={ui.input}
-                />
-                <FilterBar
-                  label="Financial year"
-                  value={year}
-                  onChange={setYear}
-                  options={[
-                    { value: "", label: "All years" },
-                    ...years.map((value) => ({
-                      value,
-                      label:
-                        fiscalMonth === 1
-                          ? `FY ${value}`
-                          : `FY ${value}–${String(Number(value) + 1).slice(-2)}`,
-                    })),
-                  ]}
-                />
-                <FilterBar
-                  label="Department"
-                  value={department}
-                  onChange={setDepartment}
-                  options={[
-                    { value: "", label: "All departments" },
-                    ...(w.work?.departments ?? []).map((d) => ({
-                      value: d.id,
-                      label: d.name,
-                    })),
-                  ]}
-                />
-                <FilterBar
-                  label="Category"
-                  value={category}
-                  onChange={setCategory}
-                  options={[
-                    { value: "", label: "All categories" },
-                    ...(w.work?.expenseCategories ?? []).map((c) => ({
-                      value: c.id,
-                      label: c.name,
-                    })),
-                  ]}
+                  style={[ui.input, { marginTop: 0 }]}
                 />
                 <FilterBar
                   label="Expense status"
@@ -152,16 +113,104 @@ export default function FinanceScreen() {
                     "void",
                   ].map((s) => ({
                     value: s,
-                    label: s === "all" ? "All expenses" : s,
+                    label:
+                      s === "all"
+                        ? "All expenses"
+                        : s[0].toUpperCase() + s.slice(1),
                   }))}
                   onChange={setStatus}
                 />
                 <Action
-                  title="Export reviewed expense CSV"
-                  disabled={!rows.length}
-                  onPress={() => setExporting(true)}
+                  title={
+                    showFilters
+                      ? "Hide additional filters"
+                      : activeFilters
+                        ? `Additional filters (${activeFilters} active)`
+                        : "Additional filters"
+                  }
+                  expanded={showFilters}
+                  onPress={() => setShowFilters((value) => !value)}
                 />
-                <Text style={mobileUI.secondary}>
+                {showFilters && (
+                  <View style={copyStyle.stack}>
+                    <FilterBar
+                      label="Financial year"
+                      value={year}
+                      onChange={setYear}
+                      options={[
+                        { value: "", label: "All years" },
+                        ...years.map((value) => ({
+                          value,
+                          label:
+                            fiscalMonth === 1
+                              ? `FY ${value}`
+                              : `FY ${value}–${String(Number(value) + 1).slice(-2)}`,
+                        })),
+                      ]}
+                    />
+                    <FilterBar
+                      label="Department"
+                      value={department}
+                      onChange={setDepartment}
+                      options={[
+                        { value: "", label: "All departments" },
+                        ...(w.work?.departments ?? []).map((d) => ({
+                          value: d.id,
+                          label: d.name,
+                        })),
+                      ]}
+                    />
+                    <FilterBar
+                      label="Category"
+                      value={category}
+                      onChange={setCategory}
+                      options={[
+                        { value: "", label: "All categories" },
+                        ...(w.work?.expenseCategories ?? []).map((c) => ({
+                          value: c.id,
+                          label: c.name,
+                        })),
+                      ]}
+                    />
+                    {!!activeFilters && (
+                      <Action
+                        title="Clear additional filters"
+                        onPress={() => {
+                          setYear("");
+                          setDepartment("");
+                          setCategory("");
+                        }}
+                      />
+                    )}
+                  </View>
+                )}
+                <View style={ui.row}>
+                  {manageAllowed && (
+                    <Action
+                      title="Manage budgets and categories"
+                      onPress={() => setManage(true)}
+                    />
+                  )}
+                  <Action
+                    title="Receipt extraction, duplicates and statements"
+                    onPress={() =>
+                      router.push({
+                        pathname: "/finance/assistance",
+                        params: { company: w.company },
+                      })
+                    }
+                  />
+                  <Action
+                    title="Export reviewed expense CSV"
+                    disabled={!rows.length}
+                    onPress={() => setExporting(true)}
+                  />
+                </View>
+                <SectionHeading title="Expenses" />
+                <Text
+                  style={mobileUI.secondary}
+                  accessibilityLiveRegion="polite"
+                >
                   {rows.length} matching authorized expenses
                 </Text>
               </View>
@@ -169,7 +218,11 @@ export default function FinanceScreen() {
             ListEmptyComponent={
               <EmptyState
                 title="No expenses in this view"
-                description="Choose another status, or create a draft for a new expense."
+                description={
+                  expenses.length
+                    ? "Change your search or filters to see other expenses."
+                    : "Create an expense draft to start tracking an expense."
+                }
               />
             }
             renderItem={({ item: e }) => (
@@ -177,6 +230,9 @@ export default function FinanceScreen() {
                 title={e.title}
                 label={"Inspect " + e.title}
                 status={e.status}
+                detail={[e.vendor, e.expenseDate, e.invoiceNumber]
+                  .filter(Boolean)
+                  .join(" · ")}
                 trailing={formatExactMoney(e.amountMinor, e.currency)}
                 onPress={() =>
                   router.push({

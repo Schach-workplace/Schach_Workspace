@@ -75,7 +75,7 @@ vi.mock("./client", () => ({
 }));
 vi.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ messageId: state.target }),
-  router: { back: vi.fn(), push: vi.fn(), replace: vi.fn() },
+  router: { back: vi.fn(), push: vi.fn(), replace: vi.fn(), canGoBack: vi.fn(() => false) },
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Media", () => ({ default: () => null }));
@@ -146,24 +146,33 @@ vi.mock("react-native", () => ({
   View: ({
     children,
     onLayout,
+    style,
   }: {
     children: ReactNode;
     onLayout?: (e: any) => void;
+    style?: { alignSelf?: string } | { alignSelf?: string }[];
   }) => {
     useLayoutEffect(() => {
       if (onLayout) state.layouts.push(onLayout);
     }, [onLayout]);
-    return createElement("div", {}, children);
+    const geometry = Array.isArray(style) ? Object.assign({}, ...style) : style;
+    return createElement("div", { "data-align-self": geometry?.alignSelf }, children);
   },
   Text: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
   Pressable: ({
     children,
     onPress,
+    accessibilityLabel,
   }: {
     children: ReactNode;
     onPress?: () => void;
-  }) => createElement("button", { onClick: onPress }, children),
+    accessibilityLabel?: string;
+  }) => createElement(
+    "button",
+    { onClick: onPress, "aria-label": accessibilityLabel },
+    children,
+  ),
   KeyboardAvoidingView: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   ScrollView: forwardRef(function NativeScroll(
@@ -225,6 +234,17 @@ afterEach(() => {
   vi.useRealTimers();
   clearAllDrafts();
 });
+it("returns a cold conversation link to Chats", async () => {
+  const { router } = await import("expo-router");
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () =>
+    [...container.querySelectorAll("button")]
+      .find((button) => button.textContent === "‹ Back")!
+      .click(),
+  );
+  expect(router.replace).toHaveBeenCalledWith("/(tabs)/chats");
+  expect(router.back).not.toHaveBeenCalled();
+});
 it("keeps the same pending message across a recoverable polling outage", async () => {
   await act(async () => root.render(createElement(NativeConversation)));
   const input = container.querySelector(
@@ -260,6 +280,33 @@ it("keeps the same pending message across a recoverable polling outage", async (
   );
   expect(state.posts).toHaveLength(2);
   expect(state.posts[0]).toEqual(state.posts[1]);
+});
+
+it("places outgoing and incoming messages on opposite sides with their body in the accessible name", async () => {
+  state.rows = [
+    { senderId: "other", body: "Incoming update" },
+    { senderId: "person", body: "Outgoing response" },
+  ].map((row, index) => ({
+    ...row,
+    id: "alignment-" + index,
+    sequence: index + 1,
+    revision: 1,
+    createdAt: "2026-10-10T12:00:00Z",
+    removed: false,
+    replyToId: "",
+    mediaIds: [],
+  }));
+  await act(async () => root.render(<NativeConversation />));
+  const incoming = container.querySelector(
+    '[aria-label="Company member: Incoming update"]',
+  );
+  const outgoing = container.querySelector(
+    '[aria-label="You: Outgoing response"]',
+  );
+  expect(incoming?.closest("[data-align-self]")?.getAttribute("data-align-self"))
+    .toBe("flex-start");
+  expect(outgoing?.closest("[data-align-self]")?.getAttribute("data-align-self"))
+    .toBe("flex-end");
 });
 
 it("uses stable virtual list IDs and acknowledges the highest viewed sequence only at foreground bottom", async () => {

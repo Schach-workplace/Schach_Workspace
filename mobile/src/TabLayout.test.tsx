@@ -77,6 +77,7 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
   const root = createRoot(container);
+  const initialNotifications = workspace.work.notifications;
   try {
     await act(async () => root.render(<Layout />));
     expect(container.querySelector("nav")?.dataset.minTouch).toBe("48");
@@ -103,6 +104,9 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
       "Inbox, 2 unread notifications",
     );
     expect(buttons[2]?.querySelector("[data-badge]")?.textContent).toBe("2");
+    workspace.work.notifications = [{ read: false }];
+    await act(async () => root.render(<Layout />));
+    expect(buttons[2]?.getAttribute("aria-label")).toBe("Inbox, 1 unread notification");
     workspace.foreground = false;
     workspace.fontScale = 2;
     await act(async () => root.render(<Layout />));
@@ -111,6 +115,7 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
   } finally {
     workspace.foreground = true;
     workspace.fontScale = 1;
+    workspace.work.notifications = initialNotifications;
     await act(async () => root.unmount());
   }
 });

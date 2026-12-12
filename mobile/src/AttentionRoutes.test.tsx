@@ -10,8 +10,8 @@ vi.mock("./Workspace", () => ({
   Page: ({ children }: any) => createElement("div", {}, children),
 }));
 vi.mock("./ExpenseDecision", () => ({
-  default: ({ expense }: any) =>
-    createElement("span", {}, "Exact expense " + expense.id),
+  default: ({ expense, onClose }: any) =>
+    createElement("button", { onClick: onClose }, "Exact expense " + expense.id),
 }));
 vi.mock("./Intake", () => ({
   default: ({ initialId }: any) =>
@@ -21,7 +21,7 @@ vi.mock("react-native", () => ({
   Text: ({ children }: any) => createElement("span", {}, children),
 }));
 vi.mock("expo-router", () => ({
-  router: { back: vi.fn() },
+  router: { back: vi.fn(), canGoBack: vi.fn(() => false), replace: vi.fn() },
   useLocalSearchParams: () => ({
     id: "outside-first-100",
     company: env.company,
@@ -58,3 +58,30 @@ it.each(["expense", "intake"])(
     await act(async () => root.unmount());
   },
 );
+
+it("opens the current company's Finance when the expense starts the stack", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  env.company = "finance-company";
+  env.focused = true;
+  env.w = {
+    company: env.company,
+    session: { user: { id: "u" } },
+    foreground: true,
+    work: {},
+    policyEpoch: 1,
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const { router } = await import("expo-router");
+  try {
+    await act(async () => root.render(<ExpenseRoute />));
+    await act(async () => host.querySelector("button")!.click());
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/finance",
+      params: { company: "finance-company" },
+    });
+    expect(router.back).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -1,12 +1,7 @@
 import { useState } from "react";
-import {
-  Pressable,
-  Text,
-  View,
-  type ViewStyle,
-  type TextStyle,
-} from "react-native";
+import { View, type ViewStyle, type TextStyle } from "react-native";
 import { Action } from "./ConnectUI";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 /** Secondary actions stay available without taking space from message history. */
 export function ConversationTools({
@@ -25,18 +20,12 @@ export function ConversationTools({
   const [expanded, setExpanded] = useState(false);
   return (
     <View style={connectStyle.tools}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Conversation tools"
-        accessibilityState={{ expanded }}
+      <Action
+        title={expanded ? "Hide conversation tools" : "Conversation tools"}
+        expanded={expanded}
+        quiet
         onPress={() => setExpanded((v) => !v)}
-        style={connectStyle.toolsToggle}
-      >
-        <Text style={connectStyle.sectionTitle}>Conversation tools</Text>
-        <Text style={connectStyle.support}>
-          {expanded ? "Hide −" : "Show ＋"}
-        </Text>
-      </Pressable>
+      />
       {expanded && (
         <View style={connectStyle.toolActions}>
           <Action title="Search & pins" onPress={onSearch} />
@@ -51,94 +40,100 @@ export function ConversationTools({
 // Scoped presentation: no permission, cache, send or publication behavior lives here.
 export const connectStyle = {
   heading: {
-    paddingVertical: 16,
-    gap: 5,
+    paddingVertical: space.lg,
+    gap: space.xs,
     flexShrink: 1,
     minWidth: 0,
   } as ViewStyle,
   title: {
-    fontSize: 32,
-    lineHeight: 38,
+    fontSize: typeScale.heading,
+    lineHeight: leading.heading,
     fontWeight: "700",
-    color: "#172B36",
-    letterSpacing: -0.7,
+    color: colors.text,
   } as TextStyle,
-  support: { fontSize: 13, lineHeight: 19, color: "#526674" } as TextStyle,
+  support: {
+    fontSize: typeScale.meta,
+    lineHeight: leading.meta,
+    color: colors.secondary,
+  } as TextStyle,
   sectionTitle: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: typeScale.support,
+    lineHeight: leading.support,
     fontWeight: "600",
-    color: "#263E4B",
+    color: colors.text,
   } as TextStyle,
   summary: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    gap: 8,
-    paddingVertical: 12,
+    gap: space.sm,
+    paddingVertical: space.md,
   } as ViewStyle,
   search: {
-    backgroundColor: "#F1F5F6",
-    borderColor: "#DCE5E8",
-    borderRadius: 16,
-    minHeight: 50,
-    marginBottom: 6,
+    backgroundColor: colors.surface,
+    marginVertical: 0,
   } as ViewStyle,
   filters: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 4,
-    paddingVertical: 6,
+    gap: space.sm,
+    paddingVertical: space.xs,
   } as ViewStyle,
   conversation: {
-    borderBottomColor: "#E5ECEF",
-    paddingVertical: 18,
-    paddingHorizontal: 4,
-    gap: 14,
+    borderBottomColor: colors.border,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    gap: space.md,
+    minHeight: metrics.touch,
   } as ViewStyle,
   unread: {
-    backgroundColor: "#F3F8FA",
-    borderRadius: 14,
-    paddingHorizontal: 10,
+    backgroundColor: colors.accentSoft,
   } as ViewStyle,
-  conversationText: { flex: 1, gap: 5 } as ViewStyle,
+  conversationText: { flex: 1, minWidth: 0, gap: space.xs } as ViewStyle,
   navigation: {
     borderTopWidth: 1,
-    borderTopColor: "#DCE5E8",
-    paddingTop: 8,
+    borderTopColor: colors.border,
+    paddingTop: space.sm,
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 2,
+    gap: space.sm,
   } as ViewStyle,
-  chatHeader: { paddingVertical: 10, borderBottomWidth: 0 } as ViewStyle,
+  chatHeader: { paddingVertical: space.sm, borderBottomWidth: 0 } as ViewStyle,
+  chatIdentity: { flex: 1, flexBasis: 140, minWidth: 0 } as ViewStyle,
   tools: {
-    borderWidth: 1,
-    borderColor: "#DFE8EC",
-    backgroundColor: "#F7FAFB",
-    borderRadius: 14,
-    marginBottom: 8,
-  } as ViewStyle,
-  toolsToggle: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    marginBottom: space.sm,
   } as ViewStyle,
   toolActions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    padding: 6,
-    gap: 4,
+    paddingBottom: space.sm,
+    gap: space.sm,
   } as ViewStyle,
-  history: { paddingHorizontal: 4, paddingBottom: 18 } as ViewStyle,
-  message: { paddingVertical: 3 } as ViewStyle,
-  bubble: { borderRadius: 18, padding: 14 } as ViewStyle,
+  history: {
+    paddingHorizontal: space.xs,
+    paddingBottom: space.lg,
+  } as ViewStyle,
+  message: {
+    alignSelf: "flex-start",
+    maxWidth: "90%",
+    paddingVertical: space.xs,
+    gap: space.sm,
+  } as ViewStyle,
+  ownMessage: { alignSelf: "flex-end" } as ViewStyle,
+  messageContent: { flexShrink: 1, minWidth: 0, gap: space.xs } as ViewStyle,
+  ownRow: { justifyContent: "flex-end" } as ViewStyle,
+  bubble: {
+    borderRadius: metrics.radius,
+    padding: space.md,
+    minHeight: metrics.touch,
+    justifyContent: "center",
+  } as ViewStyle,
   composer: {
     borderTopWidth: 1,
-    borderTopColor: "#DCE5E8",
-    paddingTop: 10,
-    backgroundColor: "#FFFFFF",
+    borderTopColor: colors.border,
+    paddingTop: space.sm,
+    backgroundColor: colors.surface,
   } as ViewStyle,
 };

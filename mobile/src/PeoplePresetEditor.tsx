@@ -5,6 +5,14 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import {
   usePeopleRead,
@@ -44,6 +52,13 @@ export default function PeoplePresetEditor() {
   const [saved, setSaved] = useState(false);
   const ready = context.ready && list.ready;
   const locked = !!action.attempt || !ready;
+  const access = context.error ? context : list;
+  const saveError = error || action.error;
+  const taskTemplates = templates.ready
+    ? (templates.data?.templates ?? []).filter(
+        (t) => t.kind === "task" && !t.archived,
+      )
+    : [];
   function load(p?: PeoplePreset) {
     action.abandon();
     setDraft(
@@ -88,27 +103,52 @@ export default function PeoplePresetEditor() {
   }
   return (
     <Page>
-      <Text accessibilityRole="header">Onboarding presets</Text>
+      <ScreenHeading
+        title="Onboarding presets"
+        description="Reuse reviewed access defaults and starting work when onboarding people."
+      />
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text style={copyStyle.text}>Checking current preset access…</Text>
+        {access.error ? (
+          <StatusNotice
+            tone="error"
+            action={
+              access.denied ? undefined : (
+                <Action title="Retry preset access" onPress={access.retry} />
+              )
+            }
+          >
+            {access.error}
+          </StatusNotice>
+        ) : (
+          <Text style={mobileUI.secondary} accessibilityRole="progressbar">
+            Checking current preset access…
+          </Text>
+        )}
       </View>
-      <Text accessibilityLiveRegion="polite">{error || action.error}</Text>
+      {!!saveError && <StatusNotice tone="error">{saveError}</StatusNotice>}
       {saved && ready && (
-        <Text style={copyStyle.text}>
+        <StatusNotice tone="success">
           Preset saved. Select it to inspect its current version.
-        </Text>
+        </StatusNotice>
       )}
-      {
-        <PeopleProjection current={ready}>
+      <PeopleProjection current={ready}>
+        <Surface>
+          <SectionHeading title="Saved presets" />
           <Action
             title="New preset"
             disabled={!!action.attempt}
             onPress={() => load()}
           />
+          {!list.data?.items.length && (
+            <EmptyState
+              title="No presets yet."
+              description="Save access defaults here to reuse them later."
+            />
+          )}
           {list.data?.items.map((p) => (
             <Action
               key={p.id}
@@ -117,8 +157,11 @@ export default function PeoplePresetEditor() {
               onPress={() => load(p)}
             />
           ))}
-        </PeopleProjection>
-      }
+        </Surface>
+      </PeopleProjection>
+      <SectionHeading
+        title={draft.id ? "Edit selected preset" : "Create a preset"}
+      />
       <PeopleField
         label="Preset name"
         value={draft.name}
@@ -132,6 +175,7 @@ export default function PeoplePresetEditor() {
         disabled={!!action.attempt}
         multiline
       />
+      <SectionHeading title="Access defaults" />
       <PeopleMembershipFields
         authoredDisabled={!!action.attempt}
         value={draft.membership}
@@ -139,26 +183,38 @@ export default function PeoplePresetEditor() {
         context={context.data}
         disabled={locked}
       />
-      <Text style={copyStyle.text}>Optional starting task templates</Text>
-      {templates.ready &&
-        templates.data?.templates
-          .filter((t) => t.kind === "task" && !t.archived)
-          .map((t) => (
-            <Action
-              key={t.id}
-              title={t.name}
-              selected={draft.templateIds.includes(t.id)}
-              disabled={locked}
-              onPress={() =>
-                setDraft({
-                  ...draft,
-                  templateIds: draft.templateIds.includes(t.id)
-                    ? draft.templateIds.filter((id) => id !== t.id)
-                    : [...draft.templateIds, t.id],
-                })
-              }
-            />
-          ))}
+      <SectionHeading title="Optional starting task templates" />
+      {!!templates.error && !templates.denied && (
+        <StatusNotice
+          tone="error"
+          action={
+            <Action title="Retry task templates" onPress={templates.retry} />
+          }
+        >
+          {templates.error}
+        </StatusNotice>
+      )}
+      {templates.ready && taskTemplates.length === 0 && (
+        <Text style={mobileUI.secondary}>
+          No authorized task templates are available.
+        </Text>
+      )}
+      {taskTemplates.map((t) => (
+        <Action
+          key={t.id}
+          title={t.name}
+          selected={draft.templateIds.includes(t.id)}
+          disabled={locked}
+          onPress={() =>
+            setDraft({
+              ...draft,
+              templateIds: draft.templateIds.includes(t.id)
+                ? draft.templateIds.filter((id) => id !== t.id)
+                : [...draft.templateIds, t.id],
+            })
+          }
+        />
+      ))}
       {!!draft.id && (
         <Action
           title="Archive this preset"

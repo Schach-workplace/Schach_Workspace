@@ -56,6 +56,7 @@ vi.mock("./ConnectUI", () => ({
     createElement("section", { "aria-label": title }, children),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: <T,>(value: T) => value },
   Alert: { alert: vi.fn() },
   Platform: { OS: "android" },
   FlatList: ({

@@ -42,7 +42,9 @@ export function groupAgenda(tasks: AgendaTask[], zone: string) {
     if (!date) continue;
     const time =
       task.deadlineMode === "timed" ? deadlineLocalTime(task.dueAt, zone) : "";
-    days.set(date, [...(days.get(date) ?? []), { task, time }]);
+    const rows = days.get(date);
+    if (rows) rows.push({ task, time });
+    else days.set(date, [{ task, time }]);
   }
   return [...days.entries()]
     .sort(([a], [b]) => a.localeCompare(b))

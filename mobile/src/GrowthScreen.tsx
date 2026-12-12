@@ -7,6 +7,7 @@ import {
   Surface,
   RecordCard,
   EmptyState,
+  StatusNotice,
   mobileUI,
 } from "./MobileUI";
 import { useExecutionRead, useExecutionMutation } from "./execution";
@@ -27,6 +28,7 @@ import type {
   DevelopmentMutationResult,
 } from "../../shared/growth/types";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 
 export default function GrowthScreen() {
   const w = useWorkspace();
@@ -89,35 +91,40 @@ function GrowthHome() {
                   ) : undefined
                 }
               />
-              <Surface>
-                <Text style={ui.body}>
-                  Career roles describe development. They never change
-                  application permissions, task acceptance or measured business
-                  outcomes.
-                </Text>
-                <Text style={ui.subtitle}>
-                  Only you and your currently selected mentor can read a plan.
-                  Leadership does not grant access.
-                </Text>
-              </Surface>
-              {!!list.error && (
-                <Text accessibilityRole="alert">{list.error}</Text>
+              <StatusNotice>
+                Only you and your current mentor can read your plan. Career
+                roles describe your development.
+              </StatusNotice>
+              {!!list.error ? (
+                <StatusNotice
+                  tone="error"
+                  action={
+                    <Action
+                      title="Retry development plans"
+                      onPress={() => list.retry()}
+                    />
+                  }
+                >
+                  {list.error}
+                </StatusNotice>
+              ) : (
+                <Action
+                  title="Refresh development plans"
+                  quiet
+                  onPress={() => list.retry()}
+                />
               )}
-              <Action
-                title="Refresh development plans"
-                onPress={() => list.retry()}
-              />
             </View>
           }
           ListEmptyComponent={
-            <EmptyState
-              title={
-                list.ready
-                  ? "No development plans yet"
-                  : "Checking current development access…"
-              }
-              description="Start with an engineering, office or field development plan."
-            />
+            list.error ? undefined : list.ready ? (
+              <EmptyState
+                title="No development plans yet"
+                description="Plans you own or mentor appear here."
+              />
+            ) : (
+              <StatusNotice>Checking development access…</StatusNotice>
+            )
           }
           renderItem={({ item: p }) => (
             <RecordCard
@@ -280,7 +287,7 @@ function Field({
     <View style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
@@ -521,7 +528,7 @@ function PlanEditor({
         </Text>
       )}
       {!!(error || action.error) && (
-        <Text accessibilityRole="alert">{error || action.error}</Text>
+        <StatusNotice tone="error">{error || action.error}</StatusNotice>
       )}
       <Action
         title={
@@ -628,7 +635,9 @@ function MentorReview({
         multiline
         onChange={(nextStep) => setDraft((d) => ({ ...d, nextStep }))}
       />
-      {!!action.error && <Text accessibilityRole="alert">{action.error}</Text>}
+      {!!action.error && (
+        <StatusNotice tone="error">{action.error}</StatusNotice>
+      )}
       <Action
         title={
           action.attempt

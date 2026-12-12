@@ -90,7 +90,7 @@ it("Workload initializes its week after the company timezone resolves across mid
     expect(
       new URLSearchParams(env.paths.at(-1)!.split("?")[1]).get("from"),
     ).toBe("2026-10-19");
-    expect(r.host.textContent).toContain("Read-only · 2026-10-19 – 2026-11-01");
+    expect(r.host.textContent).toContain("19 Oct 2026 – 1 Nov 2026 · Asia/Kolkata");
   } finally {
     await act(async () => r.root.unmount());
   }

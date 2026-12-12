@@ -1,4 +1,4 @@
-import { Surface, SectionHeading, mobileUI } from "./MobileUI";
+import { Surface, ScreenHeading, SectionHeading, StatusNotice, mobileUI } from "./MobileUI";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { NativeImpact, NativeSchedule, NativeTemplates } from "./ExecutionControls";
 import { readNativeDetail } from "./readScopes";
@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -21,6 +21,8 @@ import { canAdmin, canEditTask } from "./taskCollaboration";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
+import { colors, metrics, space, typeScale } from "./mobileTheme";
+import { backOrReplace } from "./backNavigation";
 type TaskChange = Partial<Pick<WorkTask, "title" | "description" | "checklist" | "status">>;
 type Draft = {
   version: number;
@@ -122,16 +124,21 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       clearInterval(timer);
     };
   }, [id, w.company, w.foreground, w.work?.readBasis, w.recordEpoch]);
-  function dateLabel(t: WorkTask) {
-    return t.deadlineMode === "timed" && t.dueAt
-      ? new Intl.DateTimeFormat("en-IN", {
-          timeZone: t.dueTimezone || zone,
-          dateStyle: "medium",
-          timeStyle: "short",
-        }).format(new Date(t.dueAt)) +
-          " · " +
-          (t.dueTimezone || zone)
-      : t.dueDate || "No deadline";
+  function dateLabel(
+    t: Pick<WorkTask, "deadlineMode" | "dueAt" | "dueDate" | "dueTimezone">,
+  ) {
+    if (t.deadlineMode !== "timed" || !t.dueAt) return t.dueDate || "No deadline";
+    const timeZone = t.dueTimezone || zone;
+    try {
+      const formatted = new Intl.DateTimeFormat("en-IN", {
+        timeZone,
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(t.dueAt));
+      return formatted + " · " + timeZone;
+    } catch {
+      return t.dueDate || "Deadline unavailable";
+    }
   }
   function edit(current: WorkTask, change: Omit<Draft, "version">) {
     setDraft((old) => ({ version: current.version, ...old, ...change }));
@@ -208,65 +215,39 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   }
   return (
     <Page safeBottom>
-      <IntelligenceLauncher
-        choices={
-          task && !loading
-            ? [
-                {
-                  label: "Selected task fields",
-                  source: {
-                    kind: "task_fields",
-                    id: task.id,
-                    expectedVersion: task.version,
-                    selectedFieldSet: "narrative",
-                  },
-                },
-                ...(task.comments ?? []).map((c) => ({
-                  label: "Task comment: " + c.body.slice(0, 80),
-                  source: {
-                    kind: "task_comment" as const,
-                    id: c.id,
-                    parentId: task.id,
-                    selectedFieldSet: "body",
-                  },
-                })),
-              ]
-            : []
-        }
-      />
       <Action
-        title="Planning"
-        onPress={() =>
-          router.push({ pathname: "/planning", params: { company: w.company } })
-        }
+        title="‹ Back"
+        disabled={busy}
+        onPress={() => backOrReplace("/(tabs)/work")}
       />
-      <Action
-        title="Measured outcomes"
-        onPress={() =>
-          router.push({ pathname: "/goals", params: { company: w.company } })
-        }
-      />
-      <Action title="‹ Back" disabled={busy} onPress={() => router.back()} />
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
-      {loading || !task ? (
-        <Text style={copyStyle.text}>
-          {loading ? "Checking current task access…" : "Task unavailable."}
+      {loading ? (
+        <Text accessibilityRole="progressbar" style={ui.subtitle}>
+          Checking current task access…
         </Text>
+      ) : !task ? (
+        <Surface>
+          <SectionHeading title="Task unavailable" />
+          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+          <Action title="Check task access again" onPress={() => void load()} />
+        </Surface>
       ) : (
         <View style={copyStyle.stack}>
+          <ScreenHeading title={task.title} eyebrow={task.code} />
           <Surface>
-            <Text style={mobileUI.eyebrow}>Current task</Text>
-            <Text accessibilityRole="header" style={ui.title}>
-              {task.title}
+            <Text style={mobileUI.eyebrow}>
+              {task.status === "todo" ? "To do" : task.status.replaceAll("_", " ")}
             </Text>
-            <Text style={copyStyle.text}>
-              {task.status.replaceAll("_", " ")} · {dateLabel(task)}
-            </Text>
-            <Text style={ui.body}>{task.description}</Text>
+            <Text style={copyStyle.text}>{dateLabel(task)}</Text>
+            {!!task.description && <Text style={ui.body}>{task.description}</Text>}
+            {canReview && (
+              <Text style={ui.subtitle}>This task is ready for your review.</Text>
+            )}
           </Surface>
+          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           {editable && open && (
             <Surface>
               <SectionHeading title="Task details" />
+              <Text style={copyStyle.text}>Task title</Text>
               <TextInput
                 style={ui.input}
                 accessibilityLabel="Task title"
@@ -275,6 +256,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 editable={!busy && !staleDraft}
                 maxLength={240}
               />
+              <Text style={copyStyle.text}>Outcome and context</Text>
               <TextInput
                 style={ui.input}
                 accessibilityLabel="Outcome and context"
@@ -282,6 +264,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 onChangeText={(description) => edit(task, { description })}
                 editable={!busy && !staleDraft}
                 multiline
+                textAlignVertical="top"
               />
             </Surface>
           )}
@@ -299,9 +282,17 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     accessibilityState={{ checked, disabled }}
                     disabled={disabled}
                     onPress={() => edit(task, { checks: { ...draft?.checks, [item.id]: !checked } })}
-                    style={mobileUI.surface}
+                    style={({ pressed }) => [
+                      taskDetailStyles.checkRow,
+                      pressed && mobileUI.pressed,
+                    ]}
                   >
-                    <Text style={copyStyle.text}>{checked ? "☑" : "☐"} {item.text}</Text>
+                    <Text accessible={false} style={taskDetailStyles.check}>
+                      {checked ? "☑" : "☐"}
+                    </Text>
+                    <Text style={[copyStyle.text, taskDetailStyles.checkLabel]}>
+                      {item.text}
+                    </Text>
                   </Pressable>
                 );
               })}
@@ -310,40 +301,18 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           {editable && open && draft && (
             <Surface>
               {staleDraft && (
-                <Text accessibilityRole="alert">This task changed. Discard your draft and review the current task.</Text>
+                <StatusNotice tone="error">
+                  This task changed. Discard your draft and review the current task.
+                </StatusNotice>
               )}
               <Action
                 title="Save changes"
+                primary
                 disabled={busy || staleDraft || !(draft.title ?? task.title).trim()}
                 onPress={() => actOnTask(task, authoredChange(task))}
               />
               <Action title="Discard draft" disabled={busy} onPress={() => retireDraft()} />
             </Surface>
-          )}
-          {!!task.projectId && (
-            <Action
-              title="Open current project"
-              onPress={() =>
-                router.push({
-                  pathname: "/project/[id]",
-                  params: { id: task.projectId!, company: w.company },
-                })
-              }
-            />
-          )}
-          <Action
-            title="Reusable checklist"
-            onPress={() => setExecution("templates")}
-          />
-          <Action
-            title="Dependency impact and current blockers"
-            onPress={() => setExecution("impact")}
-          />
-          {editable && (
-            <Action
-              title="Review task schedule"
-              onPress={() => setExecution("schedule")}
-            />
           )}
           {!!execution && (
             <Sheet
@@ -378,16 +347,23 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               )}
             </Sheet>
           )}
-          <SectionHeading
-            title="Commitment and evidence"
-            description="Current status and original promises remain separate."
-          />
+          <SectionHeading title="Commitment and evidence" />
           <Text style={ui.subtitle}>
             Original commitment:{" "}
-            {task.originalDueAt ||
-              task.originalDueDate ||
-              "No original deadline"}
+            {task.originalDueAt || task.originalDueDate
+              ? dateLabel({
+                  deadlineMode:
+                    task.originalDeadlineMode ??
+                    (task.originalDueAt ? "timed" : "date"),
+                  dueAt: task.originalDueAt,
+                  dueDate: task.originalDueDate,
+                  dueTimezone: task.originalDueTimezone ?? zone,
+                })
+              : "No original deadline"}
           </Text>
+          {task.attachments.length === 0 && (
+            <Text style={ui.subtitle}>No evidence attached yet.</Text>
+          )}
           {task.attachments.map((a) => (
             <Action
               key={a.id}
@@ -424,7 +400,9 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 onPress={() => actOnTask(task, { status: "in_progress" })}
               />
               <Action
-                title="Submit for review / complete"
+                title={
+                  task.requiresApproval ? "Submit for review" : "Complete task"
+                }
                 primary
                 disabled={busy || staleDraft || task.status === "in_review" || !(draft?.title ?? task.title).trim()}
                 onPress={() => actOnTask(task, {
@@ -437,14 +415,17 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           {canReview && (
             <Surface>
               <SectionHeading title="Your review is needed" />
+              <Text style={copyStyle.text}>Review feedback</Text>
               <TextInput
-                placeholderTextColor="#6b7588"
+                placeholderTextColor={colors.secondary}
                 accessibilityLabel="Review feedback"
                 placeholder="Describe the outcome or the changes needed"
                 value={reason}
                 onChangeText={setReason}
                 editable={!busy}
                 maxLength={10000}
+                multiline
+                textAlignVertical="top"
                 style={ui.input}
               />
               <Action
@@ -467,9 +448,84 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               await load();
             }}
           />
-          {!!error && <Text accessibilityRole="alert">{error}</Text>}
+          <Surface>
+            <SectionHeading title="Task tools" />
+            {!!task.projectId && (
+              <Action
+                title="Open current project"
+                onPress={() =>
+                  router.push({
+                    pathname: "/project/[id]",
+                    params: { id: task.projectId!, company: w.company },
+                  })
+                }
+              />
+            )}
+            <Action
+              title="Reusable checklist"
+              onPress={() => setExecution("templates")}
+            />
+            <Action
+              title="Dependency impact and current blockers"
+              onPress={() => setExecution("impact")}
+            />
+            {editable && (
+              <Action
+                title="Review task schedule"
+                onPress={() => setExecution("schedule")}
+              />
+            )}
+            <Action
+              title="Planning"
+              onPress={() =>
+                router.push({ pathname: "/planning", params: { company: w.company } })
+              }
+            />
+            <Action
+              title="Measured outcomes"
+              onPress={() =>
+                router.push({ pathname: "/goals", params: { company: w.company } })
+              }
+            />
+            <IntelligenceLauncher
+              choices={[
+                {
+                  label: "Selected task fields",
+                  source: {
+                    kind: "task_fields",
+                    id: task.id,
+                    expectedVersion: task.version,
+                    selectedFieldSet: "narrative",
+                  },
+                },
+                ...(task.comments ?? []).map((c) => ({
+                  label: "Task comment: " + c.body.slice(0, 80),
+                  source: {
+                    kind: "task_comment" as const,
+                    id: c.id,
+                    parentId: task.id,
+                    selectedFieldSet: "body",
+                  },
+                })),
+              ]}
+            />
+          </Surface>
         </View>
       )}
     </Page>
   );
 }
+
+const taskDetailStyles = StyleSheet.create({
+  checkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: metrics.touch,
+    paddingVertical: space.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  check: { color: colors.accent, fontSize: typeScale.title },
+  checkLabel: { flex: 1, minWidth: 0 },
+});

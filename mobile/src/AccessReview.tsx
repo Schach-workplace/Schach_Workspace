@@ -5,7 +5,16 @@ import { Text, View } from "react-native";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { useRamInput } from "./ramInput";
+import { formatWorkDate } from "./workDates";
 import {
   usePeopleEditorBasis,
   usePeopleRowIDs,
@@ -59,6 +68,7 @@ export default function AccessReview() {
     basis,
   );
   const unknown = action.attempt?.state === "unknown";
+  const decisionError = error || action.error || previewAction.error;
   function update(uid: string, change: Partial<ReviewDecision>) {
     setReview(undefined);
     setDraft({
@@ -114,22 +124,40 @@ export default function AccessReview() {
   }
   return (
     <Page>
-      <Text accessibilityRole="header">Review company access</Text>
-      <Text accessibilityLiveRegion="polite">
-        {error || action.error || previewAction.error}
-      </Text>
+      <ScreenHeading
+        title="Review company access"
+        description="Capture current memberships, review decisions, and confirm the attestation."
+      />
+      {!!decisionError && (
+        <StatusNotice tone="error">{decisionError}</StatusNotice>
+      )}
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text style={copyStyle.text}>Checking current company authority…</Text>
+        {context.error ? (
+          <StatusNotice
+            tone="error"
+            action={
+              context.denied ? undefined : (
+                <Action title="Retry company access" onPress={context.retry} />
+              )
+            }
+          >
+            {context.error}
+          </StatusNotice>
+        ) : (
+          <Text style={mobileUI.secondary} accessibilityRole="progressbar">
+            Checking current company authority…
+          </Text>
+        )}
       </View>
       {unknown ? (
         <>
-          <Text style={copyStyle.text}>
+          <StatusNotice>
             The captured completion may already have succeeded.
-          </Text>
+          </StatusNotice>
           <Action
             title="Retry the same submission"
             disabled={!ready || action.busy}
@@ -147,14 +175,14 @@ export default function AccessReview() {
         <>
           {ready && (
             <>
-              <Text style={copyStyle.text}>
+              <StatusNotice tone="success">
                 Access attestation completed. Handover is recorded separately.
-              </Text>
+              </StatusNotice>
               {done.decisions.map((d) => (
-                <Text key={d.userId}>
+                <Text key={d.userId} style={copyStyle.text}>
                   {context.data?.people.find((p) => p.id === d.userId)?.name ??
                     "Company member"}
-                  : {d.accessOutcome}; handover {d.handoverStatus}
+                  {` · ${d.accessOutcome?.replaceAll("_", " ") ?? "Access reviewed"} · handover ${d.handoverStatus?.replaceAll("_", " ") ?? "not recorded"}`}
                 </Text>
               ))}
               <SessionEffect effect={done.sessionEffect} />
@@ -170,26 +198,30 @@ export default function AccessReview() {
         </>
       ) : (
         <>
-          <Action
-            title="Capture current company memberships"
-            disabled={!ready}
-            onPress={() => {
-              setReview(undefined);
-              setDraft({
-                reason: draft.reason,
-                decisions: initialDecisions(context.data!.people),
-              });
-            }}
-          />
-          <PeopleField
-            label="Review reason"
-            value={draft.reason}
-            onChange={(reason) => {
-              setReview(undefined);
-              setDraft({ ...draft, reason });
-            }}
-            multiline
-          />
+          <Surface>
+            <SectionHeading title="Capture memberships" />
+            <Action
+              title="Capture current company memberships"
+              disabled={!ready}
+              onPress={() => {
+                setReview(undefined);
+                setDraft({
+                  reason: draft.reason,
+                  decisions: initialDecisions(context.data!.people),
+                });
+              }}
+            />
+            <PeopleField
+              label="Review reason"
+              value={draft.reason}
+              onChange={(reason) => {
+                setReview(undefined);
+                setDraft({ ...draft, reason });
+              }}
+              multiline
+            />
+          </Surface>
+          <SectionHeading title="Membership decisions" />
           <PeopleField
             label="Filter reviewed members"
             value={search}
@@ -199,11 +231,12 @@ export default function AccessReview() {
             const p = context.data?.people.find((p) => p.id === d.userId);
             if (!visibleIDs.includes(d.userId)) return null;
             return (
-              <View key={d.userId}>
+              <Surface key={d.userId}>
                 <PeopleProjection current={ready}>
-                  <Text style={copyStyle.text}>
-                    {p?.name} · {p?.role}
-                  </Text>
+                  <SectionHeading
+                    title={p?.name ?? "Company member"}
+                    description={p?.role}
+                  />
                 </PeopleProjection>
                 <PeopleChoice
                   disabled={!ready}
@@ -249,24 +282,28 @@ export default function AccessReview() {
                     onChange={(fields) => update(d.userId, { fields })}
                   />
                 )}
-              </View>
+              </Surface>
             );
           })}
           <Text style={copyStyle.text}>
             Filtered members remain in the complete captured review.
           </Text>
           {draft.decisions.some((d) => d.action === "revoke_access") && (
-            <>
-              <Text style={copyStyle.text}>{directRevocationCopy}</Text>
+            <Surface>
+              <SectionHeading
+                title="Confirm access revocation"
+                description={directRevocationCopy}
+              />
               <Action
                 title="I confirm the explicit company access revocations"
                 selected={confirmed}
                 onPress={() => setConfirmed(!confirmed)}
               />
-            </>
+            </Surface>
           )}
           <Action
             title="Preview access decisions"
+            primary={!current}
             disabled={
               !ready ||
               previewAction.busy ||
@@ -277,7 +314,8 @@ export default function AccessReview() {
             onPress={() => void preview()}
           />
           {current && (
-            <>
+            <Surface>
+              <SectionHeading title="Reviewed decisions" />
               <Text style={copyStyle.text}>
                 Captured review version {current.version}. Pending departures do
                 not certify a completed handover.
@@ -294,19 +332,43 @@ export default function AccessReview() {
                 }
                 onPress={() => void complete()}
               />
-            </>
+            </Surface>
           )}
         </>
       )}
       {history.ready && (
         <>
-          <Text accessibilityRole="header">Review history</Text>
-          {history.data?.items.map((r) => (
-            <Text key={r.id}>
-              {r.reason} · {r.state} · {r.completedAt || r.createdAt}
-            </Text>
-          ))}
+          <SectionHeading title="Review history" />
+          {!history.data?.items.length ? (
+            <EmptyState
+              title="No reviews recorded."
+              description="Completed and previous reviews will appear here."
+            />
+          ) : (
+            history.data.items.map((r) => (
+              <Surface key={r.id}>
+                <Text style={mobileUI.recordTitle}>{r.reason}</Text>
+                <Text style={mobileUI.secondary}>
+                  {r.state} ·{" "}
+                  {formatWorkDate(
+                    r.completedAt || r.createdAt,
+                    w.work?.company.timezone,
+                  )}
+                </Text>
+              </Surface>
+            ))
+          )}
         </>
+      )}
+      {!!history.error && !history.denied && (
+        <StatusNotice
+          tone="error"
+          action={
+            <Action title="Retry review history" onPress={history.retry} />
+          }
+        >
+          {history.error}
+        </StatusNotice>
       )}
     </Page>
   );

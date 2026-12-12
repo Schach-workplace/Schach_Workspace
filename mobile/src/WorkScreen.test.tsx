@@ -28,7 +28,9 @@ vi.mock("./TaskCsv", () => ({
     ),
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
-vi.mock("expo-router", () => ({ router: { push: vi.fn(), back: vi.fn() } }));
+vi.mock("expo-router", () => ({
+  router: { push: vi.fn(), back: vi.fn(), canGoBack: vi.fn(), replace: vi.fn() },
+}));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
 }));
@@ -213,6 +215,18 @@ afterEach(() => {
   clearAllDrafts();
   clearAllBusinessAttempts();
 });
+it("uses history for task Back and falls back to Work for a cold task link", async () => {
+  const { router } = await import("expo-router");
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  vi.mocked(router.canGoBack).mockReturnValueOnce(true);
+  await click("‹ Back");
+  expect(router.back).toHaveBeenCalledOnce();
+  expect(router.replace).not.toHaveBeenCalled();
+  vi.mocked(router.canGoBack).mockReturnValueOnce(false);
+  await click("‹ Back");
+  expect(router.replace).toHaveBeenCalledWith("/(tabs)/work");
+  expect(router.back).toHaveBeenCalledOnce();
+});
 it("keeps creation out of the list and supports search/status filters", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
@@ -304,7 +318,7 @@ it("requires reviewing changed task details before a versioned write", async () 
   await act(async () =>
     root.render(createElement(TaskDetailScreen, { id: "open" })),
   );
-  await click("Submit for review / complete");
+  await click("Complete task");
   expect(state.request).toHaveBeenCalledTimes(2);
   expect(state.request.mock.calls[0][0]).toContain("/tasks/");
   expect(state.request.mock.calls[0][1]).toBeUndefined();
@@ -347,7 +361,8 @@ it("saves checklist completion, requests changes, then accepts the resubmitted t
   await click("Inspect the signed handover");
   expect(container.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
   expect(writes).toHaveLength(0);
-  await click("Submit for review / complete");
+  expect(container.textContent).not.toContain("Complete task");
+  await click("Submit for review");
   expect(writes[0]).toMatchObject({
     version: 1,
     status: "in_review",
@@ -370,7 +385,7 @@ it("saves checklist completion, requests changes, then accepts the resubmitted t
 
   await open("member", "me", "resubmission");
   expect(container.querySelector('[role="checkbox"]')?.getAttribute("aria-checked")).toBe("true");
-  await click("Submit for review / complete");
+  await click("Submit for review");
   await open("ceo", "leader", "leader");
   await click("Accept work");
   expect(writes[3]).toMatchObject({ version: 4, decision: "approve" });
@@ -392,7 +407,7 @@ it("keeps an already submitted A write separate from B after a fast route jump",
       createElement(TaskDetailScreen, { key: "company:me:A", id: "open" }),
     ),
   );
-  await click("Submit for review / complete");
+  await click("Complete task");
   expect(finish).toBeTypeOf("function");
   await act(async () =>
     root.render(

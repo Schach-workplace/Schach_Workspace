@@ -13,9 +13,10 @@ function container({ children }: any) {
   return createElement("div", {}, children);
 }
 vi.mock("./client", () => ({
-  client: { request: async () => ({ conversations: [] }) },
+  client: { request: (path: string) => ws.request(path) },
 }));
 const ws = vi.hoisted(() => ({
+  request: async (_path: string): Promise<unknown> => ({ conversations: [] }),
   refresh: (() => Promise.resolve()) as () => Promise<void>,
   conversations: [] as any[],
   selected: vi.fn(),
@@ -59,7 +60,7 @@ vi.mock("react-native", () => ({
     createElement("input", {
       "aria-label": accessibilityLabel,
       value,
-      onChange: (e: any) => onChangeText(e.target.value),
+      onInput: (e: any) => onChangeText(e.target.value),
     }),
   FlatList: ({
     refreshControl,
@@ -96,7 +97,7 @@ it("renders direct, group and channel creation without raw native text children"
       expect(b).toBeTruthy();
       b!.click();
     });
-  await click("＋ New");
+  await click("New conversation");
   for (const kind of ["Group", "Channel", "Direct message"]) {
     const button = [...host.querySelectorAll("button")].find(
       (b) => b.textContent?.toLowerCase() === kind.toLowerCase(),
@@ -201,6 +202,62 @@ it("keeps discovery controls and secondary navigation inside the scrollable conv
     ).toBeTruthy();
     expect(list.textContent).toContain("Search & saved messages");
   } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows a pending message search until a failure can be retried for the same query", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previousRequest = ws.request;
+  let rejectSearch: (error: Error) => void = () => {};
+  let searchesStarted = 0;
+  const request = vi.fn(async (path: string) => {
+    if (path.endsWith("/communication/attention")) return { conversations: [] };
+    if (++searchesStarted === 1) {
+      return new Promise<never>((_resolve, reject) => {
+        rejectSearch = reject;
+      });
+    }
+    return {
+      messages: [
+        { id: "m", conversationId: "chat", body: "Recovered result" },
+      ],
+    };
+  });
+  ws.request = request;
+  const press = async (title: string) => {
+    const action = [...host.querySelectorAll("button")].find(
+      (button) => button.textContent === title,
+    );
+    expect(action).toBeTruthy();
+    await act(async () => action!.click());
+  };
+  try {
+    await act(async () => root.render(<ConnectList />));
+    await press("Search & saved messages");
+    const input = host.querySelector<HTMLInputElement>(
+      'input[aria-label="Search authorized messages"]',
+    )!;
+    await act(async () => {
+      input.value = "result";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("Search");
+    expect(host.textContent).toContain("Checking messages…");
+    expect(host.textContent).not.toContain("No accessible messages.");
+    await act(async () => rejectSearch(new Error("Network unavailable")));
+    expect(host.textContent).toContain("Network unavailable");
+    await press("Retry message search");
+    const searches = request.mock.calls.filter(([path]) => path.includes("?q="));
+    expect(searches).toEqual([
+      ["/companies/c/communication/search?q=result"],
+      ["/companies/c/communication/search?q=result"],
+    ]);
+    expect(host.textContent).toContain("Recovered result");
+  } finally {
+    ws.request = previousRequest;
     await act(async () => root.unmount());
   }
 });

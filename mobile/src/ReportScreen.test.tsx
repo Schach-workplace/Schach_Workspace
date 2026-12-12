@@ -50,7 +50,8 @@ vi.mock("./execution", () => ({
 vi.mock("./ExecutionControls", () => ({ ExecutionStatus: () => null }));
 vi.mock("./ReportControls", () => ({
   ReportChoice: () => null,
-  ReportField: () => null,
+  ReportField: ({ label }: { label: string }) =>
+    createElement("input", { "aria-label": label }),
 }));
 vi.mock("./Media", () => ({ default: { downloadPath: vi.fn() } }));
 vi.mock("./client", () => ({ client: { generation: 0 } }));
@@ -62,7 +63,9 @@ vi.mock("./HistoricalReports", () => ({
 vi.mock("./SavedReports", () => ({
   default: () => createElement("span", {}, "Saved definition view"),
 }));
-vi.mock("expo-router", () => ({ router: { push: h.push, back: vi.fn() } }));
+vi.mock("expo-router", () => ({
+  router: { push: h.push, back: vi.fn(), canGoBack: vi.fn(() => false), replace: vi.fn() },
+}));
 vi.mock("./ConnectUI", () => ({
   ui: {},
   Action: ({ title, onPress }: any) =>
@@ -126,9 +129,14 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
     expect(node.textContent).toContain(
       "later task changes can change these values",
     );
-    expect(node.textContent).toContain(
-      "Commitments 1 · Accepted 0 · Overdue 1",
-    );
+    expect(node.textContent).toContain("Delivery summary");
+    expect(node.textContent).toContain("Commitments1");
+    expect(node.textContent).toContain("Accepted0");
+    expect(node.textContent).toContain("Overdue1");
+    expect(node.querySelector('input[aria-label="Report start date"]')).toBeNull();
+    await click("Report dates and filters");
+    expect(node.querySelector('input[aria-label="Report start date"]')).toBeTruthy();
+    await click("Hide report filters");
     await click("Exceptions");
     expect(h.read).toHaveBeenCalledWith(
       expect.stringContaining("snapshot=report-1&tab=exceptions"),
@@ -160,6 +168,28 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
   } finally {
     h.w.foreground = true;
     h.snapshot = "report-1";
+    await act(async () => root.unmount());
+  }
+});
+
+it("returns a cold snapshot link to the company's report list", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const { router } = await import("expo-router");
+  try {
+    await act(async () => root.render(<ReportScreen id="snapshot" />));
+    await act(async () =>
+      [...node.querySelectorAll("button")]
+        .find((button) => button.textContent === "‹ Back")!
+        .click(),
+    );
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/reports",
+      params: { company: "co" },
+    });
+    expect(router.back).not.toHaveBeenCalled();
+  } finally {
     await act(async () => root.unmount());
   }
 });

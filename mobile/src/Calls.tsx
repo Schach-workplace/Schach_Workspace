@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { NativeModules, Platform, Text, View } from "react-native";
+import { NativeModules, Platform, ScrollView, Text, View } from "react-native";
 import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
@@ -18,6 +18,9 @@ import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { useWorkspace, type CallConnection } from "./Workspace";
 import { copy as copyStyle } from "./copy";
+import { Action, ui } from "./ConnectUI";
+import { ScreenHeading, Surface, mobileUI } from "./MobileUI";
+import { colors, metrics, space } from "./mobileTheme";
 
 export type CallKind = "audio" | "video";
 
@@ -153,33 +156,52 @@ function Tracks({ kind }: { kind: string }) {
     (lastMicrophoneError && `Microphone: ${lastMicrophoneError.message}`) ||
     (lastCameraError && `Camera: ${lastCameraError.message}`) ||
     "";
+  const visibleTracks = tracks.filter(isTrackReference);
   return (
     <View style={copyStyle.stack}>
-      {tracks.filter(isTrackReference).map((t) => (
-        <VideoTrack
-          key={t.publication.trackSid}
-          trackRef={t}
-          style={{ height: 220 }}
-        />
-      ))}
-      <Button
-        disabled={!!toggling}
-        title={isMicrophoneEnabled ? "Mute microphone" : "Unmute microphone"}
-        onPress={() => void toggle("microphone")}
-      />
-      {kind === "video" && (
+      {visibleTracks.length > 0 && (
+        <ScrollView
+          horizontal
+          contentContainerStyle={{ gap: space.sm }}
+          accessibilityLabel="Call video feeds"
+        >
+          {visibleTracks.map((t) => (
+            <VideoTrack
+              key={t.publication.trackSid}
+              trackRef={t}
+              style={{ width: 168, aspectRatio: 4 / 3 }}
+            />
+          ))}
+        </ScrollView>
+      )}
+      <View style={ui.row}>
         <Button
           disabled={!!toggling}
-          title={isCameraEnabled ? "Stop camera" : "Start camera"}
-          onPress={() => void toggle("camera")}
+          title={isMicrophoneEnabled ? "Mute microphone" : "Unmute microphone"}
+          onPress={() => void toggle("microphone")}
         />
+        {kind === "video" && (
+          <Button
+            disabled={!!toggling}
+            title={isCameraEnabled ? "Stop camera" : "Start camera"}
+            onPress={() => void toggle("camera")}
+          />
+        )}
+        <Button title="Use speaker" onPress={() => output("speaker")} />
+        <Button
+          title="Use headset / earpiece"
+          onPress={() => output("earpiece")}
+        />
+      </View>
+      {!!deviceError && (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          style={ui.error}
+        >
+          {deviceError}
+        </Text>
       )}
-      <Button title="Use speaker" onPress={() => output("speaker")} />
-      <Button
-        title="Use headset / earpiece"
-        onPress={() => output("earpiece")}
-      />
-      {!!deviceError && <Text accessibilityRole="alert">{deviceError}</Text>}
     </View>
   );
 }
@@ -218,25 +240,28 @@ export function ActiveCall() {
       onError={(e) => w.setError(e.message)}
     >
       <PrivacyCallState />
-      <View style={{ padding: 12, backgroundColor: "#e6f4ee" }}>
-        <Text style={copyStyle.text}>
-          Active {connection.call.kind} call · Recording off
+      <View style={callStyles.active}>
+        <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+          Active {connection.call.kind} call
         </Text>
+        <Text style={mobileUI.secondary}>Recording off</Text>
         {w.foreground && <Tracks kind={connection.call.kind} />}
-        <Button title="Leave call" onPress={leave} />
-        <Button
-          title="End call for everyone"
-          onPress={() =>
-            void client
-              .request(
-                `/companies/${w.company}/calls/${connection.call.id}/end`,
-                "POST",
-                { expectedVersion: connection.call.version },
-              )
-              .then(() => w.setCall(null))
-              .catch((e) => w.setError(e.message))
-          }
-        />
+        <View style={ui.row}>
+          <Button title="Leave call" onPress={leave} />
+          <Button
+            title="End call for everyone"
+            onPress={() =>
+              void client
+                .request(
+                  `/companies/${w.company}/calls/${connection.call.id}/end`,
+                  "POST",
+                  { expectedVersion: connection.call.version },
+                )
+                .then(() => w.setCall(null))
+                .catch((e) => w.setError(e.message))
+            }
+          />
+        </View>
       </View>
     </LiveKitRoom>
   );
@@ -246,8 +271,10 @@ export function CallConversationPicker() {
   const w = useWorkspace();
   const rows = w.conversations.filter((c) => !c.archived);
   return (
-    <View style={copyStyle.stack}>
-      <Text style={copyStyle.text}>Conversation to call</Text>
+    <Surface>
+      <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+        Conversation to call
+      </Text>
       {rows.length === 0 && (
         <Text style={copyStyle.text}>
           No conversations are available yet. Start or join one in Chats.
@@ -268,7 +295,7 @@ export function CallConversationPicker() {
           onPress={w.loadMoreConversations}
         />
       )}
-    </View>
+    </Surface>
   );
 }
 
@@ -290,6 +317,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
     conversationId: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const requesting = useRef(false);
   const loadSequence = useRef(0);
   const scope = callScope(
     client.endpoint,
@@ -341,6 +369,8 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   }
 
   async function run(attempt: PendingCall) {
+    if (requesting.current) return;
+    requesting.current = true;
     setBusy(true);
     setConflict(null);
     setPendingCall(attempt);
@@ -360,6 +390,21 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
     } catch (e) {
       w.setError(message(e));
     } finally {
+      requesting.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function joinAvailable(id: string, kind: string) {
+    if (requesting.current || w.call || !w.device) return;
+    requesting.current = true;
+    setBusy(true);
+    try {
+      await join(id, kind);
+    } catch (error) {
+      w.setError(message(error));
+    } finally {
+      requesting.current = false;
       setBusy(false);
     }
   }
@@ -417,11 +462,23 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   }, [focused, w.company, w.selected, w.call?.call.id]);
 
   const canStart = !busy && !w.call && !!w.device && !!w.selected;
+  const activeCalls = available.filter((call) => call.state === "active");
+  const status = busy
+    ? "Connecting to your call…"
+    : !activeCalls.length && !loadError
+      ? read.key === readKey
+        ? "No calls in progress."
+        : "Checking for calls in progress…"
+      : "";
   return (
     <View style={copyStyle.stack}>
+      <ScreenHeading title="Calls" />
       <CallConversationPicker />
       {!w.device && (
-        <View style={copyStyle.stack}>
+        <Surface>
+          <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+            Register this device for calls
+          </Text>
           <Text style={copyStyle.text}>
             This device is not registered for calls yet. Calls need a registered
             device so the server can issue a call token for it.
@@ -436,11 +493,15 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
             title="Open Account"
             onPress={() => router.push("/account")}
           />
-        </View>
+        </Surface>
       )}
       {pending && (
-        <View accessibilityRole="alert">
-          <Text style={copyStyle.text}>
+        <View style={callStyles.recovery}>
+          <Text
+            style={copyStyle.text}
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+          >
             Your {pending.kind} call in {title(pending.conversationId)} did not
             start. Retrying sends the same call request again.
           </Text>
@@ -453,8 +514,10 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
               .
             </Text>
           )}
-          <Button
-            disabled={busy || !!w.call || !w.device}
+          <Action
+            primary
+            busy={busy}
+            disabled={!!w.call || !w.device}
             title={`Retry ${pending.kind} call`}
             onPress={() => void run(pending)}
           />
@@ -469,42 +532,66 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
         </View>
       )}
       {w.selected ? (
-        <View style={copyStyle.stack}>
-          <Button
-            disabled={!canStart}
-            title="Audio call"
-            onPress={() => start("audio")}
-          />
-          <Button
-            disabled={!canStart}
-            title="Video call"
-            onPress={() => start("video")}
-          />
-          {available
-            .filter((c) => c.state === "active")
-            .map((c) => (
-              <Button
-                key={c.id}
-                disabled={busy || !!w.call || !w.device}
-                title={`Join ${c.kind} call`}
-                onPress={() =>
-                  void join(c.id, c.kind).catch((e) => w.setError(message(e)))
-                }
-              />
-            ))}
+        <Surface>
+          <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+            Call {title(w.selected)}
+          </Text>
+          <View style={ui.row}>
+            <Button
+              disabled={!canStart}
+              title="Audio call"
+              onPress={() => start("audio")}
+            />
+            <Button
+              disabled={!canStart}
+              title="Video call"
+              onPress={() => start("video")}
+            />
+          </View>
+          {!!status && (
+            <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+              {status}
+            </Text>
+          )}
+          {activeCalls.map((c) => (
+            <Button
+              key={c.id}
+              disabled={busy || !!w.call || !w.device}
+              title={`Join ${c.kind} call`}
+              onPress={() => void joinAvailable(c.id, c.kind)}
+            />
+          ))}
           <Button title="Refresh active calls" onPress={() => void load()} />
-          {!!loadError && <Text style={copyStyle.text}>{loadError}</Text>}
-        </View>
+          {!!loadError && (
+            <Text
+              style={ui.error}
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+            >
+              {loadError}
+            </Text>
+          )}
+        </Surface>
       ) : (
         <Text style={copyStyle.text}>
           Choose a conversation above to start or join a call.
         </Text>
       )}
-      <Text style={copyStyle.text}>
-        Recording is off. Active-call audio uses the native audio session and
-        Android foreground service. Background, headset and network behavior
-        must pass device validation before rollout.
-      </Text>
+      <Text style={mobileUI.secondary}>Workspace does not record calls.</Text>
     </View>
   );
 }
+
+const callStyles = {
+  active: {
+    padding: space.md,
+    gap: space.sm,
+    backgroundColor: colors.successSurface,
+  },
+  recovery: {
+    padding: space.md,
+    gap: space.sm,
+    backgroundColor: colors.errorSurface,
+    borderRadius: metrics.radius,
+  },
+} as const;

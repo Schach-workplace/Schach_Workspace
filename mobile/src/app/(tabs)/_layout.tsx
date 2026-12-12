@@ -142,7 +142,7 @@ export default function Layout() {
           tabBarButtonTestID: "workspace-tab-inbox",
           tabBarBadge: tabBadge(unread),
           tabBarAccessibilityLabel: unread
-            ? `Inbox, ${unread} unread notifications`
+            ? `Inbox, ${unread} unread ${unread === 1 ? "notification" : "notifications"}`
             : "Inbox",
         }}
       />

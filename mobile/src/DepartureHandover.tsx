@@ -6,6 +6,13 @@ import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
+import {
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import { client } from "./client";
 import {
@@ -62,13 +69,17 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
     }
   }
   return (
-    <View style={copyStyle.stack}>
-      <Text accessibilityRole="header">Revoke company access</Text>
-      <Text style={copyStyle.text}>{directRevocationCopy}</Text>
-      <Text accessibilityLiveRegion="polite">
-        {error}
-        {done ? "Company access revoked. Handover was not performed." : ""}
-      </Text>
+    <Surface>
+      <SectionHeading
+        title="Revoke company access"
+        description={directRevocationCopy}
+      />
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {done && (
+        <StatusNotice tone="success">
+          Company access revoked. Handover was not performed.
+        </StatusNotice>
+      )}
       <Action
         title="I confirm revocation with responsibilities retained"
         selected={confirmed}
@@ -86,7 +97,7 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
         }
         onPress={() => void revoke()}
       />
-    </View>
+    </Surface>
   );
 }
 export default function DepartureHandover({ userId }: { userId: string }) {
@@ -127,6 +138,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
   const presented = view?.basis === basis ? view.value : undefined;
   const current = ready ? presented : undefined;
   const unknown = action.attempt?.state === "unknown";
+  const departureError = error || action.error || previewAction.error;
   async function preview(empty = false) {
     previewAction.abandon();
     try {
@@ -167,23 +179,45 @@ export default function DepartureHandover({ userId }: { userId: string }) {
   }
   return (
     <Page>
-      <Text accessibilityRole="header">Review company departure</Text>
-      <Text style={copyStyle.text}>{departureStages.join(" → ")}</Text>
-      <Text accessibilityLiveRegion="polite">
-        {error || action.error || previewAction.error}
-      </Text>
+      <ScreenHeading
+        title="Review company departure"
+        description="Inspect current responsibilities and review the handover before confirming departure."
+        eyebrow={
+          done || unknown
+            ? undefined
+            : `Step ${stage + 1} of ${departureStages.length} · ${departureStages[stage]}`
+        }
+      />
+      {!!departureError && (
+        <StatusNotice tone="error">{departureError}</StatusNotice>
+      )}
       <View
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={{ opacity: ready ? 0 : 1 }}
       >
-        <Text style={copyStyle.text}>Checking current company access…</Text>
+        {context.error ? (
+          <StatusNotice
+            tone="error"
+            action={
+              context.denied ? undefined : (
+                <Action title="Retry company access" onPress={context.retry} />
+              )
+            }
+          >
+            {context.error}
+          </StatusNotice>
+        ) : (
+          <Text style={mobileUI.secondary} accessibilityRole="progressbar">
+            Checking current company access…
+          </Text>
+        )}
       </View>
       {unknown ? (
         <>
-          <Text style={copyStyle.text}>
+          <StatusNotice>
             The original reviewed departure may already have completed.
-          </Text>
+          </StatusNotice>
           <Action
             title="Retry the same submission"
             disabled={!ready || action.busy}
@@ -201,39 +235,51 @@ export default function DepartureHandover({ userId }: { userId: string }) {
         <>
           {ready && (
             <>
-              <Text style={copyStyle.text}>
+              <StatusNotice tone="success">
                 Reviewed company departure completed.
-              </Text>
+              </StatusNotice>
               <SessionEffect effect={done.sessionEffect} />
             </>
           )}
         </>
       ) : (
         <>
-          <PeopleField
-            label="Departure reason"
-            value={draft.reason}
-            multiline
-            onChange={(reason) => {
-              setView(undefined);
-              setDraft({ ...draft, reason });
-            }}
-          />
-          <Action
-            title="Inspect current obligations"
-            disabled={!ready || !draft.reason.trim() || previewAction.busy}
-            onPress={() => void preview(true)}
-          />
+          <Surface>
+            <SectionHeading title="Departure details" />
+            <PeopleField
+              label="Departure reason"
+              value={draft.reason}
+              multiline
+              onChange={(reason) => {
+                setView(undefined);
+                setDraft({ ...draft, reason });
+              }}
+            />
+            <Action
+              title="Inspect current obligations"
+              primary={!presented}
+              disabled={!ready || !draft.reason.trim() || previewAction.busy}
+              onPress={() => void preview(true)}
+            />
+          </Surface>
           {presented && (
             <>
-              <Text accessibilityRole="header">Live responsibilities</Text>
+              <SectionHeading
+                title="Live responsibilities"
+                description="Choose an eligible replacement for each open responsibility."
+              />
               {presented.liveItems.map((item) => (
-                <View key={item.kind + item.sourceId}>
+                <Surface key={item.kind + item.sourceId}>
                   <PeopleProjection current={ready}>
-                    <Text style={copyStyle.text}>
-                      {item.title} · {replacementLabel(item.kind)} ·{" "}
-                      {item.state}
-                    </Text>
+                    <SectionHeading
+                      title={item.title}
+                      description={[
+                        replacementLabel(item.kind),
+                        item.state?.replaceAll("_", " "),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    />
                   </PeopleProjection>
                   <PeopleChoice
                     disabled={!ready}
@@ -321,38 +367,46 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                       }}
                     />
                   )}
-                </View>
+                </Surface>
               ))}
               <PeopleProjection current={ready}>
-                <Text accessibilityRole="header">
-                  Retained accepted history
-                </Text>
-                <Text style={copyStyle.text}>
-                  {presented.retainedHistory.tasks ?? 0} accepted or cancelled
-                  tasks retain historical ownership and reviewers.
-                </Text>
-                <Text style={copyStyle.text}>
-                  {presented.retainedHistory.milestones ?? 0} accepted
-                  milestones and {presented.retainedHistory.projects ?? 0}{" "}
-                  completed or archived projects remain unchanged.
-                </Text>
-                {presented.unresolved.map((u, i) => (
-                  <View key={i}>
-                    <Text style={copyStyle.text}>{u.message}</Text>
-                    {!!u.projectId && (
-                      <Action
-                        title="Open project for authorized request changes"
-                        onPress={() =>
-                          router.push({
-                            pathname: "/project/[id]",
-                            params: { id: u.projectId!, company: w.company },
-                          })
-                        }
-                      />
-                    )}
-                  </View>
-                ))}
-                <SessionEffect effect={presented.sessionEffect} />
+                <Surface>
+                  <SectionHeading title="Retained accepted history" />
+                  <Text style={copyStyle.text}>
+                    {presented.retainedHistory.tasks ?? 0} accepted or cancelled
+                    tasks retain historical ownership and reviewers.
+                  </Text>
+                  <Text style={copyStyle.text}>
+                    {presented.retainedHistory.milestones ?? 0} accepted
+                    milestones and {presented.retainedHistory.projects ?? 0}{" "}
+                    completed or archived projects remain unchanged.
+                  </Text>
+                  {presented.unresolved.map((u, i) => (
+                    <StatusNotice
+                      key={i}
+                      tone="error"
+                      action={
+                        u.projectId ? (
+                          <Action
+                            title="Open project for authorized request changes"
+                            onPress={() =>
+                              router.push({
+                                pathname: "/project/[id]",
+                                params: {
+                                  id: u.projectId!,
+                                  company: w.company,
+                                },
+                              })
+                            }
+                          />
+                        ) : undefined
+                      }
+                    >
+                      {u.message}
+                    </StatusNotice>
+                  ))}
+                  <SessionEffect effect={presented.sessionEffect} />
+                </Surface>
               </PeopleProjection>
               <Action
                 title="Review selected replacements"
@@ -360,12 +414,11 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                 onPress={() => void preview()}
               />
               {presented.readyToApply && stage >= 2 && (
-                <>
-                  <Text style={copyStyle.text}>
-                    Leave this company after transferring the reviewed
-                    responsibilities. Existing account sessions will end; other
-                    company memberships remain.
-                  </Text>
+                <Surface>
+                  <SectionHeading
+                    title="Confirm reviewed departure"
+                    description="Leave this company after transferring the reviewed responsibilities. Existing account sessions will end. Other company memberships remain."
+                  />
                   <Action
                     title="I confirm the reviewed company departure"
                     selected={confirmed}
@@ -380,7 +433,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
                     disabled={!ready || !confirmed || action.busy}
                     onPress={() => void apply()}
                   />
-                </>
+                </Surface>
               )}
             </>
           )}

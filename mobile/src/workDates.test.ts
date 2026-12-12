@@ -1,5 +1,16 @@
 import { expect, it } from "vitest";
-import { companyDate, shiftDate, workDeadline } from "./workDates";
+import {
+  companyDate,
+  formatWorkDate,
+  shiftDate,
+  workDeadline,
+} from "./workDates";
+it("keeps a date-only deadline on the same day and shows a timed deadline in its zone", () => {
+  expect(formatWorkDate("2026-10-10", "Asia/Kolkata")).toBe("10 Oct 2026");
+  expect(formatWorkDate("2026-10-10T20:00:00Z", "Asia/Kolkata")).toMatch(
+    /^11 Oct 2026.*1:30.*Asia\/Kolkata$/,
+  );
+});
 it("uses company date and safe date shortcuts across UTC midnight/month end", () => {
   expect(companyDate(new Date("2026-10-10T20:00:00Z"), "Asia/Kolkata")).toBe(
     "2026-10-11",

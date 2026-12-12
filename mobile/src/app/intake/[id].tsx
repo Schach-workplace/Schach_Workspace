@@ -15,13 +15,22 @@ export default function IntakeRoute() {
     }, []),
   );
   if (!focused) return null;
-  if (w.restoring) return <Text style={copyStyle.text}>Checking session…</Text>;
+  if (w.restoring)
+    return (
+      <Text accessibilityRole="progressbar" style={copyStyle.text}>
+        Checking session…
+      </Text>
+    );
   if (!w.session) return <Redirect href="/login" />;
   if (w.company !== p.company) return <Redirect href="/(tabs)/work" />;
   if (!w.foreground || !w.work)
-    return <Text style={copyStyle.text}>Checking current company access…</Text>;
+    return (
+      <Text accessibilityRole="progressbar" style={copyStyle.text}>
+        Checking current company access…
+      </Text>
+    );
   return (
-    <Page>
+    <Page safeBottom>
       <IntakeQueue
         key={[w.company, w.session.user.id, w.policyEpoch, p.id].join(":")}
         initialId={p.id}

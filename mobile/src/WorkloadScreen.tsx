@@ -1,10 +1,18 @@
-import { ScreenHeading, mobileUI } from "./MobileUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
-import { companyDate, shiftDate } from "./workDates";
+import { companyDate, formatWorkDate, shiftDate } from "./workDates";
 import type { PlanningView } from "../../shared/planning/types";
 // Read-only Workload: the same /planning/summary read the browser Workload
 // (PlanningView) uses. It shows exactly what the server returns for the
@@ -74,21 +82,19 @@ export default function WorkloadScreen() {
   const content = () => {
     if (summary.denied)
       return (
-        <View style={mobileUI.surface}>
-          <Text style={ui.error} accessibilityRole="alert">
-            {"Access denied: your current role cannot view workload for this scope. " +
-              (summary.error ?? "")}
-          </Text>
-        </View>
+        <StatusNotice tone="error">
+          {"Access denied: your current role cannot view workload for this scope. " +
+            (summary.error ?? "")}
+        </StatusNotice>
       );
     if (summary.error)
       return (
-        <View style={mobileUI.surface}>
-          <Text style={ui.error} accessibilityRole="alert">
-            {summary.error}
-          </Text>
-          <Action title="Retry workload" onPress={summary.retry} />
-        </View>
+        <StatusNotice
+          tone="error"
+          action={<Action title="Retry workload" onPress={summary.retry} />}
+        >
+          {summary.error}
+        </StatusNotice>
       );
     if (!view)
       return (
@@ -98,20 +104,27 @@ export default function WorkloadScreen() {
       );
     if (!view.coverage.visibleTasks && !people.length)
       return (
-        <Text style={ui.subtitle}>
-          No visible work or recorded capacity in this period.
-        </Text>
+        <EmptyState
+          title="No visible work or recorded capacity in this period."
+          description="Try a different week, owner or department."
+        />
       );
     return (
       <>
-        <Text style={ui.metadata}>{view.methodDescription}</Text>
-        <Text style={ui.metadata}>
-          {`${view.coverage.visibleTasks} visible tasks · ${hours(view.coverage.uniqueSelectedRemainingHours)} remaining · ${view.coverage.undated} undated · ${view.coverage.recordedZeroEstimate} without estimate · ${view.coverage.missingOwner} without owner`}
-        </Text>
+        <Surface>
+          <SectionHeading title="Workload summary" />
+          <Text style={mobileUI.sectionTitle}>
+            {`${view.coverage.visibleTasks} visible tasks · ${hours(view.coverage.uniqueSelectedRemainingHours)} remaining`}
+          </Text>
+          <Text style={ui.subtitle}>{view.methodDescription}</Text>
+          <Text style={ui.metadata}>
+            {`${view.coverage.undated} undated · ${view.coverage.recordedZeroEstimate} without estimate · ${view.coverage.missingOwner} without owner`}
+          </Text>
+        </Surface>
         {view.weeks.map((week) => (
           <View key={week.from} style={mobileUI.surface}>
             <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-              {`Week ${week.selectedFrom} – ${week.selectedTo}${week.partial ? " (partial)" : ""}`}
+              {`Week ${formatWorkDate(week.selectedFrom)} – ${formatWorkDate(week.selectedTo)}${week.partial ? " (partial)" : ""}`}
             </Text>
             <Text style={ui.subtitle}>
               {`${hours(week.remainingHours)} remaining · ${hours(week.positiveCapacityHours)} capacity · ${utilization(week.utilization)}`}
@@ -143,93 +156,16 @@ export default function WorkloadScreen() {
           </View>
         ))}
         <Text style={ui.metadata}>
-          {`Times in ${view.timezone} · generated ${view.generatedAt}`}
+          {`Generated ${formatWorkDate(view.generatedAt, view.timezone)}`}
         </Text>
       </>
     );
   };
   return (
-    <Page scroll={false}>
-      <ScreenHeading
-        title="Workload"
-        description={`Read-only · ${from} – ${to}`}
-      />
-      <View style={ui.row}>
-        <Action title="Previous" onPress={() => setFrom(shiftDate(from, -7))} />
-        <Action
-          title="This week"
-          onPress={() => setFrom(weekOf(companyDate(new Date(), zone)))}
-        />
-        <Action title="Next" onPress={() => setFrom(shiftDate(from, 7))} />
-        <Action
-          title={weeks === 2 ? "4 weeks" : "2 weeks"}
-          onPress={() => setWeeks(weeks === 2 ? 4 : 2)}
-        />
-      </View>
-      <View style={ui.row}>
-        <Action
-          title={"Owner: " + (owner?.name ?? "Everyone")}
-          selected={choosing === "owner"}
-          onPress={() => setChoosing(choosing === "owner" ? "" : "owner")}
-        />
-        <Action
-          title={"Department: " + (department?.name ?? "All departments")}
-          selected={choosing === "department"}
-          onPress={() =>
-            setChoosing(choosing === "department" ? "" : "department")
-          }
-        />
-      </View>
-      {choosing === "owner" && (
-        <View style={[ui.row, { flexWrap: "wrap" }]}>
-          <Action
-            title="Everyone"
-            selected={!owner}
-            onPress={() => choose({ ownerId: "" })}
-          />
-          {owners.map((p) => (
-            <Action
-              key={p.id}
-              title={p.name}
-              selected={owner?.id === p.id}
-              onPress={() => choose({ ownerId: p.id })}
-            />
-          ))}
-        </View>
-      )}
-      {choosing === "department" && (
-        <View style={[ui.row, { flexWrap: "wrap" }]}>
-          <Action
-            title="All departments"
-            selected={!department}
-            onPress={() => choose({ departmentId: "" })}
-          />
-          {departments.map((d) => (
-            <Action
-              key={d.id}
-              title={d.name}
-              selected={department?.id === d.id}
-              onPress={() => choose({ departmentId: d.id })}
-            />
-          ))}
-        </View>
-      )}
-      {(owner || department) && (
-        <View style={ui.row}>
-          <Text style={ui.metadata}>
-            {"Filtered: " +
-              [
-                owner && "owner " + owner.name,
-                department && "department " + department.name,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-          </Text>
-          <Action title="Clear filters" onPress={() => choose(noFilters)} />
-        </View>
-      )}
+    <Page scroll={false} safeBottom>
       <ScrollView
-        contentContainerStyle={{ paddingVertical: 12, gap: 8 }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={mobileUI.listContent}
         refreshControl={
           <RefreshControl
             refreshing={pulled && summary.loading}
@@ -240,6 +176,105 @@ export default function WorkloadScreen() {
           />
         }
       >
+        <View style={ui.row}>
+          <Action
+            title="‹ Back"
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/(tabs)/more");
+            }}
+          />
+        </View>
+        <ScreenHeading
+          title="Workload"
+          description="Compare recorded capacity with currently visible work."
+        />
+        <Surface>
+          <SectionHeading
+            title="Date range"
+            description={`${formatWorkDate(from)} – ${formatWorkDate(to)} · ${zone}`}
+          />
+          <View style={ui.row}>
+            <Action
+              title="Previous"
+              onPress={() => setFrom(shiftDate(from, -7))}
+            />
+            <Action
+              title="This week"
+              onPress={() => setFrom(weekOf(companyDate(new Date(), zone)))}
+            />
+            <Action title="Next" onPress={() => setFrom(shiftDate(from, 7))} />
+            <Action
+              title={weeks === 2 ? "4 weeks" : "2 weeks"}
+              onPress={() => setWeeks(weeks === 2 ? 4 : 2)}
+            />
+          </View>
+        </Surface>
+        <Surface>
+          <SectionHeading title="Scope" />
+          <View style={ui.row}>
+            <Action
+              title={"Owner: " + (owner?.name ?? "Everyone")}
+              expanded={choosing === "owner"}
+              onPress={() => setChoosing(choosing === "owner" ? "" : "owner")}
+            />
+            <Action
+              title={"Department: " + (department?.name ?? "All departments")}
+              expanded={choosing === "department"}
+              onPress={() =>
+                setChoosing(choosing === "department" ? "" : "department")
+              }
+            />
+          </View>
+          {choosing === "owner" && (
+            <View style={[ui.row, { flexWrap: "wrap" }]}>
+              <Action
+                title="Everyone"
+                selected={!owner}
+                onPress={() => choose({ ownerId: "" })}
+              />
+              {owners.map((p) => (
+                <Action
+                  key={p.id}
+                  title={p.name}
+                  selected={owner?.id === p.id}
+                  onPress={() => choose({ ownerId: p.id })}
+                />
+              ))}
+            </View>
+          )}
+          {choosing === "department" && (
+            <View style={[ui.row, { flexWrap: "wrap" }]}>
+              <Action
+                title="All departments"
+                selected={!department}
+                onPress={() => choose({ departmentId: "" })}
+              />
+              {departments.map((d) => (
+                <Action
+                  key={d.id}
+                  title={d.name}
+                  selected={department?.id === d.id}
+                  onPress={() => choose({ departmentId: d.id })}
+                />
+              ))}
+            </View>
+          )}
+          {(owner || department) && (
+            <View style={ui.row}>
+              <Text style={ui.metadata}>
+                {"Filtered: " +
+                  [
+                    owner && "owner " + owner.name,
+                    department && "department " + department.name,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+              </Text>
+              <Action title="Clear filters" onPress={() => choose(noFilters)} />
+            </View>
+          )}
+        </Surface>
         {content()}
       </ScrollView>
     </Page>

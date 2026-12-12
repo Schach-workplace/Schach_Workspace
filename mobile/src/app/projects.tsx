@@ -1,5 +1,7 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
+import { View } from "react-native";
 import { Page, useWorkspace } from "../Workspace";
+import { Action, ui } from "../ConnectUI";
 import { NativeProjects } from "../ExecutionControls";
 export default function Route() {
   const w = useWorkspace();
@@ -8,7 +10,16 @@ export default function Route() {
   if (p.company && p.company !== w.company)
     return <Redirect href="/(tabs)/more" />;
   return (
-    <Page>
+    <Page safeBottom>
+      <View style={ui.row}>
+        <Action
+          title="‹ Back"
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace("/(tabs)/more");
+          }}
+        />
+      </View>
       <NativeProjects />
     </Page>
   );

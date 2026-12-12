@@ -7,6 +7,8 @@ import {
   Surface,
   RecordCard,
   EmptyState,
+  SectionHeading,
+  StatusNotice,
   mobileUI,
 } from "./MobileUI";
 import { useExecutionRead, useExecutionMutation } from "./execution";
@@ -29,6 +31,7 @@ import type {
   KnowledgeMutationResult,
 } from "../../shared/knowledge/types";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 const pilots = ["engineering", "office", "field", "all"] as const;
 export default function KnowledgeScreen() {
   const w = useWorkspace();
@@ -49,6 +52,7 @@ function Home() {
     [query, setQuery] = useState(""),
     [selected, setSelected] = useState(""),
     [creating, setCreating] = useState(false),
+    [citedOpen, setCitedOpen] = useState(false),
     [sources, setSources] = useState<string[]>([]),
     [question, setQuestion] = useState(""),
     [answer, setAnswer] = useState<KnowledgeAnswerInput>();
@@ -61,6 +65,11 @@ function Home() {
     return () => clearInterval(timer);
   }, []);
   const rows = q.ready ? (q.data?.articles ?? []) : [];
+  function applySearch() {
+    setQuery(search.trim());
+    setAnswer(undefined);
+    setSources([]);
+  }
   return (
     <Page scroll={false} safeBottom>
       {selected ? (
@@ -90,66 +99,105 @@ function Home() {
                   ) : undefined
                 }
               />
-              <TextInput
-                placeholderTextColor="#6b7588"
-                accessibilityLabel="Search guidance"
-                value={search}
-                onChangeText={setSearch}
-                placeholder="Search current authorized guidance"
-                style={ui.input}
-              />
-              <Action
-                title="Search guidance"
-                onPress={() => {
-                  setQuery(search);
-                  setAnswer(undefined);
-                  setSources([]);
-                }}
-              />
-              <Surface>
-                <Text style={ui.body}>
-                  Only current published guidance is used for answers. Select up
-                  to eight sources. Answers quote matching passages with
-                  citations; they do not make decisions or run actions.
-                </Text>
-                <Text style={mobileUI.filterLabel}>Guidance question</Text>
+              <View>
+                <Text style={mobileUI.filterLabel}>Search guidance</Text>
                 <TextInput
-                  placeholderTextColor="#6b7588"
-                  accessibilityLabel="Guidance question"
-                  maxLength={1000}
-                  value={question}
-                  onChangeText={(s) => {
-                    setQuestion(s);
-                    setAnswer(undefined);
-                  }}
+                  placeholderTextColor={colors.secondary}
+                  accessibilityLabel="Search guidance"
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholder="Title or keyword"
+                  returnKeyType="search"
+                  onSubmitEditing={applySearch}
                   style={ui.input}
                 />
-                <Action
-                  title="Find cited guidance"
-                  disabled={!q.ready || !sources.length || !question.trim()}
-                  onPress={() =>
-                    setAnswer({ articleIds: [...sources], question })
-                  }
-                />
-              </Surface>
-              {answer && q.ready && (
+                <View style={ui.row}>
+                  <Action title="Search guidance" onPress={applySearch} />
+                  {!!(query || search) && (
+                    <Action
+                      title="Clear search"
+                      quiet
+                      onPress={() => {
+                        setSearch("");
+                        setQuery("");
+                        setAnswer(undefined);
+                        setSources([]);
+                      }}
+                    />
+                  )}
+                </View>
+              </View>
+              <Action
+                title={citedOpen ? "Hide cited answers" : "Find a cited answer"}
+                expanded={citedOpen}
+                onPress={() => setCitedOpen((open) => !open)}
+              />
+              {citedOpen && (
+                <Surface>
+                  <SectionHeading
+                    title="Cited answers"
+                    description="Choose up to eight published sources below. Answers quote matching passages and cite their sources."
+                  />
+                  <Text style={ui.metadata}>
+                    {sources.length} of 8 sources selected
+                  </Text>
+                  <Text style={mobileUI.filterLabel}>Guidance question</Text>
+                  <TextInput
+                    placeholderTextColor={colors.secondary}
+                    accessibilityLabel="Guidance question"
+                    maxLength={1000}
+                    value={question}
+                    onChangeText={(s) => {
+                      setQuestion(s);
+                      setAnswer(undefined);
+                    }}
+                    style={ui.input}
+                  />
+                  <Action
+                    title="Find cited guidance"
+                    primary
+                    disabled={!q.ready || !sources.length || !question.trim()}
+                    onPress={() =>
+                      setAnswer({ articleIds: [...sources], question })
+                    }
+                  />
+                </Surface>
+              )}
+              {citedOpen && answer && q.ready && (
                 <Answer key={JSON.stringify(answer)} input={answer} />
               )}
-              {!!q.error && <Text accessibilityRole="alert">{q.error}</Text>}
+              {!!q.error && (
+                <StatusNotice
+                  tone="error"
+                  action={
+                    <Action title="Retry guidance" onPress={() => q.retry()} />
+                  }
+                >
+                  {q.error}
+                </StatusNotice>
+              )}
             </View>
           }
           ListEmptyComponent={
-            <EmptyState
-              title={
-                q.ready
-                  ? "No guidance matches this view"
-                  : "Checking current guidance…"
-              }
-              description="Create an owned draft or change your search. An independent reviewer publishes guidance."
-            />
+            q.error ? undefined : q.ready ? (
+              <EmptyState
+                title={
+                  query
+                    ? "No guidance matches your search"
+                    : "No guidance to show"
+                }
+                description={
+                  query
+                    ? "Try a different word or clear the search."
+                    : "Guidance appears here when it is available to you."
+                }
+              />
+            ) : (
+              <StatusNotice>Checking current guidance…</StatusNotice>
+            )
           }
           renderItem={({ item: a }) => (
-            <Surface>
+            <View>
               <RecordCard
                 title={a.title}
                 label={"Open guidance: " + a.title}
@@ -166,7 +214,7 @@ function Home() {
                   setSelected(a.id);
                 }}
               />
-              {a.state === "published" && (
+              {citedOpen && a.state === "published" && (
                 <Action
                   title={
                     (sources.includes(a.id)
@@ -185,7 +233,7 @@ function Home() {
                   }}
                 />
               )}
-            </Surface>
+            </View>
           )}
         />
       )}
@@ -368,7 +416,7 @@ function Field({
     <View style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         accessibilityLabel={label}
         value={value}
         onChangeText={onChange}
@@ -572,7 +620,7 @@ function Editor({
         />
       )}
       {!!(error || action.error) && (
-        <Text accessibilityRole="alert">{error || action.error}</Text>
+        <StatusNotice tone="error">{error || action.error}</StatusNotice>
       )}
       <Action
         title={
@@ -709,7 +757,9 @@ function Review({
           onPress={() => setConfirmed((v) => !v)}
         />
       )}
-      {!!action.error && <Text accessibilityRole="alert">{action.error}</Text>}
+      {!!action.error && (
+        <StatusNotice tone="error">{action.error}</StatusNotice>
+      )}
       <Action
         title={
           action.attempt

@@ -22,6 +22,17 @@ import {
 } from "../../shared/reports/types";
 import { companyDate } from "./workDates";
 import { copy as copyStyle } from "./copy";
+import { EmptyState, SectionHeading, StatusNotice, Surface } from "./MobileUI";
+
+const exportStatus: Record<ExportJob["state"], string> = {
+  queued: "Waiting for export",
+  running: "Preparing the CSV",
+  ready: "CSV ready to share",
+  failed: "The export could not finish. Queue a new export to try again.",
+  cancelled: "Export cancelled",
+  expired: "This export has expired. Queue a new export for a fresh copy.",
+};
+
 export default function HistoricalReports({
   initialId = "",
   initialJob = "",
@@ -155,13 +166,98 @@ export default function HistoricalReports({
       setError((e as Error).message);
     }
   }
+  const privateExport = jobId ? (
+    <Surface>
+      <SectionHeading title="Private export" />
+      {job.loading && (
+        <Text style={ui.subtitle} accessibilityRole="progressbar">
+          Checking export access…
+        </Text>
+      )}
+      {job.ready && job.data && (
+        <>
+          <StatusNotice
+            tone={job.data.job.state === "failed" ? "error" : "neutral"}
+          >
+            {job.data.job.state === "ready" && !ready
+              ? "CSV prepared. Checking current report access…"
+              : exportStatus[job.data.job.state]}
+          </StatusNotice>
+          {ready && job.data.job.state === "ready" && job.data.artifact && (
+            <>
+              <Text style={copyStyle.text}>
+                Expires {new Date(job.data.artifact.expiresAt).toLocaleString()}.
+                Shared copies remain outside Workspace.
+              </Text>
+              <Action
+                title="Download and share authorized CSV"
+                primary
+                busy={sharing}
+                disabled={sharing}
+                onPress={() =>
+                  Alert.alert(
+                    "Share a report copy?",
+                    "The shared copy cannot be recalled when access changes. Temporary app files are deleted after sharing.",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Download and share",
+                        onPress: () => {
+                          setSharing(true);
+                          void transfer.current
+                            .share(w.company, jobId, () => current.current)
+                            .catch((e) => setError(e.message))
+                            .finally(() => setSharing(false));
+                        },
+                      },
+                    ],
+                  )
+                }
+              />
+              {sharing && (
+                <Action
+                  title="Cancel private download"
+                  onPress={() => {
+                    void transfer.current.cancel(true);
+                  }}
+                />
+              )}
+            </>
+          )}
+          <View style={ui.row}>
+            <Action title="Recheck export" onPress={job.retry} />
+            {["queued", "running", "ready"].includes(job.data.job.state) && (
+              <Action
+                title="Cancel export and delivery"
+                busy={cancel.busy}
+                disabled={cancel.busy}
+                onPress={() => {
+                  void cancel
+                    .execute(
+                      `/reports/exports/${encodeURIComponent(jobId)}/cancel`,
+                      {},
+                      "POST",
+                      () => {
+                        void transfer.current.cancel();
+                        job.retry();
+                      },
+                    )
+                    .catch((e) => setError(e.message));
+                }}
+              />
+            )}
+          </View>
+        </>
+      )}
+    </Surface>
+  ) : null;
   const header = (
     <View style={copyStyle.stack}>
-      <Text style={ui.title}>Historical reports</Text>
-      <Text style={copyStyle.text}>
-        Immutable state at period end, genuine acceptance episodes and dated
-        effort. Labels reflect generation time. Choose a completed period.
-      </Text>
+      {initialJob ? privateExport : null}
+      <SectionHeading
+        title="Historical reports"
+        description="Choose a completed period to review commitments, acceptance and logged effort as of that period."
+      />
       <ReportField
         label="Start date"
         calendar="date"
@@ -224,6 +320,7 @@ export default function HistoricalReports({
             : "Generate historical report"
         }
         primary
+        busy={capture.busy}
         disabled={disabled || !validHistoricalRequest(request)}
         onPress={() => void generate()}
       />
@@ -244,20 +341,23 @@ export default function HistoricalReports({
         />
       )}
       {!!(error || capture.error || snap.error || rows.error || job.error) && (
-        <Text accessibilityRole="alert">
+        <StatusNotice tone="error">
           {error || capture.error || snap.error || rows.error || job.error}
-        </Text>
+        </StatusNotice>
       )}
       {(snap.loading || rows.loading) && (
-        <Text style={copyStyle.text}>Checking all current report sources…</Text>
+        <Text style={ui.subtitle} accessibilityRole="progressbar">
+          Checking all current report sources…
+        </Text>
       )}
       {(snap.denied || rows.denied) && (
-        <Text style={copyStyle.text}>
+        <StatusNotice tone="error">
           Report access changed. Generate a new report using current sources.
-        </Text>
+        </StatusNotice>
       )}
       {ready && snap.data && (
         <>
+          <SectionHeading title="Snapshot summary" />
           <Text style={copyStyle.text}>
             Immutable snapshot · {snap.data.snapshot.request.reportZone} ·{" "}
             {snap.data.snapshot.rowCount} facts
@@ -300,6 +400,7 @@ export default function HistoricalReports({
                 ? "Retry same export request"
                 : "Queue private CSV export"
             }
+            busy={exportAction.busy}
             disabled={exportAction.busy}
             onPress={() => void queue()}
           />
@@ -331,81 +432,7 @@ export default function HistoricalReports({
       {!!comparison.error && (
         <Text style={copyStyle.text}>{comparison.error}</Text>
       )}
-      {!!jobId && (
-        <>
-          <Text style={ui.title}>Private export</Text>
-          {job.loading && (
-            <Text style={copyStyle.text}>Checking export access…</Text>
-          )}
-          {job.ready && job.data && (
-            <>
-              <Text style={copyStyle.text}>
-                {job.data.job.state} · {job.data.job.failureCode}
-              </Text>
-              <Action title="Recheck export" onPress={job.retry} />
-              {["queued", "running", "ready"].includes(job.data.job.state) && (
-                <Action
-                  title="Cancel export and delivery"
-                  disabled={cancel.busy}
-                  onPress={() => {
-                    void cancel
-                      .execute(
-                        `/reports/exports/${encodeURIComponent(jobId)}/cancel`,
-                        {},
-                        "POST",
-                        () => {
-                          void transfer.current.cancel();
-                          job.retry();
-                        },
-                      )
-                      .catch((e) => setError(e.message));
-                  }}
-                />
-              )}
-              {ready && job.data.artifact && (
-                <>
-                  <Text style={copyStyle.text}>
-                    Expires{" "}
-                    {new Date(job.data.artifact.expiresAt).toLocaleString()}.
-                    Exported copies cannot be recalled.
-                  </Text>
-                  <Action
-                    title="Download and share authorized CSV"
-                    disabled={sharing}
-                    onPress={() =>
-                      Alert.alert(
-                        "Share a report copy?",
-                        "The shared copy cannot be recalled when access changes. Temporary app files are deleted after sharing.",
-                        [
-                          { text: "Cancel", style: "cancel" },
-                          {
-                            text: "Download and share",
-                            onPress: () => {
-                              setSharing(true);
-                              void transfer.current
-                                .share(w.company, jobId, () => current.current)
-                                .catch((e) => setError(e.message))
-                                .finally(() => setSharing(false));
-                            },
-                          },
-                        ],
-                      )
-                    }
-                  />
-                  {sharing && (
-                    <Action
-                      title="Cancel private download"
-                      onPress={() => {
-                        void transfer.current.cancel(true);
-                      }}
-                    />
-                  )}
-                </>
-              )}
-            </>
-          )}
-        </>
-      )}
+      {initialJob ? null : privateExport}
     </View>
   );
   return (
@@ -450,9 +477,10 @@ export default function HistoricalReports({
       }
       ListEmptyComponent={
         ready ? (
-          <Text style={copyStyle.text}>
-            No facts contribute to this metric membership.
-          </Text>
+          <EmptyState
+            title="No matching facts"
+            description="Choose a different metric or membership view."
+          />
         ) : undefined
       }
       renderItem={({ item: r }) => (

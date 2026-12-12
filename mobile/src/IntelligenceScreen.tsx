@@ -34,6 +34,7 @@ import IntelligenceResult from "./IntelligenceResult";
 import IntelligenceDraftReview from "./IntelligenceDraftReview";
 import { canonicalSelection } from "../../shared/intelligence/selection";
 import { copy as copyStyle } from "./copy";
+import { ScreenHeading, SectionHeading, StatusNotice } from "./MobileUI";
 export default function IntelligenceScreen({
   choices = [],
   initialOperation = "summary",
@@ -283,11 +284,13 @@ export default function IntelligenceScreen({
   const result = job.ready ? job.data : undefined;
   return (
     <View style={{ gap: 12 }}>
-      <Text accessibilityRole="header">Local assistance</Text>
-      <Text style={copyStyle.text}>
-        {capabilities.data?.notice ??
-          "Select sources explicitly. Continue normal work while local assistance is unavailable."}
-      </Text>
+      <ScreenHeading
+        title="Local assistance"
+        description={
+          capabilities.data?.notice ??
+          "Choose the sources you want the app to review."
+        }
+      />
       <ReportChoice
         label="Operation"
         value={operation}
@@ -327,6 +330,8 @@ export default function IntelligenceScreen({
       )}
       <Action
         title="Review selected sources"
+        primary={!previewCurrent}
+        busy={busy}
         disabled={
           !sourcesCurrent ||
           busy ||
@@ -347,6 +352,8 @@ export default function IntelligenceScreen({
           />
           <Action
             title="Generate local result"
+            primary
+            busy={enqueue.busy}
             disabled={!optIn || enqueue.busy}
             onPress={() => void generate()}
           />
@@ -361,12 +368,12 @@ export default function IntelligenceScreen({
       )}
       {jobId !== "" && (
         <>
-          <Text accessibilityRole="alert">
+          <StatusNotice>
             {job.loading
               ? "Checking current source permissions…"
-              : (result?.state ??
+              : (result?.state.replaceAll("_", " ") ??
                 "Result unavailable. Continue manually or retry.")}
-          </Text>
+          </StatusNotice>
           <Action title="Recheck current result" onPress={job.retry} />
           <Action
             title="Cancel and clear this result"
@@ -414,7 +421,12 @@ export default function IntelligenceScreen({
       )}
       {history.ready && history.data && (
         <>
-          <Text style={copyStyle.text}>Your local request history</Text>
+          <SectionHeading title="Your local request history" />
+          {history.data.jobs.length === 0 && (
+            <StatusNotice>
+              Local assistance requests will appear here.
+            </StatusNotice>
+          )}
           {history.data.jobs.map((j, i) => (
             <Action
               key={j.jobId}
@@ -433,7 +445,7 @@ export default function IntelligenceScreen({
           ))}
         </>
       )}
-      {error !== "" && <Text accessibilityRole="alert">{error}</Text>}
+      {error !== "" && <StatusNotice tone="error">{error}</StatusNotice>}
       <Text style={copyStyle.text}>
         Continue manually using the existing conversation, task, finance or
         report tools.

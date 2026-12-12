@@ -48,8 +48,12 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },
   Platform: { OS: "android" },
   ScrollView: ({ children }: any) => createElement("div", {}, children),
-  Pressable: ({ children, onPress }: any) =>
-    createElement("button", { onClick: onPress }, children),
+  Pressable: ({ children, onPress, accessibilityLabel, disabled }: any) =>
+    createElement(
+      "button",
+      { onClick: onPress, "aria-label": accessibilityLabel, disabled },
+      children,
+    ),
   FlatList: ({ data, renderItem }: any) =>
     createElement("div", {}, ...data.map((item: any) => renderItem({ item }))),
   View: ({ children }: any) => createElement("div", {}, children),
@@ -165,7 +169,7 @@ it("requires a concrete per-row reason before schedule preview", async () => {
 const click = async (title: string) =>
   act(async () => {
     const b = Array.from(c.querySelectorAll("button")).find(
-      (b) => b.textContent === title,
+      (b) => b.textContent === title || b.getAttribute("aria-label") === title,
     );
     expect(b, title).toBeDefined();
     b!.click();

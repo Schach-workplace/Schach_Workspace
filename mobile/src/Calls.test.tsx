@@ -77,6 +77,8 @@ vi.mock("@livekit/react-native", () => ({
 vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   NativeModules: {},
+  StyleSheet: { create: (style: unknown) => style },
+  ScrollView: ({ children }: any) => createElement("div", {}, children),
   View: ({ children, accessibilityRole }: any) =>
     createElement("div", { role: accessibilityRole }, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -91,6 +93,11 @@ vi.mock("react-native", () => ({
       },
       title,
     ),
+}));
+vi.mock("./ConnectUI", () => ({
+  ui: {},
+  Action: ({ title, onPress, disabled, busy }: any) =>
+    createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
 }));
 // Button now comes from the shared compat component; reuse this file's Button mock.
 vi.mock("./ButtonCompat", async () => ({

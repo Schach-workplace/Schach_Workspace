@@ -17,6 +17,7 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import type { Member } from "./ChatControls";
 import type { Message } from "./Workspace";
 import { copy as copyStyle } from "./copy";
+import { colors, metrics, space } from "./mobileTheme";
 interface Input {
   body: string;
   clientMessageId: string;
@@ -130,44 +131,54 @@ export default function NativeComposer({
         </View>
       )}
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         accessibilityLabel="Message"
         placeholder={disabled ? "Read-only conversation" : "Write a message…"}
         multiline
         maxLength={20000}
-        style={[ui.input, { minHeight: 48, maxHeight: 120 }]}
+        style={[
+          ui.input,
+          { minHeight: metrics.input, maxHeight: 120, textAlignVertical: "top" },
+        ]}
         editable={!disabled && !pending && !busy}
         value={draft}
         onChangeText={setDraft}
       />
-      <View style={[ui.row, { justifyContent: "space-between" }]}>
-        <View style={ui.row}>
+      {!!error && (
+        <Text
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+          style={ui.error}
+        >
+          {error}
+          {pending && " Your message is waiting for confirmation."}
+        </Text>
+      )}
+      <View style={[ui.row, { justifyContent: "space-between", gap: space.sm }]}>
+        <View style={[ui.row, { flexShrink: 1 }]}>
           {onMedia && (
             <Action
               title="＋ Media"
+              accessibilityLabel="Attach media"
               disabled={disabled || busy}
               onPress={onMedia}
             />
           )}
           <Action
             title={mentions.length || all ? "@ Mentions ✓" : "@ Mention"}
+            selected={!!(mentions.length || all)}
             disabled={disabled || !!pending || busy}
             onPress={() => setShowMentions(true)}
           />
         </View>
         <Action
           primary
+          busy={busy}
           title={busy ? "Sending…" : pending ? "Retry same message" : "Send"}
           disabled={disabled || busy || !draft.trim()}
           onPress={() => void send()}
         />
       </View>
-      {!!error && (
-        <Text accessibilityRole="alert" style={ui.error}>
-          {error}
-          {pending && " Your message is waiting for confirmation."}
-        </Text>
-      )}
       {pending && !busy && (
         <Action
           title="Return to draft"
@@ -183,13 +194,17 @@ export default function NativeComposer({
           title="Mention participants"
           onClose={() => setShowMentions(false)}
         >
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Find participant"
-            value={query}
-            onChangeText={setQuery}
-            style={ui.input}
-          />
+          <View>
+            <Text style={copyStyle.text}>Find participant</Text>
+            <TextInput
+              accessibilityLabel="Find participant"
+              placeholder="Search by name"
+              placeholderTextColor={colors.secondary}
+              value={query}
+              onChangeText={setQuery}
+              style={ui.input}
+            />
+          </View>
           <Text style={copyStyle.text}>
             Selected:{" "}
             {mentions.map((id) => names[id] ?? "Company member").join(", ") ||
@@ -204,6 +219,9 @@ export default function NativeComposer({
                   .includes(query.toLowerCase()),
             )}
             keyExtractor={(m) => m.userId}
+            ListEmptyComponent={
+              <Text style={ui.subtitle}>No participants match your search.</Text>
+            }
             keyboardShouldPersistTaps="handled"
             renderItem={({ item: m }) => (
               <Action

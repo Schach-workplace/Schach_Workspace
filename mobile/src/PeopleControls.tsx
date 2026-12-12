@@ -10,6 +10,7 @@ import {
   type SessionEffect as Effect,
 } from "./people";
 import { copy as copyStyle } from "./copy";
+import { colors, leading, space, typeScale } from "./mobileTheme";
 export function PeopleField({
   label,
   value,
@@ -17,6 +18,7 @@ export function PeopleField({
   disabled = false,
   numeric = false,
   multiline = false,
+  email = false,
 }: {
   label: string;
   value: string;
@@ -24,20 +26,43 @@ export function PeopleField({
   disabled?: boolean;
   numeric?: boolean;
   multiline?: boolean;
+  email?: boolean;
 }) {
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={copyStyle.stack}>
-      <Text style={copyStyle.text}>{label}</Text>
+    <View style={{ gap: space.xs, paddingVertical: space.xs }}>
+      <Text
+        style={{
+          color: colors.text,
+          fontSize: typeScale.support,
+          lineHeight: leading.support,
+          fontWeight: "600",
+        }}
+      >
+        {label}
+      </Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         accessibilityLabel={label}
+        accessibilityState={{ disabled }}
         value={value}
         onChangeText={onChange}
         editable={!disabled}
-        keyboardType={numeric ? "decimal-pad" : "default"}
-        autoCapitalize="sentences"
+        keyboardType={
+          numeric ? "decimal-pad" : email ? "email-address" : "default"
+        }
+        autoCapitalize={email ? "none" : "sentences"}
+        autoComplete={email ? "email" : undefined}
+        autoCorrect={email ? false : undefined}
         multiline={multiline}
-        style={ui.input}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={[
+          ui.input,
+          { marginVertical: 0 },
+          focused && { borderColor: colors.focus },
+          disabled && { backgroundColor: colors.surfaceMuted },
+        ]}
       />
     </View>
   );
@@ -80,6 +105,7 @@ export function PeopleChoice({
               (disabled ? "Checking" : "Choose a current option"))
           }
           disabled={disabled}
+          expanded={open}
           onPress={() => {
             setQuery("");
             setOpen(true);

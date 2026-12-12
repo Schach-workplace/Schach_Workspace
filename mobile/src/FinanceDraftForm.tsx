@@ -1,12 +1,15 @@
 import { Text, TextInput, View } from "react-native";
 import { useState } from "react";
+import DeadlinePicker from "./DeadlinePicker";
 import { NativeProjectChoice } from "./ExecutionControls";
-import { Sheet, Action } from "./ConnectUI";
+import { Sheet, Action, ui } from "./ConnectUI";
+import { SectionHeading, StatusNotice } from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";
-import { useWorkspace, styles } from "./Workspace";
+import { useWorkspace } from "./Workspace";
 import { parseExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 export default function FinanceDraftForm({
   onClose,
   onCreated,
@@ -31,6 +34,7 @@ export default function FinanceDraftForm({
   });
   const m = useExecutionMutation(form);
   const [error, setError] = useState("");
+  const [linking, setLinking] = useState(false);
   const ready = w.foreground && !!w.work;
   const frozen = !!m.attempt || m.busy;
   const authority = ["founder", "ceo", "admin", "finance"].includes(
@@ -39,6 +43,7 @@ export default function FinanceDraftForm({
   const departments = (w.work?.departments ?? []).filter(
     (d) => authority || d.id === w.work?.me.departmentId,
   );
+  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active);
   async function submit() {
     if (!ready) return;
     try {
@@ -58,63 +63,60 @@ export default function FinanceDraftForm({
   }
   const set = (key: keyof typeof draft, value: string) =>
     setDraft((d) => ({ ...d, [key]: value }));
+  const amountLabel = ready ? `Amount (${w.work?.company.currency})` : "Amount";
+  const fields = [
+    { key: "title", label: "Expense title", placeholder: "What was purchased?" },
+    { key: "vendor", label: "Vendor", placeholder: "Supplier or payee" },
+    {
+      key: "invoiceNumber",
+      label: "Invoice number",
+      placeholder: "Optional",
+    },
+    { key: "amount", label: amountLabel, placeholder: "0.00" },
+  ] as const;
   return (
     <Sheet
-      title="Create incurred-expense draft"
+      title="New expense draft"
       onClose={onClose}
       busy={m.busy}
     >
-      <Text style={copyStyle.text}>
-        Exact company currency:{" "}
-        {ready ? w.work?.company.currency : "Checking access…"}. Saving a draft
-        does not submit, approve or pay it.
-      </Text>
-      {(
-        [
-          "title",
-          "vendor",
-          "invoiceNumber",
-          "expenseDate",
-          "amount",
-          "description",
-          "receiptExceptionReason",
-        ] as const
-      ).map((key) => (
-        <TextInput
-          placeholderTextColor="#6b7588"
-          key={key}
-          style={styles.input}
-          accessibilityLabel={
-            key === "title"
-              ? "Expense title"
-              : key === "vendor"
-                ? "Vendor"
-                : key === "expenseDate"
-                  ? "Expense date"
-                  : key === "amount"
-                    ? `Amount (${ready ? w.work?.company.currency : ""})`
-                    : key === "invoiceNumber"
-                      ? "Invoice number"
-                      : key === "receiptExceptionReason"
-                        ? "Receipt exception reason"
-                        : "Business purpose"
-          }
-          placeholder={
-            key === "amount"
-              ? "1300.50"
-              : key === "expenseDate"
-                ? "YYYY-MM-DD"
-                : key
-          }
-          keyboardType={key === "amount" ? "decimal-pad" : "default"}
-          value={draft[key]}
-          editable={!frozen}
-          onChangeText={(value) => set(key, value)}
-        />
+      <SectionHeading
+        title="Purchase details"
+        description="Save the details now and review your draft before submission."
+      />
+      {!ready && (
+        <Text style={ui.subtitle} accessibilityRole="progressbar">
+          Checking current finance access…
+        </Text>
+      )}
+      {fields.map(({ key, label, placeholder }) => (
+        <View key={key}>
+          <Text style={copyStyle.text}>{label}</Text>
+          <TextInput
+            style={ui.input}
+            accessibilityLabel={label}
+            placeholder={placeholder}
+            placeholderTextColor={colors.secondary}
+            keyboardType={key === "amount" ? "decimal-pad" : "default"}
+            value={draft[key]}
+            editable={!frozen}
+            onChangeText={(value) => set(key, value)}
+          />
+        </View>
       ))}
+      <DeadlinePicker
+        calendarOnly
+        date={draft.expenseDate}
+        time=""
+        timezone={w.work?.company.timezone ?? "UTC"}
+        label="Expense date"
+        dateLabel="Expense date"
+        disabled={frozen}
+        onChange={({ date }) => set("expenseDate", date)}
+      />
       {ready && (
         <View style={copyStyle.stack}>
-          <Text style={copyStyle.text}>Expense department</Text>
+          <SectionHeading title="Expense department" />
           {departments.map((d) => (
             <Action
               key={d.id}
@@ -124,60 +126,114 @@ export default function FinanceDraftForm({
               onPress={() => set("departmentId", d.id)}
             />
           ))}
-          <Text style={copyStyle.text}>Expense category</Text>
-          {w.work?.expenseCategories
-            .filter((c) => c.active)
-            .map((c) => (
-              <Action
-                key={c.id}
-                title={c.name}
-                selected={draft.categoryId === c.id}
-                disabled={frozen}
-                onPress={() => set("categoryId", c.id)}
-              />
-            ))}
-          <Text style={copyStyle.text}>Linked project (optional)</Text>
-          <NativeProjectChoice
-            value={draft.projectId}
-            disabled={frozen || !ready}
-            onSelect={(p) => {
-              if (!p || p.departmentId === draft.departmentId)
-                set("projectId", p?.id ?? "");
-            }}
-          />
-          <Text style={copyStyle.text}>Linked task (optional)</Text>
-          <Action
-            title="No task"
-            disabled={frozen}
-            onPress={() => set("taskId", "")}
-          />
-          {w.work?.tasks
-            ?.filter(
-              (t) =>
-                t.departmentId === draft.departmentId &&
-                (!draft.projectId || t.projectId === draft.projectId),
-            )
-            .map((t) => (
-              <Action
-                key={t.id}
-                title={t.title}
-                selected={t.id === draft.taskId}
-                disabled={frozen}
-                onPress={() => set("taskId", t.id)}
-              />
-            ))}
+          <SectionHeading title="Expense category" />
+          {categories.map((c) => (
+            <Action
+              key={c.id}
+              title={c.name}
+              selected={draft.categoryId === c.id}
+              disabled={frozen}
+              onPress={() => set("categoryId", c.id)}
+            />
+          ))}
+          {categories.length === 0 && (
+            <Text style={ui.subtitle}>
+              Ask your finance team to enable a category before saving.
+            </Text>
+          )}
         </View>
       )}
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      <SectionHeading title="Review context" />
+      <View>
+        <Text style={copyStyle.text}>Business purpose</Text>
+        <TextInput
+          accessibilityLabel="Business purpose"
+          placeholder="Explain what this expense was for"
+          placeholderTextColor={colors.secondary}
+          value={draft.description}
+          editable={!frozen}
+          onChangeText={(value) => set("description", value)}
+          multiline
+          textAlignVertical="top"
+          style={ui.input}
+        />
+      </View>
+      <View>
+        <Text style={copyStyle.text}>Receipt exception reason</Text>
+        <TextInput
+          accessibilityLabel="Receipt exception reason"
+          placeholder="Add a reason if a required receipt is unavailable"
+          placeholderTextColor={colors.secondary}
+          value={draft.receiptExceptionReason}
+          editable={!frozen}
+          onChangeText={(value) => set("receiptExceptionReason", value)}
+          multiline
+          textAlignVertical="top"
+          style={ui.input}
+        />
+      </View>
+      {ready && (
+        <>
+          <Action
+            title={
+              linking
+                ? "Hide linked work"
+                : draft.projectId || draft.taskId
+                  ? "Review linked work"
+                  : "Link a project or task"
+            }
+            expanded={linking}
+            onPress={() => setLinking((value) => !value)}
+          />
+          {linking && (
+            <View style={copyStyle.stack}>
+              <NativeProjectChoice
+                value={draft.projectId}
+                disabled={frozen}
+                onSelect={(p) => {
+                  if (!p || p.departmentId === draft.departmentId)
+                    set("projectId", p?.id ?? "");
+                }}
+              />
+              <SectionHeading title="Linked task" />
+              <Action
+                title="No task"
+                selected={!draft.taskId}
+                disabled={frozen}
+                onPress={() => set("taskId", "")}
+              />
+              {w.work?.tasks
+                ?.filter(
+                  (t) =>
+                    t.departmentId === draft.departmentId &&
+                    (!draft.projectId || t.projectId === draft.projectId),
+                )
+                .map((t) => (
+                  <Action
+                    key={t.id}
+                    title={t.title}
+                    selected={t.id === draft.taskId}
+                    disabled={frozen}
+                    onPress={() => set("taskId", t.id)}
+                  />
+                ))}
+            </View>
+          )}
+        </>
+      )}
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       {m.attempt && (
-        <Text style={copyStyle.text}>
+        <StatusNotice tone="error">
           Result unknown. Retry the same frozen draft. Before abandoning,
           inspect the ledger: prior work may already exist.
-        </Text>
+        </StatusNotice>
       )}
       <Action
         primary
-        title={m.attempt ? "Retry same draft" : "Create reviewed draft"}
+        busy={m.busy}
+        title={
+          m.busy ? "Saving draft…" : m.attempt ? "Retry same draft" : "Save expense draft"
+        }
         disabled={
           !ready ||
           m.busy ||

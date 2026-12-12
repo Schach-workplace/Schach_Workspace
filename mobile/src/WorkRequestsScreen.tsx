@@ -1,10 +1,21 @@
 import { confirmAction } from "./confirmAction";
-import { useCallback, useEffect, useState } from "react";
+import { useState, type ReactNode } from "react";
+import { router } from "expo-router";
 import { Text, TextInput, View } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
-import { colors, metrics } from "./mobileTheme";
+import { colors } from "./mobileTheme";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
+import { useExecutionRead } from "./execution";
+import DeadlinePicker from "./DeadlinePicker";
 import { useWorkspace } from "./Workspace";
 
 export interface WorkRequest {
@@ -58,14 +69,6 @@ const taskLabel: Record<string, string> = {
   done: "Delivered",
   cancelled: "Cancelled",
 };
-const card = {
-  backgroundColor: colors.surface,
-  borderColor: colors.border,
-  borderWidth: 1,
-  borderRadius: metrics.radius,
-  padding: 14,
-  gap: 8,
-} as const;
 const isoDay = (offset = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + offset);
@@ -92,26 +95,25 @@ function DateField({
   value,
   onChange,
   disabled,
+  timezone,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   disabled?: boolean;
+  timezone: string;
 }) {
   return (
-    <View style={{ gap: 6 }}>
-      <Text style={ui.name}>{label}</Text>
-      <TextInput
-        placeholderTextColor="#6b7588"
-        style={ui.input}
-        accessibilityLabel={label}
-        placeholder="YYYY-MM-DD"
-        autoCorrect={false}
-        editable={!disabled}
-        value={value}
-        onChangeText={onChange}
-      />
-    </View>
+    <DeadlinePicker
+      calendarOnly
+      label={label}
+      dateLabel={label}
+      date={value}
+      time=""
+      timezone={timezone}
+      disabled={disabled}
+      onChange={({ date }) => onChange(date)}
+    />
   );
 }
 
@@ -122,11 +124,12 @@ function RequestCard({
 }: {
   item: WorkRequest;
   incoming: boolean;
-  children?: React.ReactNode;
+  children?: ReactNode;
 }) {
   return (
-    <View style={card}>
-      <Text style={ui.name}>{item.title}</Text>
+    <Surface>
+      <Text style={mobileUI.eyebrow}>{stateLabel[item.state]}</Text>
+      <Text style={mobileUI.recordTitle}>{item.title}</Text>
       <Text style={ui.subtitle}>
         {(incoming
           ? "From " +
@@ -135,7 +138,6 @@ function RequestCard({
           : "To " + item.departmentName) +
           (item.neededBy ? " · needed by " + day(item.neededBy) : "")}
       </Text>
-      <Text style={copyStyle.text}>{stateLabel[item.state]}</Text>
       {!!item.details && <Text style={copyStyle.text}>{item.details}</Text>}
       {item.state === "scheduled" && (
         <Text style={copyStyle.text}>
@@ -156,10 +158,10 @@ function RequestCard({
         </Text>
       )}
       {item.state === "declined" && (
-        <Text style={ui.error}>{"Declined: " + item.declineReason}</Text>
+        <Text style={ui.subtitle}>{item.declineReason}</Text>
       )}
       {children}
-    </View>
+    </Surface>
   );
 }
 
@@ -175,6 +177,7 @@ export function ScheduleSheet({
   onDone: (message: string) => void;
 }) {
   const w = useWorkspace();
+  const zone = w.work?.company.timezone ?? "UTC";
   const [assignee, setAssignee] = useState(pipeline[0]?.id ?? "");
   const [start, setStart] = useState(isoDay());
   const [due, setDue] = useState(item.neededBy || isoDay(7));
@@ -203,31 +206,40 @@ export function ScheduleSheet({
       onClose={onClose}
       busy={busy}
     >
-      <Text style={ui.name}>{item.title}</Text>
-      <Text style={ui.subtitle}>
-        {"From " +
+      <SectionHeading
+        title={item.title}
+        description={
+          "From " +
           item.requestedByName +
           (item.neededBy
             ? " · needed by " + day(item.neededBy)
-            : " · no date given")}
-      </Text>
+            : " · no date given")
+        }
+      />
       {declining ? (
         <>
+          <Text style={ui.name}>Reason for declining</Text>
           <TextInput
-            placeholderTextColor="#6b7588"
+            placeholderTextColor={colors.secondary}
             style={[ui.input, { minHeight: 90 }]}
             multiline
             accessibilityLabel="Reason for declining"
             placeholder="Why can the team not take this on?"
             value={reason}
             onChangeText={setReason}
+            editable={!busy}
           />
           <View style={ui.row}>
-            <Action title="Back" onPress={() => setDeclining(false)} />
+            <Action
+              title="Back"
+              disabled={busy}
+              onPress={() => setDeclining(false)}
+            />
             <Action
               primary
               title="Decline request"
-              disabled={busy || !reason.trim()}
+              disabled={!reason.trim()}
+              busy={busy}
               onPress={() =>
                 send("decline", { reason: reason.trim() }, "Request declined.")
               }
@@ -236,7 +248,10 @@ export function ScheduleSheet({
         </>
       ) : (
         <>
-          <Text style={ui.title}>Who does it</Text>
+          <SectionHeading
+            title="Assignee"
+            description="Review current work before assigning the request."
+          />
           {!pipeline.length && (
             <Text style={copyStyle.text}>
               No active members in {item.departmentName} yet.
@@ -246,6 +261,7 @@ export function ScheduleSheet({
             <Action
               key={p.id}
               selected={assignee === p.id}
+              disabled={busy}
               title={
                 p.name +
                 " · " +
@@ -266,19 +282,36 @@ export function ScheduleSheet({
               }}
             />
           ))}
-          <DateField label="Start date" value={start} onChange={setStart} />
-          <DateField label="Delivery date" value={due} onChange={setDue} />
+          <SectionHeading title="Delivery timeline" />
+          <DateField
+            label="Start date"
+            value={start}
+            onChange={setStart}
+            timezone={zone}
+            disabled={busy}
+          />
+          <DateField
+            label="Delivery date"
+            value={due}
+            onChange={setDue}
+            timezone={zone}
+            disabled={busy}
+          />
           <Text style={ui.name}>Effort (hours)</Text>
           <TextInput
-            placeholderTextColor="#6b7588"
+            placeholderTextColor={colors.secondary}
             style={ui.input}
             accessibilityLabel="Effort in hours"
             keyboardType="decimal-pad"
             value={hours}
             onChangeText={setHours}
+            editable={!busy}
           />
+          <Text style={ui.name}>
+            {late ? "Reason for late delivery" : "Timeline note (optional)"}
+          </Text>
           <TextInput
-            placeholderTextColor="#6b7588"
+            placeholderTextColor={colors.secondary}
             style={[ui.input, { minHeight: 70 }]}
             multiline
             accessibilityLabel="Timeline note"
@@ -289,20 +322,25 @@ export function ScheduleSheet({
             }
             value={reason}
             onChangeText={setReason}
+            editable={!busy}
           />
           {late && (
-            <Text style={ui.error}>
+            <Text style={ui.error} accessibilityRole="alert">
               Delivery is after the needed-by date; the requester will see your
               reason.
             </Text>
           )}
           <View style={ui.row}>
-            <Action title="Decline" onPress={() => setDeclining(true)} />
+            <Action
+              title="Decline"
+              disabled={busy}
+              onPress={() => setDeclining(true)}
+            />
             <Action
               primary
               title={busy ? "Saving…" : "Commit timeline"}
+              busy={busy}
               disabled={
-                busy ||
                 !assignee ||
                 !validDay(start) ||
                 !validDay(due) ||
@@ -345,6 +383,7 @@ function NewRequestSheet({
   onDone: () => void;
 }) {
   const w = useWorkspace();
+  const zone = w.work?.company.timezone ?? "UTC";
   const departments = targets.filter((d) => d.id !== w.work!.me.departmentId);
   const [department, setDepartment] = useState(departments[0]?.id ?? "");
   // The destination list can arrive after the sheet opens.
@@ -363,46 +402,57 @@ function NewRequestSheet({
         The receiving team sets the start and delivery dates from its current
         workload.
       </Text>
-      <Text style={ui.name}>Team that should do it</Text>
+      <SectionHeading title="Receiving team" />
       <View style={ui.row}>
         {departments.map((d) => (
           <Action
             key={d.id}
             title={d.name}
             selected={chosen === d.id}
+            disabled={busy}
             onPress={() => setDepartment(d.id)}
           />
         ))}
       </View>
+      {!departments.length && (
+        <Text style={ui.subtitle}>
+          No other teams are available for this request.
+        </Text>
+      )}
+      <Text style={ui.name}>What do you need?</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         style={ui.input}
         accessibilityLabel="What do you need?"
-        placeholder="What do you need?"
+        placeholder="Describe the work briefly"
         maxLength={160}
         value={title}
         onChangeText={setTitle}
+        editable={!busy}
       />
+      <Text style={ui.name}>Details (optional)</Text>
       <TextInput
-        placeholderTextColor="#6b7588"
+        placeholderTextColor={colors.secondary}
         style={[ui.input, { minHeight: 90 }]}
         multiline
         accessibilityLabel="Details"
-        placeholder="Details (optional)"
+        placeholder="Add context for the receiving team"
         value={details}
         onChangeText={setDetails}
+        editable={!busy}
       />
       <DateField
         label="Needed by (optional)"
         value={needed}
         onChange={setNeeded}
+        timezone={zone}
+        disabled={busy}
       />
       <Action
         primary
         title={busy ? "Sending…" : "Send request"}
-        disabled={
-          busy || !chosen || !title.trim() || (!!needed && !validDay(needed))
-        }
+        busy={busy}
+        disabled={!chosen || !title.trim() || (!!needed && !validDay(needed))}
         onPress={() => {
           setBusy(true);
           setError("");
@@ -430,70 +480,81 @@ function NewRequestSheet({
 
 export default function WorkRequestsScreen() {
   const w = useWorkspace();
-  const [listing, setListing] = useState<Listing>({
-    incoming: [],
-    mine: [],
-    pipelines: {},
-    departments: [],
+  const listing = useExecutionRead<Listing>("/work-requests", true, undefined, {
+    refreshOnWorkspaceUpdate: false,
   });
+  const incoming = listing.data?.incoming ?? [];
+  const mine = listing.data?.mine ?? [];
+  const pipelines = listing.data?.pipelines ?? {};
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [creating, setCreating] = useState(false);
   const [scheduling, setScheduling] = useState<WorkRequest | null>(null);
   const company = w.company;
-  const load = useCallback(
-    () =>
-      client
-        .request<Listing>(`/companies/${company}/work-requests`)
-        .then((r) =>
-          setListing({
-            incoming: r.incoming ?? [],
-            mine: r.mine ?? [],
-            pipelines: r.pipelines ?? {},
-            departments: r.departments ?? [],
-          }),
-        )
-        .catch((e: Error) => setError(e.message)),
-    [company],
-  );
-  useEffect(() => {
-    void load();
-  }, [load]);
   const viewer = w.work?.me.role === "viewer";
-  const showTeam =
-    Object.keys(listing.pipelines).length > 0 || listing.incoming.length > 0;
+  const showTeam = Object.keys(pipelines).length > 0 || incoming.length > 0;
+  const canSetTimeline =
+    scheduling &&
+    incoming.some(
+      (request) =>
+        request.id === scheduling.id &&
+        request.version === scheduling.version &&
+        request.state === "open" &&
+        request.canTriage,
+    );
   return (
-    <View style={{ gap: 12 }}>
-      <Text style={ui.title}>Team requests</Text>
-      <Text style={ui.subtitle}>
-        Ask another team for work, and commit timelines for requests to yours.
-      </Text>
-      {!viewer && !!w.work && (
+    <View style={copyStyle.stack}>
+      <View style={ui.row}>
         <Action
-          primary
-          title="Request work"
-          onPress={() => setCreating(true)}
+          title="‹ Back"
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace("/(tabs)/more");
+          }}
         />
+      </View>
+      <ScreenHeading
+        title="Team requests"
+        description="Ask another team for work or schedule requests sent to your team."
+        action={
+          !viewer && w.work ? (
+            <Action
+              primary
+              title="Request work"
+              disabled={!listing.ready}
+              onPress={() => setCreating(true)}
+            />
+          ) : undefined
+        }
+      />
+      {!!notice && <StatusNotice tone="success">{notice}</StatusNotice>}
+      {(!!listing.error || !!error) && (
+        <StatusNotice
+          tone="error"
+          action={
+            listing.error && !listing.denied ? (
+              <Action title="Retry team requests" onPress={listing.retry} />
+            ) : undefined
+          }
+        >
+          {listing.error || error}
+        </StatusNotice>
       )}
-      {!!notice && (
-        <Text style={copyStyle.text} accessibilityRole="alert">
-          {notice}
-        </Text>
-      )}
-      {!!error && (
-        <Text style={ui.error} accessibilityRole="alert">
-          {error}
+      {listing.loading && (
+        <Text style={ui.subtitle} accessibilityRole="progressbar">
+          Loading team requests…
         </Text>
       )}
       {showTeam && (
         <>
-          <Text style={ui.title}>For your team</Text>
-          {!listing.incoming.length && (
-            <Text style={copyStyle.text}>
-              Nothing is waiting for your team.
-            </Text>
+          <SectionHeading title="For your team" />
+          {!incoming.length && (
+            <EmptyState
+              title="Nothing is waiting for your team."
+              description="Incoming requests will appear here."
+            />
           )}
-          {listing.incoming.map((r) => (
+          {incoming.map((r) => (
             <RequestCard key={r.id} item={r} incoming>
               {r.state === "open" && r.canTriage && (
                 <Action
@@ -506,13 +567,14 @@ export default function WorkRequestsScreen() {
           ))}
         </>
       )}
-      <Text style={ui.title}>Your requests</Text>
-      {!listing.mine.length && (
-        <Text style={copyStyle.text}>
-          You have not requested work from another team yet.
-        </Text>
+      {listing.ready && <SectionHeading title="Your requests" />}
+      {listing.ready && !mine.length && (
+        <EmptyState
+          title="No requests from you yet."
+          description="Requests you send will appear here with the receiving team's timeline."
+        />
       )}
-      {listing.mine.map((r) => (
+      {mine.map((r) => (
         <RequestCard key={r.id} item={r} incoming={false}>
           {r.state === "open" && (
             <Action
@@ -527,6 +589,7 @@ export default function WorkRequestsScreen() {
                   }))
                 )
                   return;
+                setError("");
                 await client
                   .request(
                     `/companies/${company}/work-requests/${r.id}/cancel`,
@@ -535,7 +598,7 @@ export default function WorkRequestsScreen() {
                   )
                   .then(() => {
                     setNotice("Request withdrawn.");
-                    return load();
+                    listing.retry();
                   })
                   .catch((e: Error) => setError(e.message));
               }}
@@ -543,26 +606,26 @@ export default function WorkRequestsScreen() {
           )}
         </RequestCard>
       ))}
-      {creating && (
+      {creating && listing.ready && w.work && !viewer && (
         <NewRequestSheet
-          targets={listing.departments}
+          targets={listing.data?.departments ?? []}
           onClose={() => setCreating(false)}
           onDone={() => {
             setCreating(false);
             setNotice("Request sent. The team will set a timeline.");
-            void load();
+            listing.retry();
           }}
         />
       )}
-      {scheduling && (
+      {scheduling && canSetTimeline && (
         <ScheduleSheet
           item={scheduling}
-          pipeline={listing.pipelines[scheduling.departmentId] ?? []}
+          pipeline={pipelines[scheduling.departmentId] ?? []}
           onClose={() => setScheduling(null)}
           onDone={(message) => {
             setScheduling(null);
             setNotice(message);
-            void load();
+            listing.retry();
           }}
         />
       )}

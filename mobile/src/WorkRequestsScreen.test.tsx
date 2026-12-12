@@ -4,12 +4,23 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkRequestsScreen from "./WorkRequestsScreen";
 
-const env = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("./client", () => ({ client: { request: env.request } }));
+const env = vi.hoisted(() => ({ request: vi.fn(), company: "c1" }));
+vi.mock("./client", () => ({
+  client: { request: env.request },
+  NativeApiError: class extends Error {},
+}));
+vi.mock("expo-router", () => ({ router: { back: vi.fn() } }));
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
+vi.mock("@react-native-community/datetimepicker", () => ({
+  default: () => null,
+}));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
-    company: "c1",
+    company: env.company,
+    foreground: true,
+    session: { user: { id: "viewer" } },
     work: {
+      company: { timezone: "Asia/Kolkata" },
       me: { role: "head", departmentId: "tech" },
       departments: [
         { id: "ops", name: "Operations" },
@@ -20,12 +31,18 @@ vi.mock("./Workspace", () => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, onPress, disabled, busy }: any) =>
+    createElement(
+      "button",
+      { onClick: onPress, disabled: disabled || busy },
+      title,
+    ),
   Sheet: ({ children, title }: any) =>
     createElement("section", { "aria-label": title }, children),
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
+  StyleSheet: { create: (value: unknown) => value },
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
@@ -60,6 +77,28 @@ let root: ReturnType<typeof createRoot> | null = null;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   env.request.mockReset();
+  env.company = "c1";
+});
+
+it("distinguishes loading from empty work and withholds a late result from another company", async () => {
+  let finishFirst!: (result: unknown) => void;
+  env.request.mockImplementation(async (path: string) =>
+    path.includes("/c1/")
+      ? new Promise((resolve) => {
+          finishFirst = resolve;
+        })
+      : { mine: [], incoming: [], departments: [], pipelines: {} },
+  );
+  const c = document.createElement("div");
+  root = createRoot(c);
+  await act(async () => root!.render(createElement(WorkRequestsScreen)));
+  expect(c.textContent).toContain("Loading team requests");
+  expect(c.textContent).not.toContain("No requests from you yet");
+  env.company = "c2";
+  await act(async () => root!.render(createElement(WorkRequestsScreen)));
+  expect(c.textContent).toContain("No requests from you yet");
+  await act(async () => finishFirst({ mine: [request] }));
+  expect(c.textContent).not.toContain(request.title);
 });
 afterEach(async () => {
   await act(async () => root?.unmount());

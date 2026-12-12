@@ -23,6 +23,9 @@ import {
   FilterBar,
   RecordCard,
   EmptyState,
+  SectionHeading,
+  StatusNotice,
+  Surface,
   mobileUI,
 } from "./MobileUI";
 import {
@@ -32,6 +35,7 @@ import {
   workDeadline,
 } from "./workDates";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 export default function WorkScreen() {
   const w = useWorkspace();
   // Missing work can mean an outage/background clear, not a confirmed role change.
@@ -104,6 +108,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const frozen = busy || !!business.attempt;
   const pending = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -114,7 +119,9 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
   }, []);
   const zone = w.work?.company.timezone || "Asia/Kolkata";
   const editable = !!w.work && w.work.me.role !== "viewer";
-  const rows = (w.work?.tasks || []).filter(
+  const tasks = w.work?.tasks ?? [];
+  const search = query.trim().toLowerCase();
+  const rows = tasks.filter(
     (t) =>
       (filter === "all" ||
         (filter === "focus"
@@ -122,7 +129,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
           : filter === "open"
             ? !["done", "cancelled"].includes(t.status)
             : t.status === "in_review")) &&
-      (!query || t.title.toLowerCase().includes(query.toLowerCase())),
+      (!search || t.title.toLowerCase().includes(search)),
   );
   const deadline = useMemo(() => {
     try {
@@ -266,22 +273,23 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
           <View style={copyStyle.stack}>
             <ScreenHeading
               title="Work"
-              description={
-                "Your commitments and authorized team work · " + zone
-              }
+              description="Find your commitments and review team work you can access."
               action={
                 editable ? (
                   <Action title="New task" primary onPress={openCreate} />
                 ) : undefined
               }
             />
+            <Text style={mobileUI.filterLabel}>Search work</Text>
             <TextInput
-              placeholderTextColor="#6b7588"
+              placeholderTextColor={colors.secondary}
               accessibilityLabel="Search work"
-              placeholder="Search work"
+              placeholder="Search by task title"
+              returnKeyType="search"
+              autoCorrect={false}
               value={query}
               onChangeText={setQuery}
-              style={ui.input}
+              style={[ui.input, { marginTop: 0 }]}
             />
             <FilterBar
               label="Task status"
@@ -302,7 +310,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
               </Text>
             )}
             <View style={ui.row}>
-              <Text style={ui.subtitle}>
+              <Text style={ui.subtitle} accessibilityLiveRegion="polite">
                 {rows.length} matching authorized tasks
               </Text>
               <Action title="Work tools" onPress={() => setTools(true)} />
@@ -310,10 +318,39 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
           </View>
         }
         ListEmptyComponent={
-          <EmptyState
-            title="No work matches these filters."
-            description="Try another status or change your search."
-          />
+          !w.work ? (
+            w.error ? (
+              <EmptyState
+                title="Work is temporarily unavailable"
+                description="Refresh to check your current tasks."
+                action={
+                  <Action
+                    title="Refresh work"
+                    busy={refreshing}
+                    onPress={() => void pullToRefresh()}
+                  />
+                }
+              />
+            ) : (
+              <Text style={ui.subtitle} accessibilityRole="progressbar">
+                Checking current work access…
+              </Text>
+            )
+          ) : tasks.length === 0 ? (
+            <EmptyState
+              title="No tasks yet"
+              description={
+                editable
+                  ? "Create a task to make a new commitment."
+                  : "Tasks you can access will appear here."
+              }
+            />
+          ) : (
+            <EmptyState
+              title="No work matches these filters."
+              description="Try another status or change your search."
+            />
+          )
         }
         renderItem={({ item: t }) => (
           <RecordCard
@@ -403,32 +440,42 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
             if (!pending.current) setCreating(false);
           }}
           keyboard
+          busy={busy}
         >
-          <Text style={copyStyle.text}>
-            One owner, a clear deadline and an independent reviewer when
-            required.
-          </Text>
           {!!business.attempt && (
-            <Text accessibilityRole="alert">
+            <StatusNotice tone="error">
               The previous request may already have created work. Retry its
               frozen details, or deliberately abandon it before authoring
               another task.
-            </Text>
+            </StatusNotice>
           )}
           {!!business.attempt && (
             <Action
               title="Abandon retry; prior work may exist"
+              disabled={busy}
               onPress={() => clearAttemptScope(business.scope)}
             />
           )}
+          <SectionHeading title="Task details" />
+          <Text style={copyStyle.text}>Task title</Text>
+          <TextInput
+            placeholderTextColor={colors.secondary}
+            accessibilityLabel="Task title"
+            placeholder="What needs to be delivered?"
+            editable={!frozen}
+            maxLength={240}
+            value={title}
+            onChangeText={setTitle}
+            style={ui.input}
+          />
           <Action
             title="Choose task template"
-            disabled={busy || !!business.attempt}
+            disabled={frozen}
             onPress={() => setTemplates(true)}
           />
           <NativeProjectChoice
             value={projectId}
-            disabled={busy || !!business.attempt}
+            disabled={frozen}
             onSelect={(p) => {
               setProjectId(p?.id ?? "");
               setOwner(
@@ -447,24 +494,14 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
             people={w.work?.people ?? []}
             value={owner}
             onChange={setOwner}
-            disabled={busy || !!business.attempt}
+            disabled={frozen}
           />
-          <Text style={copyStyle.text}>Task title</Text>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Task title"
-            placeholder="What needs to be delivered?"
-            editable={!business.attempt}
-            maxLength={240}
-            value={title}
-            onChangeText={setTitle}
-            style={ui.input}
-          />
+          <SectionHeading title="Schedule" />
           <DeadlinePicker
             date={dueDate}
             time={time}
             timezone={zone}
-            disabled={busy || !!business.attempt}
+            disabled={frozen}
             onChange={(v) => {
               setDate(v.date);
               setTime(v.time);
@@ -480,6 +517,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
               <Action
                 key={label}
                 title={String(label)}
+                disabled={frozen}
                 onPress={() => {
                   setDate(
                     shiftDate(companyDate(new Date(), zone), Number(days)),
@@ -490,11 +528,12 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
             ))}
           </View>
           {!!deadline.error && (
-            <Text accessibilityRole="alert">{deadline.error}</Text>
+            <StatusNotice tone="error">{deadline.error}</StatusNotice>
           )}
           {deadline.choices.map((at) => (
             <Action
               key={at}
+              disabled={frozen}
               title={
                 "Use " +
                 new Intl.DateTimeFormat("en", {
@@ -507,29 +546,32 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
               onPress={() => setInstant(at)}
             />
           ))}
-          <PersonPicker
-            departmentNames={Object.fromEntries(
-              (w.work?.departments ?? []).map((d) => [d.id, d.name]),
-            )}
-            label="Reviewer"
-            people={w.work?.people ?? []}
-            value={reviewer}
-            excludeIds={[owner]}
-            allowNone
-            onChange={setReviewer}
-            disabled={busy || !!business.attempt}
-          />
-          <Action
-            title={
-              required
-                ? "Independent approval required"
-                : "Require independent approval"
-            }
-            selected={required}
-            disabled={busy || !!business.attempt}
-            onPress={() => setRequired((v) => !v)}
-          />
-          {!!error && <Text accessibilityRole="alert">{error}</Text>}
+          <Surface>
+            <SectionHeading title="Review" />
+            <PersonPicker
+              departmentNames={Object.fromEntries(
+                (w.work?.departments ?? []).map((d) => [d.id, d.name]),
+              )}
+              label="Reviewer"
+              people={w.work?.people ?? []}
+              value={reviewer}
+              excludeIds={[owner]}
+              allowNone
+              onChange={setReviewer}
+              disabled={frozen}
+            />
+            <Action
+              title={
+                required
+                  ? "Independent approval required"
+                  : "Require independent approval"
+              }
+              selected={required}
+              disabled={frozen}
+              onPress={() => setRequired((v) => !v)}
+            />
+          </Surface>
+          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           <Action
             title={
               busy
@@ -539,6 +581,7 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
                   : "Create task"
             }
             primary
+            busy={busy}
             disabled={
               busy ||
               !title.trim() ||

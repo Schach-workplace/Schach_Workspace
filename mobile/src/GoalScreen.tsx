@@ -14,6 +14,15 @@ import type {
   MeasuredGoal,
 } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
+import { backOrReplace } from "./backNavigation";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 export default function GoalScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const q = useExecutionRead<GoalDetail>("/goals/" + id);
@@ -53,9 +62,18 @@ export default function GoalScreen({ id }: { id: string }) {
       <FlatList
         data={history.ready ? (history.data?.measurements ?? []) : []}
         keyExtractor={(m) => m.id}
+        contentContainerStyle={mobileUI.listContent}
         ListHeaderComponent={
           <View style={{ gap: 12 }}>
-            <Action title="‹ Back" onPress={() => router.back()} />
+            <Action
+              title="‹ Back"
+              onPress={() =>
+                backOrReplace({
+                  pathname: "/goals",
+                  params: { company: w.company },
+                })
+              }
+            />
             <IntelligenceLauncher
               label="Explain selected goal facts"
               operation="report_explanation"
@@ -88,18 +106,24 @@ export default function GoalScreen({ id }: { id: string }) {
                   : []
               }
             />
-            <Text style={ui.title}>
-              {goal?.name ?? "Checking current goal…"}
-            </Text>
+            <ScreenHeading title={goal?.name ?? "Goal details"} />
             {goal ? (
               <>
-                <Text style={copyStyle.text}>
-                  Current result: {goal.current} {goal.unit} · Baseline:{" "}
-                  {goal.baseline} · Target: {goal.target} · Attainment:{" "}
-                  {q.data?.attainment === null
-                    ? "Unavailable"
-                    : q.data?.attainment.toFixed(1) + "%"}
-                </Text>
+                <Surface>
+                  <SectionHeading title="Current result" />
+                  <Text style={mobileUI.amount}>
+                    {goal.current} {goal.unit}
+                  </Text>
+                  <Text style={ui.subtitle}>
+                    Baseline {goal.baseline} · Target {goal.target}
+                  </Text>
+                  <Text style={ui.body}>
+                    Attainment:{" "}
+                    {q.data?.attainment == null
+                      ? "Unavailable"
+                      : q.data.attainment.toFixed(1) + "%"}
+                  </Text>
+                </Surface>
                 {!goal.currentMeasurementId && (
                   <Text style={copyStyle.text}>
                     Current recorded before measurement history; earlier history
@@ -142,27 +166,47 @@ export default function GoalScreen({ id }: { id: string }) {
                 )}
               </>
             ) : (
-              <Text style={copyStyle.text}>
+              <StatusNotice
+                tone={q.error ? "error" : "neutral"}
+                action={
+                  q.error ? (
+                    <Action title="Retry goal" onPress={() => q.retry()} />
+                  ) : undefined
+                }
+              >
                 {q.error ?? "Checking current goal access…"}
-              </Text>
+              </StatusNotice>
             )}
-            <Text style={ui.title}>Immutable measurement history</Text>
-            <Text style={copyStyle.text}>
-              Observed time and recorded time are separate. Corrections retain
-              the original metric definition.
-            </Text>
+            <SectionHeading
+              title="Measurement history"
+              description="Corrections retain the original metric definition and recording history."
+            />
           </View>
         }
         ListEmptyComponent={
-          <Text style={copyStyle.text}>
-            {history.error ??
-              (history.ready
-                ? "No measurements recorded; earlier history unknown."
-                : "Checking current history…")}
-          </Text>
+          history.error ? (
+            <StatusNotice
+              tone="error"
+              action={
+                <Action
+                  title="Retry measurement history"
+                  onPress={() => history.retry()}
+                />
+              }
+            >
+              {history.error}
+            </StatusNotice>
+          ) : history.ready ? (
+            <EmptyState
+              title="No measurements recorded"
+              description="Earlier history is unknown."
+            />
+          ) : (
+            <StatusNotice>Checking current history…</StatusNotice>
+          )
         }
         renderItem={({ item: m }) => (
-          <View style={{ gap: 8, paddingVertical: 16 }}>
+          <Surface>
             <Text style={copyStyle.text}>
               {m.value} {m.unit} · Baseline then {m.baseline} · Target then{" "}
               {m.target}
@@ -240,7 +284,7 @@ export default function GoalScreen({ id }: { id: string }) {
                 }}
               />
             )}
-          </View>
+          </Surface>
         )}
       />
       {(measure || correction) && (

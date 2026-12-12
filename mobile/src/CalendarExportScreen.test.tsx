@@ -3,16 +3,24 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
 import CalendarExport from "./CalendarExport";
+import DeadlineAgenda from "./DeadlineAgendaScreen";
 const h = vi.hoisted(() => ({
   valid: true,
   read: {} as any,
   request: vi.fn(),
   share: vi.fn(),
   retry: vi.fn(),
+  push: vi.fn(),
 }));
 vi.mock("./Workspace", () => ({
-  useWorkspace: () => ({ company: "co", foreground: true, work: {} }),
+  Page: ({ children }: any) => createElement("div", {}, children),
+  useWorkspace: () => ({
+    company: "co",
+    foreground: true,
+    work: { company: { timezone: "Asia/Kolkata" }, people: [] },
+  }),
 }));
+vi.mock("expo-router", () => ({ router: { push: h.push, back: vi.fn() } }));
 vi.mock("./execution", () => ({
   useExecutionRead: () => ({ ready: true, data: h.read, retry: h.retry }),
   useExecutionGuard: () => () => () => h.valid,
@@ -20,8 +28,39 @@ vi.mock("./execution", () => ({
 vi.mock("./client", () => ({ client: { request: h.request } }));
 vi.mock("./shareDocument", () => ({ shareDocument: h.share }));
 vi.mock("react-native", () => ({
-  Text: ({ children }: any) => createElement("span", {}, children),
+  StyleSheet: { create: (value: unknown) => value },
+  Text: ({ children, accessibilityRole }: any) =>
+    createElement("span", { role: accessibilityRole }, children),
   View: ({ children }: any) => createElement("div", {}, children),
+  Pressable: ({ children, onPress, accessibilityLabel }: any) =>
+    createElement(
+      "button",
+      { onClick: onPress, "aria-label": accessibilityLabel },
+      children,
+    ),
+  SectionList: ({
+    sections,
+    renderSectionHeader,
+    renderItem,
+    ListHeaderComponent,
+    ListEmptyComponent,
+  }: any) =>
+    createElement(
+      "div",
+      {},
+      ListHeaderComponent,
+      ...sections.map((section: any) =>
+        createElement(
+          "section",
+          { key: section.key },
+          renderSectionHeader({ section }),
+          ...section.data.map((item: any) =>
+            createElement("div", { key: item.task.id }, renderItem({ item })),
+          ),
+        ),
+      ),
+      !sections.length && ListEmptyComponent,
+    ),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -46,7 +85,50 @@ beforeEach(() => {
   h.request.mockReset();
   h.share.mockReset();
   h.retry.mockReset();
+  h.push.mockReset();
   h.request.mockImplementation(async () => h.read);
+});
+it("renders dense deadline days as individual navigable section items and disables partial exports", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  h.read.tasks = Array.from({ length: 50 }, (_, index) => ({
+    id: `task-${index + 1}`,
+    title: `Delivery ${String(index + 1).padStart(2, "0")}`,
+    status: "in_progress",
+    ownerId: "person",
+    dueDate: "2026-10-20",
+    deadlineMode: "all_day",
+  }));
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  try {
+    await act(async () => root.render(<DeadlineAgenda />));
+    expect(node.textContent).toContain("50 deadlines");
+    expect(node.querySelectorAll('[aria-label^="Open task:"]')).toHaveLength(
+      50,
+    );
+    await act(async () =>
+      node
+        .querySelector<HTMLButtonElement>(
+          '[aria-label="Open task: Delivery 50"]',
+        )!
+        .click(),
+    );
+    expect(h.push).toHaveBeenCalledWith({
+      pathname: "/task/[id]",
+      params: { id: "task-50", company: "co" },
+    });
+    h.read = { ...h.read, complete: false };
+    await act(async () => root.render(<DeadlineAgenda />));
+    expect(node.textContent).toContain("The calendar is incomplete");
+    expect(node.querySelectorAll('[aria-label^="Open task:"]')).toHaveLength(0);
+    expect(
+      [...node.querySelectorAll("button")].find(
+        (button) => button.textContent === "Export calendar",
+      )?.disabled,
+    ).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 it.each(["current", "changed", "revoked"])(
   "reauthorizes %s calendar before export and requires explicit review",

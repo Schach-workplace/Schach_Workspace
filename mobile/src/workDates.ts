@@ -16,6 +16,22 @@ function validDate(date: string): boolean {
     value.toISOString().slice(0, 10) === date
   );
 }
+export function formatWorkDate(value: string, timezone = "UTC") {
+  const civil = /^\d{4}-\d{2}-\d{2}$/.test(value);
+  if (civil && !validDate(value)) return value;
+  const date = new Date(civil ? `${value}T12:00:00Z` : value);
+  if (!Number.isFinite(date.getTime())) return value;
+  try {
+    const formatted = new Intl.DateTimeFormat("en-IN", {
+      timeZone: civil ? "UTC" : timezone,
+      dateStyle: "medium",
+      ...(civil ? {} : { timeStyle: "short" }),
+    }).format(date);
+    return civil ? formatted : `${formatted} · ${timezone}`;
+  } catch {
+    return value;
+  }
+}
 export function shiftDate(date: string, days: number): string {
   if (!validDate(date)) throw Error("Choose a valid deadline date.");
   const value = new Date(date + "T12:00:00Z");

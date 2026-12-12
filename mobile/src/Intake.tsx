@@ -11,10 +11,18 @@ import {
   useLayoutEffect,
 } from "react";
 import { Text, TextInput, View } from "react-native";
-import { Button } from "./ButtonCompat";
+import { Action, ui } from "./ConnectUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+} from "./MobileUI";
 import { client } from "./client";
-import { styles, useWorkspace } from "./Workspace";
+import { useWorkspace } from "./Workspace";
 import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
 interface Intake {
   id: string;
   title: string;
@@ -46,6 +54,11 @@ export default function IntakeQueue({
     initialId,
   );
   const selected = items.find((i) => i.id === selectedId) ?? null;
+  const canAct = !!w.work && w.work.me.role !== "viewer";
+  const canReview =
+    !!selected &&
+    !["resolved", "cancelled"].includes(selected.state) &&
+    canAct;
   const form = "$intake:" + selectedId;
   const current = useRef({
     selectedId,
@@ -54,6 +67,8 @@ export default function IntakeQueue({
   });
   const alive = useRef(true);
   const busy = useRef(false);
+  const [working, setWorking] = useState(false);
+  const [failedScope, setFailedScope] = useState("");
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -120,15 +135,25 @@ export default function IntakeQueue({
     )
       setLoaded({ scope, items: v.requests });
   }
-  const load = useEffectEvent(() =>
-    refresh().catch((e) => w.setError(e.message)),
-  );
+  async function refreshIntake() {
+    setFailedScope("");
+    try {
+      await refresh();
+    } catch (e) {
+      if (alive.current) {
+        setFailedScope(scope);
+        w.setError((e as Error).message);
+      }
+    }
+  }
+  const load = useEffectEvent(refreshIntake);
   useEffect(() => {
     void Promise.resolve().then(() => load());
   }, [root, scope]);
   async function assign() {
-    if (!selected || busy.current || !deadline.value) return;
+    if (!selected || !canReview || busy.current || !deadline.value) return;
     busy.current = true;
+    setWorking(true);
     const generation = client.generation;
     const target = selected.id;
     try {
@@ -173,11 +198,13 @@ export default function IntakeQueue({
       if (alive.current) w.setError((e as Error).message);
     } finally {
       busy.current = false;
+      if (alive.current) setWorking(false);
     }
   }
   async function close(state: string) {
-    if (!selected || busy.current) return;
+    if (!selected || !canReview || busy.current) return;
     busy.current = true;
+    setWorking(true);
     const generation = client.generation;
     const target = selected.id;
     const valid = () =>
@@ -199,12 +226,16 @@ export default function IntakeQueue({
       if (valid()) w.setError((e as Error).message);
     } finally {
       busy.current = false;
+      if (alive.current) setWorking(false);
     }
   }
   return (
     <View style={copyStyle.stack}>
-      <Text style={styles.heading}>Published work and intake</Text>
-      <Button
+      <ScreenHeading
+        title="Published work and intake"
+        description="Review incoming requests and assign or close them where you have access."
+      />
+      <Action
         title="Published work briefing"
         onPress={() =>
           void client
@@ -216,38 +247,57 @@ export default function IntakeQueue({
         }
       />
       {briefing && (
-        <Text style={copyStyle.text}>
+        <StatusNotice>
           {briefing.visibleTaskCount} visible tasks ·{" "}
           {briefing.visibleOpenRequestCount} open requests. {briefing.notice}
-        </Text>
+        </StatusNotice>
       )}
+      {failedScope === scope ? (
+        <StatusNotice
+          tone="error"
+          action={
+            <Action title="Retry intake" onPress={() => void refreshIntake()} />
+          }
+        >
+          Intake could not be loaded. Refresh to check current access.
+        </StatusNotice>
+      ) : loaded?.scope !== scope ? (
+        <Text accessibilityRole="progressbar" style={ui.subtitle}>
+          Checking current requests…
+        </Text>
+      ) : items.length === 0 ? (
+        <EmptyState
+          title="No requests available"
+          description="Requests you can access will appear in this queue."
+        />
+      ) : null}
       {items.map((item) => (
-        <View key={item.id} style={styles.message}>
-          <Text style={copyStyle.text}>
-            {item.title} · {item.state}
-          </Text>
+        <Surface key={item.id}>
+          <SectionHeading title={item.title} />
+          <Text style={ui.subtitle}>{item.state.replaceAll("_", " ")}</Text>
           <Text style={copyStyle.text}>{item.summary}</Text>
-          {!["resolved", "cancelled"].includes(item.state) &&
-            w.work?.me.role !== "viewer" && (
-              <Button
+          {canAct && !["resolved", "cancelled"].includes(item.state) && (
+              <Action
                 title="Review intake action"
+                disabled={working}
+                selected={item.id === selectedId}
                 onPress={() => {
                   setSelectedId(item.id);
                 }}
               />
             )}
-        </View>
+        </Surface>
       ))}
-      {selected && (
-        <View style={styles.message}>
-          <Text style={copyStyle.text}>
-            {selected.title} · version {selected.version}
-          </Text>
+      {selected && canReview && (
+        <Surface>
+          <SectionHeading title="Review request" description={selected.title} />
+          <Text style={ui.subtitle}>Request version {selected.version}</Text>
           {selected.state === "open" &&
             (["founder", "ceo", "admin"].includes(w.work?.me.role ?? "") ||
               (w.work?.me.role === "head" &&
                 selected.departmentId === w.work.me.departmentId)) && (
               <>
+                <SectionHeading title="Assign work" />
                 <PersonPicker
                   departmentNames={Object.fromEntries(
                     (w.work?.departments ?? []).map((d) => [d.id, d.name]),
@@ -255,6 +305,7 @@ export default function IntakeQueue({
                   label="Accountable owner"
                   people={w.work?.people ?? []}
                   value={owner}
+                  disabled={working}
                   onChange={(id) => {
                     setOwner(id);
                     setReviewer("");
@@ -267,6 +318,7 @@ export default function IntakeQueue({
                   label="Independent reviewer"
                   people={w.work?.people ?? []}
                   value={reviewer}
+                  disabled={working}
                   excludeIds={[owner]}
                   allowNone
                   onChange={setReviewer}
@@ -275,6 +327,7 @@ export default function IntakeQueue({
                   date={due}
                   time={time}
                   timezone={w.work?.company.timezone ?? "Asia/Kolkata"}
+                  disabled={working}
                   onChange={(v) => {
                     setDue(v.date);
                     setTime(v.time);
@@ -282,45 +335,66 @@ export default function IntakeQueue({
                   }}
                 />
                 {!!due && !!deadline.error && (
-                  <Text accessibilityRole="alert">{deadline.error}</Text>
+                  <StatusNotice tone="error">{deadline.error}</StatusNotice>
                 )}
                 {deadline.choices.map((choice) => (
-                  <Button
+                  <Action
                     key={choice}
-                    title={choice}
+                    title={
+                      "Use " +
+                      new Intl.DateTimeFormat("en", {
+                        timeZone: w.work?.company.timezone ?? "Asia/Kolkata",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        timeZoneName: "shortOffset",
+                      }).format(new Date(choice))
+                    }
+                    disabled={working}
                     onPress={() => setInstant(choice)}
                   />
                 ))}
-                <Button
+                <Action
                   title="Assign through task workflow"
-                  disabled={!deadline.value}
+                  primary
+                  disabled={working || !deadline.value}
                   onPress={() => void assign()}
                 />
               </>
             )}
+          <SectionHeading title="Resolve or cancel" />
+          <Text style={copyStyle.text}>Intake outcome reason</Text>
           <TextInput
-            placeholderTextColor="#6b7588"
+            placeholderTextColor={colors.secondary}
             accessibilityLabel="Intake outcome reason"
-            style={styles.input}
-            placeholder="Outcome reason"
+            style={ui.input}
+            placeholder="Explain the outcome"
             value={reason}
+            editable={!working}
+            multiline
+            textAlignVertical="top"
             onChangeText={setReason}
           />
-          <Button
+          <Action
             title="Resolve after task acceptance"
-            disabled={!reason}
+            disabled={working || !reason.trim()}
             onPress={() => void close("resolved")}
           />
-          <Button
+          <Action
             title="Cancel with reason"
-            disabled={!reason}
+            disabled={working || !reason.trim()}
             onPress={() => void close("cancelled")}
           />
-          <Button
+          {working && (
+            <Text accessibilityRole="progressbar" style={ui.subtitle}>
+              Updating request…
+            </Text>
+          )}
+          <Action
             title="Close intake review"
+            disabled={working}
             onPress={() => setSelectedId("")}
           />
-        </View>
+        </Surface>
       )}
     </View>
   );

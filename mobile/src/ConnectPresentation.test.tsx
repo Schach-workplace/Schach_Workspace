@@ -14,8 +14,12 @@ vi.mock("react-native", () => ({
     ),
 }));
 vi.mock("./ConnectUI", () => ({
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, onPress, disabled, expanded }: any) =>
+    createElement(
+      "button",
+      { onClick: onPress, disabled, "aria-expanded": expanded },
+      title,
+    ),
 }));
 it("discloses secondary tools, preserves their handlers and disabled calls", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

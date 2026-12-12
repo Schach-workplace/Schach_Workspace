@@ -1,95 +1,148 @@
-import { ScreenHeading, mobileUI } from "./MobileUI";
+import {
+  EmptyState,
+  RecordCard,
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import PeopleMembershipEditor from "./PeopleMembershipEditor";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { FlatList, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
-import { Action } from "./ConnectUI";
+import { Action, ui } from "./ConnectUI";
 import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
 import { InviteSheet } from "./Invitations";
+import { backOrReplace } from "./backNavigation";
+
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState(false);
   const [inviting, setInviting] = useState(false);
-  const admin =
-    !!w.work && ["founder", "ceo", "admin"].includes(w.work.me.role);
-  const person = w.work?.people.find((p) => p.id === userId);
   const current = w.foreground && !!w.work;
-  return (
-    <Page>
-      <ScreenHeading
-        title="People"
-        description="Company directory and access"
-      />
-      {current && (
-        <>
-          {userId ? (
-            person ? (
-              <>
-                <Text style={mobileUI.sectionTitle}>
-                  {person.name} · {person.role}
-                </Text>
-                <Text style={mobileUI.secondary}>
-                  {person.email} · {person.title}
-                </Text>
-                {admin && (
-                  <>
-                    <Action
-                      title="Edit company access"
-                      onPress={() => setEditing(true)}
-                    />
-                    {editing && (
-                      <PeopleMembershipEditor
-                        person={person}
-                        onClose={() => setEditing(false)}
-                      />
-                    )}
-                    <Action
-                      title="Review company departure"
-                      onPress={() =>
-                        router.push({
-                          pathname: "/people/departure/[id]",
-                          params: { id: userId, company: w.company },
-                        })
-                      }
-                    />
-                    <DirectCompanyRevocation userId={userId} />
-                  </>
-                )}
-              </>
-            ) : (
-              <Text style={copyStyle.text}>
-                This person is unavailable in your current company scope.
+  const admin =
+    current && ["founder", "ceo", "admin"].includes(w.work?.me.role ?? "");
+
+  if (userId) {
+    const person = current
+      ? w.work?.people.find((p) => p.id === userId)
+      : undefined;
+    return (
+      <Page>
+        <Action
+          title="‹ Back to People"
+          onPress={() =>
+            backOrReplace({
+              pathname: "/people",
+              params: { company: w.company },
+            })
+          }
+        />
+        {!person ? (
+          <StatusNotice>
+            {current
+              ? "This person is unavailable in your current company."
+              : "Checking current company access…"}
+          </StatusNotice>
+        ) : (
+          <>
+            <ScreenHeading
+              title={person.name}
+              description={[person.title, person.email]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            <Surface>
+              <SectionHeading title="Company membership" />
+              <Text style={ui.body}>
+                {person.role}
+                {person.active ? "" : " · Inactive"}
               </Text>
-            )
-          ) : (
-            <>
+              {admin && (
+                <Action
+                  title="Edit company access"
+                  primary
+                  onPress={() => setEditing(true)}
+                />
+              )}
+            </Surface>
+            {admin && (
+              <Surface>
+                <SectionHeading title="Departure and access" />
+                <Action
+                  title="Review company departure"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/people/departure/[id]",
+                      params: { id: userId, company: w.company },
+                    })
+                  }
+                />
+                <DirectCompanyRevocation userId={userId} />
+              </Surface>
+            )}
+            {admin && editing && (
+              <PeopleMembershipEditor
+                person={person}
+                onClose={() => setEditing(false)}
+              />
+            )}
+          </>
+        )}
+      </Page>
+    );
+  }
+
+  const term = search.trim().toLowerCase();
+  const people = current
+    ? (w.work?.people ?? []).filter((p) =>
+        (p.name + " " + p.email).toLowerCase().includes(term),
+      )
+    : [];
+  return (
+    <Page scroll={false}>
+      <FlatList
+        data={people}
+        keyExtractor={(person) => person.id}
+        contentContainerStyle={mobileUI.listContent}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListHeaderComponent={
+          <View style={copyStyle.stack}>
+            <ScreenHeading
+              title="People"
+              description="Find a teammate or manage company access."
+            />
+            {current && (
               <PeopleField
                 label="Search people"
                 value={search}
                 onChange={setSearch}
               />
-              {admin && (
-                <>
-                  <Action
-                    title="Invite by email"
-                    onPress={() => setInviting(true)}
-                  />
-                  {inviting && (
-                    <InviteSheet onClose={() => setInviting(false)} />
-                  )}
+            )}
+            {admin && (
+              <Surface>
+                <SectionHeading title="Membership actions" />
+                <View style={ui.row}>
                   <Action
                     title="Add person"
+                    primary
                     onPress={() =>
                       router.push({
                         pathname: "/people/onboard",
                         params: { company: w.company },
                       })
                     }
+                  />
+                  <Action
+                    title="Invite by email"
+                    onPress={() => setInviting(true)}
                   />
                   <Action
                     title="Onboarding presets"
@@ -109,36 +162,46 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
                       })
                     }
                   />
-                </>
-              )}
-              {w
-                .work!.people.filter((p) =>
-                  (p.name + " " + p.email)
-                    .toLowerCase()
-                    .includes(search.toLowerCase()),
-                )
-                .map((p) => (
-                  <View key={p.id} style={mobileUI.surface}>
-                    <Action
-                      title={
-                        p.name +
-                        " · " +
-                        p.role +
-                        (p.active ? "" : " · Inactive")
-                      }
-                      onPress={() =>
-                        router.push({
-                          pathname: "/people/[id]",
-                          params: { id: p.id, company: w.company },
-                        })
-                      }
-                    />
-                  </View>
-                ))}
-            </>
-          )}
-        </>
-      )}
+                </View>
+              </Surface>
+            )}
+          </View>
+        }
+        ListEmptyComponent={
+          current ? (
+            <EmptyState
+              title={term ? "No people match your search" : "No people to show"}
+              description={
+                term
+                  ? "Try a different name or email address."
+                  : "Current company members will appear here."
+              }
+              action={
+                term ? (
+                  <Action title="Clear search" onPress={() => setSearch("")} />
+                ) : undefined
+              }
+            />
+          ) : (
+            <StatusNotice>Checking current company access…</StatusNotice>
+          )
+        }
+        renderItem={({ item: person }) => (
+          <RecordCard
+            title={person.name}
+            label={`${person.name} · ${person.role}${person.active ? "" : " · Inactive"}`}
+            detail={[person.title, person.role].filter(Boolean).join(" · ")}
+            status={person.active ? undefined : "Inactive"}
+            onPress={() =>
+              router.push({
+                pathname: "/people/[id]",
+                params: { id: person.id, company: w.company },
+              })
+            }
+          />
+        )}
+      />
+      {admin && inviting && <InviteSheet onClose={() => setInviting(false)} />}
     </Page>
   );
 }

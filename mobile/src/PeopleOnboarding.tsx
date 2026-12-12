@@ -40,6 +40,14 @@ import type {
   ExecutionProject,
 } from "../../shared/business/types";
 import { copy as copyStyle } from "./copy";
+import {
+  ScreenHeading,
+  SectionHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
+import { colors, space } from "./mobileTheme";
 export default function PeopleOnboarding() {
   const w = useWorkspace();
   const context = usePeopleRead<PeopleContext>("/people/context");
@@ -76,6 +84,7 @@ export default function PeopleOnboarding() {
   const presented = preview?.basis === basis ? preview.value : undefined;
   const current = ready ? presented : undefined;
   const unknown = action.attempt?.state === "unknown";
+  const problem = error || action.error || previewAction.error;
   const passwordScope =
     businessAttemptGeneration() +
     ":" +
@@ -145,18 +154,45 @@ export default function PeopleOnboarding() {
   }
   return (
     <Page>
-      <Text accessibilityRole="header">Add person</Text>
-      <Text style={copyStyle.text}>{onboardingStages.join(" → ")}</Text>
-      <View
-        accessibilityElementsHidden={ready}
-        importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
-        style={{ opacity: ready ? 0 : 1 }}
-      >
-        <Text style={copyStyle.text}>Checking current company access…</Text>
-      </View>
-      <Text accessibilityLiveRegion="polite">
-        {error || action.error || previewAction.error}
-      </Text>
+      <ScreenHeading title="Add person" />
+      {stage < 4 && (
+        <Surface>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityValue={{
+              min: 1,
+              max: 4,
+              now: stage + 1,
+              text: onboardingStages[stage],
+            }}
+          >
+            <Text style={mobileUI.filterLabel}>Step {stage + 1} of 4</Text>
+            <Text style={mobileUI.sectionTitle}>{onboardingStages[stage]}</Text>
+            <View
+              style={{
+                flexDirection: "row",
+                gap: space.xs,
+                marginTop: space.sm,
+              }}
+            >
+              {onboardingStages.slice(0, 4).map((label, index) => (
+                <View
+                  key={label}
+                  style={{
+                    flex: 1,
+                    height: 4,
+                    borderRadius: 2,
+                    backgroundColor:
+                      index <= stage ? colors.accent : colors.border,
+                  }}
+                />
+              ))}
+            </View>
+          </View>
+        </Surface>
+      )}
+      {!ready && <StatusNotice>Checking current company access…</StatusNotice>}
+      {!!problem && <StatusNotice tone="error">{problem}</StatusNotice>}
       {unknown ? (
         <View style={copyStyle.stack}>
           <Text style={copyStyle.text}>
@@ -186,7 +222,9 @@ export default function PeopleOnboarding() {
         <View style={copyStyle.stack}>
           {ready && done && (
             <>
-              <Text style={copyStyle.text}>Company onboarding completed.</Text>
+              <StatusNotice tone="success">
+                Company onboarding completed.
+              </StatusNotice>
               <SessionEffect effect={done.sessionEffect} />
               <Action
                 title="Open current People"
@@ -202,7 +240,7 @@ export default function PeopleOnboarding() {
         </View>
       ) : (
         <>
-          <View style={stage === 0 ? undefined : { display: "none" }}>
+          <View style={stage === 0 ? copyStyle.stack : { display: "none" }}>
             <PeopleField
               label="Name"
               value={draft.name}
@@ -210,18 +248,20 @@ export default function PeopleOnboarding() {
             />
             <PeopleField
               label="Email"
+              email
               value={draft.email}
               onChange={(email) => setDraft({ ...draft, email })}
             />
             <Action
               title="Continue to access"
+              primary
               disabled={
                 !ready || !draft.name.trim() || !draft.email.includes("@")
               }
               onPress={() => setStage(1)}
             />
           </View>
-          <View style={stage === 1 ? undefined : { display: "none" }}>
+          <View style={stage === 1 ? copyStyle.stack : { display: "none" }}>
             <PeopleChoice
               label="Onboarding preset"
               value={draft.presetId ?? ""}
@@ -265,12 +305,13 @@ export default function PeopleOnboarding() {
             <Action title="Back to person" onPress={() => setStage(0)} />
             <Action
               title="Continue to starting work"
+              primary
               disabled={!ready || !capacityValid(draft.membership)}
               onPress={() => setStage(2)}
             />
           </View>
-          <View style={stage === 2 ? undefined : { display: "none" }}>
-            <Text style={copyStyle.text}>Optional starting task templates</Text>
+          <View style={stage === 2 ? copyStyle.stack : { display: "none" }}>
+            <SectionHeading title="Optional starting task templates" />
             {templates.ready &&
               templates.data?.templates
                 .filter((t) => t.kind === "task" && !t.archived)
@@ -381,6 +422,8 @@ export default function PeopleOnboarding() {
             <Action title="Back to access" onPress={() => setStage(1)} />
             <Action
               title="Review onboarding"
+              primary
+              busy={previewAction.busy}
               disabled={
                 !ready ||
                 !capacityValid(draft.membership) ||
@@ -392,7 +435,7 @@ export default function PeopleOnboarding() {
               onPress={() => void inspect()}
             />
           </View>
-          <View style={stage === 3 ? undefined : { display: "none" }}>
+          <View style={stage === 3 ? copyStyle.stack : { display: "none" }}>
             {presented ? (
               <>
                 <PeopleProjection current={!!current}>
@@ -448,7 +491,8 @@ export default function PeopleOnboarding() {
                     !ready ||
                     action.busy ||
                     presented.unresolved.length > 0 ||
-                    (presented.accountMode === "new_account" && !!passwordProblem)
+                    (presented.accountMode === "new_account" &&
+                      !!passwordProblem)
                   }
                   onPress={() => void apply()}
                 />
