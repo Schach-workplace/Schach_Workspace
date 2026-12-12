@@ -1,0 +1,1065 @@
+{
+  "description": "Expo Router and React Native Web layout checks on Windows. CSS text scaling is a browser proxy.",
+  "fixtureLayouts": [
+    {
+      "family": "Entry, account, chats, Inbox and Calls",
+      "count": 38,
+      "browserErrors": 0,
+      "externalRequests": 0,
+      "cases": [
+        {
+          "view": "login",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "login-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "mfa",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "mfa-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "recovery",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "recovery-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "forgot",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "forgot-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "reset",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "reset-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account-device",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account-device-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account-go",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "account-go-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "connect",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "connect-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "connect-empty",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "connect-empty-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-tools",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-tools-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-go",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-go-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-unregistered",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-unregistered-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-empty",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calls-empty-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "active-call",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "active-call-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "inbox",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "inbox-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "inbox-updates",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "inbox-updates-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        }
+      ]
+    },
+    {
+      "family": "Chat header, tools and composer",
+      "count": 4,
+      "browserErrors": 0,
+      "externalRequests": 0,
+      "cases": [
+        {
+          "view": "chat",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-tools",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "chat-tools-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        }
+      ]
+    },
+    {
+      "family": "Shared heading, Back action and sheet",
+      "count": 8,
+      "browserErrors": 0,
+      "externalRequests": 0,
+      "cases": [
+        {
+          "view": "growth-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "growth",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "reports-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "agenda-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "goals-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "knowledge-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "calendar-sheet",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        }
+      ]
+    },
+    {
+      "family": "People routes and forms",
+      "count": 24,
+      "browserErrors": 0,
+      "externalRequests": 0,
+      "cases": [
+        {
+          "view": "people-directory-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "person-detail-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "person-edit-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 4
+        },
+        {
+          "view": "people-onboarding-person-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-onboarding-access-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-onboarding-work-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 2
+        },
+        {
+          "view": "people-onboarding-review-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-presets-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 2
+        },
+        {
+          "view": "people-access-review-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-departure-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 4
+        },
+        {
+          "view": "people-invite-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 2
+        },
+        {
+          "view": "people-invitation-join-320",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-directory-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "person-detail-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "person-edit-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-onboarding-person-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-onboarding-access-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-onboarding-work-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-onboarding-review-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-presets-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-access-review-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-departure-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "people-invite-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0,
+          "inlineTextBoxEdgeMeasurements": 1
+        },
+        {
+          "view": "people-invitation-join-390",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        }
+      ]
+    },
+    {
+      "family": "Delivery, finance and requests",
+      "count": 35,
+      "browserErrors": 0,
+      "externalRequests": 0,
+      "cases": [
+        {
+          "view": "work",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "work-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "task",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "task-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "planning",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "planning-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "workload",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "workload-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "agenda",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "agenda-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "projects",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "projects-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "finance",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "finance-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "expense",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "expense-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "assistance",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "assistance-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "team-requests",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "team-requests-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "intake",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "intake-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "intake-detail",
+          "width": 390,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "intake-detail-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "work-create-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project-create-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "expense-create-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "request-create-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project-milestone-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "project-defaults-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "expense-budget-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "request-schedule-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        },
+        {
+          "view": "request-intake-list-large",
+          "width": 320,
+          "overflowItems": 0,
+          "clippedHeadings": 0
+        }
+      ]
+    }
+  ],
+  "directRouteSweep": {
+    "attempted": 34,
+    "browserErrors": 0,
+    "cases": [
+      {
+        "route": "/chats",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 1
+      },
+      {
+        "route": "/work",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/inbox",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/calls",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/more",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/account",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 7
+      },
+      {
+        "route": "/overview",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 1
+      },
+      {
+        "route": "/calendar",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5
+      },
+      {
+        "route": "/workload",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 7
+      },
+      {
+        "route": "/planning",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5
+      },
+      {
+        "route": "/projects",
+        "rendered": true,
+        "redirected": true,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/team-requests",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5
+      },
+      {
+        "route": "/requests",
+        "rendered": true,
+        "redirected": true,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/finance",
+        "rendered": true,
+        "redirected": true,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/finance/assistance",
+        "rendered": true,
+        "redirected": true,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/goals",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/growth",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/knowledge",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/reports",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/people",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/people/onboard",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/people/presets",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 7
+      },
+      {
+        "route": "/people/reviews",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 6
+      },
+      {
+        "route": "/project/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5
+      },
+      {
+        "route": "/task/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5
+      },
+      {
+        "route": "/chat/[unavailable]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 0
+      },
+      {
+        "route": "/intake/[unavailable]",
+        "rendered": false,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 0
+      },
+      {
+        "route": "/expense/[unavailable]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 0
+      },
+      {
+        "route": "/goals/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 4
+      },
+      {
+        "route": "/report/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 0
+      },
+      {
+        "route": "/people/[unavailable]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 1
+      },
+      {
+        "route": "/people/departure/[unavailable]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 4
+      },
+      {
+        "route": "/intelligence/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/login",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 1
+      }
+    ],
+    "sessionRestoreRecheck": [
+      {
+        "route": "/projects",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2
+      },
+      {
+        "route": "/requests",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/finance",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 3
+      },
+      {
+        "route": "/finance/assistance",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 7
+      }
+    ],
+    "syntheticDetailRecheck": [
+      {
+        "route": "/intake/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 6,
+        "fixtureTitlePresent": true
+      },
+      {
+        "route": "/report/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 5,
+        "fixtureTitlePresent": true
+      },
+      {
+        "route": "/chat/[id]",
+        "rendered": true,
+        "redirected": false,
+        "widthOverflow": false,
+        "headingCount": 2,
+        "fixtureTitlePresent": true
+      }
+    ]
+  },
+  "backNavigation": [
+    {
+      "route": "/calendar",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/workload",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/planning",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/projects",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/goals",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/reports",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/task/[id]",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/expense/[id]",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/people/departure/[id]",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    },
+    {
+      "route": "/report/[id]",
+      "labelOffsetPx": 1,
+      "changedDestination": true
+    }
+  ]
+}
