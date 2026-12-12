@@ -110,17 +110,17 @@ export function WorkspaceChatLauncher({
       <button
         type="button"
         className="icon-button workspace-chat-launcher"
-        aria-label="Workspace chat"
+        aria-label="AI Chat"
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-tooltip="Workspace chat"
+        data-tooltip="AI Chat"
         onClick={() => {
           setProject(currentProjectId ?? '');
           setOpen(true);
         }}
       >
         <MessageCircle size={18} aria-hidden="true" />
-        <span>Chat</span>
+        <span>AI Chat</span>
       </button>
       {open &&
         (capabilities.data?.workspaceChat ? (

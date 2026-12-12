@@ -343,7 +343,7 @@ it('finds a person by surname and sends the selected directory entry with the qu
       <WorkspaceChatLauncher data={data} scope="test" onDestination={vi.fn()} />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Workspace chat' }));
+  fireEvent.click(screen.getByRole('button', { name: 'AI Chat' }));
   const composer = await screen.findByRole<HTMLTextAreaElement>('textbox', {
     name: 'Ask about Workspace',
   });
@@ -384,7 +384,7 @@ it('starts a fresh Workspace chat after close and aborts the previous request', 
       <WorkspaceChatLauncher data={data} scope="test" onDestination={vi.fn()} />
     </QueryClientProvider>,
   );
-  const launch = screen.getByRole('button', { name: 'Workspace chat' });
+  const launch = screen.getByRole('button', { name: 'AI Chat' });
   fireEvent.click(launch);
   await screen.findByRole('textbox', { name: 'Ask about Workspace' });
   const dialog = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
