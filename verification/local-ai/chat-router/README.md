@@ -6,10 +6,11 @@ The synthetic examples cover workspace and project scope in English, Hindi, and 
 
 ## Local pilot
 
-Use the original Safetensors checkpoint at the revision in `contract.json` and an isolated environment with accelerator-enabled PyTorch, Transformers, TRL, PEFT, Datasets, Accelerate, and bitsandbytes. Use `xpu` for Intel Arc and `cuda` for an NVIDIA GPU. The training command reads its model from the specified local directory and writes an adapter checkpoint to the output directory.
+Use the original Safetensors checkpoint at the revision in `contract.json` and an isolated environment with accelerator-enabled PyTorch, Transformers, TRL, PEFT, Datasets, Accelerate, and bitsandbytes. Use `xpu` for Intel Arc and `cuda` for an NVIDIA GPU. Training verifies the local checkpoint against the hashes in the contract before writing its adapter.
 
 ```powershell
 python verification/local-ai/chat-router/router_lab.py validate
+python verification/local-ai/chat-router/router_lab.py verify-checkpoint --base D:/ai/qwen3-base
 python verification/local-ai/chat-router/router_lab.py train --base D:/ai/qwen3-base --output D:/ai/workspace-router-smoke --device xpu --max-steps 1 --accumulation 1
 ```
 

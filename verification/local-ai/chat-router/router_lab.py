@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,18 @@ LANGUAGES = {"en", "hi", "hinglish"}
 
 def read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+def verify_checkpoint(path, contract):
+    for name, expected in contract["checkpoint_sha256"].items():
+        artifact = path / name
+        if not artifact.is_file():
+            raise ValueError(f"Checkpoint file is missing: {name}")
+        with artifact.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        if digest != expected:
+            raise ValueError(f"Checkpoint SHA-256 mismatch: {name}")
+    print(f"Verified {contract['base_model']} at revision {contract['base_revision']}", flush=True)
+
 
 
 def load_examples():
@@ -271,6 +284,8 @@ def main():
     parser = argparse.ArgumentParser(description="Validate, benchmark, or tune the Workspace chat router.")
     subcommands = parser.add_subparsers(dest="command", required=True)
     subcommands.add_parser("validate")
+    verification = subcommands.add_parser("verify-checkpoint")
+    verification.add_argument("--base", required=True, type=Path)
     scoring = subcommands.add_parser("evaluate")
     scoring.add_argument("--model", required=True)
     scoring.add_argument("--container", help="Application container on the isolated Ollama network.")
@@ -295,6 +310,8 @@ def main():
     contract, splits = load_examples()
     if args.command == "validate":
         print(json.dumps({name: len(rows) for name, rows in splits.items()}))
+    elif args.command == "verify-checkpoint":
+        verify_checkpoint(args.base, contract)
     elif args.command == "evaluate":
         if args.limit < 0 or args.threads < 0:
             parser.error("Limit and threads must be nonnegative.")
@@ -302,6 +319,7 @@ def main():
     else:
         if args.accumulation < 1 or args.max_steps == 0 or args.validation_sample < 0 or args.last_layers < 0:
             parser.error("Check the accumulation count, step limit, layer count, and validation sample.")
+        verify_checkpoint(args.base, contract)
         train(args, contract, splits)
 
 

@@ -5,7 +5,7 @@ from pathlib import Path
 import random
 from itertools import zip_longest
 
-from router_lab import compare_adapter, load_checkpoint, load_examples, prompt
+from router_lab import compare_adapter, load_checkpoint, load_examples, prompt, verify_checkpoint
 
 
 CONFUSING_ROUTES = {
@@ -190,6 +190,7 @@ def main():
     if (args.steps < 1 or not 2 <= args.actions <= max_actions or args.validation_sample < 0
             or not 0 < args.learning_rate < 1 or not 0 <= args.kl_weight < 10):
         parser.error("Check the step count, number of actions, validation sample, learning rate, and KL weight.")
+    verify_checkpoint(args.base, contract)
     reinforce(args, contract, splits)
 
 

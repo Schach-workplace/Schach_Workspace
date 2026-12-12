@@ -7,7 +7,7 @@ from reward_train import (
     CONFUSING_ROUTES, action_log_probabilities, candidate_actions, reward_objective, routing_reward,
     training_order,
 )
-from router_lab import load_examples
+from router_lab import constrained_reply, load_examples
 
 
 class RoutingRewardTests(unittest.TestCase):
@@ -119,6 +119,38 @@ class RoutingRewardTests(unittest.TestCase):
         token_score = torch.tensor([2.0] + [0.0] * 7).log_softmax(dim=0)[0].item()
         self.assertAlmostEqual(scores[0].item(), 2 * token_score, places=5)
         self.assertAlmostEqual(scores[1].item(), 3 * token_score, places=5)
+
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "PyTorch required for a constrained decoding check")
+    def test_constrained_comparator_permits_only_prefixes_of_allowed_json(self):
+        import torch
+
+        class Inputs(dict):
+            @property
+            def input_ids(self):
+                return self["input_ids"]
+
+        class Tokenizer:
+            eos_token_id = 6
+
+            def encode(self, text, **kwargs):
+                return [2, 3, 5] if "pending" in text else [2, 4]
+
+            def decode(self, tokens, **kwargs):
+                return '{"selection": "clarify"}' if tokens.tolist() == [2, 4, 6] else ""
+
+        def generate(input_ids, prefix_allowed_tokens_fn, eos_token_id, **kwargs):
+            prefix = input_ids[0].tolist()
+            self.assertEqual(prefix_allowed_tokens_fn(0, torch.tensor(prefix)), [2])
+            self.assertEqual(prefix_allowed_tokens_fn(0, torch.tensor(prefix + [2])), [3, 4])
+            self.assertEqual(prefix_allowed_tokens_fn(0, torch.tensor(prefix + [2, 4])), [eos_token_id])
+            return torch.tensor([prefix + [2, 4, eos_token_id]])
+
+        model = SimpleNamespace(generate=generate)
+        inputs = Inputs(input_ids=torch.tensor([[1, 7]]))
+        self.assertEqual(
+            constrained_reply(model, Tokenizer(), inputs, ["pending", "clarify"]),
+            '{"selection": "clarify"}',
+        )
 
 
 if __name__ == "__main__":
