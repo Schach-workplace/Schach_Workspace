@@ -13,6 +13,9 @@ const env = vi.hoisted(() => ({
   responseListener: (_r: any) => {},
   granted: true,
   requested: 0,
+  platform: "android" as "android" | "ios",
+  registrationSteps: [] as string[],
+  permissionResult: undefined as Promise<{ granted: boolean }> | undefined,
   push: [] as unknown[],
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
@@ -55,10 +58,17 @@ vi.mock("expo-notifications", () => {
     getPermissionsAsync: async () => ({ granted: env.granted }),
     requestPermissionsAsync: async () => {
       env.requested++;
-      return { granted: env.granted };
+      env.registrationSteps.push("permission");
+      return env.permissionResult ?? { granted: env.granted };
     },
-    setNotificationChannelAsync: async () => null,
-    getDevicePushTokenAsync: async () => ({ type: "android", data: "token-1" }),
+    setNotificationChannelAsync: async () => {
+      env.registrationSteps.push("channel");
+      return null;
+    },
+    getDevicePushTokenAsync: async () => {
+      env.registrationSteps.push("token");
+      return { type: env.platform, data: "token-1" };
+    },
   };
 });
 vi.mock("react-native", () => ({
@@ -66,7 +76,11 @@ vi.mock("react-native", () => ({
     currentState: "active",
     addEventListener: () => ({ remove() {} }),
   },
-  Platform: { OS: "android" },
+  Platform: {
+    get OS() {
+      return env.platform;
+    },
+  },
   StyleSheet: { create: (s: any) => s },
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -165,6 +179,9 @@ afterEach(() => {
   env.push.length = 0;
   env.granted = true;
   env.requested = 0;
+  env.platform = "android";
+  env.registrationSteps = [];
+  env.permissionResult = undefined;
   env.go = false;
   env.subscriptions = 0;
   failPoll = false;
@@ -222,6 +239,7 @@ it("re-registers rotated tokens only after this user explicitly enabled push in 
   const { root } = await mount();
   await act(async () => w.registerDevice(true));
   expect(env.requested).toBe(1);
+  expect(env.registrationSteps).toEqual(["channel", "permission", "token"]);
   expect(devices.at(-1)).toMatchObject({
     pushProvider: "fcm",
     pushToken: "token-1",
@@ -241,6 +259,49 @@ it("re-registers rotated tokens only after this user explicitly enabled push in 
   );
   expect(devices).toHaveLength(count);
   await act(async () => root.unmount());
+});
+
+it("drops a notification permission result after the original device session signs out", async () => {
+  mockServer();
+  const { root } = await mount();
+  let grant!: (permission: { granted: boolean }) => void;
+  env.permissionResult = new Promise((resolve) => {
+    grant = resolve;
+  });
+  let registration!: Promise<void>;
+  try {
+    await act(async () => {
+      registration = w.registerDevice(true);
+    });
+    expect(env.registrationSteps).toEqual(["channel", "permission"]);
+    const deviceCount = devices.length;
+    await act(async () => w.signOut());
+    await act(async () => {
+      grant({ granted: true });
+      await registration;
+    });
+    expect(env.registrationSteps).toEqual(["channel", "permission"]);
+    expect(devices).toHaveLength(deviceCount);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("registers a native APNs token on iOS without creating an Android channel", async () => {
+  env.platform = "ios";
+  mockServer();
+  const { root } = await mount();
+  try {
+    await act(async () => w.registerDevice(true));
+    expect(env.registrationSteps).toEqual(["permission", "token"]);
+    expect(devices.at(-1)).toMatchObject({
+      platform: "ios",
+      pushProvider: "apns",
+      pushToken: "token-1",
+    });
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 it("a notification that switches company ends the active call like a manual company switch", async () => {
   mockServer();

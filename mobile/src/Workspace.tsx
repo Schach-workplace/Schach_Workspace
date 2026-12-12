@@ -421,44 +421,64 @@ function useController() {
   ) {
     if (expoGo && (push || rotated))
       throw new Error("Push notifications are unavailable in Expo Go.");
-    let pushProvider = "",
-      pushToken = "",
-      withPush = false;
-    if (rotated) {
-      withPush = true;
-      pushToken = String(rotated.data);
-    } else if (push) {
+    const userId = session?.user.id;
+    if (!userId) return;
+    const { token: sessionToken, endpoint } = client;
+    // System permission prompts can outlive a sign-out or server change.
+    const current = () =>
+      currentScope.current.sessionId === userId &&
+      client.token === sessionToken &&
+      client.endpoint === endpoint;
+    if (!current()) return;
+    let token = rotated;
+    if (push && !token) {
       const Notifications = await import("expo-notifications");
-      const p = await Notifications.requestPermissionsAsync();
-      if (p.granted) {
-        if (Platform.OS === "android")
-          await Notifications.setNotificationChannelAsync("schach-updates", {
-            name: "Company updates",
-            importance: Notifications.AndroidImportance.DEFAULT,
-          });
-        const token = await Notifications.getDevicePushTokenAsync();
-        pushToken = String(token.data);
-        withPush = true;
-      } else
+      if (!current()) return;
+      if (Platform.OS === "android")
+        await Notifications.setNotificationChannelAsync("schach-updates", {
+          name: "Company updates",
+          importance: Notifications.AndroidImportance.DEFAULT,
+        });
+      if (!current()) return;
+      const permission = await Notifications.requestPermissionsAsync();
+      if (!current()) return;
+      if (!permission.granted)
         throw new Error(
-          p.canAskAgain === false
+          permission.canAskAgain === false
             ? "Notifications are disabled for Workspace. Enable them in device Settings."
             : "Notifications are disabled on this device.",
         );
+      token = await Notifications.getDevicePushTokenAsync();
     }
-    if (withPush) pushProvider = Platform.OS === "ios" ? "apns" : "fcm";
-    const userId = session?.user.id;
-    if (!userId) return;
+    if (!current()) return;
+    const platform = Platform.OS === "ios" ? "ios" : "android";
+    const pushData = token?.data;
+    if (
+      token &&
+      (token.type !== platform ||
+        typeof pushData !== "string" ||
+        !pushData.trim())
+    )
+      throw new Error(
+        "This build did not provide a valid device notification token.",
+      );
     const saved = await SecureStore.getItemAsync("schach.device." + userId);
+    if (!current()) return;
     const result = await client.request<{ id: string }>("/devices", "POST", {
       ...(device || saved ? { deviceId: device || saved } : {}),
-      platform: Platform.OS === "ios" ? "ios" : "android",
+      platform,
       name: "Workspace mobile",
-      ...(withPush ? { pushProvider, pushToken } : {}),
+      ...(token
+        ? {
+            pushProvider: platform === "ios" ? "apns" : "fcm",
+            pushToken: pushData,
+          }
+        : {}),
     });
-    if (currentScope.current.sessionId !== userId) return;
-    if (push && withPush) pushOptIn.current = userId;
+    if (!current()) return;
     await SecureStore.setItemAsync("schach.device." + userId, result.id);
+    if (!current()) return;
+    if (push && token) pushOptIn.current = userId;
     setDevice(result.id);
   }
   function invalidatePrivateViews() {
