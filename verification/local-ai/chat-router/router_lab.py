@@ -133,7 +133,29 @@ def evaluate(args, contract, rows):
                       "prohibited_routes": prohibited, "errors": errors}), flush=True)
 
 
-def compare_adapter(model, tokenizer, contract, rows, target, output):
+def constrained_reply(model, tokenizer, inputs, choices):
+    answer_tokens = [
+        tokenizer.encode(json.dumps({"selection": choice}), add_special_tokens=False)
+        + [tokenizer.eos_token_id]
+        for choice in choices
+    ]
+    prompt_length = inputs.input_ids.shape[1]
+
+    def allowed_tokens(batch_index, token_ids):
+        prefix = token_ids[prompt_length:].tolist()
+        return sorted({
+            tokens[len(prefix)] for tokens in answer_tokens
+            if len(tokens) > len(prefix) and tokens[:len(prefix)] == prefix
+        })
+
+    output = model.generate(
+        **inputs, do_sample=False, max_new_tokens=max(map(len, answer_tokens)),
+        prefix_allowed_tokens_fn=allowed_tokens, eos_token_id=tokenizer.eos_token_id, use_cache=True,
+    )
+    return tokenizer.decode(output[0, prompt_length:], skip_special_tokens=True)
+
+
+def compare_adapter(model, tokenizer, contract, rows, target, output, reference_adapter=None):
     import torch
 
     model.eval()
@@ -147,14 +169,14 @@ def compare_adapter(model, tokenizer, contract, rows, target, output):
             choices = contract["scopes"][row["scope"]]["selections"]
             predictions = {}
             for variant in ("base", "adapter"):
-                if variant == "base":
+                if variant == "base" and not reference_adapter:
                     with model.disable_adapter():
-                        generated = model.generate(**inputs, do_sample=False, max_new_tokens=32, use_cache=True)
+                        reply = constrained_reply(model, tokenizer, inputs, choices)
                 else:
-                    generated = model.generate(**inputs, do_sample=False, max_new_tokens=32, use_cache=True)
-                text = tokenizer.decode(generated[0, inputs.input_ids.shape[1]:], skip_special_tokens=True)
+                    model.set_adapter(reference_adapter if variant == "base" else "default")
+                    reply = constrained_reply(model, tokenizer, inputs, choices)
                 try:
-                    selection = parse_selection(text.strip(), choices)
+                    selection = parse_selection(reply.strip(), choices)
                 except (ValueError, TypeError):
                     selection = None
                 predictions[variant] = selection
@@ -163,15 +185,13 @@ def compare_adapter(model, tokenizer, contract, rows, target, output):
             report.write(json.dumps({**row, **predictions}, ensure_ascii=False) + "\n")
             report.flush()
             print(f"{row['scope']}/{row['language']} {row['selection']} -> {predictions}", flush=True)
-    print(json.dumps({**totals, "total": len(rows), "split": "validation"}), flush=True)
+    print(json.dumps({**totals, "total": len(rows), "split": "validation", "decoding": "allowed_selections",
+                      "reference": reference_adapter or "base_model"}), flush=True)
 
 
-def train(args, contract, splits):
+def load_checkpoint(args):
     import torch
-    from datasets import Dataset
-    from peft import LoraConfig
     from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-    from trl import SFTConfig, SFTTrainer
 
     if args.device == "cpu":
         target = "cpu"
@@ -184,13 +204,6 @@ def train(args, contract, splits):
         target = f"{args.device}:0"
         print(f"Training on {accelerator.get_device_name(0)}", flush=True)
     tokenizer = AutoTokenizer.from_pretrained(args.base, local_files_only=True)
-    samples = [
-        {
-            "prompt": prompt(contract, row),
-            "completion": [{"role": "assistant", "content": json.dumps({"selection": row["selection"]})}],
-        }
-        for row in splits["train"]
-    ]
     compute_dtype = torch.float32 if args.device == "cpu" else torch.bfloat16
     quantization = BitsAndBytesConfig(
         load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_use_double_quant=True,
@@ -207,6 +220,22 @@ def train(args, contract, splits):
         model.to(target)
         model.hf_device_map = {"": target}
     model.config.use_cache = False
+    return model, tokenizer, target
+
+
+def train(args, contract, splits):
+    from datasets import Dataset
+    from peft import LoraConfig
+    from trl import SFTConfig, SFTTrainer
+
+    model, tokenizer, target = load_checkpoint(args)
+    samples = [
+        {
+            "prompt": prompt(contract, row),
+            "completion": [{"role": "assistant", "content": json.dumps({"selection": row["selection"]})}],
+        }
+        for row in splits["train"]
+    ]
     layers = None
     if args.last_layers:
         last = model.config.num_hidden_layers
