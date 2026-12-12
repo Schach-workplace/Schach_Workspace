@@ -13,12 +13,47 @@ const h = vi.hoisted(() => ({
     },
   },
   push: vi.fn(),
+  read: vi.fn(),
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => h.w,
   Page: ({ children }: any) => createElement("div", {}, children),
 }));
-vi.mock("./execution", () => ({ useExecutionRead: () => ({ ready: false }) }));
+vi.mock("./execution", () => ({
+  useExecutionRead: (path: string, enabled = true) => {
+    h.read(path, enabled);
+    if (!enabled || !h.w.foreground) return { ready: false };
+    if (path.startsWith("/reports/tasks/summary"))
+      return {
+        ready: true,
+        data: {
+          snapshot: "report-1",
+          summary: {
+            cohort: 1,
+            blocked: 0,
+            accepted: 0,
+            overdue: 1,
+            changed: 0,
+            buckets: [],
+          },
+        },
+      };
+    if (path.startsWith("/reports/tasks/rows"))
+      return {
+        ready: true,
+        data: { tasks: h.w.work.tasks, cursor: "page-2", hasMore: true },
+      };
+    return { ready: true, data: { projects: [] } };
+  },
+}));
+vi.mock("./ExecutionControls", () => ({ ExecutionStatus: () => null }));
+vi.mock("./ReportControls", () => ({
+  ReportChoice: () => null,
+  ReportField: () => null,
+}));
+vi.mock("./Media", () => ({ default: { downloadPath: vi.fn() } }));
+vi.mock("./client", () => ({ client: { generation: 0 } }));
+vi.mock("./confirmAction", () => ({ confirmAction: vi.fn(async () => false) }));
 vi.mock("./IntelligenceLauncher", () => ({ default: () => null }));
 vi.mock("./HistoricalReports", () => ({
   default: () => createElement("span", {}, "Historical snapshot view"),
@@ -57,6 +92,7 @@ vi.mock("react-native", () => ({
     renderItem,
     ListHeaderComponent,
     ListEmptyComponent,
+    ListFooterComponent,
   }: any) =>
     createElement(
       "div",
@@ -67,6 +103,7 @@ vi.mock("react-native", () => ({
             createElement("div", { key: item.id }, renderItem({ item })),
           )
         : ListEmptyComponent,
+      ListFooterComponent,
     ),
 }));
 it("makes report basis explicit and keeps task routes qualified while hiding current records in background", async () => {
@@ -84,6 +121,14 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
     expect(node.textContent).toContain("Current visibility");
     expect(node.textContent).toContain(
       "later task changes can change these values",
+    );
+    expect(node.textContent).toContain(
+      "Commitments 1 · Accepted 0 · Overdue 1",
+    );
+    await click("Exceptions");
+    expect(h.read).toHaveBeenCalledWith(
+      expect.stringContaining("snapshot=report-1&tab=exceptions"),
+      true,
     );
     await click("Inspect drawings · todo");
     expect(h.push).toHaveBeenLastCalledWith({

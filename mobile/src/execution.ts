@@ -28,10 +28,12 @@ export function useExecutionRead<T>(
   path: string,
   enabled = true,
   body?: unknown,
+  { paginate = true, refreshOnWorkspaceUpdate = true } = {},
 ) {
   const w = useWorkspace();
   const [epoch, setEpoch] = useState(0);
   const bodyKey = JSON.stringify(body);
+  const workspaceRead = refreshOnWorkspaceUpdate ? w.work : !!w.work;
   const scope = [
     client.endpoint,
     client.generation,
@@ -40,8 +42,8 @@ export function useExecutionRead<T>(
     w.work?.readBasis,
     w.policyEpoch,
     w.recordEpoch,
-    w.attentionEpoch,
-    w.executionEpoch,
+    refreshOnWorkspaceUpdate ? w.attentionEpoch : "",
+    refreshOnWorkspaceUpdate ? w.executionEpoch : "",
     w.foreground,
     path,
     bodyKey,
@@ -64,7 +66,7 @@ export function useExecutionRead<T>(
   useEffect(() => {
     let alive = true;
     const generation = client.generation;
-    if (!enabled || !w.foreground || !w.work) return;
+    if (!enabled || !w.foreground || !workspaceRead) return;
     (async () => {
       try {
         let data =
@@ -76,6 +78,7 @@ export function useExecutionRead<T>(
                 JSON.parse(bodyKey),
               );
         if (
+          paginate &&
           data &&
           typeof data === "object" &&
           ("nextCursor" in data || "cursor" in data)
@@ -213,10 +216,11 @@ export function useExecutionRead<T>(
     bodyKey,
     w.company,
     w.foreground,
-    w.work,
+    workspaceRead,
     w.session?.user.id,
     enabled,
     path,
+    paginate,
   ]);
   const denied = loaded?.scope === scope && loaded.denied;
   useEffect(() => {
