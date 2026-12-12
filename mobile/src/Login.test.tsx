@@ -55,12 +55,13 @@ vi.mock("react-native", () => ({
   Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
     createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
   ScrollView: ({ children }: any) => createElement("div", {}, children),
-  Text: ({ children, onPress, accessibilityRole, accessibilityLiveRegion }: any) =>
+  Text: ({ children, onPress, accessibilityRole, accessibilityLabel, accessibilityLiveRegion }: any) =>
     createElement(
       "span",
       {
         onClick: onPress,
         role: accessibilityRole === "header" ? "heading" : accessibilityRole,
+        "aria-label": accessibilityLabel,
         "aria-live": accessibilityLiveRegion,
       },
       children,
@@ -107,7 +108,7 @@ async function render() {
   const root = createRoot(c);
   await act(async () => root.render(createElement(Login)));
   const press = async (label: string) => {
-    const target = [...c.querySelectorAll("button, span")].find(
+    const target = [...c.querySelectorAll("button")].find(
       (e) => e.textContent === label || e.getAttribute("aria-label") === label,
     ) as HTMLElement;
     await act(async () => target.click());
@@ -179,7 +180,9 @@ it("gives the sign-in form a named heading and supports the password keyboard ac
   vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "https://workspace.example.in");
   const { c, unmount } = await render();
   try {
-    expect(c.querySelector('[role="heading"]')?.textContent).toBe(
+    const heading = c.querySelector('[role="heading"]');
+    expect(heading?.textContent).toBe("Sign in");
+    expect(heading?.getAttribute("aria-label")).toBe(
       "Sign in to Workspace",
     );
     await fill(c, "Email", "member@example.in");

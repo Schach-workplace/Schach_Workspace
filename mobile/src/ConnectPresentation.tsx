@@ -1,16 +1,20 @@
-import { useState } from "react";
-import { View, type ViewStyle, type TextStyle } from "react-native";
+import { useState, type ReactNode } from "react";
+import { ScrollView, View, type ViewStyle, type TextStyle } from "react-native";
 import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
-/** Secondary actions stay available without taking space from message history. */
+/** Keep secondary actions out of the conversation header until requested. */
 export function ConversationTools({
+  leading,
+  trailing,
   disabled,
   onSearch,
   onRecords,
   onMentions,
   onCall,
 }: {
+  leading?: ReactNode;
+  trailing?: ReactNode;
   disabled: boolean;
   onSearch: () => void;
   onRecords: () => void;
@@ -19,20 +23,34 @@ export function ConversationTools({
 }) {
   const [expanded, setExpanded] = useState(false);
   return (
-    <View style={connectStyle.tools}>
-      <Action
-        title={expanded ? "Hide conversation tools" : "Conversation tools"}
-        expanded={expanded}
-        quiet
-        onPress={() => setExpanded((v) => !v)}
-      />
+    <View>
+      <View style={connectStyle.chatActions}>
+        {leading}
+        <View style={connectStyle.chatUtilities}>
+          {trailing}
+          <Action
+            title="Tools"
+            accessibilityLabel="Conversation tools"
+            expanded={expanded}
+            selected={expanded}
+            quiet
+            style={connectStyle.chatUtility}
+            onPress={() => setExpanded((v) => !v)}
+          />
+        </View>
+      </View>
       {expanded && (
-        <View style={connectStyle.toolActions}>
+        <ScrollView
+          horizontal
+          style={connectStyle.toolActions}
+          contentContainerStyle={connectStyle.toolActionRow}
+          keyboardShouldPersistTaps="handled"
+        >
           <Action title="Search & pins" onPress={onSearch} />
           <Action title="Records" onPress={onRecords} />
           <Action title="Audio / video" disabled={disabled} onPress={onCall} />
           <Action title="Mentions in loaded history" onPress={onMentions} />
-        </View>
+        </ScrollView>
       )}
     </View>
   );
@@ -98,19 +116,24 @@ export const connectStyle = {
     flexWrap: "wrap",
     gap: space.sm,
   } as ViewStyle,
-  chatHeader: { paddingVertical: space.sm, borderBottomWidth: 0 } as ViewStyle,
-  chatIdentity: { flex: 1, flexBasis: 140, minWidth: 0 } as ViewStyle,
-  tools: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    marginBottom: space.sm,
-  } as ViewStyle,
-  toolActions: {
+  chatHeader: { paddingBottom: space.sm, gap: space.xs } as ViewStyle,
+  chatActions: {
     flexDirection: "row",
     flexWrap: "wrap",
-    paddingBottom: space.sm,
+    alignItems: "center",
+    justifyContent: "space-between",
     gap: space.sm,
   } as ViewStyle,
+  chatIdentity: { minWidth: 0, gap: space.xs } as ViewStyle,
+  chatUtilities: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.xs,
+  } as ViewStyle,
+  chatUtility: { paddingHorizontal: space.xs } as ViewStyle,
+  toolActions: { flexGrow: 0 } as ViewStyle,
+  toolActionRow: { paddingVertical: space.xs, gap: space.sm } as ViewStyle,
   history: {
     paddingHorizontal: space.xs,
     paddingBottom: space.lg,

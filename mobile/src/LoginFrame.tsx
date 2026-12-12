@@ -36,13 +36,19 @@ export default function LoginFrame({ children }: { children: ReactNode }) {
 export function LoginHeading({
   title,
   description,
+  accessibilityLabel,
 }: {
   title: string;
   description?: string;
+  accessibilityLabel?: string;
 }) {
   return (
     <View style={s.headingBlock}>
-      <Text accessibilityRole="header" style={s.heading}>
+      <Text
+        accessibilityRole="header"
+        accessibilityLabel={accessibilityLabel}
+        style={s.heading}
+      >
         {title}
       </Text>
       {!!description && <Text style={s.intro}>{description}</Text>}

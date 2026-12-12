@@ -154,28 +154,28 @@ export default function NativeComposer({
           {pending && " Your message is waiting for confirmation."}
         </Text>
       )}
-      <View style={[ui.row, { justifyContent: "space-between", gap: space.sm }]}>
-        <View style={[ui.row, { flexShrink: 1 }]}>
-          {onMedia && (
-            <Action
-              title="＋ Media"
-              accessibilityLabel="Attach media"
-              disabled={disabled || busy}
-              onPress={onMedia}
-            />
-          )}
+      <View style={[ui.row, { gap: space.sm }]}>
+        {onMedia && (
           <Action
-            title={mentions.length || all ? "@ Mentions ✓" : "@ Mention"}
-            selected={!!(mentions.length || all)}
-            disabled={disabled || !!pending || busy}
-            onPress={() => setShowMentions(true)}
+            title="+"
+            accessibilityLabel="Attach media"
+            disabled={disabled || busy}
+            onPress={onMedia}
           />
-        </View>
+        )}
+        <Action
+          title="@"
+          accessibilityLabel="Mention participants"
+          selected={!!(mentions.length || all)}
+          disabled={disabled || !!pending || busy}
+          onPress={() => setShowMentions(true)}
+        />
         <Action
           primary
           busy={busy}
           title={busy ? "Sending…" : pending ? "Retry same message" : "Send"}
           disabled={disabled || busy || !draft.trim()}
+          style={{ marginStart: "auto" }}
           onPress={() => void send()}
         />
       </View>

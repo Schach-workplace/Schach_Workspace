@@ -5,6 +5,8 @@ import { expect, it, vi } from "vitest";
 import { ConversationTools } from "./ConnectPresentation";
 vi.mock("react-native", () => ({
   View: ({ children }: any) => createElement("div", {}, children),
+  ScrollView: ({ children, horizontal }: any) =>
+    createElement("div", { "data-horizontal": horizontal }, children),
   Text: ({ children }: any) => createElement("span", {}, children),
   Pressable: ({ children, onPress, accessibilityState }: any) =>
     createElement(
@@ -45,6 +47,7 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(host.querySelector('[data-horizontal="true"]')).not.toBeNull();
   for (const [label, callback] of [
     ["Search & pins", search],
     ["Records", records],

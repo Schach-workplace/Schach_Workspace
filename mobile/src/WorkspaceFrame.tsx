@@ -15,6 +15,7 @@ export interface WorkspaceFrameProps {
   preserveMounted?: boolean;
   scroll?: boolean;
   safeBottom?: boolean;
+  showCompanyHeader?: boolean;
   error?: string;
   onSwitchCompany: (id: string) => void;
   onDismissError: () => void;
@@ -30,6 +31,7 @@ export default function WorkspaceFrame({
   preserveMounted = false,
   scroll = true,
   safeBottom = false,
+  showCompanyHeader = true,
   error,
   onSwitchCompany,
   onDismissError,
@@ -45,7 +47,7 @@ export default function WorkspaceFrame({
       }
       style={s.root}
     >
-      <View style={s.header}>
+      <View style={showCompanyHeader ? s.header : s.hidden}>
         <View style={s.identity}>
           <View
             style={s.companyMark}
@@ -155,6 +157,7 @@ export default function WorkspaceFrame({
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
+  hidden: { display: "none" },
   header: {
     alignSelf: "center",
     width: "100%",

@@ -189,7 +189,8 @@ export default function Login() {
   return (
     <LoginFrame>
       <LoginHeading
-        title="Sign in to Workspace"
+        title="Sign in"
+        accessibilityLabel="Sign in to Workspace"
         description="Use your company email and password."
       />
       {custom && (

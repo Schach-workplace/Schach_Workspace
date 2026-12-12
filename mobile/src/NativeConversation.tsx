@@ -578,7 +578,7 @@ export default function NativeConversation() {
     });
   }
   return (
-    <Page scroll={false} safeBottom>
+    <Page scroll={false} safeBottom showCompanyHeader={false}>
       <IntelligenceLauncher
         choices={messages
           .filter((m) => !m.removed)
@@ -608,8 +608,28 @@ export default function NativeConversation() {
       />
 
       <KeyboardFrame>
-        <View style={[ui.header, connectStyle.chatHeader]}>
-          <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
+        <View style={connectStyle.chatHeader}>
+          {conversation ? (
+            <ConversationTools
+              leading={
+                <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
+              }
+              trailing={
+                <Action
+                  title="Details"
+                  style={connectStyle.chatUtility}
+                  onPress={() => setSettings(true)}
+                />
+              }
+              disabled={disabled}
+              onSearch={() => setSearch(true)}
+              onRecords={() => setRecords(true)}
+              onMentions={() => setShowMentions(true)}
+              onCall={() => router.push("/(tabs)/calls")}
+            />
+          ) : (
+            <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
+          )}
           <View style={connectStyle.chatIdentity}>
             <Text accessibilityRole="header" style={ui.title} numberOfLines={2}>
               {conversation
@@ -624,19 +644,7 @@ export default function NativeConversation() {
               </Text>
             )}
           </View>
-          {conversation && (
-            <Action title="Details" onPress={() => setSettings(true)} />
-          )}
         </View>
-        {conversation && (
-          <ConversationTools
-            disabled={disabled}
-            onSearch={() => setSearch(true)}
-            onRecords={() => setRecords(true)}
-            onMentions={() => setShowMentions(true)}
-            onCall={() => router.push("/(tabs)/calls")}
-          />
-        )}
         {!!error && (
           <Text
             accessibilityRole="alert"

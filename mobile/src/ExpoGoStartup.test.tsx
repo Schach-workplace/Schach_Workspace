@@ -40,6 +40,7 @@ vi.mock("expo-router", () => ({
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   Platform: {
     get OS() {
       return env.platform;

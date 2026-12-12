@@ -85,8 +85,13 @@ vi.mock("./Structured", () => ({ default: () => null }));
 vi.mock("./ChatControls", () => ({ default: () => null }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => state.w,
-  Page: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  Page: ({
+    children,
+    showCompanyHeader,
+  }: {
+    children: ReactNode;
+    showCompanyHeader?: boolean;
+  }) => createElement("div", { "data-company-header": showCompanyHeader }, children),
 }));
 vi.mock("./ConnectList", () => ({
   conversationName: () => "Site",
@@ -297,6 +302,7 @@ it("places outgoing and incoming messages on opposite sides with their body in t
     mediaIds: [],
   }));
   await act(async () => root.render(<NativeConversation />));
+  expect(container.querySelector('[data-company-header="false"]')).not.toBeNull();
   const incoming = container.querySelector(
     '[aria-label="Company member: Incoming update"]',
   );

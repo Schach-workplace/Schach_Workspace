@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { isRunningInExpoGo } from "expo";
-import { Platform, Text } from "react-native";
-import { copy as copyStyle } from "./copy";
+import { Platform, Text, View } from "react-native";
+import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
@@ -25,10 +25,13 @@ function loadNativeCalls() {
 
 function MissingNativeCalls() {
   return (
-    <Text style={copyStyle.text} accessibilityRole="alert">
-      This build could not start the call runtime. Install a Workspace Android
-      or iOS build with calling support.
-    </Text>
+    <View>
+      <ScreenHeading title="Calls" />
+      <StatusNotice tone="error">
+        This build could not start the call runtime. Install a Workspace Android
+        or iOS build with calling support.
+      </StatusNotice>
+    </View>
   );
 }
 
@@ -53,11 +56,13 @@ export function ActiveCall() {
 export default function Calls(props: { focused?: boolean }) {
   if (isRunningInExpoGo())
     return (
-      <Text style={copyStyle.text}>
-        Calls are unavailable in Expo Go. You can test tasks, finance and chat
-        here. Audio and video calls require a Workspace development or release
-        build.
-      </Text>
+      <View>
+        <ScreenHeading title="Calls" />
+        <EmptyState
+          title="Calls are unavailable in Expo Go"
+          description="Audio and video calls require a Workspace development or release build."
+        />
+      </View>
     );
   if (!nativePlatform()) return <MissingNativeCalls />;
   return (

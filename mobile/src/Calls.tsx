@@ -1,5 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { NativeModules, Platform, ScrollView, Text, View } from "react-native";
+import {
+  NativeModules,
+  Platform,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
@@ -19,6 +27,7 @@ import { client } from "./client";
 import { useWorkspace, type CallConnection } from "./Workspace";
 import { copy as copyStyle } from "./copy";
 import { Action, ui } from "./ConnectUI";
+import { conversationName } from "./ConnectList";
 import { ScreenHeading, Surface, mobileUI } from "./MobileUI";
 import { colors, metrics, space } from "./mobileTheme";
 
@@ -222,6 +231,7 @@ function PrivacyCallState() {
 
 export function ActiveCall() {
   const w = useWorkspace();
+  const { height } = useWindowDimensions();
   useEffect(() => () => stopNativeCall(), [w.call?.call.id]);
   if (!w.call) return null;
   const connection = w.call;
@@ -240,14 +250,26 @@ export function ActiveCall() {
       onError={(e) => w.setError(e.message)}
     >
       <PrivacyCallState />
-      <View style={callStyles.active}>
-        <Text style={mobileUI.sectionTitle} accessibilityRole="header">
-          Active {connection.call.kind} call
-        </Text>
-        <Text style={mobileUI.secondary}>Recording off</Text>
-        {w.foreground && <Tracks kind={connection.call.kind} />}
-        <View style={ui.row}>
+      <SafeAreaView
+        edges={["left", "right", "bottom"]}
+        style={[callStyles.active, { maxHeight: Math.floor(height * 0.65) }]}
+      >
+        <View style={callStyles.activeHeader}>
+          <View style={callStyles.activeIdentity}>
+            <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+              Active {connection.call.kind} call
+            </Text>
+            <Text style={mobileUI.secondary}>Recording off</Text>
+          </View>
           <Button title="Leave call" onPress={leave} />
+        </View>
+        <ScrollView
+          accessibilityLabel="Active call controls"
+          keyboardShouldPersistTaps="handled"
+          style={callStyles.activeBody}
+          contentContainerStyle={copyStyle.stack}
+        >
+          {w.foreground && <Tracks kind={connection.call.kind} />}
           <Button
             title="End call for everyone"
             onPress={() =>
@@ -261,8 +283,8 @@ export function ActiveCall() {
                 .catch((e) => w.setError(e.message))
             }
           />
-        </View>
-      </View>
+        </ScrollView>
+      </SafeAreaView>
     </LiveKitRoom>
   );
 }
@@ -280,15 +302,18 @@ export function CallConversationPicker() {
           No conversations are available yet. Start or join one in Chats.
         </Text>
       )}
-      {rows.map((c) => (
-        <Button
-          key={c.id}
-          title={c.title + (w.selected === c.id ? " ✓" : "")}
-          accessibilityLabel={c.title}
-          accessibilityState={{ selected: w.selected === c.id }}
-          onPress={() => w.select(c.id)}
-        />
-      ))}
+      {rows.map((c) => {
+        const name = conversationName(c, w.work?.people ?? []);
+        return (
+          <Button
+            key={c.id}
+            title={name + (w.selected === c.id ? " ✓" : "")}
+            accessibilityLabel={name}
+            accessibilityState={{ selected: w.selected === c.id }}
+            onPress={() => w.select(c.id)}
+          />
+        );
+      })}
       {w.listMore && (
         <Button
           title="Load more conversations"
@@ -328,8 +353,12 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   // Attempts from another company, session or access epoch are discarded.
   const pending = pendingInScope(pendingCall, scope);
   const visibleConflict = pending ? conflict : null;
-  const title = (id: string) =>
-    w.conversations.find((c) => c.id === id)?.title ?? "another conversation";
+  const title = (id: string) => {
+    const conversation = w.conversations.find((c) => c.id === id);
+    return conversation
+      ? conversationName(conversation, w.work?.people ?? [])
+      : "another conversation";
+  };
 
   async function join(id: string, kind: string) {
     // System permission prompts move the app out of "active", which resets the
@@ -588,6 +617,15 @@ const callStyles = {
     gap: space.sm,
     backgroundColor: colors.successSurface,
   },
+  activeHeader: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  activeIdentity: { flexShrink: 1, minWidth: 0, gap: space.xs },
+  activeBody: { flexGrow: 0, flexShrink: 1 },
   recovery: {
     padding: space.md,
     gap: space.sm,
