@@ -424,7 +424,7 @@ function NewRequestSheet({
         placeholderTextColor={colors.secondary}
         style={ui.input}
         accessibilityLabel="What do you need?"
-        placeholder="Describe the work briefly"
+        placeholder="Request title"
         maxLength={160}
         value={title}
         onChangeText={setTitle}

@@ -160,9 +160,12 @@ export default function FinanceDraftForm({
       </View>
       <View>
         <Text style={copyStyle.text}>Receipt exception reason</Text>
+        <Text style={ui.subtitle}>
+          Explain why a required receipt is unavailable.
+        </Text>
         <TextInput
           accessibilityLabel="Receipt exception reason"
-          placeholder="Add a reason if a required receipt is unavailable"
+          placeholder="Enter a reason"
           placeholderTextColor={colors.secondary}
           value={draft.receiptExceptionReason}
           editable={!frozen}
