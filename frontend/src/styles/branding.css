@@ -16,21 +16,11 @@
   letter-spacing: -0.6px;
   color: #fff;
 }
-:is(.sidebar, .mobile-sidebar) .sidebar-brand.workspace-brand {
-  flex-direction: row;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 10px;
-}
-:is(.sidebar, .mobile-sidebar) .sidebar-brand.workspace-brand img {
+.sidebar-brand.workspace-brand img {
   display: block;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-}
-.mobile-sidebar .sidebar-brand.workspace-brand img {
   width: 29px;
   height: 29px;
+  flex-shrink: 0;
 }
 .sidebar-brand.workspace-brand > span {
   margin: 0;
@@ -38,11 +28,11 @@
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.5px;
-  color: #fff;
-}
-.sidebar .sidebar-brand.workspace-brand::before {
-  content: none;
-  display: none;
+  color: inherit;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .brand-symbol.workspace-mark {
   background: transparent;
