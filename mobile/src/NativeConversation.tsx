@@ -36,7 +36,7 @@ import {
   writeHistoryPosition,
 } from "./conversationDrafts";
 import Media from "./Media";
-import Publication from "./Publication";
+import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";

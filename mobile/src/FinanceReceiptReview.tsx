@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { useWorkspace, styles } from "./Workspace";
 import { Sheet, Action } from "./ConnectUI";
-import { NativeProjectChoice } from "./Execution";
+import { NativeProjectChoice } from "./ExecutionControls";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
 import {

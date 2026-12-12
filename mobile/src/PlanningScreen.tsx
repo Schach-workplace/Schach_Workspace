@@ -7,7 +7,7 @@ import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead } from "./execution";
-import { NativeSchedule } from "./Execution";
+import { NativeSchedule } from "./ExecutionControls";
 import DeadlinePicker from "./DeadlinePicker";
 import PersonPicker from "./PersonPicker";
 import { companyDate, shiftDate } from "./workDates";

@@ -80,7 +80,7 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Media", () => ({ default: () => null }));
 vi.mock("./LinkedWork", () => ({ default: () => null }));
-vi.mock("./Publication", () => ({ default: () => null }));
+vi.mock("./PublicationSheet", () => ({ default: () => null }));
 vi.mock("./Structured", () => ({ default: () => null }));
 vi.mock("./ChatControls", () => ({ default: () => null }));
 vi.mock("./Workspace", () => ({

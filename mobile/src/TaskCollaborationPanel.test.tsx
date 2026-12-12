@@ -2,7 +2,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import TaskCollaboration from "./TaskCollaboration";
+import TaskCollaboration from "./TaskCollaborationPanel";
 import { taskCollaborationRights } from "./taskCollaboration";
 import { clearAllDrafts } from "./conversationDrafts";
 const state = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));

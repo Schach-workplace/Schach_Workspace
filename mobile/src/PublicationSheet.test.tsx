@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import Publication from "./Publication";
+import Publication from "./PublicationSheet";
 import { clearAllDrafts } from "./conversationDrafts";
 const env = vi.hoisted(() => ({ request: vi.fn(), close: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));

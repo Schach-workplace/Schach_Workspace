@@ -7,7 +7,7 @@ import {
   NativeSchedule,
   NativeProjects,
   NativeTemplates,
-} from "./Execution";
+} from "./ExecutionControls";
 import ProjectScreen from "./ProjectScreen";
 import { clearAllDrafts } from "./conversationDrafts";
 import { NativeApiError } from "./client";

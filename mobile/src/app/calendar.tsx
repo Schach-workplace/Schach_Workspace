@@ -2,7 +2,7 @@ import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useState, useCallback } from "react";
 import { Text } from "react-native";
 import { useWorkspace } from "../Workspace";
-import DeadlineAgenda from "../DeadlineAgenda";
+import DeadlineAgenda from "../DeadlineAgendaScreen";
 import { copy as copyStyle } from "../copy";
 export default function Route() {
   const w = useWorkspace();

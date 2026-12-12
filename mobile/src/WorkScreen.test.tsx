@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkScreen from "./WorkScreen";
 import TaskDetailScreen from "./TaskDetailScreen";
 import { clearAllDrafts } from "./conversationDrafts";
-vi.mock("./Execution", () => ({
+vi.mock("./ExecutionControls", () => ({
   NativeTemplates: () => null,
   NativeProjectChoice: () => null,
   NativeImpact: () => null,

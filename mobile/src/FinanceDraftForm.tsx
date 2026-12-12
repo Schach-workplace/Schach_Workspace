@@ -1,6 +1,6 @@
 import { Text, TextInput, View } from "react-native";
 import { useState } from "react";
-import { NativeProjectChoice } from "./Execution";
+import { NativeProjectChoice } from "./ExecutionControls";
 import { Sheet, Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";

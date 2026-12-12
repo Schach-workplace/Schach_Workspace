@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import FinanceDraftForm from "./FinanceDraftForm";
 const s = vi.hoisted(() => ({ w: {} as any, request: vi.fn() }));
-vi.mock("./Execution", () => ({ NativeProjectChoice: () => null }));
+vi.mock("./ExecutionControls", () => ({ NativeProjectChoice: () => null }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => s.w, styles: {} }));
 vi.mock("./client", () => ({
   client: { endpoint: "https://owned.test", generation: 1, request: s.request },

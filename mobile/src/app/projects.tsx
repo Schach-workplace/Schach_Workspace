@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { Page, useWorkspace } from "../Workspace";
-import { NativeProjects } from "../Execution";
+import { NativeProjects } from "../ExecutionControls";
 export default function Route() {
   const w = useWorkspace();
   const p = useLocalSearchParams<{ company?: string }>();

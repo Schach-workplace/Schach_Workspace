@@ -1,6 +1,6 @@
 import { Surface, SectionHeading, mobileUI } from "./MobileUI";
 import IntelligenceLauncher from "./IntelligenceLauncher";
-import { NativeImpact, NativeSchedule, NativeTemplates } from "./Execution";
+import { NativeImpact, NativeSchedule, NativeTemplates } from "./ExecutionControls";
 import { readNativeDetail } from "./readScopes";
 import CaptureControl from "./CaptureControl";
 import {
@@ -16,7 +16,7 @@ import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import NativeMedia from "./Media";
-import TaskCollaboration from "./TaskCollaboration";
+import TaskCollaboration from "./TaskCollaborationPanel";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
