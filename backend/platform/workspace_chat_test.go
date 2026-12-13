@@ -119,8 +119,8 @@ func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
 		}
 	}
 	for _, goal := range []Goal{
-		{ID: "chat-own", CompanyID: f.company, OwnerID: f.memberID, Name: "Visible goal", Unit: "items", Target: 1},
-		{ID: "chat-private", CompanyID: f.company, OwnerID: f.peerID, Name: "Hidden goal", Unit: "items", Target: 1},
+		{ID: "chat-own", CompanyID: f.company, OwnerID: f.memberID, Name: "Visible goal", Unit: "items", Target: 1, TaskIDs: []string{}},
+		{ID: "chat-private", CompanyID: f.company, OwnerID: f.peerID, Name: "Hidden goal", Unit: "items", Target: 1, TaskIDs: []string{}},
 	} {
 		if err := f.db.Create(&goal).Error; err != nil {
 			t.Fatal(err)
