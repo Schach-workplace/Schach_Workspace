@@ -85,33 +85,42 @@ func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	category := ExpenseCategory{ID: "chat-category", CompanyID: f.company, Name: "Chat test expenses", Active: true, Version: 1}
+	if err := f.db.Create(&category).Error; err != nil {
+		t.Fatal(err)
+	}
 	for _, expense := range []Expense{
-		{ID: "chat-own", Code: "EXP-QA1", CompanyID: f.company, CreatedBy: f.memberID, Title: "Visible expense", Status: "submitted", AmountMinor: 12345, Currency: "INR"},
-		{ID: "chat-private", Code: "EXP-QA2", CompanyID: f.company, CreatedBy: f.peerID, Title: "Hidden expense", Status: "submitted", AmountMinor: 77777, Currency: "INR"},
+		{ID: "chat-own", Code: "EXP-QA1", DepartmentID: "dept_focus", CreatedBy: f.memberID, Title: "Visible expense", AmountMinor: 12345},
+		{ID: "chat-private", Code: "EXP-QA2", DepartmentID: "dept_hidden", CreatedBy: f.peerID, Title: "Hidden expense", AmountMinor: 77777},
 	} {
+		expense.CompanyID, expense.CategoryID = f.company, category.ID
+		expense.Vendor, expense.Currency = "Test vendor", "INR"
+		expense.ExpenseDate = now.Format(time.DateOnly)
+		expense.Status, expense.SubmittedAt, expense.Version = "submitted", now.Format(time.RFC3339), 1
 		if err := f.db.Create(&expense).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, work := range []WorkRequest{
-		{ID: "chat-own", CompanyID: f.company, RequestedBy: f.memberID, DepartmentID: "dept_focus", RetryKey: "own", Title: "Visible request", State: "open", NeededBy: "2027-01-01"},
-		{ID: "chat-private", CompanyID: f.company, RequestedBy: f.peerID, DepartmentID: "dept_hidden", RetryKey: "hidden", Title: "Hidden request", State: "open"},
+		{ID: "chat-own", CompanyID: f.company, RequestedBy: f.memberID, DepartmentID: "dept_focus", RetryKey: "own", Title: "Visible request", State: "open", NeededBy: "2027-01-01", Version: 1},
+		{ID: "chat-private", CompanyID: f.company, RequestedBy: f.peerID, DepartmentID: "dept_hidden", RetryKey: "hidden", Title: "Hidden request", State: "open", Version: 1},
 	} {
 		if err := f.db.Create(&work).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, conversation := range []Conversation{
-		{ID: "chat-shared", CompanyID: f.company, Kind: "channel", Public: true, Title: "Visible channel"},
-		{ID: "chat-private", CompanyID: f.company, Kind: "channel", Title: "Hidden channel"},
+		{ID: "chat-shared", CompanyID: f.company, Kind: "channel", Public: true, Title: "Visible channel", CreatedBy: f.memberID},
+		{ID: "chat-private", CompanyID: f.company, Kind: "channel", Title: "Hidden channel", CreatedBy: f.peerID},
 	} {
+		conversation.Forwarding, conversation.Version = "deny", 1
 		if err := f.db.Create(&conversation).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, goal := range []Goal{
-		{ID: "chat-own", CompanyID: f.company, OwnerID: f.memberID, Name: "Visible goal"},
-		{ID: "chat-private", CompanyID: f.company, OwnerID: f.peerID, Name: "Hidden goal"},
+		{ID: "chat-own", CompanyID: f.company, OwnerID: f.memberID, Name: "Visible goal", Unit: "items", Target: 1, TaskIDs: []string{}},
+		{ID: "chat-private", CompanyID: f.company, OwnerID: f.peerID, Name: "Hidden goal", Unit: "items", Target: 1, TaskIDs: []string{}},
 	} {
 		if err := f.db.Create(&goal).Error; err != nil {
 			t.Fatal(err)
