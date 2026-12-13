@@ -62,6 +62,24 @@ func TestChatModelCanSelectTasksForOneVerifiedMention(t *testing.T) {
 
 func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
 	f := newReportQuestionFixture(t)
+	// Keep the overdue test independent of the day and timezone of the runner.
+	now := time.Now().UTC()
+	for _, deadline := range []struct {
+		tasks  []string
+		offset int
+	}{
+		{[]string{"task_8", "task_hidden"}, -2},
+		{[]string{"task_9"}, 2},
+	} {
+		if err := f.db.Model(&Task{}).Where("id IN ?", deadline.tasks).Updates(map[string]any{
+			"deadline_mode": "all_day",
+			"due_date":      now.AddDate(0, 0, deadline.offset).Format(time.DateOnly),
+			"due_at":        nil,
+			"due_timezone":  "",
+		}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	for id, status := range map[string]string{"project_from_task": "active", "project_empty": "on_hold", "project_hidden": "active", "project_external": "active"} {
 		if err := f.db.Model(&Project{}).Where("id = ?", id).Update("status", status).Error; err != nil {
 			t.Fatal(err)
@@ -128,7 +146,7 @@ func TestWorkspaceChatScopesRecordsAndOffersExistingWorkflows(t *testing.T) {
 		{"Abhi tak kaunse kaam poore nahi hue?", "visible tasks pending", "task_hidden", "tasks"},
 		{"Kitne kaam baki hain?", "visible tasks pending", "task_hidden", "tasks"},
 		{"अभी तक कौन से काम पूरे नहीं हुए?", "visible tasks pending", "task_hidden", "tasks"},
-		{"Jin kaamon ki deadline nikal chuki hai unki list do", "visible tasks overdue", "task_hidden", "tasks"},
+		{"Jin kaamon ki deadline nikal chuki hai unki list do", "1 visible task overdue", "task_hidden", "tasks"},
 		{"Which tasks are assigned to me?", "visible tasks in", "task_hidden", "tasks"},
 		{"How many expense are awaiting approval?", "INR 123.45", "Hidden expense", "finance"},
 		{"how many task are going in the : Linked project", "1 unfinished and 0 completed. Unfinished work includes 0 in progress, 1 in review", "task_hidden", "projects"},
