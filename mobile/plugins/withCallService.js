@@ -1,6 +1,11 @@
 // Generated through Expo prebuild; never patch generated native projects by hand.
 const {withAndroidManifest,withMainApplication,withDangerousMod}=require('expo/config-plugins');
 const fs=require('node:fs/promises');const path=require('node:path');
+const webRtcJniKeepRule = `# WebRTC resolves this method by name during JNI_OnLoad.
+-keep class livekit.org.jni_zero.JniInit {
+    private static java.lang.Object[] init();
+}`;
+
 module.exports=config=>{
  // The bridge lives in the generated MainActivity package (android.package); class names stay internal.
  const pkg=config.android?.package;if(!pkg||!/^[a-zA-Z_][\w]*(\.[a-zA-Z_][\w]*)+$/.test(pkg))throw new Error('Set a valid android.package before generating the call service.');
@@ -8,7 +13,15 @@ module.exports=config=>{
  const kotlinPackage=pkg.split('.').map(s=>hard.has(s)?'`'+s+'`':s).join('.');
  config=withAndroidManifest(config,c=>{const app=c.modResults.manifest.application[0];app.service??=[];if(!app.service.some(s=>s.$['android:name']==='.SchachCallService'))app.service.push({$:{'android:name':'.SchachCallService','android:exported':'false','android:foregroundServiceType':'microphone|mediaPlayback','android:stopWithTask':'true'}});return c});
  config=withMainApplication(config,c=>{if(!c.modResults.contents.includes('add(SchachCallPackage())')){const marker='PackageList(this).packages.apply {';if(!c.modResults.contents.includes(marker))throw new Error('Unsupported generated MainApplication; verify React Native package registration.');c.modResults.contents=c.modResults.contents.replace(marker,marker+'\n          add(SchachCallPackage())')};return c});
- return withDangerousMod(config,['android',async c=>{const target=path.join(c.modRequest.platformProjectRoot,'app/src/main/java',...pkg.split('.'));await fs.mkdir(target,{recursive:true});await fs.writeFile(path.join(target,'SchachCallService.kt'),`package ${kotlinPackage}
+ return withDangerousMod(config,['android',async c=>{
+  const projectRoot = c.modRequest.platformProjectRoot;
+  const proguardPath = path.join(projectRoot, 'app', 'proguard-rules.pro');
+  const proguardRules = await fs.readFile(proguardPath, 'utf8');
+  if (!proguardRules.includes(webRtcJniKeepRule)) {
+   await fs.appendFile(proguardPath, `\n${webRtcJniKeepRule}\n`);
+  }
+
+  const target=path.join(projectRoot,'app/src/main/java',...pkg.split('.'));await fs.mkdir(target,{recursive:true});await fs.writeFile(path.join(target,'SchachCallService.kt'),`package ${kotlinPackage}
 import android.app.*
 import android.content.Intent
 import android.os.IBinder

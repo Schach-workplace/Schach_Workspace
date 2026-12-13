@@ -59,3 +59,15 @@ The shared Android and iOS app uses the same authorized Workspace API as the web
 The first model-backed request reached the 45-second server deadline while the local model loaded. The native-client model checks passed after the model was warm. The browser and API checks exercise authorization and application behavior. Native selector matching, keyboard behavior, and platform sharing need a device run.
 
 The local APK is `D:/CodexTaskArtifacts/schach-mobile-ai-e2e/workspace-ai-android-dev.apk`. Its SHA-256 is `0276007A49480E6F863C232ABA9FF9769E6E7BEA717BB90E03B3D447DF892EFE`.
+
+## Android release launch, 13 December 2026
+
+The original standalone preview APK (version code 1) installed on a Moto Edge 70 Fusion running Android 17, then crashed on launch. Logcat showed that LiveKit WebRTC could not find `livekit.org.jni_zero.JniInit` immediately before a native `SIGTRAP`. The release optimizer's removal report listed that class. The Expo call-service plugin now keeps the class and its native initialization method by name. [LiveKit Android issue](https://github.com/livekit/client-sdk-android/issues/735)
+
+| Check | Observed result |
+| --- | --- |
+| Mobile lint, typecheck and Android prebuild | Passed. The generated release configuration contained one WebRTC keep rule after a repeat prebuild. |
+| Optimized release APK | Assembled successfully. The optimizer kept the JNI entry point, and Android tooling verified the signature, 16 KB alignment and version code 2. The APK uses the same preview certificate as version code 1. |
+| Upgrade and launch on the Moto | Version code 2 installed over version code 1. Three cold launches kept the app in the foreground without a startup crash. Mobile MCP confirmed the sign-in screen after the final launch. |
+
+Device testing covered installation and launch through sign-in. The tested APK SHA-256 is `C573ACED48F4E7AB49B429F4D640EAFFE36437E68EAFC9525129A1AED933AC87`.
