@@ -154,6 +154,26 @@ export class NativeClient {
   async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     return this.send<T>(path, method, body);
   }
+  async requestReportQuestion<T>(
+    companyId: string,
+    endpoint:
+      | "/reports/questions"
+      | "/reports/questions/capabilities"
+      | "/reports/questions/route"
+      | "/chat"
+      | `/projects/${string}/chat`,
+    method = "GET",
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    return this.send<T>(
+      `/companies/${encodeURIComponent(companyId)}${endpoint}`,
+      method,
+      body,
+      true,
+      signal,
+    );
+  }
   /** Signed-out request (password reset). Never sends or changes the session. */
   async publicRequest<T>(
     endpoint: string,
@@ -216,9 +236,13 @@ export class NativeClient {
     method: string,
     body?: unknown,
     contextual = false,
+    signal?: AbortSignal,
   ): Promise<T> {
     const current = this.generation;
     const abort = new AbortController();
+    const cancel = () => abort.abort();
+    if (signal?.aborted) cancel();
+    signal?.addEventListener("abort", cancel, { once: true });
     this.requests.add(abort);
     try {
       const response = await fetch(this.endpoint + "/api" + path, {
@@ -234,6 +258,7 @@ export class NativeClient {
       const value = await response.json().catch(() => ({}));
       if (current !== this.generation)
         throw new Error("Account or company changed. Refresh current access.");
+      if (abort.signal.aborted) throw Error("Request was cancelled.");
       if (!response.ok) {
         if (
           [401, 403, 404].includes(response.status) &&
@@ -260,6 +285,7 @@ export class NativeClient {
       }
       return value as T;
     } finally {
+      signal?.removeEventListener("abort", cancel);
       this.requests.delete(abort);
     }
   }

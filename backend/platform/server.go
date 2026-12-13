@@ -22,6 +22,8 @@ import (
 )
 
 type Options struct {
+	ReportQuestionsEnabled           bool
+	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
 	CredentialRetryActiveKeyID       string
 	CredentialRetryKeys              map[string][]byte
@@ -71,14 +73,19 @@ type Server struct {
 	mux                 *http.ServeMux
 	reportMu            sync.Mutex
 	reportSnapshots     map[string]*reportSnapshot
-	loginPairs          *attemptLimiter
-	loginAddresses      *attemptLimiter
-	mfaFailures         *attemptLimiter
-	passwordRechecks    *attemptLimiter
-	resetAddresses      *attemptLimiter
-	resetEmails         *attemptLimiter
-	inviteActors        *attemptLimiter
-	inviteAddresses     *attemptLimiter
+	questionCursorKey   [32]byte
+
+	reportQuestionActors     sync.Map
+	reportQuestionAdmissions chan struct{}
+
+	loginPairs       *attemptLimiter
+	loginAddresses   *attemptLimiter
+	mfaFailures      *attemptLimiter
+	passwordRechecks *attemptLimiter
+	resetAddresses   *attemptLimiter
+	resetEmails      *attemptLimiter
+	inviteActors     *attemptLimiter
+	inviteAddresses  *attemptLimiter
 }
 type apiError struct {
 	Status  int
@@ -196,6 +203,15 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		}
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
+	if opts.ReportQuestionsEnabled {
+		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
+			return nil, fmt.Errorf("initialize report question cursors: %w", err)
+		}
+		if opts.ReportQuestionRouter != nil {
+			// One active inference and at most one report proposal waiting for the shared budget.
+			s.reportQuestionAdmissions = make(chan struct{}, 2)
+		}
+	}
 	s.routes()
 	return s, nil
 }
@@ -284,6 +300,11 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/reports/tasks/rows", s.reportRows)
 	s.route("GET /api/companies/{cid}/reports/tasks/export", s.reportExport)
 	s.route("GET /api/companies/{cid}/reports/tasks", s.taskReport)
+	s.route("GET /api/companies/{cid}/reports/questions/capabilities", s.reportQuestionCapabilities)
+	s.route("POST /api/companies/{cid}/reports/questions", s.reportQuestions)
+	s.route("POST /api/companies/{cid}/reports/questions/route", s.proposeReportQuestion)
+	s.route("POST /api/companies/{cid}/projects/{projectId}/chat", s.projectChat)
+	s.route("POST /api/companies/{cid}/chat", s.workspaceChat)
 	s.route("POST /api/companies/{cid}/departments", s.saveDepartment)
 	s.route("PATCH /api/companies/{cid}/departments/{id}", s.saveDepartment)
 	s.route("POST /api/companies/{cid}/people", s.addPerson)

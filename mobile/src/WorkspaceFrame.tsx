@@ -16,6 +16,7 @@ export interface WorkspaceFrameProps {
   scroll?: boolean;
   safeBottom?: boolean;
   showCompanyHeader?: boolean;
+  headerAction?: ReactNode;
   error?: string;
   onSwitchCompany: (id: string) => void;
   onDismissError: () => void;
@@ -32,6 +33,7 @@ export default function WorkspaceFrame({
   scroll = true,
   safeBottom = false,
   showCompanyHeader = true,
+  headerAction,
   error,
   onSwitchCompany,
   onDismissError,
@@ -78,6 +80,7 @@ export default function WorkspaceFrame({
               </Text>
             )}
           </View>
+          {headerAction}
         </View>
         {companies.length > 1 && (
           <ScrollView

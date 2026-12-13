@@ -49,7 +49,7 @@ export default function ProjectScreen({ id }: { id: string }) {
   const [defaults, setDefaults] = useState(false);
   const [schedule, setSchedule] = useState(false);
   return (
-    <Page safeBottom>
+    <Page safeBottom aiChatProjectId={id}>
       <View style={ui.row}>
         <Action
           title="‹ Back"

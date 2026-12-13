@@ -105,7 +105,7 @@ func initService() (*Service, error) {
 			return nil, err
 		}
 	}
-	options := platform.Options{AllowedOrigins: cfg.AllowedOrigins, SecureCookies: cfg.SecureCookies, SessionHours: cfg.SessionHours}
+	options := platform.Options{AllowedOrigins: cfg.AllowedOrigins, SecureCookies: cfg.SecureCookies, SessionHours: cfg.SessionHours, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return nil, err
 	}

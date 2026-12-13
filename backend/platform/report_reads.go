@@ -136,6 +136,33 @@ func summarizeReport(rows []Task, from, to, zone string, now time.Time) map[stri
 	}
 	return out
 }
+func loadCurrentReportRows(query *gorm.DB, from, to string, loc *time.Location) ([]Task, error) {
+	// The broad UTC window bounds candidates before the exact company civil-date check.
+	start, _ := time.Parse(time.DateOnly, from)
+	end, _ := time.Parse(time.DateOnly, to)
+	var rows []Task
+	err := query.Where("(due_date >= ? AND due_date <= ?) OR (status = 'done' AND completed_at >= ? AND completed_at < ?)",
+		from, to, start.AddDate(0, 0, -1).Format(time.RFC3339), end.AddDate(0, 0, 2).Format(time.RFC3339)).
+		Order("created_at DESC, id DESC").Limit(reportRowLimit + 1).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) > reportRowLimit {
+		return nil, invalid("Report exceeds 10000 rows. Narrow the date range or filters.")
+	}
+	selected := []Task{}
+	for _, task := range rows {
+		due := task.DueDate != "" && task.DueDate >= from && task.DueDate <= to
+		at, err := time.Parse(time.RFC3339Nano, task.CompletedAt)
+		day := at.In(loc).Format(time.DateOnly)
+		accepted := task.Status == "done" && err == nil && day >= from && day <= to
+		if due || accepted {
+			selected = append(selected, task)
+		}
+	}
+	return selected, nil
+}
+
 func (s *Server) createReportSnapshot(r *http.Request) (*reportSnapshot, error) {
 	filters, e := reportFilters(r)
 	if e != nil {
@@ -192,33 +219,11 @@ func (s *Server) createReportSnapshot(r *http.Request) (*reportSnapshot, error) 
 				query = query.Where(f.c+" = ?", v)
 			}
 		}
-		// Apply calendar acceptance in Go to preserve both native and SQLite datetime semantics.
-		// A broad UTC window bounds candidates; final company calendar filter is exact.
 		from, to := q.Get("from"), q.Get("to")
-		start, _ := time.Parse("2006-01-02", from)
-		end, _ := time.Parse("2006-01-02", to)
-		query = query.Where("(due_date >= ? AND due_date <= ?) OR (status = 'done' AND completed_at >= ? AND completed_at < ?)", from, to, start.AddDate(0, 0, -1).Format(time.RFC3339), end.AddDate(0, 0, 2).Format(time.RFC3339))
-		rows := []Task{}
-		if e = query.Order("created_at DESC, id DESC").Limit(reportRowLimit + 1).Find(&rows).Error; e != nil {
-			return e
-		}
-		if len(rows) > reportRowLimit {
-			return invalid("Report exceeds 10000 rows. Narrow the date range or filters.")
-		}
 		loc, _ := time.LoadLocation(snap.Timezone)
-		snap.Rows = []Task{}
-		for _, t := range rows {
-			due := t.DueDate != "" && t.DueDate >= from && t.DueDate <= to
-			accepted := false
-			if t.Status == "done" {
-				if at, e := time.Parse(time.RFC3339Nano, t.CompletedAt); e == nil {
-					day := at.In(loc).Format("2006-01-02")
-					accepted = day >= from && day <= to
-				}
-			}
-			if due || accepted {
-				snap.Rows = append(snap.Rows, t)
-			}
+		snap.Rows, e = loadCurrentReportRows(query, from, to, loc)
+		if e != nil {
+			return e
 		}
 		if e = pruneTaskLinks(tx, a, snap.Rows); e != nil {
 			return e

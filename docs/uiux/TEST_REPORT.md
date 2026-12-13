@@ -30,3 +30,24 @@ npm run export -- --output-dir /path/to/local/export
 ```
 
 Fixture screenshot details and bounds are in the [visual comparison](BEFORE_AFTER_COMPARISON.md) and follow-up [page alignment review](PAGE_ALIGNMENT_REVIEW.md).
+
+## AI mobile parity, 13 December 2026
+
+The shared Android and iOS app uses the same authorized Workspace API as the website. The checks below ran on Windows 11 x64 with Expo SDK 58 and the isolated Workspace demo server. The server uses fictional company records and the local Qwen3 model.
+
+| Check | Observed result |
+| --- | --- |
+| Mobile typecheck, Expo lint and Vitest | Passed, including 573 tests in 90 files. The new tests cover scope changes, cancellation, people mentions, source access, report confirmation and CSV revalidation. |
+| Native client against the demo API | Passed mobile login, project and Workspace capabilities, a Hinglish headcount yielding 4, an owner query yielding 2 tasks, an authorized task source, and an overdue report returning 7 rows. |
+| Restricted member against the demo API | A direct request for the founder-visible task returned 404. Asking about that task in AI Chat returned clarification with zero sources, and the member session remained active. |
+| Local Assistance against the demo API | Reviewed one task source, explicitly opted in, and received a ready summary. The task version remained the same. |
+| Expo Web browser smoke | Chrome 158 at 320 × 700 and 390 × 844 opened AI Chat from Work, returned 3 visible citations and opened a fresh task detail. Reports sent no request until the user confirmed Run report, then returned 25 pending rows on the first page with 29 matching tasks. An in-memory SecureStore adapter was used for browser-only authentication. |
+| Chat and report layout | At both widths, the first answer line and the report count were visible after the app scrolled to the result. Both screens had 0 px of horizontal overflow. |
+| Android and iOS bundles | Expo generated Hermes bundles for both platforms. |
+| Android development APK | Gradle assembled the ARM64 debug package in an isolated build directory after shortening native object filenames. Android SDK tools verified package ID `com.schachengineers.workspace` and APK Signature Scheme v2. The development APK connects to Metro for the app bundle. |
+| Maestro | 10 YAML flows passed the Maestro 2.13.0 parser, including [AI Chat](../../mobile/.maestro/ai-chat.yaml) and [Ask about tasks](../../mobile/.maestro/ask-about-tasks.yaml). |
+| Native device runs | ADB 37.0.4 listed zero Android targets. There was no Android emulator image or iOS simulator available on the Windows host. Device execution is pending. |
+
+The first model-backed request reached the 45-second server deadline while the local model loaded. The native-client model checks passed after the model was warm. The browser and API checks exercise authorization and application behavior. Native selector matching, keyboard behavior, and platform sharing need a device run.
+
+The local APK is `D:/CodexTaskArtifacts/schach-mobile-ai-e2e/workspace-ai-android-dev.apk`. Its SHA-256 is `0276007A49480E6F863C232ABA9FF9769E6E7BEA717BB90E03B3D447DF892EFE`.

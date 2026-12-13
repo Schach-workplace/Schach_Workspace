@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ViewProps,
+} from "react-native";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 // Presentation only. Callers own authorization, data selection and mutations.
@@ -27,8 +33,18 @@ export function ScreenHeading({
     </View>
   );
 }
-export function Surface({ children }: { children: ReactNode }) {
-  return <View style={mobileUI.surface}>{children}</View>;
+export function Surface({
+  children,
+  onLayout,
+}: {
+  children: ReactNode;
+  onLayout?: ViewProps["onLayout"];
+}) {
+  return (
+    <View style={mobileUI.surface} onLayout={onLayout}>
+      {children}
+    </View>
+  );
 }
 export function SectionHeading({
   title,

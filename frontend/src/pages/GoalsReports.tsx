@@ -5,6 +5,8 @@ import MeasuredGoals from '../components/MeasuredGoals';
 import { useEffect, useState } from 'react';
 import HistoricalReports from '../components/HistoricalReports';
 import SavedReports from '../components/SavedReports';
+import ReportQuestions from '../components/ReportQuestions';
+import ProjectChat from '../components/ProjectChat';
 import '../styles/goals-reports.css';
 import {
   ArrowDownToLine,
@@ -15,6 +17,7 @@ import {
   CalendarDays,
   CheckCheck,
   CircleHelp,
+  MessageCircle,
   Flag,
   Pencil,
   Plus,
@@ -25,6 +28,7 @@ import { useWorkspace } from '../store';
 import type { Goal } from '../types';
 import { buildTaskReport, reportDeadlineMet } from '../data/reports';
 import { useTaskReport } from '../data/useTaskReport';
+import { reportQuestionScope, useReportQuestionCapabilities } from '../data/reportQuestions';
 import { exportTasksCSV } from '../data/imports';
 import EntityForm from '../components/EntityForm';
 import {
@@ -519,6 +523,9 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
 
 export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
   const store = useWorkspace();
+  const capabilities = useReportQuestionCapabilities(store);
+  const questionsAvailable = !!capabilities?.enabled && store.data?.company.id === store.companyId;
+  const chatAvailable = questionsAvailable && capabilities?.projectChat;
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
     const update = () => setHash(window.location.hash);
@@ -528,6 +535,10 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
   const direct = hash.startsWith('#report?');
   const params = new URLSearchParams(hash.split('?')[1] ?? '');
   const [basis, setBasis] = useState(direct ? 'history' : 'current');
+  const visibleBasis =
+    (basis === 'questions' && !questionsAvailable) || (basis === 'chat' && !chatAvailable)
+      ? 'current'
+      : basis;
   useEffect(() => {
     if (hash.startsWith('#report?')) setBasis('history');
   }, [hash]);
@@ -542,7 +553,11 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
     );
   return (
     <div className="reports-page">
-      <div className="segmented report-basis" role="group" aria-label="Report basis">
+      <div
+        className={`segmented report-basis${chatAvailable ? ' report-basis-with-chat' : ''}`}
+        role="group"
+        aria-label="Report basis"
+      >
         {[
           { id: 'current', name: 'Current state', icon: <Gauge size={14} aria-hidden="true" /> },
           {
@@ -551,11 +566,23 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
             icon: <History size={14} aria-hidden="true" />,
           },
           { id: 'saved', name: 'Saved reports', icon: <Bookmark size={14} aria-hidden="true" /> },
+          ...(questionsAvailable
+            ? [
+                {
+                  id: 'questions',
+                  name: 'Ask about tasks',
+                  icon: <CircleHelp size={14} aria-hidden="true" />,
+                },
+              ]
+            : []),
+          ...(chatAvailable
+            ? [{ id: 'chat', name: 'Project chat', icon: <MessageCircle size={14} aria-hidden="true" /> }]
+            : []),
         ].map((t) => (
           <button
             key={t.id}
-            className={basis === t.id ? 'active' : ''}
-            aria-pressed={basis === t.id}
+            className={visibleBasis === t.id ? 'active' : ''}
+            aria-pressed={visibleBasis === t.id}
             onClick={() => setBasis(t.id)}
           >
             {t.icon}
@@ -563,9 +590,21 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
           </button>
         ))}
       </div>
-      {basis === 'current' ? (
+      {visibleBasis === 'questions' && capabilities && store.data ? (
+        <ReportQuestions
+          key={reportQuestionScope(store)}
+          data={store.data}
+          capabilities={capabilities}
+          onHistory={(id) => {
+            window.location.hash = `#report?company=${encodeURIComponent(store.companyId)}&snapshot=${encodeURIComponent(id)}`;
+            setBasis('history');
+          }}
+        />
+      ) : visibleBasis === 'chat' && store.data ? (
+        <ProjectChat key={reportQuestionScope(store)} data={store.data} />
+      ) : visibleBasis === 'current' ? (
         <CurrentReportsPage onTask={onTask} />
-      ) : basis === 'history' ? (
+      ) : visibleBasis === 'history' ? (
         <HistoricalReports
           key={direct ? hash : 'manual'}
           onTask={onTask}

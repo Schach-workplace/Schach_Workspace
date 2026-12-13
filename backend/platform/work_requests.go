@@ -157,13 +157,8 @@ func departmentPipeline(db *gorm.DB, a *access, department string) ([]pipelinePe
 	return out, nil
 }
 
-func (s *Server) listWorkRequests(w http.ResponseWriter, r *http.Request) error {
-	a, e := s.access(r)
-	if e != nil {
-		return e
-	}
-	db := s.db.WithContext(r.Context())
-	query := db.Where("company_id=?", a.Company.ID)
+func workRequestReadQuery(db *gorm.DB, a *access) *gorm.DB {
+	query := db.Model(&WorkRequest{}).Where("company_id=?", a.Company.ID)
 	if !leadership(a.Member.Role) {
 		dept := ""
 		if a.Member.Role == "head" {
@@ -171,6 +166,16 @@ func (s *Server) listWorkRequests(w http.ResponseWriter, r *http.Request) error 
 		}
 		query = query.Where("requested_by=? OR assignee_id=? OR (department_id<>'' AND department_id=?)", a.User.ID, a.User.ID, dept)
 	}
+	return query
+}
+
+func (s *Server) listWorkRequests(w http.ResponseWriter, r *http.Request) error {
+	a, e := s.access(r)
+	if e != nil {
+		return e
+	}
+	db := s.db.WithContext(r.Context())
+	query := workRequestReadQuery(db, a)
 	var rows []WorkRequest
 	if e := query.Order("created_at DESC, id").Limit(200).Find(&rows).Error; e != nil {
 		return e

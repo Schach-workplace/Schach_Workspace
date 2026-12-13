@@ -1,0 +1,26 @@
+appId: com.schachengineers.workspace
+name: AI Chat, project scope and task source
+tags: [ai, smoke]
+---
+- runFlow: subflows/sign-in.yaml
+- tapOn:
+    id: workspace-ai-chat
+- assertVisible: AI Chat
+- tapOn: "Scope: All visible work"
+- tapOn: October financial close
+- tapOn:
+    id: ai-chat-question
+- inputText: "Who owns SCH-1005?"
+- tapOn:
+    id: ai-chat-ask
+- extendedWaitUntil:
+    visible: "SCH-1005.*Reconcile October receivables"
+    timeout: 15000
+- tapOn: "SCH-1005.*Reconcile October receivables"
+- assertVisible: Task source
+- extendedWaitUntil:
+    visible: ".*Dev Kulkarni.*"
+    timeout: 10000
+- tapOn: Close
+- tapOn: New chat
+- assertNotVisible: "SCH-1005.*Reconcile October receivables"
