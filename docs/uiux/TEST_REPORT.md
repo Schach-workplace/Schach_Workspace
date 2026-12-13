@@ -71,3 +71,9 @@ The original standalone preview APK (version code 1) installed on a Moto Edge 70
 | Upgrade and launch on the Moto | Version code 2 installed over version code 1. Three cold launches kept the app in the foreground without a startup crash. Mobile MCP confirmed the sign-in screen after the final launch. |
 
 Device testing covered installation and launch through sign-in. The tested APK SHA-256 is `C573ACED48F4E7AB49B429F4D640EAFFE36437E68EAFC9525129A1AED933AC87`.
+
+## Android status bar and native push, 14 December 2026
+
+On a Moto Edge 70 Fusion running Android 17, dark status bar icons made the time, Wi-Fi, cellular signal and battery visible on the Chats tab, inside a conversation and in the AI Chat modal. Expo config introspection confirmed the startup status bar appearance for Android and iOS. The runtime check used the installed development APK with the updated Metro bundle. Mobile lint and typecheck passed.
+
+The Firebase-enabled development APK registered an FCM token with the local QA backend. A chat notification arrived while Workspace was open and tapped through to the matching message. A task assignment notification arrived with Workspace in the background and tapped through to task `QAR-0008`. Postgres recorded one completed send attempt for each fixture. The focused mobile notification and backend push suites passed. Physical delivery was verified on Android.
