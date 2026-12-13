@@ -124,7 +124,13 @@ export default function ForgotPassword({
           disabled={busy}
           onPress={() => setConfirming(true)}
         />
-        <Action title="Back to sign in" quiet disabled={busy} onPress={onBack} />
+        <Action
+          title="Back to sign in"
+          quiet
+          centered
+          disabled={busy}
+          onPress={onBack}
+        />
       </View>
     </View>
   );

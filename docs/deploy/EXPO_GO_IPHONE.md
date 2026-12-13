@@ -44,7 +44,7 @@ For LAN testing, use the correct port and allow it from the trusted local subnet
 
 1. Scan the terminal's QR using the iPhone **Camera** and tap **Open in Expo Go**.
 2. Allow local-network access if requested; wait for Metro to compile/download the project.
-3. Verify the native Workspace sign-in screen displays your test server, then sign in with an authorized test account. MFA and recovery remain enforced when configured.
+3. Confirm that Metro prints your test server and that its `/api/health` endpoint opens on the phone. Then sign in to Workspace with an authorized test account. MFA and recovery remain enforced when configured.
 4. If scanning fails, use Expo Go's supported project-link entry or open the printed `exp://<computer-LAN-IP>:<port>` link on the phone. `127.0.0.1` means the phone itself, not Linux.
 
 Apple credentials and `eas device:create` are not used. Stop retrying Apple device registration to fix an Expo Go connection. This is the real native interface served by Metro, rather than the website displayed in Safari. See [Expo's development workflow](https://docs.expo.dev/get-started/start-developing/).

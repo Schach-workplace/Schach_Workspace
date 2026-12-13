@@ -2,12 +2,13 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import LoginFrame from "./LoginFrame";
+import LoginFrame, { LoginHeading } from "./LoginFrame";
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s },
   View: ({ children, style, testID }: any) =>
     createElement("div", { style, "data-testid": testID }, children),
-  Text: ({ children }: any) => createElement("span", {}, children),
+  Text: ({ children, style }: any) => createElement("span", { style }, children),
+  Image: ({ testID }: any) => createElement("img", { "data-testid": testID }),
   ScrollView: ({
     children,
     keyboardShouldPersistTaps,
@@ -37,6 +38,7 @@ it("keeps all sign-in fields and the submit action in one safe-area keyboard-awa
     await act(async () =>
       root.render(
         <LoginFrame>
+          <LoginHeading title="Sign in" description="Use your company email." />
           <button>Sign in</button>
         </LoginFrame>,
       ),
@@ -53,6 +55,16 @@ it("keeps all sign-in fields and the submit action in one safe-area keyboard-awa
     );
     expect(wordmark?.style.justifyContent).toBe("center");
     expect(wordmark?.style.alignItems).toBe("center");
+    expect(wordmark?.querySelector('img[data-testid="workspace-logo"]')).not.toBeNull();
+    expect(wordmark?.textContent).toBe("Workspace");
+    const heading = [...c.querySelectorAll("span")].find(
+      (node) => node.textContent === "Sign in",
+    );
+    const description = [...c.querySelectorAll("span")].find(
+      (node) => node.textContent === "Use your company email.",
+    );
+    expect(heading?.style.textAlign).toBe("center");
+    expect(description?.style.textAlign).toBe("center");
   } finally {
     await act(async () => root.unmount());
   }

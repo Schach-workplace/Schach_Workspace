@@ -36,6 +36,7 @@ export function Action({
   accessibilityLabel,
   testID,
   quiet,
+  centered = false,
   style,
 }: {
   title: string;
@@ -48,12 +49,14 @@ export function Action({
   accessibilityLabel?: string;
   testID?: string;
   quiet?: boolean;
+  centered?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const [focused, setFocused] = useState(false);
   const plain = quiet ?? (!primary && !selected && isQuietAction(title));
   const back =
     plain &&
+    !centered &&
     (title === "Back" || title.startsWith("Back to ") || title.startsWith("‹"));
   const unavailable = disabled || busy;
   return (

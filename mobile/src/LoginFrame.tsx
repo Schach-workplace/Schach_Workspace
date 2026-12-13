@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import workspaceMark from "../assets/splash-icon.png";
 import KeyboardFrame from "./KeyboardFrame";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
@@ -20,9 +21,12 @@ export default function LoginFrame({ children }: { children: ReactNode }) {
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
               >
-                <Text style={s.markText} allowFontScaling={false}>
-                  W
-                </Text>
+                <Image
+                  source={workspaceMark}
+                  style={s.markImage}
+                  resizeMode="contain"
+                  testID="workspace-logo"
+                />
               </View>
               <Text style={s.brand}>Workspace</Text>
             </View>
@@ -84,16 +88,12 @@ const s = StyleSheet.create({
     width: 40,
     height: 40,
     flexShrink: 0,
-    borderRadius: metrics.radius,
-    backgroundColor: colors.accent,
     justifyContent: "center",
     alignItems: "center",
+    overflow: "hidden",
   },
-  markText: {
-    fontSize: typeScale.title,
-    fontWeight: "800",
-    color: colors.onAccent,
-  },
+  // Crop the transparent splash margins within the 40-point wordmark slot.
+  markImage: { width: 72, height: 72 },
   brand: {
     flexShrink: 1,
     fontSize: typeScale.title,
@@ -106,11 +106,13 @@ const s = StyleSheet.create({
     fontWeight: "700",
     lineHeight: leading.heading,
     color: colors.text,
+    textAlign: "center",
   },
   intro: {
     fontSize: typeScale.body,
     color: colors.secondary,
     lineHeight: leading.body,
+    textAlign: "center",
   },
 });
 
@@ -126,12 +128,6 @@ export const loginUI = StyleSheet.create({
     borderRadius: metrics.radius,
     padding: space.md,
     gap: space.sm,
-  },
-  server: {
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingTop: space.md,
-    gap: space.xs,
   },
   success: { backgroundColor: colors.successSurface },
 });

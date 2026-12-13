@@ -31,6 +31,12 @@ npm run export -- --output-dir /path/to/local/export
 
 Fixture screenshot details and bounds are in the [visual comparison](BEFORE_AFTER_COMPARISON.md) and follow-up [page alignment review](PAGE_ALIGNMENT_REVIEW.md).
 
+## Android Expo Go authentication, 13 December 2026
+
+On a Moto Edge 70 Fusion running Android 17, Expo Go 58.0.6 opened Workspace against the local API. A temporary sign-in copy change and its reversal appeared through Fast Refresh. The sign-in and password-reset screens rendered the orange Workspace mark and centered headings. The sign-in screen hid the configured server, and the reset request screen centered **Back to sign in**.
+
+The focused mobile tests cover the centered reset actions, the pinned and release API origins, MFA and password-reset navigation. The device check used empty forms and covered layout and navigation.
+
 ## AI mobile parity, 13 December 2026
 
 The shared Android and iOS app uses the same authorized Workspace API as the website. The checks below ran on Windows 11 x64 with Expo SDK 58 and the isolated Workspace demo server. The server uses fictional company records and the local Qwen3 model.

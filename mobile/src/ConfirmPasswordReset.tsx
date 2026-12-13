@@ -172,6 +172,7 @@ export default function ConfirmPasswordReset({
         title="Back to sign in"
         primary={done}
         quiet={!done}
+        centered
         disabled={busy}
         onPress={onBack}
       />

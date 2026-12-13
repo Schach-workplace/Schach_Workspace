@@ -35,9 +35,13 @@ vi.mock("./client", async (original) => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled, busy }: any) => {
+  Action: ({ title, onPress, disabled, busy, centered }: any) => {
     env.actions.set(title, onPress);
-    return createElement("button", { onClick: onPress, disabled: disabled || busy }, title);
+    return createElement(
+      "button",
+      { onClick: onPress, disabled: disabled || busy, "data-centered": centered },
+      title,
+    );
   },
 }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -51,6 +55,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: <T,>(s: T) => s },
+  Image: () => createElement("img"),
   View: ({ children }: any) => createElement("div", {}, children),
   Pressable: ({ accessibilityLabel, onPress, disabled, children }: any) =>
     createElement("button", { "aria-label": accessibilityLabel, onClick: onPress, disabled }, children),
@@ -124,7 +129,8 @@ it("signs a release build in to the configured server without a server field", a
   const { c, press, unmount } = await render();
   expect(c.textContent).toContain("Workspace");
   expect(c.textContent).not.toContain("Schach Workspace");
-  expect(c.textContent).toContain("work.schachengineers.com");
+  expect(c.textContent).not.toContain("work.schachengineers.com");
+  expect(c.textContent).not.toContain("Company server");
   expect(serverField(c)).toBeNull();
   expect(c.textContent).not.toContain("Use a different server");
   await press("Sign in");
@@ -136,6 +142,30 @@ it("signs a release build in to the configured server without a server field", a
     "",
   );
   await unmount();
+});
+
+it("uses the pinned Expo Go API without displaying or offering to edit the server", async () => {
+  vi.stubEnv("EXPO_PUBLIC_SERVER_URL", "http://192.168.1.10:8080");
+  vi.stubEnv("EXPO_PUBLIC_EXPO_GO_SERVER_PIN", "1");
+  vi.stubGlobal("__DEV__", true);
+  env.endpoint = "https://retained.example.in";
+  const { c, press, unmount } = await render();
+  try {
+    expect(c.textContent).not.toContain("192.168.1.10");
+    expect(c.textContent).not.toContain("Company server");
+    expect(c.textContent).not.toContain("Use a different server");
+    expect(serverField(c)).toBeNull();
+    await press("Sign in");
+    expect(env.signIn).toHaveBeenCalledWith(
+      "http://192.168.1.10:8080",
+      "",
+      "",
+      "",
+      "",
+    );
+  } finally {
+    await unmount();
+  }
 });
 
 it("lets only a development build switch away from the configured server", async () => {
@@ -334,6 +364,9 @@ it("offers an emailed reset link only when the server can send email", async () 
     "/auth/password-reset",
   );
   await press("Forgot password?");
+  expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
+    "Back to sign in",
+  );
   const email = c.querySelector('[aria-label="Email"]') as HTMLInputElement;
   await act(async () => {
     email.value = "person@example.test";
@@ -365,6 +398,9 @@ it("resets a password inside Workspace and only accepts a link from the current 
     await act(async () => vi.advanceTimersByTimeAsync(500));
     await press("Forgot password?");
     await press("Use an emailed reset link");
+    expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
+      "Back to sign in",
+    );
     await fill(
       c,
       "Emailed reset link",

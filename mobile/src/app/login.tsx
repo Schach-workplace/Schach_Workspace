@@ -3,11 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Redirect } from "expo-router";
 import { Text, TextInput, View } from "react-native";
 import { client, NativeApiError } from "../client";
-import {
-  configuredServer,
-  expoGoServerPinned,
-  serverHost,
-} from "../serverConfig";
+import { configuredServer, expoGoServerPinned } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame, { LoginHeading, loginUI } from "../LoginFrame";
 import ForgotPassword from "../ForgotPassword";
@@ -266,21 +262,15 @@ export default function Login() {
             onPress={() => setForgot(true)}
           />
         )}
+        {dev && !custom && (
+          <Action
+            title="Use a different server"
+            quiet
+            disabled={busy}
+            onPress={() => setCustom(true)}
+          />
+        )}
       </View>
-      {!custom && (
-        <View style={loginUI.server}>
-          <Text style={loginUI.label}>Company server</Text>
-          <Text style={ui.subtitle}>{serverHost(configured)}</Text>
-          {dev && (
-            <Action
-              title="Use a different server"
-              quiet
-              disabled={busy}
-              onPress={() => setCustom(true)}
-            />
-          )}
-        </View>
-      )}
     </LoginFrame>
   );
 }
