@@ -630,18 +630,31 @@ export default function NativeConversation() {
           ) : (
             <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
           )}
-          <View style={connectStyle.chatIdentity}>
-            <Text accessibilityRole="header" style={ui.title} numberOfLines={2}>
-              {conversation
-                ? conversationName(conversation, w.work?.people ?? [])
-                : "Checking access…"}
-            </Text>
-            {conversation && (
-              <Text style={ui.subtitle}>
-                {conversation.public ? "Company channel" : "Private"} ·{" "}
-                {members.length}{" "}
-                {members.length === 1 ? "participant" : "participants"}
+          <View style={connectStyle.chatUtilities}>
+            <View style={[connectStyle.chatIdentity, { flex: 1 }]}>
+              <Text accessibilityRole="header" style={ui.title} numberOfLines={2}>
+                {conversation
+                  ? conversationName(conversation, w.work?.people ?? [])
+                  : "Checking access…"}
               </Text>
+              {conversation && (
+                <Text style={ui.subtitle}>
+                  {conversation.public ? "Company channel" : "Private"} ·{" "}
+                  {members.length}{" "}
+                  {members.length === 1 ? "participant" : "participants"}
+                </Text>
+              )}
+            </View>
+            {conversation && (
+              <Action
+                title="AI Chat"
+                testID="workspace-ai-chat"
+                disabled={!w.foreground}
+                style={connectStyle.chatUtility}
+                onPress={() =>
+                  router.push({ pathname: "/ai-chat", params: { company: w.company } })
+                }
+              />
             )}
           </View>
         </View>

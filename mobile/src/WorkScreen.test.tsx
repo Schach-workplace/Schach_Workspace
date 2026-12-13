@@ -227,6 +227,26 @@ it("uses history for task Back and falls back to Work for a cold task link", asy
   expect(router.replace).toHaveBeenCalledWith("/(tabs)/work");
   expect(router.back).toHaveBeenCalledOnce();
 });
+it("only opens the requested task form in the current writable company", async () => {
+  const handled = vi.fn();
+  const request = (company: string) => (
+    <WorkScreen taskComposerRequest={{ company, onHandled: handled }} />
+  );
+  await act(async () => root.render(request("another-company")));
+  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+  expect(handled).toHaveBeenCalledOnce();
+  await act(async () => root.render(<WorkScreen />));
+  await act(async () => root.render(request("company")));
+  expect(container.querySelector('input[aria-label="Task title"]')).toBeTruthy();
+  expect(state.request).not.toHaveBeenCalledWith(
+    expect.anything(),
+    "POST",
+    expect.anything(),
+  );
+  state.w.work.me.role = "viewer";
+  await act(async () => root.render(request("company")));
+  expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
+});
 it("keeps creation out of the list and supports search/status filters", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();

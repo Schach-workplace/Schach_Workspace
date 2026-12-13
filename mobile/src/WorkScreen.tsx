@@ -13,7 +13,7 @@ import DeadlinePicker from "./DeadlinePicker";
 import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, Text, TextInput, View } from "react-native";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -36,7 +36,9 @@ import {
 } from "./workDates";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
-export default function WorkScreen() {
+type TaskComposerRequest = { company: string; onHandled: () => void };
+
+export default function WorkScreen({ taskComposerRequest }: { taskComposerRequest?: TaskComposerRequest } = {}) {
   const w = useWorkspace();
   // Missing work can mean an outage/background clear, not a confirmed role change.
   const role = w.work?.me.role;
@@ -49,10 +51,14 @@ export default function WorkScreen() {
     <WorkView
       key={`${w.company}:${w.session?.user.id}:${w.policyEpoch}:${basis}:${lastRole}`}
       w={w}
+      taskComposerRequest={taskComposerRequest}
     />
   );
 }
-function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
+function WorkView({ w, taskComposerRequest }: {
+  w: ReturnType<typeof useWorkspace>;
+  taskComposerRequest?: TaskComposerRequest;
+}) {
   const business = useBusinessAttempt<Record<string, unknown>>("task-create");
   const [templates, setTemplates] = useState(false);
   const [csv, setCsv] = useState(false);
@@ -119,6 +125,15 @@ function WorkView({ w }: { w: ReturnType<typeof useWorkspace> }) {
   }, []);
   const zone = w.work?.company.timezone || "Asia/Kolkata";
   const editable = !!w.work && w.work.me.role !== "viewer";
+  const openRequestedForm = useEffectEvent(() => {
+    if (editable && taskComposerRequest?.company === w.company) openCreate();
+    taskComposerRequest?.onHandled();
+  });
+  const requested = !!taskComposerRequest;
+  const accessReady = w.foreground && !!w.work;
+  useEffect(() => {
+    if (requested && accessReady) openRequestedForm();
+  }, [requested, accessReady]);
   const tasks = w.work?.tasks ?? [];
   const search = query.trim().toLowerCase();
   const rows = tasks.filter(

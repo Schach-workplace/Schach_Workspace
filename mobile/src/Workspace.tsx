@@ -11,6 +11,7 @@ import {
   type AttentionTarget,
 } from "./notificationTarget";
 import WorkspaceFrame from "./WorkspaceFrame";
+import { Action } from "./ConnectUI";
 import {
   createContext,
   useContext,
@@ -790,12 +791,14 @@ export function Page({
   safeBottom = false,
   preserveMounted = false,
   showCompanyHeader = true,
+  aiChatProjectId,
 }: {
   children: ReactNode;
   scroll?: boolean;
   safeBottom?: boolean;
   preserveMounted?: boolean;
   showCompanyHeader?: boolean;
+  aiChatProjectId?: string;
 }) {
   const w = useWorkspace();
   return (
@@ -809,6 +812,20 @@ export function Page({
       safeBottom={safeBottom}
       preserveMounted={preserveMounted}
       showCompanyHeader={showCompanyHeader}
+      headerAction={
+        showCompanyHeader && w.foreground && w.work && w.session && w.company ? (
+          <Action
+            title="AI Chat"
+            testID="workspace-ai-chat"
+            onPress={() =>
+              router.push({
+                pathname: "/ai-chat",
+                params: { company: w.company, project: aiChatProjectId },
+              })
+            }
+          />
+        ) : undefined
+      }
       error={w.error}
       onSwitchCompany={w.switchCompany}
       onDismissError={() => w.setError("")}

@@ -9,7 +9,9 @@ export default function Layout() {
   }, []);
   return (
     <WorkspaceProvider>
-      <Stack screenOptions={{ headerShown: false }} />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
+      </Stack>
       <ActiveCall />
     </WorkspaceProvider>
   );
