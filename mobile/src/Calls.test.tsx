@@ -80,7 +80,54 @@ vi.mock("react-native", () => ({
   StyleSheet: { create: (style: unknown) => style },
   ScrollView: ({ children, accessibilityLabel }: any) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
-  useWindowDimensions: () => ({ width: 320, height: 640, fontScale: 1, scale: 1 }),
+  FlatList: ({
+    data,
+    keyExtractor,
+    renderItem,
+    ListEmptyComponent,
+    ListFooterComponent,
+  }: any) =>
+    createElement(
+      "div",
+      {},
+      data.length
+        ? data.map((item: any) =>
+            createElement(
+              "div",
+              { key: keyExtractor(item) },
+              renderItem({ item }),
+            ),
+          )
+        : ListEmptyComponent,
+      ListFooterComponent,
+    ),
+  Pressable: ({
+    children,
+    onPress,
+    accessibilityLabel,
+    accessibilityState,
+  }: any) =>
+    createElement(
+      "button",
+      {
+        onClick: onPress,
+        "aria-label": accessibilityLabel,
+        "aria-pressed": accessibilityState?.selected,
+      },
+      children,
+    ),
+  TextInput: ({ value, onChangeText, accessibilityLabel }: any) =>
+    createElement("input", {
+      value,
+      "aria-label": accessibilityLabel,
+      onInput: (e: any) => onChangeText(e.target.value),
+    }),
+  useWindowDimensions: () => ({
+    width: 320,
+    height: 640,
+    fontScale: 1,
+    scale: 1,
+  }),
   View: ({ children, accessibilityRole }: any) =>
     createElement("div", { role: accessibilityRole }, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -102,8 +149,24 @@ vi.mock("react-native-safe-area-context", () => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled, busy }: any) =>
-    createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
+  Action: ({ title, onPress, disabled, busy, accessibilityLabel }: any) =>
+    createElement(
+      "button",
+      {
+        onClick: onPress,
+        disabled: disabled || busy,
+        "aria-label": accessibilityLabel,
+      },
+      title,
+    ),
+  PersonAvatar: () => null,
+  Sheet: ({ title, onClose, children }: any) =>
+    createElement(
+      "section",
+      { "aria-label": title },
+      createElement("button", { onClick: onClose }, "Close"),
+      children,
+    ),
 }));
 // Button now comes from the shared compat component; reuse this file's Button mock.
 vi.mock("./ButtonCompat", async () => ({
@@ -140,7 +203,7 @@ async function render(element = createElement(Calls)) {
 }
 function button(title: string) {
   const found = [...container.querySelectorAll("button")].find(
-    (b) => b.textContent === title,
+    (b) => b.textContent === title || b.getAttribute("aria-label") === title,
   );
   if (!found)
     throw Error("Missing button " + title + ": " + container.textContent);
@@ -298,10 +361,14 @@ it("offers a conversation picker, explains a missing device and refreshes active
   vi.useFakeTimers();
   workspace({ selected: "", device: "" });
   await render(createElement(Calls, { focused: true }));
-  expect(container.textContent).toContain("Choose a conversation above");
+  expect(container.textContent).toContain(
+    "Choose a conversation to start or join a call",
+  );
+  expect(container.textContent).not.toContain("Alpha");
+  await press("Choose conversation");
   expect(container.textContent).not.toContain("Old");
-  expect(button("Alpha").getAttribute("aria-selected")).toBe("false");
-  await press("Alpha");
+  expect(button("Alpha, Group").getAttribute("aria-pressed")).toBe("false");
+  await press("Alpha, Group");
   expect(env.w.select).toHaveBeenCalledWith("a");
   expect(container.textContent).toContain("not registered for calls");
   await press("Open Account");
@@ -312,7 +379,9 @@ it("offers a conversation picker, explains a missing device and refreshes active
   env.respond = () => ({ calls: active });
   workspace({ selected: "a" });
   await render(createElement(Calls, { focused: true }));
-  expect(button("Alpha ✓").getAttribute("aria-selected")).toBe("true");
+  await press("Change conversation");
+  expect(button("Alpha, Group").getAttribute("aria-pressed")).toBe("true");
+  await press("Close");
   expect(button("Join video call")).toBeTruthy();
   active = [];
   await act(async () => {
@@ -371,6 +440,61 @@ it("names direct calls by the conversation peer when the stored title is empty",
     work: { people: [{ id: "p", name: "Fictional peer" }] },
   });
   await render();
-  expect(button("Fictional peer ✓").getAttribute("aria-selected")).toBe("true");
-  expect(container.textContent).toContain("Call Fictional peer");
+  expect(container.textContent).toContain("Fictional peer");
+  await press("Change conversation");
+  expect(
+    button("Fictional peer, Direct message").getAttribute("aria-pressed"),
+  ).toBe("true");
+});
+
+it("searches the picker without starting a call and keeps archived conversations unavailable", async () => {
+  workspace({ selected: "z", listMore: true });
+  await render();
+  expect(container.textContent).not.toContain("Audio call");
+  expect(env.requests).toHaveLength(0);
+  await press("Choose conversation");
+  const input = container.querySelector<HTMLInputElement>(
+    'input[aria-label="Search conversations"]',
+  )!;
+  const inputValue = Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!;
+  await act(async () => {
+    inputValue.call(input, "  OlD  ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.textContent).toContain("No matching conversations");
+  await press("Load more conversations");
+  expect(env.w.loadMoreConversations).toHaveBeenCalledOnce();
+  await act(async () => {
+    inputValue.call(input, "  BeTa  ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(container.textContent).not.toContain("Alpha");
+  await press("Beta, Group");
+  expect(env.w.select).toHaveBeenCalledWith("b");
+  expect(
+    container.querySelector('section[aria-label="Choose a conversation"]'),
+  ).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+it("shows progress without a failure message while creating a call", async () => {
+  let finish: (value: { id: string }) => void = () => {};
+  const respond = env.respond;
+  env.respond = (path, method) =>
+    method === "POST" && path.endsWith("/calls")
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : respond(path, method);
+  await render();
+  await press("Audio call");
+  expect(container.textContent).toContain("Connecting to your call");
+  expect(container.textContent).not.toContain("did not start");
+  expect(button("Change conversation").disabled).toBe(true);
+  await act(async () => finish({ id: "call-1" }));
+  expect(env.w.setCall).toHaveBeenCalledOnce();
+  expect(container.textContent).not.toContain("Connecting to your call");
 });

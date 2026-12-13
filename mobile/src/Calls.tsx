@@ -1,9 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
+  FlatList,
   NativeModules,
   Platform,
+  Pressable,
   ScrollView,
   Text,
+  TextInput,
   View,
   useWindowDimensions,
 } from "react-native";
@@ -24,11 +27,21 @@ import {
 import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
-import { useWorkspace, type CallConnection } from "./Workspace";
+import {
+  useWorkspace,
+  type CallConnection,
+  type Conversation,
+} from "./Workspace";
 import { copy as copyStyle } from "./copy";
-import { Action, ui } from "./ConnectUI";
+import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { conversationName } from "./ConnectList";
-import { ScreenHeading, Surface, mobileUI } from "./MobileUI";
+import {
+  EmptyState,
+  ScreenHeading,
+  StatusNotice,
+  Surface,
+  mobileUI,
+} from "./MobileUI";
 import { colors, metrics, space } from "./mobileTheme";
 
 export type CallKind = "audio" | "video";
@@ -289,38 +302,109 @@ export function ActiveCall() {
   );
 }
 
-export function CallConversationPicker() {
+function conversationType(conversation: Conversation) {
+  if (conversation.kind === "dm") return "Direct message";
+  if (conversation.kind === "channel")
+    return conversation.public ? "Company channel" : "Private channel";
+  return "Group";
+}
+
+function CallConversationPicker({
+  selected,
+  onClose,
+}: {
+  selected?: string;
+  onClose: () => void;
+}) {
   const w = useWorkspace();
-  const rows = w.conversations.filter((c) => !c.archived);
+  const [query, setQuery] = useState("");
+  const normalized = query.trim().toLocaleLowerCase();
+  const people = w.work?.people ?? [];
+  const rows = w.conversations
+    .filter((conversation) => !conversation.archived)
+    .map((conversation) => ({
+      id: conversation.id,
+      name: conversationName(conversation, people),
+      type: conversationType(conversation),
+    }))
+    .filter((row) => row.name.toLocaleLowerCase().includes(normalized));
   return (
-    <Surface>
-      <Text style={mobileUI.sectionTitle} accessibilityRole="header">
-        Conversation to call
-      </Text>
-      {rows.length === 0 && (
-        <Text style={copyStyle.text}>
-          No conversations are available yet. Start or join one in Chats.
+    <Sheet title="Choose a conversation" onClose={onClose} scroll={false}>
+      <View style={callStyles.search}>
+        <Text accessible={false} style={mobileUI.filterLabel}>
+          Search conversations
         </Text>
-      )}
-      {rows.map((c) => {
-        const name = conversationName(c, w.work?.people ?? []);
-        return (
-          <Button
-            key={c.id}
-            title={name + (w.selected === c.id ? " ✓" : "")}
-            accessibilityLabel={name}
-            accessibilityState={{ selected: w.selected === c.id }}
-            onPress={() => w.select(c.id)}
-          />
-        );
-      })}
-      {w.listMore && (
-        <Button
-          title="Load more conversations"
-          onPress={w.loadMoreConversations}
+        <TextInput
+          accessibilityLabel="Search conversations"
+          placeholder="Enter a person or conversation name"
+          placeholderTextColor={colors.secondary}
+          value={query}
+          onChangeText={setQuery}
+          autoCorrect={false}
+          returnKeyType="search"
+          style={[ui.input, callStyles.searchInput]}
         />
-      )}
-    </Surface>
+      </View>
+      <FlatList
+        data={rows}
+        keyExtractor={(row) => row.id}
+        style={callStyles.choices}
+        showsVerticalScrollIndicator={false}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item }) => {
+          const isSelected = selected === item.id;
+          return (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.name}, ${item.type}`}
+              accessibilityState={{ selected: isSelected }}
+              style={({ pressed }) => [
+                mobileUI.record,
+                (isSelected || pressed) && callStyles.selectedChoice,
+              ]}
+              onPress={() => {
+                w.select(item.id);
+                onClose();
+              }}
+            >
+              <PersonAvatar name={item.name} />
+              <View style={mobileUI.recordBody}>
+                <Text style={mobileUI.recordTitle}>{item.name}</Text>
+                <Text style={mobileUI.secondary}>{item.type}</Text>
+              </View>
+              {isSelected && (
+                <Text accessible={false} style={mobileUI.eyebrow}>
+                  ✓
+                </Text>
+              )}
+            </Pressable>
+          );
+        }}
+        ListEmptyComponent={
+          <EmptyState
+            title={
+              normalized ? "No matching conversations" : "No conversations yet"
+            }
+            description={
+              normalized && w.listMore
+                ? "Try another name or load more conversations."
+                : normalized
+                  ? "Try another name."
+                  : "Start or join a conversation in Chats."
+            }
+          />
+        }
+        ListFooterComponent={
+          w.listMore ? (
+            <Action
+              title="Load more conversations"
+              onPress={w.loadMoreConversations}
+            />
+          ) : undefined
+        }
+      />
+    </Sheet>
   );
 }
 
@@ -342,6 +426,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
     conversationId: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pickerScope, setPickerScope] = useState("");
   const requesting = useRef(false);
   const loadSequence = useRef(0);
   const scope = callScope(
@@ -353,6 +438,9 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   // Attempts from another company, session or access epoch are discarded.
   const pending = pendingInScope(pendingCall, scope);
   const visibleConflict = pending ? conflict : null;
+  const selected = w.conversations.find(
+    (c) => c.id === w.selected && !c.archived,
+  );
   const title = (id: string) => {
     const conversation = w.conversations.find((c) => c.id === id);
     return conversation
@@ -439,9 +527,10 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   }
 
   function start(kind: CallKind) {
-    const plan = planCallStart(pendingCall, scope, w.selected, kind);
+    if (!selected || requesting.current || w.call || !w.device) return;
+    const plan = planCallStart(pendingCall, scope, selected.id, kind);
     if (plan.type === "conflict") {
-      setConflict({ kind, conversationId: w.selected });
+      setConflict({ kind, conversationId: selected.id });
       return;
     }
     void run(
@@ -450,30 +539,31 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
         : createPendingCall(
             scope,
             w.company,
-            w.selected,
+            selected.id,
             kind,
             Crypto.randomUUID(),
           ),
     );
   }
 
-  const readKey = w.company + "|" + w.selected;
+  const selectedId = selected?.id ?? "";
+  const readKey = scope + "|" + selectedId;
   const available = read.key === readKey ? read.calls : [];
   const loadError = read.key === readKey ? read.error : "";
   async function load() {
-    if (!w.selected) return;
+    if (!focused || !w.foreground || !selectedId) return;
     const key = readKey;
     const sequence = ++loadSequence.current;
     const generation = client.generation;
     try {
       const v = await client.request<{ calls: typeof available }>(
-        `/companies/${w.company}/conversations/${w.selected}/calls`,
+        `/companies/${w.company}/conversations/${selectedId}/calls`,
       );
       if (sequence !== loadSequence.current || generation !== client.generation)
         return;
       setRead({ key, calls: v.calls, error: "" });
     } catch (e) {
-      if (sequence === loadSequence.current)
+      if (sequence === loadSequence.current && generation === client.generation)
         setRead((old) => ({
           key,
           calls: old.key === key ? old.calls : [],
@@ -482,49 +572,56 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
     }
   }
   const loadEvent = useEffectEvent(load);
+  const invalidateLoad = useEffectEvent(() => {
+    loadSequence.current++;
+  });
   useEffect(() => {
-    if (!focused || !w.selected) return;
-    const tick = () => void Promise.resolve().then(() => loadEvent());
+    if (!focused || !w.foreground || !selectedId) return;
+    const tick = () => void loadEvent();
     tick();
     const timer = setInterval(tick, ACTIVE_CALL_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [focused, w.company, w.selected, w.call?.call.id]);
+    return () => {
+      invalidateLoad();
+      clearInterval(timer);
+    };
+  }, [focused, w.foreground, readKey, selectedId, w.call?.call.id]);
 
-  const canStart = !busy && !w.call && !!w.device && !!w.selected;
+  const canStart = !busy && !w.call && !!w.device && !!selected;
   const activeCalls = available.filter((call) => call.state === "active");
-  const status = busy
-    ? "Connecting to your call…"
-    : !activeCalls.length && !loadError
-      ? read.key === readKey
-        ? "No calls in progress."
-        : "Checking for calls in progress…"
-      : "";
   return (
     <View style={copyStyle.stack}>
       <ScreenHeading title="Calls" />
-      <CallConversationPicker />
       {!w.device && (
-        <Surface>
-          <Text style={mobileUI.sectionTitle} accessibilityRole="header">
-            Register this device for calls
-          </Text>
-          <Text style={copyStyle.text}>
-            This device is not registered for calls yet. Calls need a registered
-            device so the server can issue a call token for it.
-          </Text>
-          <Button
-            title="Register this device"
-            onPress={() =>
-              void w.registerDevice(false).catch((e) => w.setError(e.message))
-            }
-          />
-          <Button
-            title="Open Account"
-            onPress={() => router.push("/account")}
-          />
-        </Surface>
+        <StatusNotice
+          action={
+            <View style={callStyles.controls}>
+              <Action
+                title="Register this device"
+                primary
+                onPress={() =>
+                  void w
+                    .registerDevice(false)
+                    .catch((e) => w.setError(e.message))
+                }
+              />
+              <Action
+                title="Open Account"
+                onPress={() => router.push("/account")}
+              />
+            </View>
+          }
+        >
+          This device is not registered for calls. Register it to start or join
+          a call.
+        </StatusNotice>
       )}
-      {pending && (
+      {!!w.call && (
+        <StatusNotice tone="success">
+          You’re in a call. Use the active call controls to continue.
+        </StatusNotice>
+      )}
+      {busy && <StatusNotice>Connecting to your call…</StatusNotice>}
+      {pending && !busy && (
         <View style={callStyles.recovery}>
           <Text
             style={copyStyle.text}
@@ -532,7 +629,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
             accessibilityLiveRegion="polite"
           >
             Your {pending.kind} call in {title(pending.conversationId)} did not
-            start. Retrying sends the same call request again.
+            start.
           </Text>
           {visibleConflict && (
             <Text style={copyStyle.text}>
@@ -543,75 +640,136 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
               .
             </Text>
           )}
-          <Action
-            primary
-            busy={busy}
-            disabled={!!w.call || !w.device}
-            title={`Retry ${pending.kind} call`}
-            onPress={() => void run(pending)}
-          />
-          <Button
-            disabled={busy}
-            title="Discard pending call"
-            onPress={() => {
-              setPendingCall(null);
-              setConflict(null);
-            }}
-          />
+          <View style={callStyles.controls}>
+            <Action
+              primary
+              disabled={!!w.call || !w.device}
+              title={`Retry ${pending.kind} call`}
+              onPress={() => void run(pending)}
+            />
+            <Action
+              title="Discard pending call"
+              onPress={() => {
+                setPendingCall(null);
+                setConflict(null);
+              }}
+            />
+          </View>
         </View>
       )}
-      {w.selected ? (
-        <Surface>
-          <Text style={mobileUI.sectionTitle} accessibilityRole="header">
-            Call {title(w.selected)}
-          </Text>
-          <View style={ui.row}>
-            <Button
+      <Surface>
+        <Text style={mobileUI.filterLabel}>Conversation</Text>
+        <View style={callStyles.choiceHeader}>
+          {selected ? (
+            <View style={callStyles.identity}>
+              <PersonAvatar name={title(selected.id)} />
+              <View style={mobileUI.recordBody}>
+                <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+                  {title(selected.id)}
+                </Text>
+                <Text style={mobileUI.secondary}>
+                  {conversationType(selected)}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <Text style={mobileUI.secondary}>
+              Choose a conversation to start or join a call.
+            </Text>
+          )}
+          <Action
+            disabled={busy}
+            title={selected ? "Change conversation" : "Choose conversation"}
+            onPress={() => setPickerScope(scope)}
+          />
+        </View>
+        {selected && (
+          <View style={callStyles.controls}>
+            <Action
               disabled={!canStart}
               title="Audio call"
+              primary
+              style={callStyles.callButton}
               onPress={() => start("audio")}
             />
-            <Button
+            <Action
               disabled={!canStart}
               title="Video call"
+              style={callStyles.callButton}
               onPress={() => start("video")}
             />
           </View>
-          {!!status && (
+        )}
+      </Surface>
+      {selected && !w.call && (
+        <Surface>
+          <View style={callStyles.choiceHeader}>
+            <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+              Calls in progress
+            </Text>
+            <Action
+              title="Refresh"
+              accessibilityLabel="Refresh active calls"
+              quiet
+              disabled={busy}
+              onPress={() => void load()}
+            />
+          </View>
+          {!activeCalls.length && !loadError && (
             <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
-              {status}
+              {read.key === readKey
+                ? "No calls in progress in this conversation."
+                : "Checking for calls…"}
             </Text>
           )}
           {activeCalls.map((c) => (
-            <Button
+            <Action
               key={c.id}
               disabled={busy || !!w.call || !w.device}
               title={`Join ${c.kind} call`}
+              primary
               onPress={() => void joinAvailable(c.id, c.kind)}
             />
           ))}
-          <Button title="Refresh active calls" onPress={() => void load()} />
-          {!!loadError && (
-            <Text
-              style={ui.error}
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-            >
-              {loadError}
-            </Text>
-          )}
+          {!!loadError && <StatusNotice tone="error">{loadError}</StatusNotice>}
         </Surface>
-      ) : (
-        <Text style={copyStyle.text}>
-          Choose a conversation above to start or join a call.
-        </Text>
       )}
       <Text style={mobileUI.secondary}>Workspace does not record calls.</Text>
+      {focused && w.foreground && pickerScope === scope && (
+        <CallConversationPicker
+          selected={selected?.id}
+          onClose={() => setPickerScope("")}
+        />
+      )}
     </View>
   );
 }
 
 const callStyles = {
+  choiceHeader: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+  },
+  identity: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    flexGrow: 1,
+    flexBasis: 175,
+    minWidth: 0,
+  },
+  controls: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  callButton: { flexGrow: 1, flexBasis: 110 },
+  choices: { flex: 1 },
+  search: { gap: space.xs },
+  searchInput: { marginVertical: 0 },
+  selectedChoice: {
+    backgroundColor: colors.accentSoft,
+    borderColor: colors.accent,
+  },
   active: {
     padding: space.md,
     gap: space.sm,

@@ -103,3 +103,11 @@ The device checks used the local QA backend and the installed Android developmen
 On the Moto Edge 70 Fusion running Android 17, the Inbox opened to **Notifications** against the local QA backend. The accessibility tree showed all three views below the company header, **Unread (5)** beside **Mark all read**, and five unread notifications in the tab badge. An unread assignment row included its title, task code, timestamp and unread state in one accessible button. The native smoke check covered the initial Inbox view.
 
 Component tests covered opening a task from an unread row, filtering it out after reading, marking all notifications read, showing read rows, acknowledging chat events and preserving reviewed action requests. The task blocker panel still requests only open blockers for its task. Mobile lint, TypeScript and all 578 Vitest tests passed. The updated Maestro flow YAML and unread selector parsed successfully. Physical iOS and larger-text Inbox checks remain pending.
+
+## Mobile Calls, 14 December 2026
+
+On the Moto Edge 70 Fusion running Android 17, the Calls tab showed the conversation chooser without a selection. With a conversation selected, the page showed the selected name, both call actions and the active-call section. The local server returned “Calling is not configured” and the screen offered retry and discard. The local server had no LiveKit URL, so physical audio and video were unavailable.
+
+Component tests covered filtering by conversation name, selecting a conversation without starting a call, excluding archived conversations, registering the device, refreshing active calls only while focused, and leaving the retry state hidden during setup. Existing tests covered permission messages, frozen retry requests and media controls. Mobile lint, TypeScript and all 580 Vitest tests passed. Physical iOS and larger-text Calls checks remain pending.
+
+Four backend tests passed in Linux for call token authorization, missed calls, provider cleanup retries and participant revocation.

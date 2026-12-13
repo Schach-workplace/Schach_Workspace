@@ -12,7 +12,7 @@ export default function CallScreen() {
     }, []),
   );
   return (
-    <Page>
+    <Page showsVerticalScrollIndicator={false}>
       <Calls focused={focused} />
     </Page>
   );
