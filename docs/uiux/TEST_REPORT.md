@@ -37,6 +37,8 @@ On a Moto Edge 70 Fusion running Android 17, Expo Go 58.0.6 opened Workspace aga
 
 The focused mobile tests cover the centered reset actions, the pinned and release API origins, MFA and password-reset navigation. The device check used empty forms and covered layout and navigation.
 
+The signed-in Workspace header uses 10 dp less vertical padding, with an additional 4 dp saved when the company switcher is visible. On the Moto in Expo Go, the AI Chat button was visible with a 48 dp touch height. The WorkspaceFrame and AI Chat screen suites passed all 11 focused tests.
+
 ## AI mobile parity, 13 December 2026
 
 The shared Android and iOS app uses the same authorized Workspace API as the website. The checks below ran on Windows 11 x64 with Expo SDK 58 and the isolated Workspace demo server. The server uses fictional company records and the local Qwen3 model.

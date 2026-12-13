@@ -166,8 +166,7 @@ const s = StyleSheet.create({
     width: "100%",
     maxWidth: metrics.maxContent,
     paddingHorizontal: metrics.gutter,
-    paddingTop: 8,
-    paddingBottom: 10,
+    paddingVertical: space.xs,
     gap: space.xs,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
@@ -199,7 +198,7 @@ const s = StyleSheet.create({
     lineHeight: leading.support,
     color: colors.secondary,
   },
-  companies: { gap: 8, paddingTop: 8, alignItems: "center" },
+  companies: { gap: space.sm, paddingTop: space.xs, alignItems: "center" },
   company: {
     minHeight: metrics.touch,
     minWidth: metrics.touch,
