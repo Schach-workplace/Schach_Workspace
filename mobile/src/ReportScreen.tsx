@@ -26,6 +26,9 @@ import type { ExecutionProject } from "./execution";
 import { client } from "./client";
 import { colors, space, typeScale } from "./mobileTheme";
 import { backOrReplace } from "./backNavigation";
+import ReportQuestionsPanel from "./ReportQuestionsPanel";
+import { supportedQuestionOptions } from "./reportQuestions";
+import { useReportQuestionCapabilities } from "./useReportQuestionCapabilities";
 export default function ReportScreen({
   id = "",
   kind = "snapshot",
@@ -33,9 +36,13 @@ export default function ReportScreen({
   id?: string;
   kind?: string;
 }) {
-  const { company } = useWorkspace();
+  const { company, recordEpoch } = useWorkspace();
+  const { capabilities, scope } = useReportQuestionCapabilities();
   const [basis, setBasis] = useState(id ? "history" : "current");
   const [snapshot, setSnapshot] = useState(id && kind !== "job" ? id : "");
+  const askEnabled =
+    capabilities?.enabled && supportedQuestionOptions(capabilities).length > 0;
+  const activeBasis = basis === "ask" && !askEnabled ? "current" : basis;
   return (
     <Page scroll={false} safeBottom>
       <Action
@@ -49,26 +56,32 @@ export default function ReportScreen({
       <ScreenHeading title="Reports" />
       <FilterBar
         label="Report basis"
-        value={basis}
+        value={activeBasis}
         options={[
           { value: "current", label: "Current state" },
           { value: "history", label: "Historical reports" },
           { value: "saved", label: "Saved reports" },
+          ...(askEnabled ? [{ value: "ask", label: "Ask about tasks" }] : []),
         ]}
         onChange={setBasis}
       />
-      {basis === "history" ? (
+      {activeBasis === "history" ? (
         <HistoricalReports
           key={snapshot || id || "new"}
           initialId={snapshot}
           initialJob={kind === "job" ? id : ""}
         />
-      ) : basis === "saved" ? (
+      ) : activeBasis === "saved" ? (
         <SavedReports
           onOpen={(sid) => {
             setSnapshot(sid);
             setBasis("history");
           }}
+        />
+      ) : activeBasis === "ask" && capabilities ? (
+        <ReportQuestionsPanel
+          key={JSON.stringify([scope, recordEpoch])}
+          capabilities={capabilities}
         />
       ) : (
         <CurrentTaskReport />
