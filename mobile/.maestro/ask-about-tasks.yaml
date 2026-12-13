@@ -11,10 +11,16 @@ tags: [ai, smoke]
 - tapOn: Question
 - inputText: "Which tasks are pending?"
 - hideKeyboard
+- scrollUntilVisible:
+    element: Suggest report
+    direction: DOWN
 - tapOn: Suggest report
 - assertVisible: "Report type: Pending tasks"
-- assertVisible: Review the suggested report and filters, then run it.
+- scrollUntilVisible:
+    element: Review the suggested report and filters, then run it.
+    direction: DOWN
+- assertNotVisible: ".*matching tasks"
 - tapOn: Run report
 - extendedWaitUntil:
-    visible: Share page CSV
+    visible: ".*matching tasks"
     timeout: 15000
