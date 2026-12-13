@@ -88,6 +88,7 @@ func TestChatCountsDistinctPeopleFromVisibleUnfinishedTasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	task.ID, task.Code, task.OwnerID, task.ReviewerID = "team-hidden", "QA-90", me(t, f.server, f.viewer), ""
+	task.Status, task.RequiresApproval = "todo", false
 	if err := f.db.Create(&task).Error; err != nil {
 		t.Fatal(err)
 	}
