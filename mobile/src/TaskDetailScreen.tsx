@@ -1,4 +1,4 @@
-import { Surface, ScreenHeading, SectionHeading, StatusNotice, mobileUI } from "./MobileUI";
+import { Surface, ScreenHeading, SectionHeading, StatusNotice, RecordCard, StatusBadge, mobileUI } from "./MobileUI";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { NativeImpact, NativeSchedule, NativeTemplates } from "./ExecutionControls";
 import { readNativeDetail } from "./readScopes";
@@ -23,6 +23,8 @@ import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { backOrReplace } from "./backNavigation";
+import { taskDueLabel } from "./workDates";
+import { taskStatus } from "./taskPresentation";
 type TaskChange = Partial<Pick<WorkTask, "title" | "description" | "checklist" | "status">>;
 type Draft = {
   version: number;
@@ -36,6 +38,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const [task, setTask] = useState<WorkTask | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [showTools, setShowTools] = useState(false);
   const [busyOwner, setBusyOwner] = useState<object | null>(null);
   const [execution, setExecution] = useState<
     "templates" | "impact" | "schedule" | ""
@@ -55,6 +58,17 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     (task.reviewerId === w.work.me.id || canAdmin(w.work));
   const staleDraft = !!draft && draft.version !== task?.version;
   const zone = w.work?.company.timezone ?? "Asia/Kolkata";
+  const status = taskStatus(task?.status ?? "");
+  const ownerName = w.work?.people.find((person) => person.id === task?.ownerId)?.name;
+  const deadline = task ? taskDueLabel(task, zone) : "";
+  const originalDeadline = task && (task.originalDueAt || task.originalDueDate)
+    ? taskDueLabel({
+        deadlineMode: task.originalDeadlineMode ?? (task.originalDueAt ? "timed" : "date"),
+        dueAt: task.originalDueAt,
+        dueDate: task.originalDueDate,
+        dueTimezone: task.originalDueTimezone,
+      }, zone)
+    : "";
   const completionIdentity = useMemo(
     () => ({
       id,
@@ -124,22 +138,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       clearInterval(timer);
     };
   }, [id, w.company, w.foreground, w.work?.readBasis, w.recordEpoch]);
-  function dateLabel(
-    t: Pick<WorkTask, "deadlineMode" | "dueAt" | "dueDate" | "dueTimezone">,
-  ) {
-    if (t.deadlineMode !== "timed" || !t.dueAt) return t.dueDate || "No deadline";
-    const timeZone = t.dueTimezone || zone;
-    try {
-      const formatted = new Intl.DateTimeFormat("en-IN", {
-        timeZone,
-        dateStyle: "medium",
-        timeStyle: "short",
-      }).format(new Date(t.dueAt));
-      return formatted + " · " + timeZone;
-    } catch {
-      return t.dueDate || "Deadline unavailable";
-    }
-  }
   function edit(current: WorkTask, change: Omit<Draft, "version">) {
     setDraft((old) => ({ version: current.version, ...old, ...change }));
   }
@@ -214,9 +212,10 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       });
   }
   return (
-    <Page safeBottom>
+    <Page safeBottom showsVerticalScrollIndicator={false}>
       <Action
         title="‹ Back"
+        style={taskDetailStyles.back}
         disabled={busy}
         onPress={() => backOrReplace("/(tabs)/work")}
       />
@@ -231,13 +230,25 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           <Action title="Check task access again" onPress={() => void load()} />
         </Surface>
       ) : (
-        <View style={copyStyle.stack}>
+        <View style={taskDetailStyles.sections}>
           <ScreenHeading title={task.title} eyebrow={task.code} />
           <Surface>
-            <Text style={mobileUI.eyebrow}>
-              {task.status === "todo" ? "To do" : task.status.replaceAll("_", " ")}
-            </Text>
-            <Text style={copyStyle.text}>{dateLabel(task)}</Text>
+            <StatusBadge label={status.label} tone={status.tone} />
+            <View style={taskDetailStyles.summaryFacts}>
+              <View accessible accessibilityLabel={`Deadline, ${deadline}`} style={taskDetailStyles.summaryFact}>
+                <Text style={mobileUI.filterLabel}>Deadline</Text>
+                <Text style={copyStyle.text}>{deadline}</Text>
+              </View>
+              {!!ownerName && (
+                <View accessible accessibilityLabel={`Owner, ${ownerName}`} style={taskDetailStyles.summaryFact}>
+                  <Text style={mobileUI.filterLabel}>Owner</Text>
+                  <Text style={copyStyle.text}>{ownerName}</Text>
+                </View>
+              )}
+            </View>
+            {!!originalDeadline && originalDeadline !== deadline && (
+              <Text style={ui.subtitle}>Original deadline {originalDeadline}</Text>
+            )}
             {!!task.description && <Text style={ui.body}>{task.description}</Text>}
             {canReview && (
               <Text style={ui.subtitle}>This task is ready for your review.</Text>
@@ -347,53 +358,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               )}
             </Sheet>
           )}
-          <SectionHeading title="Commitment and evidence" />
-          <Text style={ui.subtitle}>
-            Original commitment:{" "}
-            {task.originalDueAt || task.originalDueDate
-              ? dateLabel({
-                  deadlineMode:
-                    task.originalDeadlineMode ??
-                    (task.originalDueAt ? "timed" : "date"),
-                  dueAt: task.originalDueAt,
-                  dueDate: task.originalDueDate,
-                  dueTimezone: task.originalDueTimezone ?? zone,
-                })
-              : "No original deadline"}
-          </Text>
-          {task.attachments.length === 0 && (
-            <Text style={ui.subtitle}>No evidence attached yet.</Text>
-          )}
-          {task.attachments.map((a) => (
-            <Action
-              key={a.id}
-              title={"Inspect evidence: " + a.fileName}
-              onPress={() =>
-                void NativeMedia.downloadPath(
-                  `/companies/${w.company}/attachments/${a.id}`,
-                  a.id,
-                ).catch((e) => setError(e.message))
-              }
-            />
-          ))}
-          {editable && (
-            <CaptureControl
-              scope={{
-                serverOrigin: client.endpoint,
-                companyId: w.company,
-                userId: w.session?.user.id ?? "",
-                targetKind: "task",
-                targetId: id,
-              }}
-              label={"Task evidence: " + task.title}
-              onUploaded={async () => {
-                await w.refresh("tasks");
-                await load();
-              }}
-            />
-          )}
           {editable && open && (
-            <>
+            <View style={copyStyle.stack}>
               <Action
                 title="Mark in progress"
                 disabled={busy || !!draft || task.status === "in_progress" || task.status === "in_review"}
@@ -410,7 +376,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   status: task.requiresApproval ? "in_review" : "done",
                 })}
               />
-            </>
+            </View>
           )}
           {canReview && (
             <Surface>
@@ -441,75 +407,118 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               />
             </Surface>
           )}
+          <Surface>
+            <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Evidence</Text>
+            {task.attachments.length === 0 && (
+              <Text style={ui.subtitle}>No attachments yet.</Text>
+            )}
+            {task.attachments.map((attachment) => (
+              <RecordCard
+                key={attachment.id}
+                title={attachment.fileName}
+                label={`Open attachment ${attachment.fileName}`}
+                detail="Open attachment"
+                onPress={() =>
+                  void NativeMedia.downloadPath(
+                    `/companies/${w.company}/attachments/${attachment.id}`,
+                    attachment.id,
+                  ).catch((e) => setError(e.message))
+                }
+              />
+            ))}
+            {editable && (
+              <CaptureControl
+                scope={{
+                  serverOrigin: client.endpoint,
+                  companyId: w.company,
+                  userId: w.session?.user.id ?? "",
+                  targetKind: "task",
+                  targetId: id,
+                }}
+                label="Task evidence"
+                onUploaded={async () => {
+                  await w.refresh("tasks");
+                  await load(true);
+                }}
+              />
+            )}
+          </Surface>
           <TaskCollaboration
             task={task}
             onChanged={async () => {
               await w.refresh("tasks");
-              await load();
+              await load(true);
             }}
           />
-          <Surface>
-            <SectionHeading title="Task tools" />
-            {!!task.projectId && (
+          <Action
+            title={showTools ? "Hide task tools" : "Show task tools"}
+            accessibilityLabel="Task tools"
+            expanded={showTools}
+            onPress={() => setShowTools((visible) => !visible)}
+          />
+          {showTools && (
+            <Surface>
+              {!!task.projectId && (
+                <Action
+                  title="Open current project"
+                  onPress={() =>
+                    router.push({
+                      pathname: "/project/[id]",
+                      params: { id: task.projectId!, company: w.company },
+                    })
+                  }
+                />
+              )}
               <Action
-                title="Open current project"
+                title="Reusable checklist"
+                onPress={() => setExecution("templates")}
+              />
+              <Action
+                title="Dependency impact and current blockers"
+                onPress={() => setExecution("impact")}
+              />
+              {editable && (
+                <Action
+                  title="Review task schedule"
+                  onPress={() => setExecution("schedule")}
+                />
+              )}
+              <Action
+                title="Planning"
                 onPress={() =>
-                  router.push({
-                    pathname: "/project/[id]",
-                    params: { id: task.projectId!, company: w.company },
-                  })
+                  router.push({ pathname: "/planning", params: { company: w.company } })
                 }
               />
-            )}
-            <Action
-              title="Reusable checklist"
-              onPress={() => setExecution("templates")}
-            />
-            <Action
-              title="Dependency impact and current blockers"
-              onPress={() => setExecution("impact")}
-            />
-            {editable && (
               <Action
-                title="Review task schedule"
-                onPress={() => setExecution("schedule")}
+                title="Measured outcomes"
+                onPress={() =>
+                  router.push({ pathname: "/goals", params: { company: w.company } })
+                }
               />
-            )}
-            <Action
-              title="Planning"
-              onPress={() =>
-                router.push({ pathname: "/planning", params: { company: w.company } })
-              }
-            />
-            <Action
-              title="Measured outcomes"
-              onPress={() =>
-                router.push({ pathname: "/goals", params: { company: w.company } })
-              }
-            />
-            <IntelligenceLauncher
-              choices={[
-                {
-                  label: "Selected task fields",
-                  source: {
-                    kind: "task_fields",
-                    id: task.id,
-                    expectedVersion: task.version,
-                    selectedFieldSet: "narrative",
+              <IntelligenceLauncher
+                choices={[
+                  {
+                    label: "Selected task fields",
+                    source: {
+                      kind: "task_fields",
+                      id: task.id,
+                      expectedVersion: task.version,
+                      selectedFieldSet: "narrative",
+                    },
                   },
-                },
-                ...(task.comments ?? []).map((c) => ({
-                  label: "Task comment: " + c.body.slice(0, 80),
-                  source: {
-                    kind: "task_comment" as const,
-                    id: c.id,
-                    parentId: task.id,
-                    selectedFieldSet: "body",
-                  },
-                })),
-              ]}
-            />
-          </Surface>
+                  ...(task.comments ?? []).map((c) => ({
+                    label: "Task comment: " + c.body.slice(0, 80),
+                    source: {
+                      kind: "task_comment" as const,
+                      id: c.id,
+                      parentId: task.id,
+                      selectedFieldSet: "body",
+                    },
+                  })),
+                ]}
+              />
+            </Surface>
+          )}
         </View>
       )}
     </Page>
@@ -517,6 +526,10 @@ export default function TaskDetailScreen({ id }: { id: string }) {
 }
 
 const taskDetailStyles = StyleSheet.create({
+  back: { alignSelf: "flex-start" },
+  sections: { gap: space.md },
+  summaryFacts: { flexDirection: "row", flexWrap: "wrap", gap: space.lg },
+  summaryFact: { flexGrow: 1, flexBasis: 140, minWidth: 0, gap: space.xs },
   checkRow: {
     flexDirection: "row",
     alignItems: "center",

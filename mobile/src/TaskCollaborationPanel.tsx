@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 import { useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
-import { companyDate } from "./workDates";
+import { companyDate, formatWorkDate } from "./workDates";
 import {
   DEFAULT_NUDGE,
   taskCollaborationRights,
@@ -12,6 +12,8 @@ import {
   type CollaborationTask,
 } from "./taskCollaboration";
 import { copy as copyStyle } from "./copy";
+import { Surface, StatusNotice, mobileUI } from "./MobileUI";
+import { colors, space } from "./mobileTheme";
 export interface CollaborationDetail extends CollaborationTask {
   id: string;
   comments?: {
@@ -47,6 +49,7 @@ export default function TaskCollaboration({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [expanded, setExpanded] = useState<"update" | "time" | null>(null);
   const pending = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -102,137 +105,200 @@ export default function TaskCollaboration({
     w.work?.people.find((p) => p.id === id)?.name || "Unassigned";
   const comments = task.comments ?? [];
   return (
-    <View style={{ gap: 10 }}>
-      <Text style={ui.name}>Conversation</Text>
-      {comments.length === 0 && (
-        <Text style={ui.subtitle}>
-          No comments yet. Share an update or ask a question.
+    <View style={copyStyle.stack}>
+      <Surface>
+        <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+          Comments
         </Text>
-      )}
-      {comments.map((c) => (
-        <View key={c.id}>
+        {comments.length === 0 && (
           <Text style={ui.subtitle}>
-            {person(c.userId)}
-            {c.createdAt ? " · " + new Date(c.createdAt).toLocaleString() : ""}
+            No comments yet. Share an update or ask a question.
           </Text>
-          <Text style={copyStyle.text}>{c.body}</Text>
-        </View>
-      ))}
-      {rights.comment && (
-        <>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Write a comment"
-            placeholder="Share progress, context, or a question…"
-            multiline
-            maxLength={10000}
-            value={comment}
-            onChangeText={setComment}
-            style={ui.input}
-          />
-          <Action
-            title="Post comment"
-            primary
-            disabled={busy || !comment.trim()}
-            onPress={() =>
-              perform(
-                "/comments",
-                { body: comment.trim() },
-                () => setComment(""),
-                "Comment posted.",
-              )
-            }
-          />
-        </>
-      )}
+        )}
+        {comments.map((c) => (
+          <View key={c.id} style={styles.comment}>
+            <Text style={mobileUI.filterLabel}>
+              {person(c.userId)}
+              {c.createdAt ? " · " + formatWorkDate(c.createdAt, zone) : ""}
+            </Text>
+            <Text style={copyStyle.text}>{c.body}</Text>
+          </View>
+        ))}
+        {rights.comment && (
+          <>
+            <Text accessible={false} style={mobileUI.filterLabel}>
+              Write a comment
+            </Text>
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Write a comment"
+              placeholder="Share an update or ask a question"
+              multiline
+              textAlignVertical="top"
+              editable={!busy}
+              maxLength={10000}
+              value={comment}
+              onChangeText={setComment}
+              style={[ui.input, styles.multiline, styles.fieldInput]}
+            />
+            <Action
+              title="Post comment"
+              primary
+              disabled={busy || !comment.trim()}
+              onPress={() =>
+                perform(
+                  "/comments",
+                  { body: comment.trim() },
+                  () => setComment(""),
+                  "Comment posted.",
+                )
+              }
+            />
+          </>
+        )}
+      </Surface>
       {rights.nudge && (
         <>
-          <Text style={ui.name}>Ask for an update</Text>
-          <Text style={ui.subtitle}>
-            Send an in-app notification to {person(task.ownerId)}.
-          </Text>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Nudge message"
-            placeholder="A quick update would help…"
-            maxLength={2000}
-            value={nudge}
-            onChangeText={setNudge}
-            style={ui.input}
-          />
           <Action
-            title="Nudge"
+            title={
+              expanded === "update"
+                ? "Hide update request"
+                : "Ask for an update"
+            }
+            accessibilityLabel="Ask for an update"
+            expanded={expanded === "update"}
             disabled={busy}
             onPress={() =>
-              perform(
-                "/nudge",
-                { message: nudge || DEFAULT_NUDGE },
-                () => setNudge(""),
-                "Update requested in the owner’s inbox.",
-              )
+              setExpanded((value) => (value === "update" ? null : "update"))
             }
           />
+          {expanded === "update" && (
+            <Surface>
+              <Text style={ui.subtitle}>
+                {person(task.ownerId)} will receive a notification in Workspace.
+              </Text>
+              <Text accessible={false} style={mobileUI.filterLabel}>
+                Message (optional)
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Update request message, optional"
+                placeholder="Please share a progress update"
+                maxLength={2000}
+                editable={!busy}
+                value={nudge}
+                onChangeText={setNudge}
+                style={[ui.input, styles.fieldInput]}
+              />
+              <Action
+                title="Send update request"
+                disabled={busy}
+                onPress={() =>
+                  perform(
+                    "/nudge",
+                    { message: nudge || DEFAULT_NUDGE },
+                    () => setNudge(""),
+                    "Update requested in the owner’s inbox.",
+                  )
+                }
+              />
+            </Surface>
+          )}
         </>
       )}
       {rights.logTime && (
         <>
-          <Text style={ui.name}>Log time</Text>
-          <Text style={ui.subtitle}>
-            Self-reported time helps plan future work. It is not an employee
-            performance rating.
-            {task.actualHours ? ` Logged so far: ${task.actualHours} h.` : ""}
-          </Text>
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Hours"
-            keyboardType="decimal-pad"
-            value={hours}
-            onChangeText={setHours}
-            style={ui.input}
-          />
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Work date"
-            placeholder="YYYY-MM-DD"
-            value={timeDate}
-            onChangeText={setTimeDate}
-            style={ui.input}
-          />
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Work completed"
-            placeholder="What did you work on?"
-            maxLength={4000}
-            value={timeNote}
-            onChangeText={setTimeNote}
-            style={ui.input}
-          />
           <Action
-            title="Log time"
+            title={expanded === "time" ? "Hide time entry" : "Log time"}
+            accessibilityLabel="Log time"
+            expanded={expanded === "time"}
             disabled={busy}
-            onPress={() => {
-              let body: ReturnType<typeof timeEntryBody>;
-              try {
-                body = timeEntryBody(hours, timeDate, timeNote);
-              } catch (e) {
-                setError((e as Error).message);
-                return;
-              }
-              perform(
-                "/time",
-                body,
-                () => {
-                  setTimeNote("");
-                  setHours("1");
-                },
-                "Time logged.",
-              );
-            }}
+            onPress={() =>
+              setExpanded((value) => (value === "time" ? null : "time"))
+            }
           />
+          {expanded === "time" && (
+            <Surface>
+              <Text style={ui.subtitle}>
+                {task.actualHours ?? 0} h logged for planning.
+              </Text>
+              <Text accessible={false} style={mobileUI.filterLabel}>
+                Hours
+              </Text>
+              <TextInput
+                accessibilityLabel="Hours"
+                keyboardType="decimal-pad"
+                editable={!busy}
+                value={hours}
+                onChangeText={setHours}
+                style={[ui.input, styles.fieldInput]}
+              />
+              <Text accessible={false} style={mobileUI.filterLabel}>
+                Work date (YYYY-MM-DD)
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Work date, year month day"
+                placeholder="YYYY-MM-DD"
+                value={timeDate}
+                editable={!busy}
+                onChangeText={setTimeDate}
+                style={[ui.input, styles.fieldInput]}
+              />
+              <Text accessible={false} style={mobileUI.filterLabel}>
+                Work completed
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Work completed"
+                placeholder="What did you work on?"
+                maxLength={4000}
+                editable={!busy}
+                value={timeNote}
+                onChangeText={setTimeNote}
+                style={[ui.input, styles.fieldInput]}
+              />
+              <Action
+                title="Save time entry"
+                disabled={busy}
+                onPress={() => {
+                  let body: ReturnType<typeof timeEntryBody>;
+                  try {
+                    body = timeEntryBody(hours, timeDate, timeNote);
+                  } catch (e) {
+                    setError((e as Error).message);
+                    return;
+                  }
+                  perform(
+                    "/time",
+                    body,
+                    () => {
+                      setTimeNote("");
+                      setHours("1");
+                    },
+                    "Time logged.",
+                  );
+                }}
+              />
+            </Surface>
+          )}
         </>
       )}
-      {!!notice && <Text style={copyStyle.text}>{notice}</Text>}
-      {!!error && <Text accessibilityRole="alert">{error}</Text>}
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {!!notice && !error && (
+        <StatusNotice tone="success">{notice}</StatusNotice>
+      )}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  comment: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+    paddingBottom: space.sm,
+    gap: space.xs,
+  },
+  fieldInput: { marginVertical: 0 },
+  multiline: { minHeight: 88 },
+});

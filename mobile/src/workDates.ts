@@ -32,6 +32,14 @@ export function formatWorkDate(value: string, timezone = "UTC") {
     return value;
   }
 }
+
+export function taskDueLabel(
+  task: { deadlineMode?: string; dueAt?: string; dueDate?: string; dueTimezone?: string },
+  companyTimezone: string,
+) {
+  const due = task.deadlineMode === "timed" ? task.dueAt || task.dueDate : task.dueDate;
+  return due ? formatWorkDate(due, task.dueTimezone || companyTimezone) : "No deadline";
+}
 export function shiftDate(date: string, days: number): string {
   if (!validDate(date)) throw Error("Choose a valid deadline date.");
   const value = new Date(date + "T12:00:00Z");

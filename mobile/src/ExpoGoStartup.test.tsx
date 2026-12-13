@@ -11,6 +11,7 @@ const env = vi.hoisted(() => ({
   events: [] as string[],
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("@livekit/react-native", () => {
   if (env.go) throw Error("LiveKit native module is unavailable in Expo Go");
   return {
@@ -36,7 +37,9 @@ vi.mock("./Workspace", () => ({
     createElement("main", {}, children),
 }));
 vi.mock("expo-router", () => ({
-  Stack: () => createElement("div", {}, "Workspace routes"),
+  Stack: Object.assign(() => createElement("div", {}, "Workspace routes"), {
+    Screen: () => null,
+  }),
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
 }));
 vi.mock("react-native", () => ({

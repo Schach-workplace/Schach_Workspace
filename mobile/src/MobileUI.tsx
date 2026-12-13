@@ -115,28 +115,36 @@ export function RecordCard({
   status,
   onPress,
   trailing,
+  statusTone,
+  accessibilityHint,
 }: {
   title: string;
   label: string;
   detail?: string;
   status?: string;
   trailing?: string;
+  statusTone?: StatusTone;
+  accessibilityHint?: string;
   onPress: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={[status?.replaceAll("_", " "), detail, trailing]
-        .filter(Boolean)
-        .join(". ")}
+      accessibilityHint={
+        accessibilityHint ??
+        [status?.replaceAll("_", " "), detail, trailing].filter(Boolean).join(". ")
+      }
       onPress={onPress}
       style={({ pressed }) => [mobileUI.record, pressed && mobileUI.pressed]}
     >
       <View style={mobileUI.recordBody}>
-        {!!status && (
-          <Text style={mobileUI.eyebrow}>{status.replaceAll("_", " ")}</Text>
-        )}
+        {!!status &&
+          (statusTone ? (
+            <StatusBadge label={status} tone={statusTone} />
+          ) : (
+            <Text style={mobileUI.eyebrow}>{status.replaceAll("_", " ")}</Text>
+          ))}
         <Text style={mobileUI.recordTitle}>{title}</Text>
         {!!detail && <Text style={mobileUI.secondary}>{detail}</Text>}
         {!!trailing && <Text style={mobileUI.amount}>{trailing}</Text>}
@@ -145,6 +153,25 @@ export function RecordCard({
         ›
       </Text>
     </Pressable>
+  );
+}
+type StatusTone = "neutral" | "accent" | "success" | "error";
+const badgeColors = {
+  neutral: { background: colors.surfaceMuted, text: colors.secondary },
+  accent: { background: colors.accentSoft, text: colors.accent },
+  success: { background: colors.successSurface, text: colors.success },
+  error: { background: colors.errorSurface, text: colors.error },
+} as const;
+
+export function StatusBadge({ label, tone }: { label: string; tone: StatusTone }) {
+  const palette = badgeColors[tone];
+  return (
+    <Text style={[
+      mobileUI.statusBadge,
+      { color: palette.text, backgroundColor: palette.background },
+    ]}>
+      {label}
+    </Text>
   );
 }
 export function EmptyState({
@@ -302,6 +329,17 @@ export const mobileUI = StyleSheet.create({
     minHeight: metrics.touch,
   },
   recordBody: { flex: 1, minWidth: 0, gap: 6 },
+  statusBadge: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    borderRadius: space.sm,
+    fontSize: typeScale.meta,
+    lineHeight: leading.meta,
+    fontWeight: "600",
+    overflow: "hidden",
+  },
   recordTitle: {
     fontSize: typeScale.body,
     color: colors.text,

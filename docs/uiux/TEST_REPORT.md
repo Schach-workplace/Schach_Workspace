@@ -85,3 +85,15 @@ After the local backend rebuild, the Moto notification shade showed **New chat m
 On the Moto Edge 70 Fusion running Android 17, Connect and New conversation stayed below the company header. New conversation opened the Direct message, Group and Channel choices. AI Chat opened from its own top-bar button. The Expo Tools overlay was disabled for the device launch. Config introspection confirmed the same default for new Android and iOS development builds.
 
 Against the local Postgres QA backend, an outgoing-only chat showed a **You:** preview with no unread badge. A new incoming fixture appeared as the latest preview with one unread badge. Opening the short chat advanced the persisted read position from 1 to 2 without scrolling. Returning to Chats cleared the badge immediately and kept the message preview. The focused mobile and backend tests passed, including the check that private conversations stay excluded from requested summaries.
+
+## Mobile Work list and task details, 14 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Work on Moto Edge 70 Fusion, Android 17 | Title search narrowed the list to one matching task. The task card exposed the title, friendly status, task code and formatted deadline to accessibility services. Duplicate titles remained distinguishable by code. |
+| Task details on Moto | Tapping `QAR-0006` opened its summary, evidence and comments. The accessibility tree exposed the deadline and owner together with their values. Expanding **Log time** revealed labeled hours, date and work fields. |
+| Swipe scrolling | Swipes revealed more Work results and reached the controls below Comments in task details. Both screen containers hide the vertical scroll indicator. |
+| Larger text on Moto | At a logical width of about 363 dp and 130% font scale, the Work heading, action, search field and task cards stayed within the content width. Opening `QAR-0009` showed the task code, deadline and owner with grouped labels. The phone's display settings were restored afterward. |
+| Automated checks | Mobile lint, TypeScript and all 576 Vitest tests passed. |
+
+The device checks used the local QA backend and the installed Android development build with Metro. Physical iOS and spoken screen-reader checks remain pending.

@@ -14,6 +14,7 @@ export interface WorkspaceFrameProps {
   foreground: boolean;
   preserveMounted?: boolean;
   scroll?: boolean;
+  showsVerticalScrollIndicator?: boolean;
   safeBottom?: boolean;
   showCompanyHeader?: boolean;
   headerAction?: ReactNode;
@@ -31,6 +32,7 @@ export default function WorkspaceFrame({
   foreground,
   preserveMounted = false,
   scroll = true,
+  showsVerticalScrollIndicator,
   safeBottom = false,
   showCompanyHeader = true,
   headerAction,
@@ -137,6 +139,7 @@ export default function WorkspaceFrame({
           {scroll ? (
             <ScrollView
               automaticallyAdjustKeyboardInsets
+              showsVerticalScrollIndicator={showsVerticalScrollIndicator}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               contentContainerStyle={s.body}

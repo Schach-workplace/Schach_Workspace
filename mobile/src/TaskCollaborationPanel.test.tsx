@@ -12,10 +12,11 @@ vi.mock("./client", () => ({
 vi.mock("./Workspace", () => ({ useWorkspace: () => state.w }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, onPress, disabled, expanded, accessibilityLabel }: any) =>
+    createElement("button", { onClick: onPress, disabled, "aria-expanded": expanded, "aria-label": accessibilityLabel }, title),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   View: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -133,7 +134,7 @@ it("posts a trimmed comment with the web body, guards double submit and refreshe
   );
   await render();
   expect(container.textContent).toContain("Existing note");
-  expect(button("Nudge")).toBeUndefined();
+  expect(button("Ask for an update")).toBeUndefined();
   await fill("Write a comment", "  Ready for review  ");
   await act(async () => {
     button("Post comment")!.click();
@@ -155,7 +156,10 @@ it("posts a trimmed comment with the web body, guards double submit and refreshe
 it("nudges a different owner with the web default message", async () => {
   as(person("reviewer", "head", { departmentId: "other" }));
   await render();
-  await click("Nudge");
+  expect(button("Ask for an update")?.getAttribute("aria-expanded")).toBe("false");
+  await click("Ask for an update");
+  expect(button("Hide update request")?.getAttribute("aria-expanded")).toBe("true");
+  await click("Send update request");
   expect(state.request).toHaveBeenCalledWith(
     "/companies/company/tasks/t1/nudge",
     "POST",
@@ -167,12 +171,14 @@ it("logs time with company-date default, validates and surfaces server errors", 
   as(person("helper", "member"));
   await render();
   await click("Log time");
+  expect(button("Hide time entry")?.getAttribute("aria-expanded")).toBe("true");
+  await click("Save time entry");
   expect(state.request).not.toHaveBeenCalled();
   expect(container.textContent).toContain("Describe the work completed.");
   await fill("Hours", "1.5");
   await fill("Work completed", "Drafted the handover");
   state.request.mockRejectedValueOnce(Error("Task changed. Reload it."));
-  await click("Log time");
+  await click("Save time entry");
   expect(state.request).toHaveBeenCalledWith(
     "/companies/company/tasks/t1/time",
     "POST",

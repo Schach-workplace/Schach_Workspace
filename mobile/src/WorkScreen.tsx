@@ -15,7 +15,7 @@ import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, Text, TextInput, View } from "react-native";
-import { Page, useWorkspace, type WorkTask } from "./Workspace";
+import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { client } from "./client";
 import {
@@ -32,10 +32,12 @@ import {
   companyDate,
   DeadlineChoiceError,
   shiftDate,
+  taskDueLabel,
   workDeadline,
 } from "./workDates";
+import { taskStatus } from "./taskPresentation";
 import { copy as copyStyle } from "./copy";
-import { colors } from "./mobileTheme";
+import { colors, space } from "./mobileTheme";
 type TaskComposerRequest = { company: string; onHandled: () => void };
 
 export default function WorkScreen({ taskComposerRequest }: { taskComposerRequest?: TaskComposerRequest } = {}) {
@@ -263,24 +265,15 @@ function WorkView({ w, taskComposerRequest }: {
       await w.refresh("tasks");
     });
   }
-  function dateLabel(t: WorkTask) {
-    return t.deadlineMode === "timed" && t.dueAt
-      ? new Intl.DateTimeFormat("en-IN", {
-          timeZone: t.dueTimezone || zone,
-          dateStyle: "medium",
-          timeStyle: "short",
-        }).format(new Date(t.dueAt)) +
-          " · " +
-          (t.dueTimezone || zone)
-      : t.dueDate || "No deadline";
-  }
   return (
     <Page scroll={false}>
       <FlatList
         data={rows}
         keyExtractor={(t) => t.id}
         contentContainerStyle={mobileUI.listContent}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
@@ -288,29 +281,30 @@ function WorkView({ w, taskComposerRequest }: {
           <View style={copyStyle.stack}>
             <ScreenHeading
               title="Work"
-              description="Find your commitments and review team work you can access."
               action={
                 editable ? (
                   <Action title="New task" primary onPress={openCreate} />
                 ) : undefined
               }
             />
-            <Text style={mobileUI.filterLabel}>Search work</Text>
-            <TextInput
-              placeholderTextColor={colors.secondary}
-              accessibilityLabel="Search work"
-              placeholder="Search by task title"
-              returnKeyType="search"
-              autoCorrect={false}
-              value={query}
-              onChangeText={setQuery}
-              style={[ui.input, { marginTop: 0 }]}
-            />
+            <View style={{ gap: space.xs }}>
+              <Text accessible={false} style={mobileUI.filterLabel}>Search tasks</Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Search tasks"
+                placeholder="Enter a task title"
+                returnKeyType="search"
+                autoCorrect={false}
+                value={query}
+                onChangeText={setQuery}
+                style={[ui.input, { marginVertical: 0 }]}
+              />
+            </View>
             <FilterBar
-              label="Task status"
+              label="Show tasks"
               value={filter}
               options={[
-                { value: "all", label: "All" },
+                { value: "all", label: "All tasks" },
                 { value: "focus", label: "Focus" },
                 { value: "open", label: "Open" },
                 { value: "review", label: "Awaiting review" },
@@ -319,14 +313,12 @@ function WorkView({ w, taskComposerRequest }: {
             />
             {filter === "focus" && (
               <Text style={ui.subtitle}>
-                Your open work, blocked or review items, and deadlines due or
-                passed in company time. These are recorded facts, not employee
-                ratings.
+                Your open tasks and work that is blocked, awaiting review, due today or overdue.
               </Text>
             )}
-            <View style={ui.row}>
-              <Text style={ui.subtitle} accessibilityLiveRegion="polite">
-                {rows.length} matching authorized tasks
+            <View style={[ui.row, { justifyContent: "space-between", marginBottom: space.xs }]}>
+              <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
+                {rows.length} {rows.length === 1 ? "task" : "tasks"}
               </Text>
               <Action title="Work tools" onPress={() => setTools(true)} />
             </View>
@@ -367,26 +359,34 @@ function WorkView({ w, taskComposerRequest }: {
             />
           )
         }
-        renderItem={({ item: t }) => (
-          <RecordCard
-            title={t.title}
-            label={"Open: " + t.title}
-            status={t.status}
-            detail={[
-              dateLabel(t),
-              ...(filter === "focus"
-                ? workFocusReasons(t, w.session?.user.id ?? "", zone)
-                : []),
-            ].join(" · ")}
-            onPress={() => {
-              setError("");
-              router.push({
-                pathname: "/task/[id]",
-                params: { id: t.id, company: w.company },
-              });
-            }}
-          />
-        )}
+        renderItem={({ item: t }) => {
+          const status = taskStatus(t.status);
+          const deadline = taskDueLabel(t, zone);
+          const details = [
+            t.code,
+            deadline === "No deadline" ? deadline : `Due ${deadline}`,
+            ...(filter === "focus"
+              ? workFocusReasons(t, w.session?.user.id ?? "", zone)
+              : []),
+          ].filter(Boolean);
+          return (
+            <RecordCard
+              title={t.title}
+              label={[`Open: ${t.title}`, status.label, ...details].join(". ")}
+              accessibilityHint="Opens task details"
+              status={status.label}
+              statusTone={status.tone}
+              detail={details.join(" · ")}
+              onPress={() => {
+                setError("");
+                router.push({
+                  pathname: "/task/[id]",
+                  params: { id: t.id, company: w.company },
+                });
+              }}
+            />
+          );
+        }}
       />
       {tools && (
         <Sheet title="Work tools" onClose={() => setTools(false)}>

@@ -50,11 +50,17 @@ vi.mock("./ConnectUI", () => ({
     title,
     onPress,
     disabled,
+    accessibilityLabel,
+    expanded,
   }: {
     title: string;
     onPress: () => void;
     disabled?: boolean;
-  }) => createElement("button", { onClick: onPress, disabled }, title),
+    accessibilityLabel?: string;
+    expanded?: boolean;
+  }) => createElement("button", {
+    onClick: onPress, disabled, "aria-label": accessibilityLabel, "aria-expanded": expanded,
+  }, title),
   Sheet: ({
     title,
     children,
@@ -252,7 +258,7 @@ it("keeps creation out of the list and supports search/status filters", async ()
   expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
   await click("Open");
   expect(container.textContent).not.toContain("Finished work");
-  await fill("Search work", "unrelated");
+  await fill("Search tasks", "unrelated");
   expect(container.textContent).not.toContain("Prepare handover");
 });
 it("opens Tasks CSV with the currently shown tasks for every role", async () => {
@@ -334,7 +340,8 @@ it("requires reviewing changed task details before a versioned write", async () 
     .mockResolvedValueOnce({ task: state.w.work.tasks[0] })
     .mockResolvedValue({ task: { ...state.w.work.tasks[0], version: 2 } });
   await act(async () => root.render(createElement(WorkScreen)));
-  await click("Open: Prepare handover");
+  const open = container.querySelector<HTMLButtonElement>('[aria-label^="Open: Prepare handover."]')!;
+  await act(async () => open.click());
   await act(async () =>
     root.render(createElement(TaskDetailScreen, { id: "open" })),
   );
@@ -548,9 +555,7 @@ it("routes to a task outside the loaded list and inspects all bounded evidence p
   );
   await act(async () => root.render(<TaskDetailScreen id="target" />));
   expect(container.textContent).toContain("Outside list");
-  expect(container.textContent).toContain(
-    "Inspect evidence: Later evidence.pdf",
-  );
+  expect(container.querySelector('[aria-label="Open attachment Later evidence.pdf"]')).toBeTruthy();
   expect(state.request.mock.calls[1][0]).toContain(
     "/tasks/target/attachments?limit=100&cursor=next",
   );
@@ -679,13 +684,13 @@ it("opens the read-only deadline agenda for the current company", async () => {
 
 it("keeps task content and filters in the virtualized scroll, with tools behind an explicit action", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
-  expect(container.textContent).toContain("2 matching authorized tasks");
+  expect(container.textContent).toContain("2 tasks");
   expect(container.textContent).not.toContain("Planning");
   await click("Work tools");
   expect(container.textContent).toContain("Planning");
   await click("Close");
   const open = container.querySelector(
-    '[aria-label="Open: Prepare handover"]',
+    '[aria-label^="Open: Prepare handover. To do."]',
   ) as HTMLButtonElement;
   expect(open).toBeTruthy();
   await act(async () => open.click());
@@ -699,6 +704,6 @@ it("explains Focus from recorded facts without granting a review or exposing com
   await act(async () => root.render(<WorkScreen />));
   await click("Focus");
   expect(container.textContent).toContain("Your open work");
-  expect(container.textContent).toContain("not employee ratings");
+  expect(container.textContent).toContain("blocked, awaiting review, due today or overdue");
   expect(container.textContent).not.toContain("Finished work");
 });
