@@ -1,0 +1,20 @@
+appId: com.schachengineers.workspace
+name: Ask about tasks and run a confirmed scoped report
+tags: [ai, smoke]
+---
+- runFlow: subflows/sign-in.yaml
+- runFlow:
+    file: subflows/open-module.yaml
+    env:
+      QA_MODULE: Reports
+- tapOn: Ask about tasks
+- tapOn: Question
+- inputText: "Which tasks are pending?"
+- hideKeyboard
+- tapOn: Suggest report
+- assertVisible: "Report type: Pending tasks"
+- assertVisible: Review the suggested report and filters, then run it.
+- tapOn: Run report
+- extendedWaitUntil:
+    visible: Share page CSV
+    timeout: 15000

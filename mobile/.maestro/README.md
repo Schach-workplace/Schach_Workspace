@@ -11,6 +11,8 @@ Every entry flow clears app state, starts with device permissions denied and che
 | `navigation-search.yaml` | Sign-in, conversation search recovery, Inbox views and module discovery |
 | `finance-draft-validation.yaml` | A finance-enabled account can open a draft and see that incomplete details block saving |
 | `account.yaml` | Account settings and canceling sign-out |
+| `ai-chat.yaml` | Project-scoped AI Chat, opening an authorized task source and resetting the conversation |
+| `ask-about-tasks.yaml` | A natural-language report proposal followed by a separate report run |
 
 The reset flow requires password-reset availability on the fixture server. Use the development email logger with `EMAIL_LOG_ONLY=true` and no SMTP credentials. The flow stops at client validation. The finance flow leaves a required field empty and closes the form after checking the disabled save action. The authenticated flows share a sign-in subflow that can accept a fresh six-digit authenticator code. Prefer an isolated smoke account without MFA for the complete suite, and pass `QA_MFA_CODE` for a dedicated MFA run.
 
@@ -34,3 +36,5 @@ maestro --platform ios --device "$IOS_SIMULATOR_ID" test \
 For a single flow, pass its YAML file in place of `.maestro`. The files under `subflows/` are invoked by the entry flows. [Maestro test discovery](https://docs.maestro.dev/maestro-flows/workspace-management/test-discovery-and-tags)
 
 The Windows development workspace had no attached Android emulator or iOS simulator. The YAML check exercises Maestro's parser. Native selector matching, permission prompts, VoiceOver, TalkBack and physical call or push behavior still require a device run.
+
+The AI flows use the isolated Workspace demo dataset and a server started with `REPORT_QUESTIONS_ENABLED=true`. The chat flow expects the October financial close project and task SCH-1005.

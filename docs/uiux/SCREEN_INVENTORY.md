@@ -1,6 +1,6 @@
 # Native screen inventory
 
-Source baseline `0ad67376d257862e4f258d53e1689d6155536729`. The Expo Router tree contains **37 TSX files**, comprising **34 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Source coverage is 34 of 34 route files. Device coverage is tracked in the [UI/UX audit](UIUX_AUDIT.md).
+Source baseline `0ad67376d257862e4f258d53e1689d6155536729`, with the AI Chat route added. The Expo Router tree contains **38 TSX files**, comprising **35 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Device coverage is tracked in the [UI/UX audit](UIUX_AUDIT.md).
 
 ## Navigation and scope
 
@@ -29,6 +29,7 @@ All implementation names in this table refer to `mobile/src`.
 | [`/project/[id]`](../../mobile/src/app/project/%5Bid%5D.tsx) | `ProjectScreen`, `NativeSchedule` | Project summary/tasks, defaults, schedule and milestone creation/editing/review. |
 | [`/task/[id]`](../../mobile/src/app/task/%5Bid%5D.tsx) | `TaskDetailScreen`, `TaskCollaborationPanel`, `CaptureControl` | Task editing, completion, independent review, attachments, checklist, comments, time, dependencies, schedule and review of evidence. |
 | [`/chat/[id]`](../../mobile/src/app/chat/%5Bid%5D.tsx) | `NativeConversation`, `NativeComposer`, `ChatControls`, `Media`, `Structured`, `PublicationSheet`, `LinkedWork` | Conversation history, read/write capability, retrying composer, mentions, replies, threads, search, moderation, attachments, calls and reviewed conversion or publication. |
+| [`/ai-chat`](../../mobile/src/app/ai-chat.tsx) | `AiChatScreen` | Shared workspace launcher, project scope, people mentions, permission-checked task sources and links to existing workflows. Closing or changing scope clears the conversation. |
 | [`/team-requests`](../../mobile/src/app/team-requests.tsx) | `WorkRequestsScreen` | Team request form, filters, triage, scheduled acceptance, decline and withdraw. |
 | [`/requests`](../../mobile/src/app/requests.tsx) | `Intake` | Work and expense intake queue, disambiguation, triage, reviewed creation or disposition. |
 | [`/intake/[id]`](../../mobile/src/app/intake/%5Bid%5D.tsx) | `Intake` with selected ID | Notification or link enters a specific currently authorized intake item. |
