@@ -534,8 +534,7 @@ function useController() {
       void import("expo-notifications")
         .then((Notifications) => {
           if (disposed) return;
-          // Foreground hints are body-free ("A company update is available."), so
-          // they may be presented while the app is open.
+          // Foreground hints contain fixed event categories and no record content.
           Notifications.setNotificationHandler({
             handleNotification: async () => ({
               shouldShowBanner: true,

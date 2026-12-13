@@ -17,6 +17,7 @@ type PushHint struct {
 	CompanyID      string `json:"companyId"`
 	ConversationID string `json:"conversationId,omitempty"`
 	AttentionID    string `json:"attentionId,omitempty"`
+	alertKind      string // Selects fixed display copy and is never serialized.
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error
@@ -176,7 +177,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			}
 			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			e = s.opts.PushSender.Send(bounded, device, PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID})
+			e = s.opts.PushSender.Send(bounded, device, PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID, alertKind: event.Kind})
 			if errors.Is(e, ErrPushDeviceGone) {
 				if e := tx.Model(&device).Update("push_token", "").Error; e != nil {
 					return e

@@ -99,8 +99,51 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	}
 	return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.ConversationID
 }
+
+// Alert titles describe the event using fixed copy. Private record content is
+// loaded only after the recipient opens Workspace and passes authorization.
+func nativePushTitle(hint PushHint) string {
+	switch hint.alertKind {
+	case "message_created":
+		return "New chat message"
+	case "call_missed":
+		return "Missed Workspace call"
+	case "task:assignment":
+		return "Task assigned"
+	case "task:update":
+		return "Task update"
+	case "task:task_review":
+		return "Task review requested"
+	case "task:deadline":
+		return "Task deadline reminder"
+	case "task:blocker":
+		return "Task blocked"
+	case "expense:expense_review":
+		return "Expense review requested"
+	case "report_export:report_ready":
+		return "Report ready"
+	case "goal:update":
+		return "Goal update reminder"
+	case "record:decision":
+		return "Decision requested"
+	case "record:update":
+		return "Work record update"
+	case "intake:intake_triage":
+		return "Request ready for triage"
+	case "bookmark:saved_reminder":
+		return "Saved message reminder"
+	case "finance_extraction:receipt_review", "finance_duplicate:duplicate_review", "finance_reconciliation:reconciliation_review":
+		return "Finance review requested"
+	}
+	if hint.ConversationID != "" {
+		return "Conversation update"
+	}
+	return "Inbox update"
+}
+
 func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevice, hint PushHint) error {
 	data, collapse := nativePushData(hint)
+	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
 	var target, bearer string
 	var payload any
 	headers := map[string]string{}
@@ -115,7 +158,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		}
 		bearer = token.AccessToken
 		target = "https://fcm.googleapis.com/v1/projects/" + p.FCMProject + "/messages:send"
-		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": map[string]string{"title": "Schach Workspace", "body": "A company update is available."}, "data": data, "android": map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": "schach-updates"}}}}
+		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": "schach-updates"}}}}
 	case "apns":
 		if p.APNSKey == nil {
 			return errors.New("APNs delivery is not configured")
@@ -140,7 +183,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			host = "https://api.sandbox.push.apple.com"
 		}
 		target = host + "/3/device/" + device.PushToken
-		apns := map[string]any{"aps": map[string]any{"alert": map[string]string{"title": "Schach Workspace", "body": "A company update is available."}}}
+		apns := map[string]any{"aps": map[string]any{"alert": alert}}
 		for k, v := range data {
 			apns[k] = v
 		}

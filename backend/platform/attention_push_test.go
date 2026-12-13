@@ -55,6 +55,9 @@ func TestAttentionPushSendsOpaqueHintOnceAfterLocalDelivery(t *testing.T) {
 	if hint.AttentionID != "attention-push" || hint.CompanyID != cid || hint.EventID == "" || hint.ConversationID != "" {
 		t.Fatalf("hint scope %+v", hint)
 	}
+	if title := nativePushTitle(hint); title != "Task assigned" {
+		t.Fatalf("assignment alert title = %q", title)
+	}
 	raw, _ := json.Marshal(hint)
 	var fields map[string]any
 	json.Unmarshal(raw, &fields)
@@ -85,7 +88,7 @@ func TestAttentionPushConversationHintShapeUnchanged(t *testing.T) {
 	if len(data) != 3 || data["conversationId"] != "conv" || collapse != "conv" {
 		t.Fatal(data, collapse)
 	}
-	raw, _ := json.Marshal(PushHint{EventID: "e", CompanyID: "c", ConversationID: "conv"})
+	raw, _ := json.Marshal(PushHint{EventID: "e", CompanyID: "c", ConversationID: "conv", alertKind: "message_created"})
 	if string(raw) != `{"eventId":"e","companyId":"c","conversationId":"conv"}` {
 		t.Fatal(string(raw))
 	}

@@ -3,9 +3,11 @@ package platform
 import (
 	"context"
 	"errors"
+	"strings"
+	"time"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"time"
 )
 
 // AttentionPush is the per-item, per-device native push intent for an Inbox
@@ -31,7 +33,7 @@ const attentionPushFreshness = 24 * time.Hour
 // A provider error (other than an expired registration) retries at most this many attempts.
 const attentionPushMaxAttempts = 5
 
-// RunAttentionPush sends body-free {eventId, companyId, attentionId} hints for
+// RunAttentionPush sends {eventId, companyId, attentionId} hints with fixed alert copy for
 // open Inbox items after RunAttention has locally delivered them, i.e. after the
 // recipient's attention working/quiet-hour, due and snooze policy allowed it.
 // Every send re-authorizes the recipient exactly as GET /attention does.
@@ -234,7 +236,11 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 			return r.Error
 		}
 		send = r.RowsAffected == 1
-		hint = PushHint{EventID: job.EventID, CompanyID: job.CompanyID, AttentionID: item.ID}
+		alertKind := item.SourceKind + ":" + item.Kind
+		if alertKind == "task:update" && strings.HasPrefix(item.OccurrenceKey, "task:") {
+			alertKind = "task:assignment"
+		}
+		hint = PushHint{EventID: job.EventID, CompanyID: job.CompanyID, AttentionID: item.ID, alertKind: alertKind}
 		return nil
 	})
 	return device, hint, send, e

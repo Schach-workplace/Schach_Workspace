@@ -106,7 +106,7 @@ For an IPA, unpack your own build outside the repository and inspect its `Payloa
 
 - **Do not flip the existing live server to sandbox for a debug phone.** Use a production-signed preview/TestFlight build when that server uses production APNs. Sandbox push testing requires a separately owned test backend configured for sandbox, a matching client origin and isolated fictional users.
 - After a build/signing/environment change, re-register notifications through Account. Tokens are not interchangeable between environments. Trigger real fictional app events from another authorized actor; do not send a raw token to a public push tester.
-- Test normal background/terminated delivery and tap authorization, plus force-quit as a separate OS state. APNs acceptance by the provider does not prove the phone displayed an alert. Revocation tests belong on isolated QA. Hints stay generic and body-free; already-delivered OS hints cannot be unsent.
+- Test background delivery, delivery after app termination and tap authorization. Test force-quit separately. Confirm fixed update categories on the phone and verify private content appears only inside Workspace. Run revocation tests in isolated QA. The OS retains alerts that it has already delivered.
 - Verify audio/video and network/TURN paths with another phone and the web, permissions denied/restored, lock/background and audio interruption/reconnect. **System incoming-call UI/wake-up is not qualified** by current evidence. Call recording and automatic transcription remain disabled.
 
 ## 7. TestFlight, then the intended Custom App

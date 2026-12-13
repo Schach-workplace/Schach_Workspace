@@ -31,6 +31,9 @@ func TestPushHintsReauthorizeDeduplicateAndHonorAttention(t *testing.T) {
 	if len(sender.Hints) != 1 || sender.Hints[0].CompanyID != cid || sender.Hints[0].ConversationID != id {
 		t.Fatal("hint scope")
 	}
+	if title := nativePushTitle(sender.Hints[0]); title != "New chat message" {
+		t.Fatalf("chat alert title = %q", title)
+	}
 	if n, e := s.RunCommunicationPush(t.Context(), time.Now().UTC()); e != nil || n != 0 {
 		t.Fatal("duplicate push", n, e)
 	}

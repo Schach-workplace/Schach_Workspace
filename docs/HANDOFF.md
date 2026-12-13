@@ -150,7 +150,7 @@ Demo logins (fictional; QA/demo only): `founder@`, `ceo@`, `finance@`, `head@`, 
 - Independent task review (owner can't accept own work) and expense approval/rejection/payment independence (creator can't approve or pay their own expense).
 - Exact minor-unit money (`int64`), immutable original commitments, timed deadlines.
 - Optimistic versions (409) and **frozen original retry keys/bodies/targets**.
-- Revocation of cached, queued and future private outputs; push hints are body-free and re-authorised at send time.
+- Revocation of cached, queued and future private outputs. Push alerts use fixed categories and are re-authorized at send time.
 - Goal observations independent from task completion.
 - Suggestions never approve work, execute payments or establish outcomes.
 - **Call recording and automatic call transcription stay disabled.**
