@@ -111,6 +111,36 @@ describe("native authorization boundary", () => {
     resolve({ private: "old company" });
     await expect(pending).rejects.toThrow("changed");
   });
+  it("keeps unavailable optional AI paths local and still invalidates access on denial", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.onPolicyChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({}) }));
+    await expect(c.requestReportQuestion("one", "/reports/questions/capabilities")).rejects.toMatchObject({ status: 404 });
+    expect(c.generation).toBe(0);
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    await expect(c.requestReportQuestion("one", "/projects/linked/chat", "POST", { question: "Status?" })).rejects.toMatchObject({ status: 403 });
+    expect(c.generation).toBe(1);
+    expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+  });
+  it("aborts an AI response before it can update the current screen", async () => {
+    const c = new NativeClient();
+    const controller = new AbortController();
+    let finish = (_value: unknown) => {};
+    let networkSignal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, request: RequestInit) => {
+      networkSignal = request.signal ?? undefined;
+      return { ok: true, json: () => new Promise((resolve) => { finish = resolve; }) };
+    }));
+    const pending = c.requestReportQuestion("one", "/chat", "POST", { question: "Pending work?" }, controller.signal);
+    await Promise.resolve();
+    controller.abort();
+    expect(networkSignal?.aborted).toBe(true);
+    finish({ answer: "late answer" });
+    await expect(pending).rejects.toThrow("cancelled");
+  });
   it("clears the secure token after logout even when the network fails", async () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";
