@@ -97,3 +97,9 @@ Against the local Postgres QA backend, an outgoing-only chat showed a **You:** p
 | Automated checks | Mobile lint, TypeScript and all 576 Vitest tests passed. |
 
 The device checks used the local QA backend and the installed Android development build with Metro. Physical iOS and spoken screen-reader checks remain pending.
+
+## Mobile Inbox, 14 December 2026
+
+On the Moto Edge 70 Fusion running Android 17, the Inbox opened to **Notifications** against the local QA backend. The accessibility tree showed all three views below the company header, **Unread (5)** beside **Mark all read**, and five unread notifications in the tab badge. An unread assignment row included its title, task code, timestamp and unread state in one accessible button. The native smoke check covered the initial Inbox view.
+
+Component tests covered opening a task from an unread row, filtering it out after reading, marking all notifications read, showing read rows, acknowledging chat events and preserving reviewed action requests. The task blocker panel still requests only open blockers for its task. Mobile lint, TypeScript and all 578 Vitest tests passed. The updated Maestro flow YAML and unread selector parsed successfully. Physical iOS and larger-text Inbox checks remain pending.

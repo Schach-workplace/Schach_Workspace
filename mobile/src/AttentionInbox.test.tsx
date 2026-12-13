@@ -10,8 +10,21 @@ const env = vi.hoisted(() => ({
   epoch: 0,
   foreground: true,
   push: vi.fn(),
+  select: vi.fn(),
+  inbox: [] as {
+    eventId: string;
+    conversationId: string;
+    kind: string;
+    read: boolean;
+    createdAt: string;
+  }[],
   notifications: [] as {
-    id: string; title: string; body: string; read: boolean; createdAt: string; taskId?: string;
+    id: string;
+    title: string;
+    body: string;
+    read: boolean;
+    createdAt: string;
+    taskId?: string;
   }[],
 }));
 vi.mock("./Invitations", () => ({ MyInvitations: () => null }));
@@ -36,22 +49,35 @@ vi.mock("./Workspace", () => ({
     foreground: env.foreground,
     attentionEpoch: env.epoch,
     recordEpoch: 0,
+    inbox: env.inbox,
+    conversations: [
+      { id: "chat", kind: "dm", peerId: "peer", title: "Direct message" },
+    ],
     work: {
       readBasis: "basis",
       company: { timezone: "Asia/Kolkata" },
       me: { id: "u" },
-      people: [],
+      people: [{ id: "peer", name: "QA colleague" }],
       notifications: env.notifications,
     },
     refresh: async () => {},
-    select: vi.fn(),
+    select: env.select,
   }),
 }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Action: ({ title, onPress, disabled }: any) =>
-    createElement("button", { onClick: onPress, disabled }, title),
+  Action: ({ title, onPress, disabled, accessibilityLabel, selected }: any) =>
+    createElement(
+      "button",
+      {
+        onClick: onPress,
+        disabled,
+        "aria-label": accessibilityLabel,
+        "aria-pressed": selected,
+      },
+      title,
+    ),
   Sheet: ({ title, children, onClose }: any) =>
     createElement(
       "section",
@@ -152,8 +178,10 @@ beforeEach(() => {
   env.foreground = true;
   env.epoch = 0;
   env.notifications = [];
+  env.inbox = [];
   env.request.mockReset();
   env.push.mockReset();
+  env.select.mockReset();
   env.request.mockImplementation(async (path: string) =>
     path.includes("/attention/a")
       ? { item }
@@ -168,30 +196,140 @@ afterEach(async () => {
 });
 it("marks a tapped workspace notification and all remaining updates as read", async () => {
   env.notifications = [
-    { id: "one", title: "Task assigned", body: "Review it", read: false, createdAt: "2026-10-11T00:00:00Z", taskId: "t" },
-    { id: "two", title: "Deadline reminder", body: "Due soon", read: false, createdAt: "2026-10-10T00:00:00Z" },
+    {
+      id: "one",
+      title: "Task assigned",
+      body: "Review it",
+      read: false,
+      createdAt: "2026-10-11T00:00:00Z",
+      taskId: "t",
+    },
+    {
+      id: "two",
+      title: "Deadline reminder",
+      body: "Due soon",
+      read: false,
+      createdAt: "2026-10-10T00:00:00Z",
+    },
   ];
-  env.request.mockImplementation(async (path: string, method?: string, payload?: { ids: string[] }) => {
-    if (path.endsWith("/notifications/read") && method === "POST") {
-      env.notifications = env.notifications.map((row) =>
-        payload?.ids.length && !payload.ids.includes(row.id) ? row : { ...row, read: true },
-      );
-      return { ok: true };
-    }
-    return { items: [item], hasMore: false, cursor: "" };
-  });
+  env.request.mockImplementation(
+    async (path: string, method?: string, payload?: { ids: string[] }) => {
+      if (path.endsWith("/notifications/read") && method === "POST") {
+        env.notifications = env.notifications.map((row) =>
+          payload?.ids.length && !payload.ids.includes(row.id)
+            ? row
+            : { ...row, read: true },
+        );
+        return { ok: true };
+      }
+      return { items: [item], hasMore: false, cursor: "" };
+    },
+  );
   await act(async () => root.render(createElement(AttentionInbox)));
-  await click("Updates");
+  expect(
+    container.querySelector('button[aria-pressed="true"]')?.textContent,
+  ).toBe("Notifications");
+  expect(env.request).not.toHaveBeenCalled();
   await click("Unread (2)");
-  await act(async () => (container.querySelector('[aria-label="Task assigned. Review it. Unread"]') as HTMLElement).click());
-  expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: ["one"] });
-  expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "t", company: "c" } });
+  await act(async () =>
+    (
+      container.querySelector(
+        'button[aria-label^="Task assigned. Review it."][aria-label$="Unread"]',
+      ) as HTMLElement
+    ).click(),
+  );
+  expect(env.request).toHaveBeenCalledWith(
+    "/companies/c/notifications/read",
+    "POST",
+    { ids: ["one"] },
+  );
+  expect(env.push).toHaveBeenCalledWith({
+    pathname: "/task/[id]",
+    params: { id: "t", company: "c" },
+  });
   expect(container.querySelector('[aria-label^="Task assigned"]')).toBeNull();
   await click("Mark all read");
-  expect(env.request).toHaveBeenCalledWith("/companies/c/notifications/read", "POST", { ids: [] });
-  expect(container.textContent).toContain("No notifications in this view.");
-  expect(env.request.mock.calls.some(([path]) => path.endsWith("/transition"))).toBe(false);
+  expect(env.request).toHaveBeenCalledWith(
+    "/companies/c/notifications/read",
+    "POST",
+    { ids: [] },
+  );
+  expect(container.textContent).toContain("You're caught up");
+  expect(container.textContent).not.toContain("Mark all read");
+  expect(
+    env.request.mock.calls.some(([path]) => path.endsWith("/transition")),
+  ).toBe(false);
+  await click("All");
+  expect(
+    container
+      .querySelector('button[aria-label^="Task assigned"]')
+      ?.getAttribute("aria-label"),
+  ).not.toContain("Unread");
+  expect(container.textContent).toContain("Deadline reminder");
+  expect(
+    container.querySelector('button[aria-label^="Deadline reminder"]'),
+  ).toBeNull();
 });
+
+it("opens chat updates by conversation name and only acknowledges unread events", async () => {
+  env.inbox = [
+    {
+      eventId: "fresh",
+      conversationId: "chat",
+      kind: "message_created",
+      read: false,
+      createdAt: "2026-12-14T01:00:00Z",
+    },
+    {
+      eventId: "earlier",
+      conversationId: "chat",
+      kind: "message_edited",
+      read: true,
+      createdAt: "2026-12-13T01:00:00Z",
+    },
+  ];
+  await act(async () => root.render(<AttentionInbox />));
+  await click("Chat updates");
+  expect(container.textContent).not.toContain("Mark all read");
+  const unread = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="QA colleague. New message"][aria-label$="Unread"]',
+  );
+  const read = container.querySelector<HTMLButtonElement>(
+    'button[aria-label^="QA colleague. Message edited"]',
+  );
+  expect(unread).toBeTruthy();
+  expect(read).toBeTruthy();
+  await act(async () => {
+    unread!.click();
+    unread!.click();
+  });
+  expect(env.request.mock.calls).toEqual([
+    ["/companies/c/communication/inbox/fresh/ack", "POST", {}],
+  ]);
+  expect(env.select).toHaveBeenCalledWith("chat");
+  expect(env.push).toHaveBeenCalledWith({
+    pathname: "/chat/[id]",
+    params: { id: "chat", company: "c" },
+  });
+  await act(async () => read!.click());
+  expect(env.request).toHaveBeenCalledTimes(1);
+  expect(env.push).toHaveBeenCalledTimes(2);
+});
+
+it("keeps task blocker tools scoped to the current task", async () => {
+  await act(async () => root.render(<AttentionInbox sourceTaskId="t" />));
+  expect(container.textContent).toContain("Task blockers");
+  expect(container.textContent).not.toContain("Chat updates");
+  const path = env.request.mock.calls[0][0] as string;
+  const filters = new URLSearchParams(path.split("?")[1]);
+  expect(Object.fromEntries(filters)).toMatchObject({
+    state: "open",
+    sourceKind: "task",
+    sourceId: "t",
+    kind: "blocker",
+  });
+});
+
 it("retains the exact reviewed route through transport failure and duplicate retry presses", async () => {
   let payload: any;
   let calls = 0;
@@ -210,8 +348,9 @@ it("retains the exact reviewed route through transport failure and duplicate ret
     },
   );
   await act(async () => root.render(<AttentionInbox />));
+  await click("Action required");
   expect(container.textContent).toContain("Review native delivery");
-  await click("Route Inbox item");
+  await click("Route");
   const reason = container.querySelector(
     'input[aria-label="Routing reason"]',
   ) as HTMLInputElement;
@@ -254,6 +393,7 @@ it("rejects a delayed old-company preview and refreshes current source removals"
         }),
   );
   await act(async () => root.render(<AttentionInbox />));
+  await click("Action required");
   env.company = "d";
   await act(async () => root.render(<AttentionInbox />));
   await act(async () =>
@@ -272,6 +412,7 @@ it("rejects a delayed old-company preview and refreshes current source removals"
 });
 it("opens company-qualified business navigation independently of Inbox resolution", async () => {
   await act(async () => root.render(<AttentionInbox />));
+  await click("Action required");
   await click("Open business decision");
   expect(env.push).toHaveBeenCalledWith({
     pathname: "/task/[id]",
@@ -281,13 +422,11 @@ it("opens company-qualified business navigation independently of Inbox resolutio
 });
 it("keeps updates read separate and restores authored routing after dismissal", async () => {
   await act(async () => root.render(<AttentionInbox />));
-  await click("Updates");
-  expect(container.textContent).toContain(
-    "Reading conversation updates does not resolve attention",
-  );
+  await click("Chat updates");
+  expect(container.textContent).toContain("No chat updates yet");
   expect(container.textContent).not.toContain("Review native delivery");
   await click("Action required");
-  await click("Route Inbox item");
+  await click("Route");
   const reason = container.querySelector(
     'input[aria-label="Routing reason"]',
   ) as HTMLInputElement;
@@ -299,7 +438,7 @@ it("keeps updates read separate and restores authored routing after dismissal", 
     reason.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await click("Close");
-  await click("Route Inbox item");
+  await click("Route");
   expect(
     (
       container.querySelector(
@@ -319,7 +458,8 @@ it("guards duplicate confirmation while a reviewed request is pending", async ()
         : { items: [item], hasMore: false, cursor: "" },
   );
   await act(async () => root.render(<AttentionInbox />));
-  await click("Resolve Inbox item");
+  await click("Action required");
+  await click("Resolve");
   const input = container.querySelector("input") as HTMLInputElement;
   await act(async () => {
     Object.getOwnPropertyDescriptor(

@@ -3,7 +3,8 @@ import {
   FilterBar,
   Surface,
   EmptyState,
-  RecordCard,
+  StatusBadge,
+  StatusNotice,
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
@@ -14,17 +15,36 @@ import { client, NativeApiError } from "./client";
 import { MyInvitations } from "./Invitations";
 import { useWorkspace, styles } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { conversationName } from "./ConnectList";
 import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
-import { workDeadline, DeadlineChoiceError } from "./workDates";
+import { workDeadline, DeadlineChoiceError, formatWorkDate } from "./workDates";
 import {
   attentionIntent,
   type AttentionView,
   type AttentionTransitionInput,
 } from "../../shared/attention/types";
 import { copy as copyStyle } from "./copy";
-import { colors, metrics, space } from "./mobileTheme";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+
+const inboxViews = [
+  { value: "notifications", label: "Notifications" },
+  { value: "actions", label: "Action required" },
+  { value: "chat", label: "Chat updates" },
+] as const;
+const transitionLabels = {
+  resolve: "Resolve",
+  route: "Route",
+  snooze: "Snooze",
+  unsnooze: "Unsnooze",
+};
+const attentionStates = {
+  open: "Open",
+  resolved: "Resolved",
+  routed: "Routed",
+  superseded: "Superseded",
+};
 type Draft = {
   reason: string;
   recipientId: string;
@@ -49,7 +69,9 @@ export default function AttentionInbox({
   sourceTaskId,
 }: { sourceTaskId?: string } = {}) {
   const w = useWorkspace();
-  const [tab, setTab] = useState("actions");
+  const [tab, setTab] =
+    useState<(typeof inboxViews)[number]["value"]>("notifications");
+  const showActions = !!sourceTaskId || tab === "actions";
   const [state, setState] = useState("open");
   const [decisions, setDecisions] = useState(false);
   const [epoch, setEpoch] = useState(0);
@@ -86,7 +108,7 @@ export default function AttentionInbox({
   useEffect(() => {
     let active = true;
     const generation = client.generation;
-    if (!w.foreground || !w.company) return;
+    if (!showActions || !w.foreground || !w.company) return;
     (async () => {
       await Promise.resolve();
       if (!active) return;
@@ -133,7 +155,15 @@ export default function AttentionInbox({
     return () => {
       active = false;
     };
-  }, [scope, w.foreground, w.company, state, decisions, sourceTaskId]);
+  }, [
+    scope,
+    showActions,
+    w.foreground,
+    w.company,
+    state,
+    decisions,
+    sourceTaskId,
+  ]);
   const items = loaded?.scope === scope && w.foreground ? loaded.items : null;
   useEffect(() => {
     let active = true;
@@ -205,130 +235,91 @@ export default function AttentionInbox({
   }
   return (
     <View style={copyStyle.stack}>
-      <ScreenHeading
-        title="Inbox"
-        description="Decisions and updates, clearly separated."
-      />
-      <MyInvitations />
-      <FilterBar
-        label="Inbox view"
-        value={tab}
-        options={[
-          { value: "actions", label: "Action required" },
-          { value: "updates", label: "Updates" },
-        ]}
-        onChange={(v) => {
-          setTab(v as typeof tab);
-          setSelected(null);
-        }}
-      />
-      {tab === "updates" ? (
-        <View style={copyStyle.stack}>
-          {!sourceTaskId && <WorkspaceUpdates />}
-          <Text style={copyStyle.text}>
-            Reading conversation updates does not resolve attention or approve
-            business work.
-          </Text>
-          {!(w.inbox ?? []).length && (
-            <EmptyState
-              title="No conversation updates"
-              description="New messages and changes in your conversations appear here."
-            />
-          )}
-          {(w.inbox ?? []).map((i) => (
-            <RecordCard
-              key={i.eventId}
-              status={i.read ? undefined : "new"}
-              title={
-                w.conversations.find((c) => c.id === i.conversationId)?.title ||
-                "Conversation"
-              }
-              detail={[updateLabel(i.kind), updateTime(i.createdAt)]
-                .filter(Boolean)
-                .join(" · ")}
-              label={
-                i.read ? "Open conversation update" : "Read conversation update"
-              }
-              onPress={() =>
-                void client
-                  .request(
-                    `/companies/${w.company}/communication/inbox/${i.eventId}/ack`,
-                    "POST",
-                    {},
-                  )
-                  .then(() => {
-                    w.select(i.conversationId);
-                    router.push({
-                      pathname: "/chat/[id]",
-                      params: { id: i.conversationId, company: w.company },
-                    });
-                  })
-                  .catch((e) => w.setError(e.message))
-              }
-            />
-          ))}
-        </View>
+      {sourceTaskId ? (
+        <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+          Task blockers
+        </Text>
       ) : (
+        <>
+          <ScreenHeading title="Inbox" />
+          <MyInvitations />
+          <View style={inboxStyles.views}>
+            {inboxViews.map(({ value, label }) => (
+              <Action
+                key={value}
+                title={label}
+                selected={tab === value}
+                style={inboxStyles.viewButton}
+                onPress={() => {
+                  setTab(value);
+                  setSelected(null);
+                }}
+              />
+            ))}
+          </View>
+          {tab === "notifications" && <WorkspaceUpdates />}
+          {tab === "chat" && <ChatUpdates />}
+        </>
+      )}
+      {showActions && (
         <View style={copyStyle.stack}>
-          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-            Action required
-          </Text>
-          <Text style={copyStyle.text}>
-            Resolving an Inbox item does not approve its business decision.
-          </Text>
-          <Action
-            title={
-              decisions ? "Show all attention" : "Pending business decisions"
-            }
-            onPress={() => {
-              setSelected(null);
-              setDecisions(!decisions);
-            }}
-          />
-          <FilterBar
-            label="Item status"
-            value={state}
-            options={[
-              { value: "open", label: "Open items" },
-              { value: "resolved", label: "Resolved items" },
-              { value: "all", label: "All items" },
-            ]}
-            onChange={(v) => {
-              setState(v);
-              setSelected(null);
-            }}
-          />
-          {!items && (
-            <Text
-              style={error ? ui.error : copyStyle.text}
-              accessibilityLiveRegion={error ? "assertive" : "polite"}
-              accessibilityRole={error ? "alert" : undefined}
-            >
-              {error || "Checking current attention…"}
-            </Text>
+          {!sourceTaskId && (
+            <View style={ui.row}>
+              <FilterBar
+                label="Status"
+                value={state}
+                options={[
+                  { value: "open", label: "Open" },
+                  { value: "resolved", label: "Resolved" },
+                  { value: "all", label: "All items" },
+                ]}
+                onChange={(v) => {
+                  setState(v);
+                  setSelected(null);
+                }}
+              />
+              <Action
+                title="Decisions only"
+                selected={decisions}
+                onPress={() => {
+                  setSelected(null);
+                  setDecisions(!decisions);
+                }}
+              />
+            </View>
           )}
-          {!!error && (
-            <Action
-              title="Retry current attention"
-              onPress={() => setEpoch((e) => e + 1)}
-            />
+          {!items && (
+            <StatusNotice
+              tone={error ? "error" : undefined}
+              action={
+                error ? (
+                  <Action
+                    title="Try again"
+                    onPress={() => setEpoch((e) => e + 1)}
+                  />
+                ) : undefined
+              }
+            >
+              {error || "Loading action items…"}
+            </StatusNotice>
           )}
           {items?.map((i) => (
             <Surface key={i.id}>
-              <Text style={mobileUI.eyebrow}>
-                {i.canDecide ? "Decision available" : "Attention item"}
-              </Text>
+              <StatusBadge
+                label={i.snoozedUntil ? "Snoozed" : attentionStates[i.state]}
+                tone={i.canDecide ? "accent" : "neutral"}
+              />
               <Text style={mobileUI.recordTitle}>{i.title}</Text>
-              <Text style={mobileUI.secondary}>{i.summary}</Text>
-              <Text style={copyStyle.text}>
-                {i.ownerName} · {i.state}
-                {i.snoozedUntil
-                  ? " · Snoozed until " +
-                    new Date(i.snoozedUntil).toLocaleString("en", {
-                      timeZone: w.work?.company.timezone,
-                    })
-                  : ""}
-              </Text>
+              {!!i.summary && <Text style={copyStyle.text}>{i.summary}</Text>}
+              {!!i.ownerName && (
+                <Text style={inboxStyles.timestamp}>Owner: {i.ownerName}</Text>
+              )}
+              {!!i.snoozedUntil && (
+                <Text style={inboxStyles.timestamp}>
+                  Until{" "}
+                  {formatWorkDate(i.snoozedUntil, w.work?.company.timezone)}
+                </Text>
+              )}
               <Action
                 title={i.canDecide ? "Open business decision" : "Open source"}
                 primary={i.canDecide}
@@ -336,34 +327,35 @@ export default function AttentionInbox({
               />
               {i.actions.length > 0 && (
                 <View style={ui.row}>
-                  {i.actions.map((a) => (
-                    <Action
-                      key={a}
-                      title={
-                        a === "route"
-                          ? "Route Inbox item"
-                          : a === "resolve"
-                            ? "Resolve Inbox item"
-                            : a === "snooze"
-                              ? "Snooze Inbox item"
-                              : "Unsnooze Inbox item"
-                      }
-                      onPress={() =>
-                        setSelected({
-                          id: i.id,
-                          action: a as AttentionTransitionInput["action"],
-                        })
-                      }
-                    />
-                  ))}
+                  {(i.actions as AttentionTransitionInput["action"][]).map(
+                    (a) => (
+                      <Action
+                        key={a}
+                        title={transitionLabels[a]}
+                        accessibilityLabel={`${transitionLabels[a]} Inbox item`}
+                        onPress={() =>
+                          setSelected({
+                            id: i.id,
+                            action: a,
+                          })
+                        }
+                      />
+                    ),
+                  )}
                 </View>
               )}
             </Surface>
           ))}
           {items?.length === 0 && (
             <EmptyState
-              title="No current items in this view."
-              description="Change the status or check Updates for conversation activity."
+              title={
+                sourceTaskId ? "No open blockers" : "No matching action items"
+              }
+              description={
+                sourceTaskId
+                  ? "This task has no blockers in the Inbox."
+                  : "Try another status or turn off Decisions only."
+              }
             />
           )}
           {item && selected && (
@@ -397,13 +389,15 @@ export default function AttentionInbox({
 function WorkspaceUpdates() {
   const w = useWorkspace();
   const [filter, setFilter] = useState("all");
-  const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState<string | null>(null);
   const [error, setError] = useState("");
   const pending = useRef(false);
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
-    return () => { active.current = false; };
+    return () => {
+      active.current = false;
+    };
   }, []);
   const rows = w.foreground ? (w.work?.notifications ?? []) : [];
   const unread = rows.filter((row) => !row.read);
@@ -414,84 +408,270 @@ function WorkspaceUpdates() {
   async function open(row?: (typeof rows)[number]) {
     if (pending.current || !w.foreground) return;
     pending.current = true;
-    setBusy(true);
+    setReading(row?.id ?? "all");
     setError("");
     const generation = client.generation;
     const current = () => active.current && generation === client.generation;
     try {
       if (!row || !row.read) {
-        await client.request(`/companies/${w.company}/notifications/read`, "POST", {
-          ids: row ? [row.id] : [],
-        });
+        await client.request(
+          `/companies/${w.company}/notifications/read`,
+          "POST",
+          {
+            ids: row ? [row.id] : [],
+          },
+        );
         if (!current()) return;
         await w.refresh("attention");
       }
       if (!current()) return;
       if (row?.expenseId)
-        router.push({ pathname: "/expense/[id]", params: { id: row.expenseId, company: w.company } });
+        router.push({
+          pathname: "/expense/[id]",
+          params: { id: row.expenseId, company: w.company },
+        });
       else if (row?.taskId)
-        router.push({ pathname: "/task/[id]", params: { id: row.taskId, company: w.company } });
+        router.push({
+          pathname: "/task/[id]",
+          params: { id: row.taskId, company: w.company },
+        });
     } catch (e) {
-      if (current()) setError(e instanceof Error ? e.message : "Unable to update notifications.");
+      if (current())
+        setError(
+          e instanceof Error ? e.message : "Unable to update notifications.",
+        );
     } finally {
       pending.current = false;
-      if (active.current) setBusy(false);
+      if (active.current) setReading(null);
     }
   }
   return (
-    <Surface>
-      <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-        Workspace notifications
-      </Text>
-      <FilterBar
-        label="Workspace notification filter"
-        value={filter}
-        options={[
-          { value: "all", label: "All notifications" },
-          { value: "unread", label: `Unread (${unread.length})` },
-        ]}
-        onChange={setFilter}
+    <View style={inboxStyles.section}>
+      <View style={inboxStyles.toolbar}>
+        <Action
+          title="All"
+          selected={filter === "all"}
+          onPress={() => setFilter("all")}
+        />
+        <Action
+          title={`Unread (${unread.length})`}
+          selected={filter === "unread"}
+          onPress={() => setFilter("unread")}
+        />
+        {(unread.length > 0 || reading === "all") && (
+          <Action
+            title={reading === "all" ? "Marking as read…" : "Mark all read"}
+            accessibilityLabel="Mark all notifications read"
+            quiet
+            busy={reading === "all"}
+            disabled={reading !== null}
+            onPress={() => void open()}
+          />
+        )}
+      </View>
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {shown.length ? (
+        <View style={inboxStyles.feed}>
+          {shown.map((row, index) => {
+            const destination = row.expenseId
+              ? "expense"
+              : row.taskId
+                ? "task"
+                : "";
+            return (
+              <InboxUpdateRow
+                key={row.id}
+                title={row.title}
+                body={row.body}
+                time={updateTime(row.createdAt)}
+                read={row.read}
+                last={index === shown.length - 1}
+                disabled={reading !== null}
+                busy={reading === row.id}
+                onPress={
+                  destination || !row.read ? () => void open(row) : undefined
+                }
+                hint={
+                  destination
+                    ? `Opens the ${destination}`
+                    : "Marks this notification as read"
+                }
+              />
+            );
+          })}
+        </View>
+      ) : (
+        <EmptyState
+          title={
+            filter === "unread" ? "You're caught up" : "No notifications yet"
+          }
+          description={
+            filter === "unread"
+              ? "You have no unread notifications."
+              : "Workspace notifications will appear here."
+          }
+        />
+      )}
+    </View>
+  );
+}
+
+function ChatUpdates() {
+  const w = useWorkspace();
+  const [opening, setOpening] = useState("");
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const active = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  const events = w.foreground ? (w.inbox ?? []) : [];
+
+  async function open(event: (typeof events)[number]) {
+    if (pending.current || !w.foreground) return;
+    pending.current = true;
+    setOpening(event.eventId);
+    setError("");
+    const generation = client.generation;
+    const current = () => active.current && generation === client.generation;
+    try {
+      if (!event.read) {
+        await client.request(
+          `/companies/${w.company}/communication/inbox/${event.eventId}/ack`,
+          "POST",
+          {},
+        );
+      }
+      if (!current()) return;
+      w.select(event.conversationId);
+      router.push({
+        pathname: "/chat/[id]",
+        params: { id: event.conversationId, company: w.company },
+      });
+    } catch (e) {
+      if (current())
+        setError(
+          e instanceof Error ? e.message : "Unable to open the conversation.",
+        );
+    } finally {
+      pending.current = false;
+      if (active.current) setOpening("");
+    }
+  }
+
+  if (!events.length) {
+    return (
+      <EmptyState
+        title="No chat updates yet"
+        description="New messages and conversation changes will appear here."
       />
-      <Action
-        title="Mark all read"
-        busy={busy}
-        disabled={!unread.length}
-        onPress={() => void open()}
-      />
-      {!!error && (
+    );
+  }
+  return (
+    <View style={inboxStyles.section}>
+      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      <View style={inboxStyles.feed}>
+        {events.map((event, index) => {
+          const conversation = w.conversations.find(
+            (entry) => entry.id === event.conversationId,
+          );
+          return (
+            <InboxUpdateRow
+              key={event.eventId}
+              title={
+                conversation
+                  ? conversationName(conversation, w.work?.people ?? [])
+                  : "Conversation"
+              }
+              body={updateLabel(event.kind)}
+              time={updateTime(event.createdAt)}
+              read={event.read}
+              last={index === events.length - 1}
+              disabled={!!opening}
+              busy={opening === event.eventId}
+              onPress={() => void open(event)}
+              hint="Opens the conversation"
+            />
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function InboxUpdateRow({
+  title,
+  body,
+  time,
+  read,
+  last,
+  disabled,
+  busy,
+  onPress,
+  hint,
+}: {
+  title: string;
+  body: string;
+  time: string;
+  read: boolean;
+  last: boolean;
+  disabled: boolean;
+  busy: boolean;
+  onPress?: () => void;
+  hint: string;
+}) {
+  const label = [title, body, time, !read && "Unread"]
+    .filter(Boolean)
+    .join(". ");
+  const rowStyle = [
+    inboxStyles.update,
+    read && inboxStyles.readUpdate,
+    !last && inboxStyles.divider,
+  ];
+  const content = (
+    <>
+      <View style={inboxStyles.marker} importantForAccessibility="no">
+        {!read && <View style={inboxStyles.unreadDot} />}
+      </View>
+      <View style={inboxStyles.updateText}>
+        <Text style={[mobileUI.recordTitle, !read && inboxStyles.unreadTitle]}>
+          {title}
+        </Text>
+        {!!body && <Text style={copyStyle.text}>{body}</Text>}
+        {!!time && <Text style={inboxStyles.timestamp}>{time}</Text>}
+      </View>
+      {!!onPress && (
         <Text
-          style={ui.error}
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
+          accessible={false}
+          importantForAccessibility="no"
+          style={inboxStyles.chevron}
         >
-          {error}
+          ›
         </Text>
       )}
-      {!shown.length && <Text style={mobileUI.secondary}>No notifications in this view.</Text>}
-      {shown.map((row) => (
-        <Pressable
-          key={row.id}
-          accessibilityRole="button"
-          accessibilityLabel={[row.title, row.body, !row.read && "Unread"]
-            .filter(Boolean)
-            .join(". ")}
-          accessibilityState={{
-            disabled: busy || (row.read && !row.taskId && !row.expenseId),
-          }}
-          disabled={busy || (row.read && !row.taskId && !row.expenseId)}
-          onPress={() => void open(row)}
-          style={({ pressed }) => [
-            inboxStyles.update,
-            row.read && inboxStyles.readUpdate,
-            pressed && inboxStyles.pressed,
-          ]}
-        >
-          <Text style={mobileUI.recordTitle}>{row.title}</Text>
-          <Text style={copyStyle.text}>{row.body}</Text>
-          <Text style={mobileUI.secondary}>{updateTime(row.createdAt)}</Text>
-        </Pressable>
-      ))}
-    </Surface>
+    </>
+  );
+  if (!onPress)
+    return (
+      <View accessible accessibilityLabel={label} style={rowStyle}>
+        {content}
+      </View>
+    );
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={hint}
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [...rowStyle, pressed && inboxStyles.pressed]}
+    >
+      {content}
+    </Pressable>
   );
 }
 
@@ -775,19 +955,49 @@ function AttentionAction({
 }
 
 const inboxStyles = StyleSheet.create({
+  views: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  viewButton: { flexGrow: 1, flexBasis: 96, maxWidth: "100%" },
+  section: { gap: space.sm },
+  toolbar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.sm,
+  },
+  feed: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: metrics.panelRadius,
+    overflow: "hidden",
+  },
   update: {
     backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    borderStartWidth: 3,
-    borderStartColor: colors.accent,
+    flexDirection: "row",
+    alignItems: "flex-start",
     minHeight: metrics.touch,
-    padding: space.md,
-    gap: space.xs,
+    padding: space.lg,
+    gap: space.md,
   },
-  readUpdate: {
-    backgroundColor: colors.surfaceMuted,
-    borderStartColor: colors.surfaceMuted,
+  divider: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  readUpdate: { backgroundColor: colors.surfaceMuted },
+  marker: { width: 8, paddingTop: space.sm },
+  unreadDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.accent,
+  },
+  unreadTitle: { fontWeight: "700" },
+  updateText: { flex: 1, minWidth: 0, gap: space.xs },
+  timestamp: {
+    fontSize: typeScale.meta,
+    lineHeight: leading.meta,
+    color: colors.secondary,
+  },
+  chevron: {
+    color: colors.secondary,
+    fontSize: typeScale.title,
+    lineHeight: leading.title,
   },
   pressed: { backgroundColor: colors.accentSoft },
   field: { gap: space.xs },

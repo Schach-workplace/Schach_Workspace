@@ -12,10 +12,14 @@ tags: [smoke, search]
 - assertVisible: No matching conversations
 - tapOn: Clear filters
 - assertNotVisible: No matching conversations
-- tapOn: Inbox
-- assertVisible: Action required
-- tapOn: Updates
-- assertVisible: Workspace notifications
+- tapOn:
+    id: workspace-tab-inbox
+- assertVisible: Notifications
+- assertVisible: 'Unread \(\d+\)'
+- tapOn: Action required
+- assertVisible: Status
+- tapOn: Chat updates
+- assertNotVisible: 'Unread \(\d+\)'
 - tapOn: More
 - assertVisible: Explore your workspace
 - tapOn: '(Search modules|Search by name or activity)'

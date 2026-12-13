@@ -3,6 +3,7 @@ import { RefreshControl, ScrollView } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Page, useWorkspace } from "../../Workspace";
 import AttentionInbox from "../../AttentionInbox";
+import { mobileUI } from "../../MobileUI";
 export default function Inbox() {
   const w = useWorkspace();
   const [refreshing, setRefreshing] = useState(false);
@@ -36,6 +37,8 @@ export default function Inbox() {
   return (
     <Page scroll={false}>
       <ScrollView
+        contentContainerStyle={mobileUI.listContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={pull} />
         }
