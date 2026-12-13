@@ -138,6 +138,7 @@ export default function NativeConversation() {
   const historyLane = useRef<Promise<void> | null>(null);
   const [olderBusy, setOlderBusy] = useState(false);
   const atBottom = useRef(false);
+  const historySize = useRef({ content: 0, viewport: 0 });
   const first = useRef(true);
   const restorePosition = useRef(true);
   const [viewport] = useState(() => new ConversationViewport());
@@ -153,6 +154,9 @@ export default function NativeConversation() {
     viewport.reset();
     restorePosition.current = true;
     first.current = true;
+    atBottom.current = false;
+    viewed.current = 0;
+    historySize.current.content = 0;
   }, [root, w.foreground, viewport]);
   function restoreAnchor() {
     const p = readHistoryPosition(draftScope);
@@ -520,6 +524,14 @@ export default function NativeConversation() {
       clear(e as Error);
     }
   }
+  function acknowledgeIfHistoryFits() {
+    const { content, viewport: height } = historySize.current;
+    if (!target && !restorePosition.current && content > 0 && content <= height) {
+      // A short history is already at the end and may never emit onScroll.
+      atBottom.current = true;
+      void acknowledge();
+    }
+  }
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: { item: Message }[] }) => {
       viewed.current = Math.max(
@@ -679,6 +691,10 @@ export default function NativeConversation() {
             keyboardShouldPersistTaps="handled"
             viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
             onViewableItemsChanged={onViewableItemsChanged}
+            onLayout={(e) => {
+              historySize.current.viewport = e.nativeEvent.layout.height;
+              acknowledgeIfHistoryFits();
+            }}
             onScroll={(e) => {
               const s = e.nativeEvent;
               atBottom.current =
@@ -699,7 +715,8 @@ export default function NativeConversation() {
               }
             }}
             scrollEventThrottle={16}
-            onContentSizeChange={() => {
+            onContentSizeChange={(_width, height) => {
+              historySize.current.content = height;
               const p = readHistoryPosition(draftScope);
               if (
                 restorePosition.current &&
@@ -722,6 +739,7 @@ export default function NativeConversation() {
                 historyView.current?.scrollToEnd({ animated: false });
                 first.current = false;
               }
+              acknowledgeIfHistoryFits();
             }}
             onScrollToIndexFailed={(info) => {
               historyView.current?.scrollToOffset({

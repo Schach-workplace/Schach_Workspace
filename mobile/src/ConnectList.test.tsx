@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement, Children } from "react";
+import { act, createElement, Children, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import ConnectList from "./ConnectList";
@@ -19,27 +19,37 @@ const ws = vi.hoisted(() => ({
   request: async (_path: string): Promise<unknown> => ({ conversations: [] }),
   refresh: (() => Promise.resolve()) as () => Promise<void>,
   conversations: [] as any[],
+  focused: true,
   selected: vi.fn(),
   setError: (() => {}) as (message: string) => void,
 }));
-vi.mock("./Workspace", () => ({
-  Page: container,
-  useWorkspace: () => ({
-    refresh: () => ws.refresh(),
-    company: "c",
-    foreground: true,
-    session: { user: { id: "u" } },
-    conversations: ws.conversations,
-    select: ws.selected,
-    work: {
-      me: { role: "admin" },
-      people: [{ id: "v", name: "Sam", active: true, role: "admin" }],
-    },
-    setError: (m: string) => ws.setError(m),
-  }),
-}));
+vi.mock("./Workspace", () => {
+  const setError = (message: string) => ws.setError(message);
+  return {
+    Page: container,
+    useWorkspace: () => ({
+      refresh: () => ws.refresh(),
+      company: "c",
+      foreground: true,
+      session: { user: { id: "u" } },
+      conversations: ws.conversations,
+      select: ws.selected,
+      work: {
+        me: { role: "admin" },
+        people: [{ id: "v", name: "Sam", active: true, role: "admin" }],
+      },
+      setError,
+    }),
+  };
+});
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
-vi.mock("expo-router", () => ({ router: { push: nav.push } }));
+vi.mock("expo-router", () => ({
+  router: { push: nav.push },
+  useFocusEffect: (effect: () => void | (() => void)) => {
+    const focused = ws.focused;
+    useEffect(() => (focused ? effect() : undefined), [effect, focused]);
+  },
+}));
 vi.mock("./ConnectUI", () => ({
   ui: {},
   Sheet: container,
@@ -202,6 +212,41 @@ it("keeps discovery controls and secondary navigation inside the scrollable conv
     ).toBeTruthy();
     expect(list.textContent).toContain("Search & saved messages");
   } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows the sent message preview and refreshes unread counts on returning to Chats", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = [
+    { id: "dm", kind: "dm", peerId: "v" },
+    { id: "group", kind: "group", title: "Delivery" },
+  ];
+  let unread = 1;
+  ws.request = vi.fn(async () => ({
+    conversations: [
+      { conversationId: "dm", unread: 0, latestSenderId: "u", latestText: "Sent the checklist" },
+      { conversationId: "group", unread, latestSenderId: "v", latestText: "Ready to review" },
+    ],
+  }));
+  try {
+    await act(async () => root.render(<ConnectList />));
+    expect(host.querySelector('[aria-label="Sam, You: Sent the checklist"]')).toBeTruthy();
+    expect(host.querySelector('[aria-label="Delivery, 1 unread message, Ready to review"]')).toBeTruthy();
+    ws.focused = false;
+    await act(async () => root.render(<ConnectList />));
+    unread = 0;
+    ws.focused = true;
+    await act(async () => root.render(<ConnectList />));
+    expect(host.querySelector('[aria-label="Delivery, Ready to review"]')).toBeTruthy();
+    expect(host.textContent).toContain("0 with unread messages");
+  } finally {
+    ws.focused = true;
+    ws.conversations = [];
+    ws.request = previous;
     await act(async () => root.unmount());
   }
 });

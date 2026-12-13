@@ -57,11 +57,13 @@ export function ConversationTools({
 }
 // Scoped presentation: no permission, cache, send or publication behavior lives here.
 export const connectStyle = {
-  heading: {
-    paddingVertical: space.lg,
-    gap: space.xs,
-    flexShrink: 1,
-    minWidth: 0,
+  listHeading: {
+    paddingTop: space.lg,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
   } as ViewStyle,
   title: {
     fontSize: typeScale.heading,

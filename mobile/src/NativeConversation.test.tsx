@@ -367,6 +367,20 @@ it("uses stable virtual list IDs and acknowledges the highest viewed sequence on
   expect(state.reads).toEqual([40, 100]);
 });
 
+it("acknowledges a visible first message in a short chat without a scroll event", async () => {
+  state.rows = [{
+    id: "m1", sequence: 1, revision: 1, body: "Ready to review",
+    senderId: "peer", createdAt: "2026-10-10T12:00:00Z",
+    removed: false, replyToId: "", mediaIds: [],
+  }];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => state.list.onContentSizeChange(320, 100));
+  await act(async () => state.list.onViewableItemsChanged({ viewableItems: [{ item: state.rows[0] }] }));
+  expect(state.reads).toEqual([]);
+  await act(async () => state.list.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+  expect(state.reads).toEqual([1]);
+});
+
 it("restores a relative native anchor after fresh wrapped row heights change", async () => {
   const scope = {
     serverOrigin: "https://fixture.test",

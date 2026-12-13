@@ -92,6 +92,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     favicon: "./assets/favicon.png",
   },
   plugins: [
+    ["expo-dev-client", { toolsButton: false }],
     ["expo-status-bar", { style: "dark" }],
     ["expo-secure-store", { configureAndroidBackup: true }],
     [

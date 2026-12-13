@@ -1,5 +1,5 @@
 import { connectStyle } from "./ConnectPresentation";
-import { useEffect, useEffectEvent, useState, useRef } from "react";
+import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
 import {
   FlatList,
   RefreshControl,
@@ -8,12 +8,20 @@ import {
   View,
   Pressable,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
 import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+
+type ConversationSummary = {
+  conversationId: string;
+  unread: number;
+  latestText?: string;
+  latestSenderId?: string;
+};
+
 export function conversationName(
   c: Conversation,
   people: { id: string; name: string }[],
@@ -44,37 +52,58 @@ function List() {
   const [filter, setFilter] = useState("all");
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState(false);
-  const [attention, setAttention] = useState<Record<string, number>>({});
+  const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
   const [refreshing, setRefreshing] = useState(false);
   const canStartConversation = !!w.work && w.work.me.role !== "viewer";
   const alive = useRef(true);
+  const refreshSummaries = useRef<(() => Promise<void>) | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
-  const checkAttention = useEffectEvent(
-    () =>
-      void client
-        .request<{
-          conversations: { conversationId: string; unread: number }[];
-        }>(`/companies/${w.company}/communication/attention`)
-        .then((v) =>
-          setAttention(
-            Object.fromEntries(
-              v.conversations.map((c) => [c.conversationId, c.unread]),
-            ),
-          ),
-        )
-        .catch((e) => w.setError(e.message)),
+  const { company, foreground, setError } = w;
+  const conversationIds = w.conversations.map((c) => c.id).join(",");
+  useFocusEffect(
+    useCallback(() => {
+      if (!company || !foreground || !conversationIds) return;
+      let disposed = false;
+      let loading = false;
+      const ids = conversationIds.split(",");
+      async function checkAttention() {
+        if (disposed || loading) return;
+        loading = true;
+        try {
+          const rows: ConversationSummary[] = [];
+          for (let i = 0; i < ids.length && !disposed; i += 100) {
+            const query = encodeURIComponent(ids.slice(i, i + 100).join(","));
+            const page = await client.request<{ conversations: ConversationSummary[] }>(
+              `/companies/${company}/communication/attention?conversationIds=${query}`,
+            );
+            rows.push(...page.conversations);
+          }
+          if (!disposed)
+            setSummaries(Object.fromEntries(rows.map((row) => [row.conversationId, row])));
+        } catch (e) {
+          if (!disposed) {
+            setSummaries({});
+            setError((e as Error).message);
+          }
+        } finally {
+          loading = false;
+        }
+      }
+      refreshSummaries.current = checkAttention;
+      void checkAttention();
+      const timer = setInterval(() => void checkAttention(), 15000);
+      return () => {
+        disposed = true;
+        refreshSummaries.current = null;
+        clearInterval(timer);
+      };
+    }, [company, foreground, conversationIds, setError]),
   );
-  useEffect(() => {
-    if (!w.company || !w.foreground) return;
-    void Promise.resolve().then(() => checkAttention());
-    const timer = setInterval(() => checkAttention(), 15000);
-    return () => clearInterval(timer);
-  }, [w.company, w.foreground]);
   // Pull-to-refresh reuses the workspace reload, which re-reads the current
   // company's conversation pages and drops results after a company/session
   // change. This list is keyed by company, so a stale completion never lands.
@@ -83,6 +112,7 @@ function List() {
     setRefreshing(true);
     try {
       await w.refresh();
+      if (alive.current) await refreshSummaries.current?.();
     } catch (e) {
       if (alive.current) w.setError((e as Error).message);
     } finally {
@@ -97,14 +127,15 @@ function List() {
     });
   }
   const query = q.trim().toLowerCase();
-  const unreadCount = Object.values(attention).filter((n) => n > 0).length;
+  const unread = (id: string) => summaries[id]?.unread ?? 0;
+  const unreadCount = w.conversations.filter((c) => unread(c.id) > 0).length;
   const rows = w.conversations.filter(
     (c) =>
       conversationName(c, w.work?.people ?? [])
         .toLowerCase()
         .includes(query) &&
       (filter === "all" ||
-        (filter === "unread" && (attention[c.id] ?? 0) > 0) ||
+        (filter === "unread" && unread(c.id) > 0) ||
         (filter === "channels" && c.kind === "channel") ||
         (filter === "chats" && c.kind !== "channel")),
   );
@@ -113,15 +144,10 @@ function List() {
       <FlatList
         ListHeaderComponent={
           <View style={copyStyle.stack}>
-            <View style={ui.header}>
-              <View style={connectStyle.heading}>
-                <Text accessibilityRole="header" style={connectStyle.title}>
-                  Connect
-                </Text>
-                <Text style={ui.subtitle}>
-                  People, teams and company channels
-                </Text>
-              </View>
+            <View style={connectStyle.listHeading}>
+              <Text accessibilityRole="header" style={connectStyle.title}>
+                Connect
+              </Text>
               {canStartConversation && (
                 <Action
                   primary
@@ -179,51 +205,54 @@ function List() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
-        renderItem={({ item: c }) => (
-          <Pressable
-            key={c.id}
-            accessibilityRole="button"
-            accessibilityLabel={
-              conversationName(c, w.work?.people ?? []) +
-              ((attention[c.id] ?? 0) > 0
-                ? `, ${attention[c.id]} unread ${attention[c.id] === 1 ? "message" : "messages"}`
-                : "")
-            }
-            onPress={() => open(c.id)}
-            style={[
-              ui.conversation,
-              connectStyle.conversation,
-              (attention[c.id] ?? 0) > 0 && connectStyle.unread,
-            ]}
-          >
-            <PersonAvatar
-              name={
-                c.kind === "channel"
-                  ? "#"
-                  : conversationName(c, w.work?.people ?? [])
+        renderItem={({ item: c }) => {
+          const summary = summaries[c.id];
+          const count = unread(c.id);
+          const name = conversationName(c, w.work?.people ?? []);
+          const text = summary?.latestText?.trim().replace(/\s+/g, " ");
+          const latest =
+            !c.archived && summary?.latestSenderId
+              ? `${summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
+              : "";
+          const subtitle = c.archived
+            ? "Archived"
+            : latest ||
+              (c.kind === "dm"
+                ? "Direct message"
+                : c.public
+                  ? "Company channel"
+                  : c.kind === "channel"
+                    ? "Private channel"
+                    : "Private group");
+          return (
+            <Pressable
+              key={c.id}
+              accessibilityRole="button"
+              accessibilityLabel={
+                name +
+                (count > 0
+                  ? `, ${count} unread ${count === 1 ? "message" : "messages"}`
+                  : "") +
+                (latest ? `, ${latest}` : "")
               }
-            />
-            <View style={connectStyle.conversationText}>
-              <Text style={ui.name}>
-                {conversationName(c, w.work?.people ?? [])}
-              </Text>
-              <Text style={ui.subtitle}>
-                {c.archived
-                  ? "Archived"
-                  : c.kind === "dm"
-                    ? "Direct message"
-                    : c.public
-                      ? "Company channel"
-                      : c.kind === "channel"
-                        ? "Private channel"
-                        : "Private group"}
-              </Text>
-            </View>
-            {(attention[c.id] ?? 0) > 0 && (
-              <Text style={ui.badge}>{attention[c.id]}</Text>
-            )}
-          </Pressable>
-        )}
+              onPress={() => open(c.id)}
+              style={[
+                ui.conversation,
+                connectStyle.conversation,
+                count > 0 && connectStyle.unread,
+              ]}
+            >
+              <PersonAvatar name={c.kind === "channel" ? "#" : name} />
+              <View style={connectStyle.conversationText}>
+                <Text style={ui.name}>{name}</Text>
+                <Text style={ui.subtitle} numberOfLines={1}>
+                  {subtitle}
+                </Text>
+              </View>
+              {count > 0 && <Text style={ui.badge}>{count}</Text>}
+            </Pressable>
+          );
+        }}
         ListFooterComponent={
           <View style={copyStyle.stack}>
             {!rows.length && (

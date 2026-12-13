@@ -127,7 +127,7 @@ All routes below are relative to `/companies/:cid`, with current active company 
 | POST `/conversations/:id/messages/:mid/pin`, GET `/conversations/:id/pins` | Management `{expectedRevision,pinned}`; only readable pins appear. |
 | POST `/conversations/:id/read` | `{sequence}`; monotonic current history/read cursor. |
 | POST `/conversations/:id/messages/:mid/save`, GET `/communication/saved` | Owner-private `{saved,remindAt?}` absolute-offset reminder; authorized projections on every read. |
-| GET `/communication/attention`, `/communication/inbox` | Current authorized unread counts and opaque event targets. POST `/communication/inbox/:event/ack` acknowledges only the caller's event. |
+| GET `/communication/attention`, `/communication/inbox` | Current authorized incoming unread counts and opaque event targets. The attention endpoint accepts up to 100 comma-separated `conversationIds` to fetch caller-visible summaries with the latest non-removed message preview. POST `/communication/inbox/:event/ack` acknowledges only the caller's event. |
 | POST `/devices/:device/preferences` | Owned current-session registration `{muted,mentionsOnly,timezone,quietStart,quietEnd}`; IANA zone and paired HH:MM quiet boundaries. |
 
 ### Explicit publication into work

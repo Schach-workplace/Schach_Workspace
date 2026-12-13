@@ -133,3 +133,28 @@ func TestCompanyReactivationDoesNotRestorePrivateHistory(t *testing.T) {
 		t.Fatalf("private membership restored %d", st)
 	}
 }
+
+func TestConversationSummariesShowAuthorizedPreviewsAndIncomingUnread(t *testing.T) {
+	s, founder, cid, owner, memberID, member := conversationFixture(t)
+	id := newConversation(t, s, founder, cid, []string{owner, memberID}, "group")
+	private := newConversation(t, s, founder, cid, []string{owner}, "group")
+	sendMessage(t, s, founder, cid, private, "private", "Private note")
+	sendMessage(t, s, founder, cid, id, "incoming", "Incoming message")
+	sendMessage(t, s, member, cid, id, "outgoing", "Sent the checklist")
+	url := "/api/companies/" + cid + "/communication/attention?conversationIds=" + id + "," + private
+	check := func(unread float64) {
+		t.Helper()
+		data := financeOK(t, s, "GET", url, nil, member)
+		rows := data["conversations"].([]any)
+		if len(rows) != 1 {
+			t.Fatalf("expected one visible conversation, got %v", rows)
+		}
+		row := rows[0].(map[string]any)
+		if row["conversationId"] != id || row["unread"] != unread || row["latestText"] != "Sent the checklist" || row["latestSenderId"] != memberID {
+			t.Fatalf("unexpected summary %v", row)
+		}
+	}
+	check(1)
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/conversations/"+id+"/read", map[string]any{"sequence": 2}, member)
+	check(0)
+}

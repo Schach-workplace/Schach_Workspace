@@ -172,10 +172,34 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		ConversationID string `json:"conversationId"`
 		Unread         int64  `json:"unread"`
 		ReadSequence   int64  `json:"readSequence"`
+		LatestText     string `json:"latestText,omitempty"`
+		LatestSenderID string `json:"latestSenderId,omitempty"`
+	}
+	var ids []string
+	if raw := r.URL.Query().Get("conversationIds"); raw != "" {
+		ids = strings.Split(raw, ",")
+		if len(ids) > 100 {
+			return invalid("Request up to 100 conversation summaries at a time.")
+		}
 	}
 	rows := []Attention{}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		return tx.Table("conversations c").Select("c.id AS conversation_id,COALESCE(cm.read_sequence,0) AS read_sequence,COUNT(m.id) AS unread").Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sequence>COALESCE(cm.read_sequence,0) AND (c.public=? OR m.sequence>=cm.history_from_sequence)", false, true).Where("c.company_id=? AND (c.public=? OR cm.active=?)", a.CompanyID, true, true).Group("c.id,cm.read_sequence").Order("c.id").Limit(100).Scan(&rows).Error
+		q := tx.Table("conversations c").
+			Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).
+			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (c.public=? OR m.sequence>=cm.history_from_sequence)", false, a.UserID, true).
+			Where("c.company_id=? AND (c.public=? OR cm.active=?)", a.CompanyID, true, true)
+		columns := "c.id AS conversation_id,COALESCE(cm.read_sequence,0) AS read_sequence,COUNT(m.id) AS unread"
+		group := "c.id,cm.read_sequence"
+		if len(ids) > 0 {
+			// Match the conversation history boundary for newly added members.
+			q = q.Where("c.id IN ?", ids).Joins(`LEFT JOIN messages latest ON latest.id = (
+				SELECT p.id FROM messages p WHERE p.company_id=c.company_id AND p.conversation_id=c.id
+				AND p.removed=? AND (c.public=? OR p.sequence>=cm.history_from_sequence)
+				ORDER BY p.sequence DESC LIMIT 1)`, false, true)
+			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id"
+			group += ",latest.body,latest.sender_id"
+		}
+		return q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error
 	})
 	if e != nil {
 		return e
