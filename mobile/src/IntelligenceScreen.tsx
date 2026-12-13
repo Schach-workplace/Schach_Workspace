@@ -35,6 +35,14 @@ import IntelligenceDraftReview from "./IntelligenceDraftReview";
 import { canonicalSelection } from "../../shared/intelligence/selection";
 import { copy as copyStyle } from "./copy";
 import { ScreenHeading, SectionHeading, StatusNotice } from "./MobileUI";
+
+const operationOptions = [
+  { id: "summary", name: "Summarize selected sources" },
+  { id: "transcript", name: "Transcribe selected audio" },
+  { id: "action_draft", name: "Suggest reviewed actions" },
+  { id: "report_explanation", name: "Explain selected facts" },
+] as const satisfies readonly { id: IntelligenceOperation; name: string }[];
+
 export default function IntelligenceScreen({
   choices = [],
   initialOperation = "summary",
@@ -70,6 +78,15 @@ export default function IntelligenceScreen({
   const capabilities = useExecutionRead<IntelligenceCapabilities>(
     "/intelligence/capabilities",
   );
+  const operations = capabilities.ready
+    ? capabilities.data?.operations
+    : undefined;
+  const availableOptions = operationOptions.filter(
+    ({ id }) => operations?.[id] === true,
+  );
+  const operationAvailable = operations?.[operation] === true;
+  const capabilityWithdrawn =
+    !!capabilities.denied || (!!operations && !operationAvailable);
   const history = useExecutionRead<{ jobs: IntelligenceJob[] }>(
     "/intelligence/jobs",
   );
@@ -128,6 +145,7 @@ export default function IntelligenceScreen({
     w.recordEpoch,
     !!sourceRead?.denied,
     !!sourceRead && !!selectedReport.error,
+    capabilityWithdrawn,
   ]);
   const sourceBinding =
     selectedReport.ready && selectedReport.data
@@ -166,6 +184,7 @@ export default function IntelligenceScreen({
   const sourcesCurrent =
     w.foreground && !!w.work && !sourceRead?.denied && reportProofReady;
   const previewCurrent =
+    operationAvailable &&
     sourcesCurrent &&
     preview &&
     (!sourceRead ||
@@ -202,7 +221,13 @@ export default function IntelligenceScreen({
     };
   }, [previewOwner, scope, workspaceReady]);
   async function inspect() {
-    if (!sourcesCurrent || !reportProofCurrent() || !selected.length) return;
+    if (
+      !operationAvailable ||
+      !sourcesCurrent ||
+      !reportProofCurrent() ||
+      !selected.length
+    )
+      return;
     const captured = scope;
     const serial = revision.current;
     const generation = client.generation;
@@ -282,31 +307,57 @@ export default function IntelligenceScreen({
     }
   }
   const result = job.ready ? job.data : undefined;
+  let availabilityMessage = "";
+  if (capabilities.error) {
+    availabilityMessage =
+      "Could not check local assistance availability. Try checking again.";
+  } else if (!operations) {
+    availabilityMessage = "Checking local assistance availability…";
+  } else if (!availableOptions.length) {
+    availabilityMessage =
+      "No verified local models are available on this Workspace server. Ask your administrator to check the local model setup.";
+  } else if (!operationAvailable) {
+    availabilityMessage =
+      "This operation is unavailable. Choose an available operation to continue.";
+  }
   return (
     <View style={{ gap: 12 }}>
       <ScreenHeading
         title="Local assistance"
         description={
-          capabilities.data?.notice ??
-          "Choose the sources you want the app to review."
+          availabilityMessage ? undefined : capabilities.data?.notice
         }
       />
+      {availabilityMessage && (
+        <StatusNotice
+          tone={capabilities.error ? "error" : "neutral"}
+          action={
+            !availableOptions.length && (capabilities.error || !!operations) ? (
+              <Action
+                title="Check availability again"
+                disabled={!workspaceReady || capabilities.loading}
+                onPress={capabilities.retry}
+              />
+            ) : undefined
+          }
+        >
+          {availabilityMessage}
+        </StatusNotice>
+      )}
       <ReportChoice
         label="Operation"
         value={operation}
-        options={[
-          { id: "summary", name: "Summarize selected sources" },
-          { id: "transcript", name: "Transcribe selected audio" },
-          { id: "action_draft", name: "Suggest reviewed actions" },
-          { id: "report_explanation", name: "Explain selected facts" },
-        ]}
+        options={
+          availableOptions.length ? availableOptions : [...operationOptions]
+        }
+        disabled={!workspaceReady || !availableOptions.length}
         onChange={(v) => setOperation(v as IntelligenceOperation)}
       />
       <IntelligenceSelection
         choices={currentChoices}
         selected={selected}
         onChange={setSelected}
-        disabled={!w.foreground || busy}
+        disabled={!workspaceReady || !operationAvailable || busy}
       />
       {sourceRead && selected.length > 0 && (
         <>
@@ -320,6 +371,7 @@ export default function IntelligenceScreen({
             title="Choose latest report facts"
             disabled={
               !w.foreground ||
+              !operationAvailable ||
               !sourceRead.ready ||
               sourceRead.denied ||
               !choices.length
@@ -333,10 +385,7 @@ export default function IntelligenceScreen({
         primary={!previewCurrent}
         busy={busy}
         disabled={
-          !sourcesCurrent ||
-          busy ||
-          !selected.length ||
-          !capabilities.data?.operations[operation]
+          !sourcesCurrent || busy || !selected.length || !operationAvailable
         }
         onPress={() => void inspect()}
       />

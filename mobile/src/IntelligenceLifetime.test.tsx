@@ -215,6 +215,8 @@ let reportHold: boolean,
   rawDenied: boolean,
   previewHold: boolean,
   enqueueLoss: boolean;
+let operationCapabilities: Record<string, boolean>;
+let capabilityError: boolean;
 let reportWaiters: Waiter[], rawWaiters: Waiter[], previewWaiters: Waiter[];
 let enqueues: any[], inspections: any[];
 let reportSequence: number, latestSnapshot: string;
@@ -347,6 +349,12 @@ beforeEach(() => {
   previewWaiters = [];
   enqueues = [];
   inspections = [];
+  operationCapabilities = {
+    report_explanation: true,
+    action_draft: true,
+    summary: true,
+  };
+  capabilityError = false;
   vi.spyOn(client, "restore").mockResolvedValue();
   vi.spyOn(client, "request").mockImplementation(
     async (path: string, method?: string, body?: unknown) => {
@@ -398,10 +406,12 @@ beforeEach(() => {
         }
         return { jobId: "job" } as any;
       }
-      if (path.endsWith("/capabilities"))
+      if (path.endsWith("/intelligence/capabilities")) {
+        if (capabilityError) throw Error("Synthetic capability read failure");
         return {
-          operations: { report_explanation: true, action_draft: true },
+          operations: operationCapabilities,
         } as any;
+      }
       if (path.endsWith("/intelligence/jobs")) return { jobs: [] } as any;
       if (path.endsWith("/communication/inbox")) return { events: [] } as any;
       if (path.endsWith("/conversations"))
@@ -422,6 +432,52 @@ afterEach(async () => {
   client.clearGeneration();
   clearAllDrafts();
   clearAllBusinessAttempts();
+});
+
+it("explains capability errors and provides a retry without exposing unavailable operations", async () => {
+  capabilityError = true;
+  await mount(false);
+  expect(container.textContent).toContain(
+    "Could not check local assistance availability",
+  );
+  expect(button("Review selected sources")!.disabled).toBe(true);
+
+  capabilityError = false;
+  operationCapabilities = {};
+  await click("Check availability again");
+  expect(container.textContent).toContain(
+    "No verified local models are available",
+  );
+  expect(button("Operation: Summarize selected sources")!.disabled).toBe(true);
+
+  operationCapabilities = { action_draft: true };
+  await click("Check availability again");
+  expect(container.textContent).toContain("This operation is unavailable");
+  await click("Operation: Choose");
+  expect(button("Suggest reviewed actions")).toBeDefined();
+  expect(button("Transcribe selected audio")).toBeUndefined();
+  expect(button("Summarize selected sources")).toBeUndefined();
+  await click("Suggest reviewed actions");
+  expect(container.textContent).not.toContain("This operation is unavailable");
+});
+
+it("rechecks availability before a new request and requires fresh consent after withdrawal", async () => {
+  await openReport();
+  operationCapabilities = { summary: true };
+  await act(async () => workspace.refresh());
+
+  expect(container.textContent).toContain("This operation is unavailable");
+  expect(button("Generate local result")).toBeUndefined();
+  expect(button("Review selected sources")!.disabled).toBe(true);
+  expect(enqueues).toEqual([]);
+
+  operationCapabilities = { summary: true, report_explanation: true };
+  await act(async () => workspace.refresh());
+  await click("Review selected sources");
+  expect(button("Generate local result")!.disabled).toBe(true);
+  await click("I agree to local processing of these selected sources");
+  await click("Generate local result");
+  expect(enqueues).toHaveLength(1);
 });
 
 it("N2: real report Sheet and original running job survive ordinary Workspace refresh", async () => {
