@@ -1,6 +1,6 @@
 # Native screen inventory
 
-Source baseline `0ad67376d257862e4f258d53e1689d6155536729`, with the AI Chat route added. The Expo Router tree contains **38 TSX files**, comprising **35 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Device coverage is tracked in the [UI/UX audit](UIUX_AUDIT.md).
+The Expo Router tree contains **39 TSX files**, comprising **36 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Device coverage is tracked in the [test report](TEST_REPORT.md).
 
 ## Navigation and scope
 
@@ -16,18 +16,19 @@ All implementation names in this table refer to `mobile/src`.
 | --- | --- | --- |
 | [`/login`](../../mobile/src/app/login.tsx) | `LoginFrame`, `PasswordInput`, `ForgotPassword`, `ConfirmPasswordReset` | Sign-in, optional development server, staged authenticator/recovery code, email reset request and confirmation with pasted link. Active sessions go to Chats. |
 | [`/chats`](../../mobile/src/app/(tabs)/chats.tsx) | `ConnectList`, `ConnectPresentation` | Inbox of authorized conversations, search, mentions, create DM/group/channel, intranet and invitation entry, conversation selection. |
-| [`/work`](../../mobile/src/app/(tabs)/work.tsx) | `WorkScreen`, `ExecutionControls`, `TaskCsv` | Search, status/focus filters, refresh, work tools, task creation, templates and CSV tools. Opens task detail. |
+| [`/work`](../../mobile/src/app/(tabs)/work.tsx) | `WorkScreen`, `ExecutionControls`, `TaskCsv` | Search by title, code and tag, My work, shared task filters, refresh, work tools, task creation, templates and CSV tools. Opens task detail. |
 | [`/inbox`](../../mobile/src/app/(tabs)/inbox.tsx) | `AttentionInbox` | Action queue and workspace updates, filters, unread/read state, next-action review and scoped target navigation. |
 | [`/calls`](../../mobile/src/app/(tabs)/calls.tsx) | `CallRuntime`, `Calls` | Start/join voice or video calls, conversation picker, active/recent calls, unavailable runtime and device permission states. |
 | [`/more`](../../mobile/src/app/(tabs)/more.tsx) | `ModuleDirectory` | Grouped search of modules and Account. Workspace results require current work scope. |
-| [`/account`](../../mobile/src/app/account.tsx) | `AccountScreen`, `ChangePassword`, `MyInvitations` | Push, attention and quiet hours, authorized devices, revocation, password change, MFA, recovery codes, invitations and confirmed sign-out. |
+| [`/account`](../../mobile/src/app/account.tsx) | `AccountScreen`, `AttentionPreferences`, `ChangePassword`, `MyInvitations` | Push, working hours and attention preferences, escalation, quiet hours, authorized devices, revocation, password change, MFA, recovery codes, invitations and confirmed sign-out. |
+| [`/company-settings`](../../mobile/src/app/company-settings.tsx) | `CompanySettingsScreen` | Company details, logo, timezone, currency, fiscal year, company switching and recurring work processing. Company and platform roles control writes. |
 | [`/overview`](../../mobile/src/app/overview.tsx) | `OverviewScreen`, `overviewModel` | Authorized delivery summaries, focus metrics, pulse and recent activity. Mobile projection excludes `member`. |
 | [`/calendar`](../../mobile/src/app/calendar.tsx) | `DeadlineAgendaScreen`, `CalendarExport` | Agenda window, task grouping, time zone, checked calendar-file export. |
 | [`/workload`](../../mobile/src/app/workload.tsx) | `WorkloadScreen`, `peopleCapacity` | Company-time week, owner/department/commitment views, current capacity and load, navigation to scoped detail. |
 | [`/planning`](../../mobile/src/app/planning.tsx) | `PlanningScreen`, `ExecutionControls` | Schedule candidates, dependency impact, conflict resolution, preview, reviewed application. |
 | [`/projects`](../../mobile/src/app/projects.tsx) | `ExecutionControls.NativeProjects` | Authorized project list and project creation where permitted. |
 | [`/project/[id]`](../../mobile/src/app/project/%5Bid%5D.tsx) | `ProjectScreen`, `NativeSchedule` | Project summary/tasks, defaults, schedule and milestone creation/editing/review. |
-| [`/task/[id]`](../../mobile/src/app/task/%5Bid%5D.tsx) | `TaskDetailScreen`, `TaskCollaborationPanel`, `CaptureControl` | Task editing, completion, independent review, attachments, checklist, comments, time, dependencies, schedule and review of evidence. |
+| [`/task/[id]`](../../mobile/src/app/task/%5Bid%5D.tsx) | `TaskDetailScreen`, `TaskFacts`, `TaskCollaborationPanel`, `CaptureControl` | Task metadata, progress and priority, completion, independent review, paged attachments, checklist, comments and time entries, audit trail, dependencies and schedule. |
 | [`/chat/[id]`](../../mobile/src/app/chat/%5Bid%5D.tsx) | `NativeConversation`, `NativeComposer`, `ChatControls`, `Media`, `Structured`, `PublicationSheet`, `LinkedWork` | Conversation history, read/write capability, retrying composer, mentions, replies, threads, search, moderation, attachments, calls and reviewed conversion or publication. |
 | [`/ai-chat`](../../mobile/src/app/ai-chat.tsx) | `AiChatScreen` | Shared workspace launcher, project scope, people mentions, permission-checked task sources and links to existing workflows. Closing or changing scope clears the conversation. |
 | [`/team-requests`](../../mobile/src/app/team-requests.tsx) | `WorkRequestsScreen` | Team request form, filters, triage, scheduled acceptance, decline and withdraw. |

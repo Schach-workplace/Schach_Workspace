@@ -21,6 +21,22 @@ import NativeMedia from "./Media";
 import { useWorkspace, type NativeExpense } from "./Workspace";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+import { formatWorkDate } from "./workDates";
+import { confirmAction } from "./confirmAction";
+import type { TaskPerson } from "./TaskFacts";
+
+type ExpenseHistory = {
+  id: string;
+  userId: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+};
+type ExpenseDetail = {
+  expense: NativeExpense;
+  people?: TaskPerson[];
+  financeEvents?: ExpenseHistory[];
+};
 
 // These values match the accepted methods in the expense transition API.
 const paymentMethods = [
@@ -54,7 +70,7 @@ export default function ExpenseDecision(props: {
   ].join(":");
   const [loaded, setLoaded] = useState<{
     scope: string;
-    expense: NativeExpense;
+    detail: ExpenseDetail;
   } | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -66,14 +82,14 @@ export default function ExpenseDecision(props: {
         setError("");
       }
     });
-    readNativeDetail<{ expense: NativeExpense }>(
+    readNativeDetail<ExpenseDetail>(
       (path) => client.request(path),
       `/companies/${w.company}/expenses/${props.expense.id}`,
       "expense",
     )
       .then((v) => {
         if (active && generation === client.generation)
-          setLoaded({ scope, expense: v.expense });
+          setLoaded({ scope, detail: v });
       })
       .catch((e) => {
         if (active) setError(e.message);
@@ -82,7 +98,7 @@ export default function ExpenseDecision(props: {
       active = false;
     };
   }, [w.company, scope, props.expense.id]);
-  const detail = loaded?.scope === scope ? loaded.expense : null;
+  const detail = loaded?.scope === scope ? loaded.detail : null;
   return (
     <>
       {!detail ? (
@@ -110,7 +126,9 @@ export default function ExpenseDecision(props: {
       ) : (
         <ExpenseDecisionBody
           key={scope}
-          expense={detail}
+          expense={detail.expense}
+          people={detail.people ?? []}
+          financeEvents={detail.financeEvents ?? []}
           onClose={props.onClose}
           onEvidenceAdded={() => setEvidenceEpoch((e) => e + 1)}
         />
@@ -120,10 +138,14 @@ export default function ExpenseDecision(props: {
 }
 function ExpenseDecisionBody({
   expense,
+  people,
+  financeEvents,
   onClose,
   onEvidenceAdded,
 }: {
   expense: NativeExpense;
+  people: TaskPerson[];
+  financeEvents: ExpenseHistory[];
   onClose: () => void;
   onEvidenceAdded: () => void;
 }) {
@@ -151,6 +173,8 @@ function ExpenseDecisionBody({
   );
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
   const pending = useRef(false);
   const me = w.work?.me;
   const authority = ["founder", "ceo", "admin", "finance"].includes(
@@ -162,12 +186,66 @@ function ExpenseDecisionBody({
     (authority ||
       (me?.role === "head" && me.departmentId === expense.departmentId));
   const writable = !!me && me.role !== "viewer";
+  const canManageReceipts = writable && (mine || authority);
   const canSubmit =
     writable && mine && ["draft", "rejected"].includes(expense.status);
   const canWithdraw = writable && mine && expense.status === "submitted";
   const canReview = writable && reviewer && expense.status === "submitted";
-  const canPay = writable && authority && !mine && expense.status === "approved";
+  const canPay =
+    writable && authority && !mine && expense.status === "approved";
   const needsConfirmation = canSubmit || canReview || canPay;
+  const zone = w.work?.company.timezone;
+  const personName = (id?: string) =>
+    people.find((person) => person.id === id)?.name ??
+    w.work?.people?.find((person) => person.id === id)?.name ??
+    "Unknown person";
+  const project = w.work?.projects?.find(
+    (entry) => entry.id === expense.projectId,
+  );
+  const task = w.work?.tasks?.find((entry) => entry.id === expense.taskId);
+  const department = w.work?.departments?.find(
+    (entry) => entry.id === expense.departmentId,
+  )?.name;
+  const category = w.work?.expenseCategories?.find(
+    (entry) => entry.id === expense.categoryId,
+  )?.name;
+
+  async function removeReceipt(receipt: NativeExpense["receipts"][number]) {
+    if (pending.current || !canManageReceipts || expense.status !== "draft")
+      return;
+    const generation = client.generation;
+    if (
+      !(await confirmAction({
+        title: "Remove this receipt?",
+        description: `${receipt.fileName} will be removed from this expense draft.`,
+        confirmLabel: "Remove receipt",
+      }))
+    )
+      return;
+    if (pending.current || client.generation !== generation) return;
+    pending.current = true;
+    setBusy(true);
+    setReceiptError("");
+    try {
+      await client.request(
+        `/companies/${w.company}/expenses/${expense.id}/receipts/${receipt.id}`,
+        "DELETE",
+      );
+      if (client.generation !== generation) return;
+      onEvidenceAdded();
+      await w.refresh("finance");
+    } catch (failure) {
+      if (client.generation === generation)
+        setReceiptError(
+          failure instanceof Error
+            ? failure.message
+            : "Unable to remove this receipt.",
+        );
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
   async function decide(action: string) {
     if (pending.current) return;
     pending.current = true;
@@ -198,7 +276,7 @@ function ExpenseDecisionBody({
   return (
     <View style={copyStyle.stack}>
       <Action disabled={busy} title="‹ Back" onPress={onClose} />
-      <ScreenHeading title={expense.title} />
+      <ScreenHeading title={expense.title} eyebrow={expense.code} />
       <Surface>
         <Text style={mobileUI.eyebrow}>
           {expense.status.replaceAll("_", " ")}
@@ -207,14 +285,90 @@ function ExpenseDecisionBody({
           {formatExactMoney(expense.amountMinor, expense.currency)}
         </Text>
         <Text style={ui.subtitle}>Expense version {expense.version}</Text>
-        <Text style={copyStyle.text}>{expense.vendor} · {expense.expenseDate}</Text>
+        <Text style={copyStyle.text}>
+          {expense.vendor} · {formatWorkDate(expense.expenseDate, zone)}
+        </Text>
         <Text style={copyStyle.text}>
           Invoice {expense.invoiceNumber || "unavailable"}
         </Text>
-        {!!expense.description && <Text style={ui.body}>{expense.description}</Text>}
+        {!!expense.description && (
+          <Text style={ui.body}>{expense.description}</Text>
+        )}
+        {!!department && (
+          <Text style={mobileUI.secondary}>Department · {department}</Text>
+        )}
+        {!!category && (
+          <Text style={mobileUI.secondary}>Category · {category}</Text>
+        )}
+        {!!project && (
+          <Text style={mobileUI.secondary}>Project · {project.name}</Text>
+        )}
+        {!!task && (
+          <Text style={mobileUI.secondary}>
+            Task · {task.code} {task.title}
+          </Text>
+        )}
       </Surface>
+      {!!expense.reviewedBy &&
+        ["approved", "paid", "rejected"].includes(expense.status) && (
+          <Surface>
+            <SectionHeading
+              title={
+                expense.status === "rejected"
+                  ? "Review record"
+                  : "Approval record"
+              }
+            />
+            <Text style={copyStyle.text}>
+              {expense.status === "rejected" ? "Reviewed by" : "Approved by"}{" "}
+              {personName(expense.reviewedBy)}
+              {expense.reviewedAt
+                ? ` · ${formatWorkDate(expense.reviewedAt, zone)}`
+                : ""}
+            </Text>
+            {!!expense.reviewNote && (
+              <Text style={copyStyle.text}>{expense.reviewNote}</Text>
+            )}
+            {!!expense.budgetOverrideReason && (
+              <StatusNotice>
+                Budget override recorded. {expense.budgetOverrideReason}
+              </StatusNotice>
+            )}
+          </Surface>
+        )}
+      {expense.status === "paid" && (
+        <Surface>
+          <SectionHeading title="Recorded payment" />
+          {!!expense.paidDate && (
+            <Text style={copyStyle.text}>
+              Payment date · {formatWorkDate(expense.paidDate, zone)}
+            </Text>
+          )}
+          {!!expense.paymentMethod && (
+            <Text style={copyStyle.text}>
+              Method ·{" "}
+              {paymentMethods.find(
+                (method) => method.value === expense.paymentMethod,
+              )?.label ?? expense.paymentMethod}
+            </Text>
+          )}
+          {!!expense.paymentReference && (
+            <Text style={copyStyle.text}>
+              Reference · {expense.paymentReference}
+            </Text>
+          )}
+          {!!expense.paidBy && (
+            <Text style={copyStyle.text}>
+              Recorded by {personName(expense.paidBy)}
+            </Text>
+          )}
+        </Surface>
+      )}
       <Surface>
         <SectionHeading title="Receipts and evidence" />
+        {!!receiptError && (
+          <StatusNotice tone="error">{receiptError}</StatusNotice>
+        )}
         {!!expense.receiptExceptionReason && (
           <Text style={copyStyle.text}>
             Receipt exception · {expense.receiptExceptionReason}
@@ -234,10 +388,18 @@ function ExpenseDecisionBody({
                 ).catch((e) => w.setError(e.message))
               }
             />
+            {canManageReceipts && expense.status === "draft" && (
+              <Action
+                title="Remove receipt"
+                accessibilityLabel={`Remove ${r.fileName}`}
+                disabled={busy}
+                onPress={() => void removeReceipt(r)}
+              />
+            )}
             <ExpenseReceiptAssistance expenseId={expense.id} receiptId={r.id} />
           </View>
         ))}
-        {writable && (mine || authority) && (
+        {canManageReceipts && (
           <CaptureControl
             scope={{
               serverOrigin: client.endpoint,
@@ -255,9 +417,41 @@ function ExpenseDecisionBody({
           />
         )}
       </Surface>
+      <Action
+        title={history ? "Hide expense history" : "Show expense history"}
+        accessibilityLabel="Expense history"
+        expanded={history}
+        onPress={() => setHistory((value) => !value)}
+      />
+      {history && (
+        <Surface>
+          <SectionHeading title="Expense history" />
+          {!financeEvents.length && (
+            <Text style={mobileUI.secondary}>
+              No events recorded for this expense.
+            </Text>
+          )}
+          {financeEvents.map((event) => (
+            <View key={event.id}>
+              <Text style={mobileUI.recordTitle}>
+                {event.action
+                  .replace(/[_-]/g, " ")
+                  .replace(/^./, (value) => value.toUpperCase())}
+              </Text>
+              <Text style={copyStyle.text}>{event.detail}</Text>
+              <Text style={mobileUI.secondary}>
+                {personName(event.userId)} ·{" "}
+                {formatWorkDate(event.createdAt, zone)}
+              </Text>
+            </View>
+          ))}
+        </Surface>
+      )}
       {(needsConfirmation || canWithdraw) && (
         <Surface>
-          <SectionHeading title={canPay ? "Record payment" : "Expense decision"} />
+          <SectionHeading
+            title={canPay ? "Record payment" : "Expense decision"}
+          />
           {canPay && (
             <Text style={ui.subtitle}>
               Record a payment that has already been made outside Workspace.
@@ -269,7 +463,9 @@ function ExpenseDecisionBody({
             style={ui.input}
             placeholderTextColor={colors.secondary}
             placeholder={
-              canReview ? "Explain the decision or request a correction" : "Optional"
+              canReview
+                ? "Explain the decision or request a correction"
+                : "Optional"
             }
             value={note}
             editable={!busy}

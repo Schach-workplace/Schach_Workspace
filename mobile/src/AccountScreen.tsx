@@ -13,6 +13,7 @@ import { Action } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
+import AttentionPreferences from "./AttentionPreferences";
 import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
@@ -47,6 +48,7 @@ export default function AccountScreen() {
     { id: string; name: string; active: boolean; platform: string }[]
   >([]);
   const [devicesLoaded, setDevicesLoaded] = useState(false);
+  const [showAttention, setShowAttention] = useState(false);
   const [muted, setMuted] = useState(false);
   const [quietStart, setQuietStart] = useState("");
   const [quietEnd, setQuietEnd] = useState("");
@@ -57,6 +59,7 @@ export default function AccountScreen() {
   const scrubFetched = useEffectEvent(() => {
     setDevices([]);
     setDevicesLoaded(false);
+    setShowAttention(false);
     setSecret("");
     setRecovery([]);
     setPassword("");
@@ -82,6 +85,8 @@ export default function AccountScreen() {
         title="Account"
         description="Manage sign-in security, devices and notifications."
       />
+      {w.work && <Action title="Attention delivery preferences" onPress={() => setShowAttention(true)} />}
+      {showAttention && <AttentionPreferences key={scope} onClose={() => setShowAttention(false)} />}
       <View style={mobileUI.surface}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Notifications

@@ -1,3 +1,5 @@
+import { readDetailEvidence } from "../../shared/readDetailEvidence";
+
 interface NativeReadProjection {
   readBasis?: string;
   me: { role: string; departmentId: string; managerId?: string };
@@ -69,27 +71,5 @@ export async function readNativeDetail<T>(
   path: string,
   key: "task" | "expense",
 ): Promise<T> {
-  const result = await read<Record<string, unknown>>(path);
-  const record = result[key] as Record<string, unknown>;
-  const field = key === "task" ? "attachments" : "receipts";
-  let meta = (
-    result.evidence as
-      Record<string, { hasMore: boolean; cursor: string }> | undefined
-  )?.[field];
-  const seen = new Set<string>();
-  while (meta?.hasMore) {
-    if (!meta.cursor || seen.has(meta.cursor))
-      throw Error("Invalid evidence cursor.");
-    seen.add(meta.cursor);
-    const params = new URLSearchParams({ limit: "100", cursor: meta.cursor });
-    const page = await read<Record<string, unknown>>(
-      `${path}/${field}?${params}`,
-    );
-    record[field] = [
-      ...(record[field] as unknown[]),
-      ...(page[field] as unknown[]),
-    ];
-    meta = { hasMore: !!page.hasMore, cursor: String(page.cursor ?? "") };
-  }
-  return result as T;
+  return readDetailEvidence<T>(read, path, key);
 }

@@ -11,6 +11,7 @@ import {
   type AttentionTarget,
 } from "./notificationTarget";
 import WorkspaceFrame from "./WorkspaceFrame";
+import { companyLogoPath } from "../../shared/companySettings";
 import { Action } from "./ConnectUI";
 import {
   createContext,
@@ -77,6 +78,7 @@ export interface Person {
 }
 export interface NativeExpense {
   id: string;
+  code?: string;
   title: string;
   description: string;
   status: string;
@@ -90,19 +92,43 @@ export interface NativeExpense {
   invoiceNumber: string;
   expenseDate: string;
   receiptExceptionReason: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  budgetOverrideReason?: string;
+  paidBy?: string;
+  paidDate?: string;
+  paymentMethod?: string;
+  paymentReference?: string;
+  projectId?: string;
+  taskId?: string;
   receipts: { id: string; fileName: string }[];
 }
 export interface WorkTask {
-  comments?: { id: string; body: string }[];
+  comments?: { id: string; body: string; userId?: string; createdAt?: string }[];
+  timeEntries?: { id: string; userId: string; hours: number; date: string; note: string }[];
   checklist?: { id: string; text: string; done: boolean }[];
   createdBy?: string;
   departmentId?: string;
   code?: string;
   projectId?: string;
+  parentId?: string;
+  collaborators?: string[];
+  dependencies?: string[];
+  tags?: string[];
+  priority?: string;
+  progress?: number;
+  estimatedHours?: number;
+  actualHours?: number;
+  recurrence?: string;
+  blockerReason?: string;
+  deadlineChangeReason?: string;
+  createdAt?: string;
+  completedAt?: string;
   startDate?: string;
   originalDeadlineMode?: string;
   originalDueTimezone?: string;
-  attachments: { id: string; fileName: string }[];
+  attachments: { id: string; fileName: string; uploadedBy?: string; createdAt?: string; size?: number }[];
   description: string;
   id: string;
   title: string;
@@ -118,11 +144,32 @@ export interface WorkTask {
   originalDueAt: string;
   originalDueDate: string;
 }
+export interface TaskActivity {
+  id: string;
+  taskId: string;
+  userId: string;
+  action: string;
+  detail: string;
+  createdAt: string;
+}
+export interface WorkCompany {
+  id: string;
+  name?: string;
+  slug?: string;
+  industry?: string;
+  color?: string;
+  logoId?: string;
+  timezone: string;
+  currency: string;
+  fiscalYearStartMonth?: number;
+}
 export interface WorkData {
   readBasis?: string;
   tasks: WorkTask[];
   people: Person[];
   departments: { id: string; name: string }[];
+  projects?: { id: string; name: string }[];
+  activities?: TaskActivity[];
   expenseCategories: NativeExpenseCategory[];
   budgets?: NativeBudget[];
   expenses: NativeExpense[];
@@ -136,12 +183,7 @@ export interface WorkData {
     createdAt: string;
   }[];
   me: Person;
-  company: {
-    id: string;
-    timezone: string;
-    currency: string;
-    fiscalYearStartMonth?: number;
-  };
+  company: WorkCompany;
 }
 export interface NativeExpenseCategory {
   id: string;
@@ -802,11 +844,17 @@ export function Page({
   aiChatProjectId?: string;
 }) {
   const w = useWorkspace();
+  const logoId = w.work?.company.id === w.company ? w.work.company.logoId : undefined;
   return (
     <WorkspaceFrame
       userName={w.session?.user.name}
       companies={w.session?.companies ?? []}
       company={w.company}
+      companyLogo={showCompanyHeader && w.foreground && logoId && client.token ? {
+        uri: client.endpoint + "/api" + companyLogoPath(w.company, logoId),
+        headers: { Authorization: "Bearer " + client.token },
+        cache: "reload",
+      } : undefined}
       scopeKey={w.company + ":" + w.session?.user.id}
       foreground={w.foreground}
       scroll={scroll}

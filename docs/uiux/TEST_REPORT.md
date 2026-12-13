@@ -111,3 +111,19 @@ On the Moto Edge 70 Fusion running Android 17, the Calls tab showed the conversa
 Component tests covered filtering by conversation name, selecting a conversation without starting a call, excluding archived conversations, registering the device, refreshing active calls only while focused, and leaving the retry state hidden during setup. Existing tests covered permission messages, frozen retry requests and media controls. Mobile lint, TypeScript and all 580 Vitest tests passed. Physical iOS and larger-text Calls checks remain pending.
 
 Four backend tests passed in Linux for call token authorization, missed calls, provider cleanup retries and participant revocation.
+
+## Website and mobile alignment, 14 December 2026
+
+The website and native clients used the same local API and Postgres workspace. The browser checks ran in Edge and the Expo Web build at 390 px with a test-only in-memory adapter for SecureStore. The Android check used the existing development APK and local Metro on a Moto Edge 70 Fusion running Android 17.
+
+| Workflow | Evidence |
+| --- | --- |
+| Task record across clients | The website showed the fictional comment and time entry for `QAR-0010`. The mobile build found the record by code and showed its estimated effort, comment, time entry and audit event. A mobile progress edit to 37% persisted. The website displayed 37% after reload. The Moto showed the same 37%, High priority and 3.25 hours of estimated effort. |
+| Long evidence lists | Automated coverage exercised separate cursors for comments, time and attachments. Both clients now use the same evidence reader and activity presentation. |
+| Work filters | Native coverage exercised finding a task by code, including tasks assigned for review in My work, and intersecting that view with priority. The Moto showed the company department and project choices in the filter sheet. |
+| Finance records | Automated coverage showed approval actor, payment reference and method, and finance history. It verified receipt confirmation, a single delete on a draft and the absence of the delete action after payment. |
+| Company and account settings | The Moto and Expo Web showed the same company identifier, currency and financial-year month as the website API. Expo Web rendered the authenticated company logo. Component tests checked founder edits, finance locks, the company logo upload request and the viewer read-only state. The new attention preferences use the same versioned settings endpoint as the website. |
+
+Website typecheck and all 507 website tests passed. Mobile lint, typecheck and all 584 mobile tests passed.
+
+The repository screen inventory maps the existing projects, requests, calendar, workload, reporting, People, chat, Inbox and assistance modules. Their individual workflow and role permutations were outside the executed cross-client checks for this change. Native iOS, push and live media still require their platform and provider environments. Task ownership and other structural editing still have additional controls on the website.

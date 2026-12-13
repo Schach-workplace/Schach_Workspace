@@ -335,6 +335,23 @@ it("clears a company-specific form and denies viewer creation", async () => {
   expect(container.querySelector('input[aria-label="Task title"]')).toBeNull();
   expect(container.textContent).not.toContain("New task");
 });
+
+it("matches the website task code, priority and accountable owner or reviewer filters", async () => {
+  state.w.work.tasks[0] = { ...state.w.work.tasks[0], code: "QA-31", priority: "high" };
+  state.w.work.tasks[1] = { ...state.w.work.tasks[1], code: "QA-32", priority: "low", ownerId: "reviewer", reviewerId: "me" };
+  await act(async () => root.render(createElement(WorkScreen)));
+  await fill("Search tasks", "qa-32");
+  expect(container.textContent).toContain("Finished work");
+  expect(container.textContent).not.toContain("Prepare handover");
+  await fill("Search tasks", "");
+  await click("My work");
+  expect(container.textContent).toContain("Finished work");
+  await click("Filters");
+  await click("High");
+  await click("Show tasks");
+  expect(container.textContent).toContain("Prepare handover");
+  expect(container.textContent).not.toContain("Finished work");
+});
 it("requires reviewing changed task details before a versioned write", async () => {
   state.request
     .mockResolvedValueOnce({ task: state.w.work.tasks[0] })
@@ -346,9 +363,8 @@ it("requires reviewing changed task details before a versioned write", async () 
     root.render(createElement(TaskDetailScreen, { id: "open" })),
   );
   await click("Complete task");
-  expect(state.request).toHaveBeenCalledTimes(2);
-  expect(state.request.mock.calls[0][0]).toContain("/tasks/");
-  expect(state.request.mock.calls[0][1]).toBeUndefined();
+  expect(state.request.mock.calls.length).toBeGreaterThanOrEqual(2);
+  expect(state.request.mock.calls.every(([path, method]) => path.includes("/tasks/") && method === undefined)).toBe(true);
   expect(state.w.refresh).toHaveBeenCalled();
   expect(container.textContent).toContain("Task changed or access changed");
 });

@@ -6,7 +6,7 @@ import { configuredServer, expoGoServerPinned } from "./serverConfig";
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
 export interface Session {
-  user: { id: string; name: string };
+  user: { id: string; name: string; isPlatformAdmin?: boolean };
   companies: { id: string; name: string }[];
 }
 export class NativeApiError extends Error {
@@ -151,8 +151,8 @@ export class NativeClient {
       .catch(() => {})
       .then(() => SecureStore.deleteItemAsync(key));
   }
-  async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
-    return this.send<T>(path, method, body);
+  async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+    return this.send<T>(path, method, body, false, signal);
   }
   async requestReportQuestion<T>(
     companyId: string,
@@ -289,7 +289,7 @@ export class NativeClient {
       this.requests.delete(abort);
     }
   }
-  async appendFile(path: string, file: Blob, name: string) {
+  async appendFile(path: string, file: Blob, name: string, method: "POST" | "PUT" = "POST") {
     const current = this.generation;
     const abort = new AbortController();
     this.requests.add(abort);
@@ -298,7 +298,7 @@ export class NativeClient {
       const form = new FormData();
       form.append("file", file, name);
       const response = await send(this.endpoint + "/api" + path, {
-        method: "POST",
+        method,
         signal: abort.signal,
         headers: {
           Accept: "application/json",

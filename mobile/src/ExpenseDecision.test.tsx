@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   setError: vi.fn(),
   role: "finance",
   actor: "payer",
+  confirm: vi.fn(async () => false),
 }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -33,13 +34,18 @@ vi.mock("./ramInput", () => ({
     useState(initial),
 }));
 vi.mock("./CaptureControl", () => ({ default: () => null }));
+vi.mock("./confirmAction", () => ({ confirmAction: h.confirm }));
 vi.mock("./ExpenseReceiptAssistance", () => ({ default: () => null }));
 vi.mock("./IntelligenceLauncher", () => ({ default: () => null }));
 vi.mock("./Media", () => ({ default: { downloadPath: vi.fn() } }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
   Action: ({ title, onPress, disabled, selected }: any) =>
-    createElement("button", { onClick: onPress, disabled, "aria-pressed": selected }, title),
+    createElement(
+      "button",
+      { onClick: onPress, disabled, "aria-pressed": selected },
+      title,
+    ),
 }));
 vi.mock("./DeadlinePicker", () => ({
   default: ({ dateLabel, date, onChange }: any) =>
@@ -59,12 +65,21 @@ vi.mock("react-native", () => ({
       value,
       onInput: (e: any) => onChangeText(e.target.value),
     }),
-  Pressable: ({ accessibilityLabel, accessibilityState, onPress, children }: any) =>
-    createElement("button", {
-      "aria-label": accessibilityLabel,
-      "aria-pressed": accessibilityState.selected,
-      onClick: onPress,
-    }, children),
+  Pressable: ({
+    accessibilityLabel,
+    accessibilityState,
+    onPress,
+    children,
+  }: any) =>
+    createElement(
+      "button",
+      {
+        "aria-label": accessibilityLabel,
+        "aria-pressed": accessibilityState.selected,
+        onClick: onPress,
+      },
+      children,
+    ),
 }));
 
 it("shows exact expense details and records only a confirmed external payment from an eligible actor", async () => {
@@ -92,12 +107,18 @@ it("shows exact expense details and records only a confirmed external payment fr
   const root = createRoot(node);
   const close = vi.fn();
   const render = () =>
-    act(async () => root.render(<ExpenseDecision expense={expense} onClose={close} />));
+    act(async () =>
+      root.render(<ExpenseDecision expense={expense} onClose={close} />),
+    );
   const button = (label: string) =>
-    [...node.querySelectorAll("button")].find((item) => item.textContent === label);
+    [...node.querySelectorAll("button")].find(
+      (item) => item.textContent === label,
+    );
   const fill = async (label: string, value: string) =>
     act(async () => {
-      const input = node.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+      const input = node.querySelector<HTMLInputElement>(
+        `[aria-label="${label}"]`,
+      )!;
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
@@ -119,8 +140,12 @@ it("shows exact expense details and records only a confirmed external payment fr
     await fill("Payment reference", "FIXTURE-17");
     await act(async () => button("UPI")!.click());
     expect(button("Record external payment")?.disabled).toBe(true);
-    expect(h.request.mock.calls.filter((call) => call[1] === "POST")).toHaveLength(0);
-    await act(async () => button("I reviewed this amount, date and evidence")!.click());
+    expect(
+      h.request.mock.calls.filter((call) => call[1] === "POST"),
+    ).toHaveLength(0);
+    await act(async () =>
+      button("I reviewed this amount, date and evidence")!.click(),
+    );
     await act(async () => button("Record external payment")!.click());
     expect(h.request).toHaveBeenCalledWith(
       "/companies/company/expenses/owned-expense/transition",
@@ -137,6 +162,92 @@ it("shows exact expense details and records only a confirmed external payment fr
     );
     expect(close).toHaveBeenCalledOnce();
     expect(h.refresh).toHaveBeenCalledWith("finance");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("shows recorded approval and payment details and restricts receipt removal to a confirmed draft", async () => {
+  h.request.mockReset();
+  h.confirm.mockReset();
+  h.role = "finance";
+  h.actor = "payer";
+  let expense: NativeExpense = {
+    id: "expense",
+    code: "EXP-0010",
+    title: "Fictional prepaid supplies",
+    description: "Fictional record",
+    amountMinor: 700,
+    currency: "INR",
+    createdBy: "owner",
+    departmentId: "finance",
+    status: "paid",
+    version: 5,
+    vendor: "Fixture vendor",
+    invoiceNumber: "LOCAL-10",
+    expenseDate: "2026-10-01",
+    receiptExceptionReason: "",
+    reviewedBy: "reviewer",
+    reviewNote: "Verified",
+    paidBy: "payer",
+    paidDate: "2026-10-02",
+    paymentMethod: "cash",
+    paymentReference: "QA-PAID-10",
+    receipts: [{ id: "receipt", fileName: "fixture.png" }],
+  };
+  h.request.mockImplementation(async (_path, method) => {
+    if (method === "DELETE") {
+      expense = { ...expense, receipts: [] };
+      return {};
+    }
+    return {
+      expense,
+      people: [
+        { id: "reviewer", name: "Fixture reviewer" },
+        { id: "payer", name: "Fixture finance" },
+      ],
+      financeEvents: [
+        {
+          id: "event",
+          userId: "payer",
+          action: "payment_recorded",
+          detail: "Fixture payment",
+          createdAt: "2026-10-02T05:30:00Z",
+        },
+      ],
+    };
+  });
+  const node = document.createElement("div");
+  const root = createRoot(node);
+  const render = () =>
+    act(async () =>
+      root.render(<ExpenseDecision expense={expense} onClose={() => {}} />),
+    );
+  const button = (label: string) =>
+    [...node.querySelectorAll("button")].find(
+      (item) => item.textContent === label,
+    );
+  try {
+    await render();
+    expect(node.textContent).toContain("Approved by Fixture reviewer");
+    expect(node.textContent).toContain("QA-PAID-10");
+    expect(node.textContent).toContain("Recorded by Fixture finance");
+    await act(async () => button("Show expense history")!.click());
+    expect(node.textContent).toContain("Fixture payment");
+    expect(button("Remove receipt")).toBeUndefined();
+    expense = { ...expense, status: "draft", version: 6 };
+    await render();
+    h.confirm.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    await act(async () => button("Remove receipt")!.click());
+    expect(h.request.mock.calls.some((call) => call[1] === "DELETE")).toBe(
+      false,
+    );
+    await act(async () => button("Remove receipt")!.click());
+    expect(h.request).toHaveBeenCalledWith(
+      "/companies/company/expenses/expense/receipts/receipt",
+      "DELETE",
+    );
+    expect(button("Inspect receipt: fixture.png")).toBeUndefined();
   } finally {
     await act(async () => root.unmount());
   }

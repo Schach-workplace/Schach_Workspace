@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
@@ -286,9 +287,7 @@ export function SettingsPage() {
               <div>
                 <dt>Financial year starts</dt>
                 <dd>
-                  {new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(
-                    new Date(Date.UTC(2026, data.company.fiscalYearStartMonth - 1, 1)),
-                  )}
+                  {fiscalMonthLabel(data.company.fiscalYearStartMonth)}
                 </dd>
               </div>
               <div>

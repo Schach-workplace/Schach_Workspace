@@ -1,9 +1,10 @@
 import { isIntelligenceRawExpiry } from '../../../shared/intelligence/rawExpiry';
 import { businessAttemptGeneration } from '../../../shared/business/attempts';
+import { companyLogoPath } from '../../../shared/companySettings';
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
 export function companyLogoURL(companyId: string, logoId: string) {
-  return `${base}/api/companies/${encodeURIComponent(companyId)}/logo?v=${encodeURIComponent(logoId)}`;
+  return `${base}/api${companyLogoPath(companyId, logoId)}`;
 }
 
 export class ApiError extends Error {

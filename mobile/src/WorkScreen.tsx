@@ -1,4 +1,5 @@
 import { workFocusReasons } from "./workFocus";
+import { emptyTaskFilters, filterTaskList, type TaskListFilters } from "../../shared/taskFilters";
 import { NativeTemplates, NativeProjectChoice } from "./ExecutionControls";
 import {
   useBusinessAttempt,
@@ -68,6 +69,8 @@ function WorkView({ w, taskComposerRequest }: {
   const [ownedError, setOwnedError] = useRamInput("$work", "ownedError", "");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
+  const [filterSheet, setFilterSheet] = useState(false);
+  const [listFilters, setListFilters] = useState<TaskListFilters>(emptyTaskFilters);
   const [creating, setCreating, retireCreating, matchesCreating] = useRamInput(
     "$work",
     "creating",
@@ -137,17 +140,21 @@ function WorkView({ w, taskComposerRequest }: {
     if (requested && accessReady) openRequestedForm();
   }, [requested, accessReady]);
   const tasks = w.work?.tasks ?? [];
-  const search = query.trim().toLowerCase();
-  const rows = tasks.filter(
+  const actorId = w.session?.user.id ?? "";
+  const filterCount = Object.values(listFilters).filter(Boolean).length;
+  const rows = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone)).filter(
     (t) =>
       (filter === "all" ||
         (filter === "focus"
-          ? workFocusReasons(t, w.session?.user.id ?? "", zone).length > 0
+          ? workFocusReasons(t, actorId, zone).length > 0
+          : filter === "mine"
+            ? t.ownerId === actorId || t.reviewerId === actorId
           : filter === "open"
             ? !["done", "cancelled"].includes(t.status)
-            : t.status === "in_review")) &&
-      (!search || t.title.toLowerCase().includes(search)),
+            : t.status === "in_review")),
   );
+  const updateListFilter = (key: keyof TaskListFilters, value: string) =>
+    setListFilters((current) => ({ ...current, [key]: value }));
   const deadline = useMemo(() => {
     try {
       return {
@@ -292,7 +299,7 @@ function WorkView({ w, taskComposerRequest }: {
               <TextInput
                 placeholderTextColor={colors.secondary}
                 accessibilityLabel="Search tasks"
-                placeholder="Enter a task title"
+                placeholder="Search by title, code or tag"
                 returnKeyType="search"
                 autoCorrect={false}
                 value={query}
@@ -305,6 +312,7 @@ function WorkView({ w, taskComposerRequest }: {
               value={filter}
               options={[
                 { value: "all", label: "All tasks" },
+                { value: "mine", label: "My work" },
                 { value: "focus", label: "Focus" },
                 { value: "open", label: "Open" },
                 { value: "review", label: "Awaiting review" },
@@ -321,6 +329,7 @@ function WorkView({ w, taskComposerRequest }: {
                 {rows.length} {rows.length === 1 ? "task" : "tasks"}
               </Text>
               <Action title="Work tools" onPress={() => setTools(true)} />
+              <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
             </View>
           </View>
         }
@@ -388,6 +397,19 @@ function WorkView({ w, taskComposerRequest }: {
           );
         }}
       />
+      {filterSheet && (
+        <Sheet title="Filter tasks" onClose={() => setFilterSheet(false)}>
+          <FilterBar label="Department" value={listFilters.departmentId} options={[{ value: "", label: "All departments" }, ...(w.work?.departments ?? []).map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => updateListFilter("departmentId", value)} />
+          <FilterBar label="Project" value={listFilters.projectId} options={[{ value: "", label: "All projects" }, ...(w.work?.projects ?? []).map((item) => ({ value: item.id, label: item.name }))]} onChange={(value) => updateListFilter("projectId", value)} />
+          <PersonPicker label="Accountable owner" people={w.work?.people ?? []} value={listFilters.ownerId} onChange={(value) => updateListFilter("ownerId", value)} />
+          {!!listFilters.ownerId && <Action title="All owners" onPress={() => updateListFilter("ownerId", "")} />}
+          <FilterBar label="Status" value={listFilters.status} options={[{ value: "", label: "All statuses" }, ...["backlog", "todo", "in_progress", "blocked", "in_review", "done", "cancelled"].map((value) => ({ value, label: taskStatus(value).label }))]} onChange={(value) => updateListFilter("status", value)} />
+          <FilterBar label="Priority" value={listFilters.priority} options={[{ value: "", label: "All priorities" }, ...["Critical", "High", "Medium", "Low"].map((label) => ({ value: label.toLowerCase(), label }))]} onChange={(value) => updateListFilter("priority", value)} />
+          <FilterBar label="Deadline" value={listFilters.due} options={[{ value: "", label: "Any deadline" }, { value: "overdue", label: "Overdue" }, { value: "today", label: "Due today" }, { value: "soon", label: "Due in 7 days" }, { value: "none", label: "No deadline" }]} onChange={(value) => updateListFilter("due", value)} />
+          <Action title="Clear filters" disabled={!filterCount} onPress={() => setListFilters(emptyTaskFilters)} />
+          <Action title="Show tasks" primary onPress={() => setFilterSheet(false)} />
+        </Sheet>
+      )}
       {tools && (
         <Sheet title="Work tools" onClose={() => setTools(false)}>
           <Action

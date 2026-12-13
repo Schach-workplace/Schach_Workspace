@@ -1,4 +1,5 @@
 import { request } from './api';
+import { readDetailEvidence } from '../../../shared/readDetailEvidence';
 export async function readPages<T>(
   path: string,
   key: string,
@@ -76,28 +77,5 @@ export async function readDetail<T>(
   signal?: AbortSignal,
   read: (path: string, options: { signal?: AbortSignal }) => Promise<unknown> = request,
 ): Promise<T> {
-  const result = (await read(path, { signal })) as Record<string, unknown>;
-  const record = result[key] as Record<string, unknown>;
-  const evidence = result.evidence as
-    Record<string, { hasMore: boolean; cursor: string }> | undefined;
-  const people = (result.people ?? []) as { id: string }[];
-  for (const field of key === 'task' ? ['comments', 'timeEntries', 'attachments'] : ['receipts']) {
-    let meta = evidence?.[field];
-    const seen = new Set<string>();
-    while (meta?.hasMore) {
-      if (!meta.cursor || seen.has(meta.cursor)) throw Error('Invalid evidence cursor.');
-      seen.add(meta.cursor);
-      const params = new URLSearchParams({ limit: '100', cursor: meta.cursor });
-      const endpoint = field === 'timeEntries' ? 'time' : field;
-      const page = (await read(`${path}/${endpoint}?${params}`, { signal })) as Record<
-        string,
-        unknown
-      >;
-      record[field] = [...(record[field] as unknown[]), ...(page[field] as unknown[])];
-      people.push(...((page.people ?? []) as { id: string }[]));
-      meta = { hasMore: !!page.hasMore, cursor: String(page.cursor ?? '') };
-    }
-  }
-  result.people = Array.from(new Map(people.map((p) => [p.id, p])).values());
-  return result as T;
+  return readDetailEvidence<T>((url) => read(url, { signal }), path, key);
 }

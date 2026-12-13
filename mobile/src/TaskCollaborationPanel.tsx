@@ -14,6 +14,8 @@ import {
 import { copy as copyStyle } from "./copy";
 import { Surface, StatusNotice, mobileUI } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
+import type { TaskPerson } from "./TaskFacts";
+import type { WorkTask } from "./Workspace";
 export interface CollaborationDetail extends CollaborationTask {
   id: string;
   comments?: {
@@ -23,6 +25,7 @@ export interface CollaborationDetail extends CollaborationTask {
     createdAt?: string;
   }[];
   actualHours?: number;
+  timeEntries?: WorkTask["timeEntries"];
 }
 /**
  * Task conversation, time logging and owner nudges. Request bodies match the
@@ -31,9 +34,11 @@ export interface CollaborationDetail extends CollaborationTask {
  */
 export default function TaskCollaboration({
   task,
+  evidencePeople = [],
   onChanged,
 }: {
   task: CollaborationDetail;
+  evidencePeople?: TaskPerson[];
   onChanged: () => Promise<void>;
 }) {
   const w = useWorkspace();
@@ -50,6 +55,7 @@ export default function TaskCollaboration({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [expanded, setExpanded] = useState<"update" | "time" | null>(null);
+  const [showTimeEntries, setShowTimeEntries] = useState(false);
   const pending = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -102,8 +108,11 @@ export default function TaskCollaboration({
       });
   }
   const person = (id?: string) =>
-    w.work?.people.find((p) => p.id === id)?.name || "Unassigned";
+    w.work?.people.find((p) => p.id === id)?.name ||
+    evidencePeople.find((p) => p.id === id)?.name ||
+    "Unknown person";
   const comments = task.comments ?? [];
+  const timeEntries = task.timeEntries ?? [];
   return (
     <View style={copyStyle.stack}>
       <Surface>
@@ -157,6 +166,40 @@ export default function TaskCollaboration({
           </>
         )}
       </Surface>
+      {timeEntries.length > 0 && (
+        <>
+          <Action
+            title={
+              showTimeEntries
+                ? "Hide time entries"
+                : `Time entries (${timeEntries.length})`
+            }
+            accessibilityLabel="Time entries"
+            expanded={showTimeEntries}
+            onPress={() => setShowTimeEntries((value) => !value)}
+          />
+          {showTimeEntries && (
+            <Surface>
+              <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+                Logged time
+              </Text>
+              {timeEntries.map((entry) => (
+                <View key={entry.id} style={styles.comment}>
+                  <Text style={mobileUI.recordTitle}>
+                    {entry.hours} h · {person(entry.userId)}
+                  </Text>
+                  <Text style={mobileUI.filterLabel}>
+                    {formatWorkDate(entry.date, zone)}
+                  </Text>
+                  {!!entry.note && (
+                    <Text style={copyStyle.text}>{entry.note}</Text>
+                  )}
+                </View>
+              ))}
+            </Surface>
+          )}
+        </>
+      )}
       {rights.nudge && (
         <>
           <Action

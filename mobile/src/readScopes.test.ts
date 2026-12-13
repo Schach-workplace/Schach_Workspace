@@ -59,3 +59,27 @@ it("preserves all selected attachments across bounded detail pages", async () =>
   }>(read, "/companies/c/tasks/t", "task");
   expect(result.task.attachments).toEqual([{ id: "first" }, { id: "last" }]);
 });
+
+it("loads all task evidence and deduplicates people from independently paged fields", async () => {
+  const { readNativeDetail } = await import("./readScopes");
+  const paths: string[] = [];
+  const read = async <T>(path: string) => {
+    paths.push(path);
+    if (path.includes("/comments?")) return { comments: [{ id: "comment-2" }], people: [{ id: "author" }] } as T;
+    if (path.includes("/time?")) return { timeEntries: [{ id: "time-2" }], people: [{ id: "author" }, { id: "worker" }] } as T;
+    return {
+      task: { comments: [{ id: "comment-1" }], timeEntries: [{ id: "time-1" }], attachments: [] },
+      people: [{ id: "author" }],
+      evidence: { comments: { hasMore: true, cursor: "comments-tail" }, timeEntries: { hasMore: true, cursor: "time-tail" } },
+    } as T;
+  };
+  expect(await readNativeDetail(read, "/companies/c/tasks/t", "task")).toMatchObject({
+    task: { comments: [{ id: "comment-1" }, { id: "comment-2" }], timeEntries: [{ id: "time-1" }, { id: "time-2" }], attachments: [] },
+    people: [{ id: "author" }, { id: "worker" }],
+  });
+  expect(paths).toEqual([
+    "/companies/c/tasks/t",
+    "/companies/c/tasks/t/comments?limit=100&cursor=comments-tail",
+    "/companies/c/tasks/t/time?limit=100&cursor=time-tail",
+  ]);
+});

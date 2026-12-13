@@ -1,4 +1,5 @@
 import ExecutionRecovery from '../components/ExecutionRecovery';
+import { emptyTaskFilters, filterTaskList } from '../../../shared/taskFilters';
 import CompletedTaskStatusDialog from '../components/CompletedTaskStatusDialog';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
@@ -47,41 +48,11 @@ import {
   statusLabel,
   StatusBadge,
   today,
-  addDays,
 } from '../components/UI';
 
-export const emptyFilters: TaskFilters = {
-  search: '',
-  departmentId: '',
-  ownerId: '',
-  projectId: '',
-  status: '',
-  priority: '',
-  due: '',
-};
+export const emptyFilters: TaskFilters = emptyTaskFilters;
 export function filterTasks(tasks: Task[], filters: TaskFilters, date: string) {
-  return tasks.filter(
-    (t) =>
-      (!filters.search ||
-        `${t.title} ${t.code} ${t.description} ${t.tags.join(' ')}`
-          .toLowerCase()
-          .includes(filters.search.toLowerCase())) &&
-      (!filters.departmentId || t.departmentId === filters.departmentId) &&
-      (!filters.ownerId || t.ownerId === filters.ownerId) &&
-      (!filters.projectId || t.projectId === filters.projectId) &&
-      (!filters.status || (filters.status === 'open' ? isOpen(t) : t.status === filters.status)) &&
-      (!filters.priority || t.priority === filters.priority) &&
-      (!filters.due ||
-        (filters.due === 'overdue'
-          ? isOverdue(t, date)
-          : filters.due === 'soon'
-            ? isOpen(t) && !!t.dueDate && t.dueDate >= date && t.dueDate <= addDays(date, 7)
-            : filters.due === 'today'
-              ? isOpen(t) && t.dueDate === date
-              : filters.due === 'none'
-                ? !t.dueDate
-                : true)),
-  );
+  return filterTaskList(tasks, filters, date);
 }
 
 export function TaskTable({

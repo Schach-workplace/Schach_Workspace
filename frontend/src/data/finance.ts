@@ -1,16 +1,8 @@
 import type { Budget, Expense, WorkspaceData } from '../types';
+import { FINANCE_CURRENCIES } from '../../../shared/finance/money';
 
 export const MAX_MONEY_MINOR = 1_000_000_000_000;
-export const SUPPORTED_CURRENCIES = [
-  'INR',
-  'USD',
-  'EUR',
-  'GBP',
-  'AED',
-  'SGD',
-  'AUD',
-  'CAD',
-] as const;
+export const SUPPORTED_CURRENCIES = FINANCE_CURRENCIES;
 
 export function parseMoney(input: string): number {
   const value = input.trim();

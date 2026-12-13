@@ -18,6 +18,7 @@ export type ModulePath =
   | "/finance"
   | "/requests"
   | "/team-requests"
+  | "/company-settings"
   | "/people"
   | "/intelligence/[id]";
 interface Entry {
@@ -104,6 +105,12 @@ const workEntries: Entry[] = [
     description: "Company members, onboarding and access",
     path: "/people",
     group: "Measure & manage",
+  },
+  {
+    title: "Company settings",
+    description: "Company details, branding, financial year and workflow",
+    path: "/company-settings",
+    group: "Your workspace",
   },
 ];
 const personalEntries: Entry[] = [

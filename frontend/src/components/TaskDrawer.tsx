@@ -4,7 +4,7 @@ import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
-import { describeActivity } from '../data/taskActivity';
+import { describeActivity } from '../../../shared/taskActivity';
 import TaskTemplates from './TaskTemplates';
 import TaskImpact from './TaskImpact';
 import ScheduleReview from './ScheduleReview';

@@ -48,7 +48,7 @@ const same = (s: Pick<CaptureScope, "serverOrigin" | "companyId" | "userId">) =>
   context.serverOrigin === s.serverOrigin &&
   context.companyId === s.companyId &&
   context.userId === s.userId;
-async function ready(scope: CaptureScope) {
+async function ready(scope: Pick<CaptureScope, "serverOrigin" | "companyId" | "userId">) {
   if (!same(scope))
     throw Error("Capture destination changed. Choose the destination again.");
   if (context.ready) return;
@@ -219,7 +219,7 @@ export async function appendCapture(scope: CaptureScope, file: PreviewFile) {
 
 // This content-free intent survives ordinary picker background, but never a
 // principal/policy reset. Request generations still fence each fresh API read.
-export function financeFileIntent(
+export function companyFileIntent(
   origin: string,
   companyId: string,
   userId: string,
@@ -232,6 +232,18 @@ export function financeFileIntent(
     policyEpoch,
     captureEpoch: epoch,
   };
+}
+export const financeFileIntent = companyFileIntent;
+
+export async function authorizeCompanyLogoFile(intent: ReturnType<typeof companyFileIntent>) {
+  await ready(intent);
+  if (intent.captureEpoch !== epoch || intent.policyEpoch !== (context.policyEpoch ?? 0) || client.endpoint !== intent.serverOrigin)
+    throw Error("Company access changed while choosing the logo.");
+  const result = await client.request<{ me: { role: string } }>(`/companies/${encodeURIComponent(intent.companyId)}/bootstrap`);
+  if (!same(intent) || !context.ready || intent.captureEpoch !== epoch || intent.policyEpoch !== (context.policyEpoch ?? 0))
+    throw Error("Company access changed while choosing the logo.");
+  if (!["founder", "ceo", "admin"].includes(result.me.role))
+    throw Error("Only company administrators can update the company logo.");
 }
 export async function authorizeFinanceFile(
   intent: ReturnType<typeof financeFileIntent>,

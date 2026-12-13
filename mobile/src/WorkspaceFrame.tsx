@@ -1,5 +1,14 @@
-import type { ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type ImageURISource,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
@@ -10,6 +19,7 @@ export interface WorkspaceFrameProps {
   userName?: string;
   companies: { id: string; name: string }[];
   company: string;
+  companyLogo?: ImageURISource;
   scopeKey: string;
   foreground: boolean;
   preserveMounted?: boolean;
@@ -28,6 +38,7 @@ export default function WorkspaceFrame({
   userName,
   companies,
   company,
+  companyLogo,
   scopeKey,
   foreground,
   preserveMounted = false,
@@ -40,6 +51,43 @@ export default function WorkspaceFrame({
   onSwitchCompany,
   onDismissError,
 }: WorkspaceFrameProps) {
+  const [failedLogo, setFailedLogo] = useState("");
+  const [browserLogo, setBrowserLogo] = useState<{
+    source: string;
+    objectUrl: string;
+  } | null>(null);
+  const logoUrl = companyLogo?.uri;
+  const authorization = companyLogo?.headers?.Authorization;
+  useEffect(() => {
+    if (Platform.OS !== "web" || !logoUrl || !authorization) return;
+    const request = new AbortController();
+    let objectUrl = "";
+    void fetch(logoUrl, {
+      headers: { Authorization: authorization },
+      credentials: "omit",
+      redirect: "error",
+      cache: "no-store",
+      signal: request.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const blob = await response.blob();
+        if (request.signal.aborted) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBrowserLogo({ source: logoUrl, objectUrl });
+      })
+      .catch(() => {});
+    return () => {
+      request.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [logoUrl, authorization]);
+  const logo =
+    Platform.OS !== "web"
+      ? companyLogo
+      : logoUrl && browserLogo?.source === logoUrl
+        ? { uri: browserLogo.objectUrl }
+        : undefined;
   const companyName =
     companies.find((entry) => entry.id === company)?.name ?? "Workspace";
   return (
@@ -59,9 +107,19 @@ export default function WorkspaceFrame({
             accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
           >
-            <Text style={s.companyMarkText} maxFontSizeMultiplier={1.4}>
-              {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
-            </Text>
+            {logo?.uri && logo.uri !== failedLogo ? (
+              <Image
+                accessibilityIgnoresInvertColors
+                source={logo}
+                style={s.companyLogo}
+                resizeMode="contain"
+                onError={() => setFailedLogo(logo.uri!)}
+              />
+            ) : (
+              <Text style={s.companyMarkText} maxFontSizeMultiplier={1.4}>
+                {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
+              </Text>
+            )}
           </View>
           <View style={s.identityText}>
             <Text
@@ -185,6 +243,7 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  companyLogo: { width: 32, height: 32 },
   companyMarkText: {
     color: colors.accent,
     fontSize: typeScale.title,

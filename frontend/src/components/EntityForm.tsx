@@ -1,4 +1,5 @@
 import GoalMetadataForm from './GoalMetadataForm';
+import { COMPANY_TIMEZONES, fiscalMonthLabel } from '../../../shared/companySettings';
 import { useConfirmation } from './ConfirmationDialog';
 import { useState, type FormEvent } from 'react';
 import { useWorkspace } from '../store';
@@ -546,9 +547,7 @@ function GenericEntityForm({
                 >
                   {Array.from({ length: 12 }, (_, i) => (
                     <option key={i} value={i + 1}>
-                      {new Intl.DateTimeFormat('en', { month: 'long', timeZone: 'UTC' }).format(
-                        new Date(Date.UTC(2026, i, 1)),
-                      )}
+                      {fiscalMonthLabel(i + 1)}
                     </option>
                   ))}
                 </select>
@@ -559,14 +558,7 @@ function GenericEntityForm({
                 {Array.from(
                   new Set([
                     data.company.timezone,
-                    'Asia/Kolkata',
-                    'UTC',
-                    'Europe/London',
-                    'America/New_York',
-                    'America/Los_Angeles',
-                    'Asia/Dubai',
-                    'Asia/Singapore',
-                    'Australia/Sydney',
+                    ...COMPANY_TIMEZONES,
                   ]),
                 ).map((t) => (
                   <option key={t}>{t}</option>

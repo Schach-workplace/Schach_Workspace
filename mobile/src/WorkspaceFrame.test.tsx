@@ -7,6 +7,8 @@ import { Action } from "./ConnectUI";
 import { FilterBar } from "./MobileUI";
 
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
+  Image: ({ source }: any) => createElement("img", { src: source?.uri }),
   StyleSheet: { create: <T,>(s: T) => s },
   View: ({
     children,

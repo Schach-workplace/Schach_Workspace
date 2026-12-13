@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeActivity } from './taskActivity';
+import { describeActivity } from '../../../shared/taskActivity';
 
 describe('task audit display', () => {
   it('shows the confirmed status transition from a legacy full form save', () => {

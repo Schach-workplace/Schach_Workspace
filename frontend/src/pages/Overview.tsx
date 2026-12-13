@@ -1,5 +1,5 @@
 import AttentionInbox from '../components/AttentionInbox';
-import { describeActivity } from '../data/taskActivity';
+import { describeActivity } from '../../../shared/taskActivity';
 import { useState } from 'react';
 import {
   ArrowRight,
