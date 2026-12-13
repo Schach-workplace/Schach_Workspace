@@ -84,8 +84,21 @@ vi.mock("./ConnectUI", () => ({
   ),
 }));
 vi.mock("react-native", () => ({
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Keyboard: { dismiss: vi.fn() },
+  Pressable: ({
+    children,
+    accessibilityLabel,
+    onPress,
+  }: {
+    children: ReactNode;
+    accessibilityLabel: string;
+    onPress: () => void;
+  }) => (
+    <button aria-label={accessibilityLabel} onClick={onPress}>
+      {children}
+    </button>
+  ),
   View: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   Text: ({ children }: { children: ReactNode }) =>

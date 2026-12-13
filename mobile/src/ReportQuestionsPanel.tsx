@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentRef } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { router } from "expo-router";
 import { Action, ui } from "./ConnectUI";
@@ -98,6 +98,7 @@ export default function ReportQuestionsPanel({
   const [error, setError] = useState("");
   const [page, setPage] = useState<ReportPage>();
   const pending = useRef<AbortController | undefined>(undefined);
+  const reportScroll = useRef<ComponentRef<typeof ScrollView>>(null);
   useLayoutEffect(() => () => pending.current?.abort(), []);
 
   const intent = questionIntent(selection);
@@ -372,6 +373,7 @@ export default function ReportQuestionsPanel({
   const cursor = result?.pagination.nextCursor;
   return (
     <ScrollView
+      ref={reportScroll}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={copy.stack}
     >
@@ -512,7 +514,11 @@ export default function ReportQuestionsPanel({
       )}
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       {page && result && (
-        <Surface>
+        <Surface
+          onLayout={({ nativeEvent: { layout } }) =>
+            reportScroll.current?.scrollTo({ y: layout.y, animated: false })
+          }
+        >
           <SectionHeading
             title={
               options.find((option) => option.value === selection)?.label ??

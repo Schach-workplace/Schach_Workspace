@@ -1,7 +1,14 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import { router, type Href } from "expo-router";
 import {
   Keyboard,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,7 +19,7 @@ import { client } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useExecutionRead, type ExecutionProject } from "./execution";
 import KeyboardFrame from "./KeyboardFrame";
-import { ScreenHeading, StatusNotice, mobileUI } from "./MobileUI";
+import { StatusNotice, mobileUI } from "./MobileUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { ReportChoice } from "./ReportControls";
 import { ReportQuestionResultView } from "./ReportQuestionResultView";
@@ -146,18 +153,26 @@ export default function AiChatScreen({
   ];
   const scope = options.find((option) => option.id === projectId);
   const enabled = capabilities?.projectChat || capabilities?.workspaceChat;
+  const scopePicker = (
+    <ReportChoice
+      label="Scope"
+      value={projectId}
+      options={options}
+      onChange={setProjectId}
+    />
+  );
 
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false}>
       <KeyboardFrame>
         <View style={s.screen}>
           <View style={s.header}>
-            <View style={s.heading}>
-              <ScreenHeading
-                title="AI Chat"
-                description="Ask about work and records you can access."
-              />
-            </View>
+            <Text
+              accessibilityRole="header"
+              style={[mobileUI.heading, s.heading]}
+            >
+              AI Chat
+            </Text>
             <Action title="Close" onPress={onClose} />
           </View>
           {loading ? (
@@ -175,12 +190,6 @@ export default function AiChatScreen({
             </StatusNotice>
           ) : (
             <>
-              <ReportChoice
-                label="Scope"
-                value={projectId}
-                options={options}
-                onChange={setProjectId}
-              />
               {projects.error && (
                 <StatusNotice
                   tone="error"
@@ -197,16 +206,20 @@ export default function AiChatScreen({
                   company={w.company}
                   projectId={scope.id}
                   people={w.work?.people ?? []}
+                  scopePicker={scopePicker}
                 />
               ) : (
-                <StatusNotice>
-                  {projectId &&
-                  capabilities?.projectChat &&
-                  !projects.data &&
-                  !projects.error
-                    ? "Checking current project access…"
-                    : "Choose a visible scope to ask a question."}
-                </StatusNotice>
+                <>
+                  {scopePicker}
+                  <StatusNotice>
+                    {projectId &&
+                    capabilities?.projectChat &&
+                    !projects.data &&
+                    !projects.error
+                      ? "Checking current project access…"
+                      : "Choose a visible scope to ask a question."}
+                  </StatusNotice>
+                </>
               )}
             </>
           )}
@@ -220,10 +233,12 @@ function Conversation({
   company,
   projectId,
   people,
+  scopePicker,
 }: {
   company: string;
   projectId: string;
   people: Person[];
+  scopePicker: ReactNode;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -357,55 +372,91 @@ function Conversation({
 
   return (
     <View style={s.conversation}>
-      <Action
-        title="New chat"
-        style={s.reset}
-        disabled={!turns.length && !draft && !error}
-        onPress={() => {
-          stop();
-          setTurns([]);
-          setDraft("");
-          setCaret(undefined);
-          setPerson(undefined);
-          setError("");
-          context.current = undefined;
-        }}
-      />
+      <View style={s.toolbar}>
+        <View style={s.scope}>{scopePicker}</View>
+        <Action
+          title="New chat"
+          quiet
+          disabled={!turns.length && !draft && !error}
+          onPress={() => {
+            stop();
+            setTurns([]);
+            setDraft("");
+            setCaret(undefined);
+            setPerson(undefined);
+            setError("");
+            context.current = undefined;
+          }}
+        />
+      </View>
       <ScrollView
         ref={history}
         style={s.history}
         contentContainerStyle={s.turns}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        onContentSizeChange={() =>
-          history.current?.scrollToEnd({ animated: false })
-        }
       >
-        {!turns.length &&
-          (projectId ? projectExamples : workspaceExamples).map((example) => (
-            <Action
-              key={example}
-              title={example}
-              onPress={() => void send(example)}
-            />
-          ))}
+        {!turns.length && (
+          <View style={s.intro}>
+            <Text style={s.messageText}>
+              {projectId
+                ? "Ask about this project’s tasks, team, and deadlines."
+                : "Ask about the work and records you can access."}
+            </Text>
+            {(projectId ? projectExamples : workspaceExamples).map(
+              (example) => (
+                <Action
+                  key={example}
+                  title={example}
+                  onPress={() => void send(example)}
+                />
+              ),
+            )}
+          </View>
+        )}
         {turns.map((turn) => (
-          <View key={turn.id} style={s.turn}>
+          <View
+            key={turn.id}
+            style={s.turn}
+            onLayout={({ nativeEvent: { layout } }) => {
+              if (turn.id === turns.at(-1)?.id)
+                history.current?.scrollTo({ y: layout.y, animated: false });
+            }}
+          >
             <Text style={[s.messageText, s.question]}>{turn.question}</Text>
             {turn.reply && (
               <View style={s.answer}>
                 <Text accessibilityLiveRegion="polite" style={s.messageText}>
                   {turn.reply.answer}
                 </Text>
-                {turn.reply.sources?.map((record) => (
-                  <View key={record.taskId} style={s.source}>
-                    <Action
-                      title={record.label}
-                      onPress={() => void openSource(record.taskId)}
-                    />
-                    <Text style={mobileUI.secondary}>{record.detail}</Text>
+                {!!turn.reply.sources?.length && (
+                  <View>
+                    <Text style={s.sourcesTitle}>Task sources</Text>
+                    {turn.reply.sources.map((record) => (
+                      <Pressable
+                        key={record.taskId}
+                        accessibilityRole="button"
+                        accessibilityLabel={record.label}
+                        accessibilityHint={record.detail}
+                        onPress={() => void openSource(record.taskId)}
+                        style={({ pressed }) => [
+                          s.source,
+                          pressed && s.sourcePressed,
+                        ]}
+                      >
+                        <View style={s.sourceBody}>
+                          <Text style={s.sourceTitle}>{record.label}</Text>
+                          <Text style={mobileUI.secondary}>
+                            {record.detail}
+                          </Text>
+                        </View>
+                        <Text accessible={false} style={mobileUI.chevron}>
+                          ›
+                        </Text>
+                      </Pressable>
+                    ))}
                   </View>
-                ))}
+                )}
                 {turn.reply.destinations?.map((destination, index) => {
                   const target = destinationHref(destination, company);
                   return target ? (
@@ -440,11 +491,14 @@ function Conversation({
             ))}
           </ScrollView>
         )}
-        <Text style={mobileUI.secondary}>Question</Text>
+        <View style={s.composerLabel}>
+          <Text style={s.fieldLabel}>Question</Text>
+          <Text style={mobileUI.secondary}>Use @ to mention a person</Text>
+        </View>
         <View style={s.composerRow}>
           <TextInput
             accessibilityLabel="Question"
-            placeholder="Ask a question or type @ to mention someone"
+            placeholder={projectId ? "Ask about this project" : "Ask Workspace"}
             placeholderTextColor={colors.secondary}
             multiline
             maxLength={500}
@@ -510,16 +564,24 @@ const s = StyleSheet.create({
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: space.sm,
   },
   heading: { flex: 1, minWidth: 0 },
   conversation: { flex: 1, minHeight: 0, gap: space.sm },
-  reset: { alignSelf: "flex-end" },
+  toolbar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: space.sm,
+  },
+  scope: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
   history: {
     flex: 1,
     backgroundColor: colors.canvas,
     borderRadius: metrics.radius,
   },
   turns: { padding: space.md, gap: space.lg },
+  intro: { gap: space.sm },
   turn: { gap: space.sm },
   messageText: {
     fontSize: typeScale.body,
@@ -539,8 +601,48 @@ const s = StyleSheet.create({
     padding: space.md,
     backgroundColor: colors.surface,
   },
-  source: { gap: space.xs },
-  composer: { gap: space.xs, paddingBottom: space.sm },
+  sourcesTitle: {
+    color: colors.secondary,
+    fontSize: typeScale.support,
+    fontWeight: "600",
+    marginBottom: space.xs,
+  },
+  source: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: metrics.touch,
+    gap: space.sm,
+    paddingVertical: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  sourceBody: { flex: 1, minWidth: 0, gap: space.xs },
+  sourceTitle: {
+    color: colors.accent,
+    fontWeight: "600",
+    fontSize: typeScale.body,
+    lineHeight: leading.body,
+  },
+  sourcePressed: { backgroundColor: colors.accentSoft },
+  composer: {
+    gap: space.xs,
+    paddingTop: space.sm,
+    paddingBottom: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  composerLabel: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: space.xs,
+  },
+  fieldLabel: {
+    color: colors.text,
+    fontSize: typeScale.support,
+    fontWeight: "600",
+    lineHeight: leading.support,
+  },
   composerRow: {
     flexDirection: "row",
     flexWrap: "wrap",
