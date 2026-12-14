@@ -10,6 +10,7 @@ import { copy as copyStyle } from "./copy";
 import { colors, metrics } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
+import { useActionNotice, useFeedback } from "./feedback";
 
 export interface Invitation {
   id: string;
@@ -194,7 +195,8 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
   const [department, setDepartment] = useState("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
+  const feedback = useFeedback();
   const company = w.company;
   const load = useCallback(
     () =>
@@ -239,6 +241,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
       })
       .catch((e: Error) => {
         setError(e.message);
+        feedback(e.message, "error");
         return false;
       })
       .finally(() => {

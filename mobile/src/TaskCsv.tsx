@@ -7,6 +7,7 @@ import { randomUUID } from "expo-crypto";
 import { client, NativeApiError } from "./client";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { useActionNotice, useFeedback } from "./feedback";
 import { useExecutionRead, type ExecutionProject } from "./execution";
 import {
   useBusinessAttempt,
@@ -71,6 +72,7 @@ export default function TaskCsv({
   onClose: () => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const business = useBusinessAttempt<{ rows: TaskImportRow[] }>("task-import");
   const editable = !!w.work && w.work.me.role !== "viewer";
   const projects = useExecutionRead<{ projects: ExecutionProject[] }>(
@@ -82,7 +84,7 @@ export default function TaskCsv({
   );
   const [error, setError] = useState("");
   const [rowErrors, setRowErrors] = useState<string[]>([]);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const alive = useRef(true);
@@ -120,7 +122,9 @@ export default function TaskCsv({
       if (e instanceof NativeApiError && [401, 403, 404].includes(e.status))
         clearAttemptScope(business.scope);
       if (alive.current) {
-        setError(e instanceof Error ? e.message : "CSV action failed.");
+        const message = e instanceof Error ? e.message : "CSV action failed.";
+        setError(message);
+        if (current()) feedback(message, "error");
         setRowErrors(importRowErrors(e));
       }
     } finally {

@@ -7,6 +7,7 @@ import { SectionHeading, StatusNotice } from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";
 import { useWorkspace } from "./Workspace";
+import { useFeedback } from "./feedback";
 import { parseExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
@@ -18,6 +19,7 @@ export default function FinanceDraftForm({
   onCreated: (id: string) => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const form = "$finance-draft:new";
   const [draft, setDraft, retire] = useRamInput(form, "draft", {
     title: "",
@@ -55,6 +57,7 @@ export default function FinanceDraftForm({
       };
       await m.execute<{ id: string }>("/expenses", payload, "POST", (r) => {
         retire(authored);
+        feedback("Expense draft saved.");
         onCreated(r.id);
       });
     } catch (e) {

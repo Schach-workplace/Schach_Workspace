@@ -19,6 +19,7 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { Page, useWorkspace, type WorkCompany } from "./Workspace";
+import { useActionNotice, useFeedback } from "./feedback";
 import { client } from "./client";
 import { canAdmin } from "./taskCollaboration";
 import { confirmAction } from "./confirmAction";
@@ -53,6 +54,7 @@ function companyFields(company: WorkCompany, name = "") {
 
 export default function CompanySettingsScreen() {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const current = useRef(w);
   const picking = useRef(false);
   const alive = useRef(false);
@@ -112,7 +114,11 @@ export default function CompanySettingsScreen() {
         if (!alive.current || current.current.company !== intent.companyId)
           return;
         await current.current.refresh();
-        if (alive.current)
+        if (
+          alive.current &&
+          current.current.company === intent.companyId &&
+          !feedback("Company logo saved.")
+        )
           setLogoResult({
             company: intent.companyId,
             text: "Company logo saved.",
@@ -127,15 +133,13 @@ export default function CompanySettingsScreen() {
           file.delete();
       }
     } catch (failure) {
-      if (alive.current && current.current.company === intent.companyId)
-        setLogoResult({
-          company: intent.companyId,
-          text:
-            failure instanceof Error
-              ? failure.message
-              : "Unable to save the company logo.",
-          error: true,
-        });
+      if (alive.current && current.current.company === intent.companyId) {
+        const message = failure instanceof Error
+          ? failure.message
+          : "Unable to save the company logo.";
+        if (!feedback(message, "error"))
+          setLogoResult({ company: intent.companyId, text: message, error: true });
+      }
     } finally {
       picking.current = false;
       if (alive.current) setLogoBusy(false);
@@ -169,6 +173,7 @@ function CompanyDetails({
   chooseLogo: () => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const work = w.work!;
   const companyName = w.session?.companies.find(
     (company) => company.id === w.company,
@@ -183,7 +188,7 @@ function CompanyDetails({
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
   const pending = useRef(false);
   const alive = useRef(false);
   useEffect(() => {
@@ -206,12 +211,13 @@ function CompanyDetails({
     try {
       await action(stillCurrent);
     } catch (failure) {
-      if (alive.current)
-        setError(
-          failure instanceof Error
-            ? failure.message
-            : "Unable to save company settings.",
-        );
+      if (stillCurrent()) {
+        const message = failure instanceof Error
+          ? failure.message
+          : "Unable to save company settings.";
+        setError(message);
+        feedback(message, "error");
+      }
     } finally {
       pending.current = false;
       if (alive.current) setBusy(false);

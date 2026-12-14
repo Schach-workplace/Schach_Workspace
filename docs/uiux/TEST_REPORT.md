@@ -145,3 +145,9 @@ Edge and the Expo Web preview checked the shared navigation against the local QA
 On the Moto Edge 70 Fusion running Android 17, wireless ADB and the accessibility hierarchy verified the Inbox count, Connect, Inbox, AI Chat and Android Back from Inbox to Connect. Maestro detected the phone but its Android driver timed out. All 10 Maestro flow files parsed.
 
 All 507 website tests passed. All 587 mobile tests passed across the regression run and the targeted rerun after updating two React Native test mocks. Both typechecks, mobile lint, the website production build, and Android and iOS Hermes exports passed. Physical iOS was not available.
+
+## Native action feedback banners, 14 December 2026
+
+Expo Web checked a successful preference save and controlled version-conflict and failure responses against the local QA workspace. The 320 px run verified all three banner colors. The 700 px run verified warning and failure with reduced motion. The banners appeared at the top of the open sheet, left its controls usable and dismissed automatically. The component tests covered entry and exit, replacement by a new result, clearing on a company or foreground change, and switching between sheet and screen without announcing a result twice.
+
+On the Moto Edge 70 Fusion running Android 17, a successful save showed the green banner below the status bar and dismissed automatically. The controlled warning and failure were verified in the preview. All 592 mobile tests, typecheck, lint, and the Android and iOS Hermes exports passed. Physical iOS remains unverified.

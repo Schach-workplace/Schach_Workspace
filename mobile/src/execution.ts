@@ -4,6 +4,7 @@ import { useRamInput } from "./ramInput";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { client, NativeApiError } from "./client";
 import { useWorkspace } from "./Workspace";
+import { useFeedback } from "./feedback";
 import {
   useBusinessAttempt,
   beginAttempt,
@@ -245,6 +246,7 @@ export function useExecutionRead<T>(
 }
 export function useExecutionMutation(formId: string, sources: string[] = []) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const business = useBusinessAttempt<Record<string, unknown>>(formId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -339,8 +341,11 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
                 : "attention",
           );
         } catch {
-          if (alive.current)
-            setError("Saved. Refresh to inspect the current result.");
+          if (alive.current && currentACK()) {
+            const message = "Saved. Refresh to inspect the current result.";
+            setError(message);
+            feedback(message, "warning");
+          }
         }
       }
       if (!currentACK())
@@ -367,16 +372,18 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
         void w
           .refresh(path.includes("task") ? "tasks" : "attention")
           .catch(() => {});
-      if (alive.current && current.current === captured)
-        setError(
-          versionConflict
+      if (alive.current && current.current === captured) {
+        const message = versionConflict
             ? "Someone else changed this since you opened it. The latest version is loading; review it and submit again."
             : e instanceof NativeApiError
               ? e.message
               : method === "PATCH" && /^\/projects\/[^/]+$/.test(path)
                 ? "Result unknown. Close and inspect current project defaults before saving again."
-                : "The result is unknown. Retry this same submission when connected.",
-        );
+                : "The result is unknown. Retry this same submission when connected.";
+        setError(message);
+        if (acknowledged)
+          feedback(message, versionConflict || !(e instanceof NativeApiError) ? "warning" : "error");
+      }
       throw e;
     } finally {
       pending.current = false;

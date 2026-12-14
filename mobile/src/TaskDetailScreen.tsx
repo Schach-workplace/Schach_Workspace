@@ -30,6 +30,7 @@ import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
+import { useFeedback } from "./feedback";
 import { canAdmin, canEditTask } from "./taskCollaboration";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
@@ -81,6 +82,7 @@ type TaskDetailResponse = { task: WorkTask; people?: TaskPerson[] };
 
 export default function TaskDetailScreen({ id }: { id: string }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const [task, setTask] = useState<WorkTask | null>(null);
   const [evidencePeople, setEvidencePeople] = useState<TaskPerson[]>([]);
   const [loading, setLoading] = useState(true);
@@ -277,6 +279,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     pending.current = attempt;
     setBusy(true);
     setError("");
+    let committed = false;
     void (async () => {
       const fresh = await client.request<TaskDetailResponse>(
         `/companies/${w.company}/tasks/${id}`,
@@ -285,9 +288,12 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       if (fresh.task.version !== current.version) {
         await w.refresh("tasks");
         if (currentAttempt()) await load();
-        throw Error(
-          "Task changed or access changed. Review current details before trying again.",
-        );
+        if (currentAttempt()) {
+          const message = "Task changed or access changed. Review current details before trying again.";
+          setError(message);
+          feedback(message, "warning");
+        }
+        return;
       }
       if (review)
         await client.request(
@@ -301,13 +307,23 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           ...change,
         });
       if (!currentAttempt()) return;
+      committed = true;
       if (review) retireReason(reason);
       else if (draft) retireDraft(draft);
       await w.refresh("tasks");
-      if (currentAttempt()) await load();
+      if (currentAttempt()) {
+        feedback(review
+          ? change.decision === "approve" ? "Work accepted." : "Changes requested."
+          : "Task saved.");
+        await load();
+      }
     })()
       .catch((e) => {
-        if (currentAttempt()) setError(e.message);
+        if (currentAttempt()) {
+          setError(e.message);
+          if (committed) feedback("Task saved. Refresh to see the latest details.", "warning");
+          else feedback(e.message, "error");
+        }
       })
       .finally(() => {
         if (pending.current === attempt) {

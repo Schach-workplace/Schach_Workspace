@@ -18,6 +18,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, RefreshControl, Text, TextInput, View } from "react-native";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { useFeedback } from "./feedback";
 import { client } from "./client";
 import {
   ScreenHeading,
@@ -70,6 +71,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   form: string;
   taskComposerRequest?: TaskComposerRequest;
 }) {
+  const feedback = useFeedback();
   const business = useBusinessAttempt<Record<string, unknown>>("task-create");
   const [templates, setTemplates] = useState(false);
   const [csv, setCsv] = useState(false);
@@ -205,6 +207,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
         setError(message);
         setOwnedError(message);
         w.setError(message);
+        feedback(message, "warning");
       }
     } finally {
       pending.current = false;
@@ -280,7 +283,12 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
         retireProject();
         retireRequired();
       }
-      await w.refresh("tasks");
+      try {
+        await w.refresh("tasks");
+        feedback("Task created.");
+      } catch {
+        feedback("Task created. Refresh to see it in the list.", "warning");
+      }
     });
   }
   return (

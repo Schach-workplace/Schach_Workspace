@@ -13,6 +13,7 @@ import {
 } from "./taskCollaboration";
 import { copy as copyStyle } from "./copy";
 import { Surface, StatusNotice, mobileUI } from "./MobileUI";
+import { useActionNotice, useFeedback } from "./feedback";
 import { colors, space } from "./mobileTheme";
 import type { TaskPerson } from "./TaskFacts";
 import type { WorkTask } from "./Workspace";
@@ -56,7 +57,8 @@ export default function TaskCollaboration({
   const [timeNote, setTimeNote] = useRamInput(form, "timeNote", "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
+  const feedback = useFeedback();
   const [expanded, setExpanded] = useState<"update" | "time" | null>(null);
   const [showTimeEntries, setShowTimeEntries] = useState(false);
   const pending = useRef(false);
@@ -100,12 +102,14 @@ export default function TaskCollaboration({
       await onChanged();
     })()
       .catch((e) => {
-        if (current())
-          setError(
+        if (current()) {
+          const failure =
             e instanceof Error
               ? e.message
-              : "The change could not be saved. Please try again.",
-          );
+              : "The change could not be saved. Please try again.";
+          setError(failure);
+          feedback(failure, "error");
+        }
       })
       .finally(() => {
         pending.current = false;

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { router } from "expo-router";
 import { Text, TextInput, View } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
+import { useActionNotice, useFeedback } from "./feedback";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
@@ -177,6 +178,7 @@ export function ScheduleSheet({
   onDone: (message: string) => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const zone = w.work?.company.timezone ?? "UTC";
   const [assignee, setAssignee] = useState(pipeline[0]?.id ?? "");
   const [start, setStart] = useState(isoDay());
@@ -197,7 +199,10 @@ export function ScheduleSheet({
         { expectedVersion: item.version, ...body },
       )
       .then(() => onDone(message))
-      .catch((e: Error) => setError(e.message))
+      .catch((e: Error) => {
+        setError(e.message);
+        feedback(e.message, "error");
+      })
       .finally(() => setBusy(false));
   };
   return (
@@ -383,6 +388,7 @@ function NewRequestSheet({
   onDone: () => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const zone = w.work?.company.timezone ?? "UTC";
   const departments = targets.filter((d) => d.id !== w.work!.me.departmentId);
   const [department, setDepartment] = useState(departments[0]?.id ?? "");
@@ -465,7 +471,10 @@ function NewRequestSheet({
               neededBy: needed,
             })
             .then(onDone)
-            .catch((e: Error) => setError(e.message))
+            .catch((e: Error) => {
+              setError(e.message);
+              feedback(e.message, "error");
+            })
             .finally(() => setBusy(false));
         }}
       />
@@ -480,6 +489,7 @@ function NewRequestSheet({
 
 export default function WorkRequestsScreen() {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const listing = useExecutionRead<Listing>("/work-requests", true, undefined, {
     refreshOnWorkspaceUpdate: false,
   });
@@ -487,7 +497,7 @@ export default function WorkRequestsScreen() {
   const mine = listing.data?.mine ?? [];
   const pipelines = listing.data?.pipelines ?? {};
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
   const [creating, setCreating] = useState(false);
   const [scheduling, setScheduling] = useState<WorkRequest | null>(null);
   const company = w.company;
@@ -600,7 +610,10 @@ export default function WorkRequestsScreen() {
                     setNotice("Request withdrawn.");
                     listing.retry();
                   })
-                  .catch((e: Error) => setError(e.message));
+                  .catch((e: Error) => {
+                    setError(e.message);
+                    feedback(e.message, "error");
+                  });
               }}
             />
           )}

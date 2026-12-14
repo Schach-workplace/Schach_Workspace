@@ -12,6 +12,9 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+}));
 vi.mock("@livekit/react-native", () => {
   if (env.go) throw Error("LiveKit native module is unavailable in Expo Go");
   return {

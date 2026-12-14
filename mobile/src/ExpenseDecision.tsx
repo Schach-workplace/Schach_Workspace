@@ -7,6 +7,7 @@ import { useRamInput } from "./ramInput";
 import { useEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { Action, ui } from "./ConnectUI";
+import { useFeedback } from "./feedback";
 import {
   FilterBar,
   ScreenHeading,
@@ -150,6 +151,7 @@ function ExpenseDecisionBody({
   onEvidenceAdded: () => void;
 }) {
   const w = useWorkspace();
+  const feedback = useFeedback();
   const [note, setNote] = useRamInput("$expense:" + expense.id, "note", "");
   const [overrideReason, setOverride] = useRamInput(
     "$expense:" + expense.id,
@@ -246,10 +248,11 @@ function ExpenseDecisionBody({
       setBusy(false);
     }
   }
-  async function decide(action: string) {
+  async function decide(action: "submit" | "withdraw" | "approve" | "reject" | "pay") {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
+    let committed = false;
     try {
       await client.request(
         `/companies/${w.company}/expenses/${expense.id}/transition`,
@@ -264,10 +267,22 @@ function ExpenseDecisionBody({
             : {}),
         },
       );
+      committed = true;
       onClose();
       await w.refresh("finance");
+      const message = {
+        submit: "Expense submitted for approval.",
+        withdraw: "Expense withdrawn.",
+        approve: "Expense approved.",
+        reject: "Expense rejected.",
+        pay: "Payment recorded.",
+      }[action];
+      feedback(message);
     } catch (e) {
-      w.setError((e as Error).message);
+      const message = (e as Error).message;
+      w.setError(message);
+      if (committed) feedback("Expense updated. Refresh to see the latest details.", "warning");
+      else feedback(message, "error");
     } finally {
       pending.current = false;
       setBusy(false);

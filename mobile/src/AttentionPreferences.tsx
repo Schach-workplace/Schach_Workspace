@@ -4,6 +4,7 @@ import type { AttentionPreference } from "../../shared/attention/types";
 import { client, NativeApiError } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice, mobileUI } from "./MobileUI";
+import { useActionNotice, useFeedback } from "./feedback";
 import PersonPicker from "./PersonPicker";
 import { useWorkspace } from "./Workspace";
 
@@ -28,7 +29,8 @@ export default function AttentionPreferences({
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useActionNotice();
+  const feedback = useFeedback();
   const [attempt, setAttempt] = useState(0);
   const pending = useRef(false);
   const alive = useRef(false);
@@ -88,15 +90,18 @@ export default function AttentionPreferences({
       ) {
         setNotice(
           "These preferences changed elsewhere. Review the current values.",
+          "warning",
         );
         setPreferences(null);
         setAttempt((value) => value + 1);
-      } else
-        setError(
+      } else {
+        const message =
           failure instanceof Error
             ? failure.message
-            : "Unable to save attention preferences.",
-        );
+            : "Unable to save attention preferences.";
+        setError(message);
+        feedback(message, "error");
+      }
     } finally {
       pending.current = false;
       if (alive.current) setBusy(false);

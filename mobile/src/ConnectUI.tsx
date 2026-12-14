@@ -1,4 +1,5 @@
 import KeyboardFrame from "./KeyboardFrame";
+import { FeedbackLayer } from "./FeedbackBanner";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { useState, type ReactNode } from "react";
 import {
@@ -137,31 +138,35 @@ export function Sheet({
       }}
     >
       <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
-        <KeyboardFrame enabled={keyboard}>
-          <View style={[ui.header, ui.sheetHeader]}>
-            <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">
-              {title}
-            </Text>
-            <Action title="Close" disabled={busy} onPress={onClose} />
-          </View>
-          {scroll ? (
-            <ScrollView
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={ui.sheetBody}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
-          )}
-        </KeyboardFrame>
+        <View style={ui.sheetContent}>
+          <KeyboardFrame enabled={keyboard}>
+            <View style={[ui.header, ui.sheetHeader]}>
+              <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">
+                {title}
+              </Text>
+              <Action title="Close" disabled={busy} onPress={onClose} />
+            </View>
+            {scroll ? (
+              <ScrollView
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={ui.sheetBody}
+              >
+                {children}
+              </ScrollView>
+            ) : (
+              <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
+            )}
+          </KeyboardFrame>
+          <FeedbackLayer sheet />
+        </View>
       </SafeAreaView>
     </Modal>
   );
 }
 export const ui = StyleSheet.create({
   sheet: { flex: 1, backgroundColor: colors.surface },
+  sheetContent: { flex: 1 },
   sheetBody: {
     alignSelf: "center",
     width: "100%",
