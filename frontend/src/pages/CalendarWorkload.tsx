@@ -9,7 +9,8 @@ import type { CalendarTask, CalendarView } from '../data/planning';
 import { useExecutionInput } from '../data/executionInput';
 import PlanningView from '../components/PlanningView';
 import { localDeadline } from '../data/deadlines';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -68,6 +69,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const [department, setDepartment] = useState('');
   const [owner, setOwner] = useState('');
   const [openOnly, setOpenOnly] = useState(true);
+  const agendaHeading = useRef<HTMLHeadingElement>(null);
   const firstMonth = anchor.slice(0, 7) + '-01';
   const first = view === 'week' ? weekStart(anchor) : weekStart(firstMonth);
   const days = Array.from({ length: view === 'week' ? 7 : 42 }, (_, i) => addDays(first, i));
@@ -100,6 +102,12 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
   const taskDate = (task: CalendarTask) =>
     demo ? calendarTaskDate(task, calendarZone) : task.dueDate;
   const selectedTasks = tasks.filter((t) => taskDate(t) === selected);
+  const visibleTaskCount = view === 'week' ? 8 : 2;
+  function showAgenda(day: string) {
+    flushSync(() => setSelected(day));
+    agendaHeading.current?.focus({ preventScroll: true });
+    agendaHeading.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
   function change(direction: number) {
     if (view === 'week') {
       const next = addDays(anchor, 7 * direction);
@@ -243,13 +251,14 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                 <Button
                   className="calendar-day-number"
                   aria-label={`${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${complete ? work.length + ' tasks' : 'checking current calendar'}`}
-                  onClick={() => setSelected(day)}
+                  aria-controls="calendar-day-agenda"
+                  onClick={() => showAgenda(day)}
                 >
                   {Number(day.slice(-2))}
                   {work.length > 0 && <span className="mobile-task-count">{work.length}</span>}
                 </Button>
                 <div className="calendar-day-tasks">
-                  {work.slice(0, view === 'week' ? 8 : 2).map((t) => (
+                  {work.slice(0, visibleTaskCount).map((t) => (
                     <Button
                       className={cx(
                         'calendar-task',
@@ -264,9 +273,13 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                       {t.title}
                     </Button>
                   ))}
-                  {work.length > (view === 'week' ? 8 : 2) && (
-                    <Button className="calendar-more" onClick={() => setSelected(day)}>
-                      +{work.length - (view === 'week' ? 8 : 2)} more
+                  {work.length > visibleTaskCount && (
+                    <Button
+                      className="calendar-more"
+                      aria-controls="calendar-day-agenda"
+                      onClick={() => showAgenda(day)}
+                    >
+                      +{work.length - visibleTaskCount} more
                     </Button>
                   )}
                 </div>
@@ -277,7 +290,9 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
       </div>
       <div className="section-header calendar-agenda-heading">
         <div>
-          <h2>{dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}</h2>
+          <h2 id="calendar-day-agenda" ref={agendaHeading} tabIndex={-1}>
+            {dateLabel(selected, { weekday: 'long', day: 'numeric', month: 'long' })}
+          </h2>
           <p>
             {complete
               ? `${selectedTasks.length} deadlines on this day`

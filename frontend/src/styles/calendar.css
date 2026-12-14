@@ -89,6 +89,7 @@
 .calendar-page .calendar-agenda-heading h2 {
   font-size: 15px;
   color: #344054;
+  scroll-margin-top: calc(85px + env(safe-area-inset-top));
 }
 .calendar-page .calendar-agenda-heading > svg {
   color: #98a2b3;

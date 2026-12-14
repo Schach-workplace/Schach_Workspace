@@ -94,10 +94,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
-const mount = () =>
+const mount = (onTask: (id: string) => void = () => {}) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <CalendarPage onTask={() => {}} />
+      <CalendarPage onTask={onTask} />
     </QueryClientProvider>,
   );
 it('shows complete >100 current range including the older and company-local timed task, then includes accepted and closed', async () => {
@@ -111,6 +111,24 @@ it('shows complete >100 current range including the older and company-local time
   await waitFor(() => expect(screen.getByText('109 deadlines on this day')).toBeTruthy());
   expect(screen.getByText('Accepted older')).toBeTruthy();
   expect(s.urls.at(-1)).toContain('openOnly=false');
+});
+it('brings the full agenda into view from the overflow count even when the date is already selected', async () => {
+  const onTask = vi.fn();
+  mount(onTask);
+  const more = await screen.findByRole('button', { name: '+105 more' });
+  const agenda = screen.getByRole('heading', {
+    name: /Sunday.*11 October/,
+  });
+  const scroll = vi.spyOn(agenda, 'scrollIntoView').mockImplementation(() => {});
+  try {
+    fireEvent.click(more);
+    expect(document.activeElement).toBe(agenda);
+    expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' });
+    fireEvent.click(screen.getByRole('button', { name: /Older beyond first100/ }));
+    expect(onTask).toHaveBeenCalledWith('cal-105');
+  } finally {
+    scroll.mockRestore();
+  }
 });
 it('withholds counts and empty agenda claims while a complete current range is pending', async () => {
   s.hold = true;
