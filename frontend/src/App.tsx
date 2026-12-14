@@ -778,6 +778,13 @@ function WorkspaceApp() {
               aria-label="Switch company"
               value={data.company.id}
               disabled={store.loading}
+              onOpenChange={(open) => {
+                if (open && store.mode === 'api') {
+                  void store.refreshSession().catch(() => {
+                    setLocalError('Unable to refresh your companies. Open the switcher to retry.');
+                  });
+                }
+              }}
               onValueChange={async (selectedValue) => {
                 try {
                   await store.switchCompany(selectedValue);

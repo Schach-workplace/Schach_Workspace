@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
+	"net/http"
 	"testing"
 	"time"
 )
@@ -50,6 +51,121 @@ func TestOnboardingAccountSemantics(t *testing.T) {
 	st, _, _ = req(t, s, "POST", base+"/apply", map[string]any{"retryKey": "manual-apply", "previewId": out["id"], "expectedPreviewVersion": out["version"], "password": "FictionalOnly!2026"}, c)
 	if st != 503 {
 		t.Fatalf("missing credential keyring must fail closed: %d", st)
+	}
+}
+
+func TestOnboardingAddsExistingAccountToSecondCompanyWithoutSigningOut(t *testing.T) {
+	s, db := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	first := firstCompany(t, s, founder)
+	second := financeOK(t, s, "POST", "/api/companies", map[string]any{"name": "Second company", "slug": "second-company"}, founder)["id"].(string)
+	const email = "two-companies@example.com"
+	memberID := addPerson(t, s, founder, first, email, "member")
+	firstSession := login(t, s, email)
+	secondSession := login(t, s, email)
+	ceoEmail := "second-ceo@example.com"
+	addPerson(t, s, founder, second, ceoEmail, "ceo")
+	ceo := login(t, s, ceoEmail)
+	var original User
+	if err := db.First(&original, "id=?", memberID).Error; err != nil {
+		t.Fatal(err)
+	}
+	base := "/api/companies/" + second + "/people/onboarding"
+	input := map[string]any{"retryKey": "second-company-preview", "name": "Account name must stay", "email": "TWO-COMPANIES@example.com", "membership": map[string]any{"role": "manager", "capacityHours": 32}, "tasks": []any{}}
+	preview := financeOK(t, s, "POST", base+"/preview", input, ceo)
+	if preview["accountMode"] != "existing_account" {
+		t.Fatalf("preview should match the existing identity: %v", preview)
+	}
+	result := financeOK(t, s, "POST", base+"/apply", map[string]any{"retryKey": "second-company-apply", "previewId": preview["id"], "expectedPreviewVersion": preview["version"]}, ceo)
+	if result["userId"] != memberID {
+		t.Fatalf("apply linked a different identity: %v", result)
+	}
+	for _, effect := range []any{preview["sessionEffect"], result["sessionEffect"]} {
+		if effect.(map[string]any)["reauthenticate"] != false {
+			t.Fatalf("adding company access should preserve existing sessions: %v", effect)
+		}
+	}
+	for _, cookie := range []*http.Cookie{firstSession, secondSession} {
+		session := financeOK(t, s, "GET", "/api/auth/session", nil, cookie)
+		if session["user"].(map[string]any)["id"] != memberID || len(session["companies"].([]any)) != 2 {
+			t.Fatalf("existing session should see both companies: %v", session)
+		}
+		financeOK(t, s, "GET", "/api/companies/"+first+"/workspace", nil, cookie)
+		financeOK(t, s, "GET", "/api/companies/"+second+"/workspace", nil, cookie)
+	}
+	financeOK(t, s, "GET", "/api/auth/session", nil, ceo)
+	financeOK(t, s, "GET", "/api/auth/session", nil, founder)
+	var member User
+	if err := db.First(&member, "id=?", memberID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if member.Name != original.Name || member.PasswordHash != original.PasswordHash || member.SessionEpoch != original.SessionEpoch {
+		t.Fatal("adding a membership changed the account identity, credentials or session epoch")
+	}
+}
+
+func TestMultiCompanyMemberReadsDepartmentProjectsAndOwnWork(t *testing.T) {
+	s, _ := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	first := firstCompany(t, s, founder)
+	second := financeOK(t, s, "POST", "/api/companies", map[string]any{"name": "KaroTrip QA", "slug": "karotrip-qa"}, founder)["id"].(string)
+	founderID := me(t, s, founder)
+	const email = "developer@example.com"
+	member := addPerson(t, s, founder, first, email, "member")
+	var foreignProject string
+	for _, company := range []string{first, second} {
+		base := "/api/companies/" + company
+		department := financeOK(t, s, "POST", base+"/departments", map[string]any{"name": "Technology"}, founder)["id"].(string)
+		otherDepartment := financeOK(t, s, "POST", base+"/departments", map[string]any{"name": "Other department"}, founder)["id"].(string)
+		if company == second {
+			financeOK(t, s, "POST", base+"/people", map[string]any{"email": email, "name": "Developer", "role": "member"}, founder)
+		}
+		financeOK(t, s, "PATCH", base+"/people/"+member, map[string]any{"departmentId": department}, founder)
+		peer := addPerson(t, s, founder, company, "peer-"+company+"@example.com", "member")
+		financeOK(t, s, "PATCH", base+"/people/"+peer, map[string]any{"departmentId": department}, founder)
+		visible := financeOK(t, s, "POST", base+"/projects", map[string]any{"name": "Visible project", "departmentId": department, "ownerId": founderID}, founder)["id"].(string)
+		hidden := financeOK(t, s, "POST", base+"/projects", map[string]any{"name": "Other project", "departmentId": otherDepartment, "ownerId": founderID}, founder)["id"].(string)
+		cookie := login(t, s, email)
+		for _, endpoint := range []string{"/bootstrap", "/workspace", "/projects"} {
+			data := financeOK(t, s, "GET", base+endpoint, nil, cookie)
+			projects := data["projects"].([]any)
+			if len(projects) != 1 || projects[0].(map[string]any)["id"] != visible {
+				t.Fatalf("%s should show the empty department project only: %v", endpoint, projects)
+			}
+		}
+		detail := financeOK(t, s, "GET", base+"/projects/"+visible, nil, cookie)
+		if detail["canEdit"] != false || detail["summary"].(map[string]any)["total"] != float64(0) {
+			t.Fatalf("expected an empty, readable project for the member: %v", detail)
+		}
+		data := financeOK(t, s, "GET", base+"/bootstrap", nil, cookie)
+		people := map[string]bool{}
+		for _, item := range data["people"].([]any) {
+			people[item.(map[string]any)["id"].(string)] = true
+		}
+		if len(people) != 3 || !people[member] || !people[peer] || !people[founderID] {
+			t.Fatalf("expected the member, a department colleague and the project owner: %v", people)
+		}
+		if departments := data["departments"].([]any); len(departments) != 1 || departments[0].(map[string]any)["id"] != department {
+			t.Fatalf("expected the current company's assigned department: %v", departments)
+		}
+		for _, project := range []string{hidden, foreignProject} {
+			if project != "" {
+				if status, _, _ := req(t, s, "GET", base+"/projects/"+project, nil, cookie); status != 404 {
+					t.Fatalf("out-of-scope project returned %d", status)
+				}
+			}
+		}
+		ownTask := taskBody(member)
+		ownTask["projectId"], ownTask["departmentId"] = visible, department
+		ownID := createTask(t, s, cookie, company, ownTask)
+		financeOK(t, s, "GET", base+"/tasks/"+ownID, nil, cookie)
+		peerTask := taskBody(peer)
+		peerTask["projectId"], peerTask["departmentId"] = visible, department
+		peerID := createTask(t, s, founder, company, peerTask)
+		if status, _, _ := req(t, s, "GET", base+"/tasks/"+peerID, nil, cookie); status != 404 {
+			t.Fatalf("project visibility should preserve task permissions, got %d", status)
+		}
+		foreignProject = visible
 	}
 }
 

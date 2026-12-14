@@ -93,18 +93,9 @@ func validateTaskWithGraph(tx *gorm.DB, a *access, t *Task, override map[string]
 			}
 			return e
 		}
-		visible := leadership(a.Member.Role) || a.Member.Role == "viewer" || a.ownsScope(project.OwnerID) || (a.Member.Role == "head" && project.DepartmentID != "" && project.DepartmentID == a.Member.DepartmentID)
-		if !visible {
-			var linked []Task
-			if e := tx.Where("company_id = ? AND project_id = ?", a.Company.ID, project.ID).Find(&linked).Error; e != nil {
-				return e
-			}
-			for _, existing := range linked {
-				if a.canRead(existing) {
-					visible = true
-					break
-				}
-			}
+		visible, e := canReadProject(tx, a, project)
+		if e != nil {
+			return e
 		}
 		if !visible {
 			return invalid("Task project must be accessible in your role's workspace.")

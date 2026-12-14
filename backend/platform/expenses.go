@@ -14,7 +14,7 @@ var expenseFields = []string{"departmentId", "categoryId", "title", "description
 var expenseColumns = []string{"department_id", "category_id", "title", "description", "vendor", "invoice_number", "vendor_key", "invoice_key", "expense_date", "amount_minor", "project_id", "task_id", "status", "receipt_exception_reason", "submitted_at", "reviewed_by", "reviewed_at", "review_note", "budget_override_reason", "paid_by", "paid_at", "paid_date", "payment_method", "payment_reference", "updated_at", "version"}
 
 func canReadProject(tx *gorm.DB, a *access, p Project) (bool, error) {
-	if leadership(a.Member.Role) || a.Member.Role == "viewer" || a.ownsScope(p.OwnerID) || (a.Member.Role == "head" && p.DepartmentID != "" && p.DepartmentID == a.Member.DepartmentID) {
+	if a.canReadProjectByMembership(p) {
 		return true, nil
 	}
 	var task Task

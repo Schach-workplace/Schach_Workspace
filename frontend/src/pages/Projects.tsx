@@ -319,11 +319,13 @@ export default function Projects({
           {shown.length === 0 && (
             <EmptyState
               icon={<Layers3 size={26} />}
-              title="A place for the bigger picture"
+              title="No projects to show"
               description={
                 search || status || department
                   ? 'No projects match these filters.'
-                  : 'Create a project and connect the tasks that deliver an outcome.'
+                  : canManage(data)
+                    ? 'Create a project and connect the tasks that deliver an outcome.'
+                    : 'Projects appear here when they belong to your department or include work you can access.'
               }
               action={
                 canManage(data) ? (

@@ -101,6 +101,7 @@ func TestExistingAccountSignsInAcceptsAndKeepsItsSession(t *testing.T) {
 	}
 	f.invite(t, f.founder, "known@example.com", "manager")
 	cookie := login(t, f.s, "known@example.com")
+	otherSession := login(t, f.s, "known@example.com")
 	st, b, _ := req(t, f.s, "GET", "/api/invitations", nil, cookie)
 	list := b["invitations"].([]any)
 	if st != 200 || len(list) != 1 || list[0].(map[string]any)["companyName"] == "" {
@@ -117,6 +118,10 @@ func TestExistingAccountSignsInAcceptsAndKeepsItsSession(t *testing.T) {
 	st, b, _ = req(t, f.s, "GET", "/api/auth/session", nil, cookie)
 	if st != 200 || len(b["companies"].([]any)) != 1 {
 		t.Fatalf("accepting session must stay signed in and see the company: %d %v", st, b)
+	}
+	st, b, _ = req(t, f.s, "GET", "/api/auth/session", nil, otherSession)
+	if st != 200 || len(b["companies"].([]any)) != 1 {
+		t.Fatalf("other sessions must stay signed in and see the company: %d %v", st, b)
 	}
 	if st, _, _ := req(t, f.s, "POST", "/api/invitations/"+id+"/accept", nil, cookie); st != 400 {
 		t.Fatalf("an answered invitation cannot be accepted twice: %d", st)

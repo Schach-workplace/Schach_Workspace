@@ -133,13 +133,15 @@ func finalizeMembershipConsequences(tx *gorm.DB, a *access, before, after map[st
 		return c, nil
 	}
 	for _, id := range c.ScopeChangedUsers {
-		scope := SessionRevocationScope{Sessions: a.LockedSessions, CompanyID: a.Company.ID, Departed: in(id, c.DepartedUsers...)}
-		if a.PreserveSessionUser != "" && id == a.PreserveSessionUser {
-			scope.PreserveHash = a.PreserveSessionHash
+		// A new membership grants access without changing the account's existing access.
+		if before[id].ID == "" {
+			continue
 		}
+		scope := SessionRevocationScope{Sessions: a.LockedSessions, CompanyID: a.Company.ID, Departed: in(id, c.DepartedUsers...)}
 		if e := revokePrincipalSessionsLocked(tx, id, a.Users[id].SessionEpoch, scope); e != nil {
 			return c, e
 		}
+		c.SessionEffect = peopleSessionEffect()
 	}
 	res := tx.Model(&Company{}).Where("id=? AND permission_epoch=?", a.Company.ID, a.Company.PermissionEpoch).Update("permission_epoch", a.Company.PermissionEpoch+1)
 	if res.Error != nil {
@@ -153,8 +155,5 @@ func finalizeMembershipConsequences(tx *gorm.DB, a *access, before, after map[st
 	if e := invalidatePeopleOutputs(tx, a.Company.ID, before, after, c); e != nil {
 		return c, e
 	}
-	c.SessionEffect.Reauthenticate = true
-	c.SessionEffect.DevicesMustReregister = true
-	c.SessionEffect.CallsMustRejoin = true
 	return c, nil
 }

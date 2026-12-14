@@ -409,8 +409,8 @@ func (s *Server) acceptMyInvitation(w http.ResponseWriter, r *http.Request) erro
 
 // acceptInvitation creates the membership under the same lock order as
 // People writes (Company, sessions, memberships, users), then re-checks that
-// the inviter can still grant the role. sessionHash is the accepting session,
-// kept valid; newUser is set when the account is created from the link.
+// the inviter can still grant the role. sessionHash proves the accepting
+// session is still valid. newUser is set when the account is created from the link.
 func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, sessionHash string, newUser *User) error {
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var inv CompanyInvitation
@@ -518,7 +518,6 @@ func (s *Server) acceptInvitation(ctx context.Context, invitationID, inviteeID, 
 			return e
 		}
 		a.Members[inviteeID] = m
-		a.PreserveSessionUser, a.PreserveSessionHash = inviteeID, sessionHash
 		if _, e := finalizeMembershipConsequences(tx, a, before, a.Members, "Accepted invitation.", "invitation_accepted"); e != nil {
 			return e
 		}

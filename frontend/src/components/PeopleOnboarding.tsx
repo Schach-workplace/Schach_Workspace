@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import PeopleProjection from './PeopleProjection';
 import { onboardingTaskReview } from '../../../shared/people/taskReview';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionInput } from '../data/executionInput';
 import { businessAttemptGeneration } from '../data/businessAttempts';
@@ -29,6 +29,7 @@ import PasswordField from './PasswordField';
 import { useConfirmation } from './ConfirmationDialog';
 import { newPasswordProblem, passwordRequirement } from '../../../shared/auth/password';
 export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
+  const emailHintId = useId();
   const w = useWorkspace();
   const confirm = useConfirmation();
   const context = usePeopleRead<PeopleContext>('/people/context');
@@ -230,6 +231,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
               <Field label="Email">
                 <Input
                   type="email"
+                  aria-describedby={emailHintId}
                   value={draft.email}
                   maxLength={254}
                   onChange={(e) => {
@@ -238,6 +240,9 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   }}
                 />
               </Field>
+              <p id={emailHintId} className="people-note">
+                Use their existing work email to give them access with the same sign-in.
+              </p>
               <div className="people-actions">
                 <Button
                   variant="default"

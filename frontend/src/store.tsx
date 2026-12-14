@@ -375,14 +375,15 @@ function Store({ children }: { children: ReactNode }) {
     });
   }, [checkSession, client, session, companyId]);
   const refreshSession = useCallback(async () => {
-    if (!session) return null;
+    const userId = session?.user.id;
+    if (!userId) return null;
+    const generation = authGeneration.current;
     const next =
-      MODE === 'demo'
-        ? currentDemoSession(session.user.id)
-        : await request<Session>('/auth/session');
+      MODE === 'demo' ? currentDemoSession(userId) : await request<Session>('/auth/session');
+    if (authGeneration.current !== generation || (next && next.user.id !== userId)) return null;
     applySession(next);
     return next;
-  }, [session, applySession]);
+  }, [session?.user.id, applySession]);
   const login = useCallback(
     async (email: string, password: string, code = '', recoveryCode = '') => {
       setError('');

@@ -72,6 +72,7 @@ type SingleProps = TriggerProps & {
   multiple?: false;
   value: string | number;
   onValueChange: (value: string) => void;
+  onOpenChange?: (open: boolean) => void;
   required?: boolean;
 };
 type MultiProps = TriggerProps & {
@@ -85,7 +86,16 @@ function WorkspaceSelect(props: (SingleProps | MultiProps) & { children: ReactNo
     const { multiple: _, children, ...multi } = props;
     return <MultiSelect {...multi} options={collectOptions(children)} />;
   }
-  const { multiple: _, children, value, required, onValueChange, disabled, ...trigger } = props;
+  const {
+    multiple: _,
+    children,
+    value,
+    required,
+    onValueChange,
+    onOpenChange,
+    disabled,
+    ...trigger
+  } = props;
   const options = collectOptions(children);
   const current = String(value);
   const emptyLabel = options.find((option) => option.value === '')?.label ?? 'Choose an option';
@@ -106,6 +116,7 @@ function WorkspaceSelect(props: (SingleProps | MultiProps) & { children: ReactNo
       disabled={disabled}
       value={selected ? ':' + selected.value : ''}
       onValueChange={(next) => onValueChange(next.slice(1))}
+      onOpenChange={onOpenChange}
     >
       <SelectTrigger {...trigger} value={current}>
         <SelectValue placeholder={emptyLabel} />

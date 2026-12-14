@@ -32,7 +32,7 @@ The authoritative role and company requirements are in [PRODUCT_SPEC.md](PRODUCT
 | Company                | Resolve an active membership for the authenticated user and the company in the URL. Platform ownership does not grant a membership bypass.                                |
 | Leadership             | Founder, CEO, and company admin can administer their company; they cannot act in another company without membership.                                                      |
 | Department and manager | A department head is scoped to that department; a manager sees reports and their own work.                                                                                |
-| Member                 | Task visibility follows ownership, creation, collaboration, and assigned review. Visibility alone must not grant administrative edits.                                    |
+| Member                 | Within each active company membership, members can browse projects and active colleagues in their assigned department. Task visibility follows ownership, creation, collaboration, and assigned review. Administrative edits continue to require the appropriate role. |
 | Finance                | Company financial authority; does not gain people administration or broad work access.                                                                                    |
 | Viewer                 | Read-only work visibility; deny mutations, collaborator actions and finance records.                                                                                      |
 | References             | Owners, reviewers, departments, projects, parents, dependencies, goals, attachments, and notifications must resolve inside the current company and applicable role scope. |

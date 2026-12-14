@@ -86,7 +86,7 @@ func loadOnboardingManifest(p PeoplePreview) (onboardingManifest, error) {
 	return m, nil
 }
 func onboardingPreviewView(p PeoplePreview, m onboardingManifest) OnboardingPreviewView {
-	v := OnboardingPreviewView{ID: p.ID, Version: p.Version, ExpiresAt: p.ExpiresAt, GraphFingerprint: p.GraphFingerprint, AccountMode: m.AccountMode, MembershipAfter: m.Intent.Membership, Grants: peopleGrants(m.Intent.Membership), TaskPreviews: m.TaskPreviews, Unresolved: m.Unresolved, SessionEffect: peopleSessionEffect()}
+	v := OnboardingPreviewView{ID: p.ID, Version: p.Version, ExpiresAt: p.ExpiresAt, GraphFingerprint: p.GraphFingerprint, AccountMode: m.AccountMode, MembershipAfter: m.Intent.Membership, Grants: peopleGrants(m.Intent.Membership), TaskPreviews: m.TaskPreviews, Unresolved: m.Unresolved, SessionEffect: SessionEffect{Scope: "account_sessions", OtherCompanyMembershipsPreserved: true}}
 	// A stored pre-disclosure preview cannot stand in for a reviewed checklist.
 	// Keep its captured fields, but ask the client for a deliberate new preview.
 	for i, task := range m.TaskPreviews {

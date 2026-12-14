@@ -16,10 +16,6 @@ type access struct {
 	Members        map[string]Membership
 	Users          map[string]User
 	LockedSessions []SessionRecord
-	// PreserveSessionUser/Hash keep one consenting session valid when that
-	// user's membership scope changes (accepting an invitation).
-	PreserveSessionUser string
-	PreserveSessionHash string
 }
 
 func leadership(role string) bool { return in(role, "founder", "ceo", "admin") }
@@ -107,6 +103,12 @@ func (a *access) ownsScope(uid string) bool {
 		}
 	}
 	return false
+}
+func (a *access) inDepartment(departmentID string) bool {
+	return departmentID != "" && departmentID == a.Member.DepartmentID
+}
+func (a *access) canReadProjectByMembership(p Project) bool {
+	return a.inDepartment(p.DepartmentID) || a.ownsScope(p.OwnerID)
 }
 func (a *access) canRead(t Task) bool {
 	if leadership(a.Member.Role) || a.Member.Role == "viewer" {

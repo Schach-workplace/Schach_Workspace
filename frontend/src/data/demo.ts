@@ -330,21 +330,21 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
         ((me.role === 'head' && !!me.departmentId && p.departmentId === me.departmentId) ||
           (me.role === 'manager' && team.has(userId))),
     );
-  const departmentScope = (departmentId: string) =>
-    me.role === 'head' && !!departmentId && departmentId === me.departmentId;
+  const inDepartment = (departmentId: string) => !!departmentId && departmentId === me.departmentId;
   const projects = w.projects.filter(
     (p) =>
       full ||
       scoped(p.ownerId) ||
-      departmentScope(p.departmentId) ||
+      inDepartment(p.departmentId) ||
       allowed.some((t) => t.projectId === p.id),
   );
   const goals = w.goals
-    .filter((g) => full || scoped(g.ownerId) || departmentScope(g.departmentId))
+    .filter((g) => scoped(g.ownerId) || (me.role === 'head' && inDepartment(g.departmentId)))
     .map((g) => ({ ...g, taskIds: g.taskIds.filter((id) => taskIds.has(id)) }));
   const financial = financeRead(w, me, taskIds, new Set(projects.map((p) => p.id)));
   const relevantPeople = new Set([
     me.id,
+    ...projects.map((p) => p.ownerId),
     ...allowed.flatMap((t) => [
       t.ownerId,
       t.createdBy,
@@ -363,10 +363,13 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
     ...financial.budgets.map((b) => b.createdBy),
     ...financial.financeEvents.map((event) => event.userId),
   ]);
-  const people = w.people.filter((p) => scoped(p.id) || relevantPeople.has(p.id));
+  const people = w.people.filter(
+    (p) => scoped(p.id) || relevantPeople.has(p.id) || (p.active && inDepartment(p.departmentId)),
+  );
   const relevantDepartments = new Set([
     me.departmentId,
     ...people.map((p) => p.departmentId),
+    ...projects.map((p) => p.departmentId),
     ...allowed.map((t) => t.departmentId),
     ...financial.expenses.map((e) => e.departmentId),
   ]);

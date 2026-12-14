@@ -127,8 +127,19 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 		}
 	}
 	full := leadership(a.Member.Role) || a.Member.Role == "viewer"
+	var ps []Project
+	if e = db.Where("company_id = ?", a.Company.ID).Order("name").Find(&ps).Error; e != nil {
+		return e
+	}
+	for _, v := range ps {
+		if projectIDs[v.ID] || a.canReadProjectByMembership(v) {
+			d.Projects = append(d.Projects, v)
+			departmentIDs[v.DepartmentID] = true
+			userIDs[v.OwnerID] = true
+		}
+	}
 	for id, m := range a.Members {
-		if full || a.ownsScope(id) || userIDs[id] {
+		if a.ownsScope(id) || userIDs[id] || (m.Active && a.inDepartment(m.DepartmentID)) {
 			d.People = append(d.People, person(a.Users[id], m, a.Company.PermissionEpoch))
 			departmentIDs[m.DepartmentID] = true
 		}
@@ -141,15 +152,6 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 	for _, v := range ds {
 		if full || departmentIDs[v.ID] || v.ID == a.Member.DepartmentID {
 			d.Departments = append(d.Departments, v)
-		}
-	}
-	var ps []Project
-	if e = db.Where("company_id = ?", a.Company.ID).Order("name").Find(&ps).Error; e != nil {
-		return e
-	}
-	for _, v := range ps {
-		if full || projectIDs[v.ID] || a.ownsScope(v.OwnerID) || (a.Member.Role == "head" && v.DepartmentID == a.Member.DepartmentID && v.DepartmentID != "") {
-			d.Projects = append(d.Projects, v)
 		}
 	}
 	var gs []Goal
