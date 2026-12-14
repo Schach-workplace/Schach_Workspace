@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { useExecutionInput } from '../data/executionInput';
 import {
@@ -315,21 +315,21 @@ export default function IntelligencePanel({
       )}
       <Label>
         Operation
-        <NativeSelect
+        <WorkspaceSelect
           value={operation}
           disabled={!hasAvailableOperation}
-          onChange={(e) => setOperation(e.target.value as IntelligenceOperation)}
+          onValueChange={(selectedValue) => setOperation(selectedValue as IntelligenceOperation)}
         >
           {Object.entries(operationLabels).map(([value, label]) => (
-            <NativeSelectOption
+            <SelectOption
               key={value}
               value={value}
               disabled={availableOperations?.[value as IntelligenceOperation] !== true}
             >
               {label}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-        </NativeSelect>
+        </WorkspaceSelect>
       </Label>
       <IntelligenceSelection
         choices={currentChoices}

@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import ExecutionRecovery from './ExecutionRecovery';
 import { useExecutionInput, useExecutionBasis, clearExecutionForm } from '../data/executionInput';
@@ -326,27 +326,33 @@ function MilestoneForm({
         {!milestone && (
           <div className="form-grid">
             <Field label="Milestone owner">
-              <NativeSelect value={owner} onChange={(e) => setOwner(e.target.value)}>
+              <WorkspaceSelect
+                value={owner}
+                onValueChange={(selectedValue) => setOwner(selectedValue)}
+              >
                 {data.people
                   .filter((p) => p.active)
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Independent milestone reviewer">
-              <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                <NativeSelectOption value="">Choose independent reviewer</NativeSelectOption>
+              <WorkspaceSelect
+                value={reviewer}
+                onValueChange={(selectedValue) => setReviewer(selectedValue)}
+              >
+                <SelectOption value="">Choose independent reviewer</SelectOption>
                 {data.people
                   .filter((p) => p.active && p.role !== 'viewer' && p.id !== owner)
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
         )}
@@ -363,10 +369,13 @@ function MilestoneForm({
             <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Milestone deadline mode">
-            <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-              <NativeSelectOption value="all_day">All day</NativeSelectOption>
-              <NativeSelectOption value="timed">Timed with explicit offset</NativeSelectOption>
-            </NativeSelect>
+            <WorkspaceSelect
+              value={mode}
+              onValueChange={(selectedValue) => setMode(selectedValue as typeof mode)}
+            >
+              <SelectOption value="all_day">All day</SelectOption>
+              <SelectOption value="timed">Timed with explicit offset</SelectOption>
+            </WorkspaceSelect>
           </Field>
           {mode === 'timed' && (
             <>
@@ -392,14 +401,17 @@ function MilestoneForm({
               </Field>
               {candidates.length !== 1 && (
                 <Field label="Milestone repeated time instant">
-                  <NativeSelect value={instant} onChange={(e) => setInstant(e.target.value)}>
-                    <NativeSelectOption value="">Choose a valid instant</NativeSelectOption>
+                  <WorkspaceSelect
+                    value={instant}
+                    onValueChange={(selectedValue) => setInstant(selectedValue)}
+                  >
+                    <SelectOption value="">Choose a valid instant</SelectOption>
                     {candidates.map((at) => (
-                      <NativeSelectOption key={at} value={at}>
+                      <SelectOption key={at} value={at}>
                         {at}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
               )}
             </>

@@ -60,7 +60,7 @@
   font-weight: 600;
   margin-bottom: 2px;
 }
-.finance-period-control select {
+.finance-period-control button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   border: 0;
   padding: 2px 24px 2px 0;
   background-color: transparent;
@@ -539,12 +539,12 @@
   max-width: 370px;
 }
 .finance-ledger-filters input,
-.finance-ledger-filters select {
+.finance-ledger-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   font-size: 11px;
   min-height: 35px;
   color: #58677b;
 }
-.finance-ledger-filters select {
+.finance-ledger-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: auto;
   max-width: 190px;
 }
@@ -853,7 +853,7 @@
   color: #58677b;
 }
 .finance-form .field input,
-.finance-form .field select,
+.finance-form .field button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .finance-form .field textarea {
   font-size: 13px;
   line-height: 1.5;
@@ -1577,7 +1577,7 @@
     max-width: none;
     min-width: 0;
   }
-  .finance-ledger-filters select {
+  .finance-ledger-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
     width: 100%;
     min-width: 0;
     max-width: none;
@@ -1640,7 +1640,7 @@
     padding: 19px;
   }
   .finance-form .field input,
-  .finance-form .field select,
+  .finance-form .field button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
   .finance-form .field textarea {
     font-size: 16px;
     min-height: 44px;
@@ -1823,7 +1823,7 @@ h4.finance-assist-heading {
   margin-bottom: 12px;
 }
 .finance-assist-form input:not([type='checkbox']):not([type='file']),
-.finance-assist-form select {
+.finance-assist-form button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
   max-width: 100%;
   min-height: 40px;

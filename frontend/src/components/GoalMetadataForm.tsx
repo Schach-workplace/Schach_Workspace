@@ -1,7 +1,7 @@
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
@@ -184,31 +184,31 @@ export default function GoalMetadataForm({
           </Field>
           <div className="form-grid">
             <Field label="Owner">
-              <NativeSelect
+              <WorkspaceSelect
                 value={ready || draft.authored ? draft.ownerId : ''}
-                onChange={(e) => set('ownerId', e.target.value)}
+                onValueChange={(selectedValue) => set('ownerId', selectedValue)}
               >
                 {(ready ? data.people : [])
                   .filter((p) => p.active)
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Department">
-              <NativeSelect
+              <WorkspaceSelect
                 value={ready || draft.authored ? draft.departmentId : ''}
-                onChange={(e) => set('departmentId', e.target.value)}
+                onValueChange={(selectedValue) => set('departmentId', selectedValue)}
               >
-                <NativeSelectOption value="">Company</NativeSelectOption>
+                <SelectOption value="">Company</SelectOption>
                 {(ready ? data.departments : []).map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
           <div className="form-grid">
@@ -247,23 +247,18 @@ export default function GoalMetadataForm({
               />
             </Field>
           </div>
-          <Field label="Contributing tasks" hint="Context only. Hold Ctrl or ⌘ to select several.">
-            <NativeSelect
+          <Field label="Contributing tasks" hint="Context only. Select one or more tasks.">
+            <WorkspaceSelect
               multiple
               value={ready || draft.authored ? draft.taskIds : []}
-              onChange={(e) =>
-                set(
-                  'taskIds',
-                  Array.from(e.target.selectedOptions, (o) => o.value),
-                )
-              }
+              onValueChange={(selectedValues) => set('taskIds', selectedValues)}
             >
               {(ready ? data.tasks : []).map((t) => (
-                <NativeSelectOption key={t.id} value={t.id}>
-                  {t.title}
-                </NativeSelectOption>
+                <SelectOption key={t.id} value={t.id}>
+                  {t.code ? `${t.code} · ${t.title}` : t.title}
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Field>
           {item && (
             <>
@@ -315,12 +310,15 @@ export default function GoalMetadataForm({
               </Field>
               {candidates.length > 1 && (
                 <Field label="Repeated-time instant">
-                  <NativeSelect value={instant} onChange={(e) => setInstant(e.target.value)}>
-                    <NativeSelectOption value="">Choose occurrence</NativeSelectOption>
+                  <WorkspaceSelect
+                    value={instant}
+                    onValueChange={(selectedValue) => setInstant(selectedValue)}
+                  >
+                    <SelectOption value="">Choose occurrence</SelectOption>
                     {candidates.map((at) => (
-                      <NativeSelectOption key={at}>{at}</NativeSelectOption>
+                      <SelectOption key={at}>{at}</SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
               )}
               <Field label="Measurement reason shared with goal audience">

@@ -5,7 +5,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { FieldSet } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import CompletedTaskStatusDialog from './CompletedTaskStatusDialog';
@@ -782,13 +782,13 @@ function TaskDrawerBody({
                 </Field>
                 <div className="form-grid">
                   <Field label="Accountable owner">
-                    <NativeSelect
+                    <WorkspaceSelect
                       required
                       disabled={!structural}
                       value={draft.ownerId}
-                      onChange={(e) => {
-                        const person = data.people.find((p) => p.id === e.target.value);
-                        set('ownerId', e.target.value);
+                      onValueChange={(selectedValue) => {
+                        const person = data.people.find((p) => p.id === selectedValue);
+                        set('ownerId', selectedValue);
                         if (!task && person) {
                           const reviewer =
                             person.managerId ||
@@ -804,44 +804,46 @@ function TaskDrawerBody({
                         }
                       }}
                     >
-                      <NativeSelectOption value="">Choose a person</NativeSelectOption>
+                      <SelectOption value="">Choose a person</SelectOption>
                       {data.people
                         .filter(
                           (p) => p.active && (ownsScope(data, p.id) || p.id === draft.ownerId),
                         )
                         .map((p) => (
-                          <NativeSelectOption key={p.id} value={p.id}>
+                          <SelectOption key={p.id} value={p.id}>
                             {p.name}
-                          </NativeSelectOption>
+                          </SelectOption>
                         ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <Field label="Status">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={draft.status}
-                      onChange={(e) => set('status', e.target.value as Draft['status'])}
+                      onValueChange={(selectedValue) =>
+                        set('status', selectedValue as Draft['status'])
+                      }
                     >
                       {(task
                         ? statuses
                         : statuses.filter((s) => s === 'todo' || s === 'backlog')
                       ).map((s) => (
-                        <NativeSelectOption
+                        <SelectOption
                           key={s}
                           value={s}
                           disabled={s === 'done' && draft.requiresApproval}
                         >
                           {statusLabel[s]}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <Field label="Department">
-                    <NativeSelect
+                    <WorkspaceSelect
                       disabled={!structural}
                       value={draft.departmentId}
-                      onChange={(e) => set('departmentId', e.target.value)}
+                      onValueChange={(selectedValue) => set('departmentId', selectedValue)}
                     >
-                      <NativeSelectOption value="">No department</NativeSelectOption>
+                      <SelectOption value="">No department</SelectOption>
                       {data.departments
                         .filter(
                           (d) =>
@@ -850,37 +852,39 @@ function TaskDrawerBody({
                             d.id === draft.departmentId,
                         )
                         .map((d) => (
-                          <NativeSelectOption key={d.id} value={d.id}>
+                          <SelectOption key={d.id} value={d.id}>
                             {d.name}
-                          </NativeSelectOption>
+                          </SelectOption>
                         ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <Field label="Project">
-                    <NativeSelect
+                    <WorkspaceSelect
                       disabled={!structural}
                       value={draft.projectId}
-                      onChange={(e) => set('projectId', e.target.value)}
+                      onValueChange={(selectedValue) => set('projectId', selectedValue)}
                     >
-                      <NativeSelectOption value="">No project</NativeSelectOption>
+                      <SelectOption value="">No project</SelectOption>
                       {data.projects.map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <Field label="Priority">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={draft.priority}
-                      onChange={(e) => set('priority', e.target.value as Draft['priority'])}
+                      onValueChange={(selectedValue) =>
+                        set('priority', selectedValue as Draft['priority'])
+                      }
                     >
                       {priorities.map((p) => (
-                        <NativeSelectOption key={p} value={p}>
+                        <SelectOption key={p} value={p}>
                           {p[0].toUpperCase() + p.slice(1)}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   {task && (
                     <Field label="Progress estimate">
@@ -916,18 +920,18 @@ function TaskDrawerBody({
                 </div>
                 <div className="form-grid">
                   <Field label="Deadline type">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={draft.deadlineMode ?? 'all_day'}
-                      onChange={(e) => {
-                        set('deadlineMode', e.target.value as 'all_day' | 'timed');
-                        set('dueTimezone', e.target.value === 'timed' ? data.company.timezone : '');
+                      onValueChange={(selectedValue) => {
+                        set('deadlineMode', selectedValue as 'all_day' | 'timed');
+                        set('dueTimezone', selectedValue === 'timed' ? data.company.timezone : '');
                         set('dueAt', '');
                         setFoldChoice('');
                       }}
                     >
-                      <NativeSelectOption value="all_day">All day</NativeSelectOption>
-                      <NativeSelectOption value="timed">At a specific time</NativeSelectOption>
-                    </NativeSelect>
+                      <SelectOption value="all_day">All day</SelectOption>
+                      <SelectOption value="timed">At a specific time</SelectOption>
+                    </WorkspaceSelect>
                   </Field>
                   {draft.deadlineMode === 'timed' && (
                     <>
@@ -955,18 +959,18 @@ function TaskDrawerBody({
                       </Field>
                       {candidates.length > 1 && (
                         <Field label="Repeated time — choose offset">
-                          <NativeSelect
+                          <WorkspaceSelect
                             required
                             value={foldChoice}
-                            onChange={(e) => setFoldChoice(e.target.value)}
+                            onValueChange={(selectedValue) => setFoldChoice(selectedValue)}
                           >
-                            <NativeSelectOption value="">Select occurrence</NativeSelectOption>
+                            <SelectOption value="">Select occurrence</SelectOption>
                             {candidates.map((value) => (
-                              <NativeSelectOption key={value} value={value}>
+                              <SelectOption key={value} value={value}>
                                 {value} (UTC instant)
-                              </NativeSelectOption>
+                              </SelectOption>
                             ))}
-                          </NativeSelect>
+                          </WorkspaceSelect>
                         </Field>
                       )}
                     </>
@@ -1029,23 +1033,23 @@ function TaskDrawerBody({
                 </div>
                 <div className="form-grid">
                   <Field label="Reviewer">
-                    <NativeSelect
+                    <WorkspaceSelect
                       disabled={!structural || (!!task && task.ownerId === data.me.id)}
                       value={draft.reviewerId}
-                      onChange={(e) => {
-                        set('reviewerId', e.target.value);
-                        set('requiresApproval', !!e.target.value);
+                      onValueChange={(selectedValue) => {
+                        set('reviewerId', selectedValue);
+                        set('requiresApproval', !!selectedValue);
                       }}
                     >
-                      <NativeSelectOption value="">No reviewer</NativeSelectOption>
+                      <SelectOption value="">No reviewer</SelectOption>
                       {data.people
                         .filter((p) => p.active && p.role !== 'viewer' && p.id !== draft.ownerId)
                         .map((p) => (
-                          <NativeSelectOption key={p.id} value={p.id}>
+                          <SelectOption key={p.id} value={p.id}>
                             {p.name}
-                          </NativeSelectOption>
+                          </SelectOption>
                         ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <Field label="Estimated effort">
                     <div className="input-suffix">
@@ -1169,78 +1173,69 @@ function TaskDrawerBody({
                   <CollapsibleContent forceMount>
                     <Field
                       label="Depends on"
-                      hint="Hold Ctrl / Cmd to select multiple. Dependencies must be complete before acceptance."
+                      hint="Dependencies must be complete before acceptance."
                     >
-                      <NativeSelect
+                      <WorkspaceSelect
                         multiple
                         disabled={!structural}
                         value={draft.dependencies}
-                        onChange={(e) =>
-                          set(
-                            'dependencies',
-                            Array.from(e.target.selectedOptions, (o) => o.value),
-                          )
-                        }
-                        size={4}
+                        onValueChange={(selectedValues) => set('dependencies', selectedValues)}
                       >
                         {data.tasks
                           .filter((t) => t.id !== task?.id)
                           .map((t) => (
-                            <NativeSelectOption key={t.id} value={t.id}>
+                            <SelectOption key={t.id} value={t.id}>
                               {t.code} · {t.title}
-                            </NativeSelectOption>
+                            </SelectOption>
                           ))}
-                      </NativeSelect>
+                      </WorkspaceSelect>
                     </Field>
                     <Field label="Parent task">
-                      <NativeSelect
+                      <WorkspaceSelect
                         disabled={!structural}
                         value={draft.parentId}
-                        onChange={(e) => set('parentId', e.target.value)}
+                        onValueChange={(selectedValue) => set('parentId', selectedValue)}
                       >
-                        <NativeSelectOption value="">No parent task</NativeSelectOption>
+                        <SelectOption value="">No parent task</SelectOption>
                         {data.tasks
                           .filter((t) => t.id !== task?.id)
                           .map((t) => (
-                            <NativeSelectOption key={t.id} value={t.id}>
+                            <SelectOption key={t.id} value={t.id}>
                               {t.code} · {t.title}
-                            </NativeSelectOption>
+                            </SelectOption>
                           ))}
-                      </NativeSelect>
+                      </WorkspaceSelect>
                     </Field>
-                    <Field label="Collaborators" hint="Hold Ctrl / Cmd to select multiple.">
-                      <NativeSelect
+                    <Field label="Collaborators">
+                      <WorkspaceSelect
                         multiple
-                        size={3}
+
                         value={draft.collaborators}
-                        onChange={(e) =>
-                          set(
-                            'collaborators',
-                            Array.from(e.target.selectedOptions, (o) => o.value),
-                          )
-                        }
+                        onValueChange={(selectedValues) => set('collaborators', selectedValues)}
                       >
                         {data.people
                           .filter((p) => p.active)
                           .map((p) => (
-                            <NativeSelectOption key={p.id} value={p.id}>
+                            <SelectOption key={p.id} value={p.id}>
                               {p.name}
-                            </NativeSelectOption>
+                            </SelectOption>
                           ))}
-                      </NativeSelect>
+                      </WorkspaceSelect>
                     </Field>
                     <div className="form-grid">
                       <Field label="Repeat">
-                        <NativeSelect
+                        <WorkspaceSelect
                           disabled={!structural}
                           value={draft.recurrence}
-                          onChange={(e) => set('recurrence', e.target.value as Draft['recurrence'])}
+                          onValueChange={(selectedValue) =>
+                            set('recurrence', selectedValue as Draft['recurrence'])
+                          }
                         >
-                          <NativeSelectOption value="none">Does not repeat</NativeSelectOption>
-                          <NativeSelectOption value="daily">Daily</NativeSelectOption>
-                          <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
-                          <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
-                        </NativeSelect>
+                          <SelectOption value="none">Does not repeat</SelectOption>
+                          <SelectOption value="daily">Daily</SelectOption>
+                          <SelectOption value="weekly">Weekly</SelectOption>
+                          <SelectOption value="monthly">Monthly</SelectOption>
+                        </WorkspaceSelect>
                       </Field>
                       <Field label="Tags" hint="Separate tags with commas.">
                         <Input

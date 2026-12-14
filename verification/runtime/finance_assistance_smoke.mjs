@@ -1,3 +1,4 @@
+import { chooseSelect } from './select_control.mjs';
 // Actual rendered report acceptance on owned disposable fictional loopback data.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -33,7 +34,7 @@ try{
  await wait(()=>run('!document.querySelector("input[type=password]")&&document.body.innerText.includes("Reports")'));
  result.checks.push('Sign-in succeeds against the current API build');
 
- const set=async(label,value,tag='input')=>run(`(()=>{const label=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith(${JSON.stringify(label)}));if(!label)throw Error('Missing label '+${JSON.stringify(label)});const el=label.querySelector(${JSON.stringify(tag)});Object.getOwnPropertyDescriptor(${tag==='select'?'HTMLSelectElement':'HTMLInputElement'}.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event(${JSON.stringify(tag==='select'?'change':'input')},{bubbles:true}))})()`);
+ const set=async(label,value,tag='input')=>run(`(()=>{const label=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.trim().startsWith(${JSON.stringify(label)}));if(!label)throw Error('Missing label '+${JSON.stringify(label)});const el=label.querySelector(${JSON.stringify(tag==="select"?"[data-slot=select-trigger]":tag)});if(el.dataset.slot==='select-trigger')return (${chooseSelect.toString()})(el,${JSON.stringify(value)});Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}))})()`);
  const check=async(label)=>run(`(()=>{const el=Array.from(document.querySelectorAll('label')).find(l=>l.textContent.includes(${JSON.stringify(label)})).querySelector('input[type=checkbox]');if(!el.checked)el.click()})()`);
  if(!statementOnly){
  if(fixture.rejectedIntake){
@@ -49,7 +50,7 @@ try{
  for(const [label,value] of [['Reviewed title','Human reviewed fictional stationery'],['Reviewed vendor','Demo Stationery'],['Reviewed invoiceNumber','TEST-2026-001'],['Reviewed expenseDate','2026-10-10'],['Reviewed amount','1300.50']])await set(label,value);
  // These are explicit human choices; candidate/default values do not count.
  await set('Reviewed category',fixture.category,'select');
- await run(`(()=>{const el=document.querySelector('section[aria-label="Review extracted receipt"] select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,${JSON.stringify(fixture.department)});el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await run(`(()=>{const el=document.querySelector('section[aria-label="Review extracted receipt"] [data-slot=select-trigger]');return (${chooseSelect.toString()})(el,${JSON.stringify(fixture.department)})})()`);
  await run(`Array.from(document.querySelectorAll('label')).filter(l=>l.textContent.includes('I resolved')).forEach(l=>l.querySelector('input').click())`);
  await check('Publish a separately retained copy');await click('Review exact draft and evidence audience');
  await wait(()=>run('document.body.innerText.includes("Current finance audience:")'));
@@ -98,7 +99,7 @@ try{
  if(fixture.paidExpense){
   const paidBefore=await run(`(async()=>{const r=await fetch('/api/companies/'+${JSON.stringify(fixture.company)}+'/expenses/'+${JSON.stringify(fixture.paidExpense)},{credentials:'include'});return (await r.json()).expense})()`);
   // Select a real full paid expense deliberately for the exact matching row.
-  await run(`(()=>{const sections=Array.from(document.querySelectorAll('section'));const s=sections.find(s=>s.querySelector('select')&&s.querySelector('p')?.textContent.startsWith('Record 2'));if(!s)throw Error('First imported row missing');window.financeRowSection=s;const el=s.querySelector('select');Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,${JSON.stringify(fixture.paidExpense)});el.dispatchEvent(new Event('change',{bubbles:true}));const input=s.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Fictional full paid accounting review');input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  await run(`(async()=>{const sections=Array.from(document.querySelectorAll('section'));const s=sections.find(s=>s.querySelector('[data-slot=select-trigger]')&&s.querySelector('p')?.textContent.startsWith('Record 2'));if(!s)throw Error('First imported row missing');window.financeRowSection=s;const el=s.querySelector('[data-slot=select-trigger]');await (${chooseSelect.toString()})(el,${JSON.stringify(fixture.paidExpense)});const input=s.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Fictional full paid accounting review');input.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await run(`window.associationPosts=[];window.loseMatchAck=true;window.loseUnmatchAck=true;window.beforeAssociationFetch=window.fetch;window.fetch=async(...args)=>{const r=await window.beforeAssociationFetch(...args);const p=String(args[0]);if(args[1]?.method==='POST'&&(p.endsWith('/matches')||p.endsWith('/unmatch'))&&r.ok){const action=p.endsWith('/unmatch')?'unmatch':'match';window.associationPosts.push({action,body:JSON.parse(args[1].body)});const flag=action==='match'?'loseMatchAck':'loseUnmatchAck';if(window[flag]){window[flag]=false;throw new TypeError('Fictional association ACK lost after actual commit')}}return r}`);
   await run(`Array.from(window.financeRowSection.querySelectorAll('button')).find(b=>b.textContent==='Match full recorded payment').click()`);
   await wait(()=>run('!window.loseMatchAck&&document.body.innerText.includes("Retry same full payment match")'));

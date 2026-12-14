@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
@@ -217,15 +217,15 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                     </PeopleProjection>
                   </FieldLegend>
                   <Field label="Access decision">
-                    <NativeSelect
+                    <WorkspaceSelect
                       aria-label={ready && p ? 'Access decision for ' + p.name : 'Access decision'}
                       disabled={!ready}
                       value={d.action}
-                      onChange={(e) =>
+                      onValueChange={(selectedValue) =>
                         update(d.userId, {
-                          action: e.target.value as ReviewDecision['action'],
+                          action: selectedValue as ReviewDecision['action'],
                           fields:
-                            e.target.value === 'change' && p
+                            selectedValue === 'change' && p
                               ? {
                                   role: p.role,
                                   departmentId: p.departmentId,
@@ -237,15 +237,13 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                         })
                       }
                     >
-                      <NativeSelectOption value="keep">Keep access</NativeSelectOption>
-                      <NativeSelectOption value="change">Change reviewed access</NativeSelectOption>
-                      <NativeSelectOption value="departure_required">
+                      <SelectOption value="keep">Keep access</SelectOption>
+                      <SelectOption value="change">Change reviewed access</SelectOption>
+                      <SelectOption value="departure_required">
                         Departure follow-up required
-                      </NativeSelectOption>
-                      <NativeSelectOption value="revoke_access">
-                        Revoke company access
-                      </NativeSelectOption>
-                    </NativeSelect>
+                      </SelectOption>
+                      <SelectOption value="revoke_access">Revoke company access</SelectOption>
+                    </WorkspaceSelect>
                   </Field>
                   {d.action === 'change' && (
                     <MembershipFields

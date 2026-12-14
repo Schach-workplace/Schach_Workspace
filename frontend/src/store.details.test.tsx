@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, screen } from './test/select';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import fixture from './data/sample.json';
 import type { WorkspaceData, Task, Expense } from './types';
 
@@ -284,7 +285,7 @@ it.each([false, true])(
     expect(screen.getByLabelText('Upload expense receipt')).toBe(input);
 
     const receipt = new File(['QA receipt'], 'equipment-receipt.txt', { type: 'text/plain' });
-    fireEvent.change(input, { target: { files: [receipt] } });
+    changeField(input, { target: { files: [receipt] } });
     expect(state.receiptUploads).toEqual([]);
 
     state.accessRevoked = denied;
@@ -311,7 +312,7 @@ it('opens an authorized routed task beyond the first hundred list rows after all
 
 it('preserves only user edits through same-scope version loading and retains the inspected optimistic version until explicitly loading latest', async () => {
   const state = await setup('task');
-  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+  changeField(screen.getByDisplayValue('Private task context'), {
     target: { value: 'My unsaved editing work' },
   });
   state.version = 2;
@@ -342,7 +343,7 @@ it('does not submit an opened task until a field has been edited', async () => {
   fireEvent.submit(form);
   expect(state.patches).toEqual([]);
 
-  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+  changeField(screen.getByDisplayValue('Private task context'), {
     target: { value: 'Deliberate task edit' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -350,7 +351,7 @@ it('does not submit an opened task until a field has been edited', async () => {
 });
 it('clears user edits as well as fetched content on confirmed task exclusion, including when later access is restored', async () => {
   const state = await setup('task');
-  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+  changeField(screen.getByDisplayValue('Private task context'), {
     target: { value: 'Private unsaved edit' },
   });
   state.listed = false;
@@ -382,7 +383,7 @@ it('keeps a focused task field through a background poll and resumes polling aft
   const editor = screen.getByDisplayValue<HTMLInputElement>('Private task context');
   const drawer = screen.getByRole('dialog');
   act(() => editor.focus());
-  fireEvent.change(editor, { target: { value: 'In-progress QA edit' } });
+  changeField(editor, { target: { value: 'In-progress QA edit' } });
   state.pause = true;
   await act(async () => vi.advanceTimersByTimeAsync(30000));
 
@@ -405,7 +406,7 @@ it('closes a successfully saved task before the following detail refresh complet
   const state = await setup('task', { watchSource: false });
   state.saveSucceeds = true;
   state.pause = true;
-  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+  changeField(screen.getByDisplayValue('Private task context'), {
     target: { value: 'Saved QA edit' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -418,7 +419,7 @@ it('closes a successfully saved task before the following detail refresh complet
 it('preserves an expense decision note and its inspected version through loading, requiring deliberate review before any decision', async () => {
   const state = await setup('expense');
   fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
-  fireEvent.change(await screen.findByLabelText(/^Changes required/), {
+  changeField(await screen.findByLabelText(/^Changes required/), {
     target: { value: 'My independent review note' },
   });
   state.version = 2;
@@ -440,7 +441,7 @@ it('preserves an expense decision note and its inspected version through loading
 
 it('clears draft RAM after detail reauthorization denies access even before the aggregate list refreshes', async () => {
   const state = await setup('task');
-  fireEvent.change(screen.getByDisplayValue('Private task context'), {
+  changeField(screen.getByDisplayValue('Private task context'), {
     target: { value: 'Sensitive unsaved input' },
   });
   state.accessRevoked = true;
@@ -461,14 +462,14 @@ it.each(['task', 'expense'] as const)(
     const drawer = screen.getByRole('dialog');
     expect(screen.getByLabelText('Selected people').textContent).toBe('Private resolved person');
     if (kind === 'task') {
-      fireEvent.change(screen.getByDisplayValue('Private task context'), {
+      changeField(screen.getByDisplayValue('Private task context'), {
         target: { value: 'Same-key authored task edit' },
       });
       fireEvent.click(screen.getByRole('button', { name: /^Activity/ }));
       await screen.findByText('Private task comment');
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
-      fireEvent.change(await screen.findByLabelText(/^Changes required/), {
+      changeField(await screen.findByLabelText(/^Changes required/), {
         target: { value: 'Same-key authored finance note' },
       });
     }
@@ -517,12 +518,12 @@ it.each(['task', 'expense'] as const)(
   async (kind) => {
     const state = await setup(kind);
     if (kind === 'task') {
-      fireEvent.change(screen.getByDisplayValue('Private task context'), {
+      changeField(screen.getByDisplayValue('Private task context'), {
         target: { value: 'Revoked same-key task edit' },
       });
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'Request changes' }));
-      fireEvent.change(await screen.findByLabelText(/^Changes required/), {
+      changeField(await screen.findByLabelText(/^Changes required/), {
         target: { value: 'Revoked same-key finance note' },
       });
     }

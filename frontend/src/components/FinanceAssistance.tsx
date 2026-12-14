@@ -3,7 +3,7 @@ import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { FieldSet } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionInput } from '../data/executionInput';
@@ -424,19 +424,19 @@ export default function FinanceAssistance({
                 </Field>
                 {tab === 'receipt' && (
                   <Field label="Reviewed destination department">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={department}
-                      onChange={(e) => setDepartment(e.target.value)}
+                      onValueChange={(selectedValue) => setDepartment(selectedValue)}
                     >
-                      <NativeSelectOption value="">Choose department</NativeSelectOption>
+                      <SelectOption value="">Choose department</SelectOption>
                       {w.data?.departments
                         .filter((d) => authority || d.id === w.data?.me.departmentId)
                         .map((d) => (
-                          <NativeSelectOption key={d.id} value={d.id}>
+                          <SelectOption key={d.id} value={d.id}>
                             {d.name}
-                          </NativeSelectOption>
+                          </SelectOption>
                         ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                 )}
               </FieldSet>

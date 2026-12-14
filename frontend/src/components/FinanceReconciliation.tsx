@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import {
@@ -62,18 +62,18 @@ function RowReview({
       )}
       <div className="finance-assist-form">
         <Field label="Recorded paid expense">
-          <NativeSelect
+          <WorkspaceSelect
             value={selected}
             disabled={!!m.attempt || m.busy}
-            onChange={(e) => setSelected(e.target.value)}
+            onValueChange={(selectedValue) => setSelected(selectedValue)}
           >
-            <NativeSelectOption value="">Choose deliberately</NativeSelectOption>
+            <SelectOption value="">Choose deliberately</SelectOption>
             {expenses.map((e) => (
-              <NativeSelectOption key={e.id} value={e.id}>
+              <SelectOption key={e.id} value={e.id}>
                 {e.title} · {formatExactMoney(e.amountMinor, e.currency)}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
         <Field label="Accounting review reason">
           <Input
@@ -359,27 +359,30 @@ export default function FinanceReconciliation({ initialImport = '' }: { initialI
       </p>
       <div className="finance-assist-form">
         <Field label="Statement import">
-          <NativeSelect value={importId} onChange={(e) => setImport(e.target.value)}>
-            <NativeSelectOption value="">
+          <WorkspaceSelect
+            value={importId}
+            onValueChange={(selectedValue) => setImport(selectedValue)}
+          >
+            <SelectOption value="">
               {list.loading
                 ? 'Checking statement imports…'
                 : list.ready && !list.data?.items.length
                   ? 'No statement imports yet'
                   : 'All authorized imports'}
-            </NativeSelectOption>
+            </SelectOption>
             {list.data?.items.map((i) => (
-              <NativeSelectOption key={i.id} value={i.id}>
+              <SelectOption key={i.id} value={i.id}>
                 {assistTime(i.createdAt)} · {i.rowCount} records
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
         <Field label="Queue state">
-          <NativeSelect value={state} onChange={(e) => setState(e.target.value)}>
+          <WorkspaceSelect value={state} onValueChange={(selectedValue) => setState(selectedValue)}>
             {['all', 'unmatched', 'matched', 'dismissed'].map((s) => (
-              <NativeSelectOption key={s}>{s}</NativeSelectOption>
+              <SelectOption key={s}>{s}</SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
       </div>
       {list.error && (

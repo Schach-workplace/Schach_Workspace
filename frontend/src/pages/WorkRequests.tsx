@@ -1,7 +1,7 @@
 import { Card } from '@/components/ui/card';
 import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -207,13 +207,17 @@ function NewRequestForm({
     <FieldGroup as="form" onSubmit={submit} className="entity-form form-grid wr-form">
       <ErrorMessage error={error} />
       <Field label="Team that should do it">
-        <NativeSelect value={chosen} onChange={(e) => setDepartmentId(e.target.value)} required>
+        <WorkspaceSelect
+          value={chosen}
+          onValueChange={(selectedValue) => setDepartmentId(selectedValue)}
+          required
+        >
           {targets.map((d) => (
-            <NativeSelectOption key={d.id} value={d.id}>
+            <SelectOption key={d.id} value={d.id}>
               {d.name}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-        </NativeSelect>
+        </WorkspaceSelect>
       </Field>
       <Field label="What do you need?">
         <Input value={title} maxLength={160} required onChange={(e) => setTitle(e.target.value)} />

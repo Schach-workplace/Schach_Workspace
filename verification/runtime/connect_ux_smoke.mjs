@@ -1,3 +1,4 @@
+import { chooseSelect } from './select_control.mjs';
 // Rendered current application check on an explicitly fictional loopback demo.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -72,7 +73,7 @@ try{
  await click('Save privately');await wait(()=>evaluate(`!document.querySelector('[role=dialog]')`));await click('Saved and reminders');await wait(()=>evaluate(`document.querySelector('[role=dialog]').innerText.includes('Can we review the site handover tomorrow?')`));await click('Close dialog');checks.push('Message actions save privately and saved results reopen through current authorization');
  await click('Conversation details');await wait(()=>evaluate(`!!document.querySelector('[role=dialog]')`));
  assert(await evaluate(`document.querySelector('[role=dialog]').innerText.includes('Publication policy')`));
- await evaluate(`(()=>{const el=Array.from(document.querySelectorAll('[role=dialog] select')).find(s=>Array.from(s.options).some(o=>o.value==='selected'));Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(el,'selected');el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await evaluate(`(async()=>{for(const trigger of document.querySelectorAll('[role=dialog] [data-slot=select-trigger]')){try{return await (${chooseSelect.toString()})(trigger,'selected');}catch(error){if(!error.message.startsWith('Missing dropdown option'))throw error;}}throw Error('Missing publication audience dropdown')})()`);
  await wait(()=>evaluate(`!document.querySelector('[role=dialog]')`));
  await click(ownAuthor);await wait(()=>evaluate(`!!document.querySelector('[role=dialog]')`));await click('Create task');await wait(()=>evaluate(`Array.from(document.querySelectorAll('[role=dialog] button')).some(b=>b.textContent.trim()==='Preview audience')`));
  assert(await evaluate(`Array.from(document.querySelectorAll('[role=dialog] button')).find(b=>b.textContent.trim()==='Create task').disabled`),'Task publication must require preview + acknowledgement');

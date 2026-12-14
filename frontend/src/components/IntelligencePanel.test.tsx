@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { changeField, openSelect, closeSelect, screen, within } from '../test/select';
+import { render, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ComponentProps } from 'react';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
@@ -125,10 +126,11 @@ it('explains missing models and enables source review after a successful availab
   fireEvent.click(screen.getByRole('button', { name: 'Check availability again' }));
   await screen.findByText('Local only');
   expect(source.closest('fieldset')?.disabled).toBe(false);
-  expect(screen.getByRole('option', { name: 'Transcribe selected audio' })).toHaveProperty(
-    'disabled',
-    true,
-  );
+  const operations = openSelect(screen.getByLabelText('Operation'));
+  expect(
+    operations.querySelector('[data-choice-value=transcript]')?.getAttribute('aria-disabled'),
+  ).toBe('true');
+  closeSelect(operations);
   fireEvent.click(source);
   expect(review.disabled).toBe(false);
   expect(state.mutate).not.toHaveBeenCalled();
@@ -151,14 +153,17 @@ async function edit(candidateIndex = 0) {
   expect(screen.getByLabelText('Intelligence owner')).toHaveProperty('value', '');
   expect(screen.getByLabelText('Intelligence reviewer')).toHaveProperty('value', '');
   expect(screen.getByLabelText('Intelligence deadline')).toHaveProperty('value', '');
-  fireEvent.change(screen.getByLabelText('Reviewed intelligence title'), {
+  changeField(screen.getByLabelText('Reviewed intelligence title'), {
     target: { value: 'Authored title' },
   });
-  fireEvent.change(screen.getByLabelText('Intelligence owner'), { target: { value: 'actor' } });
-  fireEvent.change(screen.getByLabelText('Intelligence reviewer'), {
+  changeField(screen.getByLabelText('Intelligence owner'), { target: { value: 'actor' } });
+  changeField(screen.getByLabelText('Intelligence reviewer'), {
     target: { value: 'reviewer' },
   });
-  fireEvent.change(screen.getByLabelText('Intelligence deadline'), {
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByLabelText('Intelligence reviewer')),
+  );
+  changeField(screen.getByLabelText('Intelligence deadline'), {
     target: { value: '2026-11-15' },
   });
 }
@@ -184,7 +189,7 @@ it('submits reviewed exact audience and retries original frozen payload after lo
     reviewerId: 'reviewer',
     intelligenceBasis: { reviewHash: 'audience' },
   });
-  fireEvent.change(screen.getByLabelText('Reviewed intelligence title'), {
+  changeField(screen.getByLabelText('Reviewed intelligence title'), {
     target: { value: 'Later authored edit' },
   });
   fireEvent.click(screen.getByText('Retry original submitted draft'));
@@ -273,7 +278,7 @@ it('preserves expense fields and focused authored amount during current-source r
   await screen.findByText('Generated seed');
   fireEvent.click(screen.getByText('Review expense draft'));
   const amount = screen.getByLabelText('Amount');
-  fireEvent.change(amount, { target: { value: '1300.50' } });
+  changeField(amount, { target: { value: '1300.50' } });
   amount.focus();
   held = new Promise((r) => (release = r));
   fireEvent.click(screen.getByText('Recheck current result'));
@@ -500,15 +505,18 @@ it('selects supported private actions for multiple candidates and recovers actua
   mount();
   await screen.findByText('Second candidate');
   fireEvent.click(screen.getAllByText('Review task draft')[1]);
-  fireEvent.change(screen.getByLabelText('Source anchor'), { target: { value: 'second' } });
-  await waitFor(() => expect(screen.getByText('Human alternate action')).toBeDefined());
-  expect(screen.queryByText('Stale action')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Instruction action'), { target: { value: 'primary' } });
-  fireEvent.change(screen.getByLabelText('Intelligence owner'), { target: { value: 'actor' } });
-  fireEvent.change(screen.getByLabelText('Intelligence reviewer'), {
+  changeField(screen.getByLabelText('Source anchor'), { target: { value: 'second' } });
+  const action = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Instruction action' });
+  await waitFor(() => expect(action.disabled).toBe(false));
+  const actionMenu = openSelect(action);
+  expect(within(actionMenu).getByRole('option', { name: 'Human alternate action' })).toBeTruthy();
+  expect(within(actionMenu).queryByRole('option', { name: 'Stale action' })).toBeNull();
+  fireEvent.keyDown(actionMenu.querySelector('[data-choice-value="primary"]')!, { key: 'Enter' });
+  changeField(screen.getByLabelText('Intelligence owner'), { target: { value: 'actor' } });
+  changeField(screen.getByLabelText('Intelligence reviewer'), {
     target: { value: 'reviewer' },
   });
-  fireEvent.change(screen.getByLabelText('Intelligence deadline'), {
+  changeField(screen.getByLabelText('Intelligence deadline'), {
     target: { value: '2026-11-15' },
   });
   fireEvent.click(screen.getByText('Preview content and audience'));
@@ -529,7 +537,7 @@ it('selects supported private actions for multiple candidates and recovers actua
   fireEvent.click(screen.getAllByText('Review task draft')[1]);
   const restoredRetry = await screen.findByText('Retry original submitted draft');
   await waitFor(() => expect(restoredRetry).toHaveProperty('disabled', false));
-  fireEvent.change(screen.getByLabelText('Instruction action'), { target: { value: 'alternate' } });
+  changeField(screen.getByLabelText('Instruction action'), { target: { value: 'alternate' } });
   fireEvent.click(restoredRetry);
   await screen.findByText('This action already has work. Reviewed fields were not applied.');
   expect(state.mutate.mock.calls[1][1]).toEqual(original);
@@ -849,7 +857,7 @@ it.each([
   fireEvent.click(screen.getByText('Recheck current result'));
   await waitFor(() => expect(screen.queryByText('Authorized source')).toBeNull());
   if (change === 'edit')
-    fireEvent.change(screen.getByLabelText('Reviewed intelligence title'), {
+    changeField(screen.getByLabelText('Reviewed intelligence title'), {
       target: { value: 'Changed human intent' },
     });
   if (change === 'authority') {
@@ -929,9 +937,13 @@ it('gates inspected private audience until current supported actions return afte
   );
   mount();
   await edit();
-  fireEvent.change(screen.getByLabelText('Source anchor'), { target: { value: 'message' } });
-  await screen.findByText('Primary instruction');
-  fireEvent.change(screen.getByLabelText('Instruction action'), { target: { value: 'primary' } });
+  changeField(screen.getByLabelText('Source anchor'), { target: { value: 'message' } });
+  const action = screen.getByRole<HTMLButtonElement>('combobox', { name: 'Instruction action' });
+  await waitFor(() => expect(action.disabled).toBe(false));
+  const actionMenu = openSelect(action);
+  fireEvent.keyDown(within(actionMenu).getByRole('option', { name: 'Primary instruction' }), {
+    key: 'Enter',
+  });
   fireEvent.click(screen.getByText('Preview content and audience'));
   await screen.findByText('Current private audience');
   fireEvent.click(screen.getByLabelText('I reviewed these fields and this audience.'));

@@ -2,7 +2,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -247,32 +247,32 @@ export default function PlanningView({
               </Label>
             </div>
             <div className="report-filter-row">
-              <NativeSelect
+              <WorkspaceSelect
                 aria-label="Planning owner"
                 value={period.ownerId}
-                onChange={(e) => change('ownerId', e.target.value)}
+                onValueChange={(selectedValue) => change('ownerId', selectedValue)}
               >
-                <NativeSelectOption value="">All people</NativeSelectOption>
+                <SelectOption value="">All people</SelectOption>
                 {data.people
                   .filter((p) => p.active)
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
-              <NativeSelect
+              </WorkspaceSelect>
+              <WorkspaceSelect
                 aria-label="Planning department"
                 value={period.departmentId}
-                onChange={(e) => change('departmentId', e.target.value)}
+                onValueChange={(selectedValue) => change('departmentId', selectedValue)}
               >
-                <NativeSelectOption value="">All departments</NativeSelectOption>
+                <SelectOption value="">All departments</SelectOption>
                 {data.departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </div>
           </Card>
           {!view || !cov ? (

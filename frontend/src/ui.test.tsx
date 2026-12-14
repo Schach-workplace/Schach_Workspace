@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { chooseOption, changeField, openSelect, closeSelect, screen, within } from './test/select';
 // DOM integration tests. These do not verify layout or simulate a real browser.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactNode } from 'react';
 import type { WorkspaceData } from './types';
@@ -86,8 +87,8 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await actor.click(screen.getByRole('button', { name: 'Add company' }));
     const dialog = await screen.findByRole('dialog');
     await actor.type(within(dialog).getByLabelText('Name'), 'New Regional Works');
-    await actor.selectOptions(within(dialog).getByLabelText(/^Company currency/), 'USD');
-    await actor.selectOptions(within(dialog).getByLabelText(/^Financial year starts/), '1');
+    chooseOption(within(dialog).getByLabelText(/^Company currency/), 'USD');
+    chooseOption(within(dialog).getByLabelText(/^Financial year starts/), '1');
     await actor.click(within(dialog).getByRole('button', { name: 'Create company' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const setup = await screen.findByRole('region', { name: 'Company setup' });
@@ -105,7 +106,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
   it('includes accepted work across the entire selected report period beyond ten years', async () => {
     await mount();
     await user().click(screen.getByRole('button', { name: 'Reports' }));
-    fireEvent.change(screen.getByLabelText('Report start date'), {
+    changeField(screen.getByLabelText('Report start date'), {
       target: { value: '2000-01-01' },
     });
     const data = await current();
@@ -143,27 +144,29 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const actor = user();
     await actor.click(screen.getByRole('button', { name: 'Create task' }));
     const dialog = await screen.findByRole('dialog');
-    await actor.type(
-      within(dialog).getByLabelText('Task title'),
-      'UI integration delivery commitment',
-    );
-    await actor.selectOptions(within(dialog).getByLabelText('Accountable owner'), 'u-member');
+    changeField(within(dialog).getByLabelText('Task title'), {
+      target: { value: 'UI integration delivery commitment' },
+    });
+    chooseOption(within(dialog).getByLabelText('Accountable owner'), 'u-member');
     expect((within(dialog).getByLabelText('Department') as HTMLSelectElement).value).toBe('d-eng');
     expect((within(dialog).getByLabelText('Reviewer') as HTMLSelectElement).value).toBe('u-head');
     expect(within(dialog).queryByLabelText('Progress estimate')).toBeNull();
+    const statuses = openSelect(within(dialog).getByLabelText('Status'));
     expect(
-      Array.from((within(dialog).getByLabelText('Status') as HTMLSelectElement).options).map(
-        (o) => o.value,
-      ),
+      within(statuses)
+        .getAllByRole('option')
+        .map((option) => option.dataset.choiceValue),
     ).toEqual(['backlog', 'todo']);
+    closeSelect(statuses);
     const { todayInTimezone, addDays } = await import('./data/metrics');
     const deadline = addDays(todayInTimezone('Asia/Kolkata'), 7);
-    fireEvent.change(within(dialog).getByLabelText('Deadline'), { target: { value: deadline } });
-    await actor.type(
-      within(dialog).getByLabelText(/^Outcome & context/),
-      'The signed engineering pack is available for review.',
-    );
-    await actor.type(within(dialog).getByLabelText('New checklist item'), 'Attach the signed pack');
+    changeField(within(dialog).getByLabelText('Deadline'), { target: { value: deadline } });
+    changeField(within(dialog).getByLabelText(/^Outcome & context/), {
+      target: { value: 'The signed engineering pack is available for review.' },
+    });
+    changeField(within(dialog).getByLabelText('New checklist item'), {
+      target: { value: 'Attach the signed pack' },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Add' }));
     await actor.click(within(dialog).getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -212,15 +215,15 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     );
     expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('in_progress');
     expect(within(dialog).queryByRole('button', { name: 'Save changes' })).toBeNull();
-    fireEvent.change(within(dialog).getByLabelText('Task title'), {
+    changeField(within(dialog).getByLabelText('Task title'), {
       target: { value: 'Updated first-article dimensional inspection' },
     });
     expect(within(dialog).getByRole('button', { name: 'Save changes' })).toBeTruthy();
-    expect(
-      (within(dialog).getByLabelText('Status') as HTMLSelectElement)
-        .querySelector('option[value="done"]')
-        ?.hasAttribute('disabled'),
-    ).toBe(true);
+    const statuses = openSelect(within(dialog).getByLabelText('Status'));
+    expect(statuses.querySelector('[data-choice-value=done]')?.getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    closeSelect(statuses);
   });
 
   it('confirms before moving an accepted task from the Board', async () => {
@@ -231,7 +234,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const status = screen.getByRole<HTMLSelectElement>('combobox', {
       name: 'Move Finish first-article dimensional inspection to status',
     });
-    await actor.selectOptions(status, 'in_progress');
+    chooseOption(status, 'in_progress');
     const confirmation = await screen.findByRole('dialog', {
       name: 'Change status to In progress?',
     });
@@ -240,7 +243,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await waitFor(() => expect(confirmation.isConnected).toBe(false));
     expect((await current()).tasks.find((t) => t.id === 't-017')?.status).toBe('done');
 
-    await actor.selectOptions(status, 'in_progress');
+    chooseOption(status, 'in_progress');
     const confirmed = await screen.findByRole('dialog', { name: 'Change status to In progress?' });
     await actor.click(within(confirmed).getByRole('button', { name: 'Move to In progress' }));
     await waitFor(() => expect(confirmed.isConnected).toBe(false));
@@ -255,9 +258,9 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     await screen.findByRole('dialog');
     // A company change can originate from another tab or app surface while a dialog is open.
     const companySelect = document.querySelector(
-      'select[aria-label="Switch company"]',
+      'button[aria-label="Switch company"]',
     ) as HTMLSelectElement;
-    fireEvent.change(companySelect, { target: { value: 'c-meridian' } });
+    changeField(companySelect, { target: { value: 'c-meridian' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() =>
       expect(

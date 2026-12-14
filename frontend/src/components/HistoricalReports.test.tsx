@@ -111,16 +111,17 @@ it.each(['pending', 'denied'])(
         <HistoricalReports initialJob="job" onTask={() => {}} />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByText('Download authorized CSV'));
-    await waitFor(() => expect(signal).toBeTruthy());
+    fireEvent.click(await screen.findByText('Download authorized CSV', undefined, { timeout: 5000 }));
+    await waitFor(() => expect(signal).toBeTruthy(), { timeout: 5000 });
     recheck = true;
     await act(async () => {
       void queries.invalidateQueries({
         queryKey: ['workspace', 'api', user, company, 'execution'],
       });
-      await new Promise((r) => setTimeout(r, 10));
     });
-    expect(screen.queryByText('Download authorized CSV')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('Download authorized CSV')).toBeNull(), {
+      timeout: 5000,
+    });
     await act(async () => {
       finish(new Response('csv'));
       await new Promise((r) => setTimeout(r, 10));

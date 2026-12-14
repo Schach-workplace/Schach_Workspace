@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import TasksPage, { emptyFilters } from './Tasks';
 import sample from '../data/sample.json';
@@ -28,7 +29,7 @@ async function csv(title: string) {
     'tasks.csv',
     { type: 'text/csv' },
   );
-  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } });
+  changeField(document.querySelector('input[type=file]')!, { target: { files: [file] } });
   await screen.findByText('1 tasks ready to import');
 }
 const submit = () => fireEvent.click(screen.getByRole('button', { name: /^Import .*tasks$/ }));

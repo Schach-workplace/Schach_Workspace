@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { FieldSet } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
@@ -238,53 +238,56 @@ export default function ReceiptExtractionReview({
         {ready && (
           <>
             <Field label="Reviewed destination department">
-              <NativeSelect
+              <WorkspaceSelect
                 value={draft.departmentId}
-                onChange={(e) => change('departmentId', e.target.value)}
+                onValueChange={(selectedValue) => change('departmentId', selectedValue)}
               >
-                <NativeSelectOption value="">Choose destination</NativeSelectOption>
+                <SelectOption value="">Choose destination</SelectOption>
                 {w.data?.departments
                   .filter((d) => d.id === q.data!.job.destinationDepartmentId)
                   .map((d) => (
-                    <NativeSelectOption key={d.id} value={d.id}>
+                    <SelectOption key={d.id} value={d.id}>
                       {d.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Reviewed category">
-              <NativeSelect
+              <WorkspaceSelect
                 value={draft.categoryId}
-                onChange={(e) => change('categoryId', e.target.value)}
+                onValueChange={(selectedValue) => change('categoryId', selectedValue)}
               >
-                <NativeSelectOption value="">Choose category</NativeSelectOption>
+                <SelectOption value="">Choose category</SelectOption>
                 {w.data?.expenseCategories
                   .filter((c) => c.active)
                   .map((c) => (
-                    <NativeSelectOption key={c.id} value={c.id}>
+                    <SelectOption key={c.id} value={c.id}>
                       {c.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Reviewed linked project">
-              <NativeSelect
+              <WorkspaceSelect
                 value={draft.projectId}
-                onChange={(e) => change('projectId', e.target.value)}
+                onValueChange={(selectedValue) => change('projectId', selectedValue)}
               >
-                <NativeSelectOption value="">No project</NativeSelectOption>
+                <SelectOption value="">No project</SelectOption>
                 {w.data?.projects
                   .filter((p) => p.departmentId === draft.departmentId)
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Reviewed linked task">
-              <NativeSelect value={draft.taskId} onChange={(e) => change('taskId', e.target.value)}>
-                <NativeSelectOption value="">No task</NativeSelectOption>
+              <WorkspaceSelect
+                value={draft.taskId}
+                onValueChange={(selectedValue) => change('taskId', selectedValue)}
+              >
+                <SelectOption value="">No task</SelectOption>
                 {w.data?.tasks
                   .filter(
                     (t) =>
@@ -292,11 +295,11 @@ export default function ReceiptExtractionReview({
                       (!draft.projectId || t.projectId === draft.projectId),
                   )
                   .map((t) => (
-                    <NativeSelectOption key={t.id} value={t.id}>
+                    <SelectOption key={t.id} value={t.id}>
                       {t.title}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             {q.data!.result!.candidates.unresolved.map((token) => (
               <Label key={token} className="check-field finance-assist-check">

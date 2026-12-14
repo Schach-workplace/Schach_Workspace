@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import ExpenseReceiptAssistance from './ExpenseReceiptAssistance';
 import { useConfirmation } from './ConfirmationDialog';
@@ -721,16 +721,16 @@ function FinanceDetailBody({
                     />
                   </Field>
                   <Field label="Payment method">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={paymentMethod}
-                      onChange={(event) => setPaymentMethod(event.target.value)}
+                      onValueChange={(selectedValue) => setPaymentMethod(selectedValue)}
                     >
                       {Object.entries(paymentNames).map(([value, name]) => (
-                        <NativeSelectOption key={value} value={value}>
+                        <SelectOption key={value} value={value}>
                           {name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                 </div>
                 <Field

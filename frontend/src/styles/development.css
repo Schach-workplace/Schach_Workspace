@@ -68,7 +68,7 @@
 }
 .development-form input:not([type='checkbox']),
 .development-form textarea,
-.development-form select {
+.development-form button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
   min-width: 0;
   min-height: 48px;

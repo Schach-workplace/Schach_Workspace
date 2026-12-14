@@ -31,7 +31,7 @@
 }
 
 .project-chat-form textarea,
-.project-chat-header select {
+.project-chat-header button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
   min-width: 0;
 }
@@ -341,7 +341,7 @@
   font-weight: 600;
 }
 
-.project-chat-scope select {
+.project-chat-scope button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   max-width: 100%;
 }
 
@@ -350,7 +350,7 @@
   max-inline-size: 380px;
 }
 
-.project-chat-toolbar select {
+.project-chat-toolbar button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
 }
 

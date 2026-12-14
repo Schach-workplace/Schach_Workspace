@@ -2,7 +2,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { FieldSet } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useExecutionMutation } from '../data/execution';
@@ -271,46 +271,46 @@ export function ExpenseForm({
               />
             </Field>
             <Field label="Expense department">
-              <NativeSelect
+              <WorkspaceSelect
                 required
                 value={draft.departmentId}
-                onChange={(event) =>
+                onValueChange={(selectedValue) =>
                   setDraft((current) => ({
                     ...current,
-                    departmentId: event.target.value,
+                    departmentId: selectedValue,
                     projectId: '',
                     taskId: '',
                   }))
                 }
               >
                 {!departments.length && (
-                  <NativeSelectOption value="">No eligible department</NativeSelectOption>
+                  <SelectOption value="">No eligible department</SelectOption>
                 )}
                 {departments.map((department) => (
-                  <NativeSelectOption key={department.id} value={department.id}>
+                  <SelectOption key={department.id} value={department.id}>
                     {department.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Expense category">
-              <NativeSelect
+              <WorkspaceSelect
                 required
                 value={draft.categoryId}
-                onChange={(event) => set('categoryId', event.target.value)}
+                onValueChange={(selectedValue) => set('categoryId', selectedValue)}
               >
                 {!data.expenseCategories.some((entry) => entry.active) && (
-                  <NativeSelectOption value="">No active categories</NativeSelectOption>
+                  <SelectOption value="">No active categories</SelectOption>
                 )}
                 {data.expenseCategories
                   .filter((entry) => entry.active || entry.id === draft.categoryId)
                   .map((entry) => (
-                    <NativeSelectOption key={entry.id} value={entry.id} disabled={!entry.active}>
+                    <SelectOption key={entry.id} value={entry.id} disabled={!entry.active}>
                       {entry.name}
                       {entry.active ? '' : ' (inactive)'}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
           <Field label="Business purpose / details">
@@ -324,31 +324,31 @@ export function ExpenseForm({
           </Field>
           <div className="form-grid">
             <Field label="Related project (optional)">
-              <NativeSelect
+              <WorkspaceSelect
                 value={draft.projectId}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, projectId: event.target.value, taskId: '' }))
+                onValueChange={(selectedValue) =>
+                  setDraft((current) => ({ ...current, projectId: selectedValue, taskId: '' }))
                 }
               >
-                <NativeSelectOption value="">No project</NativeSelectOption>
+                <SelectOption value="">No project</SelectOption>
                 {projects.map((project) => (
-                  <NativeSelectOption key={project.id} value={project.id}>
+                  <SelectOption key={project.id} value={project.id}>
                     {project.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field
               label="Related task (optional)"
               hint="Only accessible work in this department is listed."
             >
-              <NativeSelect
+              <WorkspaceSelect
                 value={draft.taskId}
-                onChange={(event) => {
-                  const task = tasks.find((entry) => entry.id === event.target.value);
+                onValueChange={(selectedValue) => {
+                  const task = tasks.find((entry) => entry.id === selectedValue);
                   setDraft((current) => ({
                     ...current,
-                    taskId: event.target.value,
+                    taskId: selectedValue,
                     projectId: task
                       ? projects.some((project) => project.id === task.projectId)
                         ? task.projectId
@@ -357,13 +357,13 @@ export function ExpenseForm({
                   }));
                 }}
               >
-                <NativeSelectOption value="">No task</NativeSelectOption>
+                <SelectOption value="">No task</SelectOption>
                 {tasks.map((task) => (
-                  <NativeSelectOption key={task.id} value={task.id}>
+                  <SelectOption key={task.id} value={task.id}>
                     {task.code} · {task.title}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
           {(category?.receiptRequired || draft.receiptExceptionReason) && (
@@ -527,21 +527,21 @@ export function BudgetForm({
             label="Budget department"
             hint={lockedPeriod ? 'Department is fixed after activation.' : undefined}
           >
-            <NativeSelect
+            <WorkspaceSelect
               required
               disabled={lockedPeriod}
               value={values.departmentId}
-              onChange={(event) => set('departmentId', event.target.value)}
+              onValueChange={(selectedValue) => set('departmentId', selectedValue)}
             >
               {!data.departments.length && (
-                <NativeSelectOption value="">Add a department first</NativeSelectOption>
+                <SelectOption value="">Add a department first</SelectOption>
               )}
               {data.departments.map((department) => (
-                <NativeSelectOption key={department.id} value={department.id}>
+                <SelectOption key={department.id} value={department.id}>
                   {department.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Field>
           <Field
             label={`Budget amount (${data.company.currency})`}
@@ -576,20 +576,20 @@ export function BudgetForm({
           </Field>
         </div>
         <Field label="Budget status">
-          <NativeSelect
+          <WorkspaceSelect
             value={values.status}
-            onChange={(event) => set('status', event.target.value)}
+            onValueChange={(selectedValue) => set('status', selectedValue)}
           >
             {(!item || item.status === 'draft') && (
-              <NativeSelectOption value="draft">Draft — not yet allocated</NativeSelectOption>
+              <SelectOption value="draft">Draft — not yet allocated</SelectOption>
             )}
-            <NativeSelectOption value="active">Active — available for approvals</NativeSelectOption>
+            <SelectOption value="active">Active — available for approvals</SelectOption>
             {item && item.status !== 'draft' && (
-              <NativeSelectOption value="closed">
+              <SelectOption value="closed">
                 Closed — history retained; new approvals need an override
-              </NativeSelectOption>
+              </SelectOption>
             )}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
         <Field label="Budget notes">
           <Textarea

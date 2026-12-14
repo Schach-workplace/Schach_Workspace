@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useExecutionRead, type ProjectDetail } from '../data/execution';
 import ProjectMilestones from '../components/ProjectMilestones';
 import ScheduleReview from '../components/ScheduleReview';
@@ -217,29 +217,29 @@ export default function Projects({
               />
             </div>
             <div className="toolbar-actions">
-              <NativeSelect
+              <WorkspaceSelect
                 aria-label="Filter projects by department"
                 value={department}
-                onChange={(e) => setDepartment(e.target.value)}
+                onValueChange={(selectedValue) => setDepartment(selectedValue)}
               >
-                <NativeSelectOption value="">All departments</NativeSelectOption>
+                <SelectOption value="">All departments</SelectOption>
                 {data.departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
-              <NativeSelect
+              </WorkspaceSelect>
+              <WorkspaceSelect
                 aria-label="Filter projects by status"
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
+                onValueChange={(selectedValue) => setStatus(selectedValue)}
               >
-                <NativeSelectOption value="">All statuses</NativeSelectOption>
-                <NativeSelectOption value="active">Active</NativeSelectOption>
-                <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
-                <NativeSelectOption value="completed">Completed</NativeSelectOption>
-                <NativeSelectOption value="archived">Archived</NativeSelectOption>
-              </NativeSelect>
+                <SelectOption value="">All statuses</SelectOption>
+                <SelectOption value="active">Active</SelectOption>
+                <SelectOption value="on_hold">On hold</SelectOption>
+                <SelectOption value="completed">Completed</SelectOption>
+                <SelectOption value="archived">Archived</SelectOption>
+              </WorkspaceSelect>
               {canManage(data) && (
                 <Button
                   variant="default"

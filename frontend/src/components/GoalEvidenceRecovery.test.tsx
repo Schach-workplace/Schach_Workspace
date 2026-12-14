@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, closeSelect, openSelect, screen, within } from '../test/select';
+import { act, render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import GoalMeasurementForm from './GoalMeasurementForm';
@@ -121,9 +122,10 @@ it.each([false, true])(
         (screen.getByRole('button', { name: 'Record measurement' }) as HTMLButtonElement).disabled,
       ).toBe(false),
     );
-    fireEvent.change(screen.getByLabelText('Evidence kind'), { target: { value: 'message' } });
-    await screen.findByRole('option', { name: 'Fictional parent' });
-    fireEvent.change(screen.getByLabelText('Conversation'), { target: { value: 'private' } });
+    changeField(screen.getByLabelText('Evidence kind'), { target: { value: 'message' } });
+    const conversations = openSelect(screen.getByLabelText('Conversation'));
+    const parent = await within(conversations).findByRole('option', { name: 'Fictional parent' });
+    fireEvent.keyDown(parent, { key: 'Enter' });
     fireEvent.click(screen.getByRole('button', { name: 'Record measurement' }));
     await screen.findByRole('button', { name: 'Retry same measurement' });
     const original = readAttempt(scope)!;
@@ -185,8 +187,11 @@ it.each([false, true])(
     if (denied) {
       await waitFor(() => expect(readAttempt(scope)).toBeUndefined());
       expect(readAttempt(dependentScope)).toBeUndefined();
-      await screen.findByRole('option', { name: 'Fictional parent' });
-      expect(screen.getByLabelText('Conversation')).toHaveProperty('value', '');
+      const conversation = screen.getByLabelText('Conversation');
+      const allowedParents = openSelect(conversation);
+      await within(allowedParents).findByRole('option', { name: 'Fictional parent' });
+      closeSelect(allowedParents);
+      expect(conversation).toHaveProperty('value', '');
       expect(screen.queryByRole('button', { name: 'Retry same measurement' })).toBeNull();
       expect(screen.getByText('Selected evidence (0/50)')).toBeTruthy();
       expect(reason.value).toBe('');

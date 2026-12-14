@@ -3,7 +3,7 @@
 .calendar-page .calendar-month h2 {
   color: #344054;
 }
-.calendar-page .calendar-filters select {
+.calendar-page .calendar-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   font-size: 12px;
 }
 .calendar-page .calendar-filters .check-field {
@@ -227,7 +227,7 @@
   .calendar-page .timezone-note {
     font-size: 10px;
   }
-  .calendar-page .calendar-filters select,
+  .calendar-page .calendar-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
   .calendar-page .calendar-filters .check-field {
     font-size: 12px;
   }

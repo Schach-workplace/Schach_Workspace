@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, screen } from '../test/select';
 import { expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { render, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import AttentionPreferences from './AttentionPreferences';
 const env = vi.hoisted(() => ({ mutate: vi.fn(), request: vi.fn() }));
 vi.mock('../store', () => ({
@@ -35,8 +36,8 @@ it('saves explicit company-local policies with the captured preference version',
   render(<AttentionPreferences />);
   try {
     await screen.findByLabelText('Quiet hours start');
-    fireEvent.change(screen.getByLabelText('Quiet hours start'), { target: { value: '22:00' } });
-    fireEvent.change(screen.getByLabelText('Quiet hours end'), { target: { value: '07:00' } });
+    changeField(screen.getByLabelText('Quiet hours start'), { target: { value: '22:00' } });
+    changeField(screen.getByLabelText('Quiet hours end'), { target: { value: '07:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save attention preferences' }));
     await waitFor(() => expect(env.mutate).toHaveBeenCalledTimes(1));
     expect(env.mutate.mock.calls[0][1]).toMatchObject({

@@ -1,6 +1,6 @@
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
@@ -109,13 +109,13 @@ function ReminderEditor({
       </Field>
       <div className="form-grid">
         <Field label="Cadence">
-          <NativeSelect
+          <WorkspaceSelect
             value={ready || draft.authored ? draft.cadence : ''}
-            onChange={(e) => set('cadence', e.target.value)}
+            onValueChange={(selectedValue) => set('cadence', selectedValue)}
           >
-            <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
-            <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
-          </NativeSelect>
+            <SelectOption value="weekly">Weekly</SelectOption>
+            <SelectOption value="monthly">Monthly</SelectOption>
+          </WorkspaceSelect>
         </Field>
         <Field label="Weekday (Monday 1 – Sunday 7)">
           <Input

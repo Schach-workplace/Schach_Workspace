@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { afterEach, it, expect, vi } from 'vitest';
 import GoalMeasurementForm from './GoalMeasurementForm';
 import sample from '../data/sample.json';
@@ -42,12 +43,12 @@ it('captures a measured value, observation and goal-audience reason with inspect
   expect(screen.getByRole('button', { name: 'Record measurement' }).hasAttribute('disabled')).toBe(
     true,
   );
-  fireEvent.change(screen.getByLabelText('Measured value'), { target: { value: '4' } });
-  fireEvent.change(
+  changeField(screen.getByLabelText('Measured value'), { target: { value: '4' } });
+  changeField(
     screen.getByLabelText('Observation time in ' + sample.workspaces[0].company.timezone),
     { target: { value: '2026-10-02T09:00' } },
   );
-  fireEvent.change(screen.getByLabelText('Reason shared with goal audience'), {
+  changeField(screen.getByLabelText('Reason shared with goal audience'), {
     target: { value: 'Observed defects independently' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Record measurement' }));
@@ -61,7 +62,7 @@ it('captures a measured value, observation and goal-audience reason with inspect
 it('keeps the reason editor mounted during current source reauthorization', () => {
   const { rerender } = render(<GoalMeasurementForm goal={goal} ready />);
   const editor = screen.getByLabelText('Reason shared with goal audience');
-  fireEvent.change(editor, { target: { value: 'Human draft' } });
+  changeField(editor, { target: { value: 'Human draft' } });
   editor.focus();
   rerender(<GoalMeasurementForm goal={goal} ready={false} />);
   expect(screen.getByLabelText('Reason shared with goal audience')).toBe(editor);

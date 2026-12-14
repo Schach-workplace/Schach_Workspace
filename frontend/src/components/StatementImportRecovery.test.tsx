@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   store: {} as any,
@@ -68,7 +69,7 @@ async function mapAndPreview() {
     ['Date column', '1'],
     ['Amount column', '2'],
   ]) {
-    fireEvent.change(screen.getByLabelText(new RegExp('^' + label)), { target: { value } });
+    changeField(screen.getByLabelText(new RegExp('^' + label)), { target: { value } });
   }
   fireEvent.click(screen.getByRole('button', { name: 'Preview exact statement rows' }));
   await screen.findByText(/101 distinct records/);
@@ -105,7 +106,7 @@ it('resets a source-bound page cursor when deliberately remapping into a new pre
   await mapAndPreview();
   fireEvent.click(screen.getByRole('button', { name: 'Review next rows' }));
   expect(h.reads.at(-1)).toContain('cursor=old-page');
-  fireEvent.change(screen.getByLabelText('Date format'), { target: { value: 'DD/MM/YYYY' } });
+  changeField(screen.getByLabelText('Date format'), { target: { value: 'DD/MM/YYYY' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview exact statement rows' }));
   await vi.waitFor(() => expect(h.preview).toBe(2));
   expect(h.reads.at(-1)).toBe('/finance/statement-previews/remap-cursor-preview-2?cursor=');

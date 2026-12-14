@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ExpenseForm } from './FinanceForms';
 const s = vi.hoisted(() => ({ store: {} as any }));
@@ -22,14 +23,14 @@ it('freezes the exact keyed ordinary expense create across unknown ACK', async (
     mutate: vi.fn().mockRejectedValue(Error('Unknown response')),
   };
   render(<ExpenseForm onClose={() => {}} onSaved={() => {}} />);
-  fireEvent.change(screen.getByLabelText('Expense title'), {
+  changeField(screen.getByLabelText('Expense title'), {
     target: { value: 'Fictional supplies' },
   });
-  fireEvent.change(screen.getByLabelText('Vendor / payee'), {
+  changeField(screen.getByLabelText('Vendor / payee'), {
     target: { value: 'Demo Stationery' },
   });
-  fireEvent.change(screen.getByLabelText(/^Amount \(INR\)/), { target: { value: '1300.50' } });
-  fireEvent.change(screen.getByLabelText('Expense category'), { target: { value: 'cat' } });
+  changeField(screen.getByLabelText(/^Amount \(INR\)/), { target: { value: '1300.50' } });
+  changeField(screen.getByLabelText('Expense category'), { target: { value: 'cat' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
   await screen.findByText(/Unknown response/);
   const payload = s.store.mutate.mock.calls[0][1];
@@ -72,7 +73,7 @@ it('restores original inspected CAS with edits until deliberate re-review and re
   };
   const props = { onClose: () => {}, onSaved: vi.fn() };
   const initial = render(<ExpenseForm {...props} item={first} />);
-  fireEvent.change(screen.getByLabelText('Expense title'), {
+  changeField(screen.getByLabelText('Expense title'), {
     target: { value: 'Authored on version one' },
   });
   initial.unmount();
@@ -92,7 +93,7 @@ it('restores original inspected CAS with edits until deliberate re-review and re
   expect(s.store.mutate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Load latest version' }));
   await screen.findByDisplayValue('Intervening title');
-  fireEvent.change(screen.getByLabelText('Expense title'), {
+  changeField(screen.getByLabelText('Expense title'), {
     target: { value: 'Explicit version two edit' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));

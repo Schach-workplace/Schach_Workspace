@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useState, useEffectEvent, useRef } from 'react';
@@ -315,16 +315,16 @@ export default function WorkflowTools({
         <div className="connect-workflow-form">
           <Label>
             Publish as
-            <NativeSelect
+            <WorkspaceSelect
               value={mode}
-              onChange={(e) => {
-                setMode(e.target.value as typeof mode);
+              onValueChange={(selectedValue) => {
+                setMode(selectedValue as typeof mode);
                 change();
               }}
             >
-              <NativeSelectOption value="request">Operational intake request</NativeSelectOption>
-              <NativeSelectOption value="expense">Incurred-expense draft</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="request">Operational intake request</SelectOption>
+              <SelectOption value="expense">Incurred-expense draft</SelectOption>
+            </WorkspaceSelect>
           </Label>
           <Label>
             Published title
@@ -348,41 +348,41 @@ export default function WorkflowTools({
           </Label>
           <Label>
             Responsible department
-            <NativeSelect
+            <WorkspaceSelect
               value={department}
-              onChange={(e) => {
-                setDepartment(e.target.value);
+              onValueChange={(selectedValue) => {
+                setDepartment(selectedValue);
                 change();
               }}
             >
-              <NativeSelectOption value="">Choose department</NativeSelectOption>
+              <SelectOption value="">Choose department</SelectOption>
               {data.departments.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
+                <SelectOption key={d.id} value={d.id}>
                   {d.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
           {mode === 'expense' && (
             <>
               <Label>
                 Category
-                <NativeSelect
+                <WorkspaceSelect
                   value={category}
-                  onChange={(e) => {
-                    setCategory(e.target.value);
+                  onValueChange={(selectedValue) => {
+                    setCategory(selectedValue);
                     change();
                   }}
                 >
-                  <NativeSelectOption value="">Choose category</NativeSelectOption>
+                  <SelectOption value="">Choose category</SelectOption>
                   {data.expenseCategories
                     .filter((c) => c.active)
                     .map((c) => (
-                      <NativeSelectOption key={c.id} value={c.id}>
+                      <SelectOption key={c.id} value={c.id}>
                         {c.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Label>
               <Label>
                 Vendor
@@ -526,28 +526,34 @@ export default function WorkflowTools({
               <div className="connect-workflow-assign">
                 <Label>
                   Task owner
-                  <NativeSelect value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <WorkspaceSelect
+                    value={owner}
+                    onValueChange={(selectedValue) => setOwner(selectedValue)}
+                  >
                     {data.people
                       .filter((p) => p.active && p.role !== 'viewer')
                       .map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Label>
                 <Label>
                   Independent reviewer
-                  <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                    <NativeSelectOption value="">No review</NativeSelectOption>
+                  <WorkspaceSelect
+                    value={reviewer}
+                    onValueChange={(selectedValue) => setReviewer(selectedValue)}
+                  >
+                    <SelectOption value="">No review</SelectOption>
                     {data.people
                       .filter((p) => p.active && p.role !== 'viewer' && p.id !== owner)
                       .map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Label>
                 <Label>
                   Task due date

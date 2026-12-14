@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { changeField, openSelect, closeSelect, screen } from '../test/select';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import Structured from './Structured';
 vi.mock('../components/IntelligenceLauncher', () => ({ default: () => null }));
@@ -43,17 +44,19 @@ it('offers only current source readers in a private conversation and independent
   expect(screen.queryByLabelText('Joined later')).toBeNull();
   expect(screen.queryByLabelText('Inactive')).toBeNull();
   expect(screen.getByLabelText('Eligible')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Record type'), { target: { value: 'decision' } });
+  changeField(screen.getByLabelText('Record type'), { target: { value: 'decision' } });
   const reviewer = screen.getByLabelText('Independent reviewer');
-  expect(reviewer.textContent).toContain('Eligible');
-  expect(reviewer.textContent).not.toContain('Actor');
-  expect(reviewer.textContent).not.toContain('Conversation viewer');
+  const options = openSelect(reviewer);
+  expect(options.textContent).toContain('Eligible');
+  expect(options.textContent).not.toContain('Actor');
+  expect(options.textContent).not.toContain('Conversation viewer');
+  closeSelect(options);
 });
 it('searches public source readers while public history overrides a later explicit interval', async () => {
   render(<Structured {...props(undefined, true)} />);
   expect(screen.getByLabelText('Outside conversation')).toBeTruthy();
   expect(screen.getByLabelText('Joined later')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Search eligible people'), {
+  changeField(screen.getByLabelText('Search eligible people'), {
     target: { value: 'Eligible' },
   });
   expect(screen.getByLabelText('Eligible')).toBeTruthy();
@@ -69,9 +72,9 @@ it('freezes a company-zone deadline and the entire unknown request, then retries
     );
   const p = props(command);
   const view = render(<Structured {...p} />);
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Frozen record' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'Frozen record' } });
   fireEvent.click(screen.getByLabelText('Eligible'));
-  fireEvent.change(screen.getByLabelText('Response deadline (Asia/Kolkata, optional)'), {
+  changeField(screen.getByLabelText('Response deadline (Asia/Kolkata, optional)'), {
     target: { value: '2030-01-02T10:00' },
   });
   fireEvent.click(screen.getByText('Create structured record'));
@@ -88,7 +91,7 @@ it('leaves an omitted deadline empty and withholds fresh creation while source a
   const command = vi.fn().mockResolvedValue({ records: [], responses: [] });
   const p = props(command);
   const view = render(<Structured {...p} />);
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'No deadline' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'No deadline' } });
   fireEvent.click(screen.getByLabelText('Eligible'));
   view.rerender(<Structured {...p} sourceReady={false} />);
   expect((screen.getByText('Create structured record') as HTMLButtonElement).disabled).toBe(true);
@@ -106,7 +109,7 @@ it('accepts a known canonical ACK after temporary readiness checking with unchan
     );
   const p = props(command);
   const view = render(<Structured {...p} />);
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Held known ACK' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'Held known ACK' } });
   fireEvent.click(screen.getByLabelText('Eligible'));
   fireEvent.click(screen.getByText('Create structured record'));
   await waitFor(() => expect(command.mock.calls.filter((c) => c[1]?.retryKey)).toHaveLength(1));
@@ -128,7 +131,7 @@ it('still fences a late known ACK when the semantic read authority changes', asy
     );
   const p = props(command);
   const view = render(<Structured {...p} />);
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Original authority' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'Original authority' } });
   fireEvent.click(screen.getByLabelText('Eligible'));
   fireEvent.click(screen.getByText('Create structured record'));
   await waitFor(() => expect(command.mock.calls.filter((c) => c[1]?.retryKey)).toHaveLength(1));

@@ -2,7 +2,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -213,18 +213,16 @@ function ProjectSelector({
   return (
     <Label className="project-chat-scope">
       {workspace ? 'Scope' : 'Project'}
-      <NativeSelect value={project} onChange={(event) => onChange(event.target.value)}>
-        <NativeSelectOption value="">
-          {workspace ? 'All visible work' : 'Choose a project'}
-        </NativeSelectOption>
+      <WorkspaceSelect value={project} onValueChange={(selectedValue) => onChange(selectedValue)}>
+        <SelectOption value="">{workspace ? 'All visible work' : 'Choose a project'}</SelectOption>
         {data.projects.map((item) => (
-          <NativeSelectOption key={item.id} value={item.id}>
+          <SelectOption key={item.id} value={item.id}>
             {data.projects.some((other) => other.id !== item.id && other.name === item.name)
               ? `${item.name} · ${data.departments.find((d) => d.id === item.departmentId)?.name ?? item.id}`
               : item.name}
-          </NativeSelectOption>
+          </SelectOption>
         ))}
-      </NativeSelect>
+      </WorkspaceSelect>
     </Label>
   );
 }

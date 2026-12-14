@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, screen } from '../test/select';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import WorkRequestsPage, { pipelineWeeks, ScheduleForm, type WorkRequest } from './WorkRequests';
 
 const env = vi.hoisted(() => ({ request: vi.fn(), notify: vi.fn(), refresh: vi.fn() }));
@@ -113,9 +114,9 @@ it('prompts for a date when the optional needed-by field is empty and sends the 
   expect(date.required).toBe(false);
   expect(screen.getByText('Choose a date')).toBeTruthy();
 
-  fireEvent.change(date, { target: { value: '2099-01-10' } });
+  changeField(date, { target: { value: '2099-01-10' } });
   expect(screen.queryByText('Choose a date')).toBeNull();
-  fireEvent.change(screen.getByLabelText('What do you need?'), { target: { value: 'QA request' } });
+  changeField(screen.getByLabelText('What do you need?'), { target: { value: 'QA request' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send request' }));
   await waitFor(() =>
     expect(env.request).toHaveBeenCalledWith(
@@ -133,10 +134,10 @@ it('requires a reason when delivery is later than needed, then commits the timel
   const done = vi.fn();
   render(<ScheduleForm item={base} pipeline={people} company="c1" onDone={done} />);
   expect(screen.getByText('1 overdue', { exact: false })).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Delivery date'), { target: { value: '2099-02-01' } });
+  changeField(screen.getByLabelText('Delivery date'), { target: { value: '2099-02-01' } });
   const commit = screen.getByRole('button', { name: 'Commit timeline' }) as HTMLButtonElement;
   expect(commit.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText(/Why is delivery later than needed/), {
+  changeField(screen.getByLabelText(/Why is delivery later than needed/), {
     target: { value: 'Release freeze first.' },
   });
   expect(commit.disabled).toBe(false);

@@ -1,8 +1,9 @@
+import { changeField, screen } from '../test/select';
 vi.mock('./TaskTemplates', () => ({ default: () => null }));
 vi.mock('./TaskImpact', () => ({ default: () => null }));
 vi.mock('./ScheduleReview', () => ({ default: () => null }));
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { it, expect, vi, afterEach, beforeEach } from 'vitest';
 import TaskDrawer from './TaskDrawer';
 import sample from '../data/sample.json';
@@ -30,7 +31,7 @@ beforeEach(() => {
 it('retries frozen task intent after losing the response and remounting', async () => {
   const close = vi.fn();
   const view = render(<TaskDrawer taskId="new" onClose={() => {}} />);
-  fireEvent.change(screen.getByLabelText('Task title'), {
+  changeField(screen.getByLabelText('Task title'), {
     target: { value: 'Canonical web task' },
   });
   fireEvent.submit(document.querySelector('form')!);
@@ -54,7 +55,7 @@ it('does not close a newly selected B drawer when an already submitted A creatio
       }),
   );
   const view = render(<TaskDrawer key="A" taskId="new" onClose={close} />);
-  fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Original A work' } });
+  changeField(screen.getByLabelText('Task title'), { target: { value: 'Original A work' } });
   fireEvent.submit(document.querySelector('form')!);
   await waitFor(() => expect(finish).toBeTypeOf('function'));
   const submitted = state.store.mutate.mock.calls[0][1];
@@ -76,12 +77,12 @@ it.each([409, 422])(
       .mockRejectedValueOnce(new ApiError('Inspect existing work', status, 'rejected'))
       .mockResolvedValue({ id: 'corrected' });
     render(<TaskDrawer taskId="new" onClose={() => {}} />);
-    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Original' } });
+    changeField(screen.getByLabelText('Task title'), { target: { value: 'Original' } });
     fireEvent.submit(document.querySelector('form')!);
     await screen.findByText('Inspect existing work');
     const original = state.store.mutate.mock.calls[0][1];
     fireEvent.click(screen.getByText('Abandon retry after inspection; prior result may exist'));
-    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Corrected' } });
+    changeField(screen.getByLabelText('Task title'), { target: { value: 'Corrected' } });
     fireEvent.submit(document.querySelector('form')!);
     await waitFor(() => expect(state.store.mutate).toHaveBeenCalledTimes(2));
     expect(state.store.mutate.mock.calls[1][1]).toMatchObject({ title: 'Corrected' });

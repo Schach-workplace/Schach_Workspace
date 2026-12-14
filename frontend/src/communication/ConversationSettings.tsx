@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useState } from 'react';
 import { LockKeyhole, Globe2 } from 'lucide-react';
 import { conversationParticipantNames } from '../../../shared/communication/identity';
@@ -109,24 +109,27 @@ export default function ConversationSettings({
           <div className="connect-add-member">
             <Label>
               Person
-              <NativeSelect value={uid} onChange={(e) => setUid(e.target.value)}>
-                <NativeSelectOption value="">Choose an active member</NativeSelectOption>
+              <WorkspaceSelect value={uid} onValueChange={(selectedValue) => setUid(selectedValue)}>
+                <SelectOption value="">Choose an active member</SelectOption>
                 {data.people
                   .filter((p) => p.active && !members.some((m) => m.userId === p.id))
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
             <Label>
               Conversation role
-              <NativeSelect value={role} onChange={(e) => setRole(e.target.value)}>
-                <NativeSelectOption>member</NativeSelectOption>
-                <NativeSelectOption>viewer</NativeSelectOption>
-                <NativeSelectOption>moderator</NativeSelectOption>
-              </NativeSelect>
+              <WorkspaceSelect
+                value={role}
+                onValueChange={(selectedValue) => setRole(selectedValue)}
+              >
+                <SelectOption>member</SelectOption>
+                <SelectOption>viewer</SelectOption>
+                <SelectOption>moderator</SelectOption>
+              </WorkspaceSelect>
             </Label>
             <Button
               variant="secondary"

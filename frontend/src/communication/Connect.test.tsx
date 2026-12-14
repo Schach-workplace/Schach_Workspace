@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, screen } from '../test/select';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useCommunication } from './store';
 import Composer from './Composer';
 const request = vi.hoisted(() => vi.fn());
@@ -59,7 +60,7 @@ describe('communication boundaries', () => {
       .mockRejectedValueOnce(new Error('Response lost'))
       .mockResolvedValueOnce({ message: { id: 'accepted' } });
     render(<Composer send={send} disabled={false} reply={null} onClearReply={() => {}} />);
-    fireEvent.change(screen.getByLabelText('Message'), {
+    changeField(screen.getByLabelText('Message'), {
       target: { value: 'Persist this instruction' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
@@ -78,7 +79,7 @@ describe('communication boundaries', () => {
     const send = vi.fn().mockResolvedValue({ message: { id: 'accepted' } });
     render(<Composer send={send} disabled={false} reply={null} onClearReply={() => {}} />);
     const input = screen.getByLabelText('Message');
-    fireEvent.change(input, { target: { value: 'A deliberate message' } });
+    changeField(input, { target: { value: 'A deliberate message' } });
     fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
     fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
     fireEvent.keyDown(input, { key: 'Enter', keyCode: 229 });

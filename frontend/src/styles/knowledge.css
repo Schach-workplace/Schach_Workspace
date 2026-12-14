@@ -93,10 +93,10 @@
   font-weight: 500;
 }
 .knowledge-form input:not([type='checkbox']),
-.knowledge-form select,
+.knowledge-form button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .knowledge-form textarea,
 .knowledge-filters input,
-.knowledge-filters select,
+.knowledge-filters button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .knowledge-answer textarea {
   width: 100%;
   min-width: 0;

@@ -683,10 +683,10 @@
     flex-basis: 100%;
   }
   .wk-card input:not([type='checkbox']),
-  .wk-card select,
+  .wk-card button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
   .wk-card .button,
   .wk-sub input:not([type='checkbox']),
-  .wk-sub select,
+  .wk-sub button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
   .wk-sub .button,
   .wk-review .button {
     min-height: 44px;

@@ -1,7 +1,7 @@
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -298,53 +298,53 @@ export default function HistoricalReports({
         <div className="report-filter-row">
           <Label>
             Historical owner
-            <NativeSelect
+            <WorkspaceSelect
               value={input.filters.ownerId}
-              onChange={(e) =>
-                setInput((x) => ({ ...x, filters: { ...x.filters, ownerId: e.target.value } }))
+              onValueChange={(selectedValue) =>
+                setInput((x) => ({ ...x, filters: { ...x.filters, ownerId: selectedValue } }))
               }
             >
-              <NativeSelectOption value="">All authorized owners</NativeSelectOption>
+              <SelectOption value="">All authorized owners</SelectOption>
               {data.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
           <Label>
             Historical department
-            <NativeSelect
+            <WorkspaceSelect
               value={input.filters.departmentId}
-              onChange={(e) =>
-                setInput((x) => ({ ...x, filters: { ...x.filters, departmentId: e.target.value } }))
+              onValueChange={(selectedValue) =>
+                setInput((x) => ({ ...x, filters: { ...x.filters, departmentId: selectedValue } }))
               }
             >
-              <NativeSelectOption value="">All authorized departments</NativeSelectOption>
+              <SelectOption value="">All authorized departments</SelectOption>
               {data.departments.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
+                <SelectOption key={d.id} value={d.id}>
                   {d.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
           <Label>
             Historical project
-            <NativeSelect
+            <WorkspaceSelect
               value={input.filters.projectId}
-              onChange={(e) =>
-                setInput((x) => ({ ...x, filters: { ...x.filters, projectId: e.target.value } }))
+              onValueChange={(selectedValue) =>
+                setInput((x) => ({ ...x, filters: { ...x.filters, projectId: selectedValue } }))
               }
             >
-              <NativeSelectOption value="">All authorized projects</NativeSelectOption>
+              <SelectOption value="">All authorized projects</SelectOption>
               {data.projects.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
         </div>
         <div className="report-actions">
@@ -446,11 +446,14 @@ export default function HistoricalReports({
               </div>
               <Label>
                 Metric membership
-                <NativeSelect value={membership} onChange={(e) => setMembership(e.target.value)}>
-                  <NativeSelectOption value="contributing">Contributing facts</NativeSelectOption>
-                  <NativeSelectOption value="numerator">Numerator facts</NativeSelectOption>
-                  <NativeSelectOption value="denominator">Denominator facts</NativeSelectOption>
-                </NativeSelect>
+                <WorkspaceSelect
+                  value={membership}
+                  onValueChange={(selectedValue) => setMembership(selectedValue)}
+                >
+                  <SelectOption value="contributing">Contributing facts</SelectOption>
+                  <SelectOption value="numerator">Numerator facts</SelectOption>
+                  <SelectOption value="denominator">Denominator facts</SelectOption>
+                </WorkspaceSelect>
               </Label>
             </div>
             {result.rowsReady && result.rows && (

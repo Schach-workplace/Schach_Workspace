@@ -1,6 +1,6 @@
 import { FieldGroup } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
@@ -227,16 +227,16 @@ export default function Structured({
           <p className="connect-conversion-eyebrow">Source revision {source.revision}</p>
           <Label>
             Record type
-            <NativeSelect
+            <WorkspaceSelect
               disabled={locked}
               value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
+              onValueChange={(selectedValue) => setKind(selectedValue as typeof kind)}
             >
-              <NativeSelectOption value="ack">Acknowledgement request</NativeSelectOption>
-              <NativeSelectOption value="poll">Poll</NativeSelectOption>
-              <NativeSelectOption value="event">Event / RSVP</NativeSelectOption>
-              <NativeSelectOption value="decision">Reviewed decision</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="ack">Acknowledgement request</SelectOption>
+              <SelectOption value="poll">Poll</SelectOption>
+              <SelectOption value="event">Event / RSVP</SelectOption>
+              <SelectOption value="decision">Reviewed decision</SelectOption>
+            </WorkspaceSelect>
           </Label>
           <Label>
             Title
@@ -276,18 +276,18 @@ export default function Structured({
           {due && candidates.length > 1 && (
             <Label>
               Repeated time offset
-              <NativeSelect
+              <WorkspaceSelect
                 disabled={locked}
                 value={fold}
-                onChange={(e) => setFold(e.target.value)}
+                onValueChange={(selectedValue) => setFold(selectedValue)}
               >
-                <NativeSelectOption value="">Choose offset</NativeSelectOption>
+                <SelectOption value="">Choose offset</SelectOption>
                 {candidates.map((instant) => (
-                  <NativeSelectOption key={instant} value={instant}>
+                  <SelectOption key={instant} value={instant}>
                     {instant}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           )}
           <Label>
@@ -298,18 +298,18 @@ export default function Structured({
           {kind === 'decision' ? (
             <Label>
               Independent reviewer
-              <NativeSelect
+              <WorkspaceSelect
                 disabled={locked || !sourceReady}
                 value={reviewer}
-                onChange={(e) => setReviewer(e.target.value)}
+                onValueChange={(selectedValue) => setReviewer(selectedValue)}
               >
-                <NativeSelectOption value="">Choose reviewer</NativeSelectOption>
+                <SelectOption value="">Choose reviewer</SelectOption>
                 {matching.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           ) : (
             <FieldSet className="connect-recipients">

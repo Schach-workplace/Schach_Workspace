@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor, act } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
 import Projects from '../pages/Projects';
@@ -64,16 +65,16 @@ it('restores authored project milestone fields/basis and reachable frozen retry 
   );
   let v = render(view());
   fireEvent.click(await screen.findByText('New project milestone'));
-  fireEvent.change(screen.getByLabelText('Milestone title'), {
+  changeField(screen.getByLabelText('Milestone title'), {
     target: { value: 'Authored release' },
   });
-  fireEvent.change(screen.getByLabelText('Acceptance criteria, one per line'), {
+  changeField(screen.getByLabelText('Acceptance criteria, one per line'), {
     target: { value: 'Inspect release\nVerify handoff' },
   });
   const reviewer = s.store.data.people.find(
     (p: any) => p.active && p.role !== 'viewer' && p.id !== s.store.data.me.id,
   )!;
-  fireEvent.change(screen.getByLabelText('Independent milestone reviewer'), {
+  changeField(screen.getByLabelText('Independent milestone reviewer'), {
     target: { value: reviewer.id },
   });
   fireEvent.click(screen.getByRole('checkbox', { name: new RegExp(s.store.data.tasks[0].title) }));

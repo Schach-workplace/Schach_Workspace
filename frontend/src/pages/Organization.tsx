@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Card } from '@/components/ui/card';
 import {
   Table,
@@ -205,27 +205,27 @@ export default function Organization({
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <NativeSelect
+              <WorkspaceSelect
                 aria-label="People department"
                 value={department}
-                onChange={(e) => setDepartment(e.target.value)}
+                onValueChange={(selectedValue) => setDepartment(selectedValue)}
               >
-                <NativeSelectOption value="">All departments</NativeSelectOption>
+                <SelectOption value="">All departments</SelectOption>
                 {data.departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
-              <NativeSelect
+              </WorkspaceSelect>
+              <WorkspaceSelect
                 aria-label="Membership status"
                 value={active}
-                onChange={(e) => setActive(e.target.value)}
+                onValueChange={(selectedValue) => setActive(selectedValue)}
               >
-                <NativeSelectOption value="active">Active members</NativeSelectOption>
-                <NativeSelectOption value="inactive">Inactive members</NativeSelectOption>
-                <NativeSelectOption value="all">All members</NativeSelectOption>
-              </NativeSelect>
+                <SelectOption value="active">Active members</SelectOption>
+                <SelectOption value="inactive">Inactive members</SelectOption>
+                <SelectOption value="all">All members</SelectOption>
+              </WorkspaceSelect>
             </div>
           </div>
           <Card as="section" className="panel">

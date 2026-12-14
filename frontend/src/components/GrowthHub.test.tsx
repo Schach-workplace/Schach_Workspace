@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, cleanup } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { fireEvent, render, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import GrowthHub from './GrowthHub';
 import { clearAllDrafts } from '../communication/drafts';
@@ -89,16 +90,16 @@ it.each(['engineering', 'office', 'field'])(
   async (pilot) => {
     render(<GrowthHub />);
     fireEvent.click(screen.getByRole('button', { name: 'New development plan' }));
-    fireEvent.change(screen.getByLabelText('Development pilot'), { target: { value: pilot } });
-    fireEvent.change(screen.getByLabelText('Plan title'), { target: { value: 'Learn together' } });
-    fireEvent.change(screen.getByLabelText('Development objective'), {
+    changeField(screen.getByLabelText('Development pilot'), { target: { value: pilot } });
+    changeField(screen.getByLabelText('Plan title'), { target: { value: 'Learn together' } });
+    changeField(screen.getByLabelText('Development objective'), {
       target: { value: 'Practice handover' },
     });
     fireEvent.click(screen.getByLabelText(pilot + ' competency'));
-    fireEvent.change(screen.getByLabelText('Learning actions (one per line)'), {
+    changeField(screen.getByLabelText('Learning actions (one per line)'), {
       target: { value: 'First action\nSecond action' },
     });
-    fireEvent.change(screen.getByLabelText('Development mentor'), { target: { value: 'mentor' } });
+    changeField(screen.getByLabelText('Development mentor'), { target: { value: 'mentor' } });
     expect(
       (screen.getByRole('button', { name: 'Save development plan' }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -123,7 +124,7 @@ it('keeps a stale plan draft until the employee chooses to review the latest ver
   const view = render(<GrowthHub />);
   fireEvent.click(screen.getByText('Created plan'));
   fireEvent.click(screen.getByText('Edit development plan'));
-  fireEvent.change(screen.getByLabelText('Learning actions (one per line)'), {
+  changeField(screen.getByLabelText('Learning actions (one per line)'), {
     target: { value: 'Authored practice\n' },
   });
   h.catalogReady = false;
@@ -160,7 +161,7 @@ it('keeps stale mentor feedback until the mentor chooses to review the latest ve
   const view = render(<GrowthHub />);
   fireEvent.click(screen.getByText('Created plan'));
   fireEvent.click(screen.getByText('Add mentor feedback'));
-  fireEvent.change(screen.getByLabelText('Mentor observations'), {
+  changeField(screen.getByLabelText('Mentor observations'), {
     target: { value: 'Original review' },
   });
   view.unmount();
@@ -173,7 +174,7 @@ it('keeps stale mentor feedback until the mentor chooses to review the latest ve
   expect((screen.getByLabelText('Mentor observations') as HTMLTextAreaElement).value).toBe(
     'Original review',
   );
-  fireEvent.change(screen.getByLabelText('Next development step'), {
+  changeField(screen.getByLabelText('Next development step'), {
     target: { value: 'Practice again' },
   });
   const publish = screen.getByRole<HTMLButtonElement>('button', {
@@ -187,10 +188,10 @@ it('keeps stale mentor feedback until the mentor chooses to review the latest ve
   expect(screen.getByRole('dialog').textContent).toContain('Concurrent objective');
   expect((screen.getByLabelText('Mentor observations') as HTMLTextAreaElement).value).toBe('');
   expect((screen.getByLabelText('Next development step') as HTMLTextAreaElement).value).toBe('');
-  fireEvent.change(screen.getByLabelText('Mentor observations'), {
+  changeField(screen.getByLabelText('Mentor observations'), {
     target: { value: 'Review of the current plan' },
   });
-  fireEvent.change(screen.getByLabelText('Next development step'), {
+  changeField(screen.getByLabelText('Next development step'), {
     target: { value: 'Practice again' },
   });
   fireEvent.click(publish);
@@ -209,14 +210,14 @@ it.each(['edit', 'review'])(
     fireEvent.click(
       screen.getByText(mode === 'edit' ? 'Edit development plan' : 'Add mentor feedback'),
     );
-    fireEvent.change(
+    changeField(
       screen.getByLabelText(mode === 'edit' ? 'Development objective' : 'Mentor observations'),
       { target: { value: 'Authored original objective' } },
     );
     if (mode === 'edit')
       fireEvent.click(screen.getByLabelText('I reviewed this plan and audience'));
     else
-      fireEvent.change(screen.getByLabelText('Next development step'), {
+      changeField(screen.getByLabelText('Next development step'), {
         target: { value: 'Keep practicing' },
       });
     fireEvent.click(

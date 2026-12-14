@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
@@ -382,20 +382,20 @@ export default function TaskTemplates({
       )}
       <div className="wk-toolbar">
         <Field label="Template">
-          <NativeSelect
+          <WorkspaceSelect
             value={selected}
             disabled={managing || !!action.attempt || !!manage.attempt}
-            onChange={(e) => setSelected(e.target.value)}
+            onValueChange={(selectedValue) => setSelected(selectedValue)}
           >
-            <NativeSelectOption value="">Choose an authorized template</NativeSelectOption>
+            <SelectOption value="">Choose an authorized template</SelectOption>
             {list.data?.templates
               .filter((t) => !t.archived)
               .map((t) => (
-                <NativeSelectOption key={t.id} value={t.id}>
+                <SelectOption key={t.id} value={t.id}>
                   {t.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
         {templateButtons}
       </div>
@@ -406,21 +406,21 @@ export default function TaskTemplates({
             <>
               <div className="form-grid">
                 <Field label="Template project">
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={project}
-                    onChange={(e) => {
-                      setProject(e.target.value);
+                    onValueChange={(selectedValue) => {
+                      setProject(selectedValue);
                       setPreview(undefined);
                     }}
                     disabled={!!action.attempt}
                   >
-                    <NativeSelectOption value="">No project</NativeSelectOption>
+                    <SelectOption value="">No project</SelectOption>
                     {data.projects.map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
                 <Field label="Company calendar anchor">
                   <Input
@@ -507,32 +507,32 @@ export default function TaskTemplates({
               </Field>
               <div className="form-grid">
                 <Field label="Reviewed owner">
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={String(fields.ownerId ?? '')}
-                    onChange={(e) => change('ownerId', e.target.value)}
+                    onValueChange={(selectedValue) => change('ownerId', selectedValue)}
                   >
-                    <NativeSelectOption value="">Choose an active owner</NativeSelectOption>
+                    <SelectOption value="">Choose an active owner</SelectOption>
                     {persons.map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
                 <Field label="Reviewed independent reviewer">
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={String(fields.reviewerId ?? '')}
-                    onChange={(e) => change('reviewerId', e.target.value)}
+                    onValueChange={(selectedValue) => change('reviewerId', selectedValue)}
                   >
-                    <NativeSelectOption value="">No reviewer</NativeSelectOption>
+                    <SelectOption value="">No reviewer</SelectOption>
                     {persons
                       .filter((p) => p.role !== 'viewer' && p.id !== fields.ownerId)
                       .map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
                 <Field label="Reviewed due date">
                   <Input
@@ -614,26 +614,29 @@ export default function TaskTemplates({
           </Field>
           <div className="form-grid">
             <Field label="Scope owner">
-              <NativeSelect value={scopeOwner} onChange={(e) => setScopeOwner(e.target.value)}>
+              <WorkspaceSelect
+                value={scopeOwner}
+                onValueChange={(selectedValue) => setScopeOwner(selectedValue)}
+              >
                 {persons.map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Field label="Scope department">
-              <NativeSelect
+              <WorkspaceSelect
                 value={scopeDepartment}
-                onChange={(e) => setScopeDepartment(e.target.value)}
+                onValueChange={(selectedValue) => setScopeDepartment(selectedValue)}
               >
-                <NativeSelectOption value="">No department</NativeSelectOption>
+                <SelectOption value="">No department</SelectOption>
                 {data.departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
           <Field label="Checklist entries, one per line">
@@ -653,22 +656,25 @@ export default function TaskTemplates({
               </Field>
               <div className="form-grid">
                 <Field label="Default task priority">
-                  <NativeSelect value={priority} onChange={(e) => setPriority(e.target.value)}>
+                  <WorkspaceSelect
+                    value={priority}
+                    onValueChange={(selectedValue) => setPriority(selectedValue)}
+                  >
                     {['critical', 'high', 'medium', 'low'].map((v) => (
-                      <NativeSelectOption key={v} value={v}>
+                      <SelectOption key={v} value={v}>
                         {v[0].toUpperCase() + v.slice(1)}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
                 <Field label="Default task initial status">
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={initialStatus}
-                    onChange={(e) => setInitialStatus(e.target.value)}
+                    onValueChange={(selectedValue) => setInitialStatus(selectedValue)}
                   >
-                    <NativeSelectOption value="todo">To do</NativeSelectOption>
-                    <NativeSelectOption value="backlog">Backlog</NativeSelectOption>
-                  </NativeSelect>
+                    <SelectOption value="todo">To do</SelectOption>
+                    <SelectOption value="backlog">Backlog</SelectOption>
+                  </WorkspaceSelect>
                 </Field>
                 <Field label="Default task estimated hours">
                   <Input
@@ -693,43 +699,46 @@ export default function TaskTemplates({
               </Field>
               <div className="form-grid">
                 <Field label="Template owner policy">
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={ownerPolicy}
-                    onChange={(e) => setOwnerPolicy(e.target.value)}
+                    onValueChange={(selectedValue) => setOwnerPolicy(selectedValue)}
                   >
                     {['actor', 'fixed', 'project_owner', 'project_default'].map((p) => (
-                      <NativeSelectOption key={p} value={p}>
+                      <SelectOption key={p} value={p}>
                         {policyLabel[p]}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
                 {ownerPolicy === 'fixed' && (
                   <Field label="Fixed task owner">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={fixedOwner}
-                      onChange={(e) => setFixedOwner(e.target.value)}
+                      onValueChange={(selectedValue) => setFixedOwner(selectedValue)}
                     >
-                      <NativeSelectOption value="">Choose person</NativeSelectOption>
+                      <SelectOption value="">Choose person</SelectOption>
                       {persons.map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                 )}
                 <Field label="Template reviewer">
-                  <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                    <NativeSelectOption value="">No reviewer</NativeSelectOption>
+                  <WorkspaceSelect
+                    value={reviewer}
+                    onValueChange={(selectedValue) => setReviewer(selectedValue)}
+                  >
+                    <SelectOption value="">No reviewer</SelectOption>
                     {persons
                       .filter((p) => p.role !== 'viewer')
                       .map((p) => (
-                        <NativeSelectOption key={p.id} value={p.id}>
+                        <SelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Field>
               </div>
               <Label className="wk-check wk-check-muted">

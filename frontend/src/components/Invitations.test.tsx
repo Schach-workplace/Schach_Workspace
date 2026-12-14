@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, openSelect, closeSelect, screen } from '../test/select';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { ConfirmationProvider } from './ConfirmationDialog';
 import {
   grantableRoles,
@@ -74,11 +75,11 @@ it('creates an account from the link and signs in', async () => {
   );
   render(<InvitationLanding onSignIn={() => {}} />);
   expect(await screen.findByText('Join Fictional Works')).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'New Person' } });
-  fireEvent.change(screen.getByLabelText('Choose a password'), {
+  changeField(screen.getByLabelText('Your name'), { target: { value: 'New Person' } });
+  changeField(screen.getByLabelText('Choose a password'), {
     target: { value: 'Join1234' },
   });
-  fireEvent.change(screen.getByLabelText('Repeat password'), {
+  changeField(screen.getByLabelText('Repeat password'), {
     target: { value: 'Join1234' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Create account and join' }));
@@ -126,11 +127,15 @@ it('invites with the chosen role and lists pending invitations with withdraw', a
     </ConfirmationProvider>,
   );
   expect(await screen.findByText('new@example.test')).toBeTruthy();
-  expect(screen.queryByRole('option', { name: 'CEO' })).toBeNull();
-  fireEvent.change(screen.getByLabelText('Email address'), {
+  const roles = openSelect(screen.getByLabelText('Role'));
+  expect(
+    Array.from(roles.querySelectorAll('[role=option]'), (option) => option.textContent),
+  ).not.toContain('CEO');
+  closeSelect(roles);
+  changeField(screen.getByLabelText('Email address'), {
     target: { value: 'next@example.test' },
   });
-  fireEvent.change(screen.getByLabelText('Department'), { target: { value: 'd1' } });
+  changeField(screen.getByLabelText('Department'), { target: { value: 'd1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }));
   await waitFor(() =>
     expect(env.request).toHaveBeenCalledWith('/companies/c1/invitations', {

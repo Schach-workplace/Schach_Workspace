@@ -1,6 +1,6 @@
 import { FieldGroup } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
@@ -157,14 +157,17 @@ export default function GoalMeasurementForm({
           )}
           {candidates.length > 1 && (
             <Field label="Repeated-time instant">
-              <NativeSelect value={draft.instant} onChange={(e) => set('instant', e.target.value)}>
-                <NativeSelectOption value="">Choose the observed occurrence</NativeSelectOption>
+              <WorkspaceSelect
+                value={draft.instant}
+                onValueChange={(selectedValue) => set('instant', selectedValue)}
+              >
+                <SelectOption value="">Choose the observed occurrence</SelectOption>
                 {candidates.map((at) => (
-                  <NativeSelectOption key={at} value={at}>
+                  <SelectOption key={at} value={at}>
                     {at}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           )}
           <p className="field-help">

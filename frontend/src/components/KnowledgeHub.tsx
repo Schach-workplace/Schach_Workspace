@@ -3,7 +3,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -105,17 +105,17 @@ function Home() {
             </Label>
             <Label>
               Pilot
-              <NativeSelect
+              <WorkspaceSelect
                 value={pilot}
-                onChange={(e) => {
-                  setPilot(e.target.value);
+                onValueChange={(selectedValue) => {
+                  setPilot(selectedValue);
                   change();
                 }}
               >
                 {['all', 'engineering', 'office', 'field'].map((p) => (
-                  <NativeSelectOption key={p}>{p}</NativeSelectOption>
+                  <SelectOption key={p}>{p}</SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
             <Button
               variant="secondary"
@@ -415,15 +415,17 @@ function Editor({
       >
         <Label>
           Pilot
-          <NativeSelect
+          <WorkspaceSelect
             value={shown.pilot}
             disabled={locked}
-            onChange={(e) => set('pilot', e.target.value as KnowledgeFields['pilot'])}
+            onValueChange={(selectedValue) =>
+              set('pilot', selectedValue as KnowledgeFields['pilot'])
+            }
           >
             {['engineering', 'office', 'field', 'all'].map((p) => (
-              <NativeSelectOption key={p}>{p}</NativeSelectOption>
+              <SelectOption key={p}>{p}</SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label>
           Title
@@ -446,31 +448,33 @@ function Editor({
         </Label>
         <Label>
           Independent reviewer
-          <NativeSelect
+          <WorkspaceSelect
             value={shown.reviewerId}
             disabled={locked}
-            onChange={(e) => set('reviewerId', e.target.value)}
+            onValueChange={(selectedValue) => set('reviewerId', selectedValue)}
           >
-            <NativeSelectOption value="">Select reviewer</NativeSelectOption>
+            <SelectOption value="">Select reviewer</SelectOption>
             {w.data?.people
               .filter((p) => p.active && p.role !== 'viewer' && p.id !== w.session?.user.id)
               .map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label>
           Publication audience
-          <NativeSelect
+          <WorkspaceSelect
             value={shown.audience}
             disabled={locked}
-            onChange={(e) => set('audience', e.target.value as 'company' | 'selected')}
+            onValueChange={(selectedValue) =>
+              set('audience', selectedValue as 'company' | 'selected')
+            }
           >
-            <NativeSelectOption value="selected">Selected readers</NativeSelectOption>
-            <NativeSelectOption value="company">Company</NativeSelectOption>
-          </NativeSelect>
+            <SelectOption value="selected">Selected readers</SelectOption>
+            <SelectOption value="company">Company</SelectOption>
+          </WorkspaceSelect>
         </Label>
         {shown.audience === 'selected' && (
           <FieldSet disabled={locked}>
@@ -508,14 +512,14 @@ function Editor({
         {article && (
           <Label>
             Save state
-            <NativeSelect
+            <WorkspaceSelect
               disabled={locked}
               value={shown.state}
-              onChange={(e) => set('state', e.target.value as 'draft' | 'archived')}
+              onValueChange={(selectedValue) => set('state', selectedValue as 'draft' | 'archived')}
             >
-              <NativeSelectOption value="draft">Draft</NativeSelectOption>
-              <NativeSelectOption value="archived">Archived</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="draft">Draft</SelectOption>
+              <SelectOption value="archived">Archived</SelectOption>
+            </WorkspaceSelect>
           </Label>
         )}
         <aside className="knowledge-notice">
@@ -636,17 +640,17 @@ function Review({
         <p className="knowledge-prose">{article.body}</p>
         <Label>
           Decision
-          <NativeSelect
+          <WorkspaceSelect
             disabled={locked}
             value={shown.decision}
-            onChange={(e) => {
+            onValueChange={(selectedValue) => {
               setConfirmed(false);
-              setDraft((d) => ({ ...d, decision: e.target.value }));
+              setDraft((d) => ({ ...d, decision: selectedValue }));
             }}
           >
-            <NativeSelectOption value="return">Return to author</NativeSelectOption>
-            <NativeSelectOption value="publish">Publish to reviewed audience</NativeSelectOption>
-          </NativeSelect>
+            <SelectOption value="return">Return to author</SelectOption>
+            <SelectOption value="publish">Publish to reviewed audience</SelectOption>
+          </WorkspaceSelect>
         </Label>
         <Label>
           Review reason

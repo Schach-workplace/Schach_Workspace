@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import {
   Table,
   TableHeader,
@@ -266,42 +266,42 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
           </div>
         </div>
         <div className="report-filter-row">
-          <NativeSelect
+          <WorkspaceSelect
             aria-label="Report department"
             value={department}
-            onChange={(e) => setDepartment(e.target.value)}
+            onValueChange={(selectedValue) => setDepartment(selectedValue)}
           >
-            <NativeSelectOption value="">All departments</NativeSelectOption>
+            <SelectOption value="">All departments</SelectOption>
             {data.departments.map((d) => (
-              <NativeSelectOption key={d.id} value={d.id}>
+              <SelectOption key={d.id} value={d.id}>
                 {d.name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </WorkspaceSelect>
+          <WorkspaceSelect
             aria-label="Report person"
             value={owner}
-            onChange={(e) => setOwner(e.target.value)}
+            onValueChange={(selectedValue) => setOwner(selectedValue)}
           >
-            <NativeSelectOption value="">All people</NativeSelectOption>
+            <SelectOption value="">All people</SelectOption>
             {data.people.map((p) => (
-              <NativeSelectOption key={p.id} value={p.id}>
+              <SelectOption key={p.id} value={p.id}>
                 {p.name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </WorkspaceSelect>
+          <WorkspaceSelect
             aria-label="Report project"
             value={project}
-            onChange={(e) => setProject(e.target.value)}
+            onValueChange={(selectedValue) => setProject(selectedValue)}
           >
-            <NativeSelectOption value="">All projects</NativeSelectOption>
+            <SelectOption value="">All projects</SelectOption>
             {data.projects.map((p) => (
-              <NativeSelectOption key={p.id} value={p.id}>
+              <SelectOption key={p.id} value={p.id}>
                 {p.name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
           <Button
             className="button button-dark"
             disabled={!valid || !input.available}

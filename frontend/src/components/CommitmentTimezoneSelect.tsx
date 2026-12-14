@@ -1,8 +1,4 @@
-import {
-  NativeSelect,
-  NativeSelectOption,
-  NativeSelectOptGroup,
-} from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption, SelectOptGroup } from '@/components/ui/workspace-select';
 const commonTimezones = [
   'UTC',
   'Asia/Kolkata',
@@ -34,21 +30,25 @@ export default function CommitmentTimezoneSelect({
   const other = browserTimezones.filter((timezone) => !primary.has(timezone));
 
   return (
-    <NativeSelect required value={selected} onChange={(event) => onChange(event.target.value)}>
+    <WorkspaceSelect
+      required
+      value={selected}
+      onValueChange={(selectedValue) => onChange(selectedValue)}
+    >
       {[...primary].map((timezone) => (
-        <NativeSelectOption key={timezone} value={timezone}>
+        <SelectOption key={timezone} value={timezone}>
           {timezone}
-        </NativeSelectOption>
+        </SelectOption>
       ))}
       {other.length > 0 && (
-        <NativeSelectOptGroup label="Other timezones">
+        <SelectOptGroup label="Other timezones">
           {other.map((timezone) => (
-            <NativeSelectOption key={timezone} value={timezone}>
+            <SelectOption key={timezone} value={timezone}>
               {timezone}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-        </NativeSelectOptGroup>
+        </SelectOptGroup>
       )}
-    </NativeSelect>
+    </WorkspaceSelect>
   );
 }

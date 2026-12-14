@@ -31,7 +31,7 @@
 }
 
 .report-question-controls input,
-.report-question-controls select {
+.report-question-controls button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
   min-width: 0;
 }

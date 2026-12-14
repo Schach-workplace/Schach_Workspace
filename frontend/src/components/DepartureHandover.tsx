@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
 import { businessAttemptGeneration } from '../data/businessAttempts';
@@ -267,22 +267,22 @@ export default function DepartureHandover({
                       </p>
                     </PeopleProjection>
                     <Field label={'Replacement for ' + replacementLabel(item.kind)}>
-                      <NativeSelect
+                      <WorkspaceSelect
                         aria-disabled={!ready}
                         value={
                           draft.replacements.find(
                             (r) => r.kind === item.kind && r.sourceId === item.sourceId,
                           )?.newUserId ?? '__choose'
                         }
-                        onChange={(e) => {
+                        onValueChange={(selectedValue) => {
                           if (!ready) return;
-                          const empty = e.target.value === '';
+                          const empty = selectedValue === '';
                           const replacement: DepartureReplacement = {
                             kind: item.kind,
                             sourceId: item.sourceId,
                             expectedVersion: item.version,
                             action: empty ? 'clear_reporting_manager' : 'transfer',
-                            newUserId: e.target.value,
+                            newUserId: selectedValue,
                           };
                           setDraft({
                             ...draft,
@@ -297,7 +297,7 @@ export default function DepartureHandover({
                         }}
                       >
                         {!ready && (
-                          <NativeSelectOption
+                          <SelectOption
                             value={
                               draft.replacements.find(
                                 (r) => r.kind === item.kind && r.sourceId === item.sourceId,
@@ -305,43 +305,43 @@ export default function DepartureHandover({
                             }
                           >
                             Checking selected replacement…
-                          </NativeSelectOption>
+                          </SelectOption>
                         )}
                         {ready && (
                           <>
-                            <NativeSelectOption value="__choose" disabled>
+                            <SelectOption value="__choose" disabled>
                               Choose eligible replacement
-                            </NativeSelectOption>
+                            </SelectOption>
                             {item.allowsNoManager && (
-                              <NativeSelectOption value="">
+                              <SelectOption value="">
                                 No manager — explicit reviewed choice
-                              </NativeSelectOption>
+                              </SelectOption>
                             )}
                             {item.candidates.map((p) => (
-                              <NativeSelectOption key={p.id} value={p.id}>
+                              <SelectOption key={p.id} value={p.id}>
                                 {p.name} · {p.role}
-                              </NativeSelectOption>
+                              </SelectOption>
                             ))}
                           </>
                         )}
-                      </NativeSelect>
+                      </WorkspaceSelect>
                     </Field>
                     {item.kind === 'expense_review_route' && (
                       <Field label="Review routing">
-                        <NativeSelect
+                        <WorkspaceSelect
                           value={
                             draft.replacements.find(
                               (r) => r.kind === item.kind && r.sourceId === item.sourceId,
                             )?.action ?? 'transfer'
                           }
-                          onChange={(e) => {
+                          onValueChange={(selectedValue) => {
                             setDraft({
                               ...draft,
                               replacements: draft.replacements.map((r) =>
                                 r.kind === item.kind && r.sourceId === item.sourceId
                                   ? {
                                       ...r,
-                                      action: e.target.value as DepartureReplacement['action'],
+                                      action: selectedValue as DepartureReplacement['action'],
                                     }
                                   : r,
                               ),
@@ -349,13 +349,13 @@ export default function DepartureHandover({
                             setStage(1);
                           }}
                         >
-                          <NativeSelectOption value="transfer">
+                          <SelectOption value="transfer">
                             Route to selected eligible reviewer
-                          </NativeSelectOption>
-                          <NativeSelectOption value="retain_current_reviewer">
+                          </SelectOption>
+                          <SelectOption value="retain_current_reviewer">
                             Retain selected existing current reviewer
-                          </NativeSelectOption>
-                        </NativeSelect>
+                          </SelectOption>
+                        </WorkspaceSelect>
                       </Field>
                     )}
                   </FieldSet>

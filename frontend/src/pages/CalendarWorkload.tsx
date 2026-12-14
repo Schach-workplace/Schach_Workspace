@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -172,30 +172,30 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         </div>
       </div>
       <div className="calendar-filters">
-        <NativeSelect
+        <WorkspaceSelect
           aria-label="Calendar department"
           value={department}
-          onChange={(e) => setDepartment(e.target.value)}
+          onValueChange={(selectedValue) => setDepartment(selectedValue)}
         >
-          <NativeSelectOption value="">All departments</NativeSelectOption>
+          <SelectOption value="">All departments</SelectOption>
           {data.departments.map((d) => (
-            <NativeSelectOption key={d.id} value={d.id}>
+            <SelectOption key={d.id} value={d.id}>
               {d.name}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-        </NativeSelect>
-        <NativeSelect
+        </WorkspaceSelect>
+        <WorkspaceSelect
           aria-label="Calendar owner"
           value={owner}
-          onChange={(e) => setOwner(e.target.value)}
+          onValueChange={(selectedValue) => setOwner(selectedValue)}
         >
-          <NativeSelectOption value="">All owners</NativeSelectOption>
+          <SelectOption value="">All owners</SelectOption>
           {data.people.map((p) => (
-            <NativeSelectOption key={p.id} value={p.id}>
+            <SelectOption key={p.id} value={p.id}>
               {p.name}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-        </NativeSelect>
+        </WorkspaceSelect>
         <Label className="check-field">
           <Input
             type="checkbox"

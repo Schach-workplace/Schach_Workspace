@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import GoalMetadataForm from './GoalMetadataForm';
@@ -77,13 +78,13 @@ it('discards rejected metadata explicitly, then loads fresh fields and version a
     .mockResolvedValue({ ok: true, id: 'recovery' });
   const item = { ...s.goal };
   mount(<GoalMetadataForm item={item} ready onClose={() => {}} />);
-  fireEvent.change(screen.getByLabelText('Goal name'), { target: { value: 'Invalid name' } });
-  fireEvent.change(screen.getByLabelText('Metadata reason'), { target: { value: 'Human reason' } });
+  changeField(screen.getByLabelText('Goal name'), { target: { value: 'Invalid name' } });
+  changeField(screen.getByLabelText('Metadata reason'), { target: { value: 'Human reason' } });
   fireEvent.submit(screen.getByLabelText('Goal name').closest('form')!);
   await screen.findByText('Discard submitted intent and edit');
   const first = s.mutate.mock.calls[0][1];
   fireEvent.click(screen.getByText('Discard submitted intent and edit'));
-  fireEvent.change(screen.getByLabelText('Goal name'), { target: { value: 'Corrected' } });
+  changeField(screen.getByLabelText('Goal name'), { target: { value: 'Corrected' } });
   fireEvent.submit(screen.getByLabelText('Goal name').closest('form')!);
   await waitFor(() => expect(s.mutate).toHaveBeenCalledTimes(2));
   expect(await screen.findByText(/This goal changed/)).toBeTruthy();
@@ -115,16 +116,16 @@ it('reminder rejected input can be corrected as new intent, then explicitly load
       false,
     ),
   );
-  fireEvent.change(screen.getByLabelText('Preference reason'), {
+  changeField(screen.getByLabelText('Preference reason'), {
     target: { value: 'Human preference' },
   });
-  fireEvent.change(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
+  changeField(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
     target: { value: '9' },
   });
   fireEvent.submit(screen.getByLabelText('Preference reason').closest('form')!);
   await screen.findByText('Discard submitted intent and edit');
   fireEvent.click(screen.getByText('Discard submitted intent and edit'));
-  fireEvent.change(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
+  changeField(screen.getByLabelText('Weekday (Monday 1 – Sunday 7)'), {
     target: { value: '2' },
   });
   fireEvent.submit(screen.getByLabelText('Preference reason').closest('form')!);
@@ -140,7 +141,7 @@ it('reminder rejected input can be corrected as new intent, then explicitly load
     ),
   );
   fireEvent.click(screen.getByText('Load latest preference and version'));
-  fireEvent.change(screen.getByLabelText('Preference reason'), {
+  changeField(screen.getByLabelText('Preference reason'), {
     target: { value: 'Latest preference' },
   });
   fireEvent.submit(screen.getByLabelText('Preference reason').closest('form')!);
@@ -153,8 +154,8 @@ it('measurement Load latest replaces captured value/version after conflict and r
     .mockResolvedValue({ ok: true });
   const item = { ...s.goal };
   mount(<GoalMeasurementForm goal={item} ready />);
-  fireEvent.change(screen.getByLabelText('Measured value'), { target: { value: '0' } });
-  fireEvent.change(screen.getByLabelText('Reason shared with goal audience'), {
+  changeField(screen.getByLabelText('Measured value'), { target: { value: '0' } });
+  changeField(screen.getByLabelText('Reason shared with goal audience'), {
     target: { value: 'Explicit zero' },
   });
   fireEvent.submit(screen.getByLabelText('Measured value').closest('form')!);
@@ -171,8 +172,8 @@ it('measurement Load latest replaces captured value/version after conflict and r
 it('reconstructs locked authored measurement controls from the exact unknown submission after graph draft invalidation', async () => {
   s.mutate.mockRejectedValueOnce(Error('lost ACK')).mockResolvedValue({ id: 'recovery' });
   mount(<GoalMeasurementForm goal={s.goal} ready />);
-  fireEvent.change(screen.getByLabelText(/Measured value/), { target: { value: '2.7' } });
-  fireEvent.change(screen.getByLabelText('Reason shared with goal audience'), {
+  changeField(screen.getByLabelText(/Measured value/), { target: { value: '2.7' } });
+  changeField(screen.getByLabelText('Reason shared with goal audience'), {
     target: { value: 'Frozen human observation' },
   });
   fireEvent.submit(screen.getByLabelText(/Measured value/).closest('form')!);

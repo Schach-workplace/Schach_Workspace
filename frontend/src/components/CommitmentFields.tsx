@@ -1,6 +1,6 @@
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { deadlineCandidates } from '../data/deadlines';
 import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
@@ -45,15 +45,15 @@ export default function CommitmentFields({
       <FieldLegend>Commitment deadline</FieldLegend>
       <Label>
         Deadline type
-        <NativeSelect
+        <WorkspaceSelect
           value={value.deadlineMode}
-          onChange={(event) =>
-            set({ deadlineMode: event.target.value as CommitmentDraft['deadlineMode'] })
+          onValueChange={(selectedValue) =>
+            set({ deadlineMode: selectedValue as CommitmentDraft['deadlineMode'] })
           }
         >
-          <NativeSelectOption value="all_day">All day</NativeSelectOption>
-          <NativeSelectOption value="timed">At a specific time</NativeSelectOption>
-        </NativeSelect>
+          <SelectOption value="all_day">All day</SelectOption>
+          <SelectOption value="timed">At a specific time</SelectOption>
+        </WorkspaceSelect>
       </Label>
       <Label>
         Due date
@@ -91,17 +91,17 @@ export default function CommitmentFields({
           {candidates.length > 1 && (
             <Label>
               Repeated time: choose offset
-              <NativeSelect
+              <WorkspaceSelect
                 value={value.fold}
-                onChange={(event) => onChange({ ...value, fold: event.target.value })}
+                onValueChange={(selectedValue) => onChange({ ...value, fold: selectedValue })}
               >
-                <NativeSelectOption value="">Select an instant</NativeSelectOption>
+                <SelectOption value="">Select an instant</SelectOption>
                 {candidates.map((candidate) => (
-                  <NativeSelectOption key={candidate} value={candidate}>
+                  <SelectOption key={candidate} value={candidate}>
                     {candidate}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           )}
         </>

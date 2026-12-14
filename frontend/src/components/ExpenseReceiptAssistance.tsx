@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -49,20 +49,20 @@ export default function ExpenseReceiptAssistance({
           </div>
           <div className="finance-assist-form">
             <Field label="Reviewed extraction destination">
-              <NativeSelect
+              <WorkspaceSelect
                 disabled={!!extract.attempt || extract.busy}
                 value={department}
-                onChange={(e) => setDepartment(e.target.value)}
+                onValueChange={(selectedValue) => setDepartment(selectedValue)}
               >
-                <NativeSelectOption value="">Choose department</NativeSelectOption>
+                <SelectOption value="">Choose department</SelectOption>
                 {w.data?.departments
                   .filter((d) => authority || d.id === w.data?.me.departmentId)
                   .map((d) => (
-                    <NativeSelectOption key={d.id} value={d.id}>
+                    <SelectOption key={d.id} value={d.id}>
                       {d.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </div>
           <div className="finance-assist-actions">

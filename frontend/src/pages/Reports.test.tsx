@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import sample from '../data/sample.json';
 import { ReportsPage } from './GoalsReports';
@@ -76,7 +77,7 @@ it('provides intersecting project filtering and one-tap date ranges', () => {
     late({ id: 'other', title: 'Another project', projectId: '' }),
   ];
   mount();
-  fireEvent.change(screen.getByLabelText('Report project'), {
+  changeField(screen.getByLabelText('Report project'), {
     target: { value: state.data!.projects[0].id },
   });
   expect(screen.queryByText('Another project')).toBeNull();

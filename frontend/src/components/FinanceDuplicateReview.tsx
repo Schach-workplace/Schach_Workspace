@@ -1,6 +1,6 @@
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useState } from 'react';
 import { useExecutionRead, useExecutionMutation } from '../data/execution';
 import { useExecutionInput } from '../data/executionInput';
@@ -96,21 +96,21 @@ export default function FinanceDuplicateReview({
       </p>
       <div className="finance-assist-form">
         <Field label="Expense to compare">
-          <NativeSelect
+          <WorkspaceSelect
             disabled={!!m.attempt || m.busy}
             value={source}
-            onChange={(e) => {
-              setSource(e.target.value);
+            onValueChange={(selectedValue) => {
+              setSource(selectedValue);
               setComparisonCursor('');
             }}
           >
-            <NativeSelectOption value="">Choose an authorized expense</NativeSelectOption>
+            <SelectOption value="">Choose an authorized expense</SelectOption>
             {w.data?.expenses.map((e) => (
-              <NativeSelectOption key={e.id} value={e.id}>
+              <SelectOption key={e.id} value={e.id}>
                 {e.code} · {e.title}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
       </div>
       <div className="finance-assist-actions">

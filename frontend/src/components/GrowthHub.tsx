@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card';
 import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
@@ -341,21 +341,21 @@ function Editor({
         {!plan && (
           <Label>
             Development pilot
-            <NativeSelect
+            <WorkspaceSelect
               value={shown.pilot}
               disabled={locked}
-              onChange={(e) => {
+              onValueChange={(selectedValue) => {
                 setConfirmed(false);
-                setDraft(developmentDraft(pilots.find((p) => p.id === e.target.value)!));
+                setDraft(developmentDraft(pilots.find((p) => p.id === selectedValue)!));
                 setLearning('');
               }}
             >
               {pilots.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.label}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
         )}
         <Label>
@@ -378,15 +378,15 @@ function Editor({
         </Label>
         <Label>
           Career level
-          <NativeSelect
+          <WorkspaceSelect
             value={shown.careerLevel}
             disabled={locked}
-            onChange={(e) => set('careerLevel', e.target.value)}
+            onValueChange={(selectedValue) => set('careerLevel', selectedValue)}
           >
             {pilot.levels.map((l) => (
-              <NativeSelectOption key={l}>{l}</NativeSelectOption>
+              <SelectOption key={l}>{l}</SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <FieldSet disabled={locked}>
           <FieldLegend>Development competencies</FieldLegend>
@@ -440,32 +440,32 @@ function Editor({
         </Label>
         <Label>
           Development mentor
-          <NativeSelect
+          <WorkspaceSelect
             value={shown.mentorId}
             disabled={locked}
-            onChange={(e) => set('mentorId', e.target.value)}
+            onValueChange={(selectedValue) => set('mentorId', selectedValue)}
           >
-            <NativeSelectOption value="">Only you</NativeSelectOption>
+            <SelectOption value="">Only you</SelectOption>
             {w.data?.people
               .filter((p) => p.active && p.role !== 'viewer' && p.id !== w.session?.user.id)
               .map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         {plan && (
           <Label>
             Plan state
-            <NativeSelect
+            <WorkspaceSelect
               value={shown.state}
               disabled={locked}
-              onChange={(e) => set('state', e.target.value)}
+              onValueChange={(selectedValue) => set('state', selectedValue)}
             >
-              <NativeSelectOption value="active">Active</NativeSelectOption>
-              <NativeSelectOption value="archived">Archived</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="active">Active</SelectOption>
+              <SelectOption value="archived">Archived</SelectOption>
+            </WorkspaceSelect>
           </Label>
         )}
         <aside className="development-notice">

@@ -1,5 +1,5 @@
 import { FieldSet } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -99,15 +99,15 @@ export default function StatementImportReview({
           groupingSeparator: ['none', 'comma', 'dot', 'space'],
         }).map(([key, values]) => (
           <Field key={key} label={statementLabels[key]}>
-            <NativeSelect
+            <WorkspaceSelect
               value={choices[key as keyof typeof choices]}
-              onChange={(e) => set(key as keyof typeof choices, e.target.value)}
+              onValueChange={(selectedValue) => set(key as keyof typeof choices, selectedValue)}
             >
-              <NativeSelectOption value="">Choose explicitly</NativeSelectOption>
+              <SelectOption value="">Choose explicitly</SelectOption>
               {values.map((v) => (
-                <NativeSelectOption key={v}>{v}</NativeSelectOption>
+                <SelectOption key={v}>{v}</SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Field>
         ))}
         {(

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { it, expect, vi, afterEach, beforeEach } from 'vitest';
 import TaskTemplates from './TaskTemplates';
 import sample from '../data/sample.json';
@@ -49,7 +50,7 @@ it('previews a scoped template and confirms one reviewed owner/reviewer task', a
   });
   state.execute.mockResolvedValue({ id: 'created' });
   render(<TaskTemplates />);
-  fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'tpl' } });
+  changeField(screen.getByLabelText('Template'), { target: { value: 'tpl' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview template' }));
   await screen.findByLabelText('Reviewed task title');
   fireEvent.click(screen.getByRole('button', { name: 'Create reviewed task' }));
@@ -87,11 +88,11 @@ it('renames a captured template without losing typed defaults or silently advanc
   }));
   state.execute.mockResolvedValue({ id: 'tpl' });
   const v = render(<TaskTemplates />);
-  fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'tpl' } });
+  changeField(screen.getByLabelText('Template'), { target: { value: 'tpl' } });
   fireEvent.click(screen.getByRole('button', { name: 'Edit template' }));
   template = { ...template, version: 5 };
   v.rerender(<TaskTemplates />);
-  fireEvent.change(screen.getByLabelText('Template name'), { target: { value: 'Renamed' } });
+  changeField(screen.getByLabelText('Template name'), { target: { value: 'Renamed' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save scoped template' }));
   await waitFor(() => expect(state.execute).toHaveBeenCalledTimes(1));
   expect(state.execute.mock.calls[0][1]).toMatchObject({
@@ -127,9 +128,9 @@ it('hides fetched management prefill and prevents an edit becoming a POST during
       : { ready: true, data: { templates: [source] }, retry: vi.fn() },
   );
   const v = render(<TaskTemplates />);
-  fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'scoped' } });
+  changeField(screen.getByLabelText('Template'), { target: { value: 'scoped' } });
   fireEvent.click(screen.getByText('Edit template'));
-  fireEvent.change(screen.getByLabelText('Template name'), {
+  changeField(screen.getByLabelText('Template name'), {
     target: { value: 'Authored rename' },
   });
   pending = true;
@@ -170,9 +171,9 @@ it.each(['repeat Edit', 'Cancel and re-enter', 'Cancel and remount'])(
       retry: vi.fn(),
     }));
     let v = render(<TaskTemplates />);
-    fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'retained' } });
+    changeField(screen.getByLabelText('Template'), { target: { value: 'retained' } });
     fireEvent.click(screen.getByText('Edit template'));
-    fireEvent.change(screen.getByLabelText('Template name'), {
+    changeField(screen.getByLabelText('Template name'), {
       target: { value: 'Authored against version one' },
     });
     if (reopening !== 'repeat Edit') fireEvent.click(screen.getByText('Cancel template editing'));
@@ -225,9 +226,9 @@ it('captures the current template version for a fresh edit after a matching succ
     retry: vi.fn(),
   }));
   const v = render(<TaskTemplates />);
-  fireEvent.change(screen.getByLabelText('Template'), { target: { value: 'saved' } });
+  changeField(screen.getByLabelText('Template'), { target: { value: 'saved' } });
   fireEvent.click(screen.getByText('Edit template'));
-  fireEvent.change(screen.getByLabelText('Template name'), {
+  changeField(screen.getByLabelText('Template name'), {
     target: { value: 'First authored rename' },
   });
   fireEvent.click(screen.getByText('Save scoped template'));
@@ -238,7 +239,7 @@ it('captures the current template version for a fresh edit after a matching succ
   expect((screen.getByLabelText('Template name') as HTMLInputElement).value).toBe(
     'Saved server template',
   );
-  fireEvent.change(screen.getByLabelText('Template name'), {
+  changeField(screen.getByLabelText('Template name'), {
     target: { value: 'Fresh authored rename' },
   });
   fireEvent.click(screen.getByText('Save scoped template'));

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { changeField, screen } from './test/select';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { WorkspaceProvider } from './store';
@@ -65,8 +66,8 @@ it('keeps the email and form mounted during a rejected sign-in', async () => {
   );
   mount();
   const input = await screen.findByLabelText<HTMLInputElement>('Email address');
-  fireEvent.change(input, { target: { value: email } });
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  changeField(input, { target: { value: email } });
+  changeField(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   expect(screen.getByLabelText('Email address')).toBe(input);
   await act(async () => finishLogin(reply({ error: { message: 'Invalid sign-in.' } }, 401)));
@@ -93,11 +94,11 @@ it('restores only the email after reloading the sign-in form and clears it on su
     }),
   );
   const first = mount();
-  fireEvent.change(await screen.findByLabelText('Email address'), { target: { value: email } });
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  changeField(await screen.findByLabelText('Email address'), { target: { value: email } });
+  changeField(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   const firstCode = await screen.findByLabelText('Authenticator code');
-  fireEvent.change(firstCode, { target: { value: '123456' } });
+  changeField(firstCode, { target: { value: '123456' } });
   first.unmount();
 
   mount();
@@ -105,11 +106,11 @@ it('restores only the email after reloading the sign-in form and clears it on su
   expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('');
   expect(screen.queryByLabelText('Authenticator code')).toBeNull();
   expect(screen.queryByLabelText('Recovery code')).toBeNull();
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
+  changeField(screen.getByLabelText('Password'), { target: { value: 'fictional-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
   const code = await screen.findByLabelText<HTMLInputElement>('Authenticator code');
   expect(code.value).toBe('');
-  fireEvent.change(code, { target: { value: '234567' } });
+  changeField(code, { target: { value: '234567' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify and sign in' }));
   await waitFor(() => expect(screen.queryByLabelText('Authenticator code')).toBeNull());
   expect(sessionStorage.length).toBe(0);

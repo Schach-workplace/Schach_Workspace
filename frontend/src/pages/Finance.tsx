@@ -1,7 +1,7 @@
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Card } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -385,18 +385,18 @@ export function FinancePage({
           </span>
           <div>
             <Label htmlFor="finance-year">FINANCIAL YEAR</Label>
-            <NativeSelect
+            <WorkspaceSelect
               id="finance-year"
               aria-label="Financial year"
               value={year}
-              onChange={(event) => setYear(Number(event.target.value))}
+              onValueChange={(selectedValue) => setYear(Number(selectedValue))}
             >
               {years.map((value) => (
-                <NativeSelectOption key={value} value={value}>
+                <SelectOption key={value} value={value}>
                   {fiscalLabel(value, startMonth)}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </div>
           <span className="finance-period-dates">
             <time dateTime={range.startDate}>
@@ -954,77 +954,77 @@ export function FinancePage({
             />
           </div>
           {data.financeScope === 'company' && (
-            <NativeSelect
+            <WorkspaceSelect
               aria-label="Filter expenses by department"
               value={departmentId}
-              onChange={(event) => viewDepartment(event.target.value)}
+              onValueChange={(selectedValue) => viewDepartment(selectedValue)}
             >
-              <NativeSelectOption value="">All departments</NativeSelectOption>
+              <SelectOption value="">All departments</SelectOption>
               {departments.map((department) => (
-                <NativeSelectOption key={department.id} value={department.id}>
+                <SelectOption key={department.id} value={department.id}>
                   {department.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           )}
-          <NativeSelect
+          <WorkspaceSelect
             aria-label="Filter expenses by category"
             value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
+            onValueChange={(selectedValue) => setCategoryId(selectedValue)}
           >
-            <NativeSelectOption value="">All categories</NativeSelectOption>
+            <SelectOption value="">All categories</SelectOption>
             {data.expenseCategories.map((category) => (
-              <NativeSelectOption key={category.id} value={category.id}>
+              <SelectOption key={category.id} value={category.id}>
                 {category.name}
                 {category.active ? '' : ' (inactive)'}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </WorkspaceSelect>
+          <WorkspaceSelect
             aria-label="Filter expenses by status"
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
+            onValueChange={(selectedValue) => setStatus(selectedValue)}
           >
-            <NativeSelectOption value="">All statuses</NativeSelectOption>
+            <SelectOption value="">All statuses</SelectOption>
             {Object.entries(expenseStatusLabels).map(([value, label]) => (
-              <NativeSelectOption key={value} value={value}>
+              <SelectOption key={value} value={value}>
                 {label}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </WorkspaceSelect>
+          <WorkspaceSelect
             aria-label="Filter expenses by project"
             value={projectId}
-            onChange={(event) => setProjectId(event.target.value)}
+            onValueChange={(selectedValue) => setProjectId(selectedValue)}
           >
-            <NativeSelectOption value="">All projects</NativeSelectOption>
+            <SelectOption value="">All projects</SelectOption>
             {data.projects
               .filter(
                 (project) => personal || !departmentId || project.departmentId === departmentId,
               )
               .map((project) => (
-                <NativeSelectOption key={project.id} value={project.id}>
+                <SelectOption key={project.id} value={project.id}>
                   {project.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
           {!personal && (
-            <NativeSelect
+            <WorkspaceSelect
               aria-label="Filter expenses by creator"
               value={creatorId}
-              onChange={(event) => setCreatorId(event.target.value)}
+              onValueChange={(selectedValue) => setCreatorId(selectedValue)}
             >
-              <NativeSelectOption value="">All creators</NativeSelectOption>
+              <SelectOption value="">All creators</SelectOption>
               {data.people
                 .filter((person) =>
                   periodExpenses.some((expense) => expense.createdBy === person.id),
                 )
                 .map((person) => (
-                  <NativeSelectOption key={person.id} value={person.id}>
+                  <SelectOption key={person.id} value={person.id}>
                     {person.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           )}
           {ledgerFiltered && (
             <Button className="text-button" onClick={clearLedgerFilters}>

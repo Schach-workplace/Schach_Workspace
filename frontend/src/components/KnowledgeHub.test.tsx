@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { clearAllDrafts } from '../communication/drafts';
 import { canonicalBusinessTarget } from '../../../shared/business/attempts';
@@ -90,9 +91,9 @@ afterEach(() => {
 it('requires renewed audience confirmation and saves only a draft', async () => {
   render(<KnowledgeHub />);
   fireEvent.click(screen.getByText('New guidance'));
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'New guide' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'New guide' } });
   fireEvent.click(screen.getByLabelText('I reviewed the guidance and publication audience'));
-  fireEvent.change(screen.getByLabelText('Guidance'), { target: { value: 'Check logs' } });
+  changeField(screen.getByLabelText('Guidance'), { target: { value: 'Check logs' } });
   expect((screen.getByText('Save draft') as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText('I reviewed the guidance and publication audience'));
   fireEvent.click(screen.getByText('Save draft'));
@@ -110,7 +111,7 @@ it('shows independent review only when authorized by the server', () => {
 it('shows cited versioned passages for selected sources', () => {
   render(<KnowledgeHub />);
   fireEvent.click(screen.getByLabelText('Use Handover guide as a source'));
-  fireEvent.change(screen.getByLabelText('Question'), { target: { value: 'handover' } });
+  changeField(screen.getByLabelText('Question'), { target: { value: 'handover' } });
   fireEvent.click(screen.getByText('Find cited passages'));
   expect(screen.getByText(/Handover guide · version 1/)).toBeTruthy();
 });
@@ -174,8 +175,8 @@ it.each(['publish', 'return'])(
     expect((screen.getByText('Submit independent review') as HTMLButtonElement).disabled).toBe(
       true,
     );
-    fireEvent.change(screen.getByLabelText('Decision'), { target: { value: decision } });
-    fireEvent.change(screen.getByLabelText('Review reason'), {
+    changeField(screen.getByLabelText('Decision'), { target: { value: decision } });
+    changeField(screen.getByLabelText('Review reason'), {
       target: { value: 'Checked the handover steps and scope.' },
     });
     fireEvent.click(
@@ -231,7 +232,7 @@ it('keeps an authored version-1 guidance draft bound across remount with version
   const view = render(<KnowledgeHub />);
   fireEvent.click(screen.getByText('Handover guide'));
   fireEvent.click(screen.getByText('Edit guidance'));
-  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My draft' } });
+  changeField(screen.getByLabelText('Title'), { target: { value: 'My draft' } });
   view.unmount();
   article = { ...article, version: 2, body: 'Concurrent edit' };
   render(<KnowledgeHub />);
@@ -250,7 +251,7 @@ it('retains the original review source and audience across remount and unknown r
   const view = render(<KnowledgeHub />);
   fireEvent.click(screen.getByText('Handover guide'));
   fireEvent.click(screen.getByText('Review publication'));
-  fireEvent.change(screen.getByLabelText('Review reason'), {
+  changeField(screen.getByLabelText('Review reason'), {
     target: { value: 'Checked the original scope.' },
   });
   view.unmount();
@@ -303,7 +304,7 @@ it.each(['edit', 'review'])(
     const view = render(<KnowledgeHub />);
     fireEvent.click(screen.getByText('Handover guide'));
     fireEvent.click(screen.getByText(mode === 'edit' ? 'Edit guidance' : 'Review publication'));
-    fireEvent.change(screen.getByLabelText(mode === 'edit' ? 'Title' : 'Review reason'), {
+    changeField(screen.getByLabelText(mode === 'edit' ? 'Title' : 'Review reason'), {
       target: { value: 'Authored original guidance' },
     });
     fireEvent.click(

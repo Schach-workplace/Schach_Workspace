@@ -1,5 +1,5 @@
 import { Label } from '@/components/ui/label';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
@@ -142,24 +142,24 @@ export default function MessageTaskConversion({
       <div className="connect-conversion-grid">
         <Label className="connect-conversion-wide">
           Instruction action
-          <NativeSelect
+          <WorkspaceSelect
             value={actionId}
-            onChange={(e) => {
-              setActionId(e.target.value);
-              const item = actions.find((a) => a.id === e.target.value);
+            onValueChange={(selectedValue) => {
+              setActionId(selectedValue);
+              const item = actions.find((a) => a.id === selectedValue);
               if (item) setTitle(item.title);
               changed();
             }}
           >
-            <NativeSelectOption value="primary">Primary instruction</NativeSelectOption>
+            <SelectOption value="primary">Primary instruction</SelectOption>
             {actions
               .filter((a) => a.sourceRevision === message.revision)
               .map((a) => (
-                <NativeSelectOption key={a.id} value={a.id}>
+                <SelectOption key={a.id} value={a.id}>
                   {a.title}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label className="connect-conversion-wide">
           Task title
@@ -173,40 +173,40 @@ export default function MessageTaskConversion({
         </Label>
         <Label>
           Owner
-          <NativeSelect
+          <WorkspaceSelect
             value={owner}
-            onChange={(e) => {
-              setOwner(e.target.value);
+            onValueChange={(selectedValue) => {
+              setOwner(selectedValue);
               changed();
             }}
           >
             {data.people
               .filter((p) => p.active)
               .map((p) => (
-                <NativeSelectOption value={p.id} key={p.id}>
+                <SelectOption value={p.id} key={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label>
           Independent reviewer
-          <NativeSelect
+          <WorkspaceSelect
             value={reviewer}
-            onChange={(e) => {
-              setReviewer(e.target.value);
+            onValueChange={(selectedValue) => {
+              setReviewer(selectedValue);
               changed();
             }}
           >
-            <NativeSelectOption value="">No review required</NativeSelectOption>
+            <SelectOption value="">No review required</SelectOption>
             {data.people
               .filter((p) => p.active && p.id !== owner && p.role !== 'viewer')
               .map((p) => (
-                <NativeSelectOption value={p.id} key={p.id}>
+                <SelectOption value={p.id} key={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <div className="connect-conversion-wide connect-conversion-commitment">
           <CommitmentFields

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
+import { changeField, screen } from './test/select';
 // Existing controls consume the real API-mode store's bounded list projections.
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import fixture from './data/sample.json';
 import type { WorkspaceData, TaskFilters } from './types';
 beforeEach(() => {
@@ -110,7 +111,7 @@ it('API task description search, blocked preview and CSV retain description, blo
   const { data, downloads } = await setup('tasks');
   fireEvent.click(screen.getByRole('button', { name: 'Board' }));
   expect(screen.getByText(data.tasks[0].blockerReason)).toBeTruthy();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search tasks' }), {
+  changeField(screen.getByRole('textbox', { name: 'Search tasks' }), {
     target: { value: 'Searchable delivery context' },
   });
   expect(screen.getByText(data.tasks[0].title)).toBeTruthy();
@@ -131,7 +132,7 @@ it('API task description search, blocked preview and CSV retain description, blo
 });
 it('API expense description search and CSV retain business purpose, review, receipt exception and override reasons', async () => {
   const { data, downloads } = await setup('finance');
-  fireEvent.change(screen.getByRole('textbox', { name: 'Search expenses' }), {
+  changeField(screen.getByRole('textbox', { name: 'Search expenses' }), {
     target: { value: 'Searchable finance context' },
   });
   expect(screen.getByRole('button', { name: new RegExp(data.expenses[0].title) })).toBeTruthy();

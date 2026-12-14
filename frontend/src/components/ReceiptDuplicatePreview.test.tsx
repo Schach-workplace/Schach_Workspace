@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as React from 'react';
 const h = vi.hoisted(() => ({ execute: vi.fn(), previews: [] as any[] }));
@@ -65,7 +66,7 @@ it('previews possible duplicates of the exact reviewed draft without accepting a
   render(<ReceiptExtractionReview jobId="job" onCreated={() => {}} />);
   expect(screen.queryByRole('button', { name: 'Preview possible duplicates' })).toBeNull();
   const set = (label: RegExp | string, value: string) =>
-    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    changeField(screen.getByLabelText(label), { target: { value } });
   set('Reviewed title', 'Airport taxi');
   set('Reviewed vendor', 'Fictional Cabs');
   set('Reviewed expense date', '2026-10-09');

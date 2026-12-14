@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as React from 'react';
 const h = vi.hoisted(() => ({
@@ -54,7 +55,7 @@ it('shows an empty queue, then reads and exports one import’s records on reque
   h.reads = [];
   render(<FinanceReconciliation />);
   expect(screen.getByText(/No statement records in this queue/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText('Statement import'), { target: { value: 'imp' } });
+  changeField(screen.getByLabelText('Statement import'), { target: { value: 'imp' } });
   expect(h.reads).not.toContain('/finance/statement-imports/imp/rows');
   fireEvent.click(screen.getByRole('button', { name: 'View imported records' }));
   expect(screen.getByRole('cell', { name: 'UTR-77' })).toBeTruthy();

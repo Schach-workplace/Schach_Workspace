@@ -838,7 +838,7 @@
   font-size: 12px;
 }
 .connect-dialog-body input,
-.connect-dialog-body select,
+.connect-dialog-body button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .connect-dialog-body textarea {
   font: inherit;
 }

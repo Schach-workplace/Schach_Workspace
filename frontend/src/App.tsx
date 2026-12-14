@@ -3,7 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Kbd } from '@/components/ui/kbd';
 import IntelligenceLauncher from './components/IntelligenceLauncher';
 import { WorkspaceChatLauncher } from './components/ProjectChat';
@@ -774,24 +774,24 @@ function WorkspaceApp() {
           </CompanyMark>
           <span className="workspace-select-wrap">
             <span className="workspace-switch-label">COMPANY WORKSPACE</span>
-            <NativeSelect
+            <WorkspaceSelect
               aria-label="Switch company"
               value={data.company.id}
               disabled={store.loading}
-              onChange={async (e) => {
+              onValueChange={async (selectedValue) => {
                 try {
-                  await store.switchCompany(e.target.value);
+                  await store.switchCompany(selectedValue);
                 } catch (err) {
                   setLocalError(err instanceof Error ? err.message : 'Unable to switch company.');
                 }
               }}
             >
               {session.companies.map((c) => (
-                <NativeSelectOption key={c.id} value={c.id}>
+                <SelectOption key={c.id} value={c.id}>
                   {c.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </span>
           <ChevronDown size={13} className="workspace-chevron" />
         </Label>

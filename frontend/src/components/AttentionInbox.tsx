@@ -2,7 +2,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { useAttentionInput, purgeAttentionInput } from '../data/attentionInput';
 import AttentionSource from './AttentionSource';
@@ -493,19 +493,19 @@ function AttentionAction({
             )}
             {action === 'route' && (
               <Field label="Route to">
-                <NativeSelect
+                <WorkspaceSelect
                   aria-label="Route to"
                   value={recipient}
                   disabled={reviewed || busy}
-                  onChange={(e) => setRecipient(e.target.value)}
+                  onValueChange={(selectedValue) => setRecipient(selectedValue)}
                 >
-                  <NativeSelectOption value="">Choose a person</NativeSelectOption>
+                  <SelectOption value="">Choose a person</SelectOption>
                   {source.routePeople.map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
             )}
             {action === 'snooze' && (
@@ -546,19 +546,19 @@ function AttentionAction({
                 )}
                 {candidates.length > 1 && (
                   <Field label="Choose exact instant">
-                    <NativeSelect
+                    <WorkspaceSelect
                       aria-label="Choose exact instant"
                       value={instant}
                       disabled={reviewed || busy}
-                      onChange={(e) => setInstant(e.target.value)}
+                      onValueChange={(selectedValue) => setInstant(selectedValue)}
                     >
-                      <NativeSelectOption value="">Choose an offset</NativeSelectOption>
+                      <SelectOption value="">Choose an offset</SelectOption>
                       {candidates.map((v) => (
-                        <NativeSelectOption value={v} key={v}>
+                        <SelectOption value={v} key={v}>
                           {v}
-                        </NativeSelectOption>
+                        </SelectOption>
                       ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                 )}
               </>

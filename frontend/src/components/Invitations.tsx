@@ -2,7 +2,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, LoaderCircle, Mail, RotateCw, X } from 'lucide-react';
 import { request } from '../data/api';
@@ -439,24 +439,27 @@ export function InvitePeoplePanel() {
         </Label>
         <Label className="field">
           <span className="field-label">Role</span>
-          <NativeSelect value={role} onChange={(e) => setRole(e.target.value)}>
+          <WorkspaceSelect value={role} onValueChange={(selectedValue) => setRole(selectedValue)}>
             {roles.map((r) => (
-              <NativeSelectOption key={r} value={r}>
+              <SelectOption key={r} value={r}>
                 {inviteRoleNames[r]}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label className="field">
           <span className="field-label">Department</span>
-          <NativeSelect value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-            <NativeSelectOption value="">No department</NativeSelectOption>
+          <WorkspaceSelect
+            value={departmentId}
+            onValueChange={(selectedValue) => setDepartmentId(selectedValue)}
+          >
+            <SelectOption value="">No department</SelectOption>
             {data.departments.map((d) => (
-              <NativeSelectOption key={d.id} value={d.id}>
+              <SelectOption key={d.id} value={d.id}>
                 {d.name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Label>
         <Label className="field">
           <span className="field-label">Title (optional)</span>

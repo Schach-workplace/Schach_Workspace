@@ -4,7 +4,7 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { request } from '../data/api';
@@ -238,21 +238,23 @@ export default function AttentionPreferences() {
                         />
                       </Field>
                       <Field label="Escalation recipient">
-                        <NativeSelect
+                        <WorkspaceSelect
                           aria-label="Escalation recipient"
                           value={pref.escalationUserId}
                           disabled={busy}
-                          onChange={(e) => update({ escalationUserId: e.target.value })}
+                          onValueChange={(selectedValue) =>
+                            update({ escalationUserId: selectedValue })
+                          }
                         >
-                          <NativeSelectOption value="">Choose a person</NativeSelectOption>
+                          <SelectOption value="">Choose a person</SelectOption>
                           {store.data?.people
                             .filter((p) => p.active && p.id !== user)
                             .map((p) => (
-                              <NativeSelectOption key={p.id} value={p.id}>
+                              <SelectOption key={p.id} value={p.id}>
                                 {p.name}
-                              </NativeSelectOption>
+                              </SelectOption>
                             ))}
-                        </NativeSelect>
+                        </WorkspaceSelect>
                       </Field>
                     </div>
                     <p className="pref-note">

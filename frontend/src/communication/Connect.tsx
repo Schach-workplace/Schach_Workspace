@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Textarea } from '@/components/ui/textarea';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
@@ -1063,23 +1063,21 @@ function ConnectView({
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>
-                <NativeSelect
+                <WorkspaceSelect
                   value={conversation.forwarding}
-                  onChange={(e) =>
+                  onValueChange={(selectedValue) =>
                     run(
                       `/conversations/${chat.selected}`,
-                      { expectedVersion: conversation.version, forwarding: e.target.value },
+                      { expectedVersion: conversation.version, forwarding: selectedValue },
                       'PATCH',
                     )
                   }
                 >
-                  <NativeSelectOption value="deny">
-                    Private — no work publication
-                  </NativeSelectOption>
-                  <NativeSelectOption value="selected">
+                  <SelectOption value="deny">Private — no work publication</SelectOption>
+                  <SelectOption value="selected">
                     Explicit selected publication allowed
-                  </NativeSelectOption>
-                </NativeSelect>
+                  </SelectOption>
+                </WorkspaceSelect>
                 <small>
                   Task and finance audiences are previewed before any selected content is published.
                 </small>

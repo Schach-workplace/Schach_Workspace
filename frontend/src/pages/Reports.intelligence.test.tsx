@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, openSelect, closeSelect, screen } from '../test/select';
 import { useLayoutEffect } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { WorkspaceProvider, useWorkspace } from '../store';
@@ -131,7 +132,7 @@ beforeEach(() => {
         return response({ expenses: [], cursor: '', hasMore: false });
       if (path.endsWith('/finance/events')) return response({ financeEvents: [] });
       if (path.endsWith('/intelligence/capabilities'))
-        return response({ operations: { report_explanation: true } });
+        return response({ operations: { report_explanation: true, summary: true } });
       if (path.endsWith('/selection-preview')) {
         const body = JSON.parse(String(init?.body));
         inspections.push(body);
@@ -193,7 +194,7 @@ it.each(
         );
     }
     if (change === 'selection')
-      fireEvent.change(screen.getByLabelText('Operation'), { target: { value: 'summary' } });
+      changeField(screen.getByLabelText('Operation'), { target: { value: 'summary' } });
     if (change === 'denial') {
       reportDenied = true;
       await act(async () => {
@@ -303,7 +304,9 @@ it('N2b web counterpart: first private anchor selector remains mounted under act
   await waitFor(() => expect(anchor.disabled).toBe(false));
   expect(screen.getByLabelText('Source anchor')).toBe(anchor);
   expect(anchor.value).toBe('');
-  expect(anchor.textContent).toContain('Selected message 1');
+  const anchors = openSelect(anchor);
+  expect(anchors.textContent).toContain('Selected message 1');
+  closeSelect(anchors);
   expect(enqueues).toHaveLength(0);
   // Equivalent current proof retains the element; genuinely changed binding
   // and a standalone hard clear each retire its interaction owner.
@@ -311,7 +314,9 @@ it('N2b web counterpart: first private anchor selector remains mounted under act
   fireEvent.click(screen.getByRole('button', { name: 'Recheck current result' }));
   await waitFor(() => expect(anchor.isConnected).toBe(false));
   const replacement = await screen.findByLabelText('Source anchor');
-  expect(replacement.textContent).toContain('revision 2');
+  const replacements = openSelect(replacement);
+  expect(replacements.textContent).toContain('revision 2');
+  closeSelect(replacements);
   act(() => clearAllBusinessAttempts());
   expect(replacement.isConnected).toBe(false);
 });

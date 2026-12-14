@@ -1,5 +1,5 @@
 import { FieldGroup } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
@@ -179,38 +179,38 @@ function GenericEntityForm({
   }
   const department = (
     <Field label="Department">
-      <NativeSelect
+      <WorkspaceSelect
         value={get('departmentId')}
-        onChange={(e) => set('departmentId', e.target.value)}
+        onValueChange={(selectedValue) => set('departmentId', selectedValue)}
       >
-        <NativeSelectOption value="">No department</NativeSelectOption>
+        <SelectOption value="">No department</SelectOption>
         {data.departments
           .filter(
             (d) => canAdmin(data) || d.id === data.me.departmentId || d.id === get('departmentId'),
           )
           .map((d) => (
-            <NativeSelectOption key={d.id} value={d.id}>
+            <SelectOption key={d.id} value={d.id}>
               {d.name}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-      </NativeSelect>
+      </WorkspaceSelect>
     </Field>
   );
   const owner = (
     <Field label="Owner">
-      <NativeSelect
+      <WorkspaceSelect
         required
         value={get('ownerId')}
-        onChange={(e) => set('ownerId', e.target.value)}
+        onValueChange={(selectedValue) => set('ownerId', selectedValue)}
       >
         {data.people
           .filter((p) => p.active && (ownsScope(data, p.id) || p.id === get('ownerId')))
           .map((p) => (
-            <NativeSelectOption key={p.id} value={p.id}>
+            <SelectOption key={p.id} value={p.id}>
               {p.name}
-            </NativeSelectOption>
+            </SelectOption>
           ))}
-      </NativeSelect>
+      </WorkspaceSelect>
     </Field>
   );
   return (
@@ -265,46 +265,46 @@ function GenericEntityForm({
         {kind === 'project' && (
           <>
             <Field label="Task owner default">
-              <NativeSelect
+              <WorkspaceSelect
                 value={get('taskOwnerPolicy')}
-                onChange={(e) => set('taskOwnerPolicy', e.target.value)}
+                onValueChange={(selectedValue) => set('taskOwnerPolicy', selectedValue)}
               >
-                <NativeSelectOption value="actor">Person creating the task</NativeSelectOption>
-                <NativeSelectOption value="project_owner">Project owner</NativeSelectOption>
-                <NativeSelectOption value="fixed">Selected person</NativeSelectOption>
-              </NativeSelect>
+                <SelectOption value="actor">Person creating the task</SelectOption>
+                <SelectOption value="project_owner">Project owner</SelectOption>
+                <SelectOption value="fixed">Selected person</SelectOption>
+              </WorkspaceSelect>
             </Field>
             {get('taskOwnerPolicy') === 'fixed' && (
               <Field label="Default task owner">
-                <NativeSelect
+                <WorkspaceSelect
                   value={get('defaultTaskOwnerId')}
-                  onChange={(e) => set('defaultTaskOwnerId', e.target.value)}
+                  onValueChange={(selectedValue) => set('defaultTaskOwnerId', selectedValue)}
                 >
-                  <NativeSelectOption value="">Choose a person</NativeSelectOption>
+                  <SelectOption value="">Choose a person</SelectOption>
                   {data.people
                     .filter((p) => p.active && ownsScope(data, p.id))
                     .map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
             )}
             <Field label="Default independent reviewer">
-              <NativeSelect
+              <WorkspaceSelect
                 value={get('defaultReviewerId')}
-                onChange={(e) => set('defaultReviewerId', e.target.value)}
+                onValueChange={(selectedValue) => set('defaultReviewerId', selectedValue)}
               >
-                <NativeSelectOption value="">No default reviewer</NativeSelectOption>
+                <SelectOption value="">No default reviewer</SelectOption>
                 {data.people
                   .filter((p) => p.active && p.role !== 'viewer')
                   .map((p) => (
-                    <NativeSelectOption key={p.id} value={p.id}>
+                    <SelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
             <Label className="project-review-setting">
               <Input
@@ -329,12 +329,15 @@ function GenericEntityForm({
             </Field>
             {kind === 'project' && (
               <Field label="Status">
-                <NativeSelect value={get('status')} onChange={(e) => set('status', e.target.value)}>
-                  <NativeSelectOption value="active">Active</NativeSelectOption>
-                  <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
-                  <NativeSelectOption value="completed">Completed</NativeSelectOption>
-                  <NativeSelectOption value="archived">Archived</NativeSelectOption>
-                </NativeSelect>
+                <WorkspaceSelect
+                  value={get('status')}
+                  onValueChange={(selectedValue) => set('status', selectedValue)}
+                >
+                  <SelectOption value="active">Active</SelectOption>
+                  <SelectOption value="on_hold">On hold</SelectOption>
+                  <SelectOption value="completed">Completed</SelectOption>
+                  <SelectOption value="archived">Archived</SelectOption>
+                </WorkspaceSelect>
               </Field>
             )}
           </div>
@@ -380,25 +383,20 @@ function GenericEntityForm({
             </div>
             <Field
               label="Contributing tasks"
-              hint="Hold Ctrl / Cmd to select multiple tasks. Lower-is-better targets are supported."
+              hint="Select one or more tasks. Lower-is-better targets are supported."
             >
-              <NativeSelect
+              <WorkspaceSelect
                 multiple
-                size={4}
+
                 value={values.taskIds as string[]}
-                onChange={(e) =>
-                  set(
-                    'taskIds',
-                    Array.from(e.target.selectedOptions, (o) => o.value),
-                  )
-                }
+                onValueChange={(selectedValues) => set('taskIds', selectedValues)}
               >
                 {data.tasks.map((t) => (
-                  <NativeSelectOption key={t.id} value={t.id}>
+                  <SelectOption key={t.id} value={t.id}>
                     {t.code} · {t.title}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </>
         )}
@@ -428,7 +426,10 @@ function GenericEntityForm({
                 <Input value={get('title')} onChange={(e) => set('title', e.target.value)} />
               </Field>
               <Field label="Role">
-                <NativeSelect value={get('role')} onChange={(e) => set('role', e.target.value)}>
+                <WorkspaceSelect
+                  value={get('role')}
+                  onValueChange={(selectedValue) => set('role', selectedValue)}
+                >
                   {[
                     'founder',
                     'ceo',
@@ -439,7 +440,7 @@ function GenericEntityForm({
                     'member',
                     'viewer',
                   ].map((r) => (
-                    <NativeSelectOption
+                    <SelectOption
                       key={r}
                       value={r}
                       disabled={['founder', 'ceo'].includes(r) && data.me.role !== 'founder'}
@@ -458,25 +459,25 @@ function GenericEntityForm({
                           } as Record<string, string>
                         )[r]
                       }
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
               {department}
               <Field label="Reports to">
-                <NativeSelect
+                <WorkspaceSelect
                   value={get('managerId')}
-                  onChange={(e) => set('managerId', e.target.value)}
+                  onValueChange={(selectedValue) => set('managerId', selectedValue)}
                 >
-                  <NativeSelectOption value="">No reporting manager</NativeSelectOption>
+                  <SelectOption value="">No reporting manager</SelectOption>
                   {data.people
                     .filter((p) => p.active && p.id !== item?.id)
                     .map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
               <Field
                 label="Weekly capacity (hours)"
@@ -507,16 +508,19 @@ function GenericEntityForm({
         )}
         {kind === 'department' && (
           <Field label="Department head">
-            <NativeSelect value={get('headId')} onChange={(e) => set('headId', e.target.value)}>
-              <NativeSelectOption value="">Not assigned yet</NativeSelectOption>
+            <WorkspaceSelect
+              value={get('headId')}
+              onValueChange={(selectedValue) => set('headId', selectedValue)}
+            >
+              <SelectOption value="">Not assigned yet</SelectOption>
               {data.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Field>
         )}
         {kind === 'company' && (
@@ -543,42 +547,44 @@ function GenericEntityForm({
                     : 'All budgets and expenses use this currency.'
                 }
               >
-                <NativeSelect
+                <WorkspaceSelect
                   value={get('currency')}
                   disabled={!!item && (data.budgets.length > 0 || data.expenses.length > 0)}
-                  onChange={(e) => set('currency', e.target.value)}
+                  onValueChange={(selectedValue) => set('currency', selectedValue)}
                 >
                   {SUPPORTED_CURRENCIES.map((currency) => (
-                    <NativeSelectOption key={currency}>{currency}</NativeSelectOption>
+                    <SelectOption key={currency}>{currency}</SelectOption>
                   ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
               <Field
                 label="Financial year starts"
                 hint="Set this before recording financial activity."
               >
-                <NativeSelect
+                <WorkspaceSelect
                   value={get('fiscalYearStartMonth')}
                   disabled={!!item && (data.budgets.length > 0 || data.expenses.length > 0)}
-                  onChange={(e) => set('fiscalYearStartMonth', Number(e.target.value))}
+                  onValueChange={(selectedValue) =>
+                    set('fiscalYearStartMonth', Number(selectedValue))
+                  }
                 >
                   {Array.from({ length: 12 }, (_, i) => (
-                    <NativeSelectOption key={i} value={i + 1}>
+                    <SelectOption key={i} value={i + 1}>
                       {fiscalMonthLabel(i + 1)}
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Field>
             </div>
             <Field label="Timezone" hint="Calendar deadlines use this timezone.">
-              <NativeSelect
+              <WorkspaceSelect
                 value={get('timezone')}
-                onChange={(e) => set('timezone', e.target.value)}
+                onValueChange={(selectedValue) => set('timezone', selectedValue)}
               >
                 {Array.from(new Set([data.company.timezone, ...COMPANY_TIMEZONES])).map((t) => (
-                  <NativeSelectOption key={t}>{t}</NativeSelectOption>
+                  <SelectOption key={t}>{t}</SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Field>
           </>
         )}

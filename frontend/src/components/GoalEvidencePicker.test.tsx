@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup } from '@testing-library/react';
 import { it, expect, afterEach, vi } from 'vitest';
 import GoalEvidencePicker from './GoalEvidencePicker';
 const state = vi.hoisted(() => ({ ready: true }));
@@ -15,7 +16,7 @@ vi.mock('../data/goals', () => ({
 afterEach(cleanup);
 it('provides labelled report selection without typing IDs', () => {
   render(<GoalEvidencePicker goalId="goal" value={[]} onChange={() => {}} ready />);
-  fireEvent.change(screen.getByLabelText('Evidence kind'), {
+  changeField(screen.getByLabelText('Evidence kind'), {
     target: { value: 'report_snapshot' },
   });
   expect(screen.getByRole('button', { name: /Report September/ })).toBeTruthy();
@@ -24,7 +25,7 @@ it('provides labelled report selection without typing IDs', () => {
 it('withholds option labels during current fetch', () => {
   state.ready = false;
   render(<GoalEvidencePicker goalId="goal" value={[]} onChange={() => {}} ready />);
-  fireEvent.change(screen.getByLabelText('Evidence kind'), {
+  changeField(screen.getByLabelText('Evidence kind'), {
     target: { value: 'report_snapshot' },
   });
   expect(screen.queryByText(/Report September/)).toBeNull();

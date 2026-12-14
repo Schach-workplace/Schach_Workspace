@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, render, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import sample from '../data/sample.json';
@@ -71,8 +72,8 @@ it('requires identity reentry after graph clearing before a fresh onboarding pre
       <PeopleOnboarding onClose={() => {}} />
     </QueryClientProvider>,
   );
-  fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Starter' } });
-  fireEvent.change(screen.getByLabelText('Email'), {
+  changeField(await screen.findByLabelText('Name'), { target: { value: 'Starter' } });
+  changeField(screen.getByLabelText('Email'), {
     target: { value: 'starter@example.invalid' },
   });
   fireEvent.click(screen.getByText('Continue to access'));
@@ -119,10 +120,10 @@ it('opens a complete guided onboarding flow from Add person', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Add person' }));
   expect(await screen.findByText('Starting work')).toBeTruthy();
   expect(screen.getByRole('textbox', { name: 'Name' })).toBeTruthy();
-  fireEvent.change(screen.getByRole('textbox', { name: 'Name' }), {
+  changeField(screen.getByRole('textbox', { name: 'Name' }), {
     target: { value: 'Fictional starter' },
   });
-  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), {
+  changeField(screen.getByRole('textbox', { name: 'Email' }), {
     target: { value: 'starter@example.invalid' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to access' }));
@@ -214,8 +215,8 @@ it('erases local and submitted credentials before dependent refresh fails after 
         ?.parentElement?.getAttribute('aria-hidden') !== 'false',
     ).toBe(true),
   );
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Fictional' } });
-  fireEvent.change(screen.getByLabelText('Email'), {
+  changeField(screen.getByLabelText('Name'), { target: { value: 'Fictional' } });
+  changeField(screen.getByLabelText('Email'), {
     target: { value: 'fictional@example.invalid' },
   });
   fireEvent.click(screen.getByText('Continue to access'));
@@ -225,9 +226,9 @@ it('erases local and submitted credentials before dependent refresh fails after 
   expect(screen.getByText('Exact reviewed description')).toBeTruthy();
   expect(screen.getByText(/Read the handbook/)).toBeTruthy();
   expect(screen.getByText(/Asia\/Kolkata/)).toBeTruthy();
-  fireEvent.change(password, { target: { value: 'Onbrd12' } });
+  changeField(password, { target: { value: 'Onbrd12' } });
   expect((screen.getByText('Confirm onboarding') as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(password, { target: { value: 'Onbrd123' } });
+  changeField(password, { target: { value: 'Onbrd123' } });
   fireEvent.click(screen.getByText('Confirm onboarding'));
   await waitFor(() => expect(state.mutate).toHaveBeenCalledOnce());
   expect(screen.queryByLabelText(/New account password/)).toBeNull();
@@ -278,7 +279,7 @@ it('keeps the authored onboarding node while the joined workspace shell is reaut
   const view = render(tree(true));
   fireEvent.click(screen.getByText('Add person'));
   const name = await screen.findByLabelText('Name');
-  fireEvent.change(name, { target: { value: 'Authored person' } });
+  changeField(name, { target: { value: 'Authored person' } });
   name.focus();
   state.withhold = true;
   view.rerender(tree(false));
@@ -339,8 +340,8 @@ it('keeps access title/capacity and password nodes through held current reads', 
   );
   const mounted = render(node);
   await screen.findByLabelText('Name');
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Held fictional' } });
-  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'held@example.invalid' } });
+  changeField(screen.getByLabelText('Name'), { target: { value: 'Held fictional' } });
+  changeField(screen.getByLabelText('Email'), { target: { value: 'held@example.invalid' } });
   await waitFor(() =>
     expect(
       screen.getByRole('button', { name: 'Continue to access' }).hasAttribute('disabled'),
@@ -349,7 +350,7 @@ it('keeps access title/capacity and password nodes through held current reads', 
   fireEvent.click(screen.getByRole('button', { name: 'Continue to access' }));
   for (const label of ['Title', 'Weekly capacity']) {
     const input = screen.getByLabelText(label) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: label === 'Title' ? 'Authored title' : '31' } });
+    changeField(input, { target: { value: label === 'Title' ? 'Authored title' : '31' } });
     input.focus();
     held = true;
     void q.refetchQueries();
@@ -372,7 +373,7 @@ it('keeps access title/capacity and password nodes through held current reads', 
   fireEvent.click(screen.getByRole('button', { name: 'Review onboarding' }));
   await waitFor(() => expect(!!document.querySelector('input[type=password]')).toBe(true));
   const password = document.querySelector('input[type=password]') as HTMLInputElement;
-  fireEvent.change(password, { target: { value: 'fictional-held-secret' } });
+  changeField(password, { target: { value: 'fictional-held-secret' } });
   password.focus();
   password.setSelectionRange(3, 7);
   held = true;
@@ -465,13 +466,13 @@ it.each(['review', 'departure'])(
         ).toBe(false),
       );
       fireEvent.click(screen.getByRole('button', { name: 'Capture current company memberships' }));
-      fireEvent.change(screen.getByLabelText('Access decision for ' + target.name), {
-        target: { value: 'change' },
-      });
+      const decision = screen.getByLabelText('Access decision for ' + target.name);
+      changeField(decision, { target: { value: 'change' } });
+      await waitFor(() => expect(document.activeElement).toBe(decision));
       input = screen.getByLabelText('Title');
-      fireEvent.change(input, { target: { value: 'Reviewed authored title' } });
+      changeField(input, { target: { value: 'Reviewed authored title' } });
     } else {
-      fireEvent.change(screen.getByLabelText('Departure reason'), {
+      changeField(screen.getByLabelText('Departure reason'), {
         target: { value: 'Reviewed exit' },
       });
       await waitFor(() =>
@@ -483,7 +484,7 @@ it.each(['review', 'departure'])(
       );
       fireEvent.click(screen.getByRole('button', { name: 'Inspect current obligations' }));
       input = await screen.findByLabelText('Replacement for task owner');
-      fireEvent.change(input, { target: { value: sample.workspaces[0].people[0].id } });
+      changeField(input, { target: { value: sample.workspaces[0].people[0].id } });
     }
     input.focus();
     held = true;
@@ -592,10 +593,10 @@ it('discloses every ordered checklist requirement from the actual server preview
       <PeopleOnboarding onClose={() => {}} />
     </QueryClientProvider>,
   );
-  fireEvent.change(screen.getByLabelText('Name'), {
+  changeField(screen.getByLabelText('Name'), {
     target: { value: fixture.preview.person.name },
   });
-  fireEvent.change(screen.getByLabelText('Email'), {
+  changeField(screen.getByLabelText('Email'), {
     target: { value: fixture.preview.person.email },
   });
   await waitFor(() =>

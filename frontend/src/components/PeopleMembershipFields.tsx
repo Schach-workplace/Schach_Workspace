@@ -1,5 +1,5 @@
 import { FieldSet } from '@/components/ui/field';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import type { MembershipDefaults, PeopleContext } from '../data/people';
 import { Field } from './UI';
@@ -29,67 +29,63 @@ export default function PeopleMembershipFields({
   return (
     <FieldSet className="form-grid plain-fieldset people-membership">
       <Field label="Company role">
-        <NativeSelect
+        <WorkspaceSelect
           disabled={disabled}
           value={value.role}
-          onChange={(e) => set('role', e.target.value)}
+          onValueChange={(selectedValue) => set('role', selectedValue)}
         >
           {disabled || !context ? (
-            <NativeSelectOption value={value.role}>Checking selected role…</NativeSelectOption>
+            <SelectOption value={value.role}>Checking selected role…</SelectOption>
           ) : (
             context.roles.map((r) => (
-              <NativeSelectOption key={r} value={r}>
+              <SelectOption key={r} value={r}>
                 {roleLabels[r] ?? r}
-              </NativeSelectOption>
+              </SelectOption>
             ))
           )}
-        </NativeSelect>
+        </WorkspaceSelect>
       </Field>
       <Field label="Department">
-        <NativeSelect
+        <WorkspaceSelect
           disabled={disabled}
           value={value.departmentId}
-          onChange={(e) => set('departmentId', e.target.value)}
+          onValueChange={(selectedValue) => set('departmentId', selectedValue)}
         >
           {disabled || !context ? (
-            <NativeSelectOption value={value.departmentId}>
-              Checking selected department…
-            </NativeSelectOption>
+            <SelectOption value={value.departmentId}>Checking selected department…</SelectOption>
           ) : (
             <>
-              <NativeSelectOption value="">No department</NativeSelectOption>
+              <SelectOption value="">No department</SelectOption>
               {context?.departments.map((d) => (
-                <NativeSelectOption key={d.id} value={d.id}>
+                <SelectOption key={d.id} value={d.id}>
                   {d.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
             </>
           )}
-        </NativeSelect>
+        </WorkspaceSelect>
       </Field>
       <Field label="Reporting manager">
-        <NativeSelect
+        <WorkspaceSelect
           disabled={disabled}
           value={value.managerId}
-          onChange={(e) => set('managerId', e.target.value)}
+          onValueChange={(selectedValue) => set('managerId', selectedValue)}
         >
           {disabled || !context ? (
-            <NativeSelectOption value={value.managerId}>
-              Checking selected manager…
-            </NativeSelectOption>
+            <SelectOption value={value.managerId}>Checking selected manager…</SelectOption>
           ) : (
             <>
-              <NativeSelectOption value="">No manager</NativeSelectOption>
+              <SelectOption value="">No manager</SelectOption>
               {context?.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <NativeSelectOption key={p.id} value={p.id}>
+                  <SelectOption key={p.id} value={p.id}>
                     {p.name} · {p.role}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
             </>
           )}
-        </NativeSelect>
+        </WorkspaceSelect>
       </Field>
       <Field label="Title">
         <Input value={value.title} maxLength={160} onChange={(e) => set('title', e.target.value)} />

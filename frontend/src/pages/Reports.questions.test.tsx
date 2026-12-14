@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { changeField, screen, within } from '../test/select';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ReportsPage } from './GoalsReports';
 import { WorkspaceChatLauncher } from '../components/ProjectChat';
@@ -89,7 +90,7 @@ it('blocks an unrecognized department until the user confirms a scope', async ()
   );
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: 'Which tasks are overdue in an unmatched department?' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -134,7 +135,7 @@ it('answers a typed question directly and loads a source outside the workspace t
   );
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: 'Which tasks are overdue?' },
   });
   fireEvent.keyDown(screen.getByLabelText('Type a question'), { key: 'Enter' });
@@ -172,7 +173,7 @@ it('keeps a locally matched question from widening an unsupported department sco
   );
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: `Which tasks are overdue in ${state.data!.departments[0].name}?` },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -192,10 +193,10 @@ it('answers routed wording directly and clears filters from the previous report'
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
   const department = screen.getByLabelText<HTMLSelectElement>('Department');
   const project = screen.getByLabelText<HTMLSelectElement>('Project');
-  fireEvent.change(department, { target: { value: state.data!.departments[0].id } });
-  fireEvent.change(project, { target: { value: state.data!.projects[0].id } });
+  changeField(department, { target: { value: state.data!.departments[0].id } });
+  changeField(project, { target: { value: state.data!.projects[0].id } });
   const question = 'What work is late?';
-  fireEvent.change(screen.getByLabelText('Type a question'), { target: { value: question } });
+  changeField(screen.getByLabelText('Type a question'), { target: { value: question } });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
 
   const report = screen.getByLabelText<HTMLSelectElement>('Report');
@@ -221,7 +222,7 @@ it('answers a department question using the named department', async () => {
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
   const department = state.data!.departments[0];
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: `Which tasks are overdue in ${department.name}?` },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -246,7 +247,7 @@ it('shows the deadlines report directly for a deadline question', async () => {
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: 'give me all deadline' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -270,27 +271,37 @@ it('keeps project chat follow-ups and task sources tied to the selected project'
         sources: [{ taskId: task.id, label: task.code, detail: 'Owner: Assigned owner' }],
       };
     if (path.endsWith('/reports/questions'))
-      return { ...result, intent: 'task_detail', detail: { blockerReason: 'Supplier confirmation', dependencies: [] } };
+      return {
+        ...result,
+        intent: 'task_detail',
+        detail: { blockerReason: 'Supplier confirmation', dependencies: [] },
+      };
     return { tasks: [] };
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Project chat' }));
   const [first, second] = state.data!.projects;
-  fireEvent.change(screen.getByLabelText('Project'), { target: { value: first.id } });
+  changeField(screen.getByLabelText('Project'), { target: { value: first.id } });
   fireEvent.click(screen.getByRole('button', { name: 'What is overdue?' }));
   expect(await screen.findByText('This project has one overdue task.')).toBeTruthy();
   const chat = screen.getByLabelText('Ask about this project');
-  fireEvent.change(chat, { target: { value: 'Who owns those?' } });
+  changeField(chat, { target: { value: 'Who owns those?' } });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
-  await waitFor(() => expect(screen.getAllByText('This project has one overdue task.')).toHaveLength(2));
+  await waitFor(() =>
+    expect(screen.getAllByText('This project has one overdue task.')).toHaveLength(2),
+  );
   expect(state.request).toHaveBeenLastCalledWith(
     expect.stringContaining(`/projects/${first.id}/chat`),
-    { method: 'POST', body: { question: 'Who owns those?', context: 'signed-context' }, signal: expect.any(AbortSignal) },
+    {
+      method: 'POST',
+      body: { question: 'Who owns those?', context: 'signed-context' },
+      signal: expect.any(AbortSignal),
+    },
   );
   fireEvent.click(screen.getAllByRole('button', { name: task.code })[0]);
   expect(await screen.findByText('Supplier confirmation', { exact: false })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
-  fireEvent.change(screen.getByLabelText('Project'), { target: { value: second.id } });
+  changeField(screen.getByLabelText('Project'), { target: { value: second.id } });
   expect(screen.queryByText('This project has one overdue task.')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'What is overdue?' }));
   expect(state.request).toHaveBeenLastCalledWith(
@@ -311,9 +322,11 @@ it('stops a pending chat request and restores the question for retry', async () 
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Project chat' }));
-  fireEvent.change(screen.getByLabelText('Project'), { target: { value: state.data!.projects[0].id } });
-  const question = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Ask about this project' });
-  fireEvent.change(question, { target: { value: 'Which tasks are pending?' } });
+  changeField(screen.getByLabelText('Project'), { target: { value: state.data!.projects[0].id } });
+  const question = screen.getByRole<HTMLTextAreaElement>('textbox', {
+    name: 'Ask about this project',
+  });
+  changeField(question, { target: { value: 'Which tasks are pending?' } });
   fireEvent.keyDown(question, { key: 'Enter' });
   const [, { signal }] = state.request.mock.calls.find(([path]) => path.endsWith('/chat'))!;
   expect(screen.getByText('Checking records…')).toBeTruthy();
@@ -347,7 +360,7 @@ it('finds a person by surname and sends the selected directory entry with the qu
   const composer = await screen.findByRole<HTMLTextAreaElement>('textbox', {
     name: 'Ask about Workspace',
   });
-  fireEvent.change(composer, { target: { value: 'What is @nai' } });
+  changeField(composer, { target: { value: 'What is @nai' } });
   const options = within(screen.getByRole('listbox', { name: 'People suggestions' }));
   expect(options.getAllByRole('option')).toHaveLength(2);
   fireEvent.keyDown(composer, { key: 'ArrowDown' });
@@ -356,7 +369,7 @@ it('finds a person by surname and sends the selected directory entry with the qu
   expect(composer.value).toBe('What is @Ananya Nair ');
   expect(screen.queryByRole('listbox')).toBeNull();
   expect(state.request.mock.calls.some(([path]) => path.endsWith('/chat'))).toBe(false);
-  fireEvent.change(composer, { target: { value: composer.value + 'task are on going' } });
+  changeField(composer, { target: { value: composer.value + 'task are on going' } });
   fireEvent.keyDown(composer, { key: 'Enter' });
   expect(state.request).toHaveBeenLastCalledWith(
     expect.stringMatching(/\/chat$/),
@@ -388,17 +401,17 @@ it('starts a fresh Workspace chat after close and aborts the previous request', 
   fireEvent.click(launch);
   await screen.findByRole('textbox', { name: 'Ask about Workspace' });
   const dialog = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
-  fireEvent.change(dialog.getByRole('combobox', { name: 'Scope' }), {
+  changeField(dialog.getByRole('combobox', { name: 'Scope' }), {
     target: { value: data.projects[0].id },
   });
   const scoped = within(await screen.findByRole('dialog', { name: 'Workspace chat' }));
   const projectComposer = scoped.getByRole('textbox', { name: 'Ask about this project' });
-  fireEvent.change(projectComposer, { target: { value: 'First question' } });
+  changeField(projectComposer, { target: { value: 'First question' } });
   fireEvent.keyDown(projectComposer, { key: 'Enter' });
   await scoped.findByText('Fixture response');
-  fireEvent.change(projectComposer, { target: { value: 'Follow-up question' } });
+  changeField(projectComposer, { target: { value: 'Follow-up question' } });
   fireEvent.keyDown(projectComposer, { key: 'Enter' });
-  fireEvent.change(projectComposer, { target: { value: 'Unsent draft' } });
+  changeField(projectComposer, { target: { value: 'Unsent draft' } });
   const requests = () => state.request.mock.calls.filter(([path]) => path.endsWith('/chat'));
   const followUp = requests().at(-1)![1];
   expect(followUp.body.context).toBe('prior-context');
@@ -414,7 +427,7 @@ it('starts a fresh Workspace chat after close and aborts the previous request', 
   expect(reopened.queryByText('Late reply')).toBeNull();
 
   const newComposer = reopened.getByRole('textbox');
-  fireEvent.change(newComposer, { target: { value: 'Fresh question' } });
+  changeField(newComposer, { target: { value: 'Fresh question' } });
   fireEvent.keyDown(newComposer, { key: 'Enter' });
   expect(requests().at(-1)![1].body).toEqual({ question: 'Fresh question' });
   await reopened.findByText('Fixture response');
@@ -434,7 +447,7 @@ it.each([
   });
   mount();
   fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
-  fireEvent.change(screen.getByLabelText('Type a question'), {
+  changeField(screen.getByLabelText('Type a question'), {
     target: { value: 'An unfamiliar report request' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
@@ -462,7 +475,7 @@ it.each(['wording', 'access scope'] as const)(
     const rerender = mount();
     fireEvent.click(await screen.findByRole('button', { name: 'Ask about tasks' }));
     const wording = screen.getByLabelText<HTMLInputElement>('Type a question');
-    fireEvent.change(wording, { target: { value: 'What work is late?' } });
+    changeField(wording, { target: { value: 'What work is late?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }));
     const [, { signal }] = state.request.mock.calls.find(([path]) => path.endsWith('/route'))!;
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Run report' }).disabled).toBe(
@@ -470,7 +483,7 @@ it.each(['wording', 'access scope'] as const)(
     );
 
     if (change === 'wording') {
-      fireEvent.change(wording, { target: { value: 'A different question' } });
+      changeField(wording, { target: { value: 'A different question' } });
     } else {
       state.data = { ...state.data!, readBasis: 'new-scope' };
       rerender();

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as React from 'react';
 const h = vi.hoisted(() => ({ execute: vi.fn() }));
@@ -52,11 +53,11 @@ it('leaves a suggested full payment unselected until the user reviews it and giv
   render(<FinanceReconciliation />);
   const match = screen.getByRole('button', { name: 'Match full recorded payment' });
   expect(match.hasAttribute('disabled')).toBe(true);
-  fireEvent.change(screen.getByLabelText('Recorded paid expense'), {
+  changeField(screen.getByLabelText('Recorded paid expense'), {
     target: { value: 'expense' },
   });
   expect(match.hasAttribute('disabled')).toBe(true);
-  fireEvent.change(screen.getByLabelText('Accounting review reason'), {
+  changeField(screen.getByLabelText('Accounting review reason'), {
     target: { value: 'Reviewed fictional payment record' },
   });
   expect(match.hasAttribute('disabled')).toBe(false);

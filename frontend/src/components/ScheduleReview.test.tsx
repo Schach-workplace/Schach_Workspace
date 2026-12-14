@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { it, expect, vi, afterEach } from 'vitest';
 import ScheduleReview from './ScheduleReview';
 import sample from '../data/sample.json';
@@ -69,7 +70,7 @@ it('requires a row reason, previews without applying, then explicitly confirms',
   expect(screen.getByRole('button', { name: 'Preview schedule' }).hasAttribute('disabled')).toBe(
     true,
   );
-  fireEvent.change(screen.getByLabelText('Reason: Work'), { target: { value: 'Reviewed delay' } });
+  changeField(screen.getByLabelText('Reason: Work'), { target: { value: 'Reviewed delay' } });
   fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
   await screen.findByText(/Proposed:.*2026-10-22/);
   expect(state.execute).toHaveBeenCalledTimes(1);
@@ -89,7 +90,7 @@ it('freezes task and prerequisite versions on the first method edit across remou
   } as any;
   const context = { projects: [], milestones: [], sources: [{ id: 'source-m8', version: 3 }] };
   const first = render(<ScheduleReview tasks={[task]} context={context} />);
-  fireEvent.change(screen.getByLabelText('Schedule method'), {
+  changeField(screen.getByLabelText('Schedule method'), {
     target: { value: 'calendar_day_shift' },
   });
   first.unmount();
@@ -99,7 +100,7 @@ it('freezes task and prerequisite versions on the first method edit across remou
       context={{ ...context, sources: [{ id: 'source-m8', version: 99 }] }}
     />,
   );
-  fireEvent.change(screen.getByLabelText('Reason: Captured task'), {
+  changeField(screen.getByLabelText('Reason: Captured task'), {
     target: { value: 'Explicit later reason' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));

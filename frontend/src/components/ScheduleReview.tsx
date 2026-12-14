@@ -1,5 +1,5 @@
 import { Card } from '@/components/ui/card';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Input } from '@/components/ui/input';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
@@ -243,19 +243,17 @@ export default function ScheduleReview({
         <>
           <div className="form-grid">
             <Field label="Schedule method">
-              <NativeSelect
+              <WorkspaceSelect
                 value={method}
-                onChange={(e) => {
+                onValueChange={(selectedValue) => {
                   freezeInspected();
-                  setMethod(e.target.value as typeof method);
+                  setMethod(selectedValue as typeof method);
                 }}
                 disabled={!!previewAction.attempt}
               >
-                <NativeSelectOption value="manual">Manual reviewed dates</NativeSelectOption>
-                <NativeSelectOption value="calendar_day_shift">
-                  Company-calendar day shift
-                </NativeSelectOption>
-              </NativeSelect>
+                <SelectOption value="manual">Manual reviewed dates</SelectOption>
+                <SelectOption value="calendar_day_shift">Company-calendar day shift</SelectOption>
+              </WorkspaceSelect>
             </Field>
             {method === 'calendar_day_shift' && (
               <Field label="Signed day offset" hint="Negative moves earlier, positive later.">
@@ -342,15 +340,15 @@ export default function ScheduleReview({
                         />
                       </RowField>
                       <RowField label="Deadline mode" title={title}>
-                        <NativeSelect
+                        <WorkspaceSelect
                           value={r.deadlineMode}
-                          onChange={(e) => update(r.taskId, 'deadlineMode', e.target.value)}
+                          onValueChange={(selectedValue) =>
+                            update(r.taskId, 'deadlineMode', selectedValue)
+                          }
                         >
-                          <NativeSelectOption value="all_day">All day</NativeSelectOption>
-                          <NativeSelectOption value="timed">
-                            Timed with explicit offset
-                          </NativeSelectOption>
-                        </NativeSelect>
+                          <SelectOption value="all_day">All day</SelectOption>
+                          <SelectOption value="timed">Timed with explicit offset</SelectOption>
+                        </WorkspaceSelect>
                       </RowField>
                       {r.deadlineMode === 'timed' && (
                         <>
@@ -376,20 +374,20 @@ export default function ScheduleReview({
                           </RowField>
                           {candidates.length > 1 && (
                             <RowField label="Repeated time offset" title={title}>
-                              <NativeSelect
+                              <WorkspaceSelect
                                 value={fold[r.taskId] ?? ''}
-                                onChange={(e) => {
+                                onValueChange={(selectedValue) => {
                                   freezeInspected();
-                                  setFold((v) => ({ ...v, [r.taskId]: e.target.value }));
+                                  setFold((v) => ({ ...v, [r.taskId]: selectedValue }));
                                 }}
                               >
-                                <NativeSelectOption value="">Choose an instant</NativeSelectOption>
+                                <SelectOption value="">Choose an instant</SelectOption>
                                 {candidates.map((c) => (
-                                  <NativeSelectOption key={c} value={c}>
+                                  <SelectOption key={c} value={c}>
                                     {c}
-                                  </NativeSelectOption>
+                                  </SelectOption>
                                 ))}
-                              </NativeSelect>
+                              </WorkspaceSelect>
                             </RowField>
                           )}
                         </>

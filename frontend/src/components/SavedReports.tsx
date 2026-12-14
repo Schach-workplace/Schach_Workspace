@@ -4,7 +4,7 @@ import { Badge } from '@/components/ui/badge';
 import { FieldSet } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { useConfirmation } from './ConfirmationDialog';
 import { useEffect, useState } from 'react';
 import OrphanReports from './OrphanReports';
@@ -310,39 +310,35 @@ function DefinitionForm({
         <div className="form-grid">
           <Label>
             Saved period
-            <NativeSelect
+            <WorkspaceSelect
               value={config.periodRule}
-              onChange={(e) =>
+              onValueChange={(selectedValue) =>
                 edit({
-                  periodRule: e.target.value as SavedConfiguration['periodRule'],
+                  periodRule: selectedValue as SavedConfiguration['periodRule'],
                   from: '',
                   to: '',
                 })
               }
             >
-              <NativeSelectOption value="fixed">Fixed dates</NativeSelectOption>
-              <NativeSelectOption value="previous_week">Previous completed week</NativeSelectOption>
-              <NativeSelectOption value="previous_month">
-                Previous completed month
-              </NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="fixed">Fixed dates</SelectOption>
+              <SelectOption value="previous_week">Previous completed week</SelectOption>
+              <SelectOption value="previous_month">Previous completed month</SelectOption>
+            </WorkspaceSelect>
           </Label>
           <Label>
             Saved timezone policy
-            <NativeSelect
+            <WorkspaceSelect
               value={config.timezonePolicy}
-              onChange={(e) =>
+              onValueChange={(selectedValue) =>
                 edit({
-                  timezonePolicy: e.target.value as SavedConfiguration['timezonePolicy'],
-                  reportZone: e.target.value === 'explicit' ? data.company.timezone : '',
+                  timezonePolicy: selectedValue as SavedConfiguration['timezonePolicy'],
+                  reportZone: selectedValue === 'explicit' ? data.company.timezone : '',
                 })
               }
             >
-              <NativeSelectOption value="company_at_resolution">
-                Company zone at resolution
-              </NativeSelectOption>
-              <NativeSelectOption value="explicit">Explicit IANA zone</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="company_at_resolution">Company zone at resolution</SelectOption>
+              <SelectOption value="explicit">Explicit IANA zone</SelectOption>
+            </WorkspaceSelect>
           </Label>
           {config.timezonePolicy === 'explicit' && (
             <Label>
@@ -376,26 +372,26 @@ function DefinitionForm({
               {(['ownerId', 'departmentId', 'projectId'] as const).map((field, index) => (
                 <Label key={field}>
                   Saved {['owner', 'department', 'project'][index]} filter
-                  <NativeSelect
+                  <WorkspaceSelect
                     value={config.filters[field]}
-                    onChange={(e) =>
-                      edit({ filters: { ...config.filters, [field]: e.target.value } })
+                    onValueChange={(selectedValue) =>
+                      edit({ filters: { ...config.filters, [field]: selectedValue } })
                     }
                   >
-                    <NativeSelectOption value="">
+                    <SelectOption value="">
                       All authorized {['owners', 'departments', 'projects'][index]}
-                    </NativeSelectOption>
+                    </SelectOption>
                     {(index === 0
                       ? data.people.filter((p) => p.active)
                       : index === 1
                         ? data.departments
                         : data.projects
                     ).map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Label>
               ))}
             </div>

@@ -26,14 +26,14 @@
   min-width: 0;
 }
 .connect-conversion input:not([type='checkbox']),
-.connect-conversion select,
+.connect-conversion button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .connect-workflow input:not([type='checkbox']),
-.connect-workflow select,
+.connect-workflow button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .connect-workflow textarea,
 .connect-structured input:not([type='checkbox']),
-.connect-structured select,
+.connect-structured button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .connect-structured textarea,
-.connect-settings select {
+.connect-settings button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   font-size: 12px;
   font-weight: 400;
   color: #344054;
@@ -53,11 +53,7 @@
   margin: 1px 0 0;
   accent-color: var(--orange);
 }
-.connect-conversion :is(input, select, textarea):focus-visible,
-.connect-workflow :is(input, select, textarea):focus-visible,
-.connect-structured :is(input, select, textarea):focus-visible,
-.connect-settings :is(select):focus-visible,
-.connect-daily :is(input):focus-visible {
+.connect-conversion :is(input, button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]), textarea):focus-visible, .connect-workflow :is(input, button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]), textarea):focus-visible, .connect-structured :is(input, button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]), textarea):focus-visible, .connect-settings :is(button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"])):focus-visible, .connect-daily :is(input):focus-visible {
   border-color: #f1a36e;
   box-shadow: 0 0 0 3px #f9731620;
 }
@@ -649,7 +645,7 @@
   font-weight: 600;
   color: #344054;
 }
-.connect-dialog-body .connect-policy select {
+.connect-dialog-body .connect-policy button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   font-size: 12px;
   color: #344054;
 }

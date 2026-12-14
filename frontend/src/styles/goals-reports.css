@@ -489,10 +489,6 @@
 .goal-metadata-form .field {
   margin-bottom: 15px;
 }
-.goal-metadata-form select[multiple] {
-  min-height: 140px;
-  padding: 6px;
-}
 .goal-metadata-form .notice {
   margin-bottom: 14px;
 }
@@ -654,7 +650,7 @@
   color: #475467;
   margin-bottom: 0;
 }
-.historical-reports .report-controls select,
+.historical-reports .report-controls button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]),
 .historical-reports .report-controls input {
   width: 100%;
 }
@@ -718,7 +714,7 @@
   font-size: 11px;
   color: #475467;
 }
-.report-drilldown .section-header select {
+.report-drilldown .section-header button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   min-width: 190px;
 }
 .report-fact-list {
@@ -869,7 +865,7 @@
   color: #475467;
 }
 .saved-reports fieldset input:not([type='checkbox']),
-.saved-reports fieldset select {
+.saved-reports fieldset button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
   width: 100%;
   font-size: 12px;
 }
@@ -1088,7 +1084,7 @@
     margin: 12px 16px 0;
   }
   .report-drilldown .section-header label,
-  .report-drilldown .section-header select {
+  .report-drilldown .section-header button:where([data-slot="select-trigger"], [data-slot="multi-select-trigger"]) {
     width: 100%;
     flex-direction: column;
     align-items: stretch;

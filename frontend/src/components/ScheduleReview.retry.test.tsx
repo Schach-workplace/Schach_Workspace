@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, it, vi, expect } from 'vitest';
 import ScheduleReview from './ScheduleReview';
@@ -61,8 +62,8 @@ it('recovers and displays the exact original proposal after unknown confirmation
     </QueryClientProvider>
   );
   let v = render(view());
-  fireEvent.change(screen.getByLabelText('Reason: Work'), { target: { value: 'Reviewed delay' } });
-  fireEvent.change(screen.getByLabelText('Due date: Work'), { target: { value: '2026-10-22' } });
+  changeField(screen.getByLabelText('Reason: Work'), { target: { value: 'Reviewed delay' } });
+  changeField(screen.getByLabelText('Due date: Work'), { target: { value: '2026-10-22' } });
   fireEvent.click(screen.getByText('Preview schedule'));
   await screen.findByText(/Proposed:.*2026-10-22/);
   fireEvent.click(screen.getByText('Confirm reviewed schedule'));

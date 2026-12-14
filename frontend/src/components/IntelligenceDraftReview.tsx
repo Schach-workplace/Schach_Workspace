@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IntelligenceJob } from '../data/intelligence';
 import { expenseLabels } from '../../../shared/finance/labels';
@@ -298,36 +298,36 @@ export default function IntelligenceDraftReview({
             <Fragment key={JSON.stringify([scope, inspected.binding, retirement, sourceDenied])}>
               <Label>
                 Source anchor
-                <NativeSelect
+                <WorkspaceSelect
                   aria-label="Source anchor"
                   value={authored.anchorMessageId}
                   disabled={!job}
-                  onChange={(e) => write('anchorMessageId', e.target.value)}
+                  onValueChange={(selectedValue) => write('anchorMessageId', selectedValue)}
                 >
-                  <NativeSelectOption value="">Choose selected message</NativeSelectOption>
+                  <SelectOption value="">Choose selected message</SelectOption>
                   {job?.publication?.sources.map((s, i) => (
-                    <NativeSelectOption key={s.messageId} value={s.messageId}>
+                    <SelectOption key={s.messageId} value={s.messageId}>
                       Selected message {i + 1} (revision {s.revision})
-                    </NativeSelectOption>
+                    </SelectOption>
                   ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Label>
               {kind === 'task' && (
                 <Label>
                   Instruction action
-                  <NativeSelect
+                  <WorkspaceSelect
                     aria-label="Instruction action"
                     value={authored.actionId}
                     disabled={!job || !actions.ready}
-                    onChange={(e) => write('actionId', e.target.value)}
+                    onValueChange={(selectedValue) => write('actionId', selectedValue)}
                   >
-                    <NativeSelectOption value="">Choose supported action</NativeSelectOption>
+                    <SelectOption value="">Choose supported action</SelectOption>
                     {actionOptions.map((a) => (
-                      <NativeSelectOption key={a.id} value={a.id}>
+                      <SelectOption key={a.id} value={a.id}>
                         {a.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                  </NativeSelect>
+                  </WorkspaceSelect>
                 </Label>
               )}
             </Fragment>
@@ -335,21 +335,21 @@ export default function IntelligenceDraftReview({
           {(['ownerId', 'reviewerId'] as const).map((key) => (
             <Label key={key}>
               {key === 'ownerId' ? 'Owner' : 'Independent reviewer'}
-              <NativeSelect
+              <WorkspaceSelect
                 aria-label={key === 'ownerId' ? 'Intelligence owner' : 'Intelligence reviewer'}
                 value={authored[key]}
-                onChange={(e) => write(key, e.target.value)}
+                onValueChange={(selectedValue) => write(key, selectedValue)}
               >
-                <NativeSelectOption value="">Choose explicitly</NativeSelectOption>
+                <SelectOption value="">Choose explicitly</SelectOption>
                 {job &&
                   w.data?.people
                     .filter((p) => p.active)
                     .map((p) => (
-                      <NativeSelectOption key={p.id} value={p.id}>
+                      <SelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           ))}
           <Label>
@@ -363,36 +363,36 @@ export default function IntelligenceDraftReview({
           </Label>
           <Label>
             Department
-            <NativeSelect
+            <WorkspaceSelect
               value={authored.departmentId}
-              onChange={(e) => write('departmentId', e.target.value)}
+              onValueChange={(selectedValue) => write('departmentId', selectedValue)}
             >
-              <NativeSelectOption value="">Choose department</NativeSelectOption>
+              <SelectOption value="">Choose department</SelectOption>
               {job &&
                 w.data?.departments.map((d) => (
-                  <NativeSelectOption key={d.id} value={d.id}>
+                  <SelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
           {kind === 'expense' && (
             <>
               <Label>
                 Category
-                <NativeSelect
+                <WorkspaceSelect
                   value={authored.categoryId}
-                  onChange={(e) => write('categoryId', e.target.value)}
+                  onValueChange={(selectedValue) => write('categoryId', selectedValue)}
                 >
-                  <NativeSelectOption value="">Choose category</NativeSelectOption>
+                  <SelectOption value="">Choose category</SelectOption>
                   {w.data?.expenseCategories
                     .filter((c) => c.active)
                     .map((c) => (
-                      <NativeSelectOption key={c.id} value={c.id}>
+                      <SelectOption key={c.id} value={c.id}>
                         {c.name}
-                      </NativeSelectOption>
+                      </SelectOption>
                     ))}
-                </NativeSelect>
+                </WorkspaceSelect>
               </Label>
               {(['vendor', 'amount', 'currency', 'expenseDate'] as const).map((key) => (
                 <Label key={key}>

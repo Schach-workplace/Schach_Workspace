@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   store: {} as any,
@@ -98,8 +99,8 @@ it('reopens frozen match and reversal after each real effect and lost ACK despit
     }),
   };
   let mounted = render(<FinanceReconciliation />);
-  fireEvent.change(screen.getByLabelText('Recorded paid expense'), { target: { value: 'paid' } });
-  fireEvent.change(screen.getByLabelText('Accounting review reason'), {
+  changeField(screen.getByLabelText('Recorded paid expense'), { target: { value: 'paid' } });
+  changeField(screen.getByLabelText('Accounting review reason'), {
     target: { value: 'Reviewed full fictional paid amount' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Match full recorded payment' }));
@@ -112,7 +113,7 @@ it('reopens frozen match and reversal after each real effect and lost ACK despit
   await vi.waitFor(() => expect(h.posts).toHaveLength(2));
   expect(h.posts[1]).toEqual(h.posts[0]);
   expect(h.matchEffects).toBe(1);
-  fireEvent.change(screen.getByLabelText('Reversal reason'), {
+  changeField(screen.getByLabelText('Reversal reason'), {
     target: { value: 'Reviewed fictional reversal preserves payment' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Unmatch reviewed association' }));

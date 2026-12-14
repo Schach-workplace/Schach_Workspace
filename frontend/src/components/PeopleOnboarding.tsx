@@ -1,6 +1,6 @@
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { FieldSet, FieldLegend } from '@/components/ui/field';
 import PeopleProjection from './PeopleProjection';
@@ -254,11 +254,11 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
               {
                 <>
                   <Field label="Onboarding preset">
-                    <NativeSelect
+                    <WorkspaceSelect
                       value={draft.presetId ?? ''}
-                      onChange={(e) => {
+                      onValueChange={(selectedValue) => {
                         change();
-                        const p = presets.data?.items.find((p) => p.id === e.target.value);
+                        const p = presets.data?.items.find((p) => p.id === selectedValue);
                         setDraft({
                           ...draft,
                           presetId: p?.id,
@@ -276,15 +276,15 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                         });
                       }}
                     >
-                      <NativeSelectOption value="">Manual access choices</NativeSelectOption>
+                      <SelectOption value="">Manual access choices</SelectOption>
                       {presets.data?.items
                         .filter((p) => !p.archived)
                         .map((p) => (
-                          <NativeSelectOption key={p.id} value={p.id}>
+                          <SelectOption key={p.id} value={p.id}>
                             {p.name}
-                          </NativeSelectOption>
+                          </SelectOption>
                         ))}
-                    </NativeSelect>
+                    </WorkspaceSelect>
                   </Field>
                   <MembershipFields
                     value={draft.membership}
@@ -384,20 +384,20 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                         />
                       </Field>
                       <Field label={'Project ' + (index + 1)}>
-                        <NativeSelect
+                        <WorkspaceSelect
                           value={task.projectId ?? ''}
-                          onChange={(e) => {
-                            const p = projects.data?.projects.find((p) => p.id === e.target.value);
+                          onValueChange={(selectedValue) => {
+                            const p = projects.data?.projects.find((p) => p.id === selectedValue);
                             update({ projectId: p?.id, expectedProjectVersion: p?.version });
                           }}
                         >
-                          <NativeSelectOption value="">No project</NativeSelectOption>
+                          <SelectOption value="">No project</SelectOption>
                           {projects.data?.projects.map((p) => (
-                            <NativeSelectOption key={p.id} value={p.id}>
+                            <SelectOption key={p.id} value={p.id}>
                               {p.name}
-                            </NativeSelectOption>
+                            </SelectOption>
                           ))}
-                        </NativeSelect>
+                        </WorkspaceSelect>
                       </Field>
                       {(['ownerId', 'reviewerId'] as const).map((field) => (
                         <Field
@@ -406,25 +406,23 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                             (field === 'ownerId' ? 'Owner ' : 'Independent reviewer ') + (index + 1)
                           }
                         >
-                          <NativeSelect
+                          <WorkspaceSelect
                             value={String(task.fields[field] ?? '')}
-                            onChange={(e) =>
-                              update({ fields: { ...task.fields, [field]: e.target.value } })
+                            onValueChange={(selectedValue) =>
+                              update({ fields: { ...task.fields, [field]: selectedValue } })
                             }
                           >
-                            <NativeSelectOption value="">
-                              Use reviewed template default
-                            </NativeSelectOption>
+                            <SelectOption value="">Use reviewed template default</SelectOption>
                             {context.data?.people
                               .filter(
                                 (p) => p.active && (field !== 'reviewerId' || p.role !== 'viewer'),
                               )
                               .map((p) => (
-                                <NativeSelectOption key={p.id} value={p.id}>
+                                <SelectOption key={p.id} value={p.id}>
                                   {p.name}
-                                </NativeSelectOption>
+                                </SelectOption>
                               ))}
-                          </NativeSelect>
+                          </WorkspaceSelect>
                         </Field>
                       ))}
                     </div>

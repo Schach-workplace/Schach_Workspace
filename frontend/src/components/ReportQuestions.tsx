@@ -10,7 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Card } from '@/components/ui/card';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { metricValue } from '../../../shared/reports/types';
@@ -648,16 +648,16 @@ export default function ReportQuestions({
         <div className="report-question-filters">
           <Label>
             Report
-            <NativeSelect
+            <WorkspaceSelect
               value={selection}
-              onChange={(event) => choose(event.target.value as ReportQuestionSelection)}
+              onValueChange={(selectedValue) => choose(selectedValue as ReportQuestionSelection)}
             >
               {options.map((option) => (
-                <NativeSelectOption key={option.value} value={option.value}>
+                <SelectOption key={option.value} value={option.value}>
                   {option.label}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
+            </WorkspaceSelect>
           </Label>
           {selection === 'task_detail' && (
             <Label>
@@ -676,19 +676,19 @@ export default function ReportQuestions({
           {(selection === 'project_status' || (dims && fields.includes('projectId'))) && (
             <Label>
               Project
-              <NativeSelect
+              <WorkspaceSelect
                 value={project}
                 required={selection === 'project_status'}
-                onChange={(event) => {
+                onValueChange={(selectedValue) => {
                   clear();
-                  setProject(event.target.value);
+                  setProject(selectedValue);
                 }}
               >
-                <NativeSelectOption value="">
+                <SelectOption value="">
                   {selection === 'project_status' ? 'Choose a project' : 'All visible projects'}
-                </NativeSelectOption>
+                </SelectOption>
                 {data.projects.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
+                  <SelectOption key={item.id} value={item.id}>
                     {data.projects.some(
                       (other) =>
                         other.id !== item.id &&
@@ -696,48 +696,48 @@ export default function ReportQuestions({
                     )
                       ? `${item.name} · ${data.departments.find((d) => d.id === item.departmentId)?.name ?? 'No department'} · ${item.id.slice(-8)}`
                       : item.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           )}
           {dims && fields.includes('departmentId') && (
             <Label>
               Department
-              <NativeSelect
+              <WorkspaceSelect
                 value={department}
-                onChange={(event) => {
+                onValueChange={(selectedValue) => {
                   clear();
-                  setDepartment(event.target.value);
-                  if (event.target.value && clarification === 'department') setClarification(null);
+                  setDepartment(selectedValue);
+                  if (selectedValue && clarification === 'department') setClarification(null);
                 }}
               >
-                <NativeSelectOption value="">All visible departments</NativeSelectOption>
+                <SelectOption value="">All visible departments</SelectOption>
                 {data.departments.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
+                  <SelectOption key={item.id} value={item.id}>
                     {item.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           )}
           {dims && fields.includes('ownerId') && (
             <Label>
               Owner
-              <NativeSelect
+              <WorkspaceSelect
                 value={owner}
-                onChange={(event) => {
+                onValueChange={(selectedValue) => {
                   clear();
-                  setOwner(event.target.value);
+                  setOwner(selectedValue);
                 }}
               >
-                <NativeSelectOption value="">All visible owners</NativeSelectOption>
+                <SelectOption value="">All visible owners</SelectOption>
                 {data.people.map((item) => (
-                  <NativeSelectOption key={item.id} value={item.id}>
+                  <SelectOption key={item.id} value={item.id}>
                     {item.name}
-                  </NativeSelectOption>
+                  </SelectOption>
                 ))}
-              </NativeSelect>
+              </WorkspaceSelect>
             </Label>
           )}
           {showDates && (

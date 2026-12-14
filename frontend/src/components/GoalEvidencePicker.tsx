@@ -1,4 +1,4 @@
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useGoalRead, type GoalEvidenceInput } from '../data/goals';
@@ -76,47 +76,47 @@ export default function GoalEvidencePicker({
         audience.
       </p>
       <Field label="Evidence kind">
-        <NativeSelect
+        <WorkspaceSelect
           disabled={!editable}
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value as typeof kind);
+          onValueChange={(selectedValue) => {
+            setKind(selectedValue as typeof kind);
             setParent('');
             setSelected(undefined);
           }}
         >
-          <NativeSelectOption value="task">Task</NativeSelectOption>
-          <NativeSelectOption value="task_comment">Task comment</NativeSelectOption>
-          <NativeSelectOption value="message">Message</NativeSelectOption>
-          <NativeSelectOption value="report_snapshot">My historical report</NativeSelectOption>
-        </NativeSelect>
+          <SelectOption value="task">Task</SelectOption>
+          <SelectOption value="task_comment">Task comment</SelectOption>
+          <SelectOption value="message">Message</SelectOption>
+          <SelectOption value="report_snapshot">My historical report</SelectOption>
+        </WorkspaceSelect>
       </Field>
       {(kind === 'task_comment' || kind === 'message') && (
         <Field label={kind === 'message' ? 'Conversation' : 'Comment task'}>
-          <NativeSelect
+          <WorkspaceSelect
             disabled={!editable}
             value={parent}
-            onChange={(e) => {
-              setParent(e.target.value);
+            onValueChange={(selectedValue) => {
+              setParent(selectedValue);
               setSelected(undefined);
             }}
           >
-            <NativeSelectOption value="">Choose a currently readable source</NativeSelectOption>
+            <SelectOption value="">Choose a currently readable source</SelectOption>
             {kind === 'message' &&
               conversations.ready &&
               conversations.data?.conversations.map((c) => (
-                <NativeSelectOption key={c.id} value={c.id}>
+                <SelectOption key={c.id} value={c.id}>
                   {c.title}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
             {kind === 'task_comment' &&
               tasks.ready &&
               tasks.data?.options.map((t) => (
-                <NativeSelectOption key={t.sourceId} value={t.sourceId}>
+                <SelectOption key={t.sourceId} value={t.sourceId}>
                   {t.label}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-          </NativeSelect>
+          </WorkspaceSelect>
         </Field>
       )}
       {!editable || !options.ready ? (

@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
+import { chooseOption, changeField, screen, within } from './test/select';
 // DOM workflow coverage. These tests do not verify browser layout.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -95,8 +96,7 @@ describe('finance workflows (DOM simulation)', () => {
     await actor.type(within(dialog).getByLabelText('Vendor / payee'), 'Rail travel provider');
     await actor.type(within(dialog).getByLabelText(/^Amount/), '1234.56');
     const category = within(dialog).getByLabelText('Expense category') as HTMLSelectElement;
-    const travel = Array.from(category.options).find((option) => option.text === 'Travel')!;
-    await actor.selectOptions(category, travel.value);
+    chooseOption(category, /^Travel$/);
     await actor.type(
       within(dialog).getByLabelText(/^Receipt exception reason \(optional\)/),
       'The original ticket was retained by the project client.',
@@ -130,7 +130,10 @@ describe('finance workflows (DOM simulation)', () => {
       'c-schach',
       'u-founder',
       `/projects/${task.projectId}`,
-      { departmentId: '',version:data.projects.find(p=>p.id===task.projectId)?.version??1 },
+      {
+        departmentId: '',
+        version: data.projects.find((p) => p.id === task.projectId)?.version ?? 1,
+      },
       'PATCH',
     );
     await openFinance('member@schach.demo');
@@ -140,7 +143,7 @@ describe('finance workflows (DOM simulation)', () => {
     await actor.type(within(dialog).getByLabelText('Expense title'), 'Department task expense');
     await actor.type(within(dialog).getByLabelText('Vendor / payee'), 'Department task supplier');
     await actor.type(within(dialog).getByLabelText(/^Amount/), '20.00');
-    await actor.selectOptions(within(dialog).getByLabelText(/^Related task/), task.id);
+    chooseOption(within(dialog).getByLabelText(/^Related task/), task.id);
     await actor.click(within(dialog).getByRole('button', { name: 'Save draft' }));
     await waitFor(async () => {
       const saved = (await demo.readDemoWorkspace('c-schach', 'u-member')).expenses.find(
@@ -211,10 +214,7 @@ describe('finance workflows (DOM simulation)', () => {
     });
     await openFinance();
     const actor = userEvent.setup();
-    await actor.selectOptions(
-      screen.getByRole('combobox', { name: 'Financial year' }),
-      String(year),
-    );
+    chooseOption(screen.getByRole('combobox', { name: 'Financial year' }), String(year));
     await actor.click(screen.getByRole('button', { name: /Independent payment workflow expense/ }));
     const dialog = await screen.findByRole('dialog');
     await actor.click(within(dialog).getByRole('button', { name: 'Review & approve' }));
@@ -285,14 +285,16 @@ describe('finance workflows (DOM simulation)', () => {
     const submit = dialog.getByRole<HTMLButtonElement>('button', { name: 'Submit for approval' });
     expect(submit.disabled).toBe(true);
 
-    fireEvent.change(input, {
+    changeField(input, {
       target: { files: [new File(['unsupported'], 'receipt.heic', { type: 'image/heic' })] },
     });
     expect((await section.findByRole('alert')).textContent).toContain('Supported receipts');
     expect(submit.disabled).toBe(true);
 
-    fireEvent.change(input, {
-      target: { files: [new File(['Fictional QA receipt'], 'receipt.txt', { type: 'text/plain' })] },
+    changeField(input, {
+      target: {
+        files: [new File(['Fictional QA receipt'], 'receipt.txt', { type: 'text/plain' })],
+      },
     });
     await section.findByRole('button', { name: 'Download receipt.txt' });
     await waitFor(() => expect(submit.disabled).toBe(false));
@@ -338,7 +340,7 @@ describe('finance workflows (DOM simulation)', () => {
     );
     const dialog = await screen.findByRole('dialog');
     await actor.click(within(dialog).getByRole('button', { name: 'Review & approve' }));
-    fireEvent.change(screen.getByLabelText('Upload expense receipt'), {
+    changeField(screen.getByLabelText('Upload expense receipt'), {
       target: {
         files: [
           new File(['Supplier receipt: travel, INR 28.00'], 'travel-receipt.txt', {
@@ -396,17 +398,14 @@ describe('finance workflows (DOM simulation)', () => {
       ) + 1;
     await openFinance();
     const actor = userEvent.setup();
-    await actor.selectOptions(
-      screen.getByRole('combobox', { name: 'Financial year' }),
-      String(year),
-    );
+    chooseOption(screen.getByRole('combobox', { name: 'Financial year' }), String(year));
     await actor.click(screen.getByRole('button', { name: 'Set budget' }));
     let dialog = await screen.findByRole('dialog');
     await actor.type(
       within(dialog).getByLabelText('Budget name'),
       'Next year engineering allocation',
     );
-    await actor.selectOptions(within(dialog).getByLabelText('Budget department'), 'd-eng');
+    chooseOption(within(dialog).getByLabelText('Budget department'), 'd-eng');
     await actor.type(within(dialog).getByLabelText(/^Budget amount/), '5000.00');
     await actor.click(within(dialog).getByRole('button', { name: 'Create budget' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

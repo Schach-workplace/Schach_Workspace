@@ -75,6 +75,69 @@ try {
         if (route === 'tasks') await page.locator('table[data-slot="table"]').first().waitFor();
       }
 
+      await navigate('goals');
+      await button('New measured goal').click();
+      const goal = page.getByRole('dialog', { name: 'Create measured goal' });
+      const goalName = goal.getByRole('textbox', { name: 'Goal name', exact: true });
+      assert.equal(await goalName.getAttribute('data-slot'), 'input');
+      await goalName.click();
+      await page.keyboard.type('Test a measured goal draft');
+      assert.equal(await goalName.inputValue(), 'Test a measured goal draft');
+      const department = goal.getByRole('combobox', { name: 'Department', exact: true });
+      assert.equal(await department.getAttribute('data-slot'), 'select-trigger');
+      await department.press('ArrowDown');
+      const goalOptions = page.getByRole('listbox');
+      await goalOptions.getByRole('option', { name: 'Engineering', exact: true }).click();
+      assert.equal((await department.innerText()).trim(), 'Engineering');
+      await department.press('ArrowDown');
+      assert.equal(
+        await goalOptions
+          .getByRole('option', { name: 'Engineering', exact: true })
+          .getAttribute('data-state'),
+        'checked',
+      );
+      await page.keyboard.press('Escape');
+      await goalOptions.waitFor({ state: 'hidden' });
+      assert.ok(await goal.isVisible());
+      const tasks = goal.getByRole('button', { name: /Contributing tasks/ });
+      await tasks.click();
+      const taskOptions = page.getByRole('dialog', { name: 'Choose options' });
+      const search = taskOptions.getByRole('textbox', { name: 'Search options' });
+      const taskList = taskOptions.getByRole('group', { name: 'Available options' });
+      await taskList.hover();
+      await page.mouse.wheel(0, 230);
+      await taskList.evaluate(
+        (list) =>
+          new Promise((resolve, reject) => {
+            const timeout = setTimeout(
+              () => reject(new Error('Task options did not scroll')),
+              2000,
+            );
+            function check() {
+              if (list.scrollTop === 0) return;
+              clearTimeout(timeout);
+              list.removeEventListener('scroll', check);
+              resolve(true);
+            }
+            list.addEventListener('scroll', check);
+            check();
+          }),
+      );
+      await search.click();
+      await page.keyboard.type('no tasks should match this');
+      await taskOptions.getByText('No matching options.').waitFor();
+      await search.clear();
+      const firstTask = taskOptions.getByRole('checkbox').first();
+      await taskOptions
+        .getByText(await firstTask.getAttribute('aria-label'), { exact: true })
+        .click();
+      await taskOptions.getByRole('checkbox').nth(1).click();
+      assert.equal(await taskOptions.getByRole('checkbox', { checked: true }).count(), 2);
+      await page.keyboard.press('Escape');
+      await taskOptions.waitFor({ state: 'hidden' });
+      assert.match(await tasks.innerText(), /2 selected/);
+      await goal.getByRole('button', { name: 'Close dialog' }).click();
+
       await navigate('my-work');
       await button('Create task').click();
       const taskDialog = page.getByRole('dialog').last();
@@ -94,14 +157,14 @@ try {
       await navigate('requests');
       await button('Request work').click();
       const dialog = page.getByRole('dialog', { name: 'Request work from another team' });
-      const receivingTeam = dialog.getByLabel('Team that should do it');
-      assert.equal(await receivingTeam.getAttribute('data-slot'), 'native-select');
+      const receivingTeam = dialog.getByRole('combobox', { name: 'Team that should do it' });
+      assert.equal(await receivingTeam.getAttribute('data-slot'), 'select-trigger');
       const neededBy = dialog.getByLabel(/Needed by/);
       const teamBounds = await receivingTeam.boundingBox();
       const dateBounds = await neededBy.boundingBox();
       assert.ok(Math.abs(teamBounds.width - dateBounds.width) <= 1, 'Date field fills its row');
-      const option = receivingTeam.locator('option').last();
-      await receivingTeam.selectOption(await option.getAttribute('value'));
+      await receivingTeam.click();
+      await page.getByRole('listbox').getByRole('option').last().click();
       const submit = dialog.getByRole('button', { name: 'Send request' });
       assert.ok(await submit.isDisabled());
       const title = `shadcn browser work request ${Date.now()}`;

@@ -8,7 +8,7 @@ import {
 } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Label } from '@/components/ui/label';
 import { Card } from '@/components/ui/card';
 import ExecutionRecovery from '../components/ExecutionRecovery';
@@ -361,31 +361,31 @@ export default function TasksPage({
               onChange={(e) => set('search', e.target.value)}
             />
           </div>
-          <NativeSelect
+          <WorkspaceSelect
             aria-label="Filter status"
             value={filters.status}
-            onChange={(e) => set('status', e.target.value)}
+            onValueChange={(selectedValue) => set('status', selectedValue)}
           >
-            <NativeSelectOption value="">All statuses</NativeSelectOption>
-            <NativeSelectOption value="open">Open tasks</NativeSelectOption>
+            <SelectOption value="">All statuses</SelectOption>
+            <SelectOption value="open">Open tasks</SelectOption>
             {statuses.map((s) => (
-              <NativeSelectOption key={s} value={s}>
+              <SelectOption key={s} value={s}>
                 {statusLabel[s]}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
-          <NativeSelect
+          </WorkspaceSelect>
+          <WorkspaceSelect
             aria-label="Filter department"
             value={filters.departmentId}
-            onChange={(e) => set('departmentId', e.target.value)}
+            onValueChange={(selectedValue) => set('departmentId', selectedValue)}
           >
-            <NativeSelectOption value="">All departments</NativeSelectOption>
+            <SelectOption value="">All departments</SelectOption>
             {data.departments.map((d) => (
-              <NativeSelectOption key={d.id} value={d.id}>
+              <SelectOption key={d.id} value={d.id}>
                 {d.name}
-              </NativeSelectOption>
+              </SelectOption>
             ))}
-          </NativeSelect>
+          </WorkspaceSelect>
           <Button
             className={cx('button button-secondary', expanded && 'is-selected')}
             onClick={() => setExpanded(!expanded)}
@@ -398,53 +398,53 @@ export default function TasksPage({
         </div>
         {expanded && (
           <div className="filters-extra">
-            <NativeSelect
+            <WorkspaceSelect
               aria-label="Filter owner"
               value={filters.ownerId}
-              onChange={(e) => set('ownerId', e.target.value)}
+              onValueChange={(selectedValue) => set('ownerId', selectedValue)}
             >
-              <NativeSelectOption value="">All owners</NativeSelectOption>
+              <SelectOption value="">All owners</SelectOption>
               {data.people.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
-            <NativeSelect
+            </WorkspaceSelect>
+            <WorkspaceSelect
               aria-label="Filter project"
               value={filters.projectId}
-              onChange={(e) => set('projectId', e.target.value)}
+              onValueChange={(selectedValue) => set('projectId', selectedValue)}
             >
-              <NativeSelectOption value="">All projects</NativeSelectOption>
+              <SelectOption value="">All projects</SelectOption>
               {data.projects.map((p) => (
-                <NativeSelectOption key={p.id} value={p.id}>
+                <SelectOption key={p.id} value={p.id}>
                   {p.name}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
-            <NativeSelect
+            </WorkspaceSelect>
+            <WorkspaceSelect
               aria-label="Filter priority"
               value={filters.priority}
-              onChange={(e) => set('priority', e.target.value)}
+              onValueChange={(selectedValue) => set('priority', selectedValue)}
             >
-              <NativeSelectOption value="">All priorities</NativeSelectOption>
+              <SelectOption value="">All priorities</SelectOption>
               {['critical', 'high', 'medium', 'low'].map((p) => (
-                <NativeSelectOption key={p} value={p}>
+                <SelectOption key={p} value={p}>
                   {p[0].toUpperCase() + p.slice(1)}
-                </NativeSelectOption>
+                </SelectOption>
               ))}
-            </NativeSelect>
-            <NativeSelect
+            </WorkspaceSelect>
+            <WorkspaceSelect
               aria-label="Filter deadline"
               value={filters.due}
-              onChange={(e) => set('due', e.target.value)}
+              onValueChange={(selectedValue) => set('due', selectedValue)}
             >
-              <NativeSelectOption value="">All deadlines</NativeSelectOption>
-              <NativeSelectOption value="overdue">Overdue</NativeSelectOption>
-              <NativeSelectOption value="today">Due today</NativeSelectOption>
-              <NativeSelectOption value="soon">Due within 7 days</NativeSelectOption>
-              <NativeSelectOption value="none">No deadline</NativeSelectOption>
-            </NativeSelect>
+              <SelectOption value="">All deadlines</SelectOption>
+              <SelectOption value="overdue">Overdue</SelectOption>
+              <SelectOption value="today">Due today</SelectOption>
+              <SelectOption value="soon">Due within 7 days</SelectOption>
+              <SelectOption value="none">No deadline</SelectOption>
+            </WorkspaceSelect>
           </div>
         )}
         {filterCount > 0 && (
@@ -463,16 +463,16 @@ export default function TasksPage({
         </span>
         <Label>
           Sort by{' '}
-          <NativeSelect
+          <WorkspaceSelect
             aria-label="Sort tasks"
             value={sort}
-            onChange={(e) => setSort(e.target.value)}
+            onValueChange={(selectedValue) => setSort(selectedValue)}
           >
-            <NativeSelectOption value="deadline">Deadline</NativeSelectOption>
-            <NativeSelectOption value="priority">Priority</NativeSelectOption>
-            <NativeSelectOption value="newest">Newest first</NativeSelectOption>
-            <NativeSelectOption value="title">Title</NativeSelectOption>
-          </NativeSelect>
+            <SelectOption value="deadline">Deadline</SelectOption>
+            <SelectOption value="priority">Priority</SelectOption>
+            <SelectOption value="newest">Newest first</SelectOption>
+            <SelectOption value="title">Title</SelectOption>
+          </WorkspaceSelect>
         </Label>
       </div>
       <ErrorMessage error={moveError} />
@@ -538,19 +538,19 @@ export default function TasksPage({
                           <Avatar size="xs" person={data.people.find((p) => p.id === t.ownerId)} />
                         </div>
                         {canEditTask(data, t) && (
-                          <NativeSelect
+                          <WorkspaceSelect
                             aria-label={`Move ${t.title} to status`}
                             className="board-move"
                             disabled={!!moving || store.saving}
                             value={t.status}
-                            onChange={(e) => move(t, e.target.value as TaskStatus)}
+                            onValueChange={(selectedValue) => move(t, selectedValue as TaskStatus)}
                           >
                             {statuses.map((s) => (
-                              <NativeSelectOption key={s} value={s}>
+                              <SelectOption key={s} value={s}>
                                 Move: {statusLabel[s]}
-                              </NativeSelectOption>
+                              </SelectOption>
                             ))}
-                          </NativeSelect>
+                          </WorkspaceSelect>
                         )}
                       </Card>
                     ))}

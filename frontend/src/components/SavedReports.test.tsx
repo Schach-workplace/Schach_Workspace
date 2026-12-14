@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { changeField, screen } from '../test/select';
+import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { it, expect, vi, afterEach } from 'vitest';
 import { ReportsPage } from '../pages/GoalsReports';
@@ -148,11 +149,11 @@ it.each(['creation', 'definition', 'schedule'])(
       );
     } else await screen.findByText('Recipient');
     if (kind !== 'schedule') {
-      fireEvent.change(screen.getByLabelText('Report name'), { target: { value: 'Authored' } });
+      changeField(screen.getByLabelText('Report name'), { target: { value: 'Authored' } });
       fireEvent.click(screen.getByText('Review definition'));
       fireEvent.click(screen.getByText('Confirm saved report'));
     } else {
-      fireEvent.change(screen.getByLabelText('Schedule local time'), {
+      changeField(screen.getByLabelText('Schedule local time'), {
         target: { value: '10:00' },
       });
       fireEvent.click(screen.getByText('Confirm delivery schedule'));
@@ -173,7 +174,9 @@ it.each(['creation', 'definition', 'schedule'])(
     fireEvent.click(screen.getByText('Reconcile current definition'));
     fireEvent.click(screen.getByRole('button', { name: 'Replace changes' }));
     await waitFor(() =>
-      expect((screen.getByLabelText('Schedule local time') as HTMLInputElement).value).toBe('14:00'),
+      expect((screen.getByLabelText('Schedule local time') as HTMLInputElement).value).toBe(
+        '14:00',
+      ),
     );
     expect((screen.getByLabelText('Schedule timezone') as HTMLInputElement).value).toBe(
       'Asia/Kolkata',
