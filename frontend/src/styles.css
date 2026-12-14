@@ -8277,17 +8277,27 @@ small,
 }
 .invite-panel {
   display: grid;
-  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
 }
-.invite-panel h3 {
+.invite-panel > h3 {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
   font-size: 14px;
-  margin: 6px 0 0;
+  margin: 0;
 }
 .invite-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 16px;
   align-items: end;
+}
+.invite-form > .field,
+.invite-panel > .inline-error {
+  margin-bottom: 0;
+}
+.invite-form > .button {
+  justify-self: end;
 }
 .invite-note,
 .invite-unavailable {

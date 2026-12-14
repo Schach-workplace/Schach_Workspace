@@ -418,7 +418,7 @@ export function InvitePeoplePanel() {
     .filter((r) => r.status !== 'pending' && r.status !== 'expired')
     .slice(0, 10);
   return (
-    <div className="invite-panel">
+    <div className="entity-form invite-panel">
       {!available && (
         <p className="invite-unavailable" role="status">
           Email is not configured on this server yet, so invitations cannot be sent. Use Add person

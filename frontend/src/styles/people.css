@@ -54,20 +54,17 @@
 
 @media (max-width: 700px) {
   .dialog-content .invite-panel {
-    grid-template-columns: minmax(0, 1fr);
     padding: 16px 20px 20px;
   }
   .invite-panel .invite-form {
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
     align-items: stretch;
-  }
-  .invite-form > .field,
-  .invite-panel > .inline-error {
-    margin-bottom: 0;
   }
   .invite-form .field-label {
     font-size: 13px;
+  }
+  .invite-panel .invite-form > .button {
+    justify-self: stretch;
   }
   .invite-form > button,
   .invite-panel .invitation-actions > button {
