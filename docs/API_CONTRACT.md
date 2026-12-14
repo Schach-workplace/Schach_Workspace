@@ -26,7 +26,7 @@ All below are relative to `/companies/:cid` and require a verified membership.
 - POST `/departments` and PATCH `/departments/:id` `{name,headId,color,description}`.
 - POST `/people` `{name,email,password,role,departmentId,managerId,title,capacityHours}`. Password is required for a new account, ignored/rejected appropriately for an existing account; adding existing account does not reset its password. New account gets hashed password and can change it. No email is sent.
 - PATCH `/people/:id` allows role, departmentId, managerId, title, capacityHours, active (id is user ID); only authorised admin roles; self-role escalation and loss of last founder prevented.
-- POST `/projects` and PATCH `/projects/:id` `{name,description,departmentId,ownerId,dueDate,color,status}`.
+- POST `/projects` and PATCH `/projects/:id` `{name,description,departmentId,ownerId,memberIds?,dueDate,color,status}`. `memberIds` grants selected active company members project access before tasks are assigned. Task access follows the existing task rules. A PATCH that omits `memberIds` keeps the current team. Use `[]` to clear it.
 
 ## Tasks
 

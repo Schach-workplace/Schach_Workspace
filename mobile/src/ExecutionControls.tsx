@@ -3,7 +3,7 @@ import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
-import PersonPicker from "./PersonPicker";
+import PersonPicker, { ProjectTeamPicker } from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import AttentionInbox from "./AttentionInbox";
 import { client } from "./client";
@@ -304,6 +304,7 @@ function NewProject({
     name: "",
     description: "",
     ownerId: work.me.id,
+    memberIds: [] as string[],
     departmentId: work.me.departmentId ?? "",
     dueDate: "",
     color: "#F97316",
@@ -364,6 +365,12 @@ function NewProject({
         people={people}
         value={draft.ownerId}
         onChange={(ownerId) => set({ ownerId })}
+        disabled={locked}
+      />
+      <ProjectTeamPicker
+        people={people}
+        value={draft.memberIds ?? []}
+        onChange={(memberIds) => set({ memberIds })}
         disabled={locked}
       />
       <FilterBar

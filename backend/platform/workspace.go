@@ -136,6 +136,11 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 			d.Projects = append(d.Projects, v)
 			departmentIDs[v.DepartmentID] = true
 			userIDs[v.OwnerID] = true
+			for _, id := range v.MemberIDs {
+				if a.activeUser(id) {
+					userIDs[id] = true
+				}
+			}
 		}
 	}
 	for id, m := range a.Members {

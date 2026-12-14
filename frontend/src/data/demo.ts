@@ -335,6 +335,7 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
     (p) =>
       full ||
       scoped(p.ownerId) ||
+      p.memberIds?.includes(me.id) ||
       inDepartment(p.departmentId) ||
       allowed.some((t) => t.projectId === p.id),
   );
@@ -344,7 +345,7 @@ function scopedDemoWorkspace(w: WorkspaceData, me: Person): WorkspaceData {
   const financial = financeRead(w, me, taskIds, new Set(projects.map((p) => p.id)));
   const relevantPeople = new Set([
     me.id,
-    ...projects.map((p) => p.ownerId),
+    ...projects.flatMap((p) => [p.ownerId, ...(p.memberIds ?? [])]),
     ...allowed.flatMap((t) => [
       t.ownerId,
       t.createdBy,
@@ -1110,6 +1111,13 @@ export async function demoMutate(
     person(w, p.ownerId);
     if (p.departmentId && !w.departments.some((d) => d.id === p.departmentId))
       fail('Choose a department in this company.');
+    if (p.memberIds) {
+      const team = new Set(p.memberIds);
+      if (team.size > 100 || team.size !== p.memberIds.length || [...team].some(
+        (id) => !previous?.memberIds?.includes(id) &&
+          !w.people.some((person) => person.id === id && person.active && canAssign(w, me, person)),
+      )) fail('Choose distinct active project team members within your company access.');
+    }
     if (!leadership(me) && p.departmentId !== me.departmentId) fail('Choose your own department.');
     if (!['active', 'on_hold', 'completed', 'archived'].includes(p.status))
       fail('Choose a valid project status.');

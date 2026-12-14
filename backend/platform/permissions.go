@@ -108,7 +108,7 @@ func (a *access) inDepartment(departmentID string) bool {
 	return departmentID != "" && departmentID == a.Member.DepartmentID
 }
 func (a *access) canReadProjectByMembership(p Project) bool {
-	return a.inDepartment(p.DepartmentID) || a.ownsScope(p.OwnerID)
+	return in(a.User.ID, p.MemberIDs...) || a.inDepartment(p.DepartmentID) || a.ownsScope(p.OwnerID)
 }
 func (a *access) canRead(t Task) bool {
 	if leadership(a.Member.Role) || a.Member.Role == "viewer" {

@@ -56,6 +56,11 @@ export default function Projects({
   const date = today(data.company.timezone);
   const current = useExecutionRead<ProjectDetail>(`/projects/${selectedId}`, !!selectedId);
   const project = selectedId ? current.data?.project : undefined;
+  const projectTeam =
+    project?.memberIds?.flatMap((id) => {
+      const member = data.people.find((person) => person.id === id && person.active);
+      return member ? [member.name] : [];
+    }) ?? [];
   const [schedule, setSchedule] = useState(false);
   const shown = data.projects.filter(
     (p) =>
@@ -142,6 +147,12 @@ export default function Projects({
                 {project.status.replace('_', ' ')}
               </Badge>
             </div>
+            {projectTeam.length > 0 && (
+              <div className="project-detail-meta">
+                <strong>Project team</strong>
+                <span>{projectTeam.join(', ')}</span>
+              </div>
+            )}
             <div className="project-stats">
               <div>
                 <b>{current.data?.summary.total}</b>

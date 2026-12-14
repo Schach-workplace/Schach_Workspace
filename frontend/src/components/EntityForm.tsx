@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import GoalMetadataForm from './GoalMetadataForm';
 import { COMPANY_TIMEZONES, fiscalMonthLabel } from '../../../shared/companySettings';
 import { useConfirmation } from './ConfirmationDialog';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { useWorkspace } from '../store';
 import { SUPPORTED_CURRENCIES } from '../data/finance';
 import type { Company, Department, Goal, Person, Project } from '../types';
@@ -39,6 +39,7 @@ function GenericEntityForm({
 }) {
   const { data: workspace, mutate, saving } = useWorkspace();
   const confirm = useConfirmation();
+  const projectTeamHelp = useId();
   const data = workspace!;
   const initial = item ? { ...item } : {};
   const [values, setValues] = useState<Record<string, unknown>>({
@@ -46,6 +47,7 @@ function GenericEntityForm({
     description: '',
     departmentId: data.me.departmentId,
     ownerId: data.me.id,
+    memberIds: [],
     managerId: '',
     headId: '',
     dueDate: '',
@@ -119,6 +121,7 @@ function GenericEntityForm({
         'description',
         'departmentId',
         'ownerId',
+        'memberIds',
         'dueDate',
         'color',
         'status',
@@ -213,6 +216,10 @@ function GenericEntityForm({
       </WorkspaceSelect>
     </Field>
   );
+  const projectMembers = (values.memberIds ?? []) as string[];
+  const projectPeople = data.people.filter(
+    (person) => projectMembers.includes(person.id) || (person.active && ownsScope(data, person.id)),
+  );
   return (
     <Modal
       open
@@ -264,6 +271,25 @@ function GenericEntityForm({
         )}
         {kind === 'project' && (
           <>
+            <div className="field">
+              <span className="field-label">Project team</span>
+              <WorkspaceSelect
+                multiple
+                aria-label="Project team"
+                aria-describedby={projectTeamHelp}
+                value={projectMembers}
+                onValueChange={(members) => set('memberIds', members)}
+              >
+                {projectPeople.map((person) => (
+                  <SelectOption key={person.id} value={person.id}>
+                    {person.name}
+                  </SelectOption>
+                ))}
+              </WorkspaceSelect>
+              <small id={projectTeamHelp}>
+                Selected people can open this project as soon as it’s saved.
+              </small>
+            </div>
             <Field label="Task owner default">
               <WorkspaceSelect
                 value={get('taskOwnerPolicy')}

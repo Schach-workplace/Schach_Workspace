@@ -65,6 +65,7 @@ export interface Department {
 }
 export interface Project {
   version?: number;
+  memberIds?: string[];
   taskOwnerPolicy?: 'actor' | 'project_owner' | 'fixed';
   defaultTaskOwnerId?: string;
   defaultReviewerId?: string;

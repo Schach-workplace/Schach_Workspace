@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -448,7 +449,7 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	allowed := []string{"name", "description", "departmentId", "ownerId", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval"}
+	allowed := []string{"name", "description", "departmentId", "ownerId", "memberIds", "dueDate", "color", "status", "version", "taskOwnerPolicy", "defaultTaskOwnerId", "defaultReviewerId", "defaultRequiresApproval"}
 	if r.Method == "POST" {
 		allowed = append(allowed, "retryKey")
 	}
@@ -488,21 +489,40 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 				return conflict()
 			}
 		}
+		previousMembers := slices.Clone(p.MemberIDs)
 		if e := applyFields(f, &p); e != nil {
 			return e
+		}
+		if _, supplied := f["memberIds"]; supplied {
+			if e := validateProjectTeam(a, p.MemberIDs, previousMembers); e != nil {
+				return e
+			}
+			slices.Sort(p.MemberIDs)
 		}
 		if e := validateProject(tx, a, p); e != nil {
 			return e
 		}
+		refreshAccess := func() error {
+			if slices.Equal(previousMembers, p.MemberIDs) {
+				return nil
+			}
+			return tx.Model(&Company{}).Where("id=?", a.Company.ID).Update("permission_epoch", gorm.Expr("permission_epoch + 1")).Error
+		}
 		if r.Method == "PATCH" {
 			p.Version = expected + 1
-			return commitProjectRevision(tx, a, p, expected)
+			if e := commitProjectRevision(tx, a, p, expected); e != nil {
+				return e
+			}
+			return refreshAccess()
 		}
 		create := func() (BusinessResult, error) {
 			if e := tx.Create(&p).Error; e != nil {
 				return BusinessResult{}, e
 			}
 			if e := audit(tx, a.Company.ID, "", a.User.ID, "project_updated", p.Name+" saved."); e != nil {
+				return BusinessResult{}, e
+			}
+			if e := refreshAccess(); e != nil {
 				return BusinessResult{}, e
 			}
 			return BusinessResult{Kind: "project", IDs: []string{p.ID}, Versions: []int64{p.Version}}, nil
@@ -533,6 +553,20 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	return ok(w, id)
+}
+
+func validateProjectTeam(a *access, members, previous []string) error {
+	if len(members) > 100 {
+		return invalid("Choose up to 100 project team members.")
+	}
+	seen := map[string]bool{}
+	for _, id := range members {
+		if seen[id] || (!slices.Contains(previous, id) && (!a.activeUser(id) || !a.ownsScope(id))) {
+			return invalid("Choose distinct active project team members within your company access.")
+		}
+		seen[id] = true
+	}
+	return nil
 }
 
 func validateProject(tx *gorm.DB, a *access, p Project) error {

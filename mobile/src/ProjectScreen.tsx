@@ -13,7 +13,8 @@ import { Box, ProgressBar, Text } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
-import PersonPicker from "./PersonPicker";
+import PersonPicker, { ProjectTeamPicker } from "./PersonPicker";
+import { ownsScope } from "./taskCollaboration";
 import { clearConversationDrafts } from "./conversationDrafts";
 import { useRamInput } from "./ramInput";
 import { businessKey } from "./businessAttempts";
@@ -67,7 +68,7 @@ export default function ProjectScreen({ id }: { id: string }) {
           <ProjectDelivery detail={q.data} onSchedule={() => setSchedule(true)} />
           <Surface>
             <SectionHeading
-              title="Task defaults"
+              title="Project settings"
               description={
                 taskOwnerLabels[q.data.project.taskOwnerPolicy]
                   ? `Task ownership: ${taskOwnerLabels[q.data.project.taskOwnerPolicy]}`
@@ -76,7 +77,7 @@ export default function ProjectScreen({ id }: { id: string }) {
             />
             {q.data.canEdit && (
               <Action
-                title="Edit project task defaults"
+                title="Edit project settings"
                 onPress={() => setDefaults(true)}
               />
             )}
@@ -84,7 +85,7 @@ export default function ProjectScreen({ id }: { id: string }) {
           {defaults && (
             <Sheet
               keyboard
-              title="Project task defaults"
+              title="Project settings"
               onClose={() => setDefaults(false)}
             >
               <ProjectDefaults
@@ -148,6 +149,9 @@ function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSche
   const status = projectStatus(project.status);
   const owner = w.work?.people.find((person) => person.id === project.ownerId)?.name;
   const department = w.work?.departments?.find((entry) => entry.id === project.departmentId)?.name;
+  const team = w.work?.people.filter(
+    (person) => person.active && project.memberIds?.includes(person.id),
+  ).map((person) => person.name) ?? [];
   const rate = summary.total ? Math.round(100 * summary.accepted / summary.total) : undefined;
   const delivered = `${summary.accepted} of ${summary.total} ${summary.total === 1 ? "task" : "tasks"} accepted`;
   return (
@@ -171,6 +175,7 @@ function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSche
         <ProjectFact label="Target date" value={project.dueDate ? formatWorkDate(project.dueDate) : "No target date"} />
         {!!owner && <ProjectFact label="Owner" value={owner} />}
         {!!department && <ProjectFact label="Department" value={department} />}
+        {team.length > 0 && <ProjectFact label="Project team" value={team.join(", ")} />}
       </Box>
       <Action title="Review project schedule" onPress={onSchedule} />
     </Box>
@@ -228,15 +233,32 @@ function ProjectDefaults({
     "required",
     project.defaultRequiresApproval,
   );
+  const [memberIds, setMemberIds] = useRamInput(
+    "$project:" + project.id,
+    "memberIds",
+    project.memberIds ?? [],
+  );
+  const work = w.work;
+  const teamOptions = work ? work.people.filter(
+    (person) => memberIds.includes(person.id) || ownsScope(work, person.id),
+  ) : [];
   const retire = useAuthoredRetirement("$project:" + project.id);
   const action = useExecutionMutation("project-defaults:" + project.id);
   const locked = action.busy || !!action.attempt;
   return (
     <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
-        Editing inspected project version {version}. Defaults are reviewed for
-        new tasks.
+        Editing project version {version}.
       </Text>
+      <ProjectTeamPicker
+        people={teamOptions}
+        value={memberIds}
+        disabled={locked}
+        onChange={(members) => {
+          freezeBasis();
+          setMemberIds(members);
+        }}
+      />
       {(["actor", "project_owner", "fixed"] as const).map((p) => (
         <Action
           key={p}
@@ -295,8 +317,8 @@ function ProjectDefaults({
       <Action
         title={
           action.attempt
-            ? "Retry same project defaults"
-            : "Save reviewed defaults"
+            ? "Retry same project settings"
+            : "Save project settings"
         }
         primary
         disabled={action.busy}
@@ -308,6 +330,7 @@ function ProjectDefaults({
                 name: project.name,
                 description: project.description,
                 ownerId: project.ownerId,
+                memberIds,
                 departmentId: project.departmentId,
                 dueDate: project.dueDate,
                 color: project.color,
@@ -325,6 +348,7 @@ function ProjectDefaults({
                   owner,
                   reviewer,
                   required,
+                  memberIds,
                   expectedBasis: version,
                 }),
             )

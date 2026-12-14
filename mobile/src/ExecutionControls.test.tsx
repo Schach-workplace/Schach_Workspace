@@ -219,6 +219,9 @@ it("creates a native project and retains the same payload through a lost respons
   await render(createElement(NativeProjects));
   await click("New project");
   await fill("Project name", "Native handover");
+  await click("Choose project team");
+  await click("Independent reviewer");
+  await click("Done");
   await click("Create project");
   await click("Retry same project creation");
   const sends = s.request.mock.calls.filter(([, method]) => method === "POST");
@@ -227,6 +230,7 @@ it("creates a native project and retains the same payload through a lost respons
   expect(sends[0][2]).toMatchObject({
     name: "Native handover",
     ownerId: "actor",
+    memberIds: ["reviewer"],
     retryKey: expect.any(String),
   });
   expect(c.querySelector('[aria-label="New project"]')).toBeNull();
@@ -658,10 +662,14 @@ it("project defaults use exact existing positive-version PATCH and no unsupporte
         : { milestones: [] },
   );
   await render(createElement(ProjectScreen, { id: "deep" }));
-  await click("Edit project task defaults");
-  await click("Save reviewed defaults");
+  await click("Edit project settings");
+  await click("Choose project team");
+  await click("Independent reviewer");
+  await click("Done");
+  await click("Save project settings");
   const body = s.request.mock.calls.find((v) => v[1] === "PATCH")![2];
   expect(body.version).toBe(7);
+  expect(body.memberIds).toEqual(["reviewer"]);
   expect(body.retryKey).toBeUndefined();
   expect(body.companyId).toBeUndefined();
   expect(body.id).toBeUndefined();

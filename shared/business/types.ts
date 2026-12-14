@@ -35,6 +35,7 @@ export interface ExecutionProject {
   id: string;
   companyId: string;
   version: number;
+  memberIds?: string[];
   name: string;
   description: string;
   ownerId: string;
