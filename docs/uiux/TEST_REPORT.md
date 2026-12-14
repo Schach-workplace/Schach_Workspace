@@ -1,5 +1,11 @@
 # Test report
 
+## Mobile task creation · 14 Dec 2026
+
+The Moto Edge 70 Fusion on Android 17 ran Expo Go 58.0.6 over wireless debugging against an isolated QA backend. Verified the visible disabled-submit hint for a blank title, the keyboard with the submit footer visible, the Tomorrow shortcut, the Android date and time pickers, the return to an all-day deadline, and validation when independent approval has no reviewer. Opened and dismissed the project picker with Android Back. Created one fictional task and reopened it to verify the saved details and timed deadline.
+
+All 635 automated tests across 93 suites passed, including project defaults and same-submission retry with authored details. Lint, TypeScript, and Android and iOS Hermes exports passed. iOS device verification remains open.
+
 ## Gluestack UI migration · 14 Dec 2026
 
 | Check | Result |

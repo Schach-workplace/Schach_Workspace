@@ -8,7 +8,14 @@ import TaskDetailScreen from "./TaskDetailScreen";
 import { clearAllDrafts } from "./conversationDrafts";
 vi.mock("./ExecutionControls", () => ({
   NativeTemplates: () => null,
-  NativeProjectChoice: () => null,
+  NativeProjectChoice: ({ onSelect }: { onSelect: (project: unknown) => void }) =>
+    createElement("button", { onClick: () => onSelect({
+      id: "qa-project",
+      taskOwnerPolicy: "fixed",
+      defaultTaskOwnerId: "reviewer",
+      defaultReviewerId: "me",
+      defaultRequiresApproval: true,
+    }) }, "Use fixture project"),
   NativeImpact: () => null,
   NativeSchedule: () => null,
 }));
@@ -64,10 +71,12 @@ vi.mock("./ConnectUI", () => ({
   Sheet: ({
     title,
     children,
+    footer,
     onClose,
   }: {
     title: string;
     children: ReactNode;
+    footer?: ReactNode;
     onClose: () => void;
   }) =>
     createElement(
@@ -75,6 +84,7 @@ vi.mock("./ConnectUI", () => ({
       { "aria-label": title },
       createElement("button", { onClick: onClose }, "Close"),
       children,
+      footer,
     ),
 }));
 vi.mock("react-native", () => ({
@@ -307,16 +317,45 @@ it("creates with a company-time shortcut and human local time", async () => {
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
   await fill("Task title", "Phone commitment");
+  await fill("Task details, optional", "Verify the supplier totals and record the checks.");
   await click("Tomorrow");
+  expect(container.querySelector('input[aria-label="Deadline time"]')).toBeNull();
+  await click("Enter date or time manually");
   await fill("Deadline time", "16:00");
   await click("Create task");
   expect(state.request.mock.calls[0][1]).toBe("POST");
   expect(state.request.mock.calls[0][2]).toMatchObject({
     title: "Phone commitment",
+    description: "Verify the supplier totals and record the checks.",
     dueDate: "2026-10-12",
     dueAt: "2026-10-12T10:30:00.000Z",
     dueTimezone: "Asia/Kolkata",
     ownerId: "me",
+  });
+});
+it("shows why creation is blocked and applies project review defaults", async () => {
+  await act(async () => root.render(<WorkScreen />));
+  await click("New task");
+  await click("Create task");
+  expect(state.request).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Enter a task title to continue.");
+  await fill("Task title", "Review the test invoice");
+  await click("Project and review");
+  await click("Require independent approval");
+  await click("Create task");
+  expect(state.request).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Choose a reviewer other than the owner.");
+  await click("Choose a project");
+  await click("Use fixture project");
+  expect(container.textContent).toContain("Accountable owner: Reviewer");
+  expect(container.textContent).toContain("Reviewer: Current member");
+  await click("Hide project and review");
+  await click("Create task");
+  expect(state.request.mock.calls[0][2]).toMatchObject({
+    projectId: "qa-project",
+    ownerId: "reviewer",
+    reviewerId: "me",
+    requiresApproval: true,
   });
 });
 it("retains input after a network failure and guards overlapping submissions", async () => {
@@ -499,12 +538,14 @@ it("retains the draft across temporary workspace absence and recovery", async ()
   await click("New task");
   await fill("Task title", "Recover after outage");
   await click("Tomorrow");
+  await click("Enter date or time manually");
   await fill("Deadline time", "16:00");
   const work = state.w.work;
   state.w = { ...state.w, work: null };
   await act(async () => root.render(createElement(WorkScreen)));
   state.w = { ...state.w, work };
   await act(async () => root.render(createElement(WorkScreen)));
+  await click("Enter date or time manually");
   expect(
     (
       container.querySelector(
@@ -542,6 +583,7 @@ it("restores authored input after the OS picker remounts the route, without a ca
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
   await fill("Task title", "Camera return input");
+  await click("Enter date or time manually");
   await fill("Deadline time", "16:00");
   await act(async () => root.render(null));
   state.w = { ...state.w, work: null, foreground: false };
@@ -558,6 +600,7 @@ it("restores authored input after the OS picker remounts the route, without a ca
   };
   await act(async () => root.render(createElement(WorkScreen)));
   await click("New task");
+  await click("Enter date or time manually");
   expect(
     (
       container.querySelector(
@@ -625,7 +668,7 @@ it("retires confirmed create input before reopening a new task", async () => {
 it.each([
   { name: "default all-day", shortcut: false, timed: false, steps: 3 },
   { name: "tomorrow all-day", shortcut: true, timed: false, steps: 4 },
-  { name: "tomorrow timed", shortcut: true, timed: true, steps: 5 },
+  { name: "tomorrow timed", shortcut: true, timed: true, steps: 6 },
 ])("records controlled native create interaction: $name", async (scenario) => {
   let steps = 0;
   const step = async (action: () => Promise<unknown>) => {
@@ -636,7 +679,10 @@ it.each([
   await step(() => click("New task"));
   await step(() => fill("Task title", "Controlled " + scenario.name));
   if (scenario.shortcut) await step(() => click("Tomorrow"));
-  if (scenario.timed) await step(() => fill("Deadline time", "16:00"));
+  if (scenario.timed) {
+    await step(() => click("Enter date or time manually"));
+    await step(() => fill("Deadline time", "16:00"));
+  }
   await step(() => click("Create task"));
   const creates = state.request.mock.calls.filter(
     (c) => c[0] === "/companies/company/tasks" && c[1] === "POST",
@@ -682,6 +728,7 @@ it("retries a lost create response with the same frozen key after dismissal and 
   await act(async () => root.render(<WorkScreen />));
   await click("New task");
   await fill("Task title", "Canonical mobile task");
+  await fill("Task details, optional", "Keep these details when retrying.");
   await click("Create task");
   const submitted = state.request.mock.calls[0][2];
   expect(submitted.retryKey).toEqual(expect.any(String));

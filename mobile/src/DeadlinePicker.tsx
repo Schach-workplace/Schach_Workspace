@@ -3,9 +3,14 @@ import { Platform } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Action, ui } from "./ConnectUI";
-import { companyDate } from "./workDates";
+import { companyDate, formatWorkDate } from "./workDates";
 import { pickerFields, pickerInstant } from "./deadlinePickerModel";
 import { copy as copyStyle } from "./copy";
+
+const clock = new Intl.DateTimeFormat("en-IN", {
+  hour: "numeric", minute: "2-digit", timeZone: "UTC",
+});
+
 export default function DeadlinePicker({
   date,
   time,
@@ -20,6 +25,7 @@ export default function DeadlinePicker({
   timeOnly = false,
   retainWhilePending = false,
   requireTime = false,
+  pickerFirst = false,
 }: {
   date: string;
   time: string;
@@ -34,9 +40,11 @@ export default function DeadlinePicker({
   timeOnly?: boolean;
   retainWhilePending?: boolean;
   requireTime?: boolean;
+  pickerFirst?: boolean;
 }) {
   const [mode, setMode] = useState<"date" | "time" | null>(null);
   const [error, setError] = useState("");
+  const [manual, setManual] = useState(false);
   const [pendingChoice, setPendingChoice] = useState<{
     date: string;
     time: string;
@@ -97,12 +105,18 @@ export default function DeadlinePicker({
       setError((e as Error).message);
     }
   }
+  const nativeFirst = pickerFirst && Platform.OS !== "web";
+  const showFields = !nativeFirst || manual;
+  const displayTime = /^([01]\d|2[0-3]):[0-5]\d$/.test(time)
+    ? clock.format(new Date(`2000-01-01T${time}:00Z`))
+    : time;
   return (
     <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         {label} · {timezone}
       </Text>
-      {!timeOnly && (
+      {nativeFirst && manual && !timeOnly && <Text style={copyStyle.text}>Date (YYYY-MM-DD)</Text>}
+      {showFields && !timeOnly && (
         <TextInput
           placeholderTextColor="#6b7588"
           accessibilityLabel={dateLabel}
@@ -113,7 +127,8 @@ export default function DeadlinePicker({
           style={ui.input}
         />
       )}
-      {!calendarOnly && (
+      {nativeFirst && manual && !calendarOnly && <Text style={copyStyle.text}>Time (24-hour)</Text>}
+      {showFields && !calendarOnly && (
         <TextInput
           placeholderTextColor="#6b7588"
           accessibilityLabel={timeLabel}
@@ -135,10 +150,13 @@ export default function DeadlinePicker({
             {!timeOnly && (
               <Action
                 title={
-                  dateLabel === "Due date"
+                  nativeFirst
+                    ? date ? formatWorkDate(date) : "Choose a date"
+                    : dateLabel === "Due date"
                     ? "Choose calendar date"
                     : "Choose " + dateLabel
                 }
+                accessibilityLabel={nativeFirst ? `Choose due date${date ? `, ${formatWorkDate(date)}` : ""}` : undefined}
                 disabled={pickerDisabled}
                 onPress={() => open("date")}
               />
@@ -146,7 +164,9 @@ export default function DeadlinePicker({
             {!calendarOnly && (
               <Action
                 title={
-                  timeLabel === "Deadline time"
+                  nativeFirst
+                    ? displayTime ? `Change time · ${displayTime}` : "Add a time"
+                    : timeLabel === "Deadline time"
                     ? "Choose deadline time"
                     : "Choose " + timeLabel
                 }
@@ -156,11 +176,14 @@ export default function DeadlinePicker({
             )}
           </>
         )}
-        {!calendarOnly && !timeOnly && !requireTime && (
+        {!calendarOnly && !timeOnly && !requireTime && (!nativeFirst || !!time) && (
           <Action
-            title={time ? "Use all-day deadline" : "Use timed deadline"}
+            title={nativeFirst ? "Make all day" : time ? "Use all-day deadline" : "Use timed deadline"}
             disabled={disabled}
-            onPress={() => onChange({ date, time: time ? "" : "16:00" })}
+            onPress={() => {
+              setMode(null);
+              onChange({ date, time: time ? "" : "16:00" });
+            }}
           />
         )}
       </Box>
@@ -201,6 +224,18 @@ export default function DeadlinePicker({
             }}
           />
         </Box>
+      )}
+      {nativeFirst && (
+        <Action
+          title={manual ? "Hide manual entry" : "Enter date or time manually"}
+          expanded={manual}
+          quiet
+          disabled={disabled}
+          onPress={() => {
+            setMode(null);
+            setManual(!manual);
+          }}
+        />
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </Box>

@@ -92,6 +92,11 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     "title",
     "",
   );
+  const [description, setDescription, retireDescription, matchesDescription] = useRamInput(
+    form,
+    "description",
+    "",
+  );
   const [dueDate, setDate, retireDate, matchesDate] = useRamInput(
     form,
     "dueDate",
@@ -127,6 +132,8 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     "required",
     false,
   );
+  const [showOptions, setShowOptions] = useState(false);
+  const [projectPicker, setProjectPicker] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -185,6 +192,17 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
       };
     }
   }, [dueDate, time, zone, instant]);
+  const requiresReview = required || !!reviewer;
+  const reviewError = requiresReview && (!reviewer || reviewer === owner);
+  const createHint =
+    !title.trim() ? "Enter a task title to continue."
+    : !owner ? "Choose who will do the task."
+    : !deadline.value ? "Check the due date and time."
+    : reviewError ? "Choose a reviewer in Project and review."
+    : "";
+  const canSubmit = !busy && (!!business.attempt || !createHint);
+  const today = creating ? companyDate(new Date(), zone) : "";
+  const projectName = w.work?.projects?.find((p) => p.id === projectId)?.name;
   async function pullToRefresh() {
     setRefreshing(true);
     try {
@@ -218,21 +236,22 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   }
   function openCreate() {
     if (!dueDate) setDate(companyDate(new Date(), zone));
+    setShowOptions(!!projectId || requiresReview);
     setError("");
     setCreating(true);
   }
   function create() {
-    if (!title.trim() || !deadline.value || !w.work) return;
+    if (!canSubmit || !w.work) return;
     const generation = client.generation;
     void run(async () => {
       const input = {
         title: title.trim(),
-        description: "",
+        description: description.trim(),
         ownerId: owner,
         projectId,
         departmentId: w.work!.me.departmentId,
         reviewerId: reviewer,
-        requiresApproval: required || !!reviewer,
+        requiresApproval: requiresReview,
         ...deadline.value,
         recurrence: "none",
         priority: "medium",
@@ -266,6 +285,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
       setOwnedError("");
       if (
         matchesTitle() &&
+        matchesDescription() &&
         matchesDate() &&
         matchesTime() &&
         matchesInstant() &&
@@ -276,6 +296,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
         matchesRequired()
       ) {
         retireTitle();
+        retireDescription();
         retireDate();
         retireTime();
         retireInstant();
@@ -500,12 +521,26 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
       )}
       {creating && editable && (
         <Sheet
-          title="New commitment"
+          title="New task"
           onClose={() => {
             if (!pending.current) setCreating(false);
           }}
           keyboard
           busy={busy}
+          footer={
+            <Box style={workStyles.formGroup}>
+              {!business.attempt && !!createHint && (
+                <Text style={mobileUI.secondary}>{createHint}</Text>
+              )}
+              <Action
+                title={busy ? "Creating task…" : business.attempt ? "Retry same submission" : "Create task"}
+                primary
+                busy={busy}
+                disabled={!canSubmit}
+                onPress={create}
+              />
+            </Box>
+          }
         >
           {!!business.attempt && (
             <StatusNotice tone="error">
@@ -521,23 +556,155 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               onPress={() => clearAttemptScope(business.scope)}
             />
           )}
-          <SectionHeading title="Task details" />
-          <Text style={copyStyle.text}>Task title</Text>
-          <TextInput
-            placeholderTextColor={colors.secondary}
-            accessibilityLabel="Task title"
-            placeholder="What needs to be delivered?"
-            editable={!frozen}
-            maxLength={240}
-            value={title}
-            onChangeText={setTitle}
-            style={ui.input}
-          />
+          <Box style={workStyles.formGroup}>
+            <Text style={copyStyle.text}>Task title · Required</Text>
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Task title"
+              accessibilityHint="Describe the work in one short sentence."
+              placeholder="e.g. Review the supplier invoice"
+              editable={!frozen}
+              maxLength={240}
+              returnKeyType="done"
+              value={title}
+              onChangeText={setTitle}
+              style={ui.input}
+            />
+            <Text style={mobileUI.secondary}>Describe the work in one short sentence.</Text>
+          </Box>
+          <Box style={workStyles.formGroup}>
+            <Text style={copyStyle.text}>Details · Optional</Text>
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Task details, optional"
+              placeholder="What should the owner deliver?"
+              editable={!frozen}
+              multiline
+              maxLength={6000}
+              value={description}
+              onChangeText={setDescription}
+              style={[ui.input, workStyles.description]}
+            />
+          </Box>
+          <Box style={workStyles.formGroup}>
+            <SectionHeading title="Who will do it?" description="The owner is responsible for completing the task." />
+            <PersonPicker
+              label="Accountable owner"
+              people={w.work?.people ?? []}
+              value={owner}
+              onChange={(id) => {
+                if (id && reviewer === id) {
+                  setReviewer("");
+                  setRequired(true);
+                  setShowOptions(true);
+                }
+                setOwner(id);
+              }}
+              disabled={frozen}
+            />
+          </Box>
+          <Box style={workStyles.formGroup}>
+            <SectionHeading title="When is it due?" description="The deadline is all day unless you add a time." />
+            <Box style={workStyles.filters}>
+              {([[0, "Today"], [1, "Tomorrow"], [7, "In a week"]] as const).map(([days, label]) => {
+                const date = shiftDate(today, days);
+                return (
+                  <Action
+                    key={label}
+                    title={label}
+                    selected={dueDate === date}
+                    disabled={frozen}
+                    onPress={() => {
+                      setDate(date);
+                      setInstant("");
+                    }}
+                  />
+                );
+              })}
+            </Box>
+            <DeadlinePicker
+              date={dueDate}
+              time={time}
+              timezone={zone}
+              label="Due date"
+              pickerFirst
+              disabled={frozen}
+              onChange={(v) => {
+                setDate(v.date);
+                setTime(v.time);
+                setInstant("");
+              }}
+            />
+            {!!deadline.error && <StatusNotice tone="error">{deadline.error}</StatusNotice>}
+            {deadline.choices.map((at) => (
+              <Action
+                key={at}
+                disabled={frozen}
+                title={"Use " + new Intl.DateTimeFormat("en", {
+                  timeZone: zone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
+                }).format(new Date(at))}
+                onPress={() => setInstant(at)}
+              />
+            ))}
+          </Box>
+          <Surface>
+            <Action
+              title={showOptions ? "Hide project and review" : "Project and review"}
+              expanded={showOptions}
+              onPress={() => setShowOptions(!showOptions)}
+            />
+            <Text style={mobileUI.secondary}>
+              {projectName ?? (projectId ? "Project selected" : "No project")}
+              {" · "}
+              {requiresReview ? "Approval required" : "No approval required"}
+            </Text>
+            {showOptions && (
+              <>
+                <Text style={mobileUI.secondary}>A project may set the owner and review defaults.</Text>
+                <Action
+                  title={projectName ? `Change project · ${projectName}` : "Choose a project"}
+                  disabled={frozen}
+                  onPress={() => setProjectPicker(true)}
+                />
+                <Action
+                  title={requiresReview ? "Remove approval requirement" : "Require independent approval"}
+                  accessibilityLabel={requiresReview ? "Remove approval requirement" : "Require independent approval"}
+                  selected={requiresReview}
+                  disabled={frozen}
+                  onPress={() => {
+                    setRequired(!requiresReview);
+                    if (requiresReview) setReviewer("");
+                  }}
+                />
+                {requiresReview && (
+                  <>
+                    <Text style={mobileUI.secondary}>A reviewer must approve the work before the task can be marked done.</Text>
+                    <PersonPicker
+                      departmentNames={Object.fromEntries((w.work?.departments ?? []).map((d) => [d.id, d.name]))}
+                      label="Reviewer"
+                      people={w.work?.people ?? []}
+                      value={reviewer}
+                      excludeIds={[owner]}
+                      onChange={setReviewer}
+                      disabled={frozen}
+                    />
+                    {reviewError && <StatusNotice tone="error">Choose a reviewer other than the owner.</StatusNotice>}
+                  </>
+                )}
+              </>
+            )}
+          </Surface>
           <Action
             title="Choose task template"
+            quiet
             disabled={frozen}
             onPress={() => setTemplates(true)}
           />
+          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+        </Sheet>
+      )}
+      {creating && editable && projectPicker && (
+        <Sheet title="Choose a project" onClose={() => setProjectPicker(false)}>
           <NativeProjectChoice
             value={projectId}
             disabled={frozen}
@@ -548,113 +715,12 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                   ? p.defaultTaskOwnerId
                   : p?.taskOwnerPolicy === "project_owner"
                     ? p.ownerId
-                    : w.session!.user.id,
+                    : actorId,
               );
               setReviewer(p?.defaultReviewerId ?? "");
-              setRequired(p?.defaultRequiresApproval ?? false);
+              setRequired(!!(p?.defaultRequiresApproval || p?.defaultReviewerId));
+              setProjectPicker(false);
             }}
-          />
-          <PersonPicker
-            label="Accountable owner"
-            people={w.work?.people ?? []}
-            value={owner}
-            onChange={setOwner}
-            disabled={frozen}
-          />
-          <SectionHeading title="Schedule" />
-          <DeadlinePicker
-            date={dueDate}
-            time={time}
-            timezone={zone}
-            disabled={frozen}
-            onChange={(v) => {
-              setDate(v.date);
-              setTime(v.time);
-              setInstant("");
-            }}
-          />
-          <Box style={[ui.row, { flexWrap: "wrap" }]}>
-            {[
-              [0, "Today"],
-              [1, "Tomorrow"],
-              [7, "In a week"],
-            ].map(([days, label]) => (
-              <Action
-                key={label}
-                title={String(label)}
-                disabled={frozen}
-                onPress={() => {
-                  setDate(
-                    shiftDate(companyDate(new Date(), zone), Number(days)),
-                  );
-                  setInstant("");
-                }}
-              />
-            ))}
-          </Box>
-          {!!deadline.error && (
-            <StatusNotice tone="error">{deadline.error}</StatusNotice>
-          )}
-          {deadline.choices.map((at) => (
-            <Action
-              key={at}
-              disabled={frozen}
-              title={
-                "Use " +
-                new Intl.DateTimeFormat("en", {
-                  timeZone: zone,
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  timeZoneName: "shortOffset",
-                }).format(new Date(at))
-              }
-              onPress={() => setInstant(at)}
-            />
-          ))}
-          <Surface>
-            <SectionHeading title="Review" />
-            <PersonPicker
-              departmentNames={Object.fromEntries(
-                (w.work?.departments ?? []).map((d) => [d.id, d.name]),
-              )}
-              label="Reviewer"
-              people={w.work?.people ?? []}
-              value={reviewer}
-              excludeIds={[owner]}
-              allowNone
-              onChange={setReviewer}
-              disabled={frozen}
-            />
-            <Action
-              title={
-                required
-                  ? "Independent approval required"
-                  : "Require independent approval"
-              }
-              selected={required}
-              disabled={frozen}
-              onPress={() => setRequired((v) => !v)}
-            />
-          </Surface>
-          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-          <Action
-            title={
-              busy
-                ? "Submitting…"
-                : business.attempt
-                  ? "Retry same submission"
-                  : "Create task"
-            }
-            primary
-            busy={busy}
-            disabled={
-              busy ||
-              !title.trim() ||
-              !deadline.value ||
-              !owner ||
-              (required && !reviewer)
-            }
-            onPress={create}
           />
         </Sheet>
       )}
@@ -693,6 +759,8 @@ function TaskViewCard({ label, count, selected, onPress }: {
 }
 
 const workStyles = StyleSheet.create({
+  formGroup: { gap: space.sm },
+  description: { minHeight: 84, textAlignVertical: "top" },
   views: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   viewCard: {
     flexBasis: 84,
