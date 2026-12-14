@@ -78,7 +78,7 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&call).Error; e != nil {
 			return e
 		}
-		return appendCommunicationEvent(tx, a, "call_started", "", 0)
+		return appendCommunicationEventWithCall(tx, a, "call_started", "", 0, call.ID)
 	})
 	if e != nil {
 		return e
@@ -336,23 +336,37 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, call.ID)
 }
 func (s *Server) callRoutes() {
+	s.route("GET /api/companies/{cid}/calls/incoming", s.incomingCalls)
 	s.route("GET /api/companies/{cid}/conversations/{id}/calls", s.listCalls)
 	s.route("POST /api/companies/{cid}/conversations/{id}/calls", s.createCall)
 	s.route("POST /api/companies/{cid}/calls/{call}/token", s.callToken)
 	s.route("POST /api/companies/{cid}/calls/{call}/end", s.endCall)
+	s.route("POST /api/companies/{cid}/calls/{call}/decline", s.declineCall)
 	s.route("GET /api/companies/{cid}/calls/{call}/transport/{path...}", s.callGateway)
 }
 
 func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
-	rows := []CommunicationCall{}
+	type historyEntry struct {
+		CommunicationCall
+		Answered bool `json:"answered"`
+		Declined bool `json:"declined"`
+	}
+	rows := []historyEntry{}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		query := tx.Where("company_id=? AND conversation_id=?", a.CompanyID, a.Conversation.ID)
+		query := tx.Table("communication_calls AS c").Select(`c.*,
+			EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=c.id AND g.user_id<>c.created_by AND g.joined_at IS NOT NULL) AS answered,
+			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined`, a.UserID, a.Conversation.Kind).
+			Where("c.company_id=? AND c.conversation_id=?", a.CompanyID, a.Conversation.ID)
 		if !a.Conversation.Public {
 			var interval ConversationInterval
 			if e := tx.Where("company_id=? AND conversation_id=? AND user_id=? AND through_sequence IS NULL", a.CompanyID, a.Conversation.ID, a.UserID).Order("joined_at DESC").First(&interval).Error; e != nil {
 				return e
 			}
-			query = query.Where("state=? OR created_at>=?", "active", interval.JoinedAt)
+			if r.URL.Query().Get("history") == "1" {
+				query = query.Where("c.created_at>=?", interval.JoinedAt)
+			} else {
+				query = query.Where("c.state=? OR c.created_at>=?", "active", interval.JoinedAt)
+			}
 		}
 		return query.Order("created_at DESC,id").Limit(100).Find(&rows).Error
 	})

@@ -97,6 +97,9 @@ func nativePushData(hint PushHint) (map[string]string, string) {
 	if hint.AttentionID != "" {
 		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "attentionId": hint.AttentionID}, hint.AttentionID
 	}
+	if hint.CallID != "" {
+		return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID, "callId": hint.CallID}, hint.CallID
+	}
 	return map[string]string{"eventId": hint.EventID, "companyId": hint.CompanyID, "conversationId": hint.ConversationID}, hint.ConversationID
 }
 
@@ -110,6 +113,10 @@ func nativePushTitle(hint PushHint) string {
 		return "Mentioned in chat"
 	case "call_missed":
 		return "Missed Workspace call"
+	case "incoming_audio_call":
+		return "Incoming Workspace voice call"
+	case "incoming_video_call":
+		return "Incoming Workspace video call"
 	case "task:assignment":
 		return "Task assigned"
 	case "task:update":
@@ -149,6 +156,16 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 	var target, bearer string
 	var payload any
 	headers := map[string]string{}
+	expiration := time.Now().Add(time.Minute)
+	channel := "schach-updates"
+	if hint.CallID != "" {
+		if time.Now().After(hint.callExpires) {
+			return nil
+		}
+		expiration = hint.callExpires
+		channel = "schach-incoming-calls"
+		alert["body"] = "Open Workspace to answer."
+	}
 	switch device.PushProvider {
 	case "fcm":
 		if p.FCMToken == nil {
@@ -160,7 +177,12 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		}
 		bearer = token.AccessToken
 		target = "https://fcm.googleapis.com/v1/projects/" + p.FCMProject + "/messages:send"
-		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": "schach-updates"}}}}
+		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": channel}}
+		if hint.CallID != "" {
+			android["priority"] = "HIGH"
+			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
+		}
+		payload = map[string]any{"message": map[string]any{"token": device.PushToken, "notification": alert, "data": data, "android": android}}
 	case "apns":
 		if p.APNSKey == nil {
 			return errors.New("APNs delivery is not configured")
@@ -185,7 +207,11 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			host = "https://api.sandbox.push.apple.com"
 		}
 		target = host + "/3/device/" + device.PushToken
-		apns := map[string]any{"aps": map[string]any{"alert": alert}}
+		aps := map[string]any{"alert": alert}
+		if hint.CallID != "" {
+			aps["sound"] = "default"
+		}
+		apns := map[string]any{"aps": aps}
 		for k, v := range data {
 			apns[k] = v
 		}
@@ -193,7 +219,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		headers["apns-topic"] = p.APNSBundleID
 		headers["apns-push-type"] = "alert"
 		headers["apns-priority"] = "10"
-		headers["apns-expiration"] = fmt.Sprint(time.Now().Unix() + 60)
+		headers["apns-expiration"] = fmt.Sprint(expiration.Unix())
 		headers["apns-collapse-id"] = collapse
 	default:
 		return ErrPushDeviceGone

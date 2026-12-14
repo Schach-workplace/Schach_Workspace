@@ -127,7 +127,7 @@ func (s *Server) RunCallRevocations(ctx context.Context) (int, error) {
 // provider signaling. Merely issuing a token does not count as an answer.
 func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error) {
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL)", "active", now.UTC().Add(-time.Minute).Format(time.RFC3339Nano)).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL)", "active", now.UTC().Add(-callRingWindow).Format(time.RFC3339Nano)).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0

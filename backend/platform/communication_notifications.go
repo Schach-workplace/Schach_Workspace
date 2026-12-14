@@ -17,6 +17,8 @@ type PushHint struct {
 	CompanyID      string `json:"companyId"`
 	ConversationID string `json:"conversationId,omitempty"`
 	AttentionID    string `json:"attentionId,omitempty"`
+	CallID         string `json:"callId,omitempty"`
+	callExpires    time.Time
 	alertKind      string // Selects fixed display copy and is never serialized.
 }
 type PushSender interface {
@@ -158,7 +160,23 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 				return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(time.Minute), "lease_token": ""}).Error
 			}
 			alertKind := event.Kind
-			if event.Kind == "message_created" || pref.MentionsOnly {
+			hint := PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID}
+			if event.Kind == "call_started" && event.CallID != "" {
+				var call CommunicationCall
+				if e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", job.CompanyID, c.ID, event.CallID).Error; e != nil {
+					return e
+				}
+				eligible, e := incomingCallEligible(tx, scope, call, now)
+				if e != nil {
+					return e
+				}
+				if !eligible {
+					return finishPush(tx, job, token)
+				}
+				alertKind = "incoming_" + call.Kind + "_call"
+				hint.CallID = call.ID
+				hint.callExpires = now.Add(callRingRemaining(call, now))
+			} else if event.Kind == "message_created" || pref.MentionsOnly {
 				if event.MessageID == "" {
 					return finishPush(tx, job, token)
 				}
@@ -176,7 +194,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			}
 			// An ordinary alert is stale once a newer event is handled. An unread
 			// mention remains relevant even if a later ordinary event was retired.
-			if alertKind != "message_mention" {
+			if alertKind != "message_mention" && hint.CallID == "" {
 				var newer int64
 				if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
 					return e
@@ -187,7 +205,8 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			}
 			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			e = s.opts.PushSender.Send(bounded, device, PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID, alertKind: alertKind})
+			hint.alertKind = alertKind
+			e = s.opts.PushSender.Send(bounded, device, hint)
 			if errors.Is(e, ErrPushDeviceGone) {
 				if e := tx.Model(&device).Update("push_token", "").Error; e != nil {
 					return e
@@ -254,7 +273,7 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 		ids = append(ids, job.EventID)
 	}
 	var events []CommunicationEvent
-	if e := db.Select("id", "conversation_id", "sequence", "created_at", "kind", "message_id").Where("id IN ?", ids).Find(&events).Error; e != nil {
+	if e := db.Select("id", "conversation_id", "sequence", "created_at", "kind", "message_id", "call_id").Where("id IN ?", ids).Find(&events).Error; e != nil {
 		return nil, e
 	}
 	byID := map[string]CommunicationEvent{}
@@ -287,6 +306,10 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 		ev, ok := byID[job.EventID]
 		if !ok {
 			keep = append(keep, job) // The send step reports the missing event.
+			continue
+		}
+		if ev.Kind == "call_started" && ev.CallID != "" {
+			keep = append(keep, job)
 			continue
 		}
 		k := key{job.DeviceID, ev.ConversationID}

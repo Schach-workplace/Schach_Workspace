@@ -15,6 +15,7 @@ type CommunicationEvent struct {
 	Sequence         int64  `json:"sequence" gorm:"uniqueIndex:event_order"`
 	Kind             string `json:"kind"`
 	MessageID        string `json:"messageId"`
+	CallID           string `json:"-"`
 	MessageSequence  int64  `json:"-"`
 	CreatedAt        string `json:"createdAt"`
 }
@@ -44,6 +45,10 @@ type CommunicationInbox struct {
 }
 
 func appendCommunicationEvent(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64) error {
+	return appendCommunicationEventWithCall(tx, a, kind, mid, messageSequence, "")
+}
+
+func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) error {
 	if in(kind, "message_edited", "message_removed", "content_expired", "record_updated", "record_response", "membership_changed", "policy_changed") {
 		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, in(kind, "message_removed", "content_expired", "membership_changed", "policy_changed")); e != nil {
 			return e
@@ -53,7 +58,7 @@ func appendCommunicationEvent(tx *gorm.DB, a *conversationScope, kind, mid strin
 	if e := tx.Where("company_id = ? AND id = ?", a.CompanyID, a.Conversation.ID).First(&c).Error; e != nil {
 		return e
 	}
-	event := CommunicationEvent{AudienceCaptured: true, ID: newID("evt"), CompanyID: a.CompanyID, ConversationID: c.ID, Sequence: c.NextEvent + 1, Kind: kind, MessageID: mid, MessageSequence: messageSequence, CreatedAt: nowString()}
+	event := CommunicationEvent{AudienceCaptured: true, ID: newID("evt"), CompanyID: a.CompanyID, ConversationID: c.ID, Sequence: c.NextEvent + 1, Kind: kind, MessageID: mid, CallID: callID, MessageSequence: messageSequence, CreatedAt: nowString()}
 	if e := tx.Create(&event).Error; e != nil {
 		return e
 	}
@@ -132,12 +137,21 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 			if current.Delivered || current.LeaseToken != token {
 				return nil
 			}
+			var call CommunicationCall
+			if event.Kind == "call_started" && event.CallID != "" {
+				if e := tx.First(&call, "company_id=? AND id=?", row.CompanyID, event.CallID).Error; e != nil {
+					return e
+				}
+			}
 			for _, m := range members {
 				if !eligible[m.UserID] {
 					continue
 				}
 				a, e := conversationAccess(tx, m.UserID, row.CompanyID, row.ConversationID)
 				if e != nil {
+					continue
+				}
+				if call.ID != "" && (m.UserID == call.CreatedBy || !a.canPost() || a.Epoch == 0) {
 					continue
 				}
 				var audience CommunicationAudience
