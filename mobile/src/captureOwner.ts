@@ -22,6 +22,7 @@ export class CaptureOwner {
   private listeners = new Set<() => void>();
   intent: unknown = null;
   busy = false;
+  private previewRequested = false;
   constructor(public scope: CaptureScope) {}
   setIntent(value: unknown) {
     this.intent = value;
@@ -33,6 +34,12 @@ export class CaptureOwner {
   }
   endIntent() {
     this.busy = false;
+  }
+  shouldPresentPreview = () => this.previewRequested;
+  dismissPreview() {
+    if (!this.previewRequested) return;
+    this.previewRequested = false;
+    this.publish();
   }
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -48,8 +55,10 @@ export class CaptureOwner {
     const limit = (this.scope.targetKind === "chat" ? 25 : 10) * 1024 * 1024;
     if (!file.size || file.size > limit)
       throw Error(`Choose a nonempty file up to ${limit / 1024 / 1024} MiB.`);
+    const chatRecording = this.scope.targetKind === "chat" &&
+      (file.mime.startsWith("audio/") || file.mime === "video/mp4" || file.mime === "video/webm");
     if (
-      !(this.scope.targetKind === "chat" && file.mime.startsWith("audio/")) &&
+      !chatRecording &&
       ![
         "image/jpeg",
         "image/png",
@@ -60,7 +69,9 @@ export class CaptureOwner {
       ].includes(file.mime)
     )
       throw Error(
-        "Unsupported image/file. Choose JPEG, PNG, WebP, PDF, text or CSV. HEIC cannot be renamed.",
+        this.scope.targetKind === "chat"
+          ? "Choose a supported image, document, audio recording, or MP4/WebM video."
+          : "Unsupported image/file. Choose JPEG, PNG, WebP, PDF, text or CSV. HEIC cannot be renamed.",
       );
     if (
       this.scope.targetKind === "finance_intake" &&
@@ -72,6 +83,7 @@ export class CaptureOwner {
         "Finance intake requires JPEG, PNG, PDF or CSV actual bytes.",
       );
     this.clear();
+    this.previewRequested = this.scope.targetKind === "chat";
     this.state = { file, phase: "preview", error: "" };
     this.publish();
   }
@@ -79,6 +91,7 @@ export class CaptureOwner {
     this.epoch++;
     this.intent = null;
     this.busy = false;
+    this.previewRequested = false;
     try {
       this.state.file?.delete();
     } finally {

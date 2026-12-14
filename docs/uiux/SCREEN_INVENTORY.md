@@ -124,3 +124,9 @@ On 14 December 2026, two fictional accounts used the website and a separate Work
 | Mention notification | The tagged account's web Inbox opened the exact message and marked the entry read. PostgreSQL tests verified that an untagged group participant received an ordinary message update, and a newer ordinary message in the same batch did not suppress the tagged member's push alert. |
 
 Physical iOS and production notification delivery remain unverified.
+
+## Chat recording and upload checks
+
+On 14 December 2026, the isolated web preview uploaded an image, a WAV file and a WebM clip, and displayed preparing, uploading, checking and sending states. The recipient played and sought through the recordings. A voice note recorded in Edge was sent as M4A and played in the recipient's chat. At a 390 px viewport, the voice-message card displayed a waveform derived from the clip, play and pause controls, a playback timer and keyboard seeking.
+
+On the Moto Edge 70 Fusion running Android 17, Expo Go rendered the WebM video inline and played the M4A voice note. Selecting a video, audio clip and image in Android Files reopened the preview in the originating conversation and each file sent successfully. Mobile component tests observed all four upload stages for each file type. PostgreSQL tests verified clean and posted media requirements, byte ranges, legacy voice-note metadata and access revocation. An updated native build is required to add video playback to existing standalone installations. Physical iOS playback remains unverified.

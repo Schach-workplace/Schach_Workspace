@@ -1,5 +1,5 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
-import type { MessageImage } from "../../shared/communication/media";
+import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import {
   clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
@@ -64,6 +64,7 @@ export interface Message {
   senderId: string;
   mediaIds: string[];
   images?: MessageImage[];
+  recordings?: MessageRecording[];
   replyToId: string;
   createdAt: string;
 }

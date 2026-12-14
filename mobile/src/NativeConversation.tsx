@@ -1,6 +1,7 @@
 import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { scrollingTowardOlderMessages } from "../../shared/communication/history";
+import type { AttachmentTransfer } from "../../shared/communication/media";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -13,6 +14,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type { CellRendererProps } from "@react-native/virtualized-lists";
 import { ConversationViewport } from "./conversationViewport";
@@ -28,6 +30,7 @@ import {
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { conversationName, SearchSheet } from "./ConnectList";
 import NativeComposer from "./NativeComposer";
+import ChatRecording from "./ChatRecording";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
   clearConversationDrafts,
@@ -37,7 +40,8 @@ import {
   readHistoryPosition,
   writeHistoryPosition,
 } from "./conversationDrafts";
-import Media from "./Media";
+import Media, { AttachmentProgress } from "./Media";
+import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
@@ -92,7 +96,12 @@ export default function NativeConversation() {
   const [records, setRecords] = useState(false);
   const [sourceEpoch, setSourceEpoch] = useState(0);
   const [showMentions, setShowMentions] = useState(false);
-  const [media, setMedia] = useState(false);
+  const [mediaRequested, setMedia] = useState(false);
+  const [attachmentTransfer, setAttachmentTransfer] = useState<AttachmentTransfer | null>(null);
+  const capture = captureOwner(chatCaptureScope(w.company, w.selected));
+  const pendingPreview = useSyncExternalStore(capture.subscribe, capture.shouldPresentPreview);
+  const media = mediaRequested || pendingPreview || attachmentTransfer !== null;
+  const [playingRecording, setPlayingRecording] = useState("");
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [thread, setThread] = useState<{
     root: Message;
@@ -599,8 +608,23 @@ export default function NativeConversation() {
     !picturedMessage.removed &&
     picturedMessage.conversationId === w.selected &&
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
-  const attachments = (message: Message) => w.foreground && !message.removed && message.mediaIds?.map((id) => {
+  const attachments = (message: Message, layer: "history" | "thread" = "history") => w.foreground && !message.removed && message.mediaIds?.map((id) => {
     const image = message.images?.find((file) => file.id === id);
+    const recording = message.recordings?.find((file) => file.id === id);
+    if (recording) {
+      const key = layer + ":" + id;
+      return (
+        <ChatRecording
+          key={id}
+          company={w.company}
+          conversation={w.selected}
+          recording={recording}
+          active={!media && playingRecording === key && (thread ? layer === "thread" : layer === "history")}
+          onPlay={() => setPlayingRecording(key)}
+          onDownload={() => void Media.download(w.company, w.selected, id).catch((e) => setError(e.message))}
+        />
+      );
+    }
     return image ? (
       <Pressable
         key={id}
@@ -917,6 +941,7 @@ export default function NativeConversation() {
         )}
 
         <View>
+          {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
           {conversation &&
             (disabled ? (
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
@@ -937,7 +962,11 @@ export default function NativeConversation() {
                 canMentionAll={["owner", "moderator"].includes(
                   mine?.role ?? "",
                 )}
-                onMedia={() => setMedia(true)}
+                onMedia={() => {
+                  setPlayingRecording("");
+                  setAttachmentTransfer(null);
+                  setMedia(true);
+                }}
                 onSend={async (input) => {
                   const ownership = owner.current;
                   const result = await client.request<{ message: Message }>(
@@ -1034,14 +1063,20 @@ export default function NativeConversation() {
         <Sheet
           title="Attachments & voice notes"
           compact
-          onClose={() => setMedia(false)}
+          busy={attachmentTransfer !== null}
+          onClose={() => {
+            capture.dismissPreview();
+            setMedia(false);
+          }}
         >
           <Media
             company={w.company}
             conversation={w.selected}
             disabled={disabled}
+            onTransfer={setAttachmentTransfer}
             onSent={async () => {
               await history();
+              setAttachmentTransfer(null);
               setMedia(false);
             }}
           />
@@ -1142,6 +1177,7 @@ export default function NativeConversation() {
           }}
         >
           <Text style={ui.quote}>{thread.root.body}</Text>
+          {attachments(thread.root, "thread")}
           <FlatList
             data={thread.messages}
             keyExtractor={(m) => m.id}
@@ -1169,7 +1205,7 @@ export default function NativeConversation() {
                     <Text style={ui.body}>
                       {m.removed ? "Message removed" : m.body || "Attachment"}
                     </Text>
-                    {attachments(m)}
+                    {attachments(m, "thread")}
                   </View>
                 </View>
               );

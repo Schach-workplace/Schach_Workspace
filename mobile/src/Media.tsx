@@ -1,12 +1,11 @@
-import { captureImage, captureOwner } from "./capture";
+import { captureImage, captureOwner, chatCaptureScope, chooseCapture, chooseChatGallery } from "./capture";
 import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
 import { Button } from "./ButtonCompat";
-import { Action } from "./ConnectUI";
-import { space } from "./mobileTheme";
-import * as Picker from "expo-document-picker";
-import * as ImagePicker from "expo-image-picker";
+import { Action, ui } from "./ConnectUI";
+import { colors, metrics, space } from "./mobileTheme";
+import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from "../../shared/communication/media";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import * as Sharing from "expo-sharing";
@@ -19,9 +18,18 @@ import {
 } from "expo-audio";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
-/** Only audio and video selections have something to play back. */
-export function playablePreview(mime: string | undefined) {
-  return !!mime && (mime.startsWith("audio/") || mime.startsWith("video/"));
+import RecordingVideo from "./RecordingVideo";
+export function AttachmentProgress({ transfer }: { transfer: AttachmentTransfer }) {
+  const label = attachmentTransferLabel(transfer);
+  return (
+    <View style={styles.transfer} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      <ActivityIndicator color={colors.accent} />
+      <View style={styles.transferCopy} accessibilityLiveRegion="polite">
+        <Text style={ui.name}>{label}</Text>
+        <Text numberOfLines={2} style={ui.subtitle}>{transfer.fileName}</Text>
+      </View>
+    </View>
+  );
 }
 async function download(company: string, conversation: string, id: string) {
   return downloadPath(
@@ -62,19 +70,15 @@ function Media({
   conversation,
   disabled,
   onSent,
+  onTransfer,
 }: {
   company: string;
   conversation: string;
   disabled: boolean;
   onSent: () => Promise<void>;
+  onTransfer?: (value: AttachmentTransfer | null) => void;
 }) {
-  const scope = {
-    serverOrigin: client.endpoint,
-    companyId: company,
-    userId: client.userId,
-    targetKind: "chat" as const,
-    targetId: conversation,
-  };
+  const scope = chatCaptureScope(company, conversation);
   const owner = captureOwner(scope);
   const selected = useSyncExternalStore(
     owner.subscribe,
@@ -82,6 +86,7 @@ function Media({
   ).file;
   const file = selected ? new File(selected.uri) : null;
   const name = selected?.name ?? "";
+  const kind = attachmentKind(name, selected?.mime);
   const setFile = (
     file: File | null,
     name = "Attachment",
@@ -101,14 +106,14 @@ function Media({
   };
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
   const [recording, setRecording] = useState(false);
   const [picking, setPicking] = useState(false);
   const [retry, setRetry] = useState(!!owner.intent);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const player = useAudioPlayer(file?.uri ?? null);
+  const player = useAudioPlayer(kind === "audio" && file ? file.uri : null);
   const alive = useRef(true);
   const startGeneration = useRef(client.generation);
-  const owned = useRef(new Set<File>());
 
   useEffect(() => {
     alive.current = true;
@@ -121,67 +126,13 @@ function Media({
             if (f.exists) f.delete();
           }
         });
-      player.pause();
     };
-  }, [recorder, player]);
+  }, [recorder]);
   function current() {
     if (!alive.current || startGeneration.current !== client.generation)
       throw new Error("Company or conversation changed.");
   }
-  function adoptPicked(selected: File, name: string, mime: string) {
-    owned.current.add(selected);
-    try {
-      current();
-      if (selected.size > 25 * 1024 * 1024)
-        throw new Error("Choose media up to 25 MiB.");
-      setFile(selected, name, mime);
-    } catch (e) {
-      if (selected.exists) selected.delete();
-      throw e;
-    }
-  }
-  /** Any supported document (PDF, text, audio, image) from the file system. */
-  async function choose() {
-    const result = await Picker.getDocumentAsync({
-      copyToCacheDirectory: true,
-      multiple: false,
-    });
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      const selected = new File(asset.uri);
-      adoptPicked(selected, asset.name, asset.mimeType ?? selected.type);
-    }
-  }
-  /** A photo from the device library, copied into an owned cache file. */
-  async function choosePhoto() {
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      quality: 0.9,
-      allowsMultipleSelection: false,
-    });
-    current();
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    const name = asset.fileName || "Photo.jpg";
-    const ext = name.toLowerCase().split(".").at(-1) ?? "jpg";
-    const owned = new File(
-      Paths.cache,
-      "schach-media-" + Crypto.randomUUID() + "." + ext,
-    );
-    try {
-      new File(asset.uri).copy(owned);
-    } catch (e) {
-      if (owned.exists) owned.delete();
-      throw e;
-    }
-    adoptPicked(owned, name, asset.mimeType ?? owned.type);
-  }
-  async function takePhoto() {
-    // The capture module owns camera permission, authorization and Android
-    // camera-return recovery; it selects the preview into this chat owner.
-    await captureImage(scope);
-  }
-  async function pick(action: () => Promise<void>) {
+  async function pick(action: () => Promise<unknown>) {
     if (picking) return;
     setPicking(true);
     setError("");
@@ -200,7 +151,6 @@ function Media({
       setRecording(false);
       if (recorder.uri) {
         const voiceFile = new File(recorder.uri);
-        owned.current.add(voiceFile);
         setFile(voiceFile, "Voice note.m4a", "audio/mp4");
       }
       return;
@@ -217,7 +167,14 @@ function Media({
   }
   async function send() {
     if (!file || !owner.beginIntent()) return;
+    function stage(value: AttachmentTransfer["stage"]) {
+      const update = { fileName: name, kind, stage: value };
+      setTransfer(update);
+      onTransfer?.(update);
+    }
     setBusy(true);
+    setError("");
+    stage("preparing");
     try {
       const attempt = {
         ...((owner.intent as Pending | null) ?? {
@@ -252,6 +209,7 @@ function Media({
         owner.setIntent({ ...attempt });
       }
       if (!attempt.uploaded) {
+        stage("uploading");
         await client.upload(
           company,
           conversation,
@@ -263,6 +221,7 @@ function Media({
         owner.setIntent({ ...attempt });
       }
       if (!attempt.clean) {
+        stage("checking");
         await client.request(
           root + `/${attempt.reservation}/finalize`,
           "POST",
@@ -272,6 +231,7 @@ function Media({
         attempt.clean = true;
         owner.setIntent({ ...attempt });
       }
+      stage("sending");
       await client.request(
         `/companies/${company}/conversations/${conversation}/messages`,
         "POST",
@@ -291,7 +251,11 @@ function Media({
       if (alive.current) setError((e as Error).message);
     } finally {
       owner.endIntent();
-      if (alive.current) setBusy(false);
+      if (alive.current) {
+        setBusy(false);
+        setTransfer(null);
+        onTransfer?.(null);
+      }
     }
   }
   return (
@@ -300,17 +264,17 @@ function Media({
         <View style={styles.row}>
           <Action title="Take photo" style={styles.choice}
             disabled={disabled || busy || retry || recording || picking || !!file}
-            onPress={() => void pick(takePhoto)}
+            onPress={() => void pick(() => captureImage(scope))}
           />
-          <Action title="Choose photo" style={styles.choice}
+          <Action title="Choose photo or video" style={styles.choice}
             disabled={disabled || busy || retry || recording || picking || !!file}
-            onPress={() => void pick(choosePhoto)}
+            onPress={() => void pick(() => chooseChatGallery(scope))}
           />
         </View>
         <View style={styles.row}>
           <Action title="Choose file" style={styles.choice}
             disabled={disabled || busy || retry || recording || picking || !!file}
-            onPress={() => void pick(choose)}
+            onPress={() => void pick(() => chooseCapture(scope))}
           />
           <Action title={recording ? "Stop voice note" : "Record voice note"} style={styles.choice}
             disabled={disabled || busy || retry || picking || !!file}
@@ -323,18 +287,21 @@ function Media({
           <Text style={copyStyle.text}>
             {name} · {file.size} bytes
           </Text>
-          {selected?.mime.startsWith("image/") && (
+          {kind === "image" && (
             <Image
               accessibilityLabel="Selected photo preview"
               source={{ uri: file.uri }}
               style={{ width: 200, height: 200 }}
             />
           )}
-          {playablePreview(selected?.mime) && (
+          {kind === "audio" && (
             <>
               <Button title="Play preview" onPress={() => player.play()} />
               <Button title="Pause preview" onPress={() => player.pause()} />
             </>
+          )}
+          {kind === "video" && (
+            <RecordingVideo uri={file.uri} name={name} />
           )}
           <Button
             title={retry ? "Retry same media message" : "Send selected media"}
@@ -361,6 +328,7 @@ function Media({
           />
         </View>
       )}
+      {transfer && <AttachmentProgress transfer={transfer} />}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </View>
   );
@@ -369,5 +337,14 @@ const styles = StyleSheet.create({
   options: { gap: space.sm },
   row: { flexDirection: "row", gap: space.sm },
   choice: { flex: 1, minWidth: 0, paddingHorizontal: space.sm },
+  transfer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    padding: space.md,
+    borderRadius: metrics.radius,
+    backgroundColor: colors.surfaceMuted,
+  },
+  transferCopy: { flex: 1, minWidth: 0 },
 });
 export default Object.assign(Media, { download, downloadPath });

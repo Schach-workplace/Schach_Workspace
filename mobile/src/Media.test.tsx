@@ -2,26 +2,31 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import Media, { playablePreview } from "./Media";
-import { CaptureOwner } from "./captureOwner";
+import Media from "./Media";
+import { captureOwner, clearCaptures, setCaptureContext } from "./capture";
 const env = vi.hoisted(() => ({
   owner: null as any,
   captureImage: vi.fn(),
   document: vi.fn(),
   library: vi.fn(),
-}));
-vi.mock("./capture", () => ({
-  captureOwner: () => env.owner,
-  captureImage: env.captureImage,
+  request: vi.fn(),
+  upload: vi.fn(),
+  transfer: vi.fn(),
 }));
 vi.mock("./client", () => ({
-  client: { endpoint: "https://test", userId: "u", generation: 0 },
+  client: { endpoint: "https://test", userId: "u", generation: 0, request: env.request, upload: env.upload },
 }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: env.document }));
 vi.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: env.library,
+  requestCameraPermissionsAsync: async () => ({ granted: true }),
+  launchCameraAsync: env.captureImage,
 }));
-vi.mock("expo-crypto", () => ({ randomUUID: () => "uuid" }));
+vi.mock("expo-crypto", () => ({
+  randomUUID: () => "uuid",
+  CryptoDigestAlgorithm: { SHA256: "sha256" },
+  digest: async () => new ArrayBuffer(32),
+}));
 vi.mock("expo-sharing", () => ({}));
 vi.mock("expo-file-system", () => {
   class File {
@@ -35,6 +40,7 @@ vi.mock("expo-file-system", () => {
         .join("/");
     }
     copy() {}
+    bytes() { return Promise.resolve(new Uint8Array(this.size)); }
     delete() {
       this.exists = false;
     }
@@ -49,7 +55,9 @@ vi.mock("expo-audio", () => ({
   useAudioPlayer: () => ({ play: vi.fn(), pause: vi.fn() }),
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
   StyleSheet: { create: (styles: unknown) => styles },
+  ActivityIndicator: () => createElement("span"),
   View: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   Text: ({ children }: { children: ReactNode }) =>
@@ -64,7 +72,11 @@ vi.mock("./ButtonCompat", async () => ({
   Button: ((await import("react-native")) as any).Button,
 }));
 vi.mock("./ConnectUI", async () => ({
+  ui: {},
   Action: ((await import("react-native")) as any).Button,
+}));
+vi.mock("./RecordingVideo", () => ({
+  default: ({ name }: { name: string }) => createElement("video", { "aria-label": name }),
 }));
 let root: Root, container: HTMLDivElement;
 const scope = {
@@ -88,15 +100,22 @@ const render = () =>
         conversation: "conv",
         disabled: false,
         onSent: async () => {},
+        onTransfer: env.transfer,
       }),
     ),
   );
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  env.owner = new CaptureOwner(scope);
+  clearCaptures();
+  setCaptureContext({ ...scope, ready: true });
+  env.owner = captureOwner(scope);
   env.captureImage.mockReset();
   env.document.mockReset();
   env.library.mockReset();
+  env.request.mockReset();
+  env.request.mockResolvedValue({});
+  env.upload.mockReset();
+  env.transfer.mockReset();
   container = document.createElement("div");
   root = createRoot(container);
 });
@@ -107,7 +126,7 @@ it("offers distinctly labelled photo and file choosers without duplicates", asyn
   await render();
   expect(titles()).toEqual([
     "Take photo",
-    "Choose photo",
+    "Choose photo or video",
     "Choose file",
     "Record voice note",
   ]);
@@ -115,24 +134,43 @@ it("offers distinctly labelled photo and file choosers without duplicates", asyn
 });
 it("routes each chooser to its own picker and adopts the selection", async () => {
   await render();
-  env.captureImage.mockResolvedValue(null);
+  env.captureImage.mockResolvedValue({ canceled: true });
   await act(async () => button("Take photo").click());
-  expect(env.captureImage).toHaveBeenCalledWith(scope);
+  expect(env.captureImage).toHaveBeenCalledOnce();
   env.library.mockResolvedValue({
     canceled: false,
     assets: [{ uri: "picked", fileName: "site.png", mimeType: "image/png" }],
   });
-  await act(async () => button("Choose photo").click());
+  await act(async () => button("Choose photo or video").click());
   expect(env.library).toHaveBeenCalledWith(
-    expect.objectContaining({ mediaTypes: ["images"] }),
+    expect.objectContaining({ mediaTypes: ["images", "videos"] }),
   );
   expect(env.document).not.toHaveBeenCalled();
   expect(env.owner.state.file?.name).toBe("site.png");
+  expect(env.owner.shouldPresentPreview()).toBe(true);
+  env.owner.dismissPreview();
+  expect(env.owner.shouldPresentPreview()).toBe(false);
   expect(container.querySelector("img")?.alt).toBe("Selected photo preview");
   // Image previews have nothing to play.
   expect(titles()).not.toContain("Play preview");
   expect(titles()).not.toContain("Pause preview");
   expect(button("Choose file").disabled).toBe(true);
+});
+
+it("retains a chosen video for its chat after the attachment sheet unmounts", async () => {
+  await render();
+  let returnFromPicker!: (result: unknown) => void;
+  env.document.mockImplementation(() => new Promise((resolve) => { returnFromPicker = resolve; }));
+  await act(async () => button("Choose file").click());
+  await act(async () => root.unmount());
+  setCaptureContext({ ...scope, ready: false });
+  returnFromPicker({ canceled: false, assets: [{ uri: "video", name: "clip.mp4", mimeType: "video/mp4" }] });
+  await act(async () => setCaptureContext({ ...scope, ready: true }));
+  expect(env.owner.state.file?.name).toBe("clip.mp4");
+  expect(env.owner.shouldPresentPreview()).toBe(true);
+  root = createRoot(container);
+  await render();
+  expect(container.querySelector('video[aria-label="clip.mp4"]')).toBeTruthy();
 });
 it("shows playback controls only for audio or video selections", async () => {
   await render();
@@ -142,10 +180,39 @@ it("shows playback controls only for audio or video selections", async () => {
   });
   await act(async () => button("Choose file").click());
   expect(env.document).toHaveBeenCalledOnce();
+  expect(env.document).toHaveBeenCalledWith(expect.objectContaining({ copyToCacheDirectory: false }));
   expect(titles()).toContain("Play preview");
   expect(titles()).toContain("Pause preview");
-  expect(playablePreview("video/mp4")).toBe(true);
-  expect(playablePreview("image/jpeg")).toBe(false);
-  expect(playablePreview("application/pdf")).toBe(false);
-  expect(playablePreview(undefined)).toBe(false);
+});
+
+it("opens a video preview with a file picker that did not provide a MIME type", async () => {
+  await render();
+  env.document.mockResolvedValue({
+    canceled: false,
+    assets: [{ uri: "video", name: "clip.mp4", mimeType: "application/octet-stream" }],
+  });
+  await act(async () => button("Choose file").click());
+  expect(container.querySelector('video[aria-label="clip.mp4"]')).toBeTruthy();
+  expect(titles()).not.toContain("Play preview");
+});
+
+it.each([
+  ["memo.m4a", "audio/mp4", "audio"],
+  ["clip.mp4", "video/mp4", "video"],
+  ["photo.png", "image/png", "image"],
+])("reports each upload stage for %s before sending", async (name, mimeType, kind) => {
+  await render();
+  env.document.mockResolvedValue({ canceled: false, assets: [{ uri: "file", name, mimeType }] });
+  let releaseUpload!: () => void;
+  env.upload.mockImplementation(() => new Promise<void>((resolve) => { releaseUpload = resolve; }));
+  env.request.mockResolvedValue({ id: "asset" });
+  await act(async () => button("Choose file").click());
+  await act(async () => button("Send selected media").click());
+  expect(container.textContent).toContain("Uploading " + kind);
+  expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(false);
+  await act(async () => releaseUpload());
+  expect(env.transfer.mock.calls.map(([update]) => update?.stage)).toEqual([
+    "preparing", "uploading", "checking", "sending", undefined,
+  ]);
+  expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(true);
 });

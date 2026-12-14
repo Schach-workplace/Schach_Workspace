@@ -2,6 +2,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
+import { Platform } from "react-native";
 import { client } from "./client";
 import {
   CaptureOwner,
@@ -44,6 +45,15 @@ export function captureOwner(scope: CaptureScope) {
   }
   return owner;
 }
+export function chatCaptureScope(companyId: string, conversationId: string): CaptureScope {
+  return {
+    serverOrigin: client.endpoint,
+    companyId,
+    userId: client.userId,
+    targetKind: "chat",
+    targetId: conversationId,
+  };
+}
 const same = (s: Pick<CaptureScope, "serverOrigin" | "companyId" | "userId">) =>
   context.serverOrigin === s.serverOrigin &&
   context.companyId === s.companyId &&
@@ -83,6 +93,8 @@ async function adopt(
     fileName?: string | null;
     mimeType?: string;
     name?: string;
+    size?: number;
+    type?: string | null;
   },
   generation: number,
   cameraReservation = false,
@@ -90,10 +102,22 @@ async function adopt(
   const name =
     asset.fileName ??
     asset.name ??
-    (asset.uri.toLowerCase().endsWith(".png") ? "Photo.png" : "Photo.jpg");
+    (asset.type === "video" ? "Video.mp4" :
+      asset.uri.toLowerCase().endsWith(".png") ? "Photo.png" : "Photo.jpg");
   const ext = name.toLowerCase().split(".").at(-1);
+  const hintedMime = asset.mimeType === "application/octet-stream" ||
+    (scope.targetKind === "chat" && asset.mimeType === "application/ogg")
+    ? undefined : asset.mimeType;
   const mime =
-    asset.mimeType ??
+    hintedMime ??
+    (scope.targetKind === "chat" ? ({
+      m4a: "audio/mp4",
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
+      ogg: "audio/ogg",
+      mp4: "video/mp4",
+      webm: "video/webm",
+    } as Record<string, string>)[ext ?? ""] : undefined) ??
     {
       jpg: "image/jpeg",
       jpeg: "image/jpeg",
@@ -106,10 +130,12 @@ async function adopt(
     "application/octet-stream";
   const file = new File(
     Paths.cache,
-    "schach-capture-" + Crypto.randomUUID() + "." + ext,
+    "schach-capture-" + Crypto.randomUUID() + "." + (ext?.match(/^[a-z0-9]{1,6}$/)?.[0] ?? "bin"),
   );
   try {
-    new File(asset.uri).copy(file);
+    if (scope.targetKind === "chat" && (asset.size ?? 0) > 25 * 1024 * 1024)
+      throw Error("Choose media up to 25 MiB.");
+    await new File(asset.uri).copy(file);
     const preview = {
       uri: file.uri,
       name,
@@ -178,7 +204,9 @@ export async function chooseCapture(scope: CaptureScope) {
     const generation = epoch;
     await authorizeCapture(scope);
     const result = await DocumentPicker.getDocumentAsync({
-      copyToCacheDirectory: true,
+      // Expo Go scopes FileSystem to the current experience. Android's document
+      // URI grant lets us copy directly into that private scope.
+      copyToCacheDirectory: scope.targetKind !== "chat" || Platform.OS !== "android",
       multiple: false,
       type: [
         "image/jpeg",
@@ -187,7 +215,26 @@ export async function chooseCapture(scope: CaptureScope) {
         "application/pdf",
         "text/plain",
         "text/csv",
+        ...(scope.targetKind === "chat" ? ["audio/*", "video/mp4", "video/webm"] : []),
       ],
+    });
+    if (result.canceled) return null;
+    return await adopt(scope, result.assets[0], generation);
+  } finally {
+    pendingChooser = false;
+  }
+}
+export async function chooseChatGallery(scope: CaptureScope) {
+  if (pendingCamera || pendingChooser)
+    throw Error("Finish the current camera or file selection first.");
+  pendingChooser = true;
+  try {
+    const generation = epoch;
+    await authorizeCapture(scope);
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ["images", "videos"],
+      quality: 0.9,
+      allowsMultipleSelection: false,
     });
     if (result.canceled) return null;
     return await adopt(scope, result.assets[0], generation);
