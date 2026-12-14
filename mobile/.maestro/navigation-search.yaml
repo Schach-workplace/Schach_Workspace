@@ -31,7 +31,8 @@ tags: [smoke, search]
 - assertNotVisible: 'Unread \(\d+\)'
 - tapOn: More
 - assertVisible: Explore your workspace
-- tapOn: '(Search modules|Search by name or activity)'
+- tapOn:
+    id: more-module-search
 - inputText: no-match-maestro-module
 - hideKeyboard
 - assertVisible: No matching modules

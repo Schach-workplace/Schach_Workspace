@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
-import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Text } from "react-native";
 import { Page, useWorkspace } from "../../Workspace";
-import IntelligenceScreen from "../../IntelligenceScreen";
+import IntelligenceScreen, { IntelligenceHistory } from "../../IntelligenceScreen";
 import { copy as copyStyle } from "../../copy";
 export default function IntelligenceRoute() {
   const w = useWorkspace();
@@ -21,10 +21,20 @@ export default function IntelligenceRoute() {
   if (!focused) return null;
   return (
     <Page preserveMounted safeBottom>
-      <IntelligenceScreen
-        key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch}
-        initialJob={params.id === "history" ? "" : params.id}
-      />
+      {params.id === "history" ? (
+        <IntelligenceHistory
+          key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch}
+          onOpen={(id) => router.push({
+            pathname: "/intelligence/[id]",
+            params: { company: w.company, id },
+          })}
+        />
+      ) : (
+        <IntelligenceScreen
+          key={w.company + ":" + w.session.user.id + ":" + w.policyEpoch + ":" + params.id}
+          initialJob={params.id === "new" ? "" : params.id}
+        />
+      )}
     </Page>
   );
 }

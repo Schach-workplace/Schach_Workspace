@@ -22,6 +22,7 @@ import {
   type AgendaView,
 } from "./deadlineAgenda";
 import { copy as copyStyle } from "./copy";
+import { taskStatus } from "./taskPresentation";
 /** Read-only, day-grouped view of open deadlines from /planning/calendar. */
 export default function DeadlineAgenda() {
   const w = useWorkspace();
@@ -54,6 +55,7 @@ export default function DeadlineAgenda() {
         keyExtractor={({ task }) => task.id}
         contentContainerStyle={mobileUI.listContent}
         stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
         refreshing={agenda.loading}
         onRefresh={agenda.retry}
         ListHeaderComponent={
@@ -124,7 +126,8 @@ export default function DeadlineAgenda() {
           <RecordCard
             title={task.title}
             label={`Open task: ${task.title}`}
-            status={task.status}
+            status={taskStatus(task.status).label}
+            statusTone={taskStatus(task.status).tone}
             detail={`${time || "All day"} · ${person(task.ownerId)}`}
             onPress={() =>
               router.push({

@@ -20,7 +20,7 @@ export default function GoalsScreen() {
   return (
     <Page scroll={false} safeBottom>
       <ScreenHeading
-        title="Measured outcomes"
+        title="Goals"
         description="Track independently recorded results against a baseline and target."
         action={["founder", "ceo", "admin", "head", "manager"].includes(w.work?.me.role ?? "") ? (
           <Action title="New measured goal" primary onPress={() => setCreating(true)} />
@@ -30,6 +30,7 @@ export default function GoalsScreen() {
         data={q.ready ? (q.data?.goals ?? []) : []}
         keyExtractor={(g) => g.id}
         contentContainerStyle={mobileUI.listContent}
+        showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           q.error ? (
             <StatusNotice

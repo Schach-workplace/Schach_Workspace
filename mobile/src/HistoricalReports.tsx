@@ -437,6 +437,7 @@ export default function HistoricalReports({
   );
   return (
     <FlatList
+      showsVerticalScrollIndicator={false}
       style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={

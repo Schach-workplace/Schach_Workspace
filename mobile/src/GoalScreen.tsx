@@ -59,6 +59,7 @@ export default function GoalScreen({ id }: { id: string }) {
   return (
     <Page scroll={false} safeBottom>
       <FlatList
+        showsVerticalScrollIndicator={false}
         data={history.ready ? (history.data?.measurements ?? []) : []}
         keyExtractor={(m) => m.id}
         contentContainerStyle={mobileUI.listContent}

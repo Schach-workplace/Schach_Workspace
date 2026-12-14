@@ -98,6 +98,7 @@ export default function SavedReports({
   // so a later source check cannot scroll back to the obsolete editor focus.
   return (
     <FlatList
+      showsVerticalScrollIndicator={false}
       style={{ flex: 1 }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"

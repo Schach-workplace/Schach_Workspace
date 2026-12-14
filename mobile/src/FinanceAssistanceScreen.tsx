@@ -220,6 +220,8 @@ export default function FinanceAssistanceScreen({
             keyExtractor={(i) => i.id}
             contentContainerStyle={mobileUI.listContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
             ListHeaderComponent={
               <View style={copyStyle.stack}>
                 <ScreenHeading

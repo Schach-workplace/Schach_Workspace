@@ -164,6 +164,7 @@ export default function WorkloadScreen() {
     <Page scroll={false} safeBottom>
       <ScrollView
         keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={mobileUI.listContent}
         refreshControl={
           <RefreshControl

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
-import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
+import { EmptyState, FilterBar, ScreenHeading, StatusNotice } from "./MobileUI";
 import { overviewAvailable } from "./overviewModel";
 
 export type ModulePath =
@@ -32,7 +32,7 @@ interface Entry {
   path: ModulePath | "/account";
   group: (typeof groups)[number];
 }
-const groups = ["Workspace", "Organisation", "Tools"] as const;
+const groups = ["Workspace", "Organisation", "Tools", "Personal"] as const;
 const workEntries: Entry[] = [
   {
     title: "Connect",
@@ -154,13 +154,13 @@ const personalEntries: Entry[] = [
     title: "Local assistance history",
     description: "Your selected-source assistance jobs",
     path: "/intelligence/[id]",
-    group: "Tools",
+    group: "Personal",
   },
   {
     title: "Account",
     description: "Sign-in security, devices and preferences",
     path: "/account",
-    group: "Tools",
+    group: "Personal",
   },
 ];
 export default function ModuleDirectory({
@@ -175,9 +175,11 @@ export default function ModuleDirectory({
   onAccount: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<Entry["group"] | "All">("All");
   const [focused, setFocused] = useState(false);
-  const term = query.trim().toLocaleLowerCase();
-  const entries = [
+  const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const activeCategory = workReady ? category : "All";
+  const available = [
     ...(workReady
       ? workEntries.filter(
           (e) =>
@@ -186,9 +188,12 @@ export default function ModuleDirectory({
         )
       : []),
     ...personalEntries,
-  ].filter((e) =>
-    `${e.title} ${e.description} ${e.group}`.toLocaleLowerCase().includes(term),
-  );
+  ];
+  const entries = available.filter((e) => {
+    const text = `${e.title} ${e.description} ${e.group}`.toLocaleLowerCase();
+    return (activeCategory === "All" || activeCategory === e.group) &&
+      terms.every((term) => text.includes(term));
+  });
   return (
     <View style={s.directory}>
       <ScreenHeading title="Explore your workspace" />
@@ -196,6 +201,7 @@ export default function ModuleDirectory({
         <Text style={s.groupTitle}>Find a module</Text>
         <View style={s.searchRow}>
           <TextInput
+            testID="more-module-search"
             placeholderTextColor={colors.secondary}
             accessibilityLabel="Search modules"
             placeholder="Search by name or activity"
@@ -212,6 +218,18 @@ export default function ModuleDirectory({
           )}
         </View>
       </View>
+      {workReady && (
+        <FilterBar
+          tabs
+          label="Module categories"
+          options={(["All", ...groups] as const).map((value) => ({
+            value,
+            label: value,
+          }))}
+          value={activeCategory}
+          onChange={setCategory}
+        />
+      )}
       {!workReady && (
         <StatusNotice>
           Company tools appear when current company access is available.
@@ -220,16 +238,27 @@ export default function ModuleDirectory({
       {entries.length === 0 ? (
         <EmptyState
           title="No matching modules"
-          description="Try another word or clear your search."
+          description="Try a different search or choose another category."
+          action={activeCategory !== "All" && (
+            <Action
+              title="Clear module filters"
+              onPress={() => {
+                setQuery("");
+                setCategory("All");
+              }}
+            />
+          )}
         />
       ) : (
         groups
           .filter((group) => entries.some((entry) => entry.group === group))
           .map((group) => (
             <View key={group} style={s.group}>
-              <Text accessibilityRole="header" style={s.groupTitle}>
-                {group}
-              </Text>
+              {(activeCategory === "All" || terms.length > 0) && (
+                <Text accessibilityRole="header" style={s.groupTitle}>
+                  {group}
+                </Text>
+              )}
               <View style={s.card}>
                 {entries
                   .filter((e) => e.group === group)
@@ -295,7 +324,7 @@ const s = StyleSheet.create({
     fontSize: typeScale.body,
   },
   focus: { borderColor: colors.focus },
-  group: { gap: 10 },
+  group: { gap: space.sm },
   groupTitle: {
     fontSize: typeScale.support,
     color: colors.secondary,
@@ -309,11 +338,12 @@ const s = StyleSheet.create({
     overflow: "hidden",
   },
   row: {
-    minHeight: 76,
-    padding: 16,
+    minHeight: 68,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: space.md,
   },
   divider: { borderTopWidth: 1, borderTopColor: colors.border },
   rowBody: { flex: 1, minWidth: 0, gap: space.xs },

@@ -373,6 +373,7 @@ export default function ReportQuestionsPanel({
   const cursor = result?.pagination.nextCursor;
   return (
     <ScrollView
+      showsVerticalScrollIndicator={false}
       ref={reportScroll}
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={copy.stack}

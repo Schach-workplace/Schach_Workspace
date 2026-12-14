@@ -34,7 +34,8 @@ import IntelligenceResult from "./IntelligenceResult";
 import IntelligenceDraftReview from "./IntelligenceDraftReview";
 import { canonicalSelection } from "../../shared/intelligence/selection";
 import { copy as copyStyle } from "./copy";
-import { ScreenHeading, SectionHeading, StatusNotice } from "./MobileUI";
+import { EmptyState, RecordCard, ScreenHeading, SectionHeading, StatusNotice } from "./MobileUI";
+import { formatWorkDate } from "./workDates";
 
 const operationOptions = [
   { id: "summary", name: "Summarize selected sources" },
@@ -42,6 +43,47 @@ const operationOptions = [
   { id: "action_draft", name: "Suggest reviewed actions" },
   { id: "report_explanation", name: "Explain selected facts" },
 ] as const satisfies readonly { id: IntelligenceOperation; name: string }[];
+
+export function IntelligenceHistory({ onOpen }: { onOpen: (id: string) => void }) {
+  const w = useWorkspace();
+  const history = useExecutionRead<{ jobs: IntelligenceJob[] }>("/intelligence/jobs");
+  const jobs = history.ready ? history.data?.jobs ?? [] : [];
+  return (
+    <View style={copyStyle.stack}>
+      <ScreenHeading title="Local assistance history" />
+      {history.error ? (
+        <StatusNotice
+          tone="error"
+          action={!history.denied && <Action title="Retry history" onPress={history.retry} />}
+        >
+          {history.error}
+        </StatusNotice>
+      ) : !history.ready ? (
+        <StatusNotice>Checking your local assistance requests…</StatusNotice>
+      ) : jobs.length === 0 ? (
+        <EmptyState
+          title="No local assistance requests yet"
+          description="Requests you submit from Workspace appear here."
+        />
+      ) : jobs.map((job) => {
+        const title = operationOptions.find(({ id }) => id === job.operation)?.name ?? "Local assistance request";
+        const status = job.state === "retry_wait"
+          ? "Waiting to retry"
+          : job.state.charAt(0).toUpperCase() + job.state.slice(1);
+        return (
+          <RecordCard
+            key={job.jobId}
+            title={title}
+            label={`Open ${title}, ${status}`}
+            status={status}
+            detail={job.expiresAt && `Expires ${formatWorkDate(job.expiresAt, w.work?.company.timezone)}`}
+            onPress={() => onOpen(job.jobId)}
+          />
+        );
+      })}
+    </View>
+  );
+}
 
 export default function IntelligenceScreen({
   choices = [],
@@ -320,14 +362,68 @@ export default function IntelligenceScreen({
     availabilityMessage =
       "This operation is unavailable. Choose an available operation to continue.";
   }
+  const jobResult = jobId !== "" && (
+    <>
+      <StatusNotice>
+        {job.loading
+          ? "Checking current source permissions…"
+          : (result?.state.replaceAll("_", " ") ??
+            "Result unavailable. Continue manually or retry.")}
+      </StatusNotice>
+      <Action title="Recheck current result" onPress={job.retry} />
+      <Action
+        title="Cancel and clear this result"
+        disabled={!w.foreground}
+        onPress={() => void cancel()}
+      />
+      {result?.reasonCode && (
+        <Text style={copyStyle.text}>
+          {result.reasonCode.replaceAll("_", " ")}. Continue manually or
+          reselect sources.
+        </Text>
+      )}
+      <IntelligenceGeometry
+        visible={result?.state === "ready" && !!result.result}
+      >
+        {result?.state === "ready" && result.result && (
+          <IntelligenceResult
+            job={result}
+            onReview={(index, kind) => setDraft({ index, kind })}
+            onTranscript={() => {
+              const source: IntelligenceSourceRequest = {
+                kind: "transcript",
+                id: result.jobId,
+                selectedFieldSet: "segments",
+              };
+              setTranscript({ label: "Selected ready transcript", source });
+              setSelected([source]);
+              setOperation("summary");
+            }}
+          />
+        )}
+      </IntelligenceGeometry>
+      {draft !== null && (
+        <IntelligenceDraftReview
+          key={`${jobId}:${draft.kind}:${draft.index}`}
+          jobId={jobId}
+          index={draft.index}
+          kind={draft.kind}
+          job={result?.state === "ready" ? result : undefined}
+          current={job.ready}
+          denied={!!job.denied || result?.state === "invalidated"}
+        />
+      )}
+    </>
+  );
   return (
     <View style={{ gap: 12 }}>
       <ScreenHeading
-        title="Local assistance"
+        title={initialJob ? "Local assistance result" : "Local assistance"}
         description={
           availabilityMessage ? undefined : capabilities.data?.notice
         }
       />
+      {!!initialJob && jobResult}
       {availabilityMessage && (
         <StatusNotice
           tone={capabilities.error ? "error" : "neutral"}
@@ -415,59 +511,7 @@ export default function IntelligenceScreen({
           onPress={() => void generate()}
         />
       )}
-      {jobId !== "" && (
-        <>
-          <StatusNotice>
-            {job.loading
-              ? "Checking current source permissions…"
-              : (result?.state.replaceAll("_", " ") ??
-                "Result unavailable. Continue manually or retry.")}
-          </StatusNotice>
-          <Action title="Recheck current result" onPress={job.retry} />
-          <Action
-            title="Cancel and clear this result"
-            disabled={!w.foreground}
-            onPress={() => void cancel()}
-          />
-          {result?.reasonCode && (
-            <Text style={copyStyle.text}>
-              {result.reasonCode.replaceAll("_", " ")}. Continue manually or
-              reselect sources.
-            </Text>
-          )}
-          <IntelligenceGeometry
-            visible={result?.state === "ready" && !!result.result}
-          >
-            {result?.state === "ready" && result.result && (
-              <IntelligenceResult
-                job={result}
-                onReview={(index, kind) => setDraft({ index, kind })}
-                onTranscript={() => {
-                  const source: IntelligenceSourceRequest = {
-                    kind: "transcript",
-                    id: result.jobId,
-                    selectedFieldSet: "segments",
-                  };
-                  setTranscript({ label: "Selected ready transcript", source });
-                  setSelected([source]);
-                  setOperation("summary");
-                }}
-              />
-            )}
-          </IntelligenceGeometry>
-          {draft !== null && (
-            <IntelligenceDraftReview
-              key={`${jobId}:${draft.kind}:${draft.index}`}
-              jobId={jobId}
-              index={draft.index}
-              kind={draft.kind}
-              job={result?.state === "ready" ? result : undefined}
-              current={job.ready}
-              denied={!!job.denied || result?.state === "invalidated"}
-            />
-          )}
-        </>
-      )}
+      {!initialJob && jobResult}
       {history.ready && history.data && (
         <>
           <SectionHeading title="Your local request history" />

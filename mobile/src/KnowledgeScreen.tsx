@@ -32,7 +32,9 @@ import type {
 } from "../../shared/knowledge/types";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+import { formatWorkDate } from "./workDates";
 const pilots = ["engineering", "office", "field", "all"] as const;
+const guidanceStates = { draft: "Draft", published: "Published", archived: "Archived" };
 export default function KnowledgeScreen() {
   const w = useWorkspace();
   return (
@@ -87,6 +89,9 @@ function Home() {
       )}
       <View style={{ flex: 1 }}>
         <FlatList
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          showsVerticalScrollIndicator={false}
           data={rows}
           keyExtractor={(a) => a.id}
           ListHeaderComponent={
@@ -206,13 +211,12 @@ function Home() {
               <RecordCard
                 title={a.title}
                 label={"Open guidance: " + a.title}
-                status={a.state}
+                status={guidanceStates[a.state]}
                 detail={
                   a.pilot +
                   " · v" +
                   a.version +
-                  " · Review due " +
-                  a.reviewDueDate
+                  (a.reviewDueDate ? ` · Review due ${formatWorkDate(a.reviewDueDate)}` : "")
                 }
                 onPress={() => {
                   setAnswer(undefined);
@@ -302,6 +306,7 @@ function Detail({ id }: { id: string }) {
         </Text>
       ) : (
         <FlatList
+          showsVerticalScrollIndicator={false}
           data={d.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={

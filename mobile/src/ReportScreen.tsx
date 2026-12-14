@@ -1,6 +1,6 @@
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useExecutionRead } from "./execution";
-import { companyDate } from "./workDates";
+import { companyDate, formatWorkDate } from "./workDates";
 import { useRef, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
@@ -198,6 +198,8 @@ function CurrentTaskReport() {
       keyExtractor={(task) => task.id}
       contentContainerStyle={mobileUI.listContent}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      showsVerticalScrollIndicator={false}
       ListHeaderComponent={
         <View style={copyStyle.stack}>
           <Surface>
@@ -206,7 +208,7 @@ function CurrentTaskReport() {
               description="Current-state report · later task changes can change these values."
             />
             <Text style={mobileUI.secondary}>
-              {from || "Start date"} to {to || "End date"} · {timezone}
+              {formatWorkDate(from) || "Start date"} to {formatWorkDate(to) || "End date"} · {timezone}
             </Text>
             <Action
               title={

@@ -16,7 +16,7 @@ export default function Route() {
   if (p.company && p.company !== w.company)
     return <Redirect href="/(tabs)/more" />;
   return (
-    <Page>
+    <Page safeBottom>
       <IntakeQueue />
     </Page>
   );

@@ -6,7 +6,7 @@ The Expo Router tree contains **39 TSX files**, comprising **36 screen routes**,
 
 - The root [Stack](../../mobile/src/app/_layout.tsx) hosts `WorkspaceProvider` and the active call overlay. The [index route](../../mobile/src/app/index.tsx) redirects to Home. The [tab layout](../../mobile/src/app/(tabs)/_layout.tsx) handles session restoration, the signed-out redirect and the invitation-only state. It keys tabs by user, company and policy epoch. The five tabs follow the mobile website’s order of Home, Tasks, Projects, Connect and More.
 - Authenticated screens reuse [Page and WorkspaceProvider](../../mobile/src/Workspace.tsx) and the company and session chrome in [WorkspaceFrame](../../mobile/src/WorkspaceFrame.tsx). The header shows the company, role, AI Chat and the Inbox bell with its unread count. Resource routes generally validate their company parameter and gate their content on focus, foreground and current permission. The route wrappers own the navigation and mount policy for their screens.
-- [More](../../mobile/src/ModuleDirectory.tsx) groups searchable destinations under Workspace, Organisation and Tools. Connect and My work are in Workspace, and Calls is in Tools. Person, project, task, chat, report and linked record routes are also reachable through lists, notification targets, cross-links and scoped searches. [Notification routing](../../mobile/src/notificationTarget.ts) translates supported targets while [Workspace](../../mobile/src/Workspace.tsx) rechecks the active scope.
+- [More](../../mobile/src/ModuleDirectory.tsx) combines search with Workspace, Organisation, Tools and Personal categories. Connect and My work are in Workspace, Calls is in Tools, and Account and Local assistance history are in Personal. Person, project, task, chat, report and linked record routes are also reachable through lists, notification targets, cross-links and scoped searches. [Notification routing](../../mobile/src/notificationTarget.ts) translates supported targets while [Workspace](../../mobile/src/Workspace.tsx) rechecks the active scope.
 
 ## All screen routes
 
@@ -22,7 +22,7 @@ All implementation names in this table refer to `mobile/src`.
 | [`/project-list`](../../mobile/src/app/(tabs)/project-list.tsx) | `NativeProjects` | Projects tab with links to existing project detail and milestone controls. |
 | [`/inbox`](../../mobile/src/app/(tabs)/inbox.tsx) | `AttentionInbox` | Action queue and workspace updates, filters, unread/read state, next-action review and scoped target navigation. |
 | [`/calls`](../../mobile/src/app/(tabs)/calls.tsx) | `CallRuntime`, `Calls` | Start/join voice or video calls, conversation picker, active/recent calls, unavailable runtime and device permission states. |
-| [`/more`](../../mobile/src/app/(tabs)/more.tsx) | `ModuleDirectory` | Grouped search of modules and Account. Workspace results require current work scope. |
+| [`/more`](../../mobile/src/app/(tabs)/more.tsx) | `ModuleDirectory` | Category filters and search by module title or activity. Company modules require current work scope. |
 | [`/account`](../../mobile/src/app/account.tsx) | `AccountScreen`, `AttentionPreferences`, `ChangePassword`, `MyInvitations` | Push, working hours and attention preferences, escalation, quiet hours, authorized devices, revocation, password change, MFA, recovery codes, invitations and confirmed sign-out. |
 | [`/company-settings`](../../mobile/src/app/company-settings.tsx) | `CompanySettingsScreen` | Company details, logo, timezone, currency, fiscal year, company switching and recurring work processing. Company and platform roles control writes. |
 | [`/overview`](../../mobile/src/app/overview.tsx) | `OverviewScreen`, `overviewModel` | Authorized delivery summaries, focus metrics, pulse and recent activity. Mobile projection excludes `member`. |
@@ -52,7 +52,7 @@ All implementation names in this table refer to `mobile/src`.
 | [`/people/presets`](../../mobile/src/app/people/presets.tsx) | `PeopleRoute`, `PeoplePresetEditor` | Onboarding preset list, draft, review, versioned save/archive. |
 | [`/people/reviews`](../../mobile/src/app/people/reviews.tsx) | `PeopleRoute`, `AccessReview` | Access review queue, membership decision, historical review, current authority refresh. |
 | [`/people/departure/[id]`](../../mobile/src/app/people/departure/%5Bid%5D.tsx) | `PeopleRoute`, `DepartureHandover` | Impact, authorized replacements, plan, decision, result and frozen retry. |
-| [`/intelligence/[id]`](../../mobile/src/app/intelligence/%5Bid%5D.tsx) | `IntelligenceScreen`, `IntelligenceSelection`, `IntelligenceGeometry`, `IntelligenceResult`, `IntelligenceDraftReview` | `history`, `new` or a job ID. Feature and read-policy checks, explicit source selection, queue, output/citations, review/accept or terminal result. |
+| [`/intelligence/[id]`](../../mobile/src/app/intelligence/%5Bid%5D.tsx) | `IntelligenceHistory`, `IntelligenceScreen`, `IntelligenceSelection`, `IntelligenceResult`, `IntelligenceDraftReview` | `history` opens the authorized request list. A job ID opens the current result first. `new` opens source selection. Job actions recheck feature and source access. |
 
 ## Embedded screens, sheets and dialogs
 

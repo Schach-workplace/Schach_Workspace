@@ -189,3 +189,19 @@ The Moto Edge 70 Fusion running Android 17 opened Connect and the direct, group 
 The Expo Web preview checked the directory and conversation at 320, 375, 430, 844 and 920 px, including a landscape viewport. It verified minimum 48 px primary controls, no horizontal overflow, conversation filtering, creation validation, search results opening their source, pins and saved messages, and the inner sheets and Back. One newly sent message appeared once, cleared the draft, updated the directory preview and still appeared exactly once after reopening the QA conversation.
 
 All 609 mobile tests passed, along with lint, typecheck and Android and iOS Hermes exports. Focused coverage checks conversation scoping, frozen send retries, message invalidation and the iOS tools dismissal handoff. All 10 Maestro YAML files parsed and the updated filter selector appeared in the Moto's hierarchy. Maestro's Android driver timed out on startup, so Mobile MCP and ADB provided the native evidence. Physical iOS, live media capture and call delivery were outside the device run.
+
+## Mobile More and linked screens, 14 December 2026
+
+The Expo Web preview used the local QA backend to open all 21 More destinations and navigate back to the directory. The directory was checked at 320, 390, 844 and 920 px. Every destination was checked at 320, 430 and 844 px, including landscape, with no horizontal overflow. Category selection, search, clearing both filters, and Member and Viewer visibility passed.
+
+| Destinations | Flow exercised |
+| --- | --- |
+| Connect, Overview, My work, All tasks, Projects | Opened a conversation, checked the overview sections, opened tasks and task filters, and opened a project and its task defaults. |
+| Requests, Calendar, Workload, Planning | Opened the team request form and calendar export preview, moved the agenda and workload periods, applied a workload owner filter, and opened planning date filters. |
+| Goals, Finance, Reports | Opened goal creation and a saved goal's measurements, finance management, expense details and finance assistance, and switched between current, historical and saved reports. |
+| People, Settings, Account | Opened the invitation sheet, onboarding, presets, access review, a person and their departure review, company details editor, attention preferences and the device list. |
+| Inbox, Calls, Knowledge, Development, Request intake, Local assistance history | Switched Inbox sections, checked the browser's native-call availability state, opened guidance creation and cited search, checked development availability, loaded the intake briefing and opened the assistance history empty state. |
+
+The Moto Edge 70 Fusion running Android 17 verified More search and categories, Android Back, Account preferences, local assistance history, People invitations and onboarding, presets and access review, company settings, the team request form, calendar export preview, finance status labels and draft entry, and the Calls conversation picker and its dismissal.
+
+All 611 mobile tests passed, along with lint, typecheck, Android and iOS Hermes exports, and parsing of all 10 Maestro YAML flows. The local QA company had no saved assistance requests, so opening a history record was covered by the component regression. The browser and phone runs opened and inspected workflows without submitting changes or completing live calls. Physical iOS was unavailable.

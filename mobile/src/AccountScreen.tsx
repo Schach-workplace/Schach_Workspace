@@ -73,14 +73,14 @@ export default function AccountScreen() {
   }, [scope]);
   if (!w.foreground || disclosedScope !== scope)
     return (
-      <Page>
+      <Page safeBottom>
         <Text style={copyStyle.text} accessibilityLiveRegion="polite">
           Checking current account access.
         </Text>
       </Page>
     );
   return (
-    <Page>
+    <Page safeBottom>
       <ScreenHeading
         title="Account"
         description="Manage sign-in security, devices and notifications."

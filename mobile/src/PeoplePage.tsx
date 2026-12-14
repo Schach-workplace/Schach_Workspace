@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { ScrollView } from "react-native";
 import { Page } from "./Workspace";
 import KeyboardFrame from "./KeyboardFrame";
+import { space } from "./mobileTheme";
 export default function PeoplePage({
   children,
   scroll = true,
@@ -16,7 +17,8 @@ export default function PeoplePage({
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            contentContainerStyle={{ gap: 12, paddingBottom: 32 }}
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ gap: space.md, paddingBottom: space.xxl }}
           >
             {children}
           </ScrollView>

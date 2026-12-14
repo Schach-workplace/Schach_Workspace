@@ -4,7 +4,7 @@ import ModuleDirectory from "../../ModuleDirectory";
 export default function More() {
   const w = useWorkspace();
   return (
-    <Page>
+    <Page showsVerticalScrollIndicator={false} showsHorizontalScrollIndicator={false}>
       <ModuleDirectory
         key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
         workReady={w.foreground && !!w.work}

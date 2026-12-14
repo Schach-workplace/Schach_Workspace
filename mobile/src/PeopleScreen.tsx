@@ -18,6 +18,7 @@ import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
 import { InviteSheet } from "./Invitations";
+import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
 
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
@@ -51,7 +52,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
             <Surface>
               <SectionHeading title="Company membership" />
               <Text style={ui.body}>
-                {person.role}
+                {workspaceRoleLabels[person.role] ?? person.role}
                 {person.active ? "" : " · Inactive"}
               </Text>
               {admin && (
@@ -103,6 +104,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
         contentContainerStyle={mobileUI.listContent}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
         ListHeaderComponent={
           <View style={copyStyle.stack}>
             <ScreenHeading
@@ -155,6 +157,9 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
                 </View>
               </Surface>
             )}
+            {current && people.length > 0 && (
+              <SectionHeading title={term ? "Search results" : "Company directory"} />
+            )}
           </View>
         }
         ListEmptyComponent={
@@ -176,20 +181,23 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
             <StatusNotice>Checking current company access…</StatusNotice>
           )
         }
-        renderItem={({ item: person }) => (
-          <RecordCard
-            title={person.name}
-            label={`${person.name} · ${person.role}${person.active ? "" : " · Inactive"}`}
-            detail={[person.title, person.role].filter(Boolean).join(" · ")}
-            status={person.active ? undefined : "Inactive"}
-            onPress={() =>
-              router.push({
-                pathname: "/people/[id]",
-                params: { id: person.id, company: w.company },
-              })
-            }
-          />
-        )}
+        renderItem={({ item: person }) => {
+          const role = workspaceRoleLabels[person.role] ?? person.role;
+          return (
+            <RecordCard
+              title={person.name}
+              label={`${person.name} · ${role}${person.active ? "" : " · Inactive"}`}
+              detail={[person.title, role].filter(Boolean).join(" · ")}
+              status={person.active ? undefined : "Inactive"}
+              onPress={() =>
+                router.push({
+                  pathname: "/people/[id]",
+                  params: { id: person.id, company: w.company },
+                })
+              }
+            />
+          );
+        }}
       />
       {admin && inviting && <InviteSheet onClose={() => setInviting(false)} />}
     </Page>

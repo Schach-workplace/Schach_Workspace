@@ -108,6 +108,7 @@ export default function PlanningScreen() {
   return (
     <Page scroll={false} safeBottom>
       <FlatList
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           minHeight: sourcePending ? currentGeometry.content : 0,
         }}

@@ -11,7 +11,7 @@ export default function Route() {
   if (p.company && p.company !== w.company)
     return <Redirect href="/(tabs)/more" />;
   return (
-    <Page>
+    <Page safeBottom>
       <WorkRequestsScreen key={w.company + ":" + w.session.user.id} />
     </Page>
   );

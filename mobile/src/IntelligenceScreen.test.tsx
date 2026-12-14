@@ -2,7 +2,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
-import IntelligenceScreen from "./IntelligenceScreen";
+import IntelligenceScreen, { IntelligenceHistory } from "./IntelligenceScreen";
 import IntelligenceResult from "./IntelligenceResult";
 import { router } from "expo-router";
 import IntelligenceDraftReview from "./IntelligenceDraftReview";
@@ -56,6 +56,8 @@ vi.mock("./ConnectUI", () => ({
     createElement("section", { "aria-label": title }, children),
 }));
 vi.mock("react-native", () => ({
+  Pressable: ({ children, onPress, accessibilityLabel }: any) =>
+    createElement("button", { onClick: onPress, "aria-label": accessibilityLabel }, children),
   StyleSheet: { create: <T,>(value: T) => value },
   Alert: { alert: vi.fn() },
   Platform: { OS: "android" },
@@ -145,6 +147,24 @@ beforeEach(() => {
 afterEach(async () => {
   await act(() => root.unmount());
   c.remove();
+});
+
+it("opens the selected local request from the history destination without offering creation controls", async () => {
+  const onOpen = vi.fn();
+  s.request.mockResolvedValue({ jobs: [{
+    jobId: "history-job",
+    operation: "summary",
+    state: "retry_wait",
+    expiresAt: "2026-12-18T12:00:00.000Z",
+  }] });
+  await render(<IntelligenceHistory onOpen={onOpen} />);
+  expect(c.textContent).toContain("Local assistance history");
+  expect(c.textContent).not.toContain("Review selected sources");
+  expect(c.textContent).toContain("Waiting to retry");
+  expect(c.textContent).toContain("18 Dec 2026");
+  const row = c.querySelector<HTMLButtonElement>('[aria-label="Open Summarize selected sources, Waiting to retry"]')!;
+  await act(async () => row.click());
+  expect(onOpen).toHaveBeenCalledWith("history-job");
 });
 
 const job = {

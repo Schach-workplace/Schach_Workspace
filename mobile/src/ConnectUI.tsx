@@ -154,6 +154,8 @@ export function Sheet({
               <ScrollView
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
                 contentContainerStyle={ui.sheetBody}
               >
                 {children}

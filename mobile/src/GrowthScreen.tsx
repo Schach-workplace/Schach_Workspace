@@ -29,6 +29,7 @@ import type {
 } from "../../shared/growth/types";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+import { formatWorkDate } from "./workDates";
 
 export default function GrowthScreen() {
   const w = useWorkspace();
@@ -77,6 +78,7 @@ function GrowthHome() {
       )}
       <View style={{ flex: 1 }}>
         <FlatList
+          showsVerticalScrollIndicator={false}
           data={list.ready ? (list.data?.plans ?? []) : []}
           keyExtractor={(p) => p.id}
           contentContainerStyle={mobileUI.listContent}
@@ -134,7 +136,7 @@ function GrowthHome() {
             <RecordCard
               title={p.title}
               label={"Open development plan: " + p.title}
-              status={p.state}
+              status={p.state === "archived" ? "Archived" : "Active"}
               detail={p.careerRole + " · " + p.careerLevel}
               onPress={() => setSelected(p.id)}
             />
@@ -163,6 +165,7 @@ function GrowthDetail({
   id: string;
   pilots: DevelopmentPilot[];
 }) {
+  const w = useWorkspace();
   const q = useExecutionRead<DevelopmentDetailResult>("/growth/plans/" + id);
   const [edit, setEdit] = useState(false),
     [review, setReview] = useState(false);
@@ -182,6 +185,7 @@ function GrowthDetail({
         </View>
       ) : (
         <FlatList
+          showsVerticalScrollIndicator={false}
           data={q.data.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={
@@ -240,7 +244,7 @@ function GrowthDetail({
               <Text style={ui.body}>{r.feedback}</Text>
               <Text style={ui.subtitle}>Next step: {r.nextStep}</Text>
               <Text style={ui.metadata}>
-                Recorded at plan version {r.planVersion} · {r.createdAt}
+                Recorded at plan version {r.planVersion} · {formatWorkDate(r.createdAt, w.work?.company?.timezone)}
               </Text>
             </Surface>
           )}

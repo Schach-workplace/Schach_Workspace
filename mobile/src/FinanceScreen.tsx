@@ -9,6 +9,7 @@ import {
   RecordCard,
   EmptyState,
   SectionHeading,
+  Surface,
   mobileUI,
 } from "./MobileUI";
 import { Action, ui } from "./ConnectUI";
@@ -16,6 +17,16 @@ import FinanceDraftForm from "./FinanceDraftForm";
 import FinanceManagement, { canManageFinance } from "./FinanceManagement";
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
+import { formatWorkDate } from "./workDates";
+
+const expenseStatus = {
+  draft: "Draft",
+  submitted: "Awaiting approval",
+  approved: "Approved · unpaid",
+  paid: "Paid",
+  rejected: "Rejected",
+  void: "Void",
+} as const;
 export default function FinanceScreen() {
   const w = useWorkspace();
   const [exporting, setExporting] = useState(false);
@@ -77,6 +88,8 @@ export default function FinanceScreen() {
             keyExtractor={(e) => e.id}
             contentContainerStyle={mobileUI.listContent}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
             ListHeaderComponent={
               <View style={copyStyle.stack}>
                 <ScreenHeading
@@ -104,20 +117,9 @@ export default function FinanceScreen() {
                   label="Expense status"
                   value={status}
                   options={[
-                    "all",
-                    "draft",
-                    "submitted",
-                    "approved",
-                    "paid",
-                    "rejected",
-                    "void",
-                  ].map((s) => ({
-                    value: s,
-                    label:
-                      s === "all"
-                        ? "All expenses"
-                        : s[0].toUpperCase() + s.slice(1),
-                  }))}
+                    { value: "all", label: "All expenses" },
+                    ...Object.entries(expenseStatus).map(([value, label]) => ({ value, label })),
+                  ]}
                   onChange={setStatus}
                 />
                 <Action
@@ -184,28 +186,31 @@ export default function FinanceScreen() {
                     )}
                   </View>
                 )}
-                <View style={ui.row}>
-                  {manageAllowed && (
+                <Surface>
+                  <SectionHeading title="Finance tools" />
+                  <View style={ui.row}>
+                    {manageAllowed && (
+                      <Action
+                        title="Manage budgets and categories"
+                        onPress={() => setManage(true)}
+                      />
+                    )}
                     <Action
-                      title="Manage budgets and categories"
-                      onPress={() => setManage(true)}
+                      title="Receipt extraction, duplicates and statements"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/finance/assistance",
+                          params: { company: w.company },
+                        })
+                      }
                     />
-                  )}
-                  <Action
-                    title="Receipt extraction, duplicates and statements"
-                    onPress={() =>
-                      router.push({
-                        pathname: "/finance/assistance",
-                        params: { company: w.company },
-                      })
-                    }
-                  />
-                  <Action
-                    title="Export reviewed expense CSV"
-                    disabled={!rows.length}
-                    onPress={() => setExporting(true)}
-                  />
-                </View>
+                    <Action
+                      title="Export reviewed expense CSV"
+                      disabled={!rows.length}
+                      onPress={() => setExporting(true)}
+                    />
+                  </View>
+                </Surface>
                 <SectionHeading title="Expenses" />
                 <Text
                   style={mobileUI.secondary}
@@ -229,8 +234,8 @@ export default function FinanceScreen() {
               <RecordCard
                 title={e.title}
                 label={"Inspect " + e.title}
-                status={e.status}
-                detail={[e.vendor, e.expenseDate, e.invoiceNumber]
+                status={expenseStatus[e.status as keyof typeof expenseStatus] ?? e.status}
+                detail={[e.vendor, e.expenseDate && formatWorkDate(e.expenseDate), e.invoiceNumber]
                   .filter(Boolean)
                   .join(" · ")}
                 trailing={formatExactMoney(e.amountMinor, e.currency)}

@@ -28,10 +28,10 @@ vi.mock("react-native", () => ({
       value,
       onInput: (e: any) => onChangeText(e.target.value),
     }),
-  Pressable: ({ children, onPress, accessibilityLabel }: any) =>
+  Pressable: ({ children, onPress, accessibilityLabel, accessibilityRole, accessibilityState }: any) =>
     createElement(
       "button",
-      { onClick: onPress, "aria-label": accessibilityLabel },
+      { onClick: onPress, role: accessibilityRole, "aria-label": accessibilityLabel, "aria-selected": accessibilityState?.selected },
       children,
     ),
 }));
@@ -123,6 +123,20 @@ it("finds modules by purpose or group and recovers from an empty search", async 
   expect(c.textContent).toContain("No matching modules");
   await press("Clear search");
   expect(c.querySelector('[aria-label="Finance"]')).not.toBeNull();
+});
+it("combines category selection with search and can clear both filters", async () => {
+  const { c, press, search } = await render();
+  await press("Personal");
+  expect(c.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Personal");
+  expect(c.querySelector('[aria-label="Account"]')).not.toBeNull();
+  expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
+  await search("capacity");
+  expect(c.textContent).toContain("No matching modules");
+  await press("Clear module filters");
+  expect(c.querySelector('[aria-label="Finance"]')).not.toBeNull();
+  await search("capacity workload");
+  expect(c.querySelector('[aria-label="Workload"]')).not.toBeNull();
+  expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
 });
 it("preserves role-based discovery and does not infer authority from missing work", async () => {
   h.work = { me: { role: "viewer" } };

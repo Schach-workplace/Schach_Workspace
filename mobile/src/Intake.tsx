@@ -232,8 +232,8 @@ export default function IntakeQueue({
   return (
     <View style={copyStyle.stack}>
       <ScreenHeading
-        title="Published work and intake"
-        description="Review incoming requests and assign or close them where you have access."
+        title="Request intake"
+        description="Review work and expense requests sent to your intake queue."
       />
       <Action
         title="Published work briefing"
