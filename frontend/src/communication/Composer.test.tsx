@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import Composer from './Composer';
+import type { Member } from './types';
 import { clearAllDrafts, writeDraft, clearDraftSources } from './drafts';
 afterEach(() => {
   cleanup();
@@ -43,6 +44,33 @@ it('does not describe an unsent changed quote as an ambiguous committed send', (
     <Composer scope={scope} send={vi.fn()} disabled={false} reply={null} onClearReply={() => {}} />,
   );
   expect(screen.getByRole('alert').textContent).not.toMatch(/frozen retry|waiting for/i);
+});
+
+it('suggests active participants and drops a tag when its text is removed', async () => {
+  const send = vi.fn().mockResolvedValue({ message: {} });
+  const scope = { serverOrigin: 'https://test', companyId: 'c', userId: 'u', conversationId: 'a' };
+  const state = { historyFromSequence: 1, epoch: 1, readSequence: 0 };
+  const members: Member[] = [
+    { ...state, userId: 'u', role: 'owner', active: true },
+    { ...state, userId: 'm', role: 'member', active: true },
+    { ...state, userId: 'old', role: 'member', active: false },
+  ];
+  render(<Composer scope={scope} send={send} disabled={false} reply={null} onClearReply={() => {}}
+    members={members} names={{ u: 'Mira Owner', m: 'Mira Member', old: 'Mira Former' }} />);
+  const field = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+  fireEvent.focus(field);
+  fireEvent.change(field, { target: { value: 'mail@example.com' } });
+  expect(screen.queryByRole('group', { name: 'Mention suggestions' })).toBeNull();
+  fireEvent.change(field, { target: { value: '@Mi' } });
+  expect(screen.getByRole('group', { name: 'Mention suggestions' }).textContent).toBe('Mira Member');
+  fireEvent.click(screen.getByRole('button', { name: 'Mention Mira Member' }));
+  expect(field.value).toBe('@Mira Member ');
+  fireEvent.change(field, { target: { value: 'ordinary message' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({
+    body: 'ordinary message',
+    mentionIds: [],
+  })));
 });
 
 it('sends on LAN HTTP and preserves the message ID when retrying a lost response', async () => {

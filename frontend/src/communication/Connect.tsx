@@ -26,7 +26,6 @@ import {
   ClipboardCheck,
   Hash,
   Info,
-  Paperclip,
   Phone,
   ListChecks,
   LockKeyhole,
@@ -136,6 +135,7 @@ function ConnectView({
   const [structured, setStructured] = useState<Message | null>(null);
   const [thread, setThread] = useState<{ root: Message; messages: Message[] } | null>(null);
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
+  const [attachmentConversation, setAttachmentConversation] = useState('');
   const [actionSource, setActionSource] = useState<Message | null>(null);
   const [edit, setEdit] = useState<Message | null>(null);
   const [remind, setRemind] = useState<Message | null>(null);
@@ -305,8 +305,9 @@ function ConnectView({
       const shell = shellRef.current;
       if (!shell) return;
       shell.style.setProperty('--connect-viewport-height', viewport.height + 'px');
+      shell.style.setProperty('--connect-viewport-top', viewport.offsetTop + 'px');
       shell.dataset.keyboard = String(
-        viewport.height < window.innerHeight * 0.8 || viewport.height < 650,
+        viewport.height < window.innerHeight * 0.8,
       );
       requestAnimationFrame(() => {
         const nav = document.querySelector('.mobile-bottom-nav');
@@ -322,7 +323,11 @@ function ConnectView({
     };
     resize();
     viewport.addEventListener('resize', resize);
-    return () => viewport.removeEventListener('resize', resize);
+    viewport.addEventListener('scroll', resize);
+    return () => {
+      viewport.removeEventListener('resize', resize);
+      viewport.removeEventListener('scroll', resize);
+    };
   }, []);
   const refreshAttention = useEffectEvent(() => {
     void chat
@@ -403,7 +408,7 @@ function ConnectView({
   const selectedPeerId = chat.members.find((m) => m.userId !== data.me.id)?.userId;
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
-  const names = conversationParticipantNames(conversation, data.people);
+  const names = conversationParticipantNames(conversation, data.people, chat.members);
   const picturedMessage = picture && (
     chat.messages.find((m) => m.id === picture.messageId) ??
     thread?.messages.find((m) => m.id === picture.messageId)
@@ -879,29 +884,12 @@ function ConnectView({
                     canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
                     disabled={disabled}
                     reply={reply}
+                    onAttach={() => setAttachmentConversation(chat.selected)}
                     onClearReply={() => chooseReply(null)}
                     send={(input) =>
                       chat.command(`/conversations/${chat.selected}/messages`, input)
                     }
                   />
-                  <details className="connect-media-tools">
-                    <summary>
-                      <Paperclip size={13} aria-hidden="true" />
-                      Attachments & voice notes
-                    </summary>
-                    <MediaComposer
-                      company={workspace.companyId}
-                      conversation={chat.selected}
-                      disabled={disabled}
-                      onSend={(body, mediaIds, clientMessageId) =>
-                        chat.command(`/conversations/${chat.selected}/messages`, {
-                          body,
-                          mediaIds,
-                          clientMessageId,
-                        })
-                      }
-                    />
-                  </details>
                 </>
               )}
             </footer>
@@ -940,6 +928,31 @@ function ConnectView({
           </div>
         )}
       </section>
+      {!!attachmentConversation && attachmentConversation === chat.selected && !disabled && (
+        <Modal
+          open
+          className="connect-attachment-dialog"
+          title="Attachments & voice notes"
+          onClose={() => setAttachmentConversation('')}
+        >
+          <div className="connect-dialog-body">
+            <MediaComposer
+              key={attachmentConversation}
+              company={workspace.companyId}
+              conversation={chat.selected}
+              disabled={disabled}
+              onSend={async (body, mediaIds, clientMessageId) => {
+                await chat.command(`/conversations/${chat.selected}/messages`, {
+                  body,
+                  mediaIds,
+                  clientMessageId,
+                });
+                setAttachmentConversation('');
+              }}
+            />
+          </div>
+        </Modal>
+      )}
       {creating && (
         <NewConversation
           data={data}

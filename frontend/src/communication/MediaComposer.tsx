@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import { Camera, FileUp, Image as ImageIcon, Mic, Square } from 'lucide-react';
 import { communicationRequest } from './api';
 interface Pending {
   file: File;
@@ -140,29 +141,44 @@ export default function MediaComposer({
       if (alive.current) setError((e as Error).message);
     }
   }
+  function pick(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+    if (file.size === 0 || file.size > 25 * 1024 * 1024) {
+      setError('Choose media up to 25 MiB.');
+      return;
+    }
+    setError('');
+    setPreview(file);
+  }
+  const pickerDisabled = disabled || busy || retry || recording;
   return (
     <div className="connect-media">
-      <label className="connect-attach">
-        Attach media
-        <input
-          type="file"
-          disabled={disabled || busy || retry || recording}
-          accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.webm,.mp4,.m4a,.wav,.ogg,.mp3"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              if (file.size > 25 * 1024 * 1024) setError('Choose media up to 25 MiB.');
-              else setPreview(file);
-            }
-          }}
-        />
-      </label>
-      <button
-        disabled={disabled || busy || retry}
-        onClick={() => (recording ? recorder.current?.stop() : void record())}
-      >
-        {recording ? 'Stop recording' : 'Record voice note'}
-      </button>
+      <div className="connect-attachment-options">
+        <label className="connect-attach connect-camera">
+          <Camera size={19} aria-hidden="true" /> Take photo
+          <input type="file" capture="environment" accept="image/jpeg,image/png,image/webp"
+            aria-label="Take photo" disabled={pickerDisabled} onChange={pick} />
+        </label>
+        <label className="connect-attach">
+          <ImageIcon size={19} aria-hidden="true" /> Choose photo
+          <input type="file" accept="image/jpeg,image/png,image/webp"
+            aria-label="Choose photo" disabled={pickerDisabled} onChange={pick} />
+        </label>
+        <label className="connect-attach">
+          <FileUp size={19} aria-hidden="true" /> Choose file
+          <input type="file" aria-label="Attach media" disabled={pickerDisabled}
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.webm,.mp4,.m4a,.wav,.ogg,.mp3" onChange={pick} />
+        </label>
+        <button type="button" className="connect-attach"
+          disabled={disabled || busy || retry || !!preview}
+          onClick={() => (recording ? recorder.current?.stop() : void record())}
+        >
+          {recording ? <Square size={19} aria-hidden="true" /> : <Mic size={19} aria-hidden="true" />}
+          {recording ? 'Stop recording' : 'Record voice note'}
+        </button>
+      </div>
       {recording && (
         <button
           onClick={() => {
@@ -174,12 +190,15 @@ export default function MediaComposer({
         </button>
       )}
       {preview && (
-        <div>
+        <div className="connect-attachment-preview">
           <p>
             {preview.name} · {preview.size} bytes
           </p>
           {preview.type.startsWith('audio/') && previewURL && (
             <audio aria-label="Voice note preview" controls src={previewURL} />
+          )}
+          {preview.type.startsWith('image/') && previewURL && (
+            <img alt="Selected photo preview" src={previewURL} />
           )}
           <button disabled={busy || disabled} onClick={() => void upload(preview)}>
             {busy

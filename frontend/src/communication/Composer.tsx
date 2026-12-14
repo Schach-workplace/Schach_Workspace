@@ -2,6 +2,13 @@ import { useState, useId, useSyncExternalStore, useEffect, useRef } from 'react'
 import { businessKey } from '../data/businessAttempts';
 import { readDraft, writeDraft, subscribeDraft, type DraftScope } from './drafts';
 import type { Message, Member } from './types';
+import { Paperclip } from 'lucide-react';
+import {
+  editedMentions,
+  insertMention,
+  readMentionQuery,
+  suggestedMentions,
+} from '../../../shared/communication/mentions';
 interface Send {
   clientMessageId: string;
   body: string;
@@ -18,11 +25,13 @@ export default function Composer({
   members = [],
   names = {},
   canMentionAll = false,
+  onAttach,
 }: {
   scope?: DraftScope;
   members?: Member[];
   names?: Record<string, string>;
   canMentionAll?: boolean;
+  onAttach?: () => void;
   send: (input: Send) => Promise<{ message: Message }>;
   disabled: boolean;
   reply: Message | null;
@@ -44,7 +53,24 @@ export default function Composer({
     busy,
     error,
   } = state;
-  const setDraft = (body: string) => writeDraft(scope, { body });
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(draft.length);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const mention = focused && !dismissed && !busy && !pending && !disabled
+    ? readMentionQuery(draft, caret) : null;
+  const suggestions = suggestedMentions(mention, members, names, scope.userId, mentions);
+  function chooseMention(id: string, name: string) {
+    if (!mention) return;
+    const added = insertMention(draft, mention, name);
+    if (added.body.length > 20000) return;
+    writeDraft(scope, { body: added.body, mentionIds: [...new Set([...mentions, id])] });
+    setCaret(added.caret);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(added.caret, added.caret);
+    });
+  }
   const setMentions = (fn: (ids: string[]) => string[]) =>
     writeDraft(scope, { mentionIds: fn(readDraft(scope).mentionIds) });
   const setAll = (mentionAll: boolean) => writeDraft(scope, { mentionAll });
@@ -108,7 +134,7 @@ export default function Composer({
       }}
     >
       {reply && (
-        <div>
+        <div className="connect-composer-reply">
           Reply to {reply.body.slice(0, 80)}{' '}
           <button
             type="button"
@@ -122,21 +148,6 @@ export default function Composer({
           </button>
         </div>
       )}
-      <label htmlFor={composerId}>Message</label>
-      <textarea
-        id={composerId}
-        maxLength={20000}
-        disabled={disabled || busy || !!pending}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-            e.preventDefault();
-            e.currentTarget.form?.requestSubmit();
-          }
-        }}
-        placeholder="Write a message…"
-      />
       <details className="connect-mentions">
         <summary>Mention participants</summary>
         <p>Selected: {mentions.map((id) => names[id] ?? 'Company member').join(', ') || 'None'}</p>
@@ -185,12 +196,78 @@ export default function Composer({
           {pending && ' Your message is waiting for a confirmed response.'}
         </p>
       )}
+      {!!suggestions.length && (
+        <div
+          className="connect-mention-suggestions"
+          aria-label="Mention suggestions"
+          role="group"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== field.current)
+              setFocused(false);
+          }}
+        >
+          {suggestions.map(({ id, name }) => (
+            <button type="button" key={id} onMouseDown={(e) => e.preventDefault()} aria-label={'Mention ' + name}
+              onClick={() => chooseMention(id, name)}>
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+      <label htmlFor={composerId}>Message</label>
       <div className="connect-send-row">
-        <span className="connect-hint">Enter to send · Shift + Enter for a new line</span>
+        {onAttach && (
+          <button type="button" className="button" aria-label="Attach media" disabled={disabled || busy || !!pending} onClick={onAttach}>
+            <Paperclip size={18} aria-hidden="true" />
+          </button>
+        )}
+        <textarea
+          ref={field}
+          id={composerId}
+          rows={1}
+          maxLength={20000}
+          disabled={disabled || busy || !!pending}
+          value={draft}
+          onFocus={(e) => {
+            setFocused(true);
+            setCaret(e.currentTarget.selectionStart);
+          }}
+          onBlur={(e) => {
+            if (!e.relatedTarget?.closest('.connect-mention-suggestions')) setFocused(false);
+          }}
+          onSelect={(e) => {
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            setCaret(selectionStart === selectionEnd ? selectionStart : -1);
+          }}
+          onChange={(e) => {
+            const { value, selectionStart } = e.currentTarget;
+            setDismissed(false);
+            setCaret(selectionStart);
+            writeDraft(scope, { body: value, mentionIds: editedMentions(draft, value, mentions, names) });
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && suggestions.length) {
+              e.stopPropagation();
+              setDismissed(true);
+            }
+            if (e.key === 'ArrowDown' && suggestions.length && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.querySelector<HTMLButtonElement>('.connect-mention-suggestions button')?.focus();
+            }
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+              e.preventDefault();
+              if (suggestions.length) chooseMention(suggestions[0].id, suggestions[0].name);
+              else e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder="Write a message…"
+        />
         <button className="button button-primary" disabled={disabled || busy || !draft.trim()}>
-          {busy ? 'Sending…' : pending ? 'Retry same message' : 'Send'}
+          <span aria-hidden="true">{pending && !busy ? 'Retry' : 'Send'}</span>
+          <span className="sr-only">{busy ? 'Sending…' : pending ? 'Retry same message' : 'Send'}</span>
         </button>
-        {pending && !busy && (
+      </div>
+      {pending && !busy && (
           <button
             type="button"
             onClick={() => {
@@ -199,8 +276,7 @@ export default function Composer({
           >
             Return to draft
           </button>
-        )}
-      </div>
+      )}
     </form>
   );
 }

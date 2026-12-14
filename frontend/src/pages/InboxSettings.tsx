@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
+import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
@@ -73,6 +74,9 @@ export function InboxPage({
         onTask={onTask}
         onExpense={onExpense}
       />
+      {store.mode === 'api' && store.companyId && (
+        <ChatMentions key={store.companyId + ':' + store.session?.user.id} company={store.companyId} />
+      )}
       <div className="task-toolbar">
         <div className="segmented" role="group" aria-label="Update filter">
           <button

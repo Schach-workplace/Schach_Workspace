@@ -34,6 +34,7 @@ export interface Message {
   updatedAt: string;
 }
 export interface Member {
+  displayName?: string;
   userId: string;
   role: 'owner' | 'moderator' | 'member' | 'viewer';
   active: boolean;

@@ -22,8 +22,12 @@ export function conversationDisplayName(
 export function conversationParticipantNames(
   conversation: ConversationIdentity | null | undefined,
   people: readonly NamedPerson[],
+  members: readonly { userId: string; displayName?: string }[] = [],
 ) {
   const names = Object.fromEntries(people.map(person => [person.id, person.name]));
+  for (const { userId, displayName } of members) {
+    if (displayName) names[userId] = displayName;
+  }
   if (conversation?.kind === "dm" && conversation.peerId && conversation.peerName)
     names[conversation.peerId] = conversation.peerName;
   return names;

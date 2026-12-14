@@ -287,8 +287,7 @@
 }
 .connect-call-strip summary,
 .connect-mention-list summary,
-.connect-mentions summary,
-.connect-media-tools summary {
+.connect-mentions summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -299,14 +298,12 @@
 }
 .connect-call-strip summary::-webkit-details-marker,
 .connect-mention-list summary::-webkit-details-marker,
-.connect-mentions summary::-webkit-details-marker,
-.connect-media-tools summary::-webkit-details-marker {
+.connect-mentions summary::-webkit-details-marker {
   display: none;
 }
 .connect-call-strip summary::after,
 .connect-mention-list summary::after,
-.connect-mentions summary::after,
-.connect-media-tools summary::after {
+.connect-mentions summary::after {
   content: '';
   width: 5px;
   height: 5px;
@@ -318,20 +315,17 @@
 }
 .connect-call-strip[open] summary::after,
 .connect-mention-list[open] summary::after,
-.connect-mentions[open] summary::after,
-.connect-media-tools[open] summary::after {
+.connect-mentions[open] summary::after {
   transform: rotate(45deg);
 }
 .connect-call-strip summary:hover,
 .connect-mention-list summary:hover,
-.connect-mentions summary:hover,
-.connect-media-tools summary:hover {
+.connect-mentions summary:hover {
   color: #c65009;
 }
 .connect-call-strip summary:focus-visible,
 .connect-mention-list summary:focus-visible,
-.connect-mentions summary:focus-visible,
-.connect-media-tools summary:focus-visible {
+.connect-mentions summary:focus-visible {
   outline: 2px solid #f97316;
   outline-offset: 2px;
 }
@@ -526,15 +520,17 @@
   overflow: hidden;
 }
 .connect-composer textarea {
-  width: 100%;
-  min-height: 60px;
-  max-height: 140px;
-  resize: vertical;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 120px;
+  field-sizing: content;
+  resize: none;
   background: #fcfcfd;
   border: 1px solid #e5e8ed;
   border-radius: 10px;
-  padding: 13px;
-  font-size: 12px;
+  padding: 10px 12px;
+  font-size: 16px;
   line-height: 1.5;
 }
 .connect-composer textarea:focus {
@@ -542,7 +538,7 @@
   border-color: #f1a36e;
   box-shadow: 0 0 0 3px #f973160b;
 }
-.connect-composer > div:first-child {
+.connect-composer-reply {
   font-size: 11px;
   background: #fff2e8;
   border-left: 2px solid #f97316;
@@ -550,26 +546,39 @@
   margin-bottom: 8px;
   overflow-wrap: anywhere;
 }
-.connect-composer > div:first-child button {
+.connect-composer-reply button {
   margin-left: 8px;
   color: #cc5d18;
   font-size: 10px;
 }
 .connect-send-row {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  justify-content: flex-end;
-  padding-top: 9px;
-}
-.connect-send-row .connect-hint {
-  margin-right: auto;
-  font-size: 9px;
+  align-items: end;
+  gap: 8px;
+  padding-top: 4px;
 }
 .connect-send-row .button {
-  min-height: 34px;
-  padding: 8px 18px;
-  font-size: 11px;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.connect-mention-suggestions {
+  display: grid;
+  max-height: 132px;
+  overflow: auto;
+  border: 1px solid var(--line, #e5e8ed);
+  border-radius: 10px;
+  margin-block: 4px;
+}
+.connect-mention-suggestions button {
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.connect-mention-suggestions button:hover {
+  background: var(--orange-soft, #fff2e8);
 }
 .connect-mentions {
   font-size: 10px;
@@ -591,11 +600,6 @@
 .connect-check input[type='checkbox'] {
   width: auto;
   min-width: 14px;
-}
-.connect-media-tools {
-  font-size: 11px;
-  color: #667085;
-  margin-top: 4px;
 }
 .connect-mention-list {
   font-size: 11px;
@@ -640,41 +644,6 @@
   font-weight: 500;
   box-shadow: 0 4px 12px #f9731633;
   position: relative;
-}
-.connect-media {
-  padding: 10px 0;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-  font-size: 11px;
-}
-.connect-media button {
-  border: 1px solid var(--line);
-  padding: 8px 10px;
-  border-radius: 6px;
-}
-.connect-media .connect-attach {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.connect-media input {
-  font-size: 11px;
-  max-width: 240px;
-  padding: 4px;
-}
-.connect-media > div {
-  flex-basis: 100%;
-  padding: 10px;
-  background: #f7f8fa;
-  border-radius: 8px;
-}
-.connect-media audio {
-  display: block;
-  width: 100%;
-  max-width: 380px;
-  margin: 8px 0;
 }
 .connect-welcome,
 .connect-empty-chat {
@@ -1028,6 +997,22 @@
   .connect-chat-open .connect-rail {
     display: none;
   }
+  body:has(.connect-chat-open) {
+    overflow: hidden;
+  }
+  body:has(.connect-chat-open) :is(.topbar, .sidebar, .mobile-bottom-nav, .workspace-footer, .page-heading) {
+    visibility: hidden;
+  }
+  .connect-shell.connect-layout.connect-chat-open {
+    position: fixed;
+    z-index: 80;
+    inset-inline: 0;
+    top: var(--connect-viewport-top, 0px);
+    height: var(--connect-viewport-height, 100dvh);
+    border: 0;
+    border-radius: 0;
+    overscroll-behavior: contain;
+  }
   .connect-chat-open .connect-chat {
     display: flex;
     width: 100%;
@@ -1068,20 +1053,10 @@
     font-size: 11px;
   }
   .connect-compose-area {
-    padding: 10px 12px;
-  }
-  .connect-send-row .connect-hint {
-    display: none;
-  }
-  .connect-send-row {
-    padding-top: 4px;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
   }
   .connect-mentions {
     font-size: 11px;
-  }
-  .connect-media-tools {
-    font-size: 11px;
-    margin-top: 10px;
   }
   .connect-toolbar {
     padding: 4px 10px 4px 14px;
@@ -1092,8 +1067,7 @@
     right: 10px;
   }
   .connect-call-strip summary,
-  .connect-mention-list summary,
-  .connect-media-tools summary {
+  .connect-mention-list summary {
     min-height: 40px;
   }
   .connect-dialog-body {
@@ -1123,12 +1097,11 @@
   .main-content:has(.connect-shell[data-keyboard='true']) .page-heading {
     display: none;
   }
-  .connect-shell.connect-layout[data-keyboard='true'] {
+  .connect-shell.connect-layout[data-keyboard='true']:not(.connect-chat-open) {
     height: var(--connect-available-height, calc(var(--connect-viewport-height, 100dvh) - 155px));
     min-height: 0;
   }
-  .connect-shell[data-keyboard='true'] .connect-toolbar,
-  .connect-shell[data-keyboard='true'] .connect-send-row .connect-hint {
+  .connect-shell[data-keyboard='true'] .connect-toolbar {
     display: none;
   }
 }
