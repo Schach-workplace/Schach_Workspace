@@ -3,11 +3,12 @@ import {
   RecordCard,
   ScreenHeading,
   SectionHeading,
+  StatusBadge,
   Surface,
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -16,7 +17,7 @@ import { clearConversationDrafts } from "./conversationDrafts";
 import { useRamInput } from "./ramInput";
 import { businessKey } from "./businessAttempts";
 import { client } from "./client";
-import { workDeadline, deadlineLocalTime, formatWorkDate } from "./workDates";
+import { workDeadline, deadlineLocalTime, formatWorkDate, taskDueLabel } from "./workDates";
 import {
   NativeDeadline,
   NativeSchedule,
@@ -36,6 +37,9 @@ import {
   type TaskBasis,
 } from "./execution";
 import { copy as copyStyle } from "./copy";
+import { colors, metrics, space, typeScale } from "./mobileTheme";
+import { milestoneStatus, projectStatus } from "./projectPresentation";
+import { taskStatus } from "./taskPresentation";
 
 const taskOwnerLabels: Record<ExecutionProject["taskOwnerPolicy"], string> = {
   actor: "Task creator",
@@ -48,40 +52,18 @@ export default function ProjectScreen({ id }: { id: string }) {
   const q = useExecutionRead<ProjectDetail>(`/projects/${id}`);
   const [defaults, setDefaults] = useState(false);
   const [schedule, setSchedule] = useState(false);
+  const project = q.data?.project;
+  const tasks = w.work?.tasks.filter((task) => task.projectId === id) ?? [];
   return (
-    <Page safeBottom aiChatProjectId={id}>
+    <Page safeBottom aiChatProjectId={id} showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
       <ExecutionStatus query={q} />
       {q.data && (
         <>
           <ScreenHeading
-            title={q.data.project.name}
+            title={q.data.project.name.trim()}
             description={q.data.project.description}
-            eyebrow={q.data.project.status?.replaceAll("_", " ")}
           />
-          <Surface>
-            <SectionHeading title="Delivery" />
-            <Text style={mobileUI.recordTitle}>
-              Authorized tasks: {q.data.summary.accepted}/{q.data.summary.total}{" "}
-              accepted
-            </Text>
-            {!!q.data.summary.total && (
-              <Text style={ui.subtitle}>
-                {Math.round(
-                  (q.data.summary.accepted * 100) / q.data.summary.total,
-                )}
-                % accepted
-              </Text>
-            )}
-            <Text style={ui.subtitle}>
-              {q.data.project.dueDate
-                ? `Target date ${formatWorkDate(q.data.project.dueDate)}`
-                : "No target date"}
-            </Text>
-            <Action
-              title="Review project schedule"
-              onPress={() => setSchedule(true)}
-            />
-          </Surface>
+          <ProjectDelivery detail={q.data} onSchedule={() => setSchedule(true)} />
           <Surface>
             <SectionHeading
               title="Task defaults"
@@ -121,7 +103,7 @@ export default function ProjectScreen({ id }: { id: string }) {
             >
               <NativeSchedule
                 project={q.data.project}
-                tasks={w.work?.tasks.filter((t) => t.projectId === id) ?? []}
+                tasks={tasks}
                 onDone={() => {
                   setSchedule(false);
                   q.retry();
@@ -140,9 +122,77 @@ export default function ProjectScreen({ id }: { id: string }) {
           canEdit={!!q.data?.canEdit}
         />
       )}
+      {q.ready && project?.id === id && (
+        <View style={mobileUI.surface} testID="project-work">
+          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Project work</Text>
+          {tasks.length ? tasks.map((task) => {
+            const status = task.status ? taskStatus(task.status) : undefined;
+            const deadline = taskDueLabel(task, w.work?.company.timezone ?? "UTC");
+            return (
+              <RecordCard key={task.id} title={task.title} label={`Open task: ${task.title}`}
+                status={status?.label} statusTone={status?.tone} reference={task.code}
+                detail={deadline === "No deadline" ? deadline : `Due ${deadline}`}
+                onPress={() => router.push({ pathname: "/task/[id]", params: { id: task.id, company: w.company } })} />
+            );
+          }) : <Text style={mobileUI.secondary}>No visible tasks are linked to this project yet.</Text>}
+        </View>
+      )}
     </Page>
   );
 }
+
+function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSchedule: () => void }) {
+  const w = useWorkspace();
+  const { project, summary } = detail;
+  const status = projectStatus(project.status);
+  const owner = w.work?.people.find((person) => person.id === project.ownerId)?.name;
+  const department = w.work?.departments?.find((entry) => entry.id === project.departmentId)?.name;
+  const rate = summary.total ? Math.round(100 * summary.accepted / summary.total) : undefined;
+  const delivered = `${summary.accepted} of ${summary.total} ${summary.total === 1 ? "task" : "tasks"} accepted`;
+  return (
+    <View style={mobileUI.surface} testID="project-delivery">
+      <View style={projectStyles.headingRow}>
+        <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Delivery</Text>
+        {status && <StatusBadge label={status.label} tone={status.tone} />}
+      </View>
+      {rate !== undefined ? (
+        <View accessible accessibilityLabel={`${delivered}, ${rate} percent`} style={projectStyles.progress}>
+          <Text style={projectStyles.rate}>{rate}%</Text>
+          <Text style={mobileUI.secondary}>{delivered}</Text>
+          <View style={projectStyles.track}>
+            <View style={[projectStyles.fill, { width: `${rate}%` }, summary.accepted === summary.total && projectStyles.complete]} />
+          </View>
+        </View>
+      ) : <Text style={mobileUI.secondary}>No visible tasks to measure yet.</Text>}
+      <View style={projectStyles.facts}>
+        <ProjectFact label="Target date" value={project.dueDate ? formatWorkDate(project.dueDate) : "No target date"} />
+        {!!owner && <ProjectFact label="Owner" value={owner} />}
+        {!!department && <ProjectFact label="Department" value={department} />}
+      </View>
+      <Action title="Review project schedule" onPress={onSchedule} />
+    </View>
+  );
+}
+
+function ProjectFact({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={projectStyles.fact} accessible accessibilityLabel={`${label}, ${value}`}>
+      <Text style={mobileUI.filterLabel}>{label}</Text>
+      <Text style={mobileUI.recordTitle}>{value}</Text>
+    </View>
+  );
+}
+
+const projectStyles = StyleSheet.create({
+  headingRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: space.sm },
+  progress: { gap: space.xs, paddingVertical: space.xs },
+  rate: { color: colors.text, fontSize: typeScale.display, fontWeight: "700", fontVariant: ["tabular-nums"] },
+  track: { height: space.sm, marginTop: space.xs, borderRadius: space.xs, backgroundColor: colors.surfaceMuted, overflow: "hidden" },
+  fill: { height: "100%", borderRadius: space.xs, backgroundColor: colors.accent },
+  complete: { backgroundColor: colors.success },
+  facts: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  fact: { flexBasis: 125, flexGrow: 1, minWidth: 0, gap: space.xs, padding: space.md, borderRadius: metrics.radius, backgroundColor: colors.canvas },
+});
 function ProjectDefaults({
   project,
   onDone,
@@ -294,6 +344,7 @@ function NativeMilestones({
   sourceReady: boolean;
   canEdit: boolean;
 }) {
+  const w = useWorkspace();
   const q = useExecutionRead<{ milestones: MilestoneView[] }>(
     `/projects/${project.id}/milestones`,
     sourceReady,
@@ -312,21 +363,24 @@ function NativeMilestones({
     <View style={copyStyle.stack}>
       <SectionHeading
         title="Project milestones"
-        description="Review milestone criteria, selected task evidence and independent acceptance."
       />
       <ExecutionStatus query={q} />
-      {q.data?.milestones.map((m) => (
-        <RecordCard
-          key={m.id}
-          title={m.title}
-          label={`Open milestone: ${m.title}`}
-          status={m.state}
-          detail={
-            m.dueDate ? `Due ${formatWorkDate(m.dueDate)}` : "No deadline"
-          }
-          onPress={() => setSelected(m.id)}
+      {canEdit && (
+        <Action
+          title="New project milestone"
+          onPress={() => setCreating(true)}
         />
-      ))}
+      )}
+      {q.data?.milestones.map((m) => {
+        const status = milestoneStatus(m.state);
+        const deadline = taskDueLabel(m, w.work?.company.timezone ?? "UTC");
+        return (
+          <RecordCard key={m.id} title={m.title} label={`Open milestone: ${m.title}`}
+            status={status.label} statusTone={status.tone}
+            reference={deadline === "No deadline" ? deadline : `Due ${deadline}`}
+            onPress={() => setSelected(m.id)} />
+        );
+      })}
       {q.ready && !q.data?.milestones.length && (
         <EmptyState
           title="No milestones yet."
@@ -335,12 +389,6 @@ function NativeMilestones({
               ? "Create a milestone to review delivery against agreed criteria."
               : "Milestones will appear here when available."
           }
-        />
-      )}
-      {canEdit && (
-        <Action
-          title="New project milestone"
-          onPress={() => setCreating(true)}
         />
       )}
       {creating && (
@@ -647,6 +695,7 @@ function MilestoneDetail({
     `/project-milestones/${id}`,
   );
   const m = q.data?.milestone;
+  const badge = m && milestoneStatus(m.state);
   const capture = useExecutionGuard("milestone-basis:" + id);
   const retire = useAuthoredRetirement("$milestone:" + id);
   const action = useExecutionMutation("milestone-transition:" + id);
@@ -740,24 +789,21 @@ function MilestoneDetail({
         <>
           <SectionHeading
             title={m.title}
-            description={`${m.state.replaceAll("_", " ")} · Criteria version ${m.criteriaVersion}`}
+            description={m.description}
           />
           <Surface>
-            <SectionHeading title="Deadlines" />
-            <Text style={copyStyle.text}>
-              Original:{" "}
-              {formatWorkDate(
-                m.originalDueAt || m.originalDueDate || "",
-                m.originalDueTimezone || w.work?.company.timezone,
-              ) || "No deadline"}
-            </Text>
-            <Text style={copyStyle.text}>
-              Current:{" "}
-              {formatWorkDate(
-                (m.deadlineMode === "timed" && m.dueAt) || m.dueDate || "",
-                m.dueTimezone || w.work?.company.timezone,
-              ) || "No deadline"}
-            </Text>
+            <View style={projectStyles.headingRow}>
+              {badge && <StatusBadge label={badge.label} tone={badge.tone} />}
+              <Text style={mobileUI.secondary}>Criteria version {m.criteriaVersion}</Text>
+            </View>
+            <View style={projectStyles.facts}>
+              <ProjectFact label="Original deadline" value={formatWorkDate(
+                m.originalDueAt || m.originalDueDate || "", m.originalDueTimezone || w.work?.company.timezone,
+              ) || "No deadline"} />
+              <ProjectFact label="Current deadline" value={taskDueLabel(m, w.work?.company.timezone ?? "UTC")} />
+              <ProjectFact label="Owner" value={w.work?.people.find((person) => person.id === m.ownerId)?.name ?? "Assigned owner"} />
+              <ProjectFact label="Independent reviewer" value={w.work?.people.find((person) => person.id === m.reviewerId)?.name ?? "Assigned reviewer"} />
+            </View>
           </Surface>
           {!m.basisCurrent && (
             <Text accessibilityRole="alert">{m.basisNotice}</Text>
@@ -914,7 +960,7 @@ function MilestoneDetail({
                 Criteria version {a.criteriaVersion} · Project version{" "}
                 {a.projectVersion}
               </Text>
-              <Text style={copyStyle.text}>{a.note}</Text>
+              {!!a.note && <Text style={copyStyle.text}>{a.note}</Text>}
               {a.assertions.map((c) => (
                 <Text key={c.criterionId}>{c.statement}</Text>
               ))}

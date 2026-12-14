@@ -3,7 +3,7 @@ import { Page } from "../../Workspace";
 
 export default function Projects() {
   return (
-    <Page showsVerticalScrollIndicator={false}>
+    <Page showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
       <NativeProjects />
     </Page>
   );

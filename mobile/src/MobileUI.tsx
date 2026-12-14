@@ -146,7 +146,7 @@ export function RecordCard({
       accessibilityLabel={label}
       accessibilityHint={
         accessibilityHint ??
-        [status?.replaceAll("_", " "), detail, trailing].filter(Boolean).join(". ")
+        [status?.replaceAll("_", " "), reference, detail, trailing].filter(Boolean).join(". ")
       }
       onPress={onPress}
       style={({ pressed }) => [mobileUI.record, pressed && mobileUI.pressed]}

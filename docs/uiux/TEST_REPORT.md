@@ -173,3 +173,11 @@ The Expo Web preview checked task controls at 320, 375, 430, 844 and 920 px, inc
 On the Moto Edge 70 Fusion running Android 17, system Back returned from task and project details and from a conversation to their originating lists. It dismissed task filters and AI Chat before leaving their underlying screens. It also closed the Knowledge and Development detail sheets and left their directories visible.
 
 The Expo Web preview verified fresh sign-in and browser history for Tasks, Reports, Company settings, Workload and Goals. A fresh load of a direct task link gave the Expo Router Back action a route to Home. Component tests verified that Android Back from MFA clears the password and verification code and returns to sign-in. All 606 mobile tests, lint, typecheck, Android and iOS Hermes exports, and parsing of all 10 Maestro flows passed. The development launcher intercepted the physical cold-link launch, so the direct-link recovery was checked in the preview. No iOS device was available to exercise the system gesture.
+
+## Mobile Projects, 14 December 2026
+
+On the Moto Edge 70 Fusion running Android 17, a horizontal swipe left the project cards in place. The QA project showed 100% delivery with one accepted task, the saved target date, owner and department. The accepted milestone showed its reviewer and deadline fields. Its system Back action returned to the project. Opening `QAR-0003` from Project work and pressing system Back also returned to the project.
+
+The Expo Web preview checked both Projects screens at 320, 375, 430, 844 and 920 px, including a landscape viewport. The preview exercised search, status filters, clearing filters, the new-project sheet, schedule review, task defaults, milestone history, linked tasks and Back. The views fit without horizontal overflow or a visible scroll indicator. Component tests covered the authorized project task list and its empty state, readable delivery totals, search and status filters.
+
+All 608 mobile tests, lint, typecheck, and Android and iOS Hermes exports passed. Physical iOS was unavailable.

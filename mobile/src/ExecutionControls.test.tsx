@@ -186,6 +186,27 @@ const fill = async (label: string, value: string) =>
     )!.set!.call(e, value);
     e.dispatchEvent(new Event("input", { bubbles: true }));
   });
+it("filters the authorized project directory by name, ownership, and status", async () => {
+  s.w.work.departments = [{ id: "design", name: "Design team" }];
+  s.request.mockResolvedValue({ projects: [
+    { id: "active", name: "Campus delivery", ownerId: "actor", departmentId: "design", status: "active", dueDate: "2026-12-18" },
+    { id: "hold", name: "Site review", ownerId: "reviewer", status: "on_hold" },
+  ] });
+  await render(<NativeProjects />);
+  expect(c.textContent).toContain("Target 18 Dec 2026");
+  expect(c.textContent).toContain("Human owner · Design team");
+  await fill("Search projects", "DESIGN TEAM");
+  expect(c.textContent).toContain("Campus delivery");
+  expect(c.textContent).not.toContain("Site review");
+  await click("On hold");
+  expect(c.textContent).toContain("No matching projects");
+  await click("Clear project filters");
+  await click("On hold");
+  expect(c.textContent).toContain("Site review");
+  expect(c.textContent).not.toContain("Campus delivery");
+  expect(s.request).toHaveBeenCalledTimes(1);
+});
+
 it("creates a native project and retains the same payload through a lost response", async () => {
   let attempts = 0;
   s.request.mockImplementation(async (path: string, method?: string) => {
@@ -374,6 +395,25 @@ const milestone = {
   canReopen: false,
   acceptances: [],
 };
+it("shows the server delivery count and opens only linked visible project tasks", async () => {
+  s.w.work.tasks = [
+    { ...task, id: "linked", projectId: "deep", title: "Linked task", code: "SCH-9", status: "done" },
+    { ...task, id: "other", projectId: "foreign", title: "Other project work" },
+  ];
+  s.request.mockImplementation(async (path: string) => path.endsWith("/milestones")
+    ? { milestones: [] }
+    : { project: { ...project, status: "active" }, canEdit: false, summary: { total: 2, accepted: 1 } });
+  await render(<ProjectScreen id="deep" />);
+  expect(c.textContent).toContain("50%");
+  expect(c.textContent).toContain("1 of 2 tasks accepted");
+  expect(c.textContent).toContain("SCH-9");
+  expect(c.textContent).not.toContain("Other project work");
+  expect(c.textContent).not.toContain("New project milestone");
+  await click("Open task: Linked task");
+  const { router } = await import("expo-router");
+  expect(router.push).toHaveBeenLastCalledWith({ pathname: "/task/[id]", params: { id: "linked", company: "co" } });
+});
+
 it("opens independent project detail beyond initial list and owner submits explicit current task basis", async () => {
   s.request.mockImplementation(async (path: string, method?: string) => {
     if (method) return { id: "m" };
@@ -391,7 +431,7 @@ it("opens independent project detail beyond initial list and owner submits expli
   });
   await render(createElement(ProjectScreen, { id: "deep" }));
   expect(s.request.mock.calls[0][0]).toBe("/companies/co/projects/deep");
-  expect(c.textContent).toContain("Authorized tasks: 1/1 accepted");
+  expect(c.textContent).toContain("1 of 1 task accepted");
   await click("Open milestone: Delivery criteria");
   await fill(
     "Criterion assertion: Delivery inspected",
@@ -750,7 +790,7 @@ it("keeps the authored milestone input mounted and focused while same-source rea
       (b) => b.textContent === "Save milestone criteria",
     )?.disabled,
   ).toBe(true);
-  expect(c.textContent).not.toContain("Authorized tasks:");
+  expect(c.textContent).not.toContain("Project work");
   pause = false;
   await act(async () => {
     release(detail);

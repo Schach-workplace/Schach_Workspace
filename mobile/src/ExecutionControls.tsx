@@ -39,7 +39,10 @@ import {
   RecordCard,
   ScreenHeading,
   SectionHeading,
+  mobileUI,
 } from "./MobileUI";
+import { colors, space } from "./mobileTheme";
+import { projectStatus, projectStatusOptions } from "./projectPresentation";
 import { canAdmin, ownsScope } from "./taskCollaboration";
 export function ExecutionField({
   label,
@@ -188,15 +191,28 @@ export function NativeProjects() {
   const w = useWorkspace();
   const q = useExecutionRead<{ projects: ExecutionProject[] }>("/projects");
   const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState("");
+  const query = search.trim().toLocaleLowerCase();
+  const people = w.work?.people ?? [];
+  const departments = w.work?.departments ?? [];
+  const projects = (q.data?.projects ?? []).map((project) => ({
+    project,
+    owner: people.find((person) => person.id === project.ownerId)?.name,
+    department: departments.find((department) => department.id === project.departmentId)?.name,
+  }));
+  const visible = projects.filter(({ project, owner, department }) =>
+    (!status || project.status === status) &&
+    [project.name, owner, department].filter(Boolean).join(" ").toLocaleLowerCase().includes(query),
+  );
   const manage =
     w.foreground &&
     w.work &&
     ["founder", "ceo", "admin", "head", "manager"].includes(w.work.me.role);
   return (
-    <View style={copyStyle.stack}>
+    <View style={copyStyle.stack} testID="workspace-projects">
       <ScreenHeading
         title="Projects"
-        description="Find your projects, milestones and delivery schedules."
         action={
           manage ? (
             <Action
@@ -208,23 +224,45 @@ export function NativeProjects() {
         }
       />
       <ExecutionStatus query={q} />
-      {q.data?.projects.map((p) => (
-        <RecordCard
-          key={p.id}
-          title={p.name}
-          label={`Open project: ${p.name}`}
-          status={p.status}
-          detail={
-            p.dueDate ? `Target ${formatWorkDate(p.dueDate)}` : "No target date"
-          }
-          onPress={() =>
-            router.push({
-              pathname: "/project/[id]",
-              params: { id: p.id, company: w.company },
-            })
-          }
-        />
-      ))}
+      {!!projects.length && (
+        <>
+          <View style={{ gap: space.xs }}>
+            <Text accessible={false} style={mobileUI.filterLabel}>Search projects</Text>
+            <TextInput
+              accessibilityLabel="Search projects"
+              placeholder="Name, owner or department"
+              placeholderTextColor={colors.secondary}
+              returnKeyType="search"
+              value={search}
+              onChangeText={setSearch}
+              style={[ui.input, { marginVertical: 0 }]}
+            />
+          </View>
+          <FilterBar label="Project status" value={status}
+            options={[{ value: "", label: "All" }, ...projectStatusOptions]}
+            onChange={setStatus} />
+          <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
+            {visible.length} {visible.length === 1 ? "project" : "projects"}
+          </Text>
+          <View>
+            {visible.map(({ project, owner, department }) => {
+              const badge = projectStatus(project.status);
+              const name = project.name.trim();
+              return (
+                <RecordCard key={project.id} title={name} label={`Open project: ${name}`}
+                  status={badge?.label} statusTone={badge?.tone}
+                  reference={project.dueDate ? `Target ${formatWorkDate(project.dueDate)}` : "No target date"}
+                  detail={[owner, department].filter(Boolean).join(" · ")}
+                  onPress={() => router.push({ pathname: "/project/[id]", params: { id: project.id, company: w.company } })} />
+              );
+            })}
+            {!visible.length && (
+              <EmptyState title="No matching projects" description="Try a different search or status."
+                action={<Action title="Clear project filters" onPress={() => { setSearch(""); setStatus(""); }} />} />
+            )}
+          </View>
+        </>
+      )}
       {q.ready && !q.data?.projects.length && (
         <EmptyState
           title="No authorized projects."
@@ -357,12 +395,7 @@ function NewProject({
         label="Status"
         disabled={locked}
         value={draft.status}
-        options={choices([
-          ["active", "Active"],
-          ["on_hold", "On hold"],
-          ["completed", "Completed"],
-          ["archived", "Archived"],
-        ])}
+        options={projectStatusOptions}
         onChange={(status) => set({ status })}
       />
       <ExecutionField
