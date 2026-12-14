@@ -1,4 +1,5 @@
 import { usePeopleTools } from '../components/PeopleTools';
+import { workspaceRoleLabels as roleNames } from '../../../shared/workspaceNavigation';
 import { DirectCompanyRevocation } from '../components/DepartureHandover';
 import { useState } from 'react';
 import '../styles/people.css';
@@ -28,16 +29,7 @@ import {
   personName,
 } from '../components/UI';
 
-export const roleNames: Record<string, string> = {
-  founder: 'Founder',
-  ceo: 'CEO',
-  admin: 'Company admin',
-  finance: 'Finance',
-  head: 'Department head',
-  manager: 'Manager',
-  member: 'Member',
-  viewer: 'Viewer',
-};
+export { roleNames };
 export default function Organization({
   onNavigate,
 }: {

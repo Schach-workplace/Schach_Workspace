@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { tabBadge, unreadNotificationCount } from "./tabBadges";
+import { inboxIndicator } from "../../shared/workspaceNavigation";
+import { unreadNotificationCount } from "./tabBadges";
 it("counts unread bootstrap notifications like the web Inbox badge", () => {
   expect(unreadNotificationCount(null)).toBe(0);
   expect(unreadNotificationCount({ tasks: [] })).toBe(0);
@@ -15,7 +16,7 @@ it("counts unread bootstrap notifications like the web Inbox badge", () => {
   ).toBe(2);
 });
 it("hides an empty badge and caps large counts", () => {
-  expect(tabBadge(0)).toBeUndefined();
-  expect(tabBadge(3)).toBe(3);
-  expect(tabBadge(250)).toBe("99+");
+  expect(inboxIndicator(0)).toEqual({ label: "Inbox", badge: undefined });
+  expect(inboxIndicator(1)).toEqual({ label: "Inbox, 1 unread notification", badge: 1 });
+  expect(inboxIndicator(250)).toEqual({ label: "Inbox, 250 unread notifications", badge: "99+" });
 });

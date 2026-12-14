@@ -1,5 +1,6 @@
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
+import { workspaceRoleLabels as roleNames } from "../../shared/workspaceNavigation";
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -21,16 +22,6 @@ export interface Invitation {
   companyId?: string;
   companyName?: string;
 }
-const roleNames: Record<string, string> = {
-  founder: "Founder",
-  ceo: "CEO",
-  admin: "Company admin",
-  finance: "Finance",
-  head: "Department head",
-  manager: "Manager",
-  member: "Member",
-  viewer: "Viewer",
-};
 const rankOf: Record<string, number> = {
   founder: 7,
   ceo: 6,

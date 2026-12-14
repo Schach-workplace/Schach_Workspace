@@ -43,6 +43,9 @@ describe('selected state is exposed to assistive technology', () => {
   it('marks the current mobile bottom navigation item as the current page', async () => {
     await mount();
     const nav = screen.getByRole('navigation', { name: 'Quick navigation' });
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Home', 'Tasks', 'Projects', 'Connect', 'More',
+    ]);
     expect(within(nav).getByRole('button', { name: 'Home' }).getAttribute('aria-current')).toBe(
       'page',
     );
@@ -51,6 +54,10 @@ describe('selected state is exposed to assistive technology', () => {
     ).toBeNull();
     await user().click(within(nav).getByRole('button', { name: 'Tasks' }));
     expect(within(nav).getByRole('button', { name: 'Tasks' }).getAttribute('aria-current')).toBe(
+      'page',
+    );
+    await user().click(within(nav).getByRole('button', { name: 'Connect' }));
+    expect(within(nav).getByRole('button', { name: 'Connect' }).getAttribute('aria-current')).toBe(
       'page',
     );
   });

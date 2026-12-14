@@ -5413,7 +5413,7 @@ small,
     background: #ffffffed;
     backdrop-filter: blur(15px);
     border-top: 1px solid #e0e7f0;
-    padding: 9px 10px calc(9px + env(safe-area-inset-bottom));
+    padding: 7px 10px calc(7px + env(safe-area-inset-bottom));
     justify-content: space-around;
     height: calc(65px + env(safe-area-inset-bottom));
   }
@@ -5423,20 +5423,21 @@ small,
     flex-direction: column;
     justify-content: center;
     gap: 5px;
-    font-size: 8px;
-    color: #9bacc5;
+    min-height: 48px;
+    font-size: 11px;
+    color: #475467;
     flex: 1;
     position: relative;
   }
   .mobile-bottom-nav > button.active {
-    color: #cb9467;
+    color: #9a3412;
   }
   .mobile-bottom-nav > button.active:before {
     content: '';
     width: 26px;
     height: 3px;
     position: absolute;
-    top: -10px;
+    top: -8px;
     background: #e9ae7f;
     border-radius: 0 0 3px 3px;
   }
@@ -5446,9 +5447,6 @@ small,
   }
   .mobile-bottom-nav > button.active svg {
     stroke-width: 1.85;
-  }
-  .mobile-bottom-nav .notification-count {
-    right: max(0px, calc(50% - 24px));
   }
   .toast {
     bottom: 81px;

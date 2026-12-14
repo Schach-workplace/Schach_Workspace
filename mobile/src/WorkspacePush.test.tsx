@@ -82,6 +82,8 @@ vi.mock("react-native", () => ({
     },
   },
   StyleSheet: { create: (s: any) => s },
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
+  Image: () => null,
   View: ({ children }: any) => createElement("div", {}, children),
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),

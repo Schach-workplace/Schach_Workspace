@@ -32,6 +32,7 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
+  MessageCircle,
   PanelLeftClose,
   Plus,
   RefreshCw,
@@ -50,7 +51,11 @@ import { ApiError } from './data/api';
 import { reportQuestionScope } from './data/reportQuestions';
 import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
 import { signOutConfirmation } from '../../shared/auth/confirmation';
-import { mobileQuickNavigation, workspaceHomeView } from '../../shared/workspaceNavigation';
+import {
+  inboxIndicator,
+  mobileQuickNavigation,
+  workspaceHomeView,
+} from '../../shared/workspaceNavigation';
 import {
   ConfirmPasswordReset,
   isResetPasswordHash,
@@ -99,7 +104,7 @@ const quickIcons = {
   home: LayoutDashboard,
   tasks: ClipboardList,
   projects: FolderKanban,
-  inbox: Bell,
+  connect: MessageCircle,
   more: Menu,
 };
 const headings: Record<View, { title: string; description: string }> = {
@@ -715,12 +720,7 @@ function WorkspaceApp() {
       </div>
     );
   const unread = data.notifications.filter((n) => !n.read).length;
-  const inboxLabel = `Inbox, ${unread} unread notifications`;
-  const unreadBadge = unread > 0 && (
-    <span className="notification-count" aria-hidden="true">
-      {unread}
-    </span>
-  );
+  const inbox = inboxIndicator(unread);
   const role = data.me.role;
   const matches = search.trim()
     ? data.tasks
@@ -810,6 +810,19 @@ function WorkspaceApp() {
                     )}
                 </button>
               ))}
+            {group === 'tools' && (
+              <button
+                type="button"
+                className="nav-item mobile-assistance"
+                onClick={() => {
+                  setMobileNav(false);
+                  setAssistOpen(true);
+                }}
+              >
+                <History size={18} aria-hidden="true" />
+                <span>Local assistance history</span>
+              </button>
+            )}
           </div>
         ))}
       </nav>
@@ -867,11 +880,21 @@ function WorkspaceApp() {
               <PanelLeftClose size={18} />
             </button>
             <button
-              className="icon-button mobile-menu"
+              type="button"
+              className="mobile-menu mobile-workspace"
               aria-label="Open navigation"
+              aria-describedby="mobile-workspace-identity"
+              aria-haspopup="dialog"
+              aria-expanded={mobileNav}
               onClick={() => setMobileNav(true)}
             >
-              <Menu size={20} />
+              <CompanyMark company={data.company} className="mobile-workspace-mark">
+                {data.company.name.trim().slice(0, 1).toLocaleUpperCase() || 'W'}
+              </CompanyMark>
+              <span className="mobile-workspace-copy" id="mobile-workspace-identity">
+                <strong>{data.company.name}</strong>
+                <small>{roleNames[role]}</small>
+              </span>
             </button>
             <div className="breadcrumbs">
               <span>Workspace</span>
@@ -990,12 +1013,16 @@ function WorkspaceApp() {
             </button>
             <button
               className="icon-button notification-button"
-              aria-label={inboxLabel}
+              type="button"
+              aria-label={inbox.label}
+              aria-current={view === 'inbox' ? 'page' : undefined}
               data-tooltip={unread ? `Inbox · ${unread} unread` : 'Inbox'}
               onClick={() => navigate('inbox')}
             >
-              <Bell size={18} />
-              {unreadBadge}
+              <Bell size={19} aria-hidden="true" />
+              {inbox.badge !== undefined && (
+                <span className="notification-count" aria-hidden="true">{inbox.badge}</span>
+              )}
             </button>
             <button
               className="topbar-avatar"
@@ -1112,14 +1139,12 @@ function WorkspaceApp() {
             <button
               key={id}
               className={view === destination ? 'active' : ''}
-              aria-label={id === 'inbox' ? inboxLabel : undefined}
               aria-current={view === destination ? 'page' : undefined}
               aria-expanded={id === 'more' ? mobileNav : undefined}
               onClick={() => destination === 'more' ? setMobileNav(true) : navigate(destination)}
             >
               <Icon size={20} />
               <span>{label}</span>
-              {id === 'inbox' && unreadBadge}
             </button>
           );
         })}

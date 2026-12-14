@@ -137,3 +137,11 @@ The browser runs opened Projects and Connect in both clients. The native preview
 On the Moto Edge 70 Fusion running Android 17, wireless ADB forwarded Metro and the local API. The development build displayed the five tabs and the unread Inbox count. The QA Founder opened Overview, Projects, Inbox and Connect from More. The same QA task opened in Details and displayed its stored comment and time entry in Activity and Evidence & time. Android Back returned to All tasks.
 
 All 507 website tests and 586 mobile tests passed. Both typechecks, the website production build, mobile lint, Android and iOS Hermes exports, and parsing of all 10 Maestro flows passed. Physical iOS remains unverified.
+
+## Mobile header and Inbox, 14 December 2026
+
+Edge and the Expo Web preview checked the shared navigation against the local QA backend at 320, 375, 390, 430 and 700 px. The header controls and five bottom tabs measured at least 48 px and fit without overlap. The AI Chat label stepped down to an accessible icon at narrow widths. Connect opened from the fourth tab and the header bell opened Inbox with the current unread count. The website also retained mobile search, Local assistance history in More and the desktop toolbar.
+
+On the Moto Edge 70 Fusion running Android 17, wireless ADB and the accessibility hierarchy verified the Inbox count, Connect, Inbox, AI Chat and Android Back from Inbox to Connect. Maestro detected the phone but its Android driver timed out. All 10 Maestro flow files parsed.
+
+All 507 website tests passed. All 587 mobile tests passed across the regression run and the targeted rerun after updating two React Native test mocks. Both typechecks, mobile lint, the website production build, and Android and iOS Hermes exports passed. Physical iOS was not available.

@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   LoaderCircle,
   MessageCircle,
+  Sparkles,
   Square,
   SquarePen,
 } from 'lucide-react';
@@ -119,7 +120,7 @@ export function WorkspaceChatLauncher({
           setOpen(true);
         }}
       >
-        <MessageCircle size={18} aria-hidden="true" />
+        <Sparkles size={18} aria-hidden="true" />
         <span>AI Chat</span>
       </button>
       {open &&

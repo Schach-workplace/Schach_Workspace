@@ -59,13 +59,114 @@
 .global-search-results > button:focus-visible {
   outline-offset: -2px;
 }
+.nav-item.mobile-assistance {
+  display: none;
+}
 @media (max-width: 700px) {
   .topbar-actions [data-tooltip]::after {
     display: none;
   }
-  .topbar-actions .assist-button {
-    width: 40px;
-    height: 40px;
+  .app-main > .topbar {
+    height: auto;
+    min-height: calc(61px + env(safe-area-inset-top));
+    padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+    gap: 8px;
+    background: #fff;
+  }
+  .topbar .topbar-left {
+    flex: 1 1 0;
+  }
+  .topbar .topbar-left > .mobile-workspace {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 48px;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    text-align: start;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .mobile-workspace-mark {
+    display: grid;
+    place-items: center;
+    flex: 0 0 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: #fff0e5;
+    color: #9a3412;
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .mobile-workspace-mark img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+  }
+  .mobile-workspace-copy {
+    flex: 1;
+    min-width: 0;
+  }
+  .mobile-workspace-copy > * {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mobile-workspace-copy strong {
+    color: #19251f;
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .mobile-workspace-copy small {
+    color: #475467;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .topbar .breadcrumbs,
+  .topbar .topbar-avatar,
+  .topbar .topbar-actions .assist-button {
+    display: none;
+  }
+  .mobile-sidebar .nav-item.mobile-assistance {
+    display: flex;
+  }
+  .topbar .topbar-actions {
+    gap: 4px;
+  }
+  .topbar .topbar-actions > .icon-button {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    color: #475467;
+  }
+  .topbar .topbar-actions > .workspace-chat-launcher,
+  .topbar .topbar-actions > .notification-button[aria-current='page'] {
+    background: #fff0e5;
+    color: #9a3412;
+  }
+  .topbar .topbar-actions > .notification-button {
+    background: #f5f6f5;
+    color: #9a3412;
+  }
+  .topbar .notification-button .notification-count {
+    top: 2px;
+    right: 2px;
+    background: #8e2929;
+  }
+}
+@media (min-width: 390px) and (max-width: 700px) {
+  .topbar .topbar-actions > .workspace-chat-launcher {
+    width: auto;
+    padding-inline: 9px;
+  }
+  .topbar .workspace-chat-launcher span {
+    display: inline;
+    font-size: 12px;
+    font-weight: 700;
   }
 }
 

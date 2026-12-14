@@ -12,13 +12,12 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkspace } from "../../Workspace";
 import { colors, leading, metrics, typeScale } from "../../mobileTheme";
-import { tabBadge, unreadNotificationCount } from "../../tabBadges";
 import { NoCompanyScreen } from "../../Invitations";
 import { mobileQuickNavigation } from "../../../../shared/workspaceNavigation";
 import homeIcon from "../../../assets/tabs/layout-dashboard.png";
 import workIcon from "../../../assets/tabs/clipboard-list.png";
 import projectsIcon from "../../../assets/tabs/folder-kanban.png";
-import inboxIcon from "../../../assets/tabs/bell.png";
+import connectIcon from "../../../assets/tabs/message-circle.png";
 import moreIcon from "../../../assets/tabs/menu.png";
 
 export const unstable_settings = { anchor: "home" };
@@ -52,7 +51,7 @@ const quickTabs = {
   home: { name: "home", icon: tabIcon(homeIcon), testID: "workspace-tab-home" },
   tasks: { name: "work", icon: tabIcon(workIcon), testID: "workspace-tab-work" },
   projects: { name: "project-list", icon: tabIcon(projectsIcon), testID: "workspace-tab-projects" },
-  inbox: { name: "inbox", icon: tabIcon(inboxIcon), testID: "workspace-tab-inbox" },
+  connect: { name: "chats", icon: tabIcon(connectIcon), testID: "workspace-tab-connect" },
   more: { name: "more", icon: tabIcon(moreIcon), testID: "workspace-tab-more" },
 };
 // Keep these routes openable from More and deep links. On SDK 58, href: null
@@ -101,7 +100,6 @@ export default function Layout() {
     );
   if (!w.session) return <Redirect href="/login" />;
   if (!w.session.companies.length) return <NoCompanyScreen />;
-  const unread = unreadNotificationCount(w.foreground ? w.work : null);
   // The navigator's default height is smaller than our icon and scaled label.
   // Reserve space for its item padding as well as the operating system inset.
   const height = Math.max(60, 39 + Math.ceil(leading.meta * Math.min(fontScale, maxLabelScale))) + bottom;
@@ -122,10 +120,6 @@ export default function Layout() {
         },
         tabBarLabel: tabLabel,
         tabBarItemStyle: s.item,
-        tabBarBadgeStyle: {
-          backgroundColor: colors.attention,
-          color: colors.onAccent,
-        },
       }}
     >
       {mobileQuickNavigation.map(({ id, label }) => {
@@ -138,15 +132,12 @@ export default function Layout() {
               title: label,
               tabBarIcon: tab.icon,
               tabBarButtonTestID: tab.testID,
-              tabBarBadge: id === "inbox" ? tabBadge(unread) : undefined,
-              tabBarAccessibilityLabel: id === "inbox" && unread
-                ? `Inbox, ${unread} unread ${unread === 1 ? "notification" : "notifications"}`
-                : label,
+              tabBarAccessibilityLabel: label,
             }}
           />
         );
       })}
-      <Tabs.Screen name="chats" options={directoryTabOptions} />
+      <Tabs.Screen name="inbox" options={directoryTabOptions} />
       <Tabs.Screen name="calls" options={directoryTabOptions} />
       <Tabs.Screen name="my-work" options={directoryTabOptions} />
     </Tabs>

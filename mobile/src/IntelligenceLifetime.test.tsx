@@ -49,6 +49,8 @@ vi.mock("react-native", () => ({
     },
   },
   Platform: { OS: "android" },
+  useWindowDimensions: () => ({ width: 390, fontScale: 1 }),
+  Image: () => null,
   Keyboard: { metrics: () => undefined, addListener: () => ({ remove() {} }) },
   StyleSheet: { create: (s: any) => s },
   Alert: { alert: vi.fn() },

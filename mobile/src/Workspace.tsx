@@ -12,7 +12,8 @@ import {
 } from "./notificationTarget";
 import WorkspaceFrame from "./WorkspaceFrame";
 import { companyLogoPath } from "../../shared/companySettings";
-import { Action } from "./ConnectUI";
+import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
+import { unreadNotificationCount } from "./tabBadges";
 import {
   createContext,
   useContext,
@@ -845,9 +846,14 @@ export function Page({
 }) {
   const w = useWorkspace();
   const logoId = w.work?.company.id === w.company ? w.work.company.logoId : undefined;
+  const headerWork =
+    showCompanyHeader && w.foreground && w.session && w.company &&
+    w.work?.company.id === w.company
+      ? w.work
+      : null;
   return (
     <WorkspaceFrame
-      userName={w.session?.user.name}
+      roleName={headerWork ? workspaceRoleLabels[headerWork.me.role] : undefined}
       companies={w.session?.companies ?? []}
       company={w.company}
       companyLogo={showCompanyHeader && w.foreground && logoId && client.token ? {
@@ -862,20 +868,16 @@ export function Page({
       safeBottom={safeBottom}
       preserveMounted={preserveMounted}
       showCompanyHeader={showCompanyHeader}
-      headerAction={
-        showCompanyHeader && w.foreground && w.work && w.session && w.company ? (
-          <Action
-            title="AI Chat"
-            testID="workspace-ai-chat"
-            onPress={() =>
-              router.push({
-                pathname: "/ai-chat",
-                params: { company: w.company, project: aiChatProjectId },
-              })
-            }
-          />
-        ) : undefined
+      unreadNotifications={unreadNotificationCount(headerWork)}
+      onOpenAiChat={
+        headerWork
+          ? () => router.push({
+              pathname: "/ai-chat",
+              params: { company: w.company, project: aiChatProjectId },
+            })
+          : undefined
       }
+      onOpenInbox={headerWork ? () => router.push("/(tabs)/inbox") : undefined}
       error={w.error}
       onSwitchCompany={w.switchCompany}
       onDismissError={() => w.setError("")}

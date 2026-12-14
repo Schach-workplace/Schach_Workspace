@@ -44,19 +44,19 @@ describe('rendered workspace workflows (DOM simulation)', () => {
   it('reads notifications from their row and clears the remaining unread updates in bulk', async () => {
     await mount();
     const inbox = document.querySelector('.topbar .notification-button') as HTMLButtonElement;
-    const mobileInbox = document.querySelector('.mobile-bottom-nav button[aria-label^="Inbox,"]')!;
     const expectUnreadCount = (count: number) => {
-      for (const button of [inbox, mobileInbox]) {
-        expect(button.getAttribute('aria-label')).toBe(`Inbox, ${count} unread notifications`);
-        expect(button.querySelector('.notification-count')?.textContent).toBe(
-          count ? String(count) : undefined,
-        );
-      }
+      expect(inbox.getAttribute('aria-label')).toBe(
+        count ? `Inbox, ${count} unread ${count === 1 ? 'notification' : 'notifications'}` : 'Inbox',
+      );
+      expect(inbox.querySelector('.notification-count')?.textContent).toBe(
+        count ? String(count) : undefined,
+      );
     };
     const before = (await current()).notifications.filter((notification) => !notification.read);
     expect(before.length).toBeGreaterThan(1);
     expectUnreadCount(before.length);
     fireEvent.click(inbox);
+    expect(inbox.getAttribute('aria-current')).toBe('page');
     const target = before.find((notification) => notification.taskId)!;
     const row = (await screen.findByText(target.body, { exact: true })).closest('article')!;
     expect(row.classList.contains('unread')).toBe(true);

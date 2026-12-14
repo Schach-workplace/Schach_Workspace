@@ -7,10 +7,8 @@ import Layout from "./app/(tabs)/_layout";
 const workspace = vi.hoisted(() => ({
   company: "fixture",
   policyEpoch: 1,
-  foreground: true,
   fontScale: 1,
   session: { user: { id: "member" }, companies: [{ id: "fixture" }] },
-  work: { notifications: [{ read: false }, { read: true }, { read: false }] },
 }));
 
 vi.mock("./Workspace", () => ({ useWorkspace: () => workspace }));
@@ -60,24 +58,16 @@ vi.mock("expo-router", () => {
             size: 22,
           }),
           options.title,
-          options.tabBarBadge == null
-            ? undefined
-            : createElement(
-                "span",
-                { "data-badge": true },
-                options.tabBarBadge,
-              ),
         ),
     },
   );
   return { Tabs, Redirect: () => null };
 });
 
-it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox count", async () => {
+it("keeps Connect in the five-tab navigation with distinct icons and scalable labels", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement("div");
   const root = createRoot(container);
-  const initialNotifications = workspace.work.notifications;
   try {
     await act(async () => root.render(<Layout />));
     expect(container.querySelector("nav")?.dataset.minTouch).toBe("48");
@@ -87,11 +77,11 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
       "workspace-tab-home",
       "workspace-tab-work",
       "workspace-tab-projects",
-      "workspace-tab-inbox",
+      "workspace-tab-connect",
       "workspace-tab-more",
     ]);
     expect(buttons.map((button) => button.childNodes[1]?.textContent)).toEqual([
-      "Home", "Tasks", "Projects", "Inbox", "More",
+      "Home", "Tasks", "Projects", "Connect", "More",
     ]);
     const images = [...container.querySelectorAll("img")];
     expect(new Set(images.map((image) => image.src)).size).toBe(5);
@@ -103,22 +93,12 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
       expect(image.parentElement?.style.justifyContent).toBe("center");
     }
     expect(images[1]?.parentElement?.style.backgroundColor).not.toBe("");
-    expect(buttons[3]?.getAttribute("aria-label")).toBe(
-      "Inbox, 2 unread notifications",
-    );
-    expect(buttons[3]?.querySelector("[data-badge]")?.textContent).toBe("2");
-    workspace.work.notifications = [{ read: false }];
-    await act(async () => root.render(<Layout />));
-    expect(buttons[3]?.getAttribute("aria-label")).toBe("Inbox, 1 unread notification");
-    workspace.foreground = false;
+    expect(buttons[3]?.getAttribute("aria-label")).toBe("Connect");
     workspace.fontScale = 2;
     await act(async () => root.render(<Layout />));
-    expect(container.querySelector("[data-badge]")).toBeNull();
     expect(container.querySelector("nav")?.dataset.height).toBe("94");
   } finally {
-    workspace.foreground = true;
     workspace.fontScale = 1;
-    workspace.work.notifications = initialNotifications;
     await act(async () => root.unmount());
   }
 });

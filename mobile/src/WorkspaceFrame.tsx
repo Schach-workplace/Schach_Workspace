@@ -6,17 +6,22 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ImageURISource,
+  type ImageSourcePropType,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+import { inboxIndicator } from "../../shared/workspaceNavigation";
+import bellIcon from "../assets/tabs/bell.png";
+import aiChatIcon from "../assets/tabs/sparkles.png";
 
 export interface WorkspaceFrameProps {
   children: ReactNode;
-  userName?: string;
+  roleName?: string;
   companies: { id: string; name: string }[];
   company: string;
   companyLogo?: ImageURISource;
@@ -27,7 +32,9 @@ export interface WorkspaceFrameProps {
   showsVerticalScrollIndicator?: boolean;
   safeBottom?: boolean;
   showCompanyHeader?: boolean;
-  headerAction?: ReactNode;
+  unreadNotifications?: number;
+  onOpenAiChat?: () => void;
+  onOpenInbox?: () => void;
   error?: string;
   onSwitchCompany: (id: string) => void;
   onDismissError: () => void;
@@ -35,7 +42,7 @@ export interface WorkspaceFrameProps {
 
 export default function WorkspaceFrame({
   children,
-  userName,
+  roleName,
   companies,
   company,
   companyLogo,
@@ -46,11 +53,16 @@ export default function WorkspaceFrame({
   showsVerticalScrollIndicator,
   safeBottom = false,
   showCompanyHeader = true,
-  headerAction,
+  unreadNotifications = 0,
+  onOpenAiChat,
+  onOpenInbox,
   error,
   onSwitchCompany,
   onDismissError,
 }: WorkspaceFrameProps) {
+  const { width, fontScale } = useWindowDimensions();
+  const showChatLabel = width >= 390 && fontScale <= 1.25;
+  const inbox = inboxIndicator(unreadNotifications);
   const [failedLogo, setFailedLogo] = useState("");
   const [browserLogo, setBrowserLogo] = useState<{
     source: string;
@@ -126,21 +138,43 @@ export default function WorkspaceFrame({
               style={s.brand}
               accessibilityRole="header"
               accessibilityLabel={companyName}
-              numberOfLines={2}
+              numberOfLines={1}
             >
               {companyName}
             </Text>
-            {!!userName && (
+            {!!roleName && (
               <Text
-                style={s.user}
-                accessibilityLabel={userName}
-                numberOfLines={2}
+                style={s.role}
+                accessibilityLabel={roleName}
+                numberOfLines={1}
               >
-                {userName}
+                {roleName}
               </Text>
             )}
           </View>
-          {headerAction}
+          {foreground && (onOpenAiChat || onOpenInbox) && (
+            <View style={s.headerActions}>
+              {onOpenAiChat && (
+                <HeaderButton
+                  label="AI Chat"
+                  accent
+                  visibleLabel={showChatLabel}
+                  icon={aiChatIcon}
+                  testID="workspace-ai-chat"
+                  onPress={onOpenAiChat}
+                />
+              )}
+              {onOpenInbox && (
+                <HeaderButton
+                  label={inbox.label}
+                  badge={inbox.badge}
+                  icon={bellIcon}
+                  testID="workspace-header-inbox"
+                  onPress={onOpenInbox}
+                />
+              )}
+            </View>
+          )}
         </View>
         {companies.length > 1 && (
           <ScrollView
@@ -219,6 +253,56 @@ export default function WorkspaceFrame({
   );
 }
 
+function HeaderButton({
+  label,
+  visibleLabel,
+  badge,
+  icon,
+  onPress,
+  testID,
+  accent,
+}: {
+  label: string;
+  visibleLabel?: boolean;
+  badge?: string | number;
+  icon: ImageSourcePropType;
+  onPress: () => void;
+  testID: string;
+  accent?: boolean;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed }) => [
+        s.headerButton,
+        accent && s.aiButton,
+        pressed && s.pressed,
+        focused && s.headerButtonFocused,
+      ]}
+    >
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={s.headerButtonContent}
+      >
+        <Image source={icon} style={s.headerIcon} accessible={false} />
+        {visibleLabel && <Text style={s.headerLabel}>{label}</Text>}
+        {badge !== undefined && (
+          <View style={s.inboxBadge} pointerEvents="none">
+            <Text maxFontSizeMultiplier={1.2} style={s.inboxBadgeText}>{badge}</Text>
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
   hidden: { display: "none" },
@@ -226,40 +310,76 @@ const s = StyleSheet.create({
     alignSelf: "center",
     width: "100%",
     maxWidth: metrics.maxContent,
-    paddingHorizontal: metrics.gutter,
-    paddingVertical: space.xs,
+    paddingHorizontal: space.lg,
+    paddingVertical: 6,
     gap: space.xs,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
-  identity: { flexDirection: "row", alignItems: "center", gap: space.md },
+  identity: { flexDirection: "row", alignItems: "center", gap: space.sm },
   identityText: { flex: 1, minWidth: 0 },
   companyMark: {
-    minHeight: 40,
-    minWidth: 40,
-    padding: space.xs,
+    height: 38,
+    width: 38,
     borderRadius: metrics.radius,
     backgroundColor: colors.accentSoft,
     alignItems: "center",
     justifyContent: "center",
   },
-  companyLogo: { width: 32, height: 32 },
+  companyLogo: { width: 30, height: 30 },
   companyMarkText: {
     color: colors.accent,
     fontSize: typeScale.title,
     fontWeight: "700",
   },
   brand: {
-    fontSize: typeScale.title,
-    lineHeight: leading.title,
+    fontSize: typeScale.body,
+    lineHeight: leading.meta,
     fontWeight: "700",
     color: colors.text,
   },
-  user: {
-    fontSize: typeScale.support,
-    lineHeight: leading.support,
+  role: {
+    fontSize: typeScale.meta,
+    lineHeight: leading.meta,
     color: colors.secondary,
   },
+  headerActions: { flexDirection: "row", gap: space.xs },
+  headerButton: {
+    minWidth: metrics.touch,
+    minHeight: metrics.touch,
+    borderRadius: metrics.radius,
+    borderWidth: 1,
+    borderColor: "transparent",
+    backgroundColor: colors.canvas,
+    justifyContent: "center",
+  },
+  aiButton: { backgroundColor: colors.accentSoft },
+  headerButtonFocused: { borderColor: colors.focus },
+  headerButtonContent: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    minHeight: metrics.touch - 2,
+    paddingHorizontal: 10,
+    gap: space.xs,
+  },
+  headerIcon: { width: 22, height: 22, tintColor: colors.accent },
+  headerLabel: { color: colors.accent, fontSize: typeScale.meta, fontWeight: "700" },
+  inboxBadge: {
+    position: "absolute",
+    top: 1,
+    right: 1,
+    minWidth: 18,
+    minHeight: 18,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.surface,
+    backgroundColor: colors.attention,
+    paddingHorizontal: 3,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inboxBadgeText: { color: colors.onAccent, fontSize: 10, lineHeight: 13, fontWeight: "700" },
   companies: { gap: space.sm, paddingTop: space.xs, alignItems: "center" },
   company: {
     minHeight: metrics.touch,

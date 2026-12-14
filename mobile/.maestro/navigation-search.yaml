@@ -10,8 +10,7 @@ tags: [smoke, search]
     id: workspace-tab-work
 - assertVisible: Search tasks
 - tapOn:
-    id: workspace-tab-more
-- tapOn: Connect
+    id: workspace-tab-connect
 - tapOn: '(Filter conversations|Find a conversation…)'
 - inputText: no-match-maestro-conversation
 - hideKeyboard
@@ -22,7 +21,7 @@ tags: [smoke, search]
 - tapOn: Clear filters
 - assertNotVisible: No matching conversations
 - tapOn:
-    id: workspace-tab-inbox
+    id: workspace-header-inbox
 - assertVisible: Notifications
 - assertVisible: 'Unread \(\d+\)'
 - tapOn: Action required

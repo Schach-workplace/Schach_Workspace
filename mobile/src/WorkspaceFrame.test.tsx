@@ -6,8 +6,10 @@ import WorkspaceFrame from "./WorkspaceFrame";
 import { Action } from "./ConnectUI";
 import { FilterBar } from "./MobileUI";
 
+const dimensions = vi.hoisted(() => ({ width: 420, fontScale: 1 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
+  useWindowDimensions: () => dimensions,
   Image: ({ source }: any) => createElement("img", { src: source?.uri }),
   StyleSheet: { create: <T,>(s: T) => s },
   View: ({
@@ -31,6 +33,7 @@ vi.mock("react-native", () => ({
     children,
     onPress,
     disabled,
+    testID,
     accessibilityLabel,
     accessibilityState,
     style,
@@ -40,6 +43,7 @@ vi.mock("react-native", () => ({
       {
         onClick: onPress,
         disabled,
+        "data-testid": testID,
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
         "aria-busy": accessibilityState?.busy,
@@ -68,14 +72,17 @@ vi.mock("./KeyboardFrame", () => ({
 }));
 
 let cleanup = async () => {};
-afterEach(async () => cleanup());
+afterEach(async () => {
+  await cleanup();
+  Object.assign(dimensions, { width: 420, fontScale: 1 });
+});
 async function render(overrides: Record<string, unknown> = {}) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const c = document.createElement("div");
   const root = createRoot(c);
   const props = {
     children: overrides.children,
-    userName: "Fictional member",
+    roleName: "Member",
     companies: [
       { id: "a", name: "Fictional North" },
       { id: "b", name: "Fictional South" },
@@ -132,6 +139,41 @@ it("uses bottom safe area on request and keeps taps available inside scrolling f
     "bottom",
   );
   expect(c.querySelector('[data-keyboard-taps="handled"]')).not.toBeNull();
+});
+
+it("keeps the Inbox badge and compact AI Chat accessible in the header", async () => {
+  const openInbox = vi.fn();
+  const openAiChat = vi.fn();
+  const { c, update } = await render({
+    unreadNotifications: 104,
+    onOpenInbox: openInbox,
+    onOpenAiChat: openAiChat,
+  });
+  const bell = c.querySelector<HTMLButtonElement>('[data-testid="workspace-header-inbox"]')!;
+  const aiChat = c.querySelector<HTMLButtonElement>('[data-testid="workspace-ai-chat"]')!;
+  expect(aiChat.textContent).toBe("AI Chat");
+  expect(bell.textContent).toBe("99+");
+  expect(bell.getAttribute("aria-label")).toBe("Inbox, 104 unread notifications");
+  for (const button of [bell, aiChat]) {
+    expect(button.style.minHeight).toBe("48px");
+    expect(button.style.minWidth).toBe("48px");
+    button.click();
+  }
+  expect(openInbox).toHaveBeenCalledOnce();
+  expect(openAiChat).toHaveBeenCalledOnce();
+
+  dimensions.width = 320;
+  await update({ unreadNotifications: 0 });
+  expect(bell.textContent).toBe("");
+  expect(bell.getAttribute("aria-label")).toBe("Inbox");
+  expect(aiChat.textContent).toBe("");
+  expect(aiChat.getAttribute("aria-label")).toBe("AI Chat");
+  Object.assign(dimensions, { width: 420, fontScale: 2 });
+  await update({});
+  expect(aiChat.textContent).toBe("");
+  expect(aiChat.getAttribute("aria-label")).toBe("AI Chat");
+  await update({ foreground: false });
+  expect(c.querySelector('[data-testid="workspace-header-inbox"]')).toBeNull();
 });
 
 it.each([true, false])(
