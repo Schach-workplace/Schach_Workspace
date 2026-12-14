@@ -27,6 +27,7 @@ type MessageRecording struct {
 	ID       string `json:"id"`
 	FileName string `json:"fileName"`
 	Kind     string `json:"kind"`
+	Size     int64  `json:"size"`
 }
 
 type CommunicationMedia struct {

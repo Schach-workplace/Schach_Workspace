@@ -87,7 +87,7 @@ func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {
 	}
 	if len(m.MediaIDs) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "file_name", "mime_type", "expires_at").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state=?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, "clean").Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "file_name", "mime_type", "size", "expires_at").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state=?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, "clean").Find(&attachments).Error; e == nil {
 			now := time.Now()
 			for _, attachment := range attachments {
 				if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
@@ -103,7 +103,7 @@ func (m *Message) addInlineMedia(attachment CommunicationMedia) {
 	if in(attachment.MimeType, communicationImageTypes...) {
 		m.Images = append(m.Images, MessageImage{ID: attachment.ID, FileName: attachment.FileName})
 	} else if kind, _ := attachment.recordingType(); kind != "" {
-		m.Recordings = append(m.Recordings, MessageRecording{ID: attachment.ID, FileName: attachment.FileName, Kind: kind})
+		m.Recordings = append(m.Recordings, MessageRecording{ID: attachment.ID, FileName: attachment.FileName, Kind: kind, Size: attachment.Size})
 	}
 }
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {

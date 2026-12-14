@@ -1,5 +1,5 @@
 export type MessageImage = { id: string; fileName: string };
-export type MessageRecording = MessageImage & { kind: "audio" | "video" };
+export type MessageRecording = MessageImage & { kind: "audio" | "video"; size?: number };
 
 export type AttachmentTransfer = {
   fileName: string;

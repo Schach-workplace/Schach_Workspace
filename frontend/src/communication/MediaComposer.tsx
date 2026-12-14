@@ -185,9 +185,9 @@ export default function MediaComposer({
             aria-label="Take photo" disabled={pickerDisabled} onChange={pick} />
         </label>
         <label className="connect-attach">
-          <ImageIcon size={19} aria-hidden="true" /> Choose photo
-          <input type="file" accept="image/jpeg,image/png,image/webp"
-            aria-label="Choose photo" disabled={pickerDisabled} onChange={pick} />
+          <ImageIcon size={19} aria-hidden="true" /> Choose photo or video
+          <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+            aria-label="Choose photo or video" disabled={pickerDisabled} onChange={pick} />
         </label>
         <label className="connect-attach">
           <FileUp size={19} aria-hidden="true" /> Choose file

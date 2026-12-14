@@ -509,11 +509,92 @@
   min-width: 0;
   margin-block: 6px;
 }
-.connect-recording audio,
 .connect-recording video {
   display: block;
   width: 100%;
   min-width: 0;
+}
+.connect-voice-note {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px;
+  width: min(282px, 100%);
+  min-width: 0;
+  padding: 8px;
+  margin-block: 5px;
+  border: 1px solid var(--line, #e5e8ed);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+.connect-voice-play,
+.connect-voice-download {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+  background: #a73c12;
+}
+.connect-voice-play svg { fill: currentColor; }
+.connect-voice-download {
+  color: var(--text, #344054);
+  background: transparent;
+}
+.connect-voice-download:hover { background: #f4f0ec; }
+.connect-voice-content { min-width: 0; }
+.connect-voice-seek {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  border-radius: 5px;
+}
+.connect-voice-seek:focus-within,
+.connect-voice-download:focus-visible {
+  outline: 2px solid #a73c12;
+  outline-offset: 2px;
+}
+.connect-voice-seek input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.connect-voice-waveform {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 22px;
+}
+.connect-voice-waveform span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 3px;
+  background: #7a8492;
+}
+.connect-voice-waveform .played { background: #a73c12; }
+.connect-voice-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, #a73c12 var(--voice-progress), #7a8492 var(--voice-progress));
+}
+.connect-voice-time {
+  display: block;
+  min-height: 17px;
+  color: #515c6a;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.connect-voice-error {
+  grid-column: 1 / -1;
+  color: #a13225;
 }
 .connect-recording video {
   aspect-ratio: 16 / 9;

@@ -60,6 +60,13 @@ import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | null;
+function messageText(message: Message) {
+  if (message.removed) return 'Message removed';
+  if (/^Voice note\.(m4a|mp4|webm)$/i.test(message.body) &&
+      message.recordings?.some((file) => file.kind === 'audio' && file.fileName === message.body))
+    return '';
+  return message.body;
+}
 export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
@@ -820,9 +827,7 @@ function ConnectView({
                                 ↳ In a thread
                               </button>
                             )}
-                            <p className="connect-message-body">
-                              {m.removed ? 'Message removed' : m.body}
-                            </p>
+                            {messageText(m) && <p className="connect-message-body">{messageText(m)}</p>}
                             {attachments(m)}
                             {!m.removed && (
                               <div className="connect-message-actions">
@@ -1153,7 +1158,7 @@ function ConnectView({
           onClose={() => setThread(null)}
         >
           <div className="connect-dialog-body connect-thread">
-            <blockquote>{thread.root.body}</blockquote>
+            {messageText(thread.root) && <blockquote>{messageText(thread.root)}</blockquote>}
             {attachments(thread.root)}
             {thread.messages.map((m) => {
               const own = m.senderId === data.me.id;
@@ -1162,7 +1167,7 @@ function ConnectView({
                   <strong>
                     {own ? 'You' : (names[m.senderId] ?? 'Company member')}
                   </strong>
-                  <p>{m.removed ? 'Message removed' : m.body}</p>
+                  {messageText(m) && <p>{messageText(m)}</p>}
                   {attachments(m)}
                 </article>
               );
