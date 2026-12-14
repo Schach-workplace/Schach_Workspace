@@ -1,5 +1,11 @@
 # Test report
 
+## Mobile task form parity and dropdowns · 14 Dec 2026
+
+On a Moto Edge 70 Fusion running Android 17 and Expo Go 58.0.6, Status, Project, Reviewer, and Commitment timezone opened inside the New task form. Android Back closed the Project dropdown and kept the form open. Owner search showed an empty result for an unmatched query, and the Collaborators dropdown accepted a selection and showed the updated count. Created fictional task `WOR-0003` against the isolated QA backend and reopened it to verify Backlog, High priority, the timed deadline in Asia/Kolkata, and the checklist item.
+
+All 636 automated tests across 93 suites passed with two workers. Lint, TypeScript, and Android and iOS Hermes exports passed. Physical iOS verification remains open.
+
 ## Mobile task creation · 14 Dec 2026
 
 The Moto Edge 70 Fusion on Android 17 ran Expo Go 58.0.6 over wireless debugging against an isolated QA backend. Verified the visible disabled-submit hint for a blank title, the keyboard with the submit footer visible, the Tomorrow shortcut, the Android date and time pickers, the return to an all-day deadline, and validation when independent approval has no reviewer. Opened and dismissed the project picker with Android Back. Created one fictional task and reopened it to verify the saved details and timed deadline.

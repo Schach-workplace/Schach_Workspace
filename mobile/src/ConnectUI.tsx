@@ -94,6 +94,7 @@ export function PersonAvatar({ name }: { name: string }) {
 export function Sheet({
   title,
   onClose,
+  onBack = onClose,
   children,
   keyboard = true,
   scroll = true,
@@ -106,6 +107,7 @@ export function Sheet({
 }: {
   title: string;
   onClose: () => void;
+  onBack?: () => void;
   children: ReactNode;
   keyboard?: boolean;
   scroll?: boolean;
@@ -167,7 +169,7 @@ export function Sheet({
       allowSwipeDismissal={swipeToDismiss && !busy}
       onDismiss={onDismiss}
       onRequestClose={() => {
-        if (!busy) onClose();
+        if (!busy) onBack();
       }}
     >
       <SafeAreaView style={ui.sheet} accessibilityViewIsModal>

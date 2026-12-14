@@ -112,9 +112,7 @@ export default function DeadlinePicker({
     : time;
   return (
     <Box style={copyStyle.stack}>
-      <Text style={copyStyle.text}>
-        {label} · {timezone}
-      </Text>
+      {!!label && <Text style={copyStyle.text}>{label} · {timezone}</Text>}
       {nativeFirst && manual && !timeOnly && <Text style={copyStyle.text}>Date (YYYY-MM-DD)</Text>}
       {showFields && !timeOnly && (
         <TextInput
@@ -133,7 +131,9 @@ export default function DeadlinePicker({
           placeholderTextColor="#6b7588"
           accessibilityLabel={timeLabel}
           placeholder={
-            requireTime
+            timeLabel === "Commitment time"
+              ? "HH:mm"
+              : requireTime
               ? "HH:mm · observation time required"
               : "HH:mm · leave empty for all day"
           }
@@ -156,7 +156,7 @@ export default function DeadlinePicker({
                     ? "Choose calendar date"
                     : "Choose " + dateLabel
                 }
-                accessibilityLabel={nativeFirst ? `Choose due date${date ? `, ${formatWorkDate(date)}` : ""}` : undefined}
+                accessibilityLabel={nativeFirst ? `Choose ${dateLabel.toLowerCase()}${date ? `, ${formatWorkDate(date)}` : ""}` : undefined}
                 disabled={pickerDisabled}
                 onPress={() => open("date")}
               />
@@ -227,7 +227,8 @@ export default function DeadlinePicker({
       )}
       {nativeFirst && (
         <Action
-          title={manual ? "Hide manual entry" : "Enter date or time manually"}
+          title={manual ? `Hide ${timeOnly ? timeLabel.toLowerCase() : calendarOnly ? dateLabel.toLowerCase() : "manual"} entry`
+            : `Enter ${timeOnly ? timeLabel.toLowerCase() : calendarOnly ? dateLabel.toLowerCase() : "date or time"} manually`}
           expanded={manual}
           quiet
           disabled={disabled}

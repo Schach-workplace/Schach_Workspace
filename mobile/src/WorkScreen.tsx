@@ -1,6 +1,7 @@
 import { workFocusReasons } from "./workFocus";
 import { emptyTaskFilters, filterTaskList, type TaskListFilters } from "../../shared/taskFilters";
-import { NativeTemplates, NativeProjectChoice } from "./ExecutionControls";
+import { NativeTemplates } from "./ExecutionControls";
+import { useExecutionGuard, type ProjectDetail } from "./execution";
 import {
   useBusinessAttempt,
   beginAttempt,
@@ -10,7 +11,9 @@ import {
   clearAttemptScope,
 } from "./businessAttempts";
 import { router } from "expo-router";
-import DeadlinePicker from "./DeadlinePicker";
+import TaskCreateFields from "./TaskCreateFields";
+import { newTaskDraft, taskCreateDeadline, taskCreateHint, taskCreatePayload, type TaskCreateDraft } from "./taskCreateModel";
+import { ownsScope } from "./taskCollaboration";
 import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
@@ -26,17 +29,12 @@ import {
   FilterBar,
   RecordCard,
   EmptyState,
-  SectionHeading,
   StatusNotice,
-  Surface,
   mobileUI,
 } from "./MobileUI";
 import {
   companyDate,
-  DeadlineChoiceError,
-  shiftDate,
   taskDueLabel,
-  workDeadline,
 } from "./workDates";
 import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { copy as copyStyle } from "./copy";
@@ -87,53 +85,13 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     "creating",
     false,
   );
-  const [title, setTitle, retireTitle, matchesTitle] = useRamInput(
-    form,
-    "title",
-    "",
-  );
-  const [description, setDescription, retireDescription, matchesDescription] = useRamInput(
-    form,
-    "description",
-    "",
-  );
-  const [dueDate, setDate, retireDate, matchesDate] = useRamInput(
-    form,
-    "dueDate",
-    "",
-  );
-  const [time, setTime, retireTime, matchesTime] = useRamInput(
-    form,
-    "time",
-    "",
-  );
-  const [instant, setInstant, retireInstant, matchesInstant] = useRamInput(
-    form,
-    "instant",
-    "",
-  );
-  const [reviewer, setReviewer, retireReviewer, matchesReviewer] = useRamInput(
-    form,
-    "reviewer",
-    "",
-  );
-  const [owner, setOwner, retireOwner, matchesOwner] = useRamInput(
-    form,
-    "owner",
-    w.session?.user.id ?? "",
-  );
-  const [projectId, setProjectId, retireProject, matchesProject] = useRamInput(
-    form,
-    "project",
-    "",
-  );
-  const [required, setRequired, retireRequired, matchesRequired] = useRamInput(
-    form,
-    "required",
-    false,
-  );
-  const [showOptions, setShowOptions] = useState(false);
-  const [projectPicker, setProjectPicker] = useState(false);
+  const [draft, setDraft, retireDraft, matchesDraft] = useRamInput<TaskCreateDraft | null>(form, "task-creation", null);
+  const updateDraft = (change: Partial<TaskCreateDraft>) => {
+    if (draft) setDraft((current) => ({ ...(current ?? draft), ...change }));
+  };
+  const [openDropdown, setOpenDropdown] = useState("");
+  const [projectLoading, setProjectLoading] = useState(false);
+  const captureProject = useExecutionGuard(form);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -177,32 +135,9 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   );
   const updateListFilter = (key: keyof TaskListFilters, value: string) =>
     setListFilters((current) => ({ ...current, [key]: value }));
-  const deadline = useMemo(() => {
-    try {
-      return {
-        value: workDeadline(dueDate, time, zone, instant),
-        error: "",
-        choices: [] as string[],
-      };
-    } catch (e) {
-      return {
-        value: null,
-        error: (e as Error).message,
-        choices: e instanceof DeadlineChoiceError ? e.candidates : [],
-      };
-    }
-  }, [dueDate, time, zone, instant]);
-  const requiresReview = required || !!reviewer;
-  const reviewError = requiresReview && (!reviewer || reviewer === owner);
-  const createHint =
-    !title.trim() ? "Enter a task title to continue."
-    : !owner ? "Choose who will do the task."
-    : !deadline.value ? "Check the due date and time."
-    : reviewError ? "Choose a reviewer in Project and review."
-    : "";
-  const canSubmit = !busy && (!!business.attempt || !createHint);
-  const today = creating ? companyDate(new Date(), zone) : "";
-  const projectName = w.work?.projects?.find((p) => p.id === projectId)?.name;
+  const deadline = useMemo(() => draft ? taskCreateDeadline(draft, zone) : null, [draft, zone]);
+  const createHint = draft ? taskCreateHint(draft, deadline?.value ?? null) : "";
+  const canSubmit = !busy && !projectLoading && !openDropdown && (!!business.attempt || !createHint);
   async function pullToRefresh() {
     setRefreshing(true);
     try {
@@ -235,34 +170,47 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     }
   }
   function openCreate() {
-    if (!dueDate) setDate(companyDate(new Date(), zone));
-    setShowOptions(!!projectId || requiresReview);
+    if (!draft && w.work) setDraft(newTaskDraft(w.work));
+    setOpenDropdown("");
     setError("");
     setCreating(true);
   }
+  async function selectProject(id: string) {
+    const work = w.work;
+    if (!work || !draft || frozen || projectLoading || id === draft.projectId) return;
+    setError("");
+    if (!id) {
+      updateDraft({ projectId: "" });
+      return;
+    }
+    const isCurrent = captureProject();
+    const generation = client.generation;
+    setProjectLoading(true);
+    try {
+      const { project } = await client.request<ProjectDetail>(
+        `/companies/${w.company}/projects/${encodeURIComponent(id)}`,
+      );
+      if (!isCurrent() || client.generation !== generation) return;
+      const defaultOwner = project.taskOwnerPolicy === "fixed"
+        ? project.defaultTaskOwnerId
+        : project.taskOwnerPolicy === "project_owner" ? project.ownerId : actorId;
+      const ownerId = work.people.some((person) => person.id === defaultOwner && person.active)
+        && ownsScope(work, defaultOwner) ? defaultOwner : draft.ownerId;
+      const reviewerId = work.people.find((person) => person.id === project.defaultReviewerId
+        && person.active && person.role !== "viewer" && person.id !== ownerId)?.id ?? "";
+      updateDraft({ projectId: project.id, ownerId, reviewerId, requiresApproval: !!(project.defaultRequiresApproval || reviewerId) });
+    } catch {
+      if (isCurrent() && client.generation === generation)
+        setError("Could not load the selected project. Choose it again.");
+    } finally {
+      if (alive.current) setProjectLoading(false);
+    }
+  }
   function create() {
-    if (!canSubmit || !w.work) return;
+    if (!canSubmit || !w.work || !draft || !deadline) return;
     const generation = client.generation;
     void run(async () => {
-      const input = {
-        title: title.trim(),
-        description: description.trim(),
-        ownerId: owner,
-        projectId,
-        departmentId: w.work!.me.departmentId,
-        reviewerId: reviewer,
-        requiresApproval: requiresReview,
-        ...deadline.value,
-        recurrence: "none",
-        priority: "medium",
-        status: "todo",
-        startDate: "",
-        estimatedHours: 0,
-        tags: [],
-        checklist: [],
-        dependencies: [],
-        collaborators: [],
-      };
+      const input = taskCreatePayload(draft, deadline.value);
       const attempt =
         business.attempt ?? beginAttempt(business.scope, input, businessKey());
       if (attempt.state === "committed") {
@@ -283,28 +231,9 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
       if (ownedError)
         w.setError((current) => (current === ownedError ? "" : current));
       setOwnedError("");
-      if (
-        matchesTitle() &&
-        matchesDescription() &&
-        matchesDate() &&
-        matchesTime() &&
-        matchesInstant() &&
-        matchesReviewer() &&
-        matchesCreating() &&
-        matchesOwner() &&
-        matchesProject() &&
-        matchesRequired()
-      ) {
-        retireTitle();
-        retireDescription();
-        retireDate();
-        retireTime();
-        retireInstant();
-        retireReviewer();
+      if (matchesDraft() && matchesCreating()) {
+        retireDraft();
         retireCreating();
-        retireOwner();
-        retireProject();
-        retireRequired();
       }
       try {
         await w.refresh("tasks");
@@ -519,17 +448,24 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
           />
         </Sheet>
       )}
-      {creating && editable && (
+      {creating && editable && draft && deadline && (
         <Sheet
           title="New task"
           onClose={() => {
+            setOpenDropdown("");
             if (!pending.current) setCreating(false);
           }}
+          onBack={() => {
+            if (openDropdown) setOpenDropdown("");
+            else if (!pending.current) setCreating(false);
+          }}
           keyboard
-          busy={busy}
+          busy={busy || projectLoading}
           footer={
             <Box style={workStyles.formGroup}>
-              {!business.attempt && !!createHint && (
+              {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+              {projectLoading && <Text style={mobileUI.secondary}>Loading project defaults…</Text>}
+              {!business.attempt && !projectLoading && !!createHint && (
                 <Text style={mobileUI.secondary}>{createHint}</Text>
               )}
               <Action
@@ -556,171 +492,16 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               onPress={() => clearAttemptScope(business.scope)}
             />
           )}
-          <Box style={workStyles.formGroup}>
-            <Text style={copyStyle.text}>Task title · Required</Text>
-            <TextInput
-              placeholderTextColor={colors.secondary}
-              accessibilityLabel="Task title"
-              accessibilityHint="Describe the work in one short sentence."
-              placeholder="e.g. Review the supplier invoice"
-              editable={!frozen}
-              maxLength={240}
-              returnKeyType="done"
-              value={title}
-              onChangeText={setTitle}
-              style={ui.input}
-            />
-            <Text style={mobileUI.secondary}>Describe the work in one short sentence.</Text>
-          </Box>
-          <Box style={workStyles.formGroup}>
-            <Text style={copyStyle.text}>Details · Optional</Text>
-            <TextInput
-              placeholderTextColor={colors.secondary}
-              accessibilityLabel="Task details, optional"
-              placeholder="What should the owner deliver?"
-              editable={!frozen}
-              multiline
-              maxLength={6000}
-              value={description}
-              onChangeText={setDescription}
-              style={[ui.input, workStyles.description]}
-            />
-          </Box>
-          <Box style={workStyles.formGroup}>
-            <SectionHeading title="Who will do it?" description="The owner is responsible for completing the task." />
-            <PersonPicker
-              label="Accountable owner"
-              people={w.work?.people ?? []}
-              value={owner}
-              onChange={(id) => {
-                if (id && reviewer === id) {
-                  setReviewer("");
-                  setRequired(true);
-                  setShowOptions(true);
-                }
-                setOwner(id);
-              }}
-              disabled={frozen}
-            />
-          </Box>
-          <Box style={workStyles.formGroup}>
-            <SectionHeading title="When is it due?" description="The deadline is all day unless you add a time." />
-            <Box style={workStyles.filters}>
-              {([[0, "Today"], [1, "Tomorrow"], [7, "In a week"]] as const).map(([days, label]) => {
-                const date = shiftDate(today, days);
-                return (
-                  <Action
-                    key={label}
-                    title={label}
-                    selected={dueDate === date}
-                    disabled={frozen}
-                    onPress={() => {
-                      setDate(date);
-                      setInstant("");
-                    }}
-                  />
-                );
-              })}
-            </Box>
-            <DeadlinePicker
-              date={dueDate}
-              time={time}
-              timezone={zone}
-              label="Due date"
-              pickerFirst
-              disabled={frozen}
-              onChange={(v) => {
-                setDate(v.date);
-                setTime(v.time);
-                setInstant("");
-              }}
-            />
-            {!!deadline.error && <StatusNotice tone="error">{deadline.error}</StatusNotice>}
-            {deadline.choices.map((at) => (
-              <Action
-                key={at}
-                disabled={frozen}
-                title={"Use " + new Intl.DateTimeFormat("en", {
-                  timeZone: zone, hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset",
-                }).format(new Date(at))}
-                onPress={() => setInstant(at)}
-              />
-            ))}
-          </Box>
-          <Surface>
-            <Action
-              title={showOptions ? "Hide project and review" : "Project and review"}
-              expanded={showOptions}
-              onPress={() => setShowOptions(!showOptions)}
-            />
-            <Text style={mobileUI.secondary}>
-              {projectName ?? (projectId ? "Project selected" : "No project")}
-              {" · "}
-              {requiresReview ? "Approval required" : "No approval required"}
-            </Text>
-            {showOptions && (
-              <>
-                <Text style={mobileUI.secondary}>A project may set the owner and review defaults.</Text>
-                <Action
-                  title={projectName ? `Change project · ${projectName}` : "Choose a project"}
-                  disabled={frozen}
-                  onPress={() => setProjectPicker(true)}
-                />
-                <Action
-                  title={requiresReview ? "Remove approval requirement" : "Require independent approval"}
-                  accessibilityLabel={requiresReview ? "Remove approval requirement" : "Require independent approval"}
-                  selected={requiresReview}
-                  disabled={frozen}
-                  onPress={() => {
-                    setRequired(!requiresReview);
-                    if (requiresReview) setReviewer("");
-                  }}
-                />
-                {requiresReview && (
-                  <>
-                    <Text style={mobileUI.secondary}>A reviewer must approve the work before the task can be marked done.</Text>
-                    <PersonPicker
-                      departmentNames={Object.fromEntries((w.work?.departments ?? []).map((d) => [d.id, d.name]))}
-                      label="Reviewer"
-                      people={w.work?.people ?? []}
-                      value={reviewer}
-                      excludeIds={[owner]}
-                      onChange={setReviewer}
-                      disabled={frozen}
-                    />
-                    {reviewError && <StatusNotice tone="error">Choose a reviewer other than the owner.</StatusNotice>}
-                  </>
-                )}
-              </>
-            )}
-          </Surface>
-          <Action
-            title="Choose task template"
-            quiet
-            disabled={frozen}
-            onPress={() => setTemplates(true)}
-          />
-          {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-        </Sheet>
-      )}
-      {creating && editable && projectPicker && (
-        <Sheet title="Choose a project" onClose={() => setProjectPicker(false)}>
-          <NativeProjectChoice
-            value={projectId}
-            disabled={frozen}
-            onSelect={(p) => {
-              setProjectId(p?.id ?? "");
-              setOwner(
-                p?.taskOwnerPolicy === "fixed"
-                  ? p.defaultTaskOwnerId
-                  : p?.taskOwnerPolicy === "project_owner"
-                    ? p.ownerId
-                    : actorId,
-              );
-              setReviewer(p?.defaultReviewerId ?? "");
-              setRequired(!!(p?.defaultRequiresApproval || p?.defaultReviewerId));
-              setProjectPicker(false);
-            }}
+          <TaskCreateFields
+            draft={draft}
+            work={w.work!}
+            deadline={deadline}
+            disabled={frozen || projectLoading}
+            onChange={updateDraft}
+            openDropdown={openDropdown}
+            onDropdownChange={setOpenDropdown}
+            onTemplateCreated={() => setCreating(false)}
+            onProject={(id) => void selectProject(id)}
           />
         </Sheet>
       )}
@@ -760,7 +541,6 @@ function TaskViewCard({ label, count, selected, onPress }: {
 
 const workStyles = StyleSheet.create({
   formGroup: { gap: space.sm },
-  description: { minHeight: 84, textAlignVertical: "top" },
   views: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   viewCard: {
     flexBasis: 84,

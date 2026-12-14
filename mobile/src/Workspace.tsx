@@ -175,7 +175,7 @@ export interface WorkData {
   readBasis?: string;
   tasks: WorkTask[];
   people: Person[];
-  departments: { id: string; name: string }[];
+  departments: { id: string; name: string; headId?: string }[];
   projects?: { id: string; name: string }[];
   activities?: TaskActivity[];
   expenseCategories: NativeExpenseCategory[];
