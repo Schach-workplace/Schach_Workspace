@@ -1,4 +1,28 @@
 export type MessageImage = { id: string; fileName: string };
+export type MessageRecording = MessageImage & { kind: "audio" | "video" };
+
+export type AttachmentTransfer = {
+  fileName: string;
+  kind: "audio" | "video" | "image" | "file";
+  stage: "preparing" | "uploading" | "checking" | "sending";
+};
+
+export function attachmentKind(fileName: string, mimeType = ""): AttachmentTransfer["kind"] {
+  if (/\.(m4a|mp3|wav|ogg)$/i.test(fileName) || mimeType.startsWith("audio/")) return "audio";
+  if (/\.(mp4|webm)$/i.test(fileName) || mimeType.startsWith("video/")) return "video";
+  if (/\.(png|jpe?g|webp)$/i.test(fileName) || mimeType.startsWith("image/")) return "image";
+  return "file";
+}
+
+export function attachmentTransferLabel(transfer: AttachmentTransfer) {
+  const action = {
+    preparing: "Preparing",
+    uploading: "Uploading",
+    checking: "Checking",
+    sending: "Sending",
+  }[transfer.stage];
+  return action + " " + transfer.kind + "…";
+}
 
 export function chatMediaPath(
   company: string,

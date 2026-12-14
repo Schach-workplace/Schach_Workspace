@@ -45,3 +45,36 @@ it('accepts an attachment in the real StrictMode development tree', async () => 
   fireEvent.click(screen.getByRole('button', { name: 'Send selected media' }));
   await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
 });
+
+it.each([
+  ['memo.m4a', 'audio/mp4', 'audio'],
+  ['clip.mp4', 'video/mp4', 'video'],
+  ['image.png', 'image/png', 'image'],
+])('shows real upload, check and send stages for %s', async (name, type, kind) => {
+  let acceptUpload!: (value: { ok: boolean }) => void;
+  let acceptScan!: (value: object) => void;
+  let acceptMessage!: (value: object) => void;
+  request.mockImplementation((_company, path) =>
+    path.endsWith('/finalize')
+      ? new Promise((resolve) => { acceptScan = resolve; })
+      : Promise.resolve({ id: 'progress-media' }),
+  );
+  vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => { acceptUpload = resolve; })));
+  const send = vi.fn(() => new Promise((resolve) => { acceptMessage = resolve; }));
+  const transfer = vi.fn();
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} onTransfer={transfer} />);
+  fireEvent.change(screen.getByLabelText('Attach media'), {
+    target: { files: [new File(['content'], name, { type })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send selected media' }));
+  await screen.findByRole('progressbar', { name: new RegExp('Uploading ' + kind) });
+  acceptUpload({ ok: true });
+  await screen.findByRole('progressbar', { name: new RegExp('Checking ' + kind) });
+  acceptScan({});
+  await screen.findByRole('progressbar', { name: new RegExp('Sending ' + kind) });
+  acceptMessage({});
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+  expect(transfer.mock.calls.map(([value]) => value?.stage)).toEqual([
+    'preparing', 'uploading', 'checking', 'sending', undefined,
+  ]);
+});

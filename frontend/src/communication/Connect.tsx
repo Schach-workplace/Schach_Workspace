@@ -1,6 +1,7 @@
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
-import { chatMediaPath } from '../../../shared/communication/media';
+import ChatRecording from './ChatRecording';
+import { attachmentTransferLabel, chatMediaPath, type AttachmentTransfer } from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
   conversationDisplayName,
@@ -136,6 +137,7 @@ function ConnectView({
   const [thread, setThread] = useState<{ root: Message; messages: Message[] } | null>(null);
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [attachmentConversation, setAttachmentConversation] = useState('');
+  const [attachmentTransfer, setAttachmentTransfer] = useState<AttachmentTransfer | null>(null);
   const [actionSource, setActionSource] = useState<Message | null>(null);
   const [edit, setEdit] = useState<Message | null>(null);
   const [remind, setRemind] = useState<Message | null>(null);
@@ -419,9 +421,23 @@ function ConnectView({
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
   const mediaURL = (id: string, action: 'preview' | 'download') =>
     `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${chatMediaPath(workspace.companyId, chat.selected, id, action)}`;
+  const playingRecording = useRef<HTMLMediaElement>(null);
   const attachments = (message: Message) =>
     !message.removed && message.mediaIds?.map((id) => {
       const image = message.images?.find((file) => file.id === id);
+      const recording = message.recordings?.find((file) => file.id === id);
+      if (recording) return (
+        <ChatRecording
+          key={id}
+          recording={recording}
+          url={mediaURL(id, 'preview')}
+          download={mediaURL(id, 'download')}
+          onPlay={(media) => {
+            if (media !== playingRecording.current) playingRecording.current?.pause();
+            playingRecording.current = media;
+          }}
+        />
+      );
       return image ? (
         <button
           className="connect-picture-button"
@@ -831,6 +847,13 @@ function ConnectView({
               )}
             </div>
             <footer className="connect-compose-area">
+              {attachmentTransfer && !disabled && attachmentConversation === chat.selected && (
+                <div className="connect-media-transfer" role="status">
+                  <strong>{attachmentTransferLabel(attachmentTransfer)}</strong>
+                  <small>{attachmentTransfer.fileName}</small>
+                  <progress aria-label={attachmentTransferLabel(attachmentTransfer)} />
+                </div>
+              )}
               {!!newCount && (
                 <button
                   onClick={() => {
@@ -884,7 +907,10 @@ function ConnectView({
                     canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
                     disabled={disabled}
                     reply={reply}
-                    onAttach={() => setAttachmentConversation(chat.selected)}
+                    onAttach={() => {
+                      setAttachmentTransfer(null);
+                      setAttachmentConversation(chat.selected);
+                    }}
                     onClearReply={() => chooseReply(null)}
                     send={(input) =>
                       chat.command(`/conversations/${chat.selected}/messages`, input)
@@ -933,7 +959,10 @@ function ConnectView({
           open
           className="connect-attachment-dialog"
           title="Attachments & voice notes"
-          onClose={() => setAttachmentConversation('')}
+          showClose={!attachmentTransfer}
+          onClose={() => {
+            if (!attachmentTransfer) setAttachmentConversation('');
+          }}
         >
           <div className="connect-dialog-body">
             <MediaComposer
@@ -941,12 +970,14 @@ function ConnectView({
               company={workspace.companyId}
               conversation={chat.selected}
               disabled={disabled}
+              onTransfer={setAttachmentTransfer}
               onSend={async (body, mediaIds, clientMessageId) => {
                 await chat.command(`/conversations/${chat.selected}/messages`, {
                   body,
                   mediaIds,
                   clientMessageId,
                 });
+                setAttachmentTransfer(null);
                 setAttachmentConversation('');
               }}
             />
@@ -1123,6 +1154,7 @@ function ConnectView({
         >
           <div className="connect-dialog-body connect-thread">
             <blockquote>{thread.root.body}</blockquote>
+            {attachments(thread.root)}
             {thread.messages.map((m) => {
               const own = m.senderId === data.me.id;
               return (

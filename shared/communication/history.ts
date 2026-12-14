@@ -1,5 +1,5 @@
 /** Opaque cursor transport; stream event sequences are never message sequences. */
-import type { MessageImage } from "./media";
+import type { MessageImage, MessageRecording } from "./media";
 
 export interface HistoryMessage {
   id: string;
@@ -10,6 +10,7 @@ export interface HistoryMessage {
   replyToId?: string;
   mediaIds?: string[];
   images?: MessageImage[];
+  recordings?: MessageRecording[];
   mentionIds?: string[];
   mentionAll?: boolean;
 }
@@ -225,6 +226,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
                   replyToId: "",
                   mediaIds: [],
                   images: [],
+                  recordings: [],
                   mentionIds: [],
                   mentionAll: false,
                 }
@@ -256,6 +258,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
                     replyToId: "",
                     mediaIds: [],
                     images: [],
+                    recordings: [],
                     mentionIds: [],
                     mentionAll: false,
                   }

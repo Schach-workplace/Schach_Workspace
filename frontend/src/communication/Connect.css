@@ -502,6 +502,28 @@
   max-height: 68dvh;
   object-fit: contain;
 }
+.connect-recording {
+  display: grid;
+  gap: 4px;
+  width: min(300px, 100%);
+  min-width: 0;
+  margin-block: 6px;
+}
+.connect-recording audio,
+.connect-recording video {
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.connect-recording video {
+  aspect-ratio: 16 / 9;
+  max-height: 50dvh;
+  background: #151515;
+  border-radius: 10px;
+}
+.connect-recording .connect-file {
+  justify-self: start;
+}
 .connect-picture-unavailable {
   display: grid;
   place-items: center;

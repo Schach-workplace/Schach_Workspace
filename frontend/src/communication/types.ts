@@ -1,4 +1,4 @@
-import type { MessageImage } from '../../../shared/communication/media';
+import type { MessageImage, MessageRecording } from '../../../shared/communication/media';
 
 export interface Conversation {
   peerId?: string;
@@ -19,6 +19,7 @@ export interface Conversation {
 export interface Message {
   mediaIds?: string[];
   images?: MessageImage[];
+  recordings?: MessageRecording[];
   mentionIds?: string[];
   mentionAll?: boolean;
   id: string;

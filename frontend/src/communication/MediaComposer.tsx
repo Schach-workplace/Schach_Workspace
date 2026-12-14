@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, FileUp, Image as ImageIcon, Mic, Square } from 'lucide-react';
 import { communicationRequest } from './api';
+import { businessKey } from '../data/businessAttempts';
+import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from '../../../shared/communication/media';
 interface Pending {
   file: File;
   clientMessageId: string;
@@ -13,13 +15,17 @@ export default function MediaComposer({
   conversation,
   onSend,
   disabled,
+  onTransfer,
 }: {
   company: string;
   conversation: string;
   onSend: (body: string, mediaIds: string[], clientMessageId: string) => Promise<unknown>;
   disabled: boolean;
+  onTransfer?: (value: AttachmentTransfer | null) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
+  const inFlight = useRef(false);
   const [error, setError] = useState('');
   const [recording, setRecording] = useState(false);
   const [preview, setPreview] = useState<File | null>(null);
@@ -51,14 +57,22 @@ export default function MediaComposer({
       throw new Error('Conversation changed. Select the file again in the current conversation.');
   }
   async function upload(file: File) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    function stage(value: AttachmentTransfer['stage']) {
+      const update = { fileName: file.name, kind: attachmentKind(file.name, file.type), stage: value };
+      setTransfer(update);
+      onTransfer?.(update);
+    }
     setBusy(true);
     setError('');
+    stage('preparing');
     try {
       if (file.size < 1 || file.size > 25 * 1024 * 1024)
         throw new Error('Choose media up to 25 MiB.');
       const attempt = pending.current ?? {
         file,
-        clientMessageId: crypto.randomUUID(),
+        clientMessageId: businessKey(),
         uploaded: false,
         clean: false,
       };
@@ -85,6 +99,7 @@ export default function MediaComposer({
         attempt.reservation = reserved.id;
       }
       if (!attempt.uploaded) {
+        stage('uploading');
         const response = await fetch(
           `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api/companies/${company}${root}/${attempt.reservation}/upload`,
           { method: 'POST', credentials: 'include', body: attempt.file },
@@ -94,6 +109,7 @@ export default function MediaComposer({
         attempt.uploaded = true;
       }
       if (!attempt.clean) {
+        stage('checking');
         await communicationRequest(company, `${root}/${attempt.reservation}/finalize`, {
           method: 'POST',
           body: {},
@@ -101,6 +117,7 @@ export default function MediaComposer({
         current();
         attempt.clean = true;
       }
+      stage('sending');
       await onSend(attempt.file.name, [attempt.reservation], attempt.clientMessageId);
       current();
       pending.current = null;
@@ -109,7 +126,12 @@ export default function MediaComposer({
     } catch (e) {
       if (alive.current) setError((e as Error).message);
     } finally {
-      if (alive.current) setBusy(false);
+      inFlight.current = false;
+      if (alive.current) {
+        setBusy(false);
+        setTransfer(null);
+        onTransfer?.(null);
+      }
     }
   }
   async function record() {
@@ -118,7 +140,7 @@ export default function MediaComposer({
       stream.current = await navigator.mediaDevices.getUserMedia({ audio: true });
       current();
       chunks.current = [];
-      const type = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+      const type = MediaRecorder.isTypeSupported('audio/mp4') ? 'audio/mp4' : 'audio/webm';
       recorder.current = new MediaRecorder(stream.current, { mimeType: type });
       recorder.current.ondataavailable = (e) => {
         if (e.data.size) chunks.current.push(e.data);
@@ -129,7 +151,7 @@ export default function MediaComposer({
         setRecording(false);
         if (!discard.current)
           setPreview(
-            new File(chunks.current, `Voice note.${type === 'audio/webm' ? 'webm' : 'mp4'}`, {
+            new File(chunks.current, `Voice note.${type === 'audio/webm' ? 'webm' : 'm4a'}`, {
               type,
             }),
           );
@@ -153,6 +175,7 @@ export default function MediaComposer({
     setPreview(file);
   }
   const pickerDisabled = disabled || busy || retry || recording;
+  const previewKind = preview ? attachmentKind(preview.name, preview.type) : '';
   return (
     <div className="connect-media">
       <div className="connect-attachment-options">
@@ -194,22 +217,30 @@ export default function MediaComposer({
           <p>
             {preview.name} · {preview.size} bytes
           </p>
-          {preview.type.startsWith('audio/') && previewURL && (
+          {previewKind === 'audio' && previewURL && (
             <audio aria-label="Voice note preview" controls src={previewURL} />
           )}
-          {preview.type.startsWith('image/') && previewURL && (
+          {previewKind === 'video' && previewURL && (
+            <video aria-label="Video preview" controls playsInline src={previewURL} />
+          )}
+          {previewKind === 'image' && previewURL && (
             <img alt="Selected photo preview" src={previewURL} />
           )}
           <button disabled={busy || disabled} onClick={() => void upload(preview)}>
-            {busy
-              ? 'Uploading and scanning…'
-              : retry
+            {retry
                 ? 'Retry same media message'
                 : 'Send selected media'}
           </button>
           <button disabled={busy || retry} onClick={() => setPreview(null)}>
             Cancel
           </button>
+        </div>
+      )}
+      {transfer && (
+        <div className="connect-media-transfer" role="status">
+          <strong>{attachmentTransferLabel(transfer)}</strong>
+          <small>{transfer.fileName}</small>
+          <progress aria-label={attachmentTransferLabel(transfer)} />
         </div>
       )}
       {error && <p role="alert">{error}</p>}
