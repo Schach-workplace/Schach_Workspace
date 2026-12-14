@@ -19,7 +19,7 @@ import {
   type OverviewSource,
 } from "./overviewModel";
 import { formatWorkDate } from "./workDates";
-import { describeActivity } from "../../shared/taskActivity";
+import ActivityTimeline from "./ActivityTimeline";
 
 const pulseDate = new Intl.DateTimeFormat("en-IN", { timeZone: "UTC", day: "numeric", month: "short" });
 
@@ -226,30 +226,11 @@ export default function OverviewScreen() {
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
             Latest activity
           </Text>
-          <View>
-            {v.activities.map((a, index) => {
-              const { label, detail } = describeActivity(a.action, a.detail);
-              const displayDetail = detail.trim();
-              const repeatsAction = displayDetail.replace(/\.$/, "").toLowerCase() === label.toLowerCase();
-              const hasLaterRow = index < v.activities.length - 1;
-              return (
-                <View key={a.id} style={styles.activityRow}>
-                  <View style={styles.activityRail} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-                    <View style={styles.activityDot} />
-                    {hasLaterRow && <View style={styles.activityStem} />}
-                  </View>
-                  <View style={[styles.activityEntry, hasLaterRow && styles.activitySpacing]}>
-                    <Text style={styles.rowTitle}>{`${person(a.userId)} ${label}`}</Text>
-                    <Text style={styles.kpiDetail}>{formatWorkDate(a.createdAt, source.company.timezone)}</Text>
-                    {!!displayDetail && !repeatsAction && <Text style={mobileUI.secondary}>{displayDetail}</Text>}
-                  </View>
-                </View>
-              );
-            })}
-            {v.activities.length === 0 && (
-              <Text style={ui.subtitle}>No recent activity is visible.</Text>
-            )}
-          </View>
+          {v.activities.length ? (
+            <ActivityTimeline entries={v.activities} person={person} timezone={source.company.timezone} />
+          ) : (
+            <Text style={ui.subtitle}>No recent activity is visible.</Text>
+          )}
         </View>
       </>
     );
@@ -321,10 +302,4 @@ const styles = StyleSheet.create({
   projectPercent: { color: colors.text, fontSize: typeScale.meta, lineHeight: leading.meta, fontWeight: "700", fontVariant: ["tabular-nums"] },
   projectTrack: { height: 6 },
   completeFill: { backgroundColor: colors.success },
-  activityRow: { flexDirection: "row", gap: space.md },
-  activityRail: { width: 10, paddingTop: space.sm, alignItems: "center" },
-  activityDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  activityStem: { width: 1, flex: 1, backgroundColor: colors.border },
-  activityEntry: { flex: 1, minWidth: 0, gap: space.xs },
-  activitySpacing: { paddingBottom: space.lg },
 });

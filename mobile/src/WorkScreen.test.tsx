@@ -41,8 +41,8 @@ vi.mock("./Media", () => ({ default: { downloadPath: vi.fn() } }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => state.w,
   styles: {},
-  Page: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  Page: ({ children, showsHorizontalScrollIndicator, showsVerticalScrollIndicator }: any) =>
+    createElement("div", { "data-indicators": `${showsHorizontalScrollIndicator},${showsVerticalScrollIndicator}` }, children),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -84,6 +84,7 @@ vi.mock("react-native", () => ({
     onPress,
     accessibilityLabel,
     accessibilityState,
+    accessibilityValue,
     accessibilityRole,
     disabled,
   }: any) =>
@@ -96,6 +97,7 @@ vi.mock("react-native", () => ({
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
         "aria-checked": accessibilityState?.checked,
+        "data-count": accessibilityValue?.text,
       },
       children,
     ),
@@ -105,10 +107,12 @@ vi.mock("react-native", () => ({
     refreshControl,
     ListHeaderComponent,
     ListEmptyComponent,
+    showsHorizontalScrollIndicator,
+    showsVerticalScrollIndicator,
   }: any) =>
     createElement(
       "div",
-      {},
+      { "data-indicators": `${showsHorizontalScrollIndicator},${showsVerticalScrollIndicator}` },
       refreshControl,
       ListHeaderComponent,
       !data.length && ListEmptyComponent,
@@ -122,8 +126,8 @@ vi.mock("react-native", () => ({
     ),
   Platform: { OS: "android" },
   StyleSheet: { create: (x: unknown) => x },
-  View: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  View: ({ children, testID, accessibilityLabel }: any) =>
+    createElement("div", { "data-testid": testID, "aria-label": accessibilityLabel }, children),
   Text: ({
     children,
     accessibilityRole,
@@ -755,4 +759,40 @@ it("explains Focus from recorded facts without granting a review or exposing com
   expect(container.textContent).toContain("Your open work");
   expect(container.textContent).toContain("blocked, awaiting review, due today or overdue");
   expect(container.textContent).not.toContain("Finished work");
+});
+
+it("uses actionable task counts from the current search and hides scroll indicators", async () => {
+  state.w.work.tasks.push({ ...state.w.work.tasks[0], id: "review", title: "Review handover", status: "in_review" });
+  await act(async () => root.render(<WorkScreen />));
+  const card = (name: string) => container.querySelector(`button[aria-label="${name}"]`)!;
+  expect(card("All tasks").getAttribute("data-count")).toBe("3 tasks");
+  expect(card("Open").getAttribute("data-count")).toBe("2 tasks");
+  expect(card("Awaiting review").getAttribute("data-count")).toBe("1 task");
+  await click("Awaiting review");
+  expect(card("Awaiting review").getAttribute("aria-pressed")).toBe("true");
+  expect(container.textContent).toContain("Review handover");
+  expect(container.textContent).not.toContain("Prepare handover");
+  await fill("Search tasks", "finished");
+  expect(card("All tasks").getAttribute("data-count")).toBe("1 task");
+  expect(card("Open").getAttribute("data-count")).toBe("0 tasks");
+  expect(container.querySelector('[data-indicators="false,false"]')).not.toBeNull();
+});
+
+it("shows saved task facts and prioritizes readable, newest-first audit entries", async () => {
+  Object.assign(state.w.work.tasks[0], { code: "QAR-0001", priority: "high", progress: 37 });
+  state.w.work.activities = [
+    { id: "old", taskId: "open", userId: "me", action: "comment_added", detail: "Added a comment.", createdAt: "2026-10-10T19:00:00Z" },
+    { id: "new", taskId: "open", userId: "me", action: "task_updated", detail: "Changed status. Status: todo → in_review.", createdAt: "2026-10-11T19:00:00Z" },
+  ];
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  const summary = container.querySelector('[data-testid="task-overview"]');
+  expect(summary?.textContent).toContain("High priority");
+  expect(summary?.querySelector('[aria-label="Progress estimate, 37 percent"]')).not.toBeNull();
+  expect(container.querySelector('[data-indicators="false,false"]')).not.toBeNull();
+  await click("Activity");
+  const contents = container.textContent!;
+  expect(contents).toContain("Status changed from To do to In review.");
+  expect(contents).toContain("12 Oct 2026");
+  expect(contents).not.toContain("Added a comment.");
+  expect(contents.indexOf("Current member updated the task")).toBeLessThan(contents.indexOf("Current member added a comment"));
 });

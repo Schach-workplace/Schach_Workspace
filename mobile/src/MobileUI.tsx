@@ -122,6 +122,7 @@ export function RecordCard({
   onPress,
   trailing,
   statusTone,
+  reference,
   accessibilityHint,
 }: {
   title: string;
@@ -130,9 +131,15 @@ export function RecordCard({
   status?: string;
   trailing?: string;
   statusTone?: StatusTone;
+  reference?: string;
   accessibilityHint?: string;
   onPress: () => void;
 }) {
+  const badge = status && (statusTone ? (
+    <StatusBadge label={status} tone={statusTone} />
+  ) : (
+    <Text style={mobileUI.eyebrow}>{status.replaceAll("_", " ")}</Text>
+  ));
   return (
     <Pressable
       accessibilityRole="button"
@@ -145,12 +152,12 @@ export function RecordCard({
       style={({ pressed }) => [mobileUI.record, pressed && mobileUI.pressed]}
     >
       <View style={mobileUI.recordBody}>
-        {!!status &&
-          (statusTone ? (
-            <StatusBadge label={status} tone={statusTone} />
-          ) : (
-            <Text style={mobileUI.eyebrow}>{status.replaceAll("_", " ")}</Text>
-          ))}
+        {reference ? (
+          <View style={mobileUI.recordTop}>
+            {badge || null}
+            <Text style={mobileUI.recordReference}>{reference}</Text>
+          </View>
+        ) : badge || null}
         <Text style={mobileUI.recordTitle}>{title}</Text>
         {!!detail && <Text style={mobileUI.secondary}>{detail}</Text>}
         {!!trailing && <Text style={mobileUI.amount}>{trailing}</Text>}
@@ -335,6 +342,8 @@ export const mobileUI = StyleSheet.create({
     minHeight: metrics.touch,
   },
   recordBody: { flex: 1, minWidth: 0, gap: 6 },
+  recordTop: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.sm },
+  recordReference: { flexShrink: 1, color: colors.secondary, fontSize: typeScale.meta, lineHeight: leading.meta, fontVariant: ["tabular-nums"] },
   statusBadge: {
     alignSelf: "flex-start",
     maxWidth: "100%",

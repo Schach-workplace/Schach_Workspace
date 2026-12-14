@@ -16,3 +16,7 @@ export function taskStatus(status: string) {
     }
   );
 }
+
+export function taskPriorityLabel(priority?: string) {
+  return priority ? priority[0].toUpperCase() + priority.slice(1) : undefined;
+}

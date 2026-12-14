@@ -38,7 +38,7 @@ import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import { backOrReplace } from "./backNavigation";
 import { formatWorkDate, taskDueLabel } from "./workDates";
-import { taskStatus } from "./taskPresentation";
+import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { taskSections, type TaskSection } from "../../shared/workspaceNavigation";
 import { TaskAuditTrail, TaskFacts, type TaskPerson } from "./TaskFacts";
 type TaskChange = Partial<
@@ -141,6 +141,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   ].find(Boolean);
   const zone = w.work?.company.timezone ?? "Asia/Kolkata";
   const status = taskStatus(task?.status ?? "");
+  const priority = taskPriorityLabel(task?.priority);
+  const progress = task?.progress;
   const ownerName = w.work?.people.find(
     (person) => person.id === task?.ownerId,
   )?.name;
@@ -333,7 +335,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       });
   }
   return (
-    <Page safeBottom showsVerticalScrollIndicator={false}>
+    <Page safeBottom showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
       <Action
         title="‹ Back"
         style={taskDetailStyles.back}
@@ -353,8 +355,13 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       ) : (
         <View style={taskDetailStyles.sections}>
           <ScreenHeading title={task.title} eyebrow={task.code} />
-          <Surface>
-            <StatusBadge label={status.label} tone={status.tone} />
+          <View style={[mobileUI.surface, taskDetailStyles.summary]} testID="task-overview">
+            <View style={taskDetailStyles.summaryBadges}>
+              <StatusBadge label={status.label} tone={status.tone} />
+              {!!priority && (
+                <StatusBadge label={`${priority} priority`} tone={task.priority === "critical" ? "error" : task.priority === "high" ? "accent" : "neutral"} />
+              )}
+            </View>
             <View style={taskDetailStyles.summaryFacts}>
               <View
                 accessible
@@ -362,7 +369,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 style={taskDetailStyles.summaryFact}
               >
                 <Text style={mobileUI.filterLabel}>Deadline</Text>
-                <Text style={copyStyle.text}>{deadline}</Text>
+                <Text style={mobileUI.recordTitle}>{deadline}</Text>
               </View>
               {!!ownerName && (
                 <View
@@ -371,7 +378,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   style={taskDetailStyles.summaryFact}
                 >
                   <Text style={mobileUI.filterLabel}>Owner</Text>
-                  <Text style={copyStyle.text}>{ownerName}</Text>
+                  <Text style={mobileUI.recordTitle}>{ownerName}</Text>
                 </View>
               )}
             </View>
@@ -379,6 +386,17 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               <Text style={ui.subtitle}>
                 Original deadline {originalDeadline}
               </Text>
+            )}
+            {progress !== undefined && progress >= 0 && progress <= 100 && (
+              <View style={taskDetailStyles.progress} accessible accessibilityLabel={`Progress estimate, ${progress} percent`}>
+                <View style={taskDetailStyles.progressHeading}>
+                  <Text style={mobileUI.filterLabel}>Progress estimate</Text>
+                  <Text style={mobileUI.recordTitle}>{progress}%</Text>
+                </View>
+                <View style={taskDetailStyles.progressTrack}>
+                  <View style={[taskDetailStyles.progressFill, { width: `${progress}%` }]} />
+                </View>
+              </View>
             )}
             {!!task.description && (
               <Text style={ui.body}>{task.description}</Text>
@@ -388,7 +406,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 This task is ready for your review.
               </Text>
             )}
-          </Surface>
+          </View>
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           <FilterBar<TaskSection>
             label="Task sections"
@@ -824,8 +842,14 @@ export default function TaskDetailScreen({ id }: { id: string }) {
 const taskDetailStyles = StyleSheet.create({
   back: { alignSelf: "flex-start" },
   sections: { gap: space.md },
-  summaryFacts: { flexDirection: "row", flexWrap: "wrap", gap: space.lg },
-  summaryFact: { flexGrow: 1, flexBasis: 140, minWidth: 0, gap: space.xs },
+  summary: { marginVertical: 0 },
+  summaryBadges: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  summaryFacts: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  summaryFact: { flexGrow: 1, flexBasis: 140, minWidth: 0, gap: space.xs, padding: space.md, borderRadius: metrics.radius, backgroundColor: colors.canvas },
+  progress: { gap: space.sm },
+  progressHeading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: space.xs },
+  progressTrack: { height: 6, overflow: "hidden", borderRadius: space.xs, backgroundColor: colors.surfaceMuted },
+  progressFill: { height: "100%", borderRadius: space.xs, backgroundColor: colors.accent },
   checkRow: {
     flexDirection: "row",
     alignItems: "center",

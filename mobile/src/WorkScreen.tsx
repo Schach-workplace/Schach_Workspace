@@ -15,7 +15,7 @@ import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, RefreshControl, Text, TextInput, View } from "react-native";
+import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useFeedback } from "./feedback";
@@ -37,9 +37,9 @@ import {
   taskDueLabel,
   workDeadline,
 } from "./workDates";
-import { taskStatus } from "./taskPresentation";
+import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { copy as copyStyle } from "./copy";
-import { colors, space } from "./mobileTheme";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 type TaskComposerRequest = { company: string; onHandled: () => void };
 
 export default function WorkScreen({ personal = false, form = "$work", taskComposerRequest }: {
@@ -155,16 +155,17 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     task.ownerId === actorId || task.reviewerId === actorId;
   const tasks = personal ? allTasks.filter(isMyTask) : allTasks;
   const filterCount = Object.values(listFilters).filter(Boolean).length;
-  const rows = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone)).filter(
+  const matches = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone));
+  const openTasks = matches.filter((task) => !["done", "cancelled"].includes(task.status));
+  const awaitingReview = matches.filter((task) => task.status === "in_review");
+  const views = [
+    { value: "all", label: personal ? "All" : "All tasks", count: matches.length },
+    { value: "open", label: "Open", count: openTasks.length },
+    { value: "review", label: "Awaiting review", count: awaitingReview.length },
+  ];
+  const rows = filter === "all" ? matches : filter === "open" ? openTasks : filter === "review" ? awaitingReview : matches.filter(
     (t) =>
-      (filter === "all" ||
-        (filter === "focus"
-          ? workFocusReasons(t, actorId, zone).length > 0
-          : filter === "mine"
-            ? isMyTask(t)
-          : filter === "open"
-            ? !["done", "cancelled"].includes(t.status)
-            : t.status === "in_review")),
+      filter === "focus" ? workFocusReasons(t, actorId, zone).length > 0 : isMyTask(t),
   );
   const updateListFilter = (key: keyof TaskListFilters, value: string) =>
     setListFilters((current) => ({ ...current, [key]: value }));
@@ -294,9 +295,11 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
   return (
     <Page scroll={false}>
       <FlatList
+        testID="workspace-task-list"
         data={rows}
         keyExtractor={(t) => t.id}
         contentContainerStyle={mobileUI.listContent}
+        showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -326,30 +329,31 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 style={[ui.input, { marginVertical: 0 }]}
               />
             </View>
-            <FilterBar
-              label="Show tasks"
-              value={filter}
-              options={[
-                { value: "all", label: personal ? "All" : "All tasks" },
-                ...(personal ? [] : [{ value: "mine", label: "My work" }]),
-                { value: "focus", label: "Focus" },
-                { value: "open", label: "Open" },
-                { value: "review", label: "Awaiting review" },
-              ]}
-              onChange={setFilter}
-            />
+            <View style={workStyles.views}>
+              {views.map((view) => (
+                <TaskViewCard
+                  key={view.value}
+                  label={view.label}
+                  count={view.count}
+                  selected={filter === view.value}
+                  onPress={() => setFilter(view.value)}
+                />
+              ))}
+            </View>
+            <View style={workStyles.filters}>
+              {!personal && <Action title="My work" selected={filter === "mine"} onPress={() => setFilter("mine")} />}
+              <Action title="Focus" selected={filter === "focus"} onPress={() => setFilter("focus")} />
+              <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
+              <Action title="Work tools" onPress={() => setTools(true)} />
+            </View>
             {filter === "focus" && (
               <Text style={ui.subtitle}>
                 Your open tasks and work that is blocked, awaiting review, due today or overdue.
               </Text>
             )}
-            <View style={[ui.row, { justifyContent: "space-between", marginBottom: space.xs }]}>
-              <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
-                {rows.length} {rows.length === 1 ? "task" : "tasks"}
-              </Text>
-              <Action title="Work tools" onPress={() => setTools(true)} />
-              <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
-            </View>
+            <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
+              {rows.length} {rows.length === 1 ? "task" : "tasks"}
+            </Text>
           </View>
         }
         ListEmptyComponent={
@@ -390,20 +394,24 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
         renderItem={({ item: t }) => {
           const status = taskStatus(t.status);
           const deadline = taskDueLabel(t, zone);
+          const reasons = workFocusReasons(t, actorId, zone);
+          const due = reasons.find((reason) => reason === "Overdue" || reason === "Deadline passed" || reason === "Due today");
+          const priority = t.priority === "critical" || t.priority === "high" ? `${taskPriorityLabel(t.priority)} priority` : undefined;
           const details = [
-            t.code,
-            deadline === "No deadline" ? deadline : `Due ${deadline}`,
+            deadline === "No deadline" ? deadline : `${due ? `${due} · ` : "Due "}${deadline}`,
+            priority,
             ...(filter === "focus"
-              ? workFocusReasons(t, w.session?.user.id ?? "", zone)
+              ? reasons.filter((reason) => reason !== due && reason !== status.label)
               : []),
           ].filter(Boolean);
           return (
             <RecordCard
               title={t.title}
-              label={[`Open: ${t.title}`, status.label, ...details].join(". ")}
+              label={[`Open: ${t.title}`, status.label, t.code, ...details].filter(Boolean).join(". ")}
               accessibilityHint="Opens task details"
               status={status.label}
               statusTone={status.tone}
+              reference={t.code}
               detail={details.join(" · ")}
               onPress={() => {
                 setError("");
@@ -652,3 +660,55 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
     </Page>
   );
 }
+
+function TaskViewCard({ label, count, selected, onPress }: {
+  label: string;
+  count: number;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityValue={{ text: `${count} ${count === 1 ? "task" : "tasks"}` }}
+      accessibilityState={{ selected }}
+      aria-pressed={Platform.OS === "web" ? selected : undefined}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed }) => [
+        workStyles.viewCard,
+        selected && workStyles.selectedView,
+        pressed && mobileUI.pressed,
+        focused && workStyles.focusedView,
+      ]}
+    >
+      <Text style={[workStyles.viewCount, selected && workStyles.selectedCount]}>{count}</Text>
+      <Text style={workStyles.viewLabel}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const workStyles = StyleSheet.create({
+  views: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  viewCard: {
+    flexBasis: 84,
+    flexGrow: 1,
+    maxWidth: "100%",
+    minHeight: metrics.touch,
+    gap: space.xs,
+    padding: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: metrics.panelRadius,
+    borderWidth: 1,
+    borderColor: colors.controlBorder,
+  },
+  selectedView: { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+  selectedCount: { color: colors.accent },
+  focusedView: { outlineWidth: 2, outlineStyle: "solid", outlineColor: colors.focus, outlineOffset: 1 },
+  viewCount: { fontSize: typeScale.heading, fontWeight: "700", color: colors.text, fontVariant: ["tabular-nums"] },
+  viewLabel: { color: colors.text, fontSize: typeScale.meta, lineHeight: leading.meta, fontWeight: "700" },
+  filters: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+});

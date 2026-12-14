@@ -1,7 +1,9 @@
-import { Text, View } from "react-native";
-import { describeActivity } from "../../shared/taskActivity";
+import { StyleSheet, Text, View } from "react-native";
+import ActivityTimeline from "./ActivityTimeline";
 import { SectionHeading, Surface, mobileUI } from "./MobileUI";
 import { copy } from "./copy";
+import { colors, metrics, space } from "./mobileTheme";
+import { taskPriorityLabel } from "./taskPresentation";
 import { formatWorkDate } from "./workDates";
 import type { WorkData, WorkTask } from "./Workspace";
 
@@ -31,10 +33,7 @@ export function TaskFacts({ task, work }: { task: WorkTask; work: WorkData }) {
         : "No reviewer",
     ],
     ["Independent review", task.requiresApproval ? "Required" : "Optional"],
-    [
-      "Priority",
-      task.priority && task.priority[0].toUpperCase() + task.priority.slice(1),
-    ],
+    ["Priority", taskPriorityLabel(task.priority)],
     [
       "Progress estimate",
       task.progress === undefined ? undefined : `${task.progress}%`,
@@ -80,18 +79,14 @@ export function TaskFacts({ task, work }: { task: WorkTask; work: WorkData }) {
   return (
     <Surface>
       <SectionHeading title="Task information" />
-      {facts.map(([label, value]) =>
-        value ? (
-          <View
-            key={label}
-            accessible
-            accessibilityLabel={`${label}, ${value}`}
-          >
+      <View style={styles.grid}>
+        {facts.map(([label, value]) => value ? (
+          <View key={label} accessible accessibilityLabel={`${label}, ${value}`} style={styles.fact}>
             <Text style={mobileUI.filterLabel}>{label}</Text>
             <Text style={copy.text}>{value}</Text>
           </View>
-        ) : null,
-      )}
+        ) : null)}
+      </View>
     </Surface>
   );
 }
@@ -103,32 +98,26 @@ export function TaskAuditTrail({
   taskId: string;
   work: WorkData;
 }) {
-  const entries = (work.activities ?? []).filter(
-    (entry) => entry.taskId === taskId,
-  );
+  const entries = (work.activities ?? [])
+    .filter((entry) => entry.taskId === taskId)
+    .sort((first, second) => second.createdAt.localeCompare(first.createdAt));
   return (
     <Surface>
       <SectionHeading title="Audit trail" />
-      {entries.length === 0 && (
+      {entries.length ? (
+        <ActivityTimeline
+          entries={entries}
+          person={(id) => work.people.find((person) => person.id === id)?.name}
+          timezone={work.company.timezone}
+        />
+      ) : (
         <Text style={mobileUI.secondary}>No activity recorded yet.</Text>
       )}
-      {entries.map((entry) => {
-        const actor = work.people.find(
-          (person) => person.id === entry.userId,
-        )?.name;
-        const { label, detail } = describeActivity(entry.action, entry.detail);
-        return (
-          <View key={entry.id}>
-            <Text style={mobileUI.recordTitle}>
-              {actor ? `${actor} ${label}` : label}
-            </Text>
-            {!!detail && <Text style={copy.text}>{detail}</Text>}
-            <Text style={mobileUI.secondary}>
-              {formatWorkDate(entry.createdAt, work.company.timezone)}
-            </Text>
-          </View>
-        );
-      })}
     </Surface>
   );
 }
+
+const styles = StyleSheet.create({
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  fact: { flexGrow: 1, flexBasis: 148, minWidth: 0, gap: space.xs, padding: space.md, borderRadius: metrics.radius, backgroundColor: colors.canvas },
+});

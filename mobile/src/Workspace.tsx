@@ -830,6 +830,7 @@ export function useWorkspace() {
 export function Page({
   children,
   scroll = true,
+  showsHorizontalScrollIndicator,
   showsVerticalScrollIndicator,
   safeBottom = false,
   preserveMounted = false,
@@ -838,6 +839,7 @@ export function Page({
 }: {
   children: ReactNode;
   scroll?: boolean;
+  showsHorizontalScrollIndicator?: boolean;
   showsVerticalScrollIndicator?: boolean;
   safeBottom?: boolean;
   preserveMounted?: boolean;
@@ -864,6 +866,7 @@ export function Page({
       scopeKey={w.company + ":" + w.session?.user.id}
       foreground={w.foreground}
       scroll={scroll}
+      showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
       showsVerticalScrollIndicator={showsVerticalScrollIndicator}
       safeBottom={safeBottom}
       preserveMounted={preserveMounted}
