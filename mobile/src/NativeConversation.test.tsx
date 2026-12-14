@@ -172,6 +172,7 @@ vi.mock("react-native", () => ({
   },
   Text: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
+  Image: () => null,
   Pressable: ({
     children,
     onPress,

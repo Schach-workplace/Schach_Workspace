@@ -118,6 +118,7 @@ export function Sheet({
   footer,
   visible = true,
   onDismiss,
+  compact = false,
 }: {
   title: string;
   onClose: () => void;
@@ -129,50 +130,70 @@ export function Sheet({
   footer?: ReactNode;
   visible?: boolean;
   onDismiss?: () => void;
+  compact?: boolean;
 }) {
+  const contents = (
+    <>
+      <View style={[ui.header, ui.sheetHeader]}>
+        <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">{title}</Text>
+        <Action title="Close" disabled={busy} onPress={onClose} />
+      </View>
+      {scroll ? (
+        <ScrollView
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={ui.sheetBody}
+        >
+          {children}
+        </ScrollView>
+      ) : (
+        <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
+      )}
+      {footer && <View style={ui.sheetFooter}>{footer}</View>}
+    </>
+  );
   return (
     <Modal
       visible={visible}
-      animationType="none"
-      presentationStyle="pageSheet"
+      animationType={compact ? "slide" : "none"}
+      transparent={compact}
+      presentationStyle={compact ? "overFullScreen" : "pageSheet"}
       allowSwipeDismissal={swipeToDismiss && !busy}
       onDismiss={onDismiss}
       onRequestClose={() => {
         if (!busy) onClose();
       }}
     >
-      <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
-        <View style={ui.sheetContent}>
-          <KeyboardFrame enabled={keyboard}>
-            <View style={[ui.header, ui.sheetHeader]}>
-              <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">
-                {title}
-              </Text>
-              <Action title="Close" disabled={busy} onPress={onClose} />
-            </View>
-            {scroll ? (
-              <ScrollView
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={ui.sheetBody}
-              >
-                {children}
-              </ScrollView>
-            ) : (
-              <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
-            )}
-            {footer && <View style={ui.sheetFooter}>{footer}</View>}
-          </KeyboardFrame>
-          <FeedbackLayer sheet />
+      {compact ? (
+        <View style={ui.sheetBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={busy ? undefined : onClose} />
+          <SafeAreaView edges={["bottom", "left", "right"]} style={ui.compactSheet} accessibilityViewIsModal>
+            {contents}
+            <FeedbackLayer sheet />
+          </SafeAreaView>
         </View>
-      </SafeAreaView>
+      ) : (
+        <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
+          <View style={ui.sheetContent}>
+            <KeyboardFrame enabled={keyboard}>{contents}</KeyboardFrame>
+            <FeedbackLayer sheet />
+          </View>
+        </SafeAreaView>
+      )}
     </Modal>
   );
 }
 export const ui = StyleSheet.create({
   sheet: { flex: 1, backgroundColor: colors.surface },
+  sheetBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.38)" },
+  compactSheet: {
+    maxHeight: "84%",
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: metrics.radius,
+    borderTopRightRadius: metrics.radius,
+  },
   sheetContent: { flex: 1 },
   sheetBody: {
     alignSelf: "center",

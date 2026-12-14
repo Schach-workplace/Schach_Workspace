@@ -589,7 +589,7 @@ export default function NativeConversation() {
       if (valid()) clear(e as Error);
     }
   }
-  const names = conversationParticipantNames(conversation, w.work?.people ?? []);
+  const names = conversationParticipantNames(conversation, w.work?.people ?? [], members);
   const picturedMessage = picture && (
     messages.find((m) => m.id === picture.messageId) ??
     thread?.messages.find((m) => m.id === picture.messageId)
@@ -629,7 +629,7 @@ export default function NativeConversation() {
     });
   }
   return (
-    <Page scroll={false} safeBottom showCompanyHeader={false}>
+    <Page scroll={false} safeBottom showCompanyHeader={false} fill>
       <KeyboardFrame>
         <View style={connectStyle.chatHeader}>
           <View style={connectStyle.chatIdentityRow}>
@@ -1033,13 +1033,17 @@ export default function NativeConversation() {
       {media && (
         <Sheet
           title="Attachments & voice notes"
+          compact
           onClose={() => setMedia(false)}
         >
           <Media
             company={w.company}
             conversation={w.selected}
             disabled={disabled}
-            onSent={history}
+            onSent={async () => {
+              await history();
+              setMedia(false);
+            }}
           />
         </Sheet>
       )}

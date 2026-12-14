@@ -1,8 +1,10 @@
 import { captureImage, captureOwner } from "./capture";
 import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import { Button } from "./ButtonCompat";
+import { Action } from "./ConnectUI";
+import { space } from "./mobileTheme";
 import * as Picker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { File, Paths } from "expo-file-system";
@@ -294,26 +296,28 @@ function Media({
   }
   return (
     <View style={copyStyle.stack}>
-      <Button
-        title="Take photo"
-        disabled={disabled || busy || retry || recording || picking || !!file}
-        onPress={() => void pick(takePhoto)}
-      />
-      <Button
-        title="Choose photo"
-        disabled={disabled || busy || retry || recording || picking || !!file}
-        onPress={() => void pick(choosePhoto)}
-      />
-      <Button
-        title="Choose file"
-        disabled={disabled || busy || retry || recording || picking || !!file}
-        onPress={() => void pick(choose)}
-      />
-      <Button
-        title={recording ? "Stop voice note" : "Record voice note"}
-        disabled={disabled || busy || retry}
-        onPress={() => void voice().catch((e) => setError(e.message))}
-      />
+      <View style={styles.options}>
+        <View style={styles.row}>
+          <Action title="Take photo" style={styles.choice}
+            disabled={disabled || busy || retry || recording || picking || !!file}
+            onPress={() => void pick(takePhoto)}
+          />
+          <Action title="Choose photo" style={styles.choice}
+            disabled={disabled || busy || retry || recording || picking || !!file}
+            onPress={() => void pick(choosePhoto)}
+          />
+        </View>
+        <View style={styles.row}>
+          <Action title="Choose file" style={styles.choice}
+            disabled={disabled || busy || retry || recording || picking || !!file}
+            onPress={() => void pick(choose)}
+          />
+          <Action title={recording ? "Stop voice note" : "Record voice note"} style={styles.choice}
+            disabled={disabled || busy || retry || picking || !!file}
+            onPress={() => void voice().catch((e) => setError(e.message))}
+          />
+        </View>
+      </View>
       {file && (
         <View style={copyStyle.stack}>
           <Text style={copyStyle.text}>
@@ -361,4 +365,9 @@ function Media({
     </View>
   );
 }
+const styles = StyleSheet.create({
+  options: { gap: space.sm },
+  row: { flexDirection: "row", gap: space.sm },
+  choice: { flex: 1, minWidth: 0, paddingHorizontal: space.sm },
+});
 export default Object.assign(Media, { download, downloadPath });

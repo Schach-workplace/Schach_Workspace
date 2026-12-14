@@ -549,7 +549,7 @@ function ChatUpdates() {
       w.select(event.conversationId);
       router.push({
         pathname: "/chat/[id]",
-        params: { id: event.conversationId, company: w.company },
+        params: { id: event.conversationId, company: w.company, messageId: event.messageId },
       });
     } catch (e) {
       if (current())
@@ -1005,6 +1005,7 @@ const inboxStyles = StyleSheet.create({
 });
 
 const UPDATE_LABELS: Record<string, string> = {
+  message_mention: "Mentioned you in chat",
   message_created: "New message",
   message_edited: "Message edited",
   message_removed: "Message removed",

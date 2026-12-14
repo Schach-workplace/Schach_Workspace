@@ -11,14 +11,21 @@ import {
   subscribeDraft,
   type DraftScope,
 } from "./conversationDrafts";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { Image, Keyboard, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import * as Crypto from "expo-crypto";
-import { Action, Sheet, ui } from "./ConnectUI";
+import { Action, PersonAvatar, ui } from "./ConnectUI";
 import type { Member } from "./ChatControls";
 import type { Message } from "./Workspace";
-import { copy as copyStyle } from "./copy";
-import { colors, space } from "./mobileTheme";
+import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
+import {
+  editedMentions,
+  editedMentionAll,
+  insertMention,
+  readMentionQuery,
+  suggestedMentions,
+} from "../../shared/communication/mentions";
+import paperclip from "../assets/tabs/paperclip.png";
 interface Input {
   body: string;
   clientMessageId: string;
@@ -63,13 +70,42 @@ export default function NativeComposer({
     busy,
     error,
   } = state;
-  const setDraft = (body: string) => writeDraft(scope, { body });
-  const setMentions = (fn: (ids: string[]) => string[]) =>
-    writeDraft(scope, { mentionIds: fn(readDraft(scope).mentionIds) });
-  const setAll = (fn: (v: boolean) => boolean) =>
-    writeDraft(scope, { mentionAll: fn(readDraft(scope).mentionAll) });
-  const [showMentions, setShowMentions] = useState(false);
-  const [query, setQuery] = useState("");
+  const [caret, setCaret] = useState(draft.length);
+  const [focused, setFocused] = useState(false);
+  const [insertion, setInsertion] = useState<number>();
+  const selection = useRef({ start: draft.length, end: draft.length });
+  const mention = focused && !disabled && !busy && !pending ? readMentionQuery(draft, caret) : null;
+  const suggestions = suggestedMentions(mention, members, names, scope.userId, mentions);
+  const suggestEveryone =
+    canMentionAll && !!mention && !all && "everyone".startsWith(mention.query.toLowerCase());
+  const setDraft = (body: string) => {
+    const { start, end } = selection.current;
+    const next = body.length - (draft.length - end);
+    setInsertion(undefined);
+    setCaret(
+      next >= start && body.startsWith(draft.slice(0, start)) && body.slice(next) === draft.slice(end)
+        ? next
+        : body.length,
+    );
+    writeDraft(scope, {
+      body,
+      mentionIds: editedMentions(draft, body, mentions, names),
+      mentionAll: editedMentionAll(draft, body, all),
+    });
+  };
+  function chooseMention(name: string, userId?: string) {
+    if (!mention) return;
+    const added = insertMention(draft, mention, name);
+    if (added.body.length > 20000) return;
+    writeDraft(scope, {
+      body: added.body,
+      mentionIds: userId ? [...new Set([...mentions, userId])] : mentions,
+      mentionAll: all || !userId,
+    });
+    selection.current = { start: added.caret, end: added.caret };
+    setCaret(added.caret);
+    setInsertion(added.caret);
+  }
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -131,20 +167,40 @@ export default function NativeComposer({
           )}
         </View>
       )}
-      <TextInput
-        placeholderTextColor={colors.secondary}
-        accessibilityLabel="Message"
-        placeholder={disabled ? "Read-only conversation" : "Write a message…"}
-        multiline
-        maxLength={20000}
-        style={[
-          ui.input,
-          connectStyle.composerInput,
-        ]}
-        editable={!disabled && !pending && !busy}
-        value={draft}
-        onChangeText={setDraft}
-      />
+      {(suggestions.length > 0 || suggestEveryone) && (
+        <ScrollView
+          accessibilityLabel="Mention suggestions"
+          keyboardShouldPersistTaps="always"
+          showsVerticalScrollIndicator={false}
+          style={connectStyle.mentionSuggestions}
+        >
+          {suggestions.map(({ id, name }) => (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityLabel={"Mention " + name}
+              style={({ pressed }) => [connectStyle.mentionOption, pressed && ui.pressed]}
+              onPress={() => chooseMention(name, id)}
+            >
+              <View accessible={false} importantForAccessibility="no-hide-descendants">
+                <PersonAvatar name={name} />
+              </View>
+              <Text style={ui.name}>{name}</Text>
+            </Pressable>
+          ))}
+          {suggestEveryone && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Mention everyone"
+              accessibilityHint="Limited to once every five minutes"
+              style={({ pressed }) => [connectStyle.mentionOption, pressed && ui.pressed]}
+              onPress={() => chooseMention("everyone")}
+            >
+              <Text style={ui.name}>Everyone</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+      )}
       {!!error && (
         <Text
           accessibilityRole="alert"
@@ -155,30 +211,55 @@ export default function NativeComposer({
           {pending && " Your message is waiting for confirmation."}
         </Text>
       )}
-      <View style={[ui.row, { gap: space.sm }]}>
+      <View style={connectStyle.composerRow}>
         {onMedia && (
-          <Action
-            title="Attach"
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="Attach media"
-            quiet
-            disabled={disabled || busy}
-            onPress={onMedia}
-          />
+            disabled={disabled || busy || !!pending}
+            accessibilityState={{ disabled: disabled || busy || !!pending }}
+            style={({ pressed }) => [ui.action, connectStyle.attachButton, pressed && ui.pressed]}
+            onPress={() => {
+              Keyboard.dismiss();
+              onMedia();
+            }}
+          >
+            <Image
+              accessible={false}
+              source={paperclip}
+              style={[connectStyle.attachIcon, (disabled || busy || pending) && connectStyle.attachIconDisabled]}
+            />
+          </Pressable>
         )}
-        <Action
-          title="Mention"
-          accessibilityLabel="Mention participants"
-          quiet
-          selected={!!(mentions.length || all)}
-          disabled={disabled || !!pending || busy}
-          onPress={() => setShowMentions(true)}
+        <TextInput
+          placeholderTextColor={colors.secondary}
+          accessibilityLabel="Message"
+          placeholder={disabled ? "Read-only conversation" : "Write a message…"}
+          multiline
+          maxLength={20000}
+          style={[ui.input, connectStyle.composerInput]}
+          editable={!disabled && !pending && !busy}
+          selection={insertion === undefined ? undefined : { start: insertion, end: insertion }}
+          value={draft}
+          onFocus={() => {
+            setCaret(draft.length);
+            setFocused(true);
+          }}
+          onBlur={() => setFocused(false)}
+          onSelectionChange={({ nativeEvent }) => {
+            const next = nativeEvent.selection;
+            selection.current = next;
+            setInsertion(undefined);
+            setCaret(next.start === next.end ? next.start : -1);
+          }}
+          onChangeText={setDraft}
         />
         <Action
           primary
           busy={busy}
-          title={busy ? "Sending…" : pending ? "Retry same message" : "Send"}
+          title={pending && !busy ? "Retry same message" : "Send"}
+          accessibilityLabel={busy ? "Sending…" : pending ? "Retry same message" : "Send"}
           disabled={disabled || busy || !draft.trim()}
-          style={{ marginStart: "auto" }}
           onPress={() => void send()}
         />
       </View>
@@ -189,71 +270,6 @@ export default function NativeComposer({
             writeDraft(scope, { pendingPayload: null, error: "" });
           }}
         />
-      )}
-      {showMentions && (
-        <Sheet
-          scroll={false}
-          keyboard
-          title="Mention participants"
-          onClose={() => setShowMentions(false)}
-        >
-          <View>
-            <Text style={copyStyle.text}>Find participant</Text>
-            <TextInput
-              accessibilityLabel="Find participant"
-              placeholder="Search by name"
-              placeholderTextColor={colors.secondary}
-              value={query}
-              onChangeText={setQuery}
-              style={ui.input}
-            />
-          </View>
-          <Text style={copyStyle.text}>
-            Selected:{" "}
-            {mentions.map((id) => names[id] ?? "Company member").join(", ") ||
-              "None"}
-          </Text>
-          <FlatList
-            data={members.filter(
-              (m) =>
-                m.active &&
-                (names[m.userId] ?? "Company member")
-                  .toLowerCase()
-                  .includes(query.toLowerCase()),
-            )}
-            keyExtractor={(m) => m.userId}
-            ListEmptyComponent={
-              <Text style={ui.subtitle}>No participants match your search.</Text>
-            }
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            renderItem={({ item: m }) => (
-              <Action
-                key={m.userId}
-                title={names[m.userId] ?? "Company member"}
-                selected={mentions.includes(m.userId)}
-                onPress={() =>
-                  setMentions((ids) =>
-                    ids.includes(m.userId)
-                      ? ids.filter((id) => id !== m.userId)
-                      : [...ids, m.userId],
-                  )
-                }
-              />
-            )}
-          />
-          {canMentionAll && (
-            <>
-              <Action
-                title="Mention everyone"
-                selected={all}
-                onPress={() => setAll((v) => !v)}
-              />
-              <Text style={ui.subtitle}>Limited to once per five minutes.</Text>
-            </>
-          )}
-          <Action primary title="Done" onPress={() => setShowMentions(false)} />
-        </Sheet>
       )}
     </View>
   );

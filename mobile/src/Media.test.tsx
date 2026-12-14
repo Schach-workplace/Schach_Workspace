@@ -49,6 +49,7 @@ vi.mock("expo-audio", () => ({
   useAudioPlayer: () => ({ play: vi.fn(), pause: vi.fn() }),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
   Text: ({ children }: { children: ReactNode }) =>
@@ -61,6 +62,9 @@ vi.mock("react-native", () => ({
 // Button now comes from the shared compat component; reuse this file's Button mock.
 vi.mock("./ButtonCompat", async () => ({
   Button: ((await import("react-native")) as any).Button,
+}));
+vi.mock("./ConnectUI", async () => ({
+  Action: ((await import("react-native")) as any).Button,
 }));
 let root: Root, container: HTMLDivElement;
 const scope = {

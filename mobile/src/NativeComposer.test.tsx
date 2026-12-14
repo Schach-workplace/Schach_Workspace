@@ -9,6 +9,7 @@ import { clearAllDrafts, readDraft } from "./conversationDrafts";
 const env = vi.hoisted(() => ({
   appState: (_s: string) => {},
   inputs: new Map<string, (v: string) => void>(),
+  focusMessage: () => {},
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("expo-secure-store", () => ({
@@ -37,7 +38,7 @@ vi.mock("./ConnectUI", () => ({
   ui: {},
   Action: ({ title, accessibilityLabel, onPress, disabled }: any) =>
     createElement("button", { onClick: onPress, disabled, "aria-label": accessibilityLabel }, title),
-  Sheet: ({ children }: any) => createElement("section", {}, children),
+  PersonAvatar: () => null,
 }));
 vi.mock("react-native", () => ({
   AppState: {
@@ -48,6 +49,7 @@ vi.mock("react-native", () => ({
     },
   },
   Platform: { OS: "android" },
+  Keyboard: { dismiss: vi.fn() },
   StyleSheet: { create: (s: any) => s },
   View: ({ children }: any) => {
     if (Children.toArray(children).some((child) => typeof child === "string"))
@@ -58,10 +60,12 @@ vi.mock("react-native", () => ({
   },
   Text: ({ children }: any) => createElement("span", {}, children),
   ScrollView: ({ children }: any) => createElement("div", {}, children),
-  Button: ({ title, onPress }: any) =>
-    createElement("button", { onClick: onPress }, title),
-  TextInput: ({ accessibilityLabel, value, onChangeText, editable }: any) => {
+  Image: () => createElement("img"),
+  Pressable: ({ children, onPress, accessibilityLabel }: any) =>
+    createElement("button", { onClick: onPress, "aria-label": accessibilityLabel }, children),
+  TextInput: ({ accessibilityLabel, value, onChangeText, onFocus, editable }: any) => {
     env.inputs.set(accessibilityLabel, onChangeText);
+    if (accessibilityLabel === "Message") env.focusMessage = onFocus;
     return createElement("input", {
       "aria-label": accessibilityLabel,
       value,
@@ -69,8 +73,6 @@ vi.mock("react-native", () => ({
       readOnly: true,
     });
   },
-  FlatList: ({ data, renderItem }: any) =>
-    createElement("div", {}, ...data.map((item: any) => renderItem({ item }))),
 }));
 function ConversationInput() {
   const w = useWorkspace();
@@ -190,10 +192,12 @@ it("keeps selected reply and mentions frozen across provider A B A and a recover
     );
     await click("Open A");
     await click("Select reply");
-    await click("Mention participants");
-    await click("Selected person");
-    await click("Done");
-    await act(async () => env.inputs.get("Message")!("Authored A"));
+    await act(async () => {
+      env.focusMessage();
+      env.inputs.get("Message")!("@Sel");
+    });
+    await click("Mention Selected person");
+    await act(async () => env.inputs.get("Message")!("@Selected person Authored A"));
     await act(async () => {
       const send = [...container.querySelectorAll("button")].find(
         (b) => b.textContent === "Send",
@@ -220,7 +224,7 @@ it("keeps selected reply and mentions frozen across provider A B A and a recover
           'input[aria-label="Message"]',
         ) as HTMLInputElement
       ).value,
-    ).toBe("Authored A");
+    ).toBe("@Selected person Authored A");
     await click("Retry same message");
     expect(posts).toHaveLength(2);
     expect(posts[1]).toEqual(posts[0]);
@@ -246,7 +250,7 @@ it("keeps selected reply and mentions frozen across provider A B A and a recover
   }
 });
 
-it("searches only active authorized mention participants and keeps selected chips while controlling manager all", async () => {
+it("offers only active participants when typing @ and grants @everyone to authorized senders", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const c = document.createElement("div");
   const root = createRoot(c);
@@ -278,22 +282,27 @@ it("searches only active authorized mention participants and keeps selected chip
     await act(async () =>
       root.render(<NativeComposer {...props} canMentionAll={false} />),
     );
-    await click("Mention participants");
+    await act(async () => {
+      env.focusMessage();
+      env.inputs.get("Message")!("@");
+    });
+    expect(c.textContent).toContain("Bala");
     expect(c.textContent).not.toContain("Inactive");
-    expect(c.textContent).not.toContain("Mention everyone");
-    await act(async () => env.inputs.get("Find participant")!("ani"));
+    expect(c.querySelector('[aria-label="Mention everyone"]')).toBeNull();
+    expect(c.querySelector('[aria-label="Mention participants"]')).toBeNull();
+    await act(async () => env.inputs.get("Message")!("@ani"));
     expect(c.textContent).not.toContain("Bala");
-    await click("Anita");
-    await click("Done");
+    await click("Mention Anita");
     expect(readDraft(scope).mentionIds).toEqual(["a"]);
     await act(async () =>
       root.render(<NativeComposer {...props} canMentionAll />),
     );
-    await click("Mention participants");
-    expect(c.textContent).toContain("Selected: Anita");
+    await act(async () => env.inputs.get("Message")!("@Anita @eve"));
     await click("Mention everyone");
     expect(readDraft(scope).mentionAll).toBe(true);
-    expect(c.textContent).toContain("once per five minutes");
+    expect(readDraft(scope).body).toBe("@Anita @everyone ");
+    await act(async () => env.inputs.get("Message")!("@Anita Hi"));
+    expect(readDraft(scope).mentionAll).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }

@@ -33,6 +33,7 @@ export interface WorkspaceFrameProps {
   showsVerticalScrollIndicator?: boolean;
   safeBottom?: boolean;
   showCompanyHeader?: boolean;
+  fill?: boolean;
   unreadNotifications?: number;
   onOpenAiChat?: () => void;
   onOpenInbox?: () => void;
@@ -55,6 +56,7 @@ export default function WorkspaceFrame({
   showsVerticalScrollIndicator = false,
   safeBottom = false,
   showCompanyHeader = true,
+  fill = false,
   unreadNotifications = 0,
   onOpenAiChat,
   onOpenInbox,
@@ -242,7 +244,7 @@ export default function WorkspaceFrame({
               {children}
             </ScrollView>
           ) : (
-            <View style={s.flexBody}>{children}</View>
+            <View style={fill ? s.fillBody : s.flexBody}>{children}</View>
           )}
         </View>
       ) : (
@@ -425,6 +427,7 @@ const s = StyleSheet.create({
     paddingHorizontal: metrics.gutter,
     paddingBottom: space.sm,
   },
+  fillBody: { flex: 1 },
   error: {
     alignSelf: "center",
     width: "100%",

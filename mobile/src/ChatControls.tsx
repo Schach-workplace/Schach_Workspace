@@ -12,6 +12,7 @@ import {
 import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
 export interface Member {
+  displayName?: string;
   userId: string;
   role: string;
   epoch: number;

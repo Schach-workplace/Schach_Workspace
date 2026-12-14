@@ -238,6 +238,7 @@ function useController() {
     {
       eventId: string;
       conversationId: string;
+      messageId?: string;
       read: boolean;
       kind?: string;
       createdAt?: string;
@@ -842,6 +843,7 @@ export function Page({
   safeBottom = false,
   preserveMounted = false,
   showCompanyHeader = true,
+  fill = false,
   aiChatProjectId,
 }: {
   children: ReactNode;
@@ -851,6 +853,7 @@ export function Page({
   safeBottom?: boolean;
   preserveMounted?: boolean;
   showCompanyHeader?: boolean;
+  fill?: boolean;
   aiChatProjectId?: string;
 }) {
   const w = useWorkspace();
@@ -878,6 +881,7 @@ export function Page({
       safeBottom={safeBottom}
       preserveMounted={preserveMounted}
       showCompanyHeader={showCompanyHeader}
+      fill={fill}
       unreadNotifications={unreadNotificationCount(headerWork)}
       onOpenAiChat={
         headerWork
