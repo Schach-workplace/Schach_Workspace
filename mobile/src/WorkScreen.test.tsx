@@ -225,17 +225,10 @@ afterEach(() => {
   clearAllDrafts();
   clearAllBusinessAttempts();
 });
-it("uses history for task Back and falls back to Work for a cold task link", async () => {
-  const { router } = await import("expo-router");
+it("leaves task navigation to the native stack", async () => {
   await act(async () => root.render(<TaskDetailScreen id="open" />));
-  vi.mocked(router.canGoBack).mockReturnValueOnce(true);
-  await click("‹ Back");
-  expect(router.back).toHaveBeenCalledOnce();
-  expect(router.replace).not.toHaveBeenCalled();
-  vi.mocked(router.canGoBack).mockReturnValueOnce(false);
-  await click("‹ Back");
-  expect(router.replace).toHaveBeenCalledWith("/(tabs)/work");
-  expect(router.back).toHaveBeenCalledOnce();
+  expect(container.textContent).toContain("Prepare handover");
+  expect([...container.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
 });
 it("only opens the requested task form in the current writable company", async () => {
   const handled = vi.fn();

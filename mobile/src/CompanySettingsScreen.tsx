@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
-import { router } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import {
@@ -147,7 +146,6 @@ export default function CompanySettingsScreen() {
   }
   return (
     <Page safeBottom preserveMounted showsVerticalScrollIndicator={false}>
-      <Action title="‹ Back" onPress={() => router.back()} />
       <ScreenHeading title="Company settings" />
       {logoResult?.company === w.company && (
         <StatusNotice tone={logoResult.error ? "error" : "success"}>

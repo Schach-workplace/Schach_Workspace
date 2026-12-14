@@ -25,7 +25,6 @@ import {
 } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { conversationName, SearchSheet } from "./ConnectList";
-import { backOrReplace } from "./backNavigation";
 import NativeComposer from "./NativeComposer";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
@@ -621,11 +620,8 @@ export default function NativeConversation() {
 
       <KeyboardFrame>
         <View style={connectStyle.chatHeader}>
-          {conversation ? (
+          {conversation && (
             <ConversationTools
-              leading={
-                <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
-              }
               trailing={
                 <Action
                   title="Details"
@@ -639,8 +635,6 @@ export default function NativeConversation() {
               onMentions={() => setShowMentions(true)}
               onCall={() => router.push("/(tabs)/calls")}
             />
-          ) : (
-            <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/chats")} />
           )}
           <View style={connectStyle.chatUtilities}>
             <View style={[connectStyle.chatIdentity, { flex: 1 }]}>

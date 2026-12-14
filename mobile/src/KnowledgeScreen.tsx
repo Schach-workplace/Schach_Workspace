@@ -72,15 +72,20 @@ function Home() {
   }
   return (
     <Page scroll={false} safeBottom>
-      {selected ? (
-        <Detail
-          id={selected}
-          onBack={() => {
+      {!!selected && (
+        <Sheet
+          title="Guidance"
+          scroll={false}
+          swipeToDismiss
+          onClose={() => {
             setSelected("");
             q.retry();
           }}
-        />
-      ) : (
+        >
+          <Detail id={selected} />
+        </Sheet>
+      )}
+      <View style={{ flex: 1 }}>
         <FlatList
           data={rows}
           keyExtractor={(a) => a.id}
@@ -236,7 +241,7 @@ function Home() {
             </View>
           )}
         />
-      )}
+      </View>
       {creating && (
         <Editor
           onClose={() => setCreating(false)}
@@ -278,7 +283,7 @@ function Answer({ input }: { input: KnowledgeAnswerInput }) {
     </Surface>
   );
 }
-function Detail({ id, onBack }: { id: string; onBack: () => void }) {
+function Detail({ id }: { id: string }) {
   const q = useExecutionRead<KnowledgeDetail>("/knowledge/" + id),
     [edit, setEdit] = useState(false),
     [review, setReview] = useState(false),
@@ -291,7 +296,6 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const d = q.ready ? q.data : undefined;
   return (
     <View style={{ flex: 1 }}>
-      <Action title="‹ Knowledge" onPress={onBack} />
       {!d ? (
         <Text style={copyStyle.text}>
           {q.error || "Checking current guidance access…"}

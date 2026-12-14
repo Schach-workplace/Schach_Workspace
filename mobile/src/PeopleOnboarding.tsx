@@ -302,7 +302,7 @@ export default function PeopleOnboarding() {
               disabled={!ready}
             />
             <Text style={copyStyle.text}>{privateInviteCopy}</Text>
-            <Action title="Back to person" onPress={() => setStage(0)} />
+            <Action title="Edit person" onPress={() => setStage(0)} />
             <Action
               title="Continue to starting work"
               primary
@@ -419,7 +419,7 @@ export default function PeopleOnboarding() {
                 </View>
               );
             })}
-            <Action title="Back to access" onPress={() => setStage(1)} />
+            <Action title="Edit access" onPress={() => setStage(1)} />
             <Action
               title="Review onboarding"
               primary

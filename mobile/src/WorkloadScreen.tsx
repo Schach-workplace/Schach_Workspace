@@ -8,7 +8,6 @@ import {
 } from "./MobileUI";
 import { useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
-import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
@@ -176,15 +175,6 @@ export default function WorkloadScreen() {
           />
         }
       >
-        <View style={ui.row}>
-          <Action
-            title="‹ Back"
-            onPress={() => {
-              if (router.canGoBack()) router.back();
-              else router.replace("/(tabs)/more");
-            }}
-          />
-        </View>
         <ScreenHeading
           title="Workload"
           description="Compare recorded capacity with currently visible work."

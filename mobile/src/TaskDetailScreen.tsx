@@ -36,7 +36,6 @@ import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
-import { backOrReplace } from "./backNavigation";
 import { formatWorkDate, taskDueLabel } from "./workDates";
 import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { taskSections, type TaskSection } from "../../shared/workspaceNavigation";
@@ -336,12 +335,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   }
   return (
     <Page safeBottom showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={false}>
-      <Action
-        title="‹ Back"
-        style={taskDetailStyles.back}
-        disabled={busy}
-        onPress={() => backOrReplace("/(tabs)/work")}
-      />
       {loading ? (
         <Text accessibilityRole="progressbar" style={ui.subtitle}>
           Checking current task access…
@@ -840,7 +833,6 @@ export default function TaskDetailScreen({ id }: { id: string }) {
 }
 
 const taskDetailStyles = StyleSheet.create({
-  back: { alignSelf: "flex-start" },
   sections: { gap: space.md },
   summary: { marginVertical: 0 },
   summaryBadges: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },

@@ -172,23 +172,14 @@ it("makes report basis explicit and keeps task routes qualified while hiding cur
   }
 });
 
-it("returns a cold snapshot link to the company's report list", async () => {
+it("renders a report snapshot without an in-content Back button", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const node = document.createElement("div");
   const root = createRoot(node);
-  const { router } = await import("expo-router");
   try {
     await act(async () => root.render(<ReportScreen id="snapshot" />));
-    await act(async () =>
-      [...node.querySelectorAll("button")]
-        .find((button) => button.textContent === "‹ Back")!
-        .click(),
-    );
-    expect(router.replace).toHaveBeenCalledWith({
-      pathname: "/reports",
-      params: { company: "co" },
-    });
-    expect(router.back).not.toHaveBeenCalled();
+    expect(node.textContent).toContain("Reports");
+    expect([...node.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }

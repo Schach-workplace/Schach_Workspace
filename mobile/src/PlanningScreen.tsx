@@ -138,13 +138,6 @@ export default function PlanningScreen() {
               }
             }}
           >
-            <Action
-              title="‹ Back"
-              onPress={() => {
-                if (router.canGoBack()) router.back();
-                else router.replace("/(tabs)/more");
-              }}
-            />
             <ScreenHeading
               title="Planning"
               description="Inspect capacity, then review a selected schedule."

@@ -5,7 +5,6 @@ import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 /** Keep secondary actions out of the conversation header until requested. */
 export function ConversationTools({
-  leading,
   trailing,
   disabled,
   onSearch,
@@ -13,7 +12,6 @@ export function ConversationTools({
   onMentions,
   onCall,
 }: {
-  leading?: ReactNode;
   trailing?: ReactNode;
   disabled: boolean;
   onSearch: () => void;
@@ -25,7 +23,6 @@ export function ConversationTools({
   return (
     <View>
       <View style={connectStyle.chatActions}>
-        {leading}
         <View style={connectStyle.chatUtilities}>
           {trailing}
           <Action
@@ -123,7 +120,7 @@ export const connectStyle = {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    justifyContent: "space-between",
+    justifyContent: "flex-end",
     gap: space.sm,
   } as ViewStyle,
   chatIdentity: { minWidth: 0, gap: space.xs } as ViewStyle,

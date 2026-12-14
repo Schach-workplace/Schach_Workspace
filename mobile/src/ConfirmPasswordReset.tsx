@@ -30,10 +30,10 @@ function resetToken(link: string, server: string) {
 
 export default function ConfirmPasswordReset({
   server,
-  onBack,
+  onSignIn,
 }: {
   server: string;
-  onBack: () => void;
+  onSignIn: () => void;
 }) {
   const [link, setLink] = useState("");
   const [password, setPassword] = useState("");
@@ -169,12 +169,12 @@ export default function ConfirmPasswordReset({
         </>
       )}
       <Action
-        title="Back to sign in"
+        title="Sign in"
         primary={done}
         quiet={!done}
         centered
         disabled={busy}
-        onPress={onBack}
+        onPress={onSignIn}
       />
     </View>
   );

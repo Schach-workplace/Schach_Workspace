@@ -50,19 +50,6 @@ export default function ProjectScreen({ id }: { id: string }) {
   const [schedule, setSchedule] = useState(false);
   return (
     <Page safeBottom aiChatProjectId={id}>
-      <View style={ui.row}>
-        <Action
-          title="‹ Back"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else
-              router.replace({
-                pathname: "/projects",
-                params: { company: w.company },
-              });
-          }}
-        />
-      </View>
       <ExecutionStatus query={q} />
       {q.data && (
         <>

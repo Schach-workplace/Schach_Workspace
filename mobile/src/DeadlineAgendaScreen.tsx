@@ -58,15 +58,6 @@ export default function DeadlineAgenda() {
         onRefresh={agenda.retry}
         ListHeaderComponent={
           <View style={copyStyle.stack}>
-            <View style={ui.row}>
-              <Action
-                title="‹ Back"
-                onPress={() => {
-                  if (router.canGoBack()) router.back();
-                  else router.replace("/(tabs)/more");
-                }}
-              />
-            </View>
             <ScreenHeading title="Deadline agenda" />
             <Surface>
               <SectionHeading

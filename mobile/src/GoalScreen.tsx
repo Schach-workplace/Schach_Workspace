@@ -14,7 +14,6 @@ import type {
   MeasuredGoal,
 } from "../../shared/goals/types";
 import { copy as copyStyle } from "./copy";
-import { backOrReplace } from "./backNavigation";
 import {
   EmptyState,
   ScreenHeading,
@@ -65,15 +64,6 @@ export default function GoalScreen({ id }: { id: string }) {
         contentContainerStyle={mobileUI.listContent}
         ListHeaderComponent={
           <View style={{ gap: 12 }}>
-            <Action
-              title="‹ Back"
-              onPress={() =>
-                backOrReplace({
-                  pathname: "/goals",
-                  params: { company: w.company },
-                })
-              }
-            />
             <IntelligenceLauncher
               label="Explain selected goal facts"
               operation="report_explanation"

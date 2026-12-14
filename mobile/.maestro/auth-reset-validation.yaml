@@ -28,5 +28,5 @@ tags: [auth, validation, reset]
     direction: DOWN
 - tapOn: Change password
 - assertVisible: 'Paste the complete reset link from this Workspace server[.]'
-- tapOn: Back to sign in
+- tapOn: Sign in
 - assertVisible: Sign in to Workspace

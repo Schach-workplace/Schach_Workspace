@@ -1,6 +1,5 @@
 import { confirmAction } from "./confirmAction";
 import { useState, type ReactNode } from "react";
-import { router } from "expo-router";
 import { Text, TextInput, View } from "react-native";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useActionNotice, useFeedback } from "./feedback";
@@ -236,7 +235,7 @@ export function ScheduleSheet({
           />
           <View style={ui.row}>
             <Action
-              title="Back"
+              title="Cancel decline"
               disabled={busy}
               onPress={() => setDeclining(false)}
             />
@@ -514,15 +513,6 @@ export default function WorkRequestsScreen() {
     );
   return (
     <View style={copyStyle.stack}>
-      <View style={ui.row}>
-        <Action
-          title="‹ Back"
-          onPress={() => {
-            if (router.canGoBack()) router.back();
-            else router.replace("/(tabs)/more");
-          }}
-        />
-      </View>
       <ScreenHeading
         title="Requests"
         description="Ask another team for work or schedule requests sent to your team."

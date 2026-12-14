@@ -1,7 +1,7 @@
 import { Action, ui } from "../ConnectUI";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Redirect } from "expo-router";
-import { Text, TextInput, View } from "react-native";
+import { BackHandler, Platform, Text, TextInput, View } from "react-native";
 import { client, NativeApiError } from "../client";
 import { configuredServer, expoGoServerPinned } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
@@ -50,6 +50,20 @@ export default function Login() {
     setVerificationCode("");
     w.setError("");
   }
+  const returnToCredentials = useEffectEvent(() => {
+    if (pending.current) return true;
+    if (forgot) setForgot(false);
+    else {
+      setPassword("");
+      changeVerification(null);
+    }
+    return true;
+  });
+  useEffect(() => {
+    if (Platform.OS !== "android" || w.session || (!forgot && !verification)) return;
+    const listener = BackHandler.addEventListener("hardwareBackPress", () => returnToCredentials());
+    return () => listener.remove();
+  }, [forgot, verification, w.session]);
   const codeReady =
     verification === "authenticator"
       ? /^\d{6}$/.test(verificationCode)
@@ -98,7 +112,7 @@ export default function Login() {
         <ForgotPassword
           server={resetServer}
           initialEmail={email}
-          onBack={() => setForgot(false)}
+          onSignIn={() => setForgot(false)}
         />
       </LoginFrame>
     );
@@ -171,7 +185,7 @@ export default function Login() {
           />
           <Action
             quiet
-            title="Back to sign in"
+            title="Use email and password"
             disabled={busy}
             onPress={() => {
               setPassword("");

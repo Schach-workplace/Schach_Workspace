@@ -5,6 +5,9 @@ import { StatusBar } from "expo-status-bar";
 import { WorkspaceProvider, useWorkspace } from "../Workspace";
 import { FeedbackProvider } from "../FeedbackBanner";
 import { ActiveCall } from "../CallRuntime";
+
+export const unstable_settings = { anchor: "index" };
+
 export default function Layout() {
   useEffect(() => {
     void initializeReportTemps().catch(() => {});
@@ -22,7 +25,7 @@ function WorkspaceRoutes() {
   return (
     <FeedbackProvider scope={scope} enabled={foreground}>
       <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>
         <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
       </Stack>
       <ActiveCall />

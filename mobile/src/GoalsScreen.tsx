@@ -6,11 +6,10 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useState } from "react";
-import { FlatList, View } from "react-native";
+import { FlatList } from "react-native";
 import { router } from "expo-router";
-import { backOrReplace } from "./backNavigation";
 import { Page, useWorkspace } from "./Workspace";
-import { Action, ui } from "./ConnectUI";
+import { Action } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import GoalMetadataForm from "./GoalMetadataForm";
 import type { MeasuredGoal } from "../../shared/goals/types";
@@ -20,21 +19,12 @@ export default function GoalsScreen() {
   const [creating, setCreating] = useState(false);
   return (
     <Page scroll={false} safeBottom>
-      <View style={ui.row}>
-        <Action title="‹ Back" onPress={() => backOrReplace("/(tabs)/more")} />
-        {["founder", "ceo", "admin", "head", "manager"].includes(
-          w.work?.me.role ?? "",
-        ) && (
-          <Action
-            title="New measured goal"
-            primary
-            onPress={() => setCreating(true)}
-          />
-        )}
-      </View>
       <ScreenHeading
         title="Measured outcomes"
         description="Track independently recorded results against a baseline and target."
+        action={["founder", "ceo", "admin", "head", "manager"].includes(w.work?.me.role ?? "") ? (
+          <Action title="New measured goal" primary onPress={() => setCreating(true)} />
+        ) : undefined}
       />
       <FlatList
         data={q.ready ? (q.data?.goals ?? []) : []}

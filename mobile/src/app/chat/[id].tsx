@@ -1,13 +1,11 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import {
   Redirect,
-  router,
   useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
 import { Text, View } from "react-native";
 import { useWorkspace } from "../../Workspace";
-import { Action } from "../../ConnectUI";
 import NativeConversation from "../../NativeConversation";
 import { copy as copyStyle } from "../../copy";
 export default function ConversationRoute() {
@@ -58,10 +56,6 @@ export default function ConversationRoute() {
           Conversation access changed. Open a conversation from the current
           company list.
         </Text>
-        <Action
-          title="Back to conversations"
-          onPress={() => router.replace("/(tabs)/chats")}
-        />
       </View>
     );
   return (

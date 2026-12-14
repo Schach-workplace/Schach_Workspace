@@ -62,16 +62,20 @@ function GrowthHome() {
   if (pilots.length && pilots !== editorPilots) setEditorPilots(pilots);
   return (
     <Page scroll={false} safeBottom>
-      {selected ? (
-        <GrowthDetail
-          id={selected}
-          pilots={pilots}
-          onBack={() => {
+      {!!selected && (
+        <Sheet
+          title="Development plan"
+          scroll={false}
+          swipeToDismiss
+          onClose={() => {
             setSelected("");
             list.retry();
           }}
-        />
-      ) : (
+        >
+          <GrowthDetail id={selected} pilots={pilots} />
+        </Sheet>
+      )}
+      <View style={{ flex: 1 }}>
         <FlatList
           data={list.ready ? (list.data?.plans ?? []) : []}
           keyExtractor={(p) => p.id}
@@ -136,7 +140,7 @@ function GrowthHome() {
             />
           )}
         />
-      )}
+      </View>
       {creating && !!editorPilots.length && (
         <PlanEditor
           pilots={editorPilots}
@@ -155,11 +159,9 @@ function GrowthHome() {
 function GrowthDetail({
   id,
   pilots,
-  onBack,
 }: {
   id: string;
   pilots: DevelopmentPilot[];
-  onBack: () => void;
 }) {
   const q = useExecutionRead<DevelopmentDetailResult>("/growth/plans/" + id);
   const [edit, setEdit] = useState(false),
@@ -171,7 +173,6 @@ function GrowthDetail({
   }, []);
   return (
     <View style={{ flex: 1 }}>
-      <Action title="‹ Development plans" onPress={onBack} />
       {!q.ready || !q.data ? (
         <View style={copyStyle.stack}>
           <Text style={copyStyle.text}>

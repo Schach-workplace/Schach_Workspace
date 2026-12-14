@@ -13,18 +13,17 @@ import {
   type ViewStyle,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-// Navigation and inline message controls stay text-style; every other action
+// Dismiss and inline message controls stay text-style; every other action
 // renders as a visible button (iOS shows bare text otherwise).
 const QUIET_TITLES = new Set([
   "Close",
-  "Back",
   "Details",
   "Reply",
   "Thread",
   "More",
 ]);
 export function isQuietAction(title: string) {
-  return QUIET_TITLES.has(title) || title.startsWith("‹");
+  return QUIET_TITLES.has(title);
 }
 export function Action({
   title,
@@ -55,10 +54,6 @@ export function Action({
 }) {
   const [focused, setFocused] = useState(false);
   const plain = quiet ?? (!primary && !selected && isQuietAction(title));
-  const back =
-    plain &&
-    !centered &&
-    (title === "Back" || title.startsWith("Back to ") || title.startsWith("‹"));
   const unavailable = disabled || busy;
   return (
     <Pressable
@@ -75,7 +70,7 @@ export function Action({
         !plain && !primary && !selected && ui.secondary,
         primary && ui.primary,
         selected && ui.selected,
-        back && ui.backAction,
+        centered && ui.centeredAction,
         style,
         pressed && (primary && !selected ? ui.primaryPressed : ui.pressed),
         unavailable && ui.disabled,
@@ -85,7 +80,6 @@ export function Action({
       <Text
         style={[
           ui.actionText,
-          back && ui.backActionText,
           !plain && !primary && !selected && ui.secondaryText,
           plain && ui.quietText,
           primary && ui.primaryText,
@@ -120,6 +114,7 @@ export function Sheet({
   keyboard = true,
   scroll = true,
   busy = false,
+  swipeToDismiss = false,
 }: {
   title: string;
   onClose: () => void;
@@ -127,12 +122,14 @@ export function Sheet({
   keyboard?: boolean;
   scroll?: boolean;
   busy?: boolean;
+  swipeToDismiss?: boolean;
 }) {
   return (
     <Modal
       visible
       animationType="none"
       presentationStyle="pageSheet"
+      allowSwipeDismissal={swipeToDismiss && !busy}
       onRequestClose={() => {
         if (!busy) onClose();
       }}
@@ -224,13 +221,7 @@ export const ui = StyleSheet.create({
     textAlign: "center",
     color: colors.secondary,
   },
-  backAction: {
-    alignSelf: "flex-start",
-    alignItems: "flex-start",
-    maxWidth: "100%",
-    paddingStart: 0,
-  },
-  backActionText: { textAlign: "left" },
+  centeredAction: { alignItems: "center" },
   primary: { backgroundColor: colors.accent },
   primaryPressed: { backgroundColor: colors.accentPressed },
   primaryText: { color: colors.onAccent },

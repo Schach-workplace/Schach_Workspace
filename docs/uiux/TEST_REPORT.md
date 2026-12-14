@@ -167,3 +167,9 @@ Component tests verified the single-column fallback at 160 percent text scale, t
 On the Moto Edge 70 Fusion running Android 17, the three task counts fit the viewport and changed the list when tapped. Horizontal swipes left their positions unchanged. Opening the QA task showed the saved priority and progress. Vertical scrolling reached the readable audit trail, and Android Back returned to Tasks.
 
 The Expo Web preview checked task controls at 320, 375, 430, 844 and 920 px, including a landscape viewport. It verified the new-task sheet, review and priority filters, exact task-code search, the detail summary, audit entries, logged time under Evidence & time, and Back. The task list and detail view fit without visible scroll indicators. All 605 mobile tests, lint, typecheck, and Android and iOS Hermes exports passed. Physical iOS remains unverified.
+
+## Mobile system Back navigation, 14 December 2026
+
+On the Moto Edge 70 Fusion running Android 17, system Back returned from task and project details and from a conversation to their originating lists. It dismissed task filters and AI Chat before leaving their underlying screens. It also closed the Knowledge and Development detail sheets and left their directories visible.
+
+The Expo Web preview verified fresh sign-in and browser history for Tasks, Reports, Company settings, Workload and Goals. A fresh load of a direct task link gave the Expo Router Back action a route to Home. Component tests verified that Android Back from MFA clears the password and verification code and returns to sign-in. All 606 mobile tests, lint, typecheck, Android and iOS Hermes exports, and parsing of all 10 Maestro flows passed. The development launcher intercepted the physical cold-link launch, so the direct-link recovery was checked in the preview. No iOS device was available to exercise the system gesture.

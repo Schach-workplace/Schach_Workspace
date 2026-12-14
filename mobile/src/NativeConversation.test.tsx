@@ -239,16 +239,10 @@ afterEach(() => {
   vi.useRealTimers();
   clearAllDrafts();
 });
-it("returns a cold conversation link to Chats", async () => {
-  const { router } = await import("expo-router");
+it("keeps conversation tools available without an in-content Back button", async () => {
   await act(async () => root.render(<NativeConversation />));
-  await act(async () =>
-    [...container.querySelectorAll("button")]
-      .find((button) => button.textContent === "‹ Back")!
-      .click(),
-  );
-  expect(router.replace).toHaveBeenCalledWith("/(tabs)/chats");
-  expect(router.back).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Details");
+  expect([...container.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
 });
 it("keeps the same pending message across a recoverable polling outage", async () => {
   await act(async () => root.render(createElement(NativeConversation)));

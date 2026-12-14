@@ -290,7 +290,6 @@ function ExpenseDecisionBody({
   }
   return (
     <View style={copyStyle.stack}>
-      <Action disabled={busy} title="‹ Back" onPress={onClose} />
       <ScreenHeading title={expense.title} eyebrow={expense.code} />
       <Surface>
         <Text style={mobileUI.eyebrow}>

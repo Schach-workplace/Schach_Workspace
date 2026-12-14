@@ -10,11 +10,11 @@ import { colors } from "./mobileTheme";
 export default function ForgotPassword({
   server,
   initialEmail,
-  onBack,
+  onSignIn,
 }: {
   server: string;
   initialEmail: string;
-  onBack: () => void;
+  onSignIn: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
@@ -53,7 +53,7 @@ export default function ForgotPassword({
   }
 
   if (confirming)
-    return <ConfirmPasswordReset server={server} onBack={onBack} />;
+    return <ConfirmPasswordReset server={server} onSignIn={onSignIn} />;
 
   return (
     <View style={loginUI.form}>
@@ -125,11 +125,11 @@ export default function ForgotPassword({
           onPress={() => setConfirming(true)}
         />
         <Action
-          title="Back to sign in"
+          title="Sign in"
           quiet
           centered
           disabled={busy}
-          onPress={onBack}
+          onPress={onSignIn}
         />
       </View>
     </View>

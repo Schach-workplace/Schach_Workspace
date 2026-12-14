@@ -9,6 +9,7 @@ const env = vi.hoisted(() => ({
   endpoint: "",
   error: "",
   setError: vi.fn(),
+  back: null as (() => boolean) | null,
   actions: new Map<string, () => void>(),
   publicRequest: vi.fn(async (..._args: unknown[]): Promise<any> => ({
     available: false,
@@ -54,6 +55,13 @@ vi.mock("expo-router", () => ({
   Redirect: ({ href }: any) => createElement("span", {}, "Redirect " + href),
 }));
 vi.mock("react-native", () => ({
+  Platform: { OS: "android" },
+  BackHandler: {
+    addEventListener: (_event: string, listener: () => boolean) => {
+      env.back = listener;
+      return { remove: () => { env.back = null; } };
+    },
+  },
   StyleSheet: { create: <T,>(s: T) => s },
   Image: () => createElement("img"),
   View: ({ children }: any) => createElement("div", {}, children),
@@ -98,6 +106,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   env.signIn.mockReset().mockResolvedValue(undefined);
   env.setError.mockReset();
+  env.back = null;
   env.actions.clear();
   env.error = "";
   env.endpoint = "";
@@ -340,7 +349,7 @@ it("clears the password and factor when leaving verification", async () => {
   await press("Sign in");
   expect(c.querySelector('[aria-label="Authenticator code"]')).not.toBeNull();
   await fill(c, "Authenticator code", "123456");
-  await press("Back to sign in");
+  await press("Use email and password");
   expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
   expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
   await unmount();
@@ -365,7 +374,7 @@ it("offers an emailed reset link only when the server can send email", async () 
   );
   await press("Forgot password?");
   expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
-    "Back to sign in",
+    "Sign in",
   );
   const email = c.querySelector('[aria-label="Email"]') as HTMLInputElement;
   await act(async () => {
@@ -381,9 +390,23 @@ it("offers an emailed reset link only when the server can send email", async () 
   );
   expect(c.textContent).toContain("reset link is on its way");
   expect(env.signIn).not.toHaveBeenCalled();
-  await press("Back to sign in");
+  await press("Sign in");
   expect(c.textContent).toContain("Sign in");
   vi.useRealTimers();
+  await unmount();
+});
+
+it("returns from verification with Android Back and clears the sign-in secrets", async () => {
+  env.signIn.mockRejectedValueOnce(new NativeApiError(401, "mfa_required", "Verify"));
+  const { c, press, unmount } = await render();
+  await fill(c, "Password", "Fictional secret");
+  await press("Sign in");
+  await fill(c, "Authenticator code", "123456");
+  expect(env.back).not.toBeNull();
+  await act(async () => { expect(env.back?.()).toBe(true); });
+  expect(c.querySelector('[aria-label="Authenticator code"]')).toBeNull();
+  expect((c.querySelector('[aria-label="Password"]') as HTMLInputElement).value).toBe("");
+  expect(env.back).toBeNull();
   await unmount();
 });
 
@@ -399,7 +422,7 @@ it("resets a password inside Workspace and only accepts a link from the current 
     await press("Forgot password?");
     await press("Use an emailed reset link");
     expect(c.querySelector('button[data-centered="true"]')?.textContent).toBe(
-      "Back to sign in",
+      "Sign in",
     );
     await fill(
       c,
@@ -437,7 +460,7 @@ it("resets a password inside Workspace and only accepts a link from the current 
     expect(c.textContent).toContain("Password changed");
     expect(c.querySelector('[aria-label="Emailed reset link"]')).toBeNull();
     expect(c.querySelector('[aria-label="New password"]')).toBeNull();
-    await press("Back to sign in");
+    await press("Sign in");
     expect(c.textContent).toContain("Sign in");
   } finally {
     vi.useRealTimers();

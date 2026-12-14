@@ -18,7 +18,6 @@ import { PeopleField } from "./PeopleControls";
 import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
 import { InviteSheet } from "./Invitations";
-import { backOrReplace } from "./backNavigation";
 
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
@@ -35,15 +34,6 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
       : undefined;
     return (
       <Page>
-        <Action
-          title="‹ Back to People"
-          onPress={() =>
-            backOrReplace({
-              pathname: "/people",
-              params: { company: w.company },
-            })
-          }
-        />
         {!person ? (
           <StatusNotice>
             {current

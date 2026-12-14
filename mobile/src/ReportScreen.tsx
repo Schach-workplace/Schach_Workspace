@@ -25,7 +25,6 @@ import { confirmAction } from "./confirmAction";
 import type { ExecutionProject } from "./execution";
 import { client } from "./client";
 import { colors, space, typeScale } from "./mobileTheme";
-import { backOrReplace } from "./backNavigation";
 import ReportQuestionsPanel from "./ReportQuestionsPanel";
 import { supportedQuestionOptions } from "./reportQuestions";
 import { useReportQuestionCapabilities } from "./useReportQuestionCapabilities";
@@ -36,7 +35,7 @@ export default function ReportScreen({
   id?: string;
   kind?: string;
 }) {
-  const { company, recordEpoch } = useWorkspace();
+  const { recordEpoch } = useWorkspace();
   const { capabilities, scope } = useReportQuestionCapabilities();
   const [basis, setBasis] = useState(id ? "history" : "current");
   const [snapshot, setSnapshot] = useState(id && kind !== "job" ? id : "");
@@ -45,14 +44,6 @@ export default function ReportScreen({
   const activeBasis = basis === "ask" && !askEnabled ? "current" : basis;
   return (
     <Page scroll={false} safeBottom>
-      <Action
-        title="‹ Back"
-        onPress={() =>
-          backOrReplace(
-            id ? { pathname: "/reports", params: { company } } : "/(tabs)/more",
-          )
-        }
-      />
       <ScreenHeading title="Reports" />
       <FilterBar
         label="Report basis"
