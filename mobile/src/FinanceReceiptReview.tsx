@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace, styles } from "./Workspace";
 import { Sheet, Action } from "./ConnectUI";
 import { NativeProjectChoice } from "./ExecutionControls";
@@ -97,7 +97,7 @@ export default function FinanceReceiptReview({
           </Text>
           {Object.entries(q.data!.result!.candidates.fields).map(
             ([field, values]) => (
-              <View key={field}>
+              <Box key={field}>
                 <Text style={copyStyle.text}>{field} candidates</Text>
                 {values.map((value) => (
                   <Action
@@ -111,7 +111,7 @@ export default function FinanceReceiptReview({
                     }}
                   />
                 ))}
-              </View>
+              </Box>
             ),
           )}
         </>

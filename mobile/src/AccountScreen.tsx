@@ -6,7 +6,8 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { isRunningInExpoGo } from "expo";
 import { Page, useWorkspace, styles } from "./Workspace";
 import { Action } from "./ConnectUI";
@@ -87,7 +88,7 @@ export default function AccountScreen() {
       />
       {w.work && <Action title="Attention delivery preferences" onPress={() => setShowAttention(true)} />}
       {showAttention && <AttentionPreferences key={scope} onClose={() => setShowAttention(false)} />}
-      <View style={mobileUI.surface}>
+      <Box style={mobileUI.surface}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Notifications
         </Text>
@@ -104,7 +105,7 @@ export default function AccountScreen() {
                 void w.registerDevice(true).catch((e) => w.setError(e.message))
               }
             />
-            <View style={accountStyles.fields}>
+            <Box style={accountStyles.fields}>
               <Text accessibilityRole="header" style={accountStyles.label}>
                 Quiet hours
               </Text>
@@ -112,7 +113,7 @@ export default function AccountScreen() {
                 Use 24-hour time. Quiet hours save when you mute or unmute
                 this company.
               </Text>
-              <View style={accountStyles.field}>
+              <Box style={accountStyles.field}>
                 <Text style={accountStyles.label}>Starts at</Text>
                 <TextInput
                   placeholderTextColor={colors.secondary}
@@ -122,8 +123,8 @@ export default function AccountScreen() {
                   value={quietStart}
                   onChangeText={setQuietStart}
                 />
-              </View>
-              <View style={accountStyles.field}>
+              </Box>
+              <Box style={accountStyles.field}>
                 <Text style={accountStyles.label}>Ends at</Text>
                 <TextInput
                   placeholderTextColor={colors.secondary}
@@ -133,8 +134,8 @@ export default function AccountScreen() {
                   value={quietEnd}
                   onChangeText={setQuietEnd}
                 />
-              </View>
-            </View>
+              </Box>
+            </Box>
             <Action
               title={muted ? "Unmute this company" : "Mute this company"}
               onPress={() =>
@@ -154,8 +155,8 @@ export default function AccountScreen() {
             />
           </>
         )}
-      </View>
-      <View style={mobileUI.surface}>
+      </Box>
+      <Box style={mobileUI.surface}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Privacy and devices
         </Text>
@@ -180,7 +181,7 @@ export default function AccountScreen() {
           </Text>
         )}
         {devices.map((d) => (
-          <View key={d.id} style={accountStyles.device}>
+          <Box key={d.id} style={accountStyles.device}>
             <Text style={accountStyles.label}>{d.name}</Text>
             <Text style={mobileUI.secondary}>
               {d.platform} · {d.active ? "Active" : "Revoked"}
@@ -221,14 +222,14 @@ export default function AccountScreen() {
                 }}
               />
             )}
-          </View>
+          </Box>
         ))}
-      </View>
-      <View style={mobileUI.surface}>
+      </Box>
+      <Box style={mobileUI.surface}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Authenticator protection
         </Text>
-        <View style={accountStyles.field}>
+        <Box style={accountStyles.field}>
           <Text style={accountStyles.label}>Current password</Text>
           <PasswordInput
             style={[styles.input, accountStyles.input]}
@@ -238,7 +239,7 @@ export default function AccountScreen() {
             value={password}
             onChangeText={setPassword}
           />
-        </View>
+        </Box>
         <Action
           title="Set up authenticator"
           onPress={() =>
@@ -253,14 +254,14 @@ export default function AccountScreen() {
           }
         />
         {!!secret && (
-          <View style={accountStyles.securityDetail}>
+          <Box style={accountStyles.securityDetail}>
             <Text style={copyStyle.text}>
               Add this secret to your authenticator, then enter a current code.
             </Text>
             <Text selectable style={accountStyles.label}>
               {secret}
             </Text>
-            <View style={accountStyles.field}>
+            <Box style={accountStyles.field}>
               <Text style={accountStyles.label}>Authenticator code</Text>
               <TextInput
                 style={[styles.input, accountStyles.input]}
@@ -269,7 +270,7 @@ export default function AccountScreen() {
                 value={code}
                 onChangeText={setCode}
               />
-            </View>
+            </Box>
             <Action
               title="Confirm authenticator"
               onPress={() =>
@@ -286,10 +287,10 @@ export default function AccountScreen() {
                   .catch((e) => w.setError(e.message))
               }
             />
-          </View>
+          </Box>
         )}
         {recovery.length > 0 && (
-          <View style={accountStyles.securityDetail}>
+          <Box style={accountStyles.securityDetail}>
             <Text style={copyStyle.text} accessibilityLiveRegion="polite">
               Store these single-use recovery codes privately.
             </Text>
@@ -302,12 +303,12 @@ export default function AccountScreen() {
               title="I stored my recovery codes"
               onPress={() => setRecovery([])}
             />
-          </View>
+          </Box>
         )}
-      </View>
-      <View style={mobileUI.surface}>
+      </Box>
+      <Box style={mobileUI.surface}>
         <ChangePassword />
-      </View>
+      </Box>
       <Action
         title="Sign out"
         onPress={async () => {

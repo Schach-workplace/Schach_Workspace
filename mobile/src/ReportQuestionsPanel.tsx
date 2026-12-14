@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ComponentRef } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { ScrollView } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Action, ui } from "./ConnectUI";
 import { SectionHeading, StatusNotice, Surface, mobileUI } from "./MobileUI";
@@ -383,7 +384,7 @@ export default function ReportQuestionsPanel({
           title="Ask about tasks"
           description="Choose a report or use a short question to suggest one."
         />
-        <View style={copy.stack}>
+        <Box style={copy.stack}>
           <Text style={copy.text}>Question</Text>
           <TextInput
             accessibilityLabel="Question"
@@ -407,7 +408,7 @@ export default function ReportQuestionsPanel({
           {!!wording && (
             <Action title="Clear question" onPress={() => choose(selection)} />
           )}
-        </View>
+        </Box>
         <ReportChoice
           label="Report type"
           value={selection}

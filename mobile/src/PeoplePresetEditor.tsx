@@ -2,7 +2,7 @@ import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
 import {
@@ -107,7 +107,7 @@ export default function PeoplePresetEditor() {
         title="Onboarding presets"
         description="Reuse reviewed access defaults and starting work when onboarding people."
       />
-      <View
+      <Box
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={ready ? { display: "none" } : undefined}
@@ -128,7 +128,7 @@ export default function PeoplePresetEditor() {
             Checking current preset access…
           </Text>
         )}
-      </View>
+      </Box>
       {!!saveError && <StatusNotice tone="error">{saveError}</StatusNotice>}
       {saved && ready && (
         <StatusNotice tone="success">
@@ -223,7 +223,7 @@ export default function PeoplePresetEditor() {
           onPress={() => setDraft({ ...draft, archived: !draft.archived })}
         />
       )}
-      <View style={copyStyle.stack}>
+      <Box style={copyStyle.stack}>
         <Action
           title={
             action.attempt
@@ -248,7 +248,7 @@ export default function PeoplePresetEditor() {
             }}
           />
         )}
-      </View>
+      </Box>
     </Page>
   );
 }

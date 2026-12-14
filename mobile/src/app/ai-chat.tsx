@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { Redirect, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Text } from "react-native";
+import { Text } from "../GluestackUI";
 import AiChatScreen from "../AiChatScreen";
 import { backOrReplace } from "../backNavigation";
 import { client } from "../client";

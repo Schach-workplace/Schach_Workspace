@@ -17,7 +17,8 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Platform, Pressable, FlatList, Text, View } from "react-native";
+import { Platform, FlatList } from "react-native";
+import { Pressable, Text, Box } from "./GluestackUI";
 import { router, useLocalSearchParams } from "expo-router";
 import { client, NativeApiError } from "./client";
 import {
@@ -649,12 +650,12 @@ function ConversationContent() {
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false} fill>
       <KeyboardFrame>
-        <View style={connectStyle.chatHeader}>
-          <View style={connectStyle.chatIdentityRow}>
+        <Box style={connectStyle.chatHeader}>
+          <Box style={connectStyle.chatIdentityRow}>
             {conversation && (
               <PersonAvatar name={conversation.kind === "channel" ? "#" : title} />
             )}
-            <View style={connectStyle.chatIdentity}>
+            <Box style={connectStyle.chatIdentity}>
               <Text accessibilityRole="header" numberOfLines={2} style={ui.title}>
                 {title}
               </Text>
@@ -665,7 +666,7 @@ function ConversationContent() {
                   {members.length === 1 ? "participant" : "participants"}
                 </Text>
               )}
-            </View>
+            </Box>
             {!disabled && <ChatCallControls disabled={!!w.call || startingCall} onCall={(kind) => void callChat(kind)} />}
             {conversation && (
             <ConversationTools
@@ -683,8 +684,8 @@ function ConversationContent() {
               onCall={() => openCalls()}
             />
             )}
-          </View>
-        </View>
+          </Box>
+        </Box>
         {assistance && (
           <IntelligenceSheet
             onClose={() => setAssistance(false)}
@@ -787,7 +788,7 @@ function ConversationContent() {
               }, 200);
             }}
             ListFooterComponent={
-              <View style={copyStyle.stack}>
+              <Box style={copyStyle.stack}>
                 {hasMore && (
                   <Action
                     title={
@@ -802,7 +803,7 @@ function ConversationContent() {
                   />
                 )}
                 {!entries.length && conversation && !error && (
-                  <View style={ui.empty}>
+                  <Box style={ui.empty}>
                     <Text accessibilityRole="header" style={ui.title}>
                       {disabled ? "No messages yet" : "Start the conversation"}
                     </Text>
@@ -811,9 +812,9 @@ function ConversationContent() {
                         ? "Messages are visible to all active company members."
                         : "Messages and files stay with conversation participants."}
                     </Text>
-                  </View>
+                  </Box>
                 )}
-              </View>
+              </Box>
             }
             renderItem={({ item: m, index }) => {
               const previous = entries[index + 1];
@@ -824,22 +825,22 @@ function ConversationContent() {
                 </Text>
               );
               if (isChatCall(m)) return (
-                <View key={m.id}>
+                <Box key={m.id}>
                   {day}
                   <ChatCallHistory
                     call={m}
                     user={w.session?.user.id}
                     onCall={!disabled && !w.call && !startingCall && m.state !== "active" ? () => void callChat(m.kind) : undefined}
                   />
-                </View>
+                </Box>
               );
               const name = names[m.senderId] ?? "Company member";
               const own = m.senderId === w.session?.user.id;
               const body = displayBody(m);
               return (
-                <View key={m.id}>
+                <Box key={m.id}>
                   {day}
-                  <View
+                  <Box
                     style={[
                       ui.message,
                       connectStyle.message,
@@ -847,8 +848,8 @@ function ConversationContent() {
                     ]}
                   >
                     {!own && <PersonAvatar name={name} />}
-                    <View style={connectStyle.messageContent}>
-                      <View style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
+                    <Box style={connectStyle.messageContent}>
+                      <Box style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
                         <Text style={ui.name}>{own ? "You" : name}</Text>
                         <Text style={ui.metadata}>
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
@@ -862,7 +863,7 @@ function ConversationContent() {
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
                           </Pressable>
                         )}
-                      </View>
+                      </Box>
                       {(body || m.replyToId) && <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={
@@ -887,19 +888,19 @@ function ConversationContent() {
                         {!!m.replyToId && (
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
-                        <View style={connectStyle.messageRow}>
+                        <Box style={connectStyle.messageRow}>
                           <Text style={[ui.body, connectStyle.bubbleBody]}>
                             {body}
                           </Text>
                           {!m.removed && (
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
                           )}
-                        </View>
+                        </Box>
                       </Pressable>}
                       {attachments(m)}
-                    </View>
-                  </View>
-                </View>
+                    </Box>
+                  </Box>
+                </Box>
               );
             }}
           />
@@ -917,7 +918,7 @@ function ConversationContent() {
           />
         )}
 
-        <View>
+        <Box>
           {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
           {conversation &&
             (disabled ? (
@@ -962,7 +963,7 @@ function ConversationContent() {
                 }}
               />
             ))}
-        </View>
+        </Box>
       </KeyboardFrame>
       {showMentions && (
         <Sheet
@@ -1168,8 +1169,8 @@ function ConversationContent() {
             renderItem={({ item: m }) => {
               const own = m.senderId === w.session?.user.id;
               return (
-                <View style={[connectStyle.message, own && connectStyle.ownMessage]}>
-                  <View style={[
+                <Box style={[connectStyle.message, own && connectStyle.ownMessage]}>
+                  <Box style={[
                     ui.bubble,
                     connectStyle.bubble,
                     own && ui.ownBubble,
@@ -1180,8 +1181,8 @@ function ConversationContent() {
                     </Text>
                     {!!displayBody(m) && <Text style={ui.body}>{displayBody(m)}</Text>}
                     {attachments(m, "thread")}
-                  </View>
-                </View>
+                  </Box>
+                </Box>
               );
             }}
           />
@@ -1221,7 +1222,7 @@ function ConversationContent() {
           <Text style={ui.quote} numberOfLines={4}>
             {actions.body}
           </Text>
-          <View style={connectStyle.sheetSection}>
+          <Box style={connectStyle.sheetSection}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Conversation</Text>
             <Action
               title="Reply"
@@ -1257,8 +1258,8 @@ function ConversationContent() {
                 setActions(null);
               }}
             />
-          </View>
-          <View style={connectStyle.sheetSection}>
+          </Box>
+          <Box style={connectStyle.sheetSection}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Work from this message</Text>
             <Action
               title="Request acknowledgement / poll / decision"
@@ -1289,7 +1290,7 @@ function ConversationContent() {
                 This conversation does not allow work publication.
               </Text>
             )}
-          </View>
+          </Box>
         </Sheet>
       )}
     </Page>

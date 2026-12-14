@@ -9,10 +9,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, useWindowDimensions, View,
-  type GestureResponderEvent,
-} from "react-native";
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, useWindowDimensions, type GestureResponderEvent } from "react-native";
+import { Box, Text, Toast } from "./GluestackUI";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { FeedbackContext, type FeedbackTone, type ShowFeedback } from "./feedback";
@@ -85,10 +83,10 @@ export function FeedbackProvider({ scope, enabled = true, children }: {
   return (
     <FeedbackContext.Provider value={show}>
       <LayerContext.Provider value={{ feedback, currentSheet: sheets.at(-1), mountSheet, hide }}>
-        <View style={styles.root}>
+        <Box style={styles.root}>
           {children}
           <FeedbackLayer />
-        </View>
+        </Box>
       </LayerContext.Provider>
     </FeedbackContext.Provider>
   );
@@ -241,14 +239,14 @@ function Banner({ feedback, sheet, hide }: {
 
   const { label, symbol, color } = present[feedback.tone];
   return (
-    <View
+    <Box
       pointerEvents="box-none"
       style={[
         styles.layer,
         { top: sheet ? 0 : insets.top, left: sheet ? 0 : insets.left, right: sheet ? 0 : insets.right },
       ]}
     >
-      <Animated.View
+      <Toast
         onStartShouldSetResponder={() => !closing.current}
         onResponderGrant={startSwipe}
         onResponderMove={moveSwipe}
@@ -276,9 +274,9 @@ function Banner({ feedback, sheet, hide }: {
         ]}
       >
         <Text accessible={false} style={styles.symbol}>{symbol}</Text>
-        <Text style={styles.message}>{feedback.message}</Text>
-      </Animated.View>
-    </View>
+        <Toast.Description style={styles.message}>{feedback.message}</Toast.Description>
+      </Toast>
+    </Box>
   );
 }
 

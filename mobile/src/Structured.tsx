@@ -13,7 +13,8 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import { client } from "./client";
@@ -250,7 +251,7 @@ export default function Structured({
   }
   const locked = busy || !!pending;
   return (
-    <View style={styles.message}>
+    <Box style={styles.message}>
       <Text style={styles.heading}>
         Acknowledgements, polls, events and decisions
       </Text>
@@ -432,7 +433,7 @@ export default function Structured({
             r.userId === w.session?.user.id,
         );
         return (
-          <View style={styles.message} key={item.id}>
+          <Box style={styles.message} key={item.id}>
             <Text style={copyStyle.text}>
               {item.title} · revision {item.revision} · {item.state}
             </Text>
@@ -467,7 +468,7 @@ export default function Structured({
                 }}
               />
             )}
-          </View>
+          </Box>
         );
       })}
       {editing && (
@@ -497,6 +498,6 @@ export default function Structured({
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       <Button title="Close structured communication" onPress={onClose} />
-    </View>
+    </Box>
   );
 }

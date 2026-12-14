@@ -1,5 +1,6 @@
 import { useState, useRef, useLayoutEffect, useCallback } from "react";
-import { Platform, Text, TextInput, View } from "react-native";
+import { Platform } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { Action, ui } from "./ConnectUI";
 import { companyDate } from "./workDates";
@@ -97,7 +98,7 @@ export default function DeadlinePicker({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         {label} · {timezone}
       </Text>
@@ -128,7 +129,7 @@ export default function DeadlinePicker({
           style={ui.input}
         />
       )}
-      <View style={[ui.row, { flexWrap: "wrap" }]}>
+      <Box style={[ui.row, { flexWrap: "wrap" }]}>
         {Platform.OS !== "web" && (
           <>
             {!timeOnly && (
@@ -162,7 +163,7 @@ export default function DeadlinePicker({
             onPress={() => onChange({ date, time: time ? "" : "16:00" })}
           />
         )}
-      </View>
+      </Box>
       {mode &&
         (!pickerDisabled || (retainWhilePending && !disabled)) &&
         Platform.OS !== "web" && (
@@ -178,7 +179,7 @@ export default function DeadlinePicker({
         <Action title="Done with picker" onPress={() => setMode(null)} />
       )}
       {retainWhilePending && pendingChoice && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
             Selected {timeOnly ? pendingChoice.time : pendingChoice.date}
           </Text>
@@ -199,9 +200,9 @@ export default function DeadlinePicker({
               setMode(null);
             }}
           />
-        </View>
+        </Box>
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
-    </View>
+    </Box>
   );
 }

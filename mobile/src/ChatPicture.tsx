@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Image, Text, Box } from "./GluestackUI";
 import { File, Paths } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 import { chatMediaPath, type MessageImage } from "../../shared/communication/media";
@@ -40,7 +41,7 @@ export default function ChatPicture({ company, conversation, image, thumbnail }:
   }, [path, image.fileName]);
 
   return (
-    <View style={[styles.frame, thumbnail ? styles.thumbnail : styles.full]}>
+    <Box style={[styles.frame, thumbnail ? styles.thumbnail : styles.full]}>
       {uri && !failed ? (
         <Image
           accessibilityLabel="Shared image"
@@ -53,7 +54,7 @@ export default function ChatPicture({ company, conversation, image, thumbnail }:
       ) : (
         <Text style={styles.status}>{failed ? "Image preview unavailable" : "Loading image…"}</Text>
       )}
-    </View>
+    </Box>
   );
 }
 

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useWorkspace } from "./Workspace";
 import { useExecutionGuard, useExecutionRead } from "./execution";
@@ -75,7 +75,7 @@ export default function CalendarExport({
           {q.error || "Checking complete current calendar…"}
         </Text>
       ) : (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={ui.name}>
             {q.data!.tasks.length} deadlines · {q.data!.timezone}
           </Text>
@@ -108,7 +108,7 @@ export default function CalendarExport({
             disabled={!consent || busy}
             onPress={() => void share()}
           />
-        </View>
+        </Box>
       )}
       {!!error && (
         <Text accessibilityRole="alert" style={ui.error}>

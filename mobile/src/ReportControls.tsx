@@ -1,13 +1,8 @@
 import DeadlinePicker from "./DeadlinePicker";
 import { companyDate } from "./workDates";
 import { useState } from "react";
-import {
-  FlatList,
-  Text,
-  TextInput,
-  View,
-  type TextInputProps,
-} from "react-native";
+import { FlatList, type TextInputProps } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 export function ReportField({
@@ -56,7 +51,7 @@ export function ReportField({
     );
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>{label}</Text>
       <TextInput
         placeholderTextColor="#6b7588"
@@ -67,7 +62,7 @@ export function ReportField({
         editable={!disabled}
         style={ui.input}
       />
-    </View>
+    </Box>
   );
 }
 export function ReportChoice({
@@ -87,7 +82,7 @@ export function ReportChoice({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Action
         title={
           label +
@@ -121,6 +116,6 @@ export function ReportChoice({
           />
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }

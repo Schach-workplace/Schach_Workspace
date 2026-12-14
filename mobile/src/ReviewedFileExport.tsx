@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useWorkspace } from "./Workspace";
 import { useExecutionRead, useExecutionGuard } from "./execution";
@@ -87,7 +87,7 @@ export default function ReviewedFileExport<T extends object>({
           {q.error || "Checking current source access…"}
         </Text>
       ) : (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           {summarize(q.data).map((s, i) => (
             <Text key={i} style={ui.subtitle}>
               {s}
@@ -109,7 +109,7 @@ export default function ReviewedFileExport<T extends object>({
             disabled={!basis || reviewed !== basis || busy}
             onPress={() => void share()}
           />
-        </View>
+        </Box>
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </Sheet>

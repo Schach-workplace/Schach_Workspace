@@ -2,16 +2,8 @@ import KeyboardFrame from "./KeyboardFrame";
 import { FeedbackLayer } from "./FeedbackBanner";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { useState, type ReactNode } from "react";
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
+import { Modal, ScrollView, StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import { Avatar, Box, Button, Dialog, Text } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 // Dismiss and inline message controls stay text-style; every other action
 // renders as a visible button (iOS shows bare text otherwise).
@@ -56,12 +48,12 @@ export function Action({
   const plain = quiet ?? (!primary && !selected && isQuietAction(title));
   const unavailable = disabled || busy;
   return (
-    <Pressable
+    <Button
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityState={{ disabled: unavailable, selected, busy, expanded }}
-      disabled={unavailable}
+      isDisabled={unavailable}
       onPress={onPress}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
@@ -77,7 +69,7 @@ export function Action({
         focused && !unavailable && (primary ? ui.primaryFocus : ui.actionFocus),
       ]}
     >
-      <Text
+      <Button.Text
         style={[
           ui.actionText,
           !plain && !primary && !selected && ui.secondaryText,
@@ -88,23 +80,15 @@ export function Action({
         ]}
       >
         {title}
-      </Text>
-    </Pressable>
+      </Button.Text>
+    </Button>
   );
 }
 export function PersonAvatar({ name }: { name: string }) {
   return (
-    <View style={ui.avatar}>
-      <Text style={ui.avatarText}>
-        {name
-          .split(" ")
-          .filter(Boolean)
-          .slice(0, 2)
-          .map((n) => n[0])
-          .join("")
-          .toUpperCase()}
-      </Text>
-    </View>
+    <Avatar style={ui.avatar}>
+      <Avatar.FallbackText style={ui.avatarText}>{name}</Avatar.FallbackText>
+    </Avatar>
   );
 }
 export function Sheet({
@@ -134,10 +118,10 @@ export function Sheet({
 }) {
   const contents = (
     <>
-      <View style={[ui.header, ui.sheetHeader]}>
+      <Box layout="row" style={[ui.header, ui.sheetHeader]}>
         <Text style={[ui.title, ui.sheetTitle]} accessibilityRole="header">{title}</Text>
         <Action title="Close" disabled={busy} onPress={onClose} />
-      </View>
+      </Box>
       {scroll ? (
         <ScrollView
           keyboardDismissMode="on-drag"
@@ -149,39 +133,49 @@ export function Sheet({
           {children}
         </ScrollView>
       ) : (
-        <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
+        <Box style={[ui.sheetBody, { flex: 1 }]}>{children}</Box>
       )}
-      {footer && <View style={ui.sheetFooter}>{footer}</View>}
+      {footer && <Box style={ui.sheetFooter}>{footer}</Box>}
     </>
   );
+  if (compact) {
+    return (
+      <Dialog
+        isOpen={visible}
+        onClose={busy ? undefined : onClose}
+        isKeyboardDismissable={!busy}
+        closeOnOverlayClick={!busy}
+        useRNModal
+        animationPreset="slide"
+        style={ui.sheetBackdrop}
+      >
+        <Dialog.Backdrop style={StyleSheet.absoluteFill} accessible={false} />
+        <Dialog.Content accessibilityLabel={title} style={ui.compactSheet}>
+          <SafeAreaView edges={["bottom", "left", "right"]}>
+            {contents}
+            <FeedbackLayer sheet />
+          </SafeAreaView>
+        </Dialog.Content>
+      </Dialog>
+    );
+  }
   return (
     <Modal
       visible={visible}
-      animationType={compact ? "slide" : "none"}
-      transparent={compact}
-      presentationStyle={compact ? "overFullScreen" : "pageSheet"}
+      animationType="none"
+      presentationStyle="pageSheet"
       allowSwipeDismissal={swipeToDismiss && !busy}
       onDismiss={onDismiss}
       onRequestClose={() => {
         if (!busy) onClose();
       }}
     >
-      {compact ? (
-        <View style={ui.sheetBackdrop}>
-          <Pressable style={StyleSheet.absoluteFill} accessible={false} onPress={busy ? undefined : onClose} />
-          <SafeAreaView edges={["bottom", "left", "right"]} style={ui.compactSheet} accessibilityViewIsModal>
-            {contents}
-            <FeedbackLayer sheet />
-          </SafeAreaView>
-        </View>
-      ) : (
-        <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
-          <View style={ui.sheetContent}>
-            <KeyboardFrame enabled={keyboard}>{contents}</KeyboardFrame>
-            <FeedbackLayer sheet />
-          </View>
-        </SafeAreaView>
-      )}
+      <SafeAreaView style={ui.sheet} accessibilityViewIsModal>
+        <Box style={ui.sheetContent}>
+          <KeyboardFrame enabled={keyboard}>{contents}</KeyboardFrame>
+          <FeedbackLayer sheet />
+        </Box>
+      </SafeAreaView>
     </Modal>
   );
 }

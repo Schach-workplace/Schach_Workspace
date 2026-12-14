@@ -1,6 +1,7 @@
 import FinanceExport from "./FinanceExport";
 import { useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import {
@@ -68,7 +69,7 @@ export default function FinanceScreen() {
   return (
     <Page scroll={false} safeBottom>
       {!allowed ? (
-        <View>
+        <Box>
           <ScreenHeading title="Finance" />
           {ready ? (
             <EmptyState
@@ -80,7 +81,7 @@ export default function FinanceScreen() {
               Checking current finance access…
             </Text>
           )}
-        </View>
+        </Box>
       ) : (
         <>
           <FlatList
@@ -91,7 +92,7 @@ export default function FinanceScreen() {
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={
-              <View style={copyStyle.stack}>
+              <Box style={copyStyle.stack}>
                 <ScreenHeading
                   title="Budgets & expenses"
                   description="Track expenses from draft to payment."
@@ -134,7 +135,7 @@ export default function FinanceScreen() {
                   onPress={() => setShowFilters((value) => !value)}
                 />
                 {showFilters && (
-                  <View style={copyStyle.stack}>
+                  <Box style={copyStyle.stack}>
                     <FilterBar
                       label="Financial year"
                       value={year}
@@ -184,11 +185,11 @@ export default function FinanceScreen() {
                         }}
                       />
                     )}
-                  </View>
+                  </Box>
                 )}
                 <Surface>
                   <SectionHeading title="Finance tools" />
-                  <View style={ui.row}>
+                  <Box style={ui.row}>
                     {manageAllowed && (
                       <Action
                         title="Manage budgets and categories"
@@ -209,7 +210,7 @@ export default function FinanceScreen() {
                       disabled={!rows.length}
                       onPress={() => setExporting(true)}
                     />
-                  </View>
+                  </Box>
                 </Surface>
                 <SectionHeading title="Expenses" />
                 <Text
@@ -218,7 +219,7 @@ export default function FinanceScreen() {
                 >
                   {rows.length} matching authorized expenses
                 </Text>
-              </View>
+              </Box>
             }
             ListEmptyComponent={
               <EmptyState

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { confirmAction } from "./confirmAction";
 import { Action as Button, PersonAvatar, ui } from "./ConnectUI";
@@ -58,7 +58,7 @@ export default function ChatControls({
     }
   }
   return (
-    <View style={connectStyle.sheetSection}>
+    <Box style={connectStyle.sheetSection}>
       {message ? (
         <>
           <Text style={ui.subtitle}>
@@ -142,7 +142,7 @@ export default function ChatControls({
               }
             />
           )}
-          <View style={connectStyle.field}>
+          <Box style={connectStyle.field}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>
             <Text style={ui.subtitle}>Enter a future date, time and timezone offset.</Text>
             <TextInput
@@ -153,7 +153,7 @@ export default function ChatControls({
               value={remind}
               onChangeText={setRemind}
             />
-          </View>
+          </Box>
           <Button
             title="Save with private reminder"
             disabled={!remind}
@@ -184,14 +184,14 @@ export default function ChatControls({
                 : "New and returning participants can see messages sent after they join."}
           </Text>
           {members.map((m) => (
-            <View key={m.userId} style={[connectStyle.conversation, connectStyle.sheetSection]}>
-              <View style={ui.conversation}>
+            <Box key={m.userId} style={[connectStyle.conversation, connectStyle.sheetSection]}>
+              <Box style={ui.conversation}>
                 <PersonAvatar name={names[m.userId] ?? "Company member"} />
-                <View style={connectStyle.conversationText}>
+                <Box style={connectStyle.conversationText}>
                   <Text style={ui.name}>{names[m.userId] ?? "Company member"}</Text>
                   <Text style={ui.subtitle}>{m.role.charAt(0).toUpperCase() + m.role.slice(1)}</Text>
-                </View>
-              </View>
+                </Box>
+              </Box>
               {manage && conversation.kind !== "dm" && m.role !== "owner" && (
                 <>
                   <Button
@@ -229,12 +229,12 @@ export default function ChatControls({
                   )}
                 </>
               )}
-            </View>
+            </Box>
           ))}
           {manage && conversation.kind !== "dm" && (
             <>
               <Text accessibilityRole="header" style={ui.title}>Add participants</Text>
-              <View style={ui.row}>
+              <Box style={ui.row}>
                 {["member", "viewer", "moderator"].map((r) => (
                   <Button
                     key={r}
@@ -243,7 +243,7 @@ export default function ChatControls({
                     onPress={() => setRole(r)}
                   />
                 ))}
-              </View>
+              </Box>
               {w.work?.people
                 .filter(
                   (p) => p.active && !members.some((m) => m.userId === p.id),
@@ -326,6 +326,6 @@ export default function ChatControls({
           )}
         </>
       )}
-    </View>
+    </Box>
   );
 }

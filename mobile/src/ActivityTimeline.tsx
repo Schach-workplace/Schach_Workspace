@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { describeActivity } from "../../shared/taskActivity";
 import { mobileUI } from "./MobileUI";
 import { colors, leading, space, typeScale } from "./mobileTheme";
@@ -11,7 +12,7 @@ export default function ActivityTimeline({ entries, person, timezone }: {
   timezone: string;
 }) {
   return (
-    <View>
+    <Box>
       {entries.map((entry, index) => {
         const { label, detail } = describeActivity(entry.action, entry.detail);
         const actor = person(entry.userId);
@@ -19,20 +20,20 @@ export default function ActivityTimeline({ entries, person, timezone }: {
         const repeatsAction = displayDetail.replace(/\.$/, "").toLowerCase() === label.toLowerCase();
         const hasLaterRow = index < entries.length - 1;
         return (
-          <View key={entry.id} style={styles.row}>
-            <View style={styles.rail} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-              <View style={styles.dot} />
-              {hasLaterRow && <View style={styles.stem} />}
-            </View>
-            <View style={[styles.entry, hasLaterRow && styles.spacing]}>
+          <Box key={entry.id} style={styles.row}>
+            <Box style={styles.rail} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <Box style={styles.dot} />
+              {hasLaterRow && <Box style={styles.stem} />}
+            </Box>
+            <Box style={[styles.entry, hasLaterRow && styles.spacing]}>
               <Text style={styles.title}>{actor ? `${actor} ${label}` : label}</Text>
               <Text style={styles.date}>{formatWorkDate(entry.createdAt, timezone)}</Text>
               {!!displayDetail && !repeatsAction && <Text style={mobileUI.secondary}>{displayDetail}</Text>}
-            </View>
-          </View>
+            </Box>
+          </Box>
         );
       })}
-    </View>
+    </Box>
   );
 }
 

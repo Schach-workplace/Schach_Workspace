@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { client, NativeApiError } from "./client";
 import { Action, Sheet } from "./ConnectUI";
 import DeadlinePicker from "./DeadlinePicker";
@@ -226,7 +226,7 @@ function FinanceEditor({
         disabled={locked}
       />
       {editor.kind === "category" ? (
-        <View style={copy.stack}>
+        <Box style={copy.stack}>
           <ExecutionField
             label="Colour (hex)"
             value={color}
@@ -245,9 +245,9 @@ function FinanceEditor({
             disabled={locked}
             onPress={() => setReceiptRequired(!receiptRequired)}
           />
-        </View>
+        </Box>
       ) : (
-        <View style={copy.stack}>
+        <Box style={copy.stack}>
           <SectionHeading title="Budget period" />
           {fixedPeriod ? (
             <Text style={copy.text}>
@@ -324,7 +324,7 @@ function FinanceEditor({
               multiline
             />
           )}
-        </View>
+        </Box>
       )}
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       {reconcile ? (

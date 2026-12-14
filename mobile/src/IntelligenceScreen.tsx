@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import { ReportChoice } from "./ReportControls";
 import { useWorkspace } from "./Workspace";
@@ -49,7 +49,7 @@ export function IntelligenceHistory({ onOpen }: { onOpen: (id: string) => void }
   const history = useExecutionRead<{ jobs: IntelligenceJob[] }>("/intelligence/jobs");
   const jobs = history.ready ? history.data?.jobs ?? [] : [];
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ScreenHeading title="Local assistance history" />
       {history.error ? (
         <StatusNotice
@@ -81,7 +81,7 @@ export function IntelligenceHistory({ onOpen }: { onOpen: (id: string) => void }
           />
         );
       })}
-    </View>
+    </Box>
   );
 }
 
@@ -416,7 +416,7 @@ export default function IntelligenceScreen({
     </>
   );
   return (
-    <View style={{ gap: 12 }}>
+    <Box style={{ gap: 12 }}>
       <ScreenHeading
         title={initialJob ? "Local assistance result" : "Local assistance"}
         description={
@@ -543,6 +543,6 @@ export default function IntelligenceScreen({
         Continue manually using the existing conversation, task, finance or
         report tools.
       </Text>
-    </View>
+    </Box>
   );
 }

@@ -1,7 +1,8 @@
 import { capacityValid, type CapacityDraft } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
 import { useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import {
   sessionEffectCopy,
@@ -30,7 +31,7 @@ export function PeopleField({
 }) {
   const [focused, setFocused] = useState(false);
   return (
-    <View style={{ gap: space.xs, paddingVertical: space.xs }}>
+    <Box style={{ gap: space.xs, paddingVertical: space.xs }}>
       <Text
         style={{
           color: colors.text,
@@ -64,7 +65,7 @@ export function PeopleField({
           disabled && { backgroundColor: colors.surfaceMuted },
         ]}
       />
-    </View>
+    </Box>
   );
 }
 export function PeopleChoice({
@@ -85,7 +86,7 @@ export function PeopleChoice({
   const [triggerHeight, setTriggerHeight] = useState(0);
   return (
     <>
-      <View
+      <Box
         onLayout={(e) => {
           if (!disabled) setTriggerHeight(e.nativeEvent.layout.height);
         }}
@@ -111,7 +112,7 @@ export function PeopleChoice({
             setOpen(true);
           }}
         />
-      </View>
+      </Box>
       {open && (
         <Sheet title={label} scroll={false} onClose={() => setOpen(false)}>
           <PeopleField
@@ -119,7 +120,7 @@ export function PeopleChoice({
             value={query}
             onChange={setQuery}
           />
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <PeopleProjection current={!disabled}>
               <FlatList
                 data={options.filter((o) =>
@@ -148,7 +149,7 @@ export function PeopleChoice({
                 Checking current options…
               </Text>
             )}
-          </View>
+          </Box>
         </Sheet>
       )}
     </>
@@ -170,7 +171,7 @@ export function PeopleMembershipFields({
   const set = (k: keyof MembershipDefaults, v: string | number) =>
     onChange({ ...value, [k]: v });
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <PeopleChoice
         label="Company role"
         value={value.role}
@@ -229,7 +230,7 @@ export function PeopleMembershipFields({
           Enter complete weekly hours from 0 to 168.
         </Text>
       )}
-    </View>
+    </Box>
   );
 }
 export function SessionEffect({ effect }: { effect?: Effect }) {

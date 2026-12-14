@@ -8,7 +8,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useRef, useState, useEffectEvent } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { client, NativeApiError } from "./client";
@@ -234,7 +235,7 @@ export default function AttentionInbox({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {sourceTaskId ? (
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Task blockers
@@ -243,7 +244,7 @@ export default function AttentionInbox({
         <>
           <ScreenHeading title="Inbox" />
           <MyInvitations />
-          <View style={inboxStyles.views}>
+          <Box style={inboxStyles.views}>
             {inboxViews.map(({ value, label }) => (
               <Action
                 key={value}
@@ -256,15 +257,15 @@ export default function AttentionInbox({
                 }}
               />
             ))}
-          </View>
+          </Box>
           {tab === "notifications" && <WorkspaceUpdates />}
           {tab === "chat" && <ChatUpdates />}
         </>
       )}
       {showActions && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           {!sourceTaskId && (
-            <View style={ui.row}>
+            <Box style={ui.row}>
               <FilterBar
                 label="Status"
                 value={state}
@@ -286,7 +287,7 @@ export default function AttentionInbox({
                   setDecisions(!decisions);
                 }}
               />
-            </View>
+            </Box>
           )}
           {!items && (
             <StatusNotice
@@ -326,7 +327,7 @@ export default function AttentionInbox({
                 onPress={() => open(i)}
               />
               {i.actions.length > 0 && (
-                <View style={ui.row}>
+                <Box style={ui.row}>
                   {(i.actions as AttentionTransitionInput["action"][]).map(
                     (a) => (
                       <Action
@@ -342,7 +343,7 @@ export default function AttentionInbox({
                       />
                     ),
                   )}
-                </View>
+                </Box>
               )}
             </Surface>
           ))}
@@ -380,9 +381,9 @@ export default function AttentionInbox({
               }}
             />
           )}
-        </View>
+        </Box>
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -446,8 +447,8 @@ function WorkspaceUpdates() {
     }
   }
   return (
-    <View style={inboxStyles.section}>
-      <View style={inboxStyles.toolbar}>
+    <Box style={inboxStyles.section}>
+      <Box style={inboxStyles.toolbar}>
         <Action
           title="All"
           selected={filter === "all"}
@@ -468,10 +469,10 @@ function WorkspaceUpdates() {
             onPress={() => void open()}
           />
         )}
-      </View>
+      </Box>
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       {shown.length ? (
-        <View style={inboxStyles.feed}>
+        <Box style={inboxStyles.feed}>
           {shown.map((row, index) => {
             const destination = row.expenseId
               ? "expense"
@@ -499,7 +500,7 @@ function WorkspaceUpdates() {
               />
             );
           })}
-        </View>
+        </Box>
       ) : (
         <EmptyState
           title={
@@ -512,7 +513,7 @@ function WorkspaceUpdates() {
           }
         />
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -571,9 +572,9 @@ function ChatUpdates() {
     );
   }
   return (
-    <View style={inboxStyles.section}>
+    <Box style={inboxStyles.section}>
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-      <View style={inboxStyles.feed}>
+      <Box style={inboxStyles.feed}>
         {events.map((event, index) => {
           const conversation = w.conversations.find(
             (entry) => entry.id === event.conversationId,
@@ -597,8 +598,8 @@ function ChatUpdates() {
             />
           );
         })}
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 }
 
@@ -633,16 +634,16 @@ function InboxUpdateRow({
   ];
   const content = (
     <>
-      <View style={inboxStyles.marker} importantForAccessibility="no">
-        {!read && <View style={inboxStyles.unreadDot} />}
-      </View>
-      <View style={inboxStyles.updateText}>
+      <Box style={inboxStyles.marker} importantForAccessibility="no">
+        {!read && <Box style={inboxStyles.unreadDot} />}
+      </Box>
+      <Box style={inboxStyles.updateText}>
         <Text style={[mobileUI.recordTitle, !read && inboxStyles.unreadTitle]}>
           {title}
         </Text>
         {!!body && <Text style={copyStyle.text}>{body}</Text>}
         {!!time && <Text style={inboxStyles.timestamp}>{time}</Text>}
-      </View>
+      </Box>
       {!!onPress && (
         <Text
           accessible={false}
@@ -656,9 +657,9 @@ function InboxUpdateRow({
   );
   if (!onPress)
     return (
-      <View accessible accessibilityLabel={label} style={rowStyle}>
+      <Box accessible accessibilityLabel={label} style={rowStyle}>
         {content}
-      </View>
+      </Box>
     );
   return (
     <Pressable
@@ -844,7 +845,7 @@ function AttentionAction({
             Inbox state only. Business approval uses the source workflow.
           </Text>
           {(action === "route" || action === "resolve") && (
-            <View style={inboxStyles.field}>
+            <Box style={inboxStyles.field}>
               <Text style={mobileUI.filterLabel}>
                 {action === "route" ? "Routing reason" : "Resolution reason"}
               </Text>
@@ -858,7 +859,7 @@ function AttentionAction({
                 editable={!locked}
                 onChangeText={(reason) => change({ reason })}
               />
-            </View>
+            </Box>
           )}
           {action === "route" && (
             <PersonPicker

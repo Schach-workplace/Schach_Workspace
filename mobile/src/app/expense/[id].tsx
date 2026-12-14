@@ -4,7 +4,7 @@ import {
   useFocusEffect,
 } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text } from "react-native";
+import { Text } from "../../GluestackUI";
 import { Page, useWorkspace, type NativeExpense } from "../../Workspace";
 import ExpenseDecision from "../../ExpenseDecision";
 import { copy as copyStyle } from "../../copy";

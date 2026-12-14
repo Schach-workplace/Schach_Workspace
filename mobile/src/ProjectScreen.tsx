@@ -8,7 +8,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useEffect, useEffectEvent, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Box, ProgressBar, Text } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -123,7 +124,7 @@ export default function ProjectScreen({ id }: { id: string }) {
         />
       )}
       {q.ready && project?.id === id && (
-        <View style={mobileUI.surface} testID="project-work">
+        <Box style={mobileUI.surface} testID="project-work">
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Project work</Text>
           {tasks.length ? tasks.map((task) => {
             const status = task.status ? taskStatus(task.status) : undefined;
@@ -135,7 +136,7 @@ export default function ProjectScreen({ id }: { id: string }) {
                 onPress={() => router.push({ pathname: "/task/[id]", params: { id: task.id, company: w.company } })} />
             );
           }) : <Text style={mobileUI.secondary}>No visible tasks are linked to this project yet.</Text>}
-        </View>
+        </Box>
       )}
     </Page>
   );
@@ -150,36 +151,38 @@ function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSche
   const rate = summary.total ? Math.round(100 * summary.accepted / summary.total) : undefined;
   const delivered = `${summary.accepted} of ${summary.total} ${summary.total === 1 ? "task" : "tasks"} accepted`;
   return (
-    <View style={mobileUI.surface} testID="project-delivery">
-      <View style={projectStyles.headingRow}>
+    <Box style={mobileUI.surface} testID="project-delivery">
+      <Box style={projectStyles.headingRow}>
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Delivery</Text>
         {status && <StatusBadge label={status.label} tone={status.tone} />}
-      </View>
+      </Box>
       {rate !== undefined ? (
-        <View accessible accessibilityLabel={`${delivered}, ${rate} percent`} style={projectStyles.progress}>
+        <Box accessible accessibilityLabel={`${delivered}, ${rate} percent`} style={projectStyles.progress}>
           <Text style={projectStyles.rate}>{rate}%</Text>
           <Text style={mobileUI.secondary}>{delivered}</Text>
-          <View style={projectStyles.track}>
-            <View style={[projectStyles.fill, { width: `${rate}%` }, summary.accepted === summary.total && projectStyles.complete]} />
-          </View>
-        </View>
+          <ProgressBar
+            value={rate}
+            style={projectStyles.track}
+            fillStyle={[projectStyles.fill, summary.accepted === summary.total && projectStyles.complete]}
+          />
+        </Box>
       ) : <Text style={mobileUI.secondary}>No visible tasks to measure yet.</Text>}
-      <View style={projectStyles.facts}>
+      <Box style={projectStyles.facts}>
         <ProjectFact label="Target date" value={project.dueDate ? formatWorkDate(project.dueDate) : "No target date"} />
         {!!owner && <ProjectFact label="Owner" value={owner} />}
         {!!department && <ProjectFact label="Department" value={department} />}
-      </View>
+      </Box>
       <Action title="Review project schedule" onPress={onSchedule} />
-    </View>
+    </Box>
   );
 }
 
 function ProjectFact({ label, value }: { label: string; value: string }) {
   return (
-    <View style={projectStyles.fact} accessible accessibilityLabel={`${label}, ${value}`}>
+    <Box style={projectStyles.fact} accessible accessibilityLabel={`${label}, ${value}`}>
       <Text style={mobileUI.filterLabel}>{label}</Text>
       <Text style={mobileUI.recordTitle}>{value}</Text>
-    </View>
+    </Box>
   );
 }
 
@@ -229,7 +232,7 @@ function ProjectDefaults({
   const action = useExecutionMutation("project-defaults:" + project.id);
   const locked = action.busy || !!action.attempt;
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         Editing inspected project version {version}. Defaults are reviewed for
         new tasks.
@@ -330,7 +333,7 @@ function ProjectDefaults({
         }
       />
       <ExecutionAttempt action={action} />
-    </View>
+    </Box>
   );
 }
 function NativeMilestones({
@@ -360,7 +363,7 @@ function NativeMilestones({
     false,
   );
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <SectionHeading
         title="Project milestones"
       />
@@ -418,7 +421,7 @@ function NativeMilestones({
           )}
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }
 function MilestoneForm({
@@ -491,7 +494,7 @@ function MilestoneForm({
   const [reason, setReason] = useRamInput(form, "reason", "");
   const locked = action.busy || !!action.attempt;
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {!sourceReady && (
         <Text style={copyStyle.text}>
           Checking current project access. Save becomes available after the
@@ -680,7 +683,7 @@ function MilestoneForm({
         }}
       />
       <ExecutionAttempt action={action} />
-    </View>
+    </Box>
   );
 }
 function MilestoneDetail({
@@ -783,7 +786,7 @@ function MilestoneDetail({
     q.retry();
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ExecutionStatus query={q} />
       {m && (
         <>
@@ -792,25 +795,25 @@ function MilestoneDetail({
             description={m.description}
           />
           <Surface>
-            <View style={projectStyles.headingRow}>
+            <Box style={projectStyles.headingRow}>
               {badge && <StatusBadge label={badge.label} tone={badge.tone} />}
               <Text style={mobileUI.secondary}>Criteria version {m.criteriaVersion}</Text>
-            </View>
-            <View style={projectStyles.facts}>
+            </Box>
+            <Box style={projectStyles.facts}>
               <ProjectFact label="Original deadline" value={formatWorkDate(
                 m.originalDueAt || m.originalDueDate || "", m.originalDueTimezone || w.work?.company.timezone,
               ) || "No deadline"} />
               <ProjectFact label="Current deadline" value={taskDueLabel(m, w.work?.company.timezone ?? "UTC")} />
               <ProjectFact label="Owner" value={w.work?.people.find((person) => person.id === m.ownerId)?.name ?? "Assigned owner"} />
               <ProjectFact label="Independent reviewer" value={w.work?.people.find((person) => person.id === m.reviewerId)?.name ?? "Assigned reviewer"} />
-            </View>
+            </Box>
           </Surface>
           {!m.basisCurrent && (
             <Text accessibilityRole="alert">{m.basisNotice}</Text>
           )}
           <SectionHeading title="Acceptance criteria" />
           {m.criteria.map((c) => (
-            <View key={c.id} style={mobileUI.surface}>
+            <Box key={c.id} style={mobileUI.surface}>
               <Text style={copyStyle.text}>{c.text}</Text>
               {m.canSubmit && !action.attempt && (
                 <ExecutionField
@@ -821,7 +824,7 @@ function MilestoneDetail({
                   multiline
                 />
               )}
-            </View>
+            </Box>
           ))}
           {!!m.taskIds.length && (
             <SectionHeading title="Selected task evidence" />
@@ -952,7 +955,7 @@ function MilestoneDetail({
             <SectionHeading title="Acceptance history" />
           )}
           {m.acceptances.map((a) => (
-            <View key={a.id} style={mobileUI.surface}>
+            <Box key={a.id} style={mobileUI.surface}>
               <Text style={mobileUI.recordTitle}>
                 Accepted {formatWorkDate(a.createdAt, w.work?.company.timezone)}
               </Text>
@@ -967,7 +970,7 @@ function MilestoneDetail({
               <Text style={copyStyle.text}>
                 Task versions: {a.tasks.map((t) => t.version).join(", ")}
               </Text>
-            </View>
+            </Box>
           ))}
           {editing && (
             <Sheet
@@ -989,6 +992,6 @@ function MilestoneDetail({
       )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
       <ExecutionAttempt action={action} />
-    </View>
+    </Box>
   );
 }

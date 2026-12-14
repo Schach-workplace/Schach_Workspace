@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Action } from "./ConnectUI";
 import { useWorkspace } from "./Workspace";
@@ -103,7 +103,7 @@ export default function IntelligenceResult({
       />
     ));
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {result.limitations.map((text, i) => (
         <Text key={i}>{text}</Text>
       ))}
@@ -111,13 +111,13 @@ export default function IntelligenceResult({
       {result.operation === "transcript" && (
         <>
           {result.segments.slice(page * 40, (page + 1) * 40).map((s, i) => (
-            <View key={i}>
+            <Box key={i}>
               <Text style={copyStyle.text}>
                 {(s.startMs / 1000).toFixed(1)}–{(s.endMs / 1000).toFixed(1)}s:{" "}
                 {s.text}
               </Text>
               {citations([s.sourceKey])}
-            </View>
+            </Box>
           ))}
           <Action
             title="Previous segments"
@@ -137,23 +137,23 @@ export default function IntelligenceResult({
       )}
       {result.operation === "summary" &&
         result.claims.map((c, i) => (
-          <View key={i}>
+          <Box key={i}>
             <Text style={copyStyle.text}>
               {c.text} · {c.confidence}
             </Text>
             {citations(c.sourceKeys)}
-          </View>
+          </Box>
         ))}
       {result.operation === "report_explanation" &&
         result.items.map((item, i) => (
-          <View key={i}>
+          <Box key={i}>
             <Text style={copyStyle.text}>{item.text}</Text>
             {citations(item.sourceKeys)}
-          </View>
+          </Box>
         ))}
       {result.operation === "action_draft" &&
         result.candidates.map((candidate, i) => (
-          <View key={i}>
+          <Box key={i}>
             <Text style={copyStyle.text}>{candidate.title}</Text>
             <Text style={copyStyle.text}>{candidate.description}</Text>
             <Text style={copyStyle.text}>
@@ -168,13 +168,13 @@ export default function IntelligenceResult({
               }
               onPress={() => onReview(i, candidate.kind)}
             />
-          </View>
+          </Box>
         ))}
       {job.publication?.allowed === false && (
         <Text style={copyStyle.text}>
           This selection combines private conversations and is read-only.
         </Text>
       )}
-    </View>
+    </Box>
   );
 }

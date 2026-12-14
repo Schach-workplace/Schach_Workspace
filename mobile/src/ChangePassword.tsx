@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
@@ -61,7 +62,7 @@ export default function ChangePassword() {
   }
 
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
         Password
       </Text>
@@ -69,7 +70,7 @@ export default function ChangePassword() {
         Changing your password keeps this device signed in and signs out your
         other devices.
       </Text>
-      <View style={passwordStyles.field}>
+      <Box style={passwordStyles.field}>
         <Text style={passwordStyles.label}>Current password</Text>
         <PasswordInput
           accessibilityLabel="Current password"
@@ -83,8 +84,8 @@ export default function ChangePassword() {
             setDone(false);
           }}
         />
-      </View>
-      <View style={passwordStyles.field}>
+      </Box>
+      <Box style={passwordStyles.field}>
         <Text style={passwordStyles.label}>New password</Text>
         <Text style={mobileUI.secondary}>{passwordRequirement}</Text>
         <PasswordInput
@@ -97,8 +98,8 @@ export default function ChangePassword() {
           value={next}
           onChangeText={setNext}
         />
-      </View>
-      <View style={passwordStyles.field}>
+      </Box>
+      <Box style={passwordStyles.field}>
         <Text style={passwordStyles.label}>Repeat new password</Text>
         <PasswordInput
           accessibilityLabel="Repeat new password"
@@ -111,7 +112,7 @@ export default function ChangePassword() {
           returnKeyType="go"
           onSubmitEditing={() => void submit()}
         />
-      </View>
+      </Box>
       {!!next && !!problem && current && (
         <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
           {problem}
@@ -142,7 +143,7 @@ export default function ChangePassword() {
           Password changed. Your other devices were signed out.
         </Text>
       )}
-    </View>
+    </Box>
   );
 }
 

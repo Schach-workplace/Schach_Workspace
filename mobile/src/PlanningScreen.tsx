@@ -8,7 +8,8 @@ import {
 } from "./MobileUI";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -123,7 +124,7 @@ export default function PlanningScreen() {
         data={tasks.ready ? (tasks.data?.tasks ?? []) : []}
         keyExtractor={(t) => t.id}
         ListHeaderComponent={
-          <View
+          <Box
             style={{
               gap: 12,
               minHeight: sourcePending ? currentGeometry.header : 0,
@@ -160,7 +161,7 @@ export default function PlanningScreen() {
                     .join(" · ")}
                 </Text>
               )}
-              <View style={ui.row}>
+              <Box style={ui.row}>
                 <Action
                   title={
                     showFilters
@@ -170,7 +171,7 @@ export default function PlanningScreen() {
                   expanded={showFilters}
                   onPress={() => setShowFilters((open) => !open)}
                 />
-              </View>
+              </Box>
               {showFilters && (
                 <>
                   <DeadlinePicker
@@ -203,7 +204,7 @@ export default function PlanningScreen() {
                     onPress={() => change("ownerId", "")}
                   />
                   <Text style={copyStyle.text}>Planning department</Text>
-                  <View style={ui.row}>
+                  <Box style={ui.row}>
                     <Action
                       title="All departments"
                       onPress={() => change("departmentId", "")}
@@ -216,7 +217,7 @@ export default function PlanningScreen() {
                         onPress={() => change("departmentId", d.id)}
                       />
                     ))}
-                  </View>
+                  </Box>
                 </>
               )}
             </Surface>
@@ -241,7 +242,7 @@ export default function PlanningScreen() {
                     {view.coverage.missingOwner} missing owners ·{" "}
                     {view.coverage.invalidNumeric} invalid effort inputs.
                   </Text>
-                  <View style={ui.row}>
+                  <Box style={ui.row}>
                     {(["undated", "invalid", "zero_estimate"] as const).map(
                       (category) => (
                         <Action
@@ -254,7 +255,7 @@ export default function PlanningScreen() {
                         />
                       ),
                     )}
-                  </View>
+                  </Box>
                   <IntelligenceLauncher
                     label="Explain selected planning facts"
                     operation="report_explanation"
@@ -272,7 +273,7 @@ export default function PlanningScreen() {
                   />
                 </Surface>
                 {view.weeks.map((week) => (
-                  <View key={week.from} style={mobileUI.surface}>
+                  <Box key={week.from} style={mobileUI.surface}>
                     <SectionHeading
                       title={`${formatWorkDate(week.from)} – ${formatWorkDate(week.to)}`}
                     />
@@ -283,7 +284,7 @@ export default function PlanningScreen() {
                       Visible effort: {week.remainingHours} h
                     </Text>
                     {week.people.map((p) => (
-                      <View key={p.id} style={mobileUI.recordBody}>
+                      <Box key={p.id} style={mobileUI.recordBody}>
                         <Text style={copyStyle.text}>
                           {p.name} · Recorded capacity {p.recordedCapacity} h ·
                           Remaining {p.remainingHours} h ·{" "}
@@ -300,7 +301,7 @@ export default function PlanningScreen() {
                             setReview(false);
                           }}
                         />
-                      </View>
+                      </Box>
                     ))}
                     <Action
                       title="Inspect week"
@@ -309,11 +310,11 @@ export default function PlanningScreen() {
                         setReview(false);
                       }}
                     />
-                  </View>
+                  </Box>
                 ))}
                 {warnings.ready &&
                   warnings.data?.warnings.map((warning, i) => (
-                    <View key={i} style={mobileUI.surface}>
+                    <Box key={i} style={mobileUI.surface}>
                       <Text style={copyStyle.text}>{warning.description}</Text>
                       <Action
                         title="Inspect warning work"
@@ -322,7 +323,7 @@ export default function PlanningScreen() {
                           setReview(false);
                         }}
                       />
-                    </View>
+                    </Box>
                   ))}
                 {!!warnings.error && (
                   <StatusNotice
@@ -384,10 +385,10 @@ export default function PlanningScreen() {
                 )}
               </>
             )}
-          </View>
+          </Box>
         }
         renderItem={({ item: t }) => (
-          <View style={mobileUI.surface}>
+          <Box style={mobileUI.surface}>
             <Action
               title={t.title}
               onPress={() =>
@@ -412,7 +413,7 @@ export default function PlanningScreen() {
                 setReview(false);
               }}
             />
-          </View>
+          </Box>
         )}
         ListEmptyComponent={
           drill && tasks.ready ? (

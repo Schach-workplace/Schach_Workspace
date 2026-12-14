@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { styles, useWorkspace } from "./Workspace";
 import { Sheet, Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
@@ -237,7 +238,7 @@ export default function FinanceReconciliation({
         data={q.data?.items ?? []}
         keyExtractor={(i) => i.row.id}
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <Text style={copyStyle.text}>
               Review full matches and discrepancies. Debits are negative;
               statement imports remain separate from expense payments.
@@ -275,10 +276,10 @@ export default function FinanceReconciliation({
               <Text style={copyStyle.text}>Checking current bank access…</Text>
             )}
             <Text accessibilityRole="alert">{q.error}</Text>
-          </View>
+          </Box>
         }
         renderItem={({ item }) => (
-          <View style={styles.message}>
+          <Box style={styles.message}>
             <Text style={copyStyle.text}>
               Record {item.row.recordOrdinal} · {item.row.bookedDate} ·{" "}
               {formatExactMoney(item.row.signedAmountMinor, item.row.currency)}
@@ -290,7 +291,7 @@ export default function FinanceReconciliation({
             {q.data?.allocations
               .filter((a) => a.rowId === item.row.id)
               .map((a) => (
-                <View key={a.id}>
+                <Box key={a.id}>
                   <Text style={copyStyle.text}>
                     {a.active
                       ? "Active full association"
@@ -303,9 +304,9 @@ export default function FinanceReconciliation({
                       onPress={() => setAllocation(a.id)}
                     />
                   )}
-                </View>
+                </Box>
               ))}
-          </View>
+          </Box>
         )}
       />
       {chosen && (

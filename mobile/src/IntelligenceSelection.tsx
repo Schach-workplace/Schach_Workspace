@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import type { IntelligenceSourceRequest } from "./intelligenceClient";
 import {
@@ -22,7 +22,7 @@ export default function IntelligenceSelection({
   disabled?: boolean;
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         Explicit selected sources ({selected.length}/50)
       </Text>
@@ -51,6 +51,6 @@ export default function IntelligenceSelection({
           }
         />
       ))}
-    </View>
+    </Box>
   );
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Box } from "./GluestackUI";
 // Retain actual measured layout, never fetched strings or descendants, while pending.
 export default function PeopleProjection({
   current,
@@ -10,7 +10,7 @@ export default function PeopleProjection({
 }) {
   const [height, setHeight] = useState(0);
   return (
-    <View
+    <Box
       onLayout={(event) => {
         if (current) setHeight(event.nativeEvent.layout.height);
       }}
@@ -19,6 +19,6 @@ export default function PeopleProjection({
       style={{ minHeight: current ? undefined : height }}
     >
       {current ? children : null}
-    </View>
+    </Box>
   );
 }

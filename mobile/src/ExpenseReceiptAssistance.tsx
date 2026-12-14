@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type NativeExpense } from "./Workspace";
 import { Action } from "./ConnectUI";
@@ -46,7 +46,7 @@ export default function ExpenseReceiptAssistance({
   const current = q.data?.expense;
   const exists = current?.receipts.some((r) => r.id === receiptId);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {q.ready && exists && (
         <>
           <Text style={copyStyle.text}>
@@ -141,6 +141,6 @@ export default function ExpenseReceiptAssistance({
       <Text accessibilityRole="alert">
         {assess.error || extract.error || q.error}
       </Text>
-    </View>
+    </Box>
   );
 }

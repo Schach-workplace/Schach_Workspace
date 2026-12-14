@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { EmptyState, FilterBar, ScreenHeading, StatusNotice } from "./MobileUI";
@@ -195,11 +196,11 @@ export default function ModuleDirectory({
       terms.every((term) => text.includes(term));
   });
   return (
-    <View style={s.directory}>
+    <Box style={s.directory}>
       <ScreenHeading title="Explore your workspace" />
-      <View style={s.searchBlock}>
+      <Box style={s.searchBlock}>
         <Text style={s.groupTitle}>Find a module</Text>
-        <View style={s.searchRow}>
+        <Box style={s.searchRow}>
           <TextInput
             testID="more-module-search"
             placeholderTextColor={colors.secondary}
@@ -216,8 +217,8 @@ export default function ModuleDirectory({
           {!!query && (
             <Action title="Clear search" onPress={() => setQuery("")} />
           )}
-        </View>
-      </View>
+        </Box>
+      </Box>
       {workReady && (
         <FilterBar
           tabs
@@ -253,13 +254,13 @@ export default function ModuleDirectory({
         groups
           .filter((group) => entries.some((entry) => entry.group === group))
           .map((group) => (
-            <View key={group} style={s.group}>
+            <Box key={group} style={s.group}>
               {(activeCategory === "All" || terms.length > 0) && (
                 <Text accessibilityRole="header" style={s.groupTitle}>
                   {group}
                 </Text>
               )}
-              <View style={s.card}>
+              <Box style={s.card}>
                 {entries
                   .filter((e) => e.group === group)
                   .map((entry, index) => (
@@ -279,20 +280,20 @@ export default function ModuleDirectory({
                         pressed && s.pressed,
                       ]}
                     >
-                      <View style={s.rowBody}>
+                      <Box style={s.rowBody}>
                         <Text style={s.rowTitle}>{entry.title}</Text>
                         <Text style={s.description}>{entry.description}</Text>
-                      </View>
+                      </Box>
                       <Text style={s.chevron} accessible={false}>
                         ›
                       </Text>
                     </Pressable>
                   ))}
-              </View>
-            </View>
+              </Box>
+            </Box>
           ))
       )}
-    </View>
+    </Box>
   );
 }
 const s = StyleSheet.create({

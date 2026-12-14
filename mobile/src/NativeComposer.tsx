@@ -11,7 +11,8 @@ import {
   subscribeDraft,
   type DraftScope,
 } from "./conversationDrafts";
-import { Image, Keyboard, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Keyboard, ScrollView } from "react-native";
+import { Image, Pressable, Text, TextInput, Box } from "./GluestackUI";
 import * as Crypto from "expo-crypto";
 import { Action, PersonAvatar, ui } from "./ConnectUI";
 import type { Member } from "./ChatControls";
@@ -152,9 +153,9 @@ export default function NativeComposer({
     }
   }
   return (
-    <View style={[ui.composer, connectStyle.composerGroup]}>
+    <Box style={[ui.composer, connectStyle.composerGroup]}>
       {reply && (
-        <View style={ui.quote}>
+        <Box style={ui.quote}>
           <Text numberOfLines={2} style={ui.subtitle}>
             Reply to {reply.body}
           </Text>
@@ -165,7 +166,7 @@ export default function NativeComposer({
               onPress={onClearReply}
             />
           )}
-        </View>
+        </Box>
       )}
       {(suggestions.length > 0 || suggestEveryone) && (
         <ScrollView
@@ -182,9 +183,9 @@ export default function NativeComposer({
               style={({ pressed }) => [connectStyle.mentionOption, pressed && ui.pressed]}
               onPress={() => chooseMention(name, id)}
             >
-              <View accessible={false} importantForAccessibility="no-hide-descendants">
+              <Box accessible={false} importantForAccessibility="no-hide-descendants">
                 <PersonAvatar name={name} />
-              </View>
+              </Box>
               <Text style={ui.name}>{name}</Text>
             </Pressable>
           ))}
@@ -211,7 +212,7 @@ export default function NativeComposer({
           {pending && " Your message is waiting for confirmation."}
         </Text>
       )}
-      <View style={connectStyle.composerRow}>
+      <Box style={connectStyle.composerRow}>
         {onMedia && (
           <Pressable
             accessibilityRole="button"
@@ -262,7 +263,7 @@ export default function NativeComposer({
           disabled={disabled || busy || !draft.trim()}
           onPress={() => void send()}
         />
-      </View>
+      </Box>
       {pending && !busy && (
         <Action
           title="Return to draft"
@@ -271,6 +272,6 @@ export default function NativeComposer({
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }

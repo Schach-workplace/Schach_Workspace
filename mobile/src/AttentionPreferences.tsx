@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import type { AttentionPreference } from "../../shared/attention/types";
 import { client, NativeApiError } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -112,7 +112,7 @@ export default function AttentionPreferences({
     label: string,
     key: "workingStart" | "workingEnd" | "quietStart" | "quietEnd",
   ) => (
-    <View>
+    <Box>
       <Text style={mobileUI.filterLabel}>{label}</Text>
       <TextInput
         style={ui.input}
@@ -124,7 +124,7 @@ export default function AttentionPreferences({
         editable={!busy}
         onChangeText={(value) => update({ [key]: value })}
       />
-    </View>
+    </Box>
   );
 
   return (
@@ -159,7 +159,7 @@ export default function AttentionPreferences({
           {preferences.workingHoursEnabled && (
             <>
               <Text style={mobileUI.filterLabel}>Working weekdays</Text>
-              <View style={ui.row}>
+              <Box style={ui.row}>
                 {week.map((day, index) => {
                   const number = index + 1;
                   const selected = preferences.workingDays.includes(number);
@@ -181,7 +181,7 @@ export default function AttentionPreferences({
                     />
                   );
                 })}
-              </View>
+              </Box>
               {clock("Working hours start", "workingStart")}
               {clock("Working hours end", "workingEnd")}
             </>

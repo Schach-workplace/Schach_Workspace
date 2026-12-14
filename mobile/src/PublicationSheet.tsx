@@ -4,7 +4,7 @@ import PersonPicker from "./PersonPicker";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
 import { useState, useRef, useEffect, useLayoutEffect } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import { client } from "./client";
@@ -342,7 +342,7 @@ export default function Publication({
     w.work?.people.find((p) => p.id === id)?.name ?? "Company member";
   const taskReady = mode !== "task" || !!dueDate;
   return (
-    <View style={styles.message}>
+    <Box style={styles.message}>
       <Text style={styles.heading}>
         {only ? "Create task from message" : "Publish selected work"} · revision{" "}
         {source.revision}
@@ -485,7 +485,7 @@ export default function Publication({
         </>
       )}
       {!!(preview && only) && (
-        <View accessibilityLabel="Task disclosure">
+        <Box accessibilityLabel="Task disclosure">
           <Text style={copyStyle.text}>{preview.notice}</Text>
           {existing ? (
             <>
@@ -532,7 +532,7 @@ export default function Publication({
             disabled={locked}
             onPress={() => setAck(true)}
           />
-        </View>
+        </Box>
       )}
       {!!(pending && !preview && only) && (
         <Text style={copyStyle.text}>
@@ -586,6 +586,6 @@ export default function Publication({
         onPress={() => void perform(true)}
       />
       <Button title="Close publication" onPress={onClose} />
-    </View>
+    </Box>
   );
 }

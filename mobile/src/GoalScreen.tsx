@@ -1,6 +1,7 @@
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useState } from "react";
-import { Text, View, FlatList } from "react-native";
+import { FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -64,7 +65,7 @@ export default function GoalScreen({ id }: { id: string }) {
         keyExtractor={(m) => m.id}
         contentContainerStyle={mobileUI.listContent}
         ListHeaderComponent={
-          <View style={{ gap: 12 }}>
+          <Box style={{ gap: 12 }}>
             <IntelligenceLauncher
               label="Explain selected goal facts"
               operation="report_explanation"
@@ -172,7 +173,7 @@ export default function GoalScreen({ id }: { id: string }) {
               title="Measurement history"
               description="Corrections retain the original metric definition and recording history."
             />
-          </View>
+          </Box>
         }
         ListEmptyComponent={
           history.error ? (
@@ -213,7 +214,7 @@ export default function GoalScreen({ id }: { id: string }) {
               </Text>
             )}
             {m.evidence.map((e, i) => (
-              <View key={i}>
+              <Box key={i}>
                 {e.status === "evidence_unavailable" ? (
                   <Text style={copyStyle.text}>Evidence unavailable</Text>
                 ) : (
@@ -260,7 +261,7 @@ export default function GoalScreen({ id }: { id: string }) {
                     ) : null}
                   </>
                 )}
-              </View>
+              </Box>
             ))}
             {permitted && !corrected.has(m.id) && (
               <Action

@@ -1,7 +1,8 @@
 import { Action, ui } from "../ConnectUI";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Redirect } from "expo-router";
-import { BackHandler, Platform, Text, TextInput, View } from "react-native";
+import { BackHandler, Platform } from "react-native";
+import { Text, TextInput, Box } from "../GluestackUI";
 import { client, NativeApiError } from "../client";
 import { configuredServer, expoGoServerPinned } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
@@ -129,7 +130,7 @@ export default function Login() {
               : "Enter one of your single-use recovery codes."
           }
         />
-        <View style={loginUI.field}>
+        <Box style={loginUI.field}>
           <Text style={loginUI.label}>{codeLabel}</Text>
           <TextInput
             key={verification}
@@ -163,8 +164,8 @@ export default function Login() {
               {w.error}
             </Text>
           )}
-        </View>
-        <View style={loginUI.actions}>
+        </Box>
+        <Box style={loginUI.actions}>
           <Action
             primary
             busy={busy}
@@ -192,7 +193,7 @@ export default function Login() {
               changeVerification(null);
             }}
           />
-        </View>
+        </Box>
       </LoginFrame>
     );
   }
@@ -204,7 +205,7 @@ export default function Login() {
         description="Use your company email and password."
       />
       {custom && (
-        <View style={loginUI.field}>
+        <Box style={loginUI.field}>
           <Text style={loginUI.label}>Company server</Text>
           <TextInput
             placeholderTextColor={colors.secondary}
@@ -218,9 +219,9 @@ export default function Login() {
             keyboardType="url"
             onChangeText={setEndpoint}
           />
-        </View>
+        </Box>
       )}
-      <View style={loginUI.field}>
+      <Box style={loginUI.field}>
         <Text style={loginUI.label}>Email</Text>
         <TextInput
           placeholderTextColor={colors.secondary}
@@ -236,8 +237,8 @@ export default function Login() {
           value={email}
           onChangeText={setEmail}
         />
-      </View>
-      <View style={loginUI.field}>
+      </Box>
+      <Box style={loginUI.field}>
         <Text style={loginUI.label}>Password</Text>
         <PasswordInput
           accessibilityLabel="Password"
@@ -251,7 +252,7 @@ export default function Login() {
           returnKeyType="go"
           onSubmitEditing={() => void submit()}
         />
-      </View>
+      </Box>
       {!!w.error && (
         <Text
           style={[ui.error, loginUI.feedback]}
@@ -261,7 +262,7 @@ export default function Login() {
           {w.error}
         </Text>
       )}
-      <View style={loginUI.actions}>
+      <Box style={loginUI.actions}>
         <Action
           primary
           busy={busy}
@@ -284,7 +285,7 @@ export default function Login() {
             onPress={() => setCustom(true)}
           />
         )}
-      </View>
+      </Box>
     </LoginFrame>
   );
 }

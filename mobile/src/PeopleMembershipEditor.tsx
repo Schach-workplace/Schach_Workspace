@@ -1,6 +1,6 @@
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import { useState } from "react";
-import { Text } from "react-native";
+import { Text } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet } from "./ConnectUI";
 import { businessAttemptGeneration } from "./businessAttempts";

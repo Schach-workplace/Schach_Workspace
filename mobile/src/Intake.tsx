@@ -10,7 +10,7 @@ import {
   useRef,
   useLayoutEffect,
 } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import {
   EmptyState,
@@ -230,7 +230,7 @@ export default function IntakeQueue({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ScreenHeading
         title="Request intake"
         description="Review work and expense requests sent to your intake queue."
@@ -396,6 +396,6 @@ export default function IntakeQueue({
           />
         </Surface>
       )}
-    </View>
+    </Box>
   );
 }

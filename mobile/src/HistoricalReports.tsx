@@ -1,6 +1,7 @@
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Alert, FlatList, Text, View } from "react-native";
+import { Alert, FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
@@ -224,7 +225,7 @@ export default function HistoricalReports({
               )}
             </>
           )}
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action title="Recheck export" onPress={job.retry} />
             {["queued", "running", "ready"].includes(job.data.job.state) && (
               <Action
@@ -246,13 +247,13 @@ export default function HistoricalReports({
                 }}
               />
             )}
-          </View>
+          </Box>
         </>
       )}
     </Surface>
   ) : null;
   const header = (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {initialJob ? privateExport : null}
       <SectionHeading
         title="Historical reports"
@@ -433,7 +434,7 @@ export default function HistoricalReports({
         <Text style={copyStyle.text}>{comparison.error}</Text>
       )}
       {initialJob ? null : privateExport}
-    </View>
+    </Box>
   );
   return (
     <FlatList
@@ -454,7 +455,7 @@ export default function HistoricalReports({
       data={ready ? (rows.data?.rows ?? []) : []}
       keyExtractor={(r) => r.rowId}
       ListHeaderComponent={
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           {header}
           <IntelligenceLauncher
             label="Explain selected report facts"
@@ -474,7 +475,7 @@ export default function HistoricalReports({
                 : []
             }
           />
-        </View>
+        </Box>
       }
       ListEmptyComponent={
         ready ? (
@@ -485,7 +486,7 @@ export default function HistoricalReports({
         ) : undefined
       }
       renderItem={({ item: r }) => (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Action
             title={`${r.state.code} · ${r.state.title || "Historical coverage"}`}
             onPress={() =>
@@ -504,7 +505,7 @@ export default function HistoricalReports({
               ? `Matching acceptance episodes: ${r.episodeIds.join(", ")}`
               : ""}
           </Text>
-        </View>
+        </Box>
       )}
       ListFooterComponent={
         ready && rows.data?.cursor ? (

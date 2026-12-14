@@ -7,7 +7,8 @@ import {
   useState,
 } from "react";
 import OrphanReports from "./OrphanReports";
-import { Alert, FlatList, Text, View } from "react-native";
+import { Alert, FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { client } from "./client";
 import { Action, ui } from "./ConnectUI";
@@ -127,7 +128,7 @@ export default function SavedReports({
         />
       )}
       ListHeaderComponent={
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={ui.title}>Saved reports</Text>
           <Text style={copyStyle.text}>
             Fixed dates or previous completed week/month. Each recipient
@@ -163,7 +164,7 @@ export default function SavedReports({
             }}
             onOpen={onOpen}
           />
-        </View>
+        </Box>
       }
     />
   );
@@ -356,7 +357,7 @@ export function DefinitionForm({
       </Text>
     );
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.title}>
         {id ? "Manage saved report" : "Create saved report"}
       </Text>
@@ -740,6 +741,6 @@ export function DefinitionForm({
           }
         />
       )}
-    </View>
+    </Box>
   );
 }

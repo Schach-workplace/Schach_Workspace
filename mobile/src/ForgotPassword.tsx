@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { copy as copyStyle } from "./copy";
@@ -56,7 +56,7 @@ export default function ForgotPassword({
     return <ConfirmPasswordReset server={server} onSignIn={onSignIn} />;
 
   return (
-    <View style={loginUI.form}>
+    <Box style={loginUI.form}>
       <LoginHeading
         title="Reset your password"
         description={
@@ -66,7 +66,7 @@ export default function ForgotPassword({
         }
       />
       {sent ? (
-        <View style={loginUI.status}>
+        <Box style={loginUI.status}>
           <Text
             style={copyStyle.text}
             accessibilityRole="alert"
@@ -77,10 +77,10 @@ export default function ForgotPassword({
           <Text style={ui.subtitle}>
             Copy the link from your email to finish in Workspace.
           </Text>
-        </View>
+        </Box>
       ) : (
         <>
-          <View style={loginUI.field}>
+          <Box style={loginUI.field}>
             <Text style={loginUI.label}>Email</Text>
             <TextInput
               placeholderTextColor={colors.secondary}
@@ -107,7 +107,7 @@ export default function ForgotPassword({
                 {error}
               </Text>
             )}
-          </View>
+          </Box>
           <Action
             primary
             busy={busy}
@@ -117,7 +117,7 @@ export default function ForgotPassword({
           />
         </>
       )}
-      <View style={loginUI.actions}>
+      <Box style={loginUI.actions}>
         <Action
           title="Use an emailed reset link"
           primary={!!sent}
@@ -131,7 +131,7 @@ export default function ForgotPassword({
           disabled={busy}
           onPress={onSignIn}
         />
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 }

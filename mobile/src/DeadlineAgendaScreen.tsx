@@ -9,7 +9,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useState } from "react";
-import { SectionList, Text, View } from "react-native";
+import { SectionList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
@@ -59,14 +60,14 @@ export default function DeadlineAgenda() {
         refreshing={agenda.loading}
         onRefresh={agenda.retry}
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <ScreenHeading title="Deadline agenda" />
             <Surface>
               <SectionHeading
                 title={`${formatWorkDate(from)} to ${formatWorkDate(to)}`}
                 description={`Open work · ${zone}`}
               />
-              <View style={ui.row}>
+              <Box style={ui.row}>
                 <Action
                   title="Earlier"
                   onPress={() => setFrom((d) => shiftDate(d, -AGENDA_DAYS))}
@@ -79,7 +80,7 @@ export default function DeadlineAgenda() {
                   title="Later"
                   onPress={() => setFrom((d) => shiftDate(d, AGENDA_DAYS))}
                 />
-              </View>
+              </Box>
               <Action
                 title="Export calendar"
                 disabled={!complete}
@@ -104,7 +105,7 @@ export default function DeadlineAgenda() {
                   "The calendar is incomplete. Retry before relying on it."}
               </StatusNotice>
             )}
-          </View>
+          </Box>
         }
         ListEmptyComponent={
           complete ? (

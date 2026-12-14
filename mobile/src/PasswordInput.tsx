@@ -1,11 +1,6 @@
 import { useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-  type TextInputProps,
-} from "react-native";
+import { StyleSheet, type TextInputProps } from "react-native";
+import { Pressable, TextInput, Box } from "./GluestackUI";
 import { ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 
@@ -30,7 +25,7 @@ export default function PasswordInput({
   const disabled = input.editable === false || !value;
 
   return (
-    <View style={styles.control}>
+    <Box style={styles.control}>
       <TextInput
         {...input}
         accessibilityLabel={accessibilityLabel}
@@ -62,16 +57,16 @@ export default function PasswordInput({
           pressed && styles.pressed,
         ]}
       >
-        <View
+        <Box
           style={styles.eye}
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <View style={styles.pupil} />
-        </View>
-        {visible && <View style={styles.slash} />}
+          <Box style={styles.pupil} />
+        </Box>
+        {visible && <Box style={styles.slash} />}
       </Pressable>
-    </View>
+    </Box>
   );
 }
 

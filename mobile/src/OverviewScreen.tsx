@@ -7,7 +7,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useRef, useState, useEffect } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { Box, ProgressBar, Text } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
@@ -62,12 +63,12 @@ export default function OverviewScreen() {
       );
     if (!overviewAvailable(source.me.role))
       return (
-        <View style={mobileUI.surface}>
+        <Box style={mobileUI.surface}>
           <Text style={ui.body}>
             The company overview is available to leadership roles. Your own
             commitments are in Work.
           </Text>
-        </View>
+        </Box>
       );
     const v = overview(source);
     const person = (id: string) =>
@@ -81,36 +82,35 @@ export default function OverviewScreen() {
     };
     return (
       <>
-        <View style={styles.kpis}>
+        <Box style={styles.kpis}>
           {Array.from({ length: v.cards.length / columns }, (_, row) => (
-            <View key={row} style={styles.kpiRow} testID="overview-kpi-row">
+            <Box key={row} style={styles.kpiRow} testID="overview-kpi-row">
               {v.cards.slice(row * columns, (row + 1) * columns).map((card) => {
                 const tone = tones[card.id];
                 return (
-                  <View
+                  <Box
                     key={card.id}
                     style={[styles.kpi, tone && { backgroundColor: tone.surface }]}
                     accessible
                     accessibilityLabel={`${card.title}: ${card.value === "—" ? "No data" : card.value}. ${card.detail}`}
                   >
-                    <View style={styles.kpiHeading}>
+                    <Box style={styles.kpiHeading}>
                       <Text style={styles.kpiLabel}>{card.title}</Text>
-                      <View style={[styles.kpiMarker, { backgroundColor: tone?.ink ?? colors.controlBorder }]} />
-                    </View>
+                      <Box style={[styles.kpiMarker, { backgroundColor: tone?.ink ?? colors.controlBorder }]} />
+                    </Box>
                     <Text style={[styles.kpiValue, tone && { color: tone.ink }]}>{card.value}</Text>
                     <Text style={styles.kpiDetail}>{card.detail}</Text>
                     {card.id === "on-time" && card.progress !== undefined && (
-                      <View style={[styles.track, styles.kpiTrack]}>
-                        <View style={[styles.fill, { width: `${card.progress}%`, backgroundColor: tone?.ink ?? colors.accent }]} />
-                      </View>
+                      <ProgressBar value={card.progress} style={[styles.track, styles.kpiTrack]}
+                        fillStyle={[styles.fill, { backgroundColor: tone?.ink ?? colors.accent }]} />
                     )}
-                  </View>
+                  </Box>
                 );
               })}
-            </View>
+            </Box>
           ))}
-        </View>
-        <View style={mobileUI.surface}>
+        </Box>
+        <Box style={mobileUI.surface}>
           <SectionHeading
             title="Needs attention"
             description={
@@ -139,56 +139,53 @@ export default function OverviewScreen() {
           {v.attention.length === 0 && (
             <Text style={ui.subtitle}>Nothing needs attention right now.</Text>
           )}
-        </View>
-        <View style={mobileUI.surface}>
+        </Box>
+        <Box style={mobileUI.surface}>
           <SectionHeading
             title="Delivery pulse"
             description="Accepted work over the last 7 days"
           />
           {v.pulse.map((d) => (
-            <View
+            <Box
               key={d.day}
               style={styles.pulseRow}
               accessible
               accessibilityLabel={`${formatWorkDate(d.day)}: ${d.accepted} accepted`}
             >
               <Text style={styles.pulseDate}>{pulseDate.format(new Date(`${d.day}T12:00:00Z`))}</Text>
-              <View style={[styles.track, styles.pulseTrack]}>
-                {d.accepted > 0 && (
-                  <View style={[styles.fill, { width: `${(d.accepted / max) * 100}%` }]} />
-                )}
-              </View>
+              <ProgressBar value={(d.accepted / max) * 100} style={[styles.track, styles.pulseTrack]}
+                fillStyle={styles.fill} />
               <Text style={styles.pulseCount}>{d.accepted}</Text>
-            </View>
+            </Box>
           ))}
-        </View>
-        <View style={mobileUI.surface} testID="overview-departments">
+        </Box>
+        <Box style={mobileUI.surface} testID="overview-departments">
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
             Across departments
           </Text>
-          <View>
+          <Box>
             {v.departments.map((d) => (
-              <View key={d.id} style={styles.summaryRow} accessible
+              <Box key={d.id} style={styles.summaryRow} accessible
                 accessibilityLabel={`${d.name}. ${d.open} open, ${d.overdue} overdue, ${d.accepted} of ${d.total} accepted.`}
               >
                 <Text style={styles.rowTitle}>{d.name}</Text>
-                <View style={styles.badges}>
+                <Box style={styles.badges}>
                   <StatusBadge label={`${d.open} open`} tone="neutral" />
                   <StatusBadge label={`${d.overdue} overdue`} tone={d.overdue ? "error" : "neutral"} />
                   <StatusBadge label={`${d.accepted}/${d.total} accepted`} tone="neutral" />
-                </View>
-              </View>
+                </Box>
+              </Box>
             ))}
             {v.departments.length === 0 && (
               <Text style={ui.subtitle}>No departments are visible yet.</Text>
             )}
-          </View>
-        </View>
-        <View style={mobileUI.surface} testID="overview-projects">
+          </Box>
+        </Box>
+        <Box style={mobileUI.surface} testID="overview-projects">
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
             Project health
           </Text>
-          <View>
+          <Box>
             {v.projects.map((p) => {
               const name = p.name.trim();
               const progress = percent(p.accepted, p.total);
@@ -196,33 +193,32 @@ export default function OverviewScreen() {
               const status = p.risk ? risk : p.total ? "No flagged work" : "No tasks yet";
               const accepted = `${p.accepted} of ${p.total} accepted`;
               return (
-                <View key={p.id} style={styles.summaryRow} accessible
+                <Box key={p.id} style={styles.summaryRow} accessible
                   accessibilityLabel={`${name}. ${status}.${p.total ? ` ${accepted}, ${progress} percent.` : ""}`}
                 >
-                  <View style={styles.projectHeading}>
+                  <Box style={styles.projectHeading}>
                     <Text style={[styles.rowTitle, styles.projectTitle]}>{name}</Text>
                     <StatusBadge label={status} tone={p.risk ? "error" : p.total ? "success" : "neutral"} />
-                  </View>
+                  </Box>
                   {p.total > 0 && (
                     <>
-                      <View style={styles.projectMeta}>
+                      <Box style={styles.projectMeta}>
                         <Text style={styles.kpiDetail}>{accepted}</Text>
                         <Text style={styles.projectPercent}>{progress}%</Text>
-                      </View>
-                      <View style={[styles.track, styles.projectTrack]}>
-                        <View style={[styles.fill, { width: `${progress}%` }, progress === 100 && styles.completeFill]} />
-                      </View>
+                      </Box>
+                      <ProgressBar value={progress} style={[styles.track, styles.projectTrack]}
+                        fillStyle={[styles.fill, progress === 100 && styles.completeFill]} />
                     </>
                   )}
-                </View>
+                </Box>
               );
             })}
             {v.projects.length === 0 && (
               <Text style={ui.subtitle}>No active projects.</Text>
             )}
-          </View>
-        </View>
-        <View style={mobileUI.surface} testID="overview-activity">
+          </Box>
+        </Box>
+        <Box style={mobileUI.surface} testID="overview-activity">
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
             Latest activity
           </Text>
@@ -231,7 +227,7 @@ export default function OverviewScreen() {
           ) : (
             <Text style={ui.subtitle}>No recent activity is visible.</Text>
           )}
-        </View>
+        </Box>
       </>
     );
   };

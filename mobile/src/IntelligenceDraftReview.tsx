@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action } from "./ConnectUI";
 import { ReportField, ReportChoice } from "./ReportControls";
 import PersonPicker from "./PersonPicker";
@@ -292,7 +292,7 @@ export default function IntelligenceDraftReview({
     }
   }
   return (
-    <View style={{ gap: 12 }}>
+    <Box style={{ gap: 12 }}>
       <Text style={copyStyle.text}>Review selected draft</Text>
       {!job && (
         <Text accessibilityRole="alert">
@@ -300,7 +300,7 @@ export default function IntelligenceDraftReview({
         </Text>
       )}
       {success ? (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
             {success.outcome === "existing"
               ? "This action already has work. Reviewed fields were not applied."
@@ -317,7 +317,7 @@ export default function IntelligenceDraftReview({
               }
             />
           )}
-        </View>
+        </Box>
       ) : (
         <>
           <ReportField
@@ -468,6 +468,6 @@ export default function IntelligenceDraftReview({
         </>
       )}
       {error !== "" && <Text accessibilityRole="alert">{error}</Text>}
-    </View>
+    </Box>
   );
 }

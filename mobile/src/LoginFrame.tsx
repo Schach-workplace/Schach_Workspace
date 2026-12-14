@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet } from "react-native";
+import { Image, Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import workspaceMark from "../assets/splash-icon.png";
 import KeyboardFrame from "./KeyboardFrame";
@@ -14,9 +15,9 @@ export default function LoginFrame({ children }: { children: ReactNode }) {
           keyboardDismissMode="on-drag"
           contentContainerStyle={s.body}
         >
-          <View style={s.content}>
-            <View style={s.wordmark} testID="workspace-wordmark">
-              <View
+          <Box style={s.content}>
+            <Box style={s.wordmark} testID="workspace-wordmark">
+              <Box
                 style={s.mark}
                 accessibilityElementsHidden
                 importantForAccessibility="no-hide-descendants"
@@ -27,11 +28,11 @@ export default function LoginFrame({ children }: { children: ReactNode }) {
                   resizeMode="contain"
                   testID="workspace-logo"
                 />
-              </View>
+              </Box>
               <Text style={s.brand}>Workspace</Text>
-            </View>
-            <View style={s.card}>{children}</View>
-          </View>
+            </Box>
+            <Box style={s.card}>{children}</Box>
+          </Box>
         </ScrollView>
       </KeyboardFrame>
     </SafeAreaView>
@@ -47,7 +48,7 @@ export function LoginHeading({
   accessibilityLabel?: string;
 }) {
   return (
-    <View style={s.headingBlock}>
+    <Box style={s.headingBlock}>
       <Text
         accessibilityRole="header"
         accessibilityLabel={accessibilityLabel}
@@ -56,7 +57,7 @@ export function LoginHeading({
         {title}
       </Text>
       {!!description && <Text style={s.intro}>{description}</Text>}
-    </View>
+    </Box>
   );
 }
 

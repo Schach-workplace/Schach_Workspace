@@ -3,6 +3,9 @@ import { act, createElement, Children, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import ConnectList from "./ConnectList";
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
 function container({ children }: any) {
   for (const child of Children.toArray(children))
     if (

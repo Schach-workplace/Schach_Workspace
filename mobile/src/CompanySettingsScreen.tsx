@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import {
@@ -313,7 +313,7 @@ function CompanyDetails({
     ],
   ];
   return (
-    <View style={copy.stack}>
+    <Box style={copy.stack}>
       {!!error && !editor && <StatusNotice tone="error">{error}</StatusNotice>}
       {!!notice && <StatusNotice tone="success">{notice}</StatusNotice>}
       <Surface>
@@ -322,14 +322,14 @@ function CompanyDetails({
           description={current.industry || undefined}
         />
         {facts.map(([label, value]) => (
-          <View
+          <Box
             key={label}
             accessible
             accessibilityLabel={`${label}, ${value}`}
           >
             <Text style={mobileUI.filterLabel}>{label}</Text>
             <Text style={copy.text}>{value}</Text>
-          </View>
+          </Box>
         ))}
         {editable && (
           <Action
@@ -339,11 +339,11 @@ function CompanyDetails({
           />
         )}
         {editable && (
-          <View style={copy.stack}>
+          <Box style={copy.stack}>
             <Text style={mobileUI.secondary}>
               Company logo · PNG or JPEG, up to 2 MB.
             </Text>
-            <View style={ui.row}>
+            <Box style={ui.row}>
               <Action
                 title={work.company.logoId ? "Replace logo" : "Upload logo"}
                 disabled={busy || logoBusy}
@@ -356,8 +356,8 @@ function CompanyDetails({
                   onPress={() => void removeLogo()}
                 />
               )}
-            </View>
-          </View>
+            </Box>
+          </Box>
         )}
       </Surface>
       <Surface>
@@ -417,7 +417,7 @@ function CompanyDetails({
         >
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           {fields.map(({ key, label, maxLength }) => (
-            <View key={key}>
+            <Box key={key}>
               <Text style={mobileUI.filterLabel}>{label}</Text>
               <TextInput
                 value={editor.draft[key]}
@@ -430,7 +430,7 @@ function CompanyDetails({
                   key === "slug" || key === "color" ? "none" : "sentences"
                 }
               />
-            </View>
+            </Box>
           ))}
           <FilterBar
             label="Timezone"
@@ -479,6 +479,6 @@ function CompanyDetails({
           />
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }

@@ -1,7 +1,7 @@
 import { capacityValid, membershipForSubmission } from "./peopleCapacity";
 import PeopleProjection from "./PeopleProjection";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
 import { Action } from "./ConnectUI";
@@ -131,7 +131,7 @@ export default function AccessReview() {
       {!!decisionError && (
         <StatusNotice tone="error">{decisionError}</StatusNotice>
       )}
-      <View
+      <Box
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={ready ? { display: "none" } : undefined}
@@ -152,7 +152,7 @@ export default function AccessReview() {
             Checking current company authority…
           </Text>
         )}
-      </View>
+      </Box>
       {unknown ? (
         <>
           <StatusNotice>

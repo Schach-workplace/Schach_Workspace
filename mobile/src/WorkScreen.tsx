@@ -15,7 +15,8 @@ import TaskCsv from "./TaskCsv";
 import PersonPicker from "./PersonPicker";
 import { useRamInput } from "./ramInput";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Platform, RefreshControl, StyleSheet } from "react-native";
+import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useFeedback } from "./feedback";
@@ -307,7 +308,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <ScreenHeading
               title={personal ? "My work" : "All tasks"}
               action={
@@ -316,7 +317,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 ) : undefined
               }
             />
-            <View style={{ gap: space.xs }}>
+            <Box style={{ gap: space.xs }}>
               <Text accessible={false} style={mobileUI.filterLabel}>Search tasks</Text>
               <TextInput
                 placeholderTextColor={colors.secondary}
@@ -328,8 +329,8 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 onChangeText={setQuery}
                 style={[ui.input, { marginVertical: 0 }]}
               />
-            </View>
-            <View style={workStyles.views}>
+            </Box>
+            <Box style={workStyles.views}>
               {views.map((view) => (
                 <TaskViewCard
                   key={view.value}
@@ -339,13 +340,13 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                   onPress={() => setFilter(view.value)}
                 />
               ))}
-            </View>
-            <View style={workStyles.filters}>
+            </Box>
+            <Box style={workStyles.filters}>
               {!personal && <Action title="My work" selected={filter === "mine"} onPress={() => setFilter("mine")} />}
               <Action title="Focus" selected={filter === "focus"} onPress={() => setFilter("focus")} />
               <Action title={filterCount ? `Filters (${filterCount})` : "Filters"} onPress={() => setFilterSheet(true)} />
               <Action title="Work tools" onPress={() => setTools(true)} />
-            </View>
+            </Box>
             {filter === "focus" && (
               <Text style={ui.subtitle}>
                 Your open tasks and work that is blocked, awaiting review, due today or overdue.
@@ -354,7 +355,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
             <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
               {rows.length} {rows.length === 1 ? "task" : "tasks"}
             </Text>
-          </View>
+          </Box>
         }
         ListEmptyComponent={
           !w.work ? (
@@ -572,7 +573,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
               setInstant("");
             }}
           />
-          <View style={[ui.row, { flexWrap: "wrap" }]}>
+          <Box style={[ui.row, { flexWrap: "wrap" }]}>
             {[
               [0, "Today"],
               [1, "Tomorrow"],
@@ -590,7 +591,7 @@ function WorkView({ w, personal, form, taskComposerRequest }: {
                 }}
               />
             ))}
-          </View>
+          </Box>
           {!!deadline.error && (
             <StatusNotice tone="error">{deadline.error}</StatusNotice>
           )}

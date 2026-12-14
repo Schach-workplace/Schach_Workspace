@@ -2,7 +2,8 @@ import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
 import { workspaceRoleLabels as roleNames } from "../../shared/workspaceNavigation";
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { ScrollView } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { client } from "./client";
@@ -91,14 +92,14 @@ export function MyInvitations({ empty }: { empty?: string }) {
     return <EmptyState title="No pending invitations" description={empty} />;
   }
   return (
-    <View style={[copyStyle.stack, { marginBottom: 8 }]}>
+    <Box style={[copyStyle.stack, { marginBottom: 8 }]}>
       <Text style={ui.title} accessibilityRole="header">
         {rows.length === 1
           ? "You have an invitation"
           : `You have ${rows.length} invitations`}
       </Text>
       {rows.map((i) => (
-        <View key={i.id} style={card}>
+        <Box key={i.id} style={card}>
           <Text style={ui.name}>{i.companyName}</Text>
           <Text style={ui.subtitle}>
             {(i.invitedByName || "Company leadership") +
@@ -109,7 +110,7 @@ export function MyInvitations({ empty }: { empty?: string }) {
               day(i.expiresAt) +
               "."}
           </Text>
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title="Decline"
               disabled={!!busy || reading}
@@ -142,15 +143,15 @@ export function MyInvitations({ empty }: { empty?: string }) {
                   });
               }}
             />
-          </View>
-        </View>
+          </Box>
+        </Box>
       ))}
       {!!error && (
         <Text style={ui.error} accessibilityRole="alert">
           {error}
         </Text>
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -279,7 +280,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
         onChangeText={setEmail}
       />
       <Text style={ui.name}>Role</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {roles.map((r) => (
           <Action
             key={r}
@@ -289,9 +290,9 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
             onPress={() => setRole(r)}
           />
         ))}
-      </View>
+      </Box>
       <Text style={ui.name}>Department</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         <Action
           title="No department"
           selected={!department}
@@ -307,7 +308,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
             onPress={() => setDepartment(d.id)}
           />
         ))}
-      </View>
+      </Box>
       <Action
         primary
         title={busy === "new" ? "Sending…" : "Send invitation"}
@@ -337,7 +338,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
         <Text style={copyStyle.text}>No invitations are waiting.</Text>
       )}
       {pending.map((i) => (
-        <View key={i.id} style={card}>
+        <Box key={i.id} style={card}>
           <Text style={ui.name}>{i.email}</Text>
           <Text style={ui.subtitle}>
             {(roleNames[i.role] ?? i.role) +
@@ -346,7 +347,7 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
                 ? "Expired"
                 : "Expires " + day(i.expiresAt))}
           </Text>
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title="Send again"
               disabled={!available || !!busy}
@@ -381,8 +382,8 @@ export function InviteSheet({ onClose }: { onClose: () => void }) {
                 }}
               />
             )}
-          </View>
-        </View>
+          </Box>
+        </Box>
       ))}
     </Sheet>
   );

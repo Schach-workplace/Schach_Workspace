@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Text, Image } from "react-native";
+import { Text, Image } from "./GluestackUI";
 import { File } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import { client } from "./client";

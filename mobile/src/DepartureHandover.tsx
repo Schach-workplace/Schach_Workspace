@@ -1,7 +1,7 @@
 import PeopleProjection from "./PeopleProjection";
 import { businessAttemptGeneration } from "./businessAttempts";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
@@ -191,7 +191,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
       {!!departureError && (
         <StatusNotice tone="error">{departureError}</StatusNotice>
       )}
-      <View
+      <Box
         accessibilityElementsHidden={ready}
         importantForAccessibility={ready ? "no-hide-descendants" : "auto"}
         style={ready ? { display: "none" } : undefined}
@@ -212,7 +212,7 @@ export default function DepartureHandover({ userId }: { userId: string }) {
             Checking current company access…
           </Text>
         )}
-      </View>
+      </Box>
       {unknown ? (
         <>
           <StatusNotice>

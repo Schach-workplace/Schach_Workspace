@@ -5,7 +5,7 @@ import CaptureControl from "./CaptureControl";
 import DeadlinePicker from "./DeadlinePicker";
 import { useRamInput } from "./ramInput";
 import { useEffect, useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { useFeedback } from "./feedback";
 import {
@@ -289,7 +289,7 @@ function ExpenseDecisionBody({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ScreenHeading title={expense.title} eyebrow={expense.code} />
       <Surface>
         <Text style={mobileUI.eyebrow}>
@@ -392,7 +392,7 @@ function ExpenseDecisionBody({
           <Text style={ui.subtitle}>No receipt attached.</Text>
         )}
         {expense.receipts.map((r) => (
-          <View key={r.id} style={copyStyle.stack}>
+          <Box key={r.id} style={copyStyle.stack}>
             <Action
               title={`Inspect receipt: ${r.fileName}`}
               onPress={() =>
@@ -411,7 +411,7 @@ function ExpenseDecisionBody({
               />
             )}
             <ExpenseReceiptAssistance expenseId={expense.id} receiptId={r.id} />
-          </View>
+          </Box>
         ))}
         {canManageReceipts && (
           <CaptureControl
@@ -446,7 +446,7 @@ function ExpenseDecisionBody({
             </Text>
           )}
           {financeEvents.map((event) => (
-            <View key={event.id}>
+            <Box key={event.id}>
               <Text style={mobileUI.recordTitle}>
                 {event.action
                   .replace(/[_-]/g, " ")
@@ -457,7 +457,7 @@ function ExpenseDecisionBody({
                 {personName(event.userId)} ·{" "}
                 {formatWorkDate(event.createdAt, zone)}
               </Text>
-            </View>
+            </Box>
           ))}
         </Surface>
       )}
@@ -608,6 +608,6 @@ function ExpenseDecisionBody({
           },
         ]}
       />
-    </View>
+    </Box>
   );
 }

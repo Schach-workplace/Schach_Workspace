@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { Box } from "./GluestackUI";
 import { requireOptionalNativeModule } from "expo";
 import { File, Paths } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
@@ -83,9 +84,9 @@ function WaveformDecoder({ job, remove }: { job: Job; remove: (job: Job) => void
 
   if (!data) return null;
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
+    <Box accessibilityElementsHidden importantForAccessibility="no-hide-descendants" pointerEvents="none"
       style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}>
       <DecodeVoiceWaveform data={data} onDecoded={finish} />
-    </View>
+    </Box>
   );
 }

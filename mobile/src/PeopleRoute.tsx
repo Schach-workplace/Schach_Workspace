@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { client } from "./client";
 import { Redirect, useLocalSearchParams } from "expo-router";
-import { Text } from "react-native";
+import { Text } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import PeopleScreen from "./PeopleScreen";
 import PeopleOnboarding from "./PeopleOnboarding";

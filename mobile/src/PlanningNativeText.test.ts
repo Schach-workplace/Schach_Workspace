@@ -58,5 +58,5 @@ it("gives the measurement sheet exactly one virtualized scroll owner and a stabl
   expect(screen).toMatch(/<Sheet\s+scroll=\{false\}\s+title=\{correction/);
   expect((picker.match(/<FlatList/g) ?? []).length).toBe(1);
   expect(picker).not.toContain("<ScrollView");
-  expect(picker).toMatch(/ListHeaderComponent=\{\s*<View/);
+  expect(picker).toMatch(/ListHeaderComponent=\{\s*<Box/);
 });

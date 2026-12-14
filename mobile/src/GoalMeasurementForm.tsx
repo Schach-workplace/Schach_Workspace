@@ -1,7 +1,7 @@
 import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { frozenGoalDraft } from "../../shared/goals/recovery";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
@@ -135,7 +135,7 @@ export default function GoalMeasurementForm({
     }
   }
   const header = (
-    <View style={{ gap: 12 }}>
+    <Box style={{ gap: 12 }}>
       <Text style={ui.title}>
         {correction ? "Correct measured result" : "Update measured result"}
       </Text>
@@ -229,10 +229,10 @@ export default function GoalMeasurementForm({
         onChangeText={(v) => set("reason", v)}
         editable={!action.busy && !action.attempt}
       />
-    </View>
+    </Box>
   );
   const footer = (evidenceReady: boolean) => (
-    <View style={{ gap: 12 }}>
+    <Box style={{ gap: 12 }}>
       <Text accessibilityRole="alert">{error || action.error}</Text>
       {saved && <Text style={copyStyle.text}>Measurement saved.</Text>}
       <Action
@@ -276,7 +276,7 @@ export default function GoalMeasurementForm({
           }}
         />
       )}
-    </View>
+    </Box>
   );
   return (
     <GoalEvidencePicker

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
@@ -87,7 +87,7 @@ export default function ConfirmPasswordReset({
   }
 
   return (
-    <View style={loginUI.form}>
+    <Box style={loginUI.form}>
       <LoginHeading
         title={done ? "Password changed" : "Choose a new password"}
         description={
@@ -97,7 +97,7 @@ export default function ConfirmPasswordReset({
         }
       />
       {done ? (
-        <View style={[loginUI.status, loginUI.success]}>
+        <Box style={[loginUI.status, loginUI.success]}>
           <Text
             style={copyStyle.text}
             accessibilityRole="alert"
@@ -105,10 +105,10 @@ export default function ConfirmPasswordReset({
           >
             Sign in with your new password.
           </Text>
-        </View>
+        </Box>
       ) : (
         <>
-          <View style={loginUI.field}>
+          <Box style={loginUI.field}>
             <Text style={loginUI.label}>Emailed reset link</Text>
             <TextInput
               accessibilityLabel="Emailed reset link"
@@ -123,8 +123,8 @@ export default function ConfirmPasswordReset({
               secureTextEntry
               style={[ui.input, loginUI.input]}
             />
-          </View>
-          <View style={loginUI.field}>
+          </Box>
+          <Box style={loginUI.field}>
             <Text style={loginUI.label}>New password</Text>
             <Text style={ui.subtitle}>{passwordRequirement}</Text>
             <PasswordInput
@@ -137,8 +137,8 @@ export default function ConfirmPasswordReset({
               textContentType="newPassword"
               style={loginUI.input}
             />
-          </View>
-          <View style={loginUI.field}>
+          </Box>
+          <Box style={loginUI.field}>
             <Text style={loginUI.label}>Repeat new password</Text>
             <PasswordInput
               accessibilityLabel="Repeat new password"
@@ -149,7 +149,7 @@ export default function ConfirmPasswordReset({
               textContentType="newPassword"
               style={loginUI.input}
             />
-          </View>
+          </Box>
           {!!error && (
             <Text
               style={[ui.error, loginUI.feedback]}
@@ -176,6 +176,6 @@ export default function ConfirmPasswordReset({
         disabled={busy}
         onPress={onSignIn}
       />
-    </View>
+    </Box>
   );
 }

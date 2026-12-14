@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { selectablePeople, type SelectablePerson } from "./personSelection";
 import { copy as copyStyle } from "./copy";
@@ -38,7 +39,7 @@ export default function PersonPicker({
     if (authorized && value && !valid) invalidate();
   }, [value, valid, authorized]);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Action
         title={label + ": " + (selected?.name ?? "Choose person")}
         disabled={disabled || !authorized}
@@ -103,6 +104,6 @@ export default function PersonPicker({
           />
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }

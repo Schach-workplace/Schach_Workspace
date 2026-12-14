@@ -1,6 +1,6 @@
 import { confirmAction } from "./confirmAction";
 import { useState, type ReactNode } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useActionNotice, useFeedback } from "./feedback";
 import { client } from "./client";
@@ -233,7 +233,7 @@ export function ScheduleSheet({
             onChangeText={setReason}
             editable={!busy}
           />
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title="Cancel decline"
               disabled={busy}
@@ -248,7 +248,7 @@ export function ScheduleSheet({
                 send("decline", { reason: reason.trim() }, "Request declined.")
               }
             />
-          </View>
+          </Box>
         </>
       ) : (
         <>
@@ -334,7 +334,7 @@ export function ScheduleSheet({
               reason.
             </Text>
           )}
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title="Decline"
               disabled={busy}
@@ -365,7 +365,7 @@ export function ScheduleSheet({
                 )
               }
             />
-          </View>
+          </Box>
         </>
       )}
       {!!error && (
@@ -408,7 +408,7 @@ function NewRequestSheet({
         workload.
       </Text>
       <SectionHeading title="Receiving team" />
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {departments.map((d) => (
           <Action
             key={d.id}
@@ -418,7 +418,7 @@ function NewRequestSheet({
             onPress={() => setDepartment(d.id)}
           />
         ))}
-      </View>
+      </Box>
       {!departments.length && (
         <Text style={ui.subtitle}>
           No other teams are available for this request.
@@ -512,7 +512,7 @@ export default function WorkRequestsScreen() {
         request.canTriage,
     );
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ScreenHeading
         title="Requests"
         description="Ask another team for work or schedule requests sent to your team."
@@ -632,6 +632,6 @@ export default function WorkRequestsScreen() {
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }

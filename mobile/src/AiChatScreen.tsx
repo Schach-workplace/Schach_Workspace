@@ -6,15 +6,8 @@ import {
   type ReactNode,
 } from "react";
 import { router, type Href } from "expo-router";
-import {
-  Keyboard,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Keyboard, ScrollView, StyleSheet } from "react-native";
+import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { client, companyNetworkMessage, NativeApiError } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useExecutionRead, type ExecutionProject } from "./execution";
@@ -176,7 +169,7 @@ export default function AiChatScreen({
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false}>
       <KeyboardFrame>
-        <View style={s.screen}>
+        <Box style={s.screen}>
           {scope && enabled && !loading && !error ? (
             <Conversation
               key={capabilityScope + ":" + scope.id}
@@ -222,7 +215,7 @@ export default function AiChatScreen({
               )}
             </>
           )}
-        </View>
+        </Box>
       </KeyboardFrame>
     </Page>
   );
@@ -238,9 +231,9 @@ function ChatHeader({
   newChatDisabled?: boolean;
 }) {
   return (
-    <View style={s.header}>
+    <Box style={s.header}>
       <Text accessibilityRole="header" style={s.heading}>AI Chat</Text>
-      <View style={s.headerActions}>
+      <Box style={s.headerActions}>
         {onNewChat && (
           <Action
             title="New chat"
@@ -251,8 +244,8 @@ function ChatHeader({
           />
         )}
         <Action title="Close" style={s.headerAction} onPress={onClose} />
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 }
 
@@ -413,7 +406,7 @@ function Conversation({
   }
 
   return (
-    <View style={s.conversation}>
+    <Box style={s.conversation}>
       <ChatHeader
         onClose={onClose}
         newChatDisabled={!turns.length && !draft && !error}
@@ -439,14 +432,14 @@ function Conversation({
       >
         {projectError}
         {!turns.length && (
-          <View style={s.intro}>
+          <Box style={s.intro}>
             <Text style={mobileUI.secondary}>
               {projectId
                 ? "Ask about this project’s tasks, team, and deadlines."
                 : "Ask about the work and records you can access."}
             </Text>
             <Text accessibilityRole="header" style={s.fieldLabel}>Suggested questions</Text>
-            <View style={s.suggestionsCard}>
+            <Box style={s.suggestionsCard}>
               {(projectId ? projectExamples : workspaceExamples).map((example, index) => (
                 <Pressable
                   key={example}
@@ -464,11 +457,11 @@ function Conversation({
                   <Text style={[s.sourceTitle, offline && s.exampleDisabled]}>{example}</Text>
                 </Pressable>
               ))}
-            </View>
-          </View>
+            </Box>
+          </Box>
         )}
         {turns.map((turn) => (
-          <View
+          <Box
             key={turn.id}
             style={s.turn}
             onLayout={({ nativeEvent: { layout } }) => {
@@ -478,12 +471,12 @@ function Conversation({
           >
             <Text style={[s.messageText, s.question]}>{turn.question}</Text>
             {turn.reply && (
-              <View style={s.answer}>
+              <Box style={s.answer}>
                 <Text accessibilityLiveRegion="polite" style={s.messageText}>
                   {turn.reply.answer}
                 </Text>
                 {!!turn.reply.sources?.length && (
-                  <View>
+                  <Box>
                     <Text accessibilityRole="header" style={s.sourcesTitle}>Task sources</Text>
                     {turn.reply.sources.map((record) => (
                       <Pressable
@@ -497,18 +490,18 @@ function Conversation({
                           pressed && s.sourcePressed,
                         ]}
                       >
-                        <View style={s.sourceBody}>
+                        <Box style={s.sourceBody}>
                           <Text style={s.sourceTitle}>{record.label}</Text>
                           <Text style={mobileUI.secondary}>
                             {record.detail}
                           </Text>
-                        </View>
+                        </Box>
                         <Text accessible={false} style={mobileUI.chevron}>
                           ›
                         </Text>
                       </Pressable>
                     ))}
-                  </View>
+                  </Box>
                 )}
                 {turn.reply.destinations?.map((destination, index) => {
                   const target = destinationHref(destination, company);
@@ -520,19 +513,19 @@ function Conversation({
                     />
                   ) : null;
                 })}
-              </View>
+              </Box>
             )}
             {!turn.reply && pending && (
-              <View style={s.answer}>
+              <Box style={s.answer}>
                 <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
                   Checking Workspace records…
                 </Text>
-              </View>
+              </Box>
             )}
-          </View>
+          </Box>
         ))}
       </ScrollView>
-      <View testID="ai-chat-composer" style={s.composer}>
+      <Box testID="ai-chat-composer" style={s.composer}>
         {offline ? (
           <StatusNotice>{offlineMessage}</StatusNotice>
         ) : !!error && <StatusNotice tone="error">{error}</StatusNotice>}
@@ -553,11 +546,11 @@ function Conversation({
             ))}
           </ScrollView>
         )}
-        <View style={s.composerLabel}>
+        <Box style={s.composerLabel}>
           <Text style={s.fieldLabel}>Question</Text>
           <Text style={mobileUI.secondary}>Use @ to mention a person</Text>
-        </View>
-        <View style={s.composerRow}>
+        </Box>
+        <Box style={s.composerRow}>
           <TextInput
             accessibilityLabel="Question"
             accessibilityHint="Use @ to mention a person."
@@ -596,8 +589,8 @@ function Conversation({
               onPress={() => void send(draft)}
             />
           )}
-        </View>
-      </View>
+        </Box>
+      </Box>
       {source && (
         <Sheet
           title="Task source"
@@ -619,7 +612,7 @@ function Conversation({
           )}
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }
 

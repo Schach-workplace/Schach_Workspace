@@ -24,7 +24,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Box, Checkbox, ProgressBar, Text, TextInput } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -346,50 +347,49 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           <Action title="Check task access again" onPress={() => void load()} />
         </Surface>
       ) : (
-        <View style={taskDetailStyles.sections}>
+        <Box style={taskDetailStyles.sections}>
           <ScreenHeading title={task.title} eyebrow={task.code} />
-          <View style={[mobileUI.surface, taskDetailStyles.summary]} testID="task-overview">
-            <View style={taskDetailStyles.summaryBadges}>
+          <Box style={[mobileUI.surface, taskDetailStyles.summary]} testID="task-overview">
+            <Box style={taskDetailStyles.summaryBadges}>
               <StatusBadge label={status.label} tone={status.tone} />
               {!!priority && (
                 <StatusBadge label={`${priority} priority`} tone={task.priority === "critical" ? "error" : task.priority === "high" ? "accent" : "neutral"} />
               )}
-            </View>
-            <View style={taskDetailStyles.summaryFacts}>
-              <View
+            </Box>
+            <Box style={taskDetailStyles.summaryFacts}>
+              <Box
                 accessible
                 accessibilityLabel={`Deadline, ${deadline}`}
                 style={taskDetailStyles.summaryFact}
               >
                 <Text style={mobileUI.filterLabel}>Deadline</Text>
                 <Text style={mobileUI.recordTitle}>{deadline}</Text>
-              </View>
+              </Box>
               {!!ownerName && (
-                <View
+                <Box
                   accessible
                   accessibilityLabel={`Owner, ${ownerName}`}
                   style={taskDetailStyles.summaryFact}
                 >
                   <Text style={mobileUI.filterLabel}>Owner</Text>
                   <Text style={mobileUI.recordTitle}>{ownerName}</Text>
-                </View>
+                </Box>
               )}
-            </View>
+            </Box>
             {!!originalDeadline && originalDeadline !== deadline && (
               <Text style={ui.subtitle}>
                 Original deadline {originalDeadline}
               </Text>
             )}
             {progress !== undefined && progress >= 0 && progress <= 100 && (
-              <View style={taskDetailStyles.progress} accessible accessibilityLabel={`Progress estimate, ${progress} percent`}>
-                <View style={taskDetailStyles.progressHeading}>
+              <Box style={taskDetailStyles.progress} accessible accessibilityLabel={`Progress estimate, ${progress} percent`}>
+                <Box style={taskDetailStyles.progressHeading}>
                   <Text style={mobileUI.filterLabel}>Progress estimate</Text>
                   <Text style={mobileUI.recordTitle}>{progress}%</Text>
-                </View>
-                <View style={taskDetailStyles.progressTrack}>
-                  <View style={[taskDetailStyles.progressFill, { width: `${progress}%` }]} />
-                </View>
-              </View>
+                </Box>
+                <ProgressBar value={progress} label="Task progress"
+                  style={taskDetailStyles.progressTrack} fillStyle={taskDetailStyles.progressFill} />
+              </Box>
             )}
             {!!task.description && (
               <Text style={ui.body}>{task.description}</Text>
@@ -399,7 +399,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 This task is ready for your review.
               </Text>
             )}
-          </View>
+          </Box>
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           <FilterBar<TaskSection>
             label="Task sections"
@@ -527,15 +527,17 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                     const checked = draft?.checks?.[item.id] ?? item.done;
                     const disabled = !editable || !open || busy || staleDraft;
                     return (
-                      <Pressable
+                      <Checkbox
                         key={item.id}
-                        accessibilityRole="checkbox"
+                        value={item.id}
+                        aria-label={item.text}
                         accessibilityLabel={item.text}
                         accessibilityState={{ checked, disabled }}
-                        disabled={disabled}
-                        onPress={() =>
+                        isChecked={checked}
+                        isDisabled={disabled}
+                        onChange={(next) =>
                           edit(task, {
-                            checks: { ...draft?.checks, [item.id]: !checked },
+                            checks: { ...draft?.checks, [item.id]: next },
                           })
                         }
                         style={({ pressed }) => [
@@ -546,10 +548,10 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                         <Text accessible={false} style={taskDetailStyles.check}>
                           {checked ? "☑" : "☐"}
                         </Text>
-                        <Text style={[copyStyle.text, taskDetailStyles.checkLabel]}>
+                        <Checkbox.Label style={[copyStyle.text, taskDetailStyles.checkLabel]}>
                           {item.text}
-                        </Text>
-                      </Pressable>
+                        </Checkbox.Label>
+                      </Checkbox>
                     );
                   })}
                 </Surface>
@@ -617,7 +619,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                 </Sheet>
               )}
               {editable && open && (
-                <View style={copyStyle.stack}>
+                <Box style={copyStyle.stack}>
                   <Action
                     title="Mark in progress"
                     disabled={
@@ -646,7 +648,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                       })
                     }
                   />
-                </View>
+                </Box>
               )}
               {canReview && (
                 <Surface>
@@ -826,7 +828,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
           {section === "activity" && w.work && (
             <TaskAuditTrail taskId={task.id} work={w.work} />
           )}
-        </View>
+        </Box>
       )}
     </Page>
   );

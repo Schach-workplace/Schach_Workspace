@@ -1,7 +1,9 @@
+import "../../global.css";
 import { initializeReportTemps } from "../reportClient";
 import { getItemAsync, setItemAsync } from "expo-secure-store";
 import { useCallback, useEffect, useState } from "react";
-import { Platform, View } from "react-native";
+import { Platform } from "react-native";
+import { Box, GluestackUIProvider } from "../GluestackUI";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { WorkspaceProvider, useWorkspace } from "../Workspace";
@@ -32,9 +34,11 @@ export default function Layout() {
     void initializeReportTemps().catch(() => {});
   }, []);
   return (
-    <WorkspaceProvider>
-      <WorkspaceRoutes />
-    </WorkspaceProvider>
+    <GluestackUIProvider>
+      <WorkspaceProvider>
+        <WorkspaceRoutes />
+      </WorkspaceProvider>
+    </GluestackUIProvider>
   );
 }
 
@@ -76,9 +80,9 @@ function WorkspaceRoutes() {
   return (
     <FeedbackProvider scope={scope} enabled={foreground}>
       <StatusBar style="dark" />
-      <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <Box style={{ flex: 1, backgroundColor: colors.canvas }}>
         {/* Route and restore beneath Welcome so continuing keeps the resolved destination. */}
-        <View
+        <Box
           style={{ flex: 1, opacity: hideWorkspace ? 0 : 1 }}
           accessibilityElementsHidden={hideWorkspace}
           importantForAccessibility={hideWorkspace ? "no-hide-descendants" : "auto"}
@@ -87,10 +91,10 @@ function WorkspaceRoutes() {
           <Stack screenOptions={{ headerShown: false, gestureEnabled: true }}>
             <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
           </Stack>
-        </View>
+        </Box>
         {showWelcome && <WelcomeScreen onContinue={continueToWorkspace} saving={welcome === "saving"} />}
         {showStartupIllustration && <StartupIllustration onDisplay={onStartupImageDisplay} />}
-      </View>
+      </Box>
       <ActiveCall />
       <IncomingCall />
     </FeedbackProvider>

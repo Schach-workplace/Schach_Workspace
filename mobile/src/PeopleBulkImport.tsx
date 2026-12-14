@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { FlatList, Platform, Text, View } from "react-native";
+import { FlatList, Platform } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import * as DocumentPicker from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
 import {
@@ -267,7 +268,7 @@ export default function PeopleBulkImport() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={copy.stack}
           ListHeaderComponent={
-            <View style={copy.stack}>
+            <Box style={copy.stack}>
               {heading}
               <SectionHeading title="Import preview" />
               <StatusNotice tone={preview.issues.length ? "error" : "neutral"}>
@@ -277,7 +278,7 @@ export default function PeopleBulkImport() {
                     ? `Departments to create: ${departments}. Invitations to queue: ${invitations}.`
                     : "There are no new departments or invitations in these files."}
               </StatusNotice>
-            </View>
+            </Box>
           }
           renderItem={({ item }) =>
             item.issue ? (
@@ -292,7 +293,7 @@ export default function PeopleBulkImport() {
             )
           }
         />
-        <View style={copy.stack}>
+        <Box style={copy.stack}>
           {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           <Action
             title="Change CSV files"
@@ -310,7 +311,7 @@ export default function PeopleBulkImport() {
               onPress={apply}
             />
           )}
-        </View>
+        </Box>
       </Page>
     );
   }

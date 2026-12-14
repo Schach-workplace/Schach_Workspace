@@ -1,5 +1,6 @@
 import { useRef, useState, type ElementRef } from "react";
-import { Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type ViewStyle, type TextStyle } from "react-native";
+import { Modal, Platform, ScrollView, useWindowDimensions, type ImageSourcePropType, type ViewStyle, type TextStyle } from "react-native";
+import { Image, Pressable, Box } from "./GluestackUI";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
@@ -18,10 +19,10 @@ export function conversationType(conversation: Conversation) {
 
 export function ChatCallControls({ disabled, onCall }: { disabled: boolean; onCall: (kind: CallKind) => void }) {
   return (
-    <View style={connectStyle.chatCallControls}>
+    <Box style={connectStyle.chatCallControls}>
       <CallIconButton label="Audio call" icon={phoneIcon} disabled={disabled} testID="chat-audio-call" onPress={() => onCall("audio")} />
       <CallIconButton label="Video call" icon={videoIcon} disabled={disabled} testID="chat-video-call" onPress={() => onCall("video")} />
-    </View>
+    </Box>
   );
 }
 
@@ -87,7 +88,7 @@ export function ConversationTools({
   const { height, width } = useWindowDimensions();
   const safe = useSafeAreaInsets();
   const [bottom, setBottom] = useState(safe.top + metrics.touch);
-  const anchor = useRef<ElementRef<typeof View>>(null);
+  const anchor = useRef<ElementRef<typeof Box>>(null);
   const destination = useRef<(() => void) | null>(null);
   function showMenu() {
     if (!anchor.current) {
@@ -106,7 +107,7 @@ export function ConversationTools({
   }
   const top = Math.min(bottom, height - safe.bottom - metrics.touch * 2);
   return (
-    <View ref={anchor} collapsable={false}>
+    <Box ref={anchor} collapsable={false}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Conversation menu"
@@ -129,9 +130,9 @@ export function ConversationTools({
           open?.();
         }}
       >
-        <View style={connectStyle.menuOverlay} accessibilityViewIsModal>
+        <Box style={connectStyle.menuOverlay} accessibilityViewIsModal>
           <Pressable accessibilityLabel="Close conversation menu" onPress={() => setExpanded(false)} style={connectStyle.menuBackdrop} />
-          <View style={[connectStyle.menu, { top, width: Math.min(256, width - space.lg * 2), maxHeight: height - safe.bottom - top - space.sm }]}>
+          <Box style={[connectStyle.menu, { top, width: Math.min(256, width - space.lg * 2), maxHeight: height - safe.bottom - top - space.sm }]}>
             <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
               {[
                 ...actions,
@@ -143,10 +144,10 @@ export function ConversationTools({
                 <Action key={title} title={title} testID={testID} quiet disabled={disabled} style={connectStyle.menuItem} onPress={() => prepareDestination(open)} />
               ))}
             </ScrollView>
-          </View>
-        </View>
+          </Box>
+        </Box>
       </Modal>
-    </View>
+    </Box>
   );
 }
 // Scoped presentation: no permission, cache, send or publication behavior lives here.

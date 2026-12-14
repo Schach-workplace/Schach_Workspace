@@ -9,7 +9,7 @@ import {
 import PasswordInput from "./PasswordInput";
 import DeadlinePicker from "./DeadlinePicker";
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
@@ -157,7 +157,7 @@ export default function PeopleOnboarding() {
       <ScreenHeading title="Add person" />
       {stage < 4 && (
         <Surface>
-          <View
+          <Box
             accessibilityRole="progressbar"
             accessibilityValue={{
               min: 1,
@@ -168,7 +168,7 @@ export default function PeopleOnboarding() {
           >
             <Text style={mobileUI.filterLabel}>Step {stage + 1} of 4</Text>
             <Text style={mobileUI.sectionTitle}>{onboardingStages[stage]}</Text>
-            <View
+            <Box
               style={{
                 flexDirection: "row",
                 gap: space.xs,
@@ -176,7 +176,7 @@ export default function PeopleOnboarding() {
               }}
             >
               {onboardingStages.slice(0, 4).map((label, index) => (
-                <View
+                <Box
                   key={label}
                   style={{
                     flex: 1,
@@ -187,14 +187,14 @@ export default function PeopleOnboarding() {
                   }}
                 />
               ))}
-            </View>
-          </View>
+            </Box>
+          </Box>
         </Surface>
       )}
       {!ready && <StatusNotice>Checking current company access…</StatusNotice>}
       {!!problem && <StatusNotice tone="error">{problem}</StatusNotice>}
       {unknown ? (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
             Submitted request: its original preview, password, version and
             action key remain frozen while the result is unknown.
@@ -217,9 +217,9 @@ export default function PeopleOnboarding() {
               setError("");
             }}
           />
-        </View>
+        </Box>
       ) : stage === 4 ? (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           {ready && done && (
             <>
               <StatusNotice tone="success">
@@ -237,10 +237,10 @@ export default function PeopleOnboarding() {
               />
             </>
           )}
-        </View>
+        </Box>
       ) : (
         <>
-          <View style={stage === 0 ? copyStyle.stack : { display: "none" }}>
+          <Box style={stage === 0 ? copyStyle.stack : { display: "none" }}>
             <PeopleField
               label="Name"
               value={draft.name}
@@ -260,8 +260,8 @@ export default function PeopleOnboarding() {
               }
               onPress={() => setStage(1)}
             />
-          </View>
-          <View style={stage === 1 ? copyStyle.stack : { display: "none" }}>
+          </Box>
+          <Box style={stage === 1 ? copyStyle.stack : { display: "none" }}>
             <PeopleChoice
               label="Onboarding preset"
               value={draft.presetId ?? ""}
@@ -309,8 +309,8 @@ export default function PeopleOnboarding() {
               disabled={!ready || !capacityValid(draft.membership)}
               onPress={() => setStage(2)}
             />
-          </View>
-          <View style={stage === 2 ? copyStyle.stack : { display: "none" }}>
+          </Box>
+          <Box style={stage === 2 ? copyStyle.stack : { display: "none" }}>
             <SectionHeading title="Optional starting task templates" />
             {templates.ready &&
               templates.data?.templates
@@ -347,7 +347,7 @@ export default function PeopleOnboarding() {
                   ),
                 });
               return (
-                <View key={task.templateId}>
+                <Box key={task.templateId}>
                   <Text style={copyStyle.text}>
                     {templates.ready
                       ? (templates.data?.templates.find(
@@ -416,7 +416,7 @@ export default function PeopleOnboarding() {
                       }
                     />
                   ))}
-                </View>
+                </Box>
               );
             })}
             <Action title="Edit access" onPress={() => setStage(1)} />
@@ -434,8 +434,8 @@ export default function PeopleOnboarding() {
               }
               onPress={() => void inspect()}
             />
-          </View>
-          <View style={stage === 3 ? copyStyle.stack : { display: "none" }}>
+          </Box>
+          <Box style={stage === 3 ? copyStyle.stack : { display: "none" }}>
             {presented ? (
               <>
                 <PeopleProjection current={!!current}>
@@ -446,7 +446,7 @@ export default function PeopleOnboarding() {
                     <Text key={g.area}>{g.summary}</Text>
                   ))}
                   {presented.taskPreviews.map((t, i) => (
-                    <View key={i}>
+                    <Box key={i}>
                       <Text style={copyStyle.text}>
                         {String(t.fields.title ?? "Starting task")} · template
                         version {t.templateVersion}
@@ -458,7 +458,7 @@ export default function PeopleOnboarding() {
                       ).map((line, j) => (
                         <Text key={j}>{line}</Text>
                       ))}
-                    </View>
+                    </Box>
                   ))}
                   {presented.unresolved.map((u, i) => (
                     <Text key={i}>{u.message}</Text>
@@ -466,7 +466,7 @@ export default function PeopleOnboarding() {
                   <SessionEffect effect={presented.sessionEffect} />
                 </PeopleProjection>
                 {presented.accountMode === "new_account" ? (
-                  <View style={copyStyle.stack}>
+                  <Box style={copyStyle.stack}>
                     <Text style={copyStyle.text}>New account password</Text>
                     <PasswordInput
                       accessibilityLabel="New account password"
@@ -477,7 +477,7 @@ export default function PeopleOnboarding() {
                     <Text style={copyStyle.text}>
                       {passwordProblem || passwordRequirement}
                     </Text>
-                  </View>
+                  </Box>
                 ) : (
                   <Text style={copyStyle.text}>
                     The existing account name, password and account settings are
@@ -522,7 +522,7 @@ export default function PeopleOnboarding() {
               disabled={!ready || !identityReady || previewAction.busy}
               onPress={() => void inspect()}
             />
-          </View>
+          </Box>
         </>
       )}
     </Page>

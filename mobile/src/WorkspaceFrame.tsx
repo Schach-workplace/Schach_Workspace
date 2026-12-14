@@ -1,16 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import {
-  Image,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type ImageURISource,
-  type ImageSourcePropType,
-} from "react-native";
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, type ImageURISource, type ImageSourcePropType } from "react-native";
+import { Image, Pressable, Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Action } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
@@ -115,9 +105,9 @@ export default function WorkspaceFrame({
       }
       style={s.root}
     >
-      <View style={showCompanyHeader ? s.header : s.hidden}>
-        <View style={s.identity}>
-          <View
+      <Box style={showCompanyHeader ? s.header : s.hidden}>
+        <Box style={s.identity}>
+          <Box
             style={s.companyMark}
             accessible={false}
             accessibilityElementsHidden
@@ -136,8 +126,8 @@ export default function WorkspaceFrame({
                 {companyName.trim().slice(0, 1).toLocaleUpperCase() || "W"}
               </Text>
             )}
-          </View>
-          <View style={s.identityText}>
+          </Box>
+          <Box style={s.identityText}>
             <Text
               style={s.brand}
               accessibilityRole="header"
@@ -155,9 +145,9 @@ export default function WorkspaceFrame({
                 {roleName}
               </Text>
             )}
-          </View>
+          </Box>
           {foreground && (onOpenAiChat || onOpenInbox) && (
-            <View style={s.headerActions}>
+            <Box style={s.headerActions}>
               {onOpenAiChat && (
                 <HeaderButton
                   label="AI Chat"
@@ -177,9 +167,9 @@ export default function WorkspaceFrame({
                   onPress={onOpenInbox}
                 />
               )}
-            </View>
+            </Box>
           )}
-        </View>
+        </Box>
         {companies.length > 1 && (
           <ScrollView
             horizontal
@@ -211,19 +201,19 @@ export default function WorkspaceFrame({
             ))}
           </ScrollView>
         )}
-      </View>
+      </Box>
       {!!error && (
-        <View style={s.error}>
+        <Box style={s.error}>
           <StatusNotice
             tone="error"
             action={<Action title="Dismiss error" onPress={onDismissError} />}
           >
             {error}
           </StatusNotice>
-        </View>
+        </Box>
       )}
       {foreground || preserveMounted ? (
-        <View
+        <Box
           key={scopeKey}
           style={[s.content, { opacity: foreground ? 1 : 0 }]}
           pointerEvents={foreground ? "auto" : "none"}
@@ -244,15 +234,15 @@ export default function WorkspaceFrame({
               {children}
             </ScrollView>
           ) : (
-            <View style={fill ? s.fillBody : s.flexBody}>{children}</View>
+            <Box style={fill ? s.fillBody : s.flexBody}>{children}</Box>
           )}
-        </View>
+        </Box>
       ) : (
-        <View style={s.notice}>
+        <Box style={s.notice}>
           <StatusNotice>
             Return to the app to check current company access.
           </StatusNotice>
-        </View>
+        </Box>
       )}
     </SafeAreaView>
   );
@@ -291,7 +281,7 @@ function HeaderButton({
         focused && s.headerButtonFocused,
       ]}
     >
-      <View
+      <Box
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={s.headerButtonContent}
@@ -299,11 +289,11 @@ function HeaderButton({
         <Image source={icon} style={s.headerIcon} accessible={false} />
         {visibleLabel && <Text style={s.headerLabel}>{label}</Text>}
         {badge !== undefined && (
-          <View style={s.inboxBadge} pointerEvents="none">
+          <Box style={s.inboxBadge} pointerEvents="none">
             <Text maxFontSizeMultiplier={1.2} style={s.inboxBadgeText}>{badge}</Text>
-          </View>
+          </Box>
         )}
-      </View>
+      </Box>
     </Pressable>
   );
 }

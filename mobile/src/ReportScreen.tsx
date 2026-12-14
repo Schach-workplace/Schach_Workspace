@@ -2,7 +2,8 @@ import IntelligenceLauncher from "./IntelligenceLauncher";
 import { useExecutionRead } from "./execution";
 import { companyDate, formatWorkDate } from "./workDates";
 import { useRef, useState } from "react";
-import { FlatList, StyleSheet, Text, View } from "react-native";
+import { FlatList, StyleSheet } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import {
@@ -201,7 +202,7 @@ function CurrentTaskReport() {
       keyboardDismissMode="on-drag"
       showsVerticalScrollIndicator={false}
       ListHeaderComponent={
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Surface>
             <SectionHeading
               title="Current visibility"
@@ -222,7 +223,7 @@ function CurrentTaskReport() {
               onPress={() => setShowFilters((value) => !value)}
             />
             {showFilters && (
-              <View style={copyStyle.stack}>
+              <Box style={copyStyle.stack}>
                 <ReportField
                   label="Report start date"
                   calendar="date"
@@ -264,7 +265,7 @@ function CurrentTaskReport() {
                   ]}
                   onChange={setProject}
                 />
-              </View>
+              </Box>
             )}
             {!valid && (
               <StatusNotice tone="error">
@@ -283,10 +284,10 @@ function CurrentTaskReport() {
                 ["Blocked", stats.blocked],
                 ["Changed deadlines", stats.changed],
               ] as const).map(([label, count]) => (
-                <View key={label} style={reportStyles.metric}>
+                <Box key={label} style={reportStyles.metric}>
                   <Text style={copyStyle.text}>{label}</Text>
                   <Text style={reportStyles.count}>{count}</Text>
-                </View>
+                </Box>
               ))}
               <SectionHeading title="Accepted work over time" />
               {stats.buckets?.length ? (
@@ -362,7 +363,7 @@ function CurrentTaskReport() {
                 : []
             }
           />
-        </View>
+        </Box>
       }
       ListEmptyComponent={
         rows.ready ? (
@@ -374,7 +375,7 @@ function CurrentTaskReport() {
       }
       ListFooterComponent={
         rows.ready ? (
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             {!!cursors.length && (
               <Action
                 title="Previous page"
@@ -395,7 +396,7 @@ function CurrentTaskReport() {
                 }
               />
             )}
-          </View>
+          </Box>
         ) : undefined
       }
       renderItem={({ item: task }) => (

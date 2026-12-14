@@ -1,16 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  FlatList,
-  Modal,
-  NativeModules,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from "react-native";
+import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
@@ -215,7 +205,7 @@ function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
   const primary = tracks.find((track) => !track.participant.isLocal);
   const previews = tracks.filter((track) => track !== primary);
   return (
-    <View accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
+    <Box accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
       {primary ? (
         <VideoTrack
           trackRef={primary}
@@ -228,7 +218,7 @@ function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
         </Text>
       )}
       {previews.length > 0 && (
-        <View style={callStyles.previewTray}>
+        <Box style={callStyles.previewTray}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={callStyles.previews}>
             {previews.map((track) => (
               <VideoTrack
@@ -241,9 +231,9 @@ function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
               />
             ))}
           </ScrollView>
-        </View>
+        </Box>
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -319,7 +309,7 @@ function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, en
           {deviceError}
         </Text>
       )}
-      <View accessibilityLabel="Active call controls" style={callStyles.callTools}>
+      <Box accessibilityLabel="Active call controls" style={callStyles.callTools}>
         {w.foreground && (
           <>
             <CallIconButton
@@ -369,7 +359,7 @@ function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, en
             onPress={end}
           />
         )}
-      </View>
+      </Box>
     </>
   );
 }
@@ -436,26 +426,26 @@ export function ActiveCall() {
         <PrivacyCallState />
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
-          <View style={callStyles.activeHeader}>
+          <Box style={callStyles.activeHeader}>
             <Text style={callStyles.callTitle} accessibilityRole="header">
               {video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
-          </View>
+          </Box>
           {video && w.foreground ? (
             <CallVideoFeeds facing={facing} />
           ) : (
-            <View style={callStyles.audioStage} accessible={false}>
+            <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
-            </View>
+            </Box>
           )}
-          <View style={callStyles.activeFooter}>
+          <Box style={callStyles.activeFooter}>
             {!!error && <Text accessibilityRole="alert" style={callStyles.callError}>{error}</Text>}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
             <CallControls video={video} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={leave} end={() => void end()} />
-          </View>
+          </Box>
         </SafeAreaView>
       </LiveKitRoom>
     </Modal>
@@ -492,7 +482,7 @@ function CallConversationPicker({
     .filter((row) => row.name.toLocaleLowerCase().includes(normalized));
   return (
     <Sheet title="Choose a conversation" onClose={onClose} scroll={false}>
-      <View style={callStyles.search}>
+      <Box style={callStyles.search}>
         <Text accessible={false} style={mobileUI.filterLabel}>
           Search conversations
         </Text>
@@ -506,7 +496,7 @@ function CallConversationPicker({
           returnKeyType="search"
           style={[ui.input, callStyles.searchInput]}
         />
-      </View>
+      </Box>
       <FlatList
         data={rows}
         keyExtractor={(row) => row.id}
@@ -531,10 +521,10 @@ function CallConversationPicker({
               }}
             >
               <PersonAvatar name={item.name} />
-              <View style={mobileUI.recordBody}>
+              <Box style={mobileUI.recordBody}>
                 <Text style={mobileUI.recordTitle}>{item.name}</Text>
                 <Text style={mobileUI.secondary}>{item.type}</Text>
-              </View>
+              </Box>
               {isSelected && (
                 <Text accessible={false} style={mobileUI.eyebrow}>
                   ✓
@@ -757,12 +747,12 @@ export default function Calls({
   const activeCalls = available.filter((call) => call.state === "active" && (!initialKind || call.kind === initialKind));
   const kinds = initialKind ? [initialKind] : (["audio", "video"] as const);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <ScreenHeading title={initialKind === "audio" ? "Audio call" : initialKind === "video" ? "Video call" : "Calls"} />
       {!w.device && (
         <StatusNotice
           action={
-            <View style={callStyles.controls}>
+            <Box style={callStyles.controls}>
               <Action
                 title="Register this device"
                 primary
@@ -776,7 +766,7 @@ export default function Calls({
                 title="Open Account"
                 onPress={() => router.push("/account")}
               />
-            </View>
+            </Box>
           }
         >
           This device is not registered for calls. Register it to start or join
@@ -790,7 +780,7 @@ export default function Calls({
       )}
       {busy && <StatusNotice>Connecting to your call…</StatusNotice>}
       {pending && !busy && (
-        <View style={callStyles.recovery}>
+        <Box style={callStyles.recovery}>
           <Text
             style={copyStyle.text}
             accessibilityRole="alert"
@@ -808,7 +798,7 @@ export default function Calls({
               .
             </Text>
           )}
-          <View style={callStyles.controls}>
+          <Box style={callStyles.controls}>
             <Action
               primary
               disabled={!!w.call || !w.device}
@@ -822,24 +812,24 @@ export default function Calls({
                 setConflict(null);
               }}
             />
-          </View>
-        </View>
+          </Box>
+        </Box>
       )}
       <Surface>
         <Text style={mobileUI.filterLabel}>Conversation</Text>
-        <View style={callStyles.choiceHeader}>
+        <Box style={callStyles.choiceHeader}>
           {selected ? (
-            <View style={callStyles.identity}>
+            <Box style={callStyles.identity}>
               <PersonAvatar name={title(selected.id)} />
-              <View style={mobileUI.recordBody}>
+              <Box style={mobileUI.recordBody}>
                 <Text style={mobileUI.sectionTitle} accessibilityRole="header">
                   {title(selected.id)}
                 </Text>
                 <Text style={mobileUI.secondary}>
                   {conversationType(selected)}
                 </Text>
-              </View>
-            </View>
+              </Box>
+            </Box>
           ) : (
             <Text style={mobileUI.secondary}>
               {initialKind
@@ -856,12 +846,12 @@ export default function Calls({
               onPress={() => setPickerScope(scope)}
             />
           )}
-        </View>
+        </Box>
         {selected && callingBlocked && (
           <Text style={mobileUI.secondary}>Calls are unavailable in this conversation.</Text>
         )}
         {selected && !callingBlocked && (
-          <View style={callStyles.controls}>
+          <Box style={callStyles.controls}>
             {kinds.map((kind) => (
               <Action
                 key={kind}
@@ -872,12 +862,12 @@ export default function Calls({
                 onPress={() => start(kind)}
               />
             ))}
-          </View>
+          </Box>
         )}
       </Surface>
       {selected && !callingBlocked && !w.call && (
         <Surface>
-          <View style={callStyles.choiceHeader}>
+          <Box style={callStyles.choiceHeader}>
             <Text style={mobileUI.sectionTitle} accessibilityRole="header">
               Calls in progress
             </Text>
@@ -888,7 +878,7 @@ export default function Calls({
               disabled={busy}
               onPress={() => void load()}
             />
-          </View>
+          </Box>
           {!activeCalls.length && !loadError && (
             <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
               {read.key === readKey
@@ -916,7 +906,7 @@ export default function Calls({
           onClose={() => setPickerScope("")}
         />
       )}
-    </View>
+    </Box>
   );
 }
 

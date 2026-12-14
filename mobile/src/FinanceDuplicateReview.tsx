@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { styles, useWorkspace } from "./Workspace";
 import { Sheet, Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
@@ -90,7 +91,7 @@ export default function FinanceDuplicateReview({
         data={q.data?.items ?? []}
         keyExtractor={(i) => i.id}
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <Text style={copyStyle.text}>
               Generate suggestions only from expenses you can currently read.
             </Text>
@@ -153,10 +154,10 @@ export default function FinanceDuplicateReview({
               />
             )}
             <Text accessibilityRole="alert">{source.error || q.error}</Text>
-          </View>
+          </Box>
         }
         renderItem={({ item }) => (
-          <View style={styles.message}>
+          <Box style={styles.message}>
             <Text style={copyStyle.text}>
               {w.work?.expenses.find((e) => e.id === item.sourceId)?.title ??
                 "Reviewed extraction"}{" "}
@@ -169,7 +170,7 @@ export default function FinanceDuplicateReview({
               title="Inspect suggestion"
               onPress={() => setSelected(item.id)}
             />
-          </View>
+          </Box>
         )}
       />
       {!!selected && (

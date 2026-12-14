@@ -1,6 +1,6 @@
 import { Redirect, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text } from "react-native";
+import { Text } from "../GluestackUI";
 import { useWorkspace } from "../Workspace";
 import ReportScreen from "../ReportScreen";
 import { copy as copyStyle } from "../copy";

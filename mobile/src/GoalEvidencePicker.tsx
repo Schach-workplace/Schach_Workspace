@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { Text, View, FlatList } from "react-native";
+import { FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
 import type { GoalEvidenceInput } from "../../shared/goals/types";
@@ -136,14 +137,14 @@ export default function GoalEvidencePicker({
         </Text>
       }
       ListHeaderComponent={
-        <View style={{ gap: 10 }}>
+        <Box style={{ gap: 10 }}>
           {header}
           <Text style={ui.title}>Optional evidence</Text>
           <Text style={copyStyle.text}>
             Choose a currently authorized source by its human label. Measurement
             reason is visible to the goal audience.
           </Text>
-          <View style={ui.row}>
+          <Box style={ui.row}>
             {(
               ["report_snapshot", "task", "task_comment", "message"] as const
             ).map((k) => (
@@ -166,7 +167,7 @@ export default function GoalEvidencePicker({
                 }}
               />
             ))}
-          </View>
+          </Box>
           {!!parent && (
             <Action
               title="Choose another parent source"
@@ -178,12 +179,12 @@ export default function GoalEvidencePicker({
               }}
             />
           )}
-        </View>
+        </Box>
       }
       ListFooterComponent={
-        <View style={{ gap: 10 }}>
+        <Box style={{ gap: 10 }}>
           {!!chosen && (
-            <View style={{ minHeight: 80 }}>
+            <Box style={{ minHeight: 80 }}>
               {preview.ready && preview.data ? (
                 <>
                   <Text style={copyStyle.text}>{preview.data.label}</Text>
@@ -223,11 +224,11 @@ export default function GoalEvidencePicker({
                   {preview.error ?? "Authorizing this exact source…"}
                 </Text>
               )}
-            </View>
+            </Box>
           )}
           <Text style={copyStyle.text}>{value.length} evidence selections</Text>
           {selected(ready)}
-        </View>
+        </Box>
       }
     />
   );
@@ -259,7 +260,7 @@ function Bound({
   }, [q.denied]);
   return (
     <>
-      <View style={{ minHeight: 44 }}>
+      <Box style={{ minHeight: 44 }}>
         <Text style={copyStyle.text}>
           {q.ready ? q.data?.label : "Checking selected evidence…"}
         </Text>
@@ -278,7 +279,7 @@ function Bound({
               onRemove();
           }}
         />
-      </View>
+      </Box>
       {children(q.ready)}
     </>
   );

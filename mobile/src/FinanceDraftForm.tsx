@@ -1,4 +1,4 @@
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useState } from "react";
 import DeadlinePicker from "./DeadlinePicker";
 import { NativeProjectChoice } from "./ExecutionControls";
@@ -93,7 +93,7 @@ export default function FinanceDraftForm({
         </Text>
       )}
       {fields.map(({ key, label, placeholder }) => (
-        <View key={key}>
+        <Box key={key}>
           <Text style={copyStyle.text}>{label}</Text>
           <TextInput
             style={ui.input}
@@ -105,7 +105,7 @@ export default function FinanceDraftForm({
             editable={!frozen}
             onChangeText={(value) => set(key, value)}
           />
-        </View>
+        </Box>
       ))}
       <DeadlinePicker
         calendarOnly
@@ -118,7 +118,7 @@ export default function FinanceDraftForm({
         onChange={({ date }) => set("expenseDate", date)}
       />
       {ready && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <SectionHeading title="Expense department" />
           {departments.map((d) => (
             <Action
@@ -144,10 +144,10 @@ export default function FinanceDraftForm({
               Ask your finance team to enable a category before saving.
             </Text>
           )}
-        </View>
+        </Box>
       )}
       <SectionHeading title="Review context" />
-      <View>
+      <Box>
         <Text style={copyStyle.text}>Business purpose</Text>
         <TextInput
           accessibilityLabel="Business purpose"
@@ -160,8 +160,8 @@ export default function FinanceDraftForm({
           textAlignVertical="top"
           style={ui.input}
         />
-      </View>
-      <View>
+      </Box>
+      <Box>
         <Text style={copyStyle.text}>Receipt exception reason</Text>
         <Text style={ui.subtitle}>
           Explain why a required receipt is unavailable.
@@ -177,7 +177,7 @@ export default function FinanceDraftForm({
           textAlignVertical="top"
           style={ui.input}
         />
-      </View>
+      </Box>
       {ready && (
         <>
           <Action
@@ -192,7 +192,7 @@ export default function FinanceDraftForm({
             onPress={() => setLinking((value) => !value)}
           />
           {linking && (
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <NativeProjectChoice
                 value={draft.projectId}
                 disabled={frozen}
@@ -223,7 +223,7 @@ export default function FinanceDraftForm({
                     onPress={() => set("taskId", t.id)}
                   />
                 ))}
-            </View>
+            </Box>
           )}
         </>
       )}

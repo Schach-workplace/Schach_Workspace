@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FlatList, Text } from "react-native";
+import { FlatList } from "react-native";
+import { Text } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import ReviewedFileExport from "./ReviewedFileExport";
 import {

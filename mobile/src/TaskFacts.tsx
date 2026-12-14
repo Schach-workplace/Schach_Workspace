@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import ActivityTimeline from "./ActivityTimeline";
 import { SectionHeading, Surface, mobileUI } from "./MobileUI";
 import { copy } from "./copy";
@@ -79,14 +80,14 @@ export function TaskFacts({ task, work }: { task: WorkTask; work: WorkData }) {
   return (
     <Surface>
       <SectionHeading title="Task information" />
-      <View style={styles.grid}>
+      <Box style={styles.grid}>
         {facts.map(([label, value]) => value ? (
-          <View key={label} accessible accessibilityLabel={`${label}, ${value}`} style={styles.fact}>
+          <Box key={label} accessible accessibilityLabel={`${label}, ${value}`} style={styles.fact}>
             <Text style={mobileUI.filterLabel}>{label}</Text>
             <Text style={copy.text}>{value}</Text>
-          </View>
+          </Box>
         ) : null)}
-      </View>
+      </Box>
     </Surface>
   );
 }

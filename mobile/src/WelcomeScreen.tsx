@@ -1,12 +1,16 @@
-import { Image } from "expo-image";
+import { Image as ExpoImage } from "expo-image";
+import { createImage } from "@gluestack-ui/core/image/creator";
 import { useEffect } from "react";
-import { BackHandler, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { BackHandler, ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import Animated, { FadeIn, FadeInUp, ReduceMotion } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import logo from "../assets/schach-logo.webp";
 import illustration from "../assets/schach_workspace_orange_charcoal.svg";
 import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+
+const Image = createImage({ Root: ExpoImage });
 
 const illustrationEntrance = FadeInUp.duration(420)
   .withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] })
@@ -23,7 +27,7 @@ function WorkspaceIllustration({ testID, onDisplay }: { testID: string; onDispla
       style={[styles.illustration, { maxWidth: Math.min(520, height * 0.62) }]}
       contentFit="contain"
       accessible
-      accessibilityLabel="Engineering, construction and manufacturing teams around a digital work report"
+      alt="Engineering, construction and manufacturing teams around a digital work report"
       testID={testID}
       onDisplay={onDisplay}
     />
@@ -34,10 +38,10 @@ export function StartupIllustration({ onDisplay }: { onDisplay: () => void }) {
   return (
     <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen, styles.startup]} accessibilityViewIsModal>
       <WorkspaceIllustration testID="workspace-startup-illustration" onDisplay={onDisplay} />
-      <View style={styles.copy}>
+      <Box style={styles.copy}>
         <Text accessibilityRole="header" style={styles.headline}>Schach Workplace</Text>
         <Text style={styles.support}>Build better, every day.</Text>
-      </View>
+      </Box>
     </SafeAreaView>
   );
 }
@@ -54,19 +58,19 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
   return (
     <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen]} accessibilityViewIsModal>
       <ScrollView contentContainerStyle={styles.body}>
-        <View style={styles.content}>
-          <View style={styles.brand}>
-            <View style={styles.logoPlate}>
+        <Box style={styles.content}>
+          <Box style={styles.brand}>
+            <Box style={styles.logoPlate}>
               <Image
                 source={logo}
                 style={styles.logo}
                 contentFit="contain"
                 accessible
-                accessibilityLabel="Schach Engineers"
+                alt="Schach Engineers"
               />
-            </View>
+            </Box>
             <Text style={styles.name}>Schach Workspace</Text>
-          </View>
+          </Box>
 
           <Animated.View entering={illustrationEntrance} style={styles.artwork}>
             <WorkspaceIllustration testID="workspace-welcome-illustration" />
@@ -92,7 +96,7 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
               onPress={onContinue}
             />
           </Animated.View>
-        </View>
+        </Box>
       </ScrollView>
     </SafeAreaView>
   );

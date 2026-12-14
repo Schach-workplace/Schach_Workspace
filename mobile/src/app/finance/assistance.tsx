@@ -1,4 +1,4 @@
-import { Text } from "react-native";
+import { Text } from "../../GluestackUI";
 import { Redirect, useLocalSearchParams } from "expo-router";
 import { copy as copyStyle } from "../../copy";
 import { useWorkspace } from "../../Workspace";

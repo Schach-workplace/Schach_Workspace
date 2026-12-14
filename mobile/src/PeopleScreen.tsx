@@ -9,7 +9,8 @@ import {
 } from "./MobileUI";
 import PeopleMembershipEditor from "./PeopleMembershipEditor";
 import { useState } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace } from "./Workspace";
 import Page from "./PeoplePage";
@@ -106,7 +107,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             <ScreenHeading
               title="People"
               description="Find a teammate or manage company access."
@@ -121,7 +122,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
             {admin && (
               <Surface>
                 <SectionHeading title="Membership actions" />
-                <View style={ui.row}>
+                <Box style={ui.row}>
                   <Action
                     title="Add person"
                     primary
@@ -165,13 +166,13 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
                       })
                     }
                   />
-                </View>
+                </Box>
               </Surface>
             )}
             {current && people.length > 0 && (
               <SectionHeading title={term ? "Search results" : "Company directory"} />
             )}
-          </View>
+          </Box>
         }
         ListEmptyComponent={
           current ? (

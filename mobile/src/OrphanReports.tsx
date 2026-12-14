@@ -1,5 +1,5 @@
 import { useLayoutEffect, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { confirmAction } from "./confirmAction";
 import { useWorkspace } from "./Workspace";
 import { Action } from "./ConnectUI";
@@ -22,7 +22,7 @@ export default function OrphanReports({
   }, [onReadState, leader, q.ready, q.denied]);
   if (!leader) return null;
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>Orphaned schedules</Text>
       <Text style={copyStyle.text}>
         Pause or delete stops an inactive owner’s exports and Inbox links.
@@ -35,7 +35,7 @@ export default function OrphanReports({
         q.data?.orphans.map((d) => (
           <OrphanRow key={d.id} definition={d} changed={q.retry} />
         ))}
-    </View>
+    </Box>
   );
 }
 function OrphanRow({
@@ -77,7 +77,7 @@ function OrphanRow({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         Definition {d.id} · version {d.version} · {d.state}
       </Text>
@@ -104,6 +104,6 @@ function OrphanRow({
           />
         </>
       )}
-    </View>
+    </Box>
   );
 }

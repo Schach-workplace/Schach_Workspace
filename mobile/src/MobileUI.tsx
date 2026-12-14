@@ -1,11 +1,6 @@
 import type { ReactNode } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type ViewProps,
-} from "react-native";
+import { StyleSheet, type ViewProps } from "react-native";
+import { Alert, Box, Pressable, Text } from "./GluestackUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 
 // Presentation only. Callers own authorization, data selection and mutations.
@@ -21,16 +16,16 @@ export function ScreenHeading({
   eyebrow?: string;
 }) {
   return (
-    <View testID="screen-heading" style={mobileUI.headingBlock}>
+    <Box testID="screen-heading" style={mobileUI.headingBlock}>
       {!!eyebrow && <Text style={mobileUI.eyebrow}>{eyebrow}</Text>}
-      <View style={mobileUI.headingRow}>
+      <Box style={mobileUI.headingRow}>
         <Text accessibilityRole="header" style={mobileUI.heading}>
           {title}
         </Text>
         {action}
-      </View>
-      {!!description && <Text style={mobileUI.secondary}>{description}</Text>}
-    </View>
+      </Box>
+      {!!description && <Text tone="muted" style={mobileUI.secondary}>{description}</Text>}
+    </Box>
   );
 }
 export function Surface({
@@ -41,9 +36,9 @@ export function Surface({
   onLayout?: ViewProps["onLayout"];
 }) {
   return (
-    <View style={mobileUI.surface} onLayout={onLayout}>
+    <Box style={mobileUI.surface} onLayout={onLayout}>
       {children}
-    </View>
+    </Box>
   );
 }
 export function SectionHeading({
@@ -54,12 +49,12 @@ export function SectionHeading({
   description?: string;
 }) {
   return (
-    <View style={mobileUI.sectionHeading}>
+    <Box style={mobileUI.sectionHeading}>
       <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
         {title}
       </Text>
       {!!description && <Text style={mobileUI.secondary}>{description}</Text>}
-    </View>
+    </Box>
   );
 }
 export function FilterBar<T extends string>({
@@ -78,9 +73,9 @@ export function FilterBar<T extends string>({
   tabs?: boolean;
 }) {
   return (
-    <View style={mobileUI.filterBlock}>
+    <Box style={mobileUI.filterBlock}>
       {!tabs && <Text style={mobileUI.filterLabel}>{label}</Text>}
-      <View
+      <Box
         style={mobileUI.filters}
         accessibilityRole={tabs ? "tablist" : undefined}
         accessibilityLabel={tabs ? label : undefined}
@@ -110,8 +105,8 @@ export function FilterBar<T extends string>({
             </Text>
           </Pressable>
         ))}
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 }
 export function RecordCard({
@@ -151,17 +146,17 @@ export function RecordCard({
       onPress={onPress}
       style={({ pressed }) => [mobileUI.record, pressed && mobileUI.pressed]}
     >
-      <View style={mobileUI.recordBody}>
+      <Box style={mobileUI.recordBody}>
         {reference ? (
-          <View style={mobileUI.recordTop}>
+          <Box style={mobileUI.recordTop}>
             {badge || null}
             <Text style={mobileUI.recordReference}>{reference}</Text>
-          </View>
+          </Box>
         ) : badge || null}
         <Text style={mobileUI.recordTitle}>{title}</Text>
         {!!detail && <Text style={mobileUI.secondary}>{detail}</Text>}
         {!!trailing && <Text style={mobileUI.amount}>{trailing}</Text>}
-      </View>
+      </Box>
       <Text accessible={false} style={mobileUI.chevron}>
         ›
       </Text>
@@ -197,13 +192,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <View style={mobileUI.empty}>
+    <Box style={mobileUI.empty}>
       <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
         {title}
       </Text>
       <Text style={mobileUI.secondary}>{description}</Text>
       {action}
-    </View>
+    </Box>
   );
 }
 export function StatusNotice({
@@ -216,14 +211,15 @@ export function StatusNotice({
   action?: ReactNode;
 }) {
   return (
-    <View
+    <Alert
+      role="none"
       style={[
         mobileUI.notice,
         tone === "error" && mobileUI.errorNotice,
         tone === "success" && mobileUI.successNotice,
       ]}
     >
-      <Text
+      <Alert.Text
         accessibilityRole={tone === "error" ? "alert" : undefined}
         accessibilityLiveRegion={tone === "error" ? "assertive" : "polite"}
         style={[
@@ -233,9 +229,9 @@ export function StatusNotice({
         ]}
       >
         {children}
-      </Text>
+      </Alert.Text>
       {action}
-    </View>
+    </Alert>
   );
 }
 export const mobileUI = StyleSheet.create({

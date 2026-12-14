@@ -2,7 +2,7 @@ import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { frozenGoalDraft } from "../../shared/goals/recovery";
 import { useWorkspace } from "./Workspace";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionRead, useExecutionMutation } from "./execution";
@@ -96,7 +96,7 @@ export default function GoalReminderPreferences({
     }
   }
   return (
-    <View style={{ gap: 12 }}>
+    <Box style={{ gap: 12 }}>
       <Text style={ui.title}>My goal update reminder</Text>
       <Text style={copyStyle.text}>
         Opt-in, current owner only. Resolving the reminder does not record a
@@ -111,7 +111,7 @@ export default function GoalReminderPreferences({
         selected={(draft.authored || q.ready) && draft.enabled}
         onPress={() => set("enabled", !draft.enabled)}
       />
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {["weekly", "monthly"].map((c) => (
           <Action
             key={c}
@@ -120,7 +120,7 @@ export default function GoalReminderPreferences({
             onPress={() => set("cadence", c)}
           />
         ))}
-      </View>
+      </Box>
       <Text style={copyStyle.text}>Weekday Monday 1–Sunday 7</Text>
       <TextInput
         placeholderTextColor="#6b7588"
@@ -192,6 +192,6 @@ export default function GoalReminderPreferences({
         disabled={!ready || !q.ready || action.busy || !draft.reason.trim()}
         onPress={() => void save()}
       />
-    </View>
+    </Box>
   );
 }

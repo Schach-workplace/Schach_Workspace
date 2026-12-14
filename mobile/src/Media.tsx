@@ -1,7 +1,8 @@
 import { captureImage, captureOwner, chatCaptureScope, chooseCapture, chooseChatGallery } from "./capture";
 import { confirmAction } from "./confirmAction";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Image, StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Spinner, Image, Text, Box } from "./GluestackUI";
 import { Button } from "./ButtonCompat";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
@@ -22,13 +23,13 @@ import RecordingVideo from "./RecordingVideo";
 export function AttachmentProgress({ transfer }: { transfer: AttachmentTransfer }) {
   const label = attachmentTransferLabel(transfer);
   return (
-    <View style={styles.transfer} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }}>
-      <ActivityIndicator color={colors.accent} />
-      <View style={styles.transferCopy} accessibilityLiveRegion="polite">
+    <Box style={styles.transfer} accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }}>
+      <Spinner color={colors.accent} />
+      <Box style={styles.transferCopy} accessibilityLiveRegion="polite">
         <Text style={ui.name}>{label}</Text>
         <Text numberOfLines={2} style={ui.subtitle}>{transfer.fileName}</Text>
-      </View>
-    </View>
+      </Box>
+    </Box>
   );
 }
 async function download(company: string, conversation: string, id: string) {
@@ -259,9 +260,9 @@ function Media({
     }
   }
   return (
-    <View style={copyStyle.stack}>
-      <View style={styles.options}>
-        <View style={styles.row}>
+    <Box style={copyStyle.stack}>
+      <Box style={styles.options}>
+        <Box style={styles.row}>
           <Action title="Take photo" style={styles.choice}
             disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => captureImage(scope))}
@@ -270,8 +271,8 @@ function Media({
             disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => chooseChatGallery(scope))}
           />
-        </View>
-        <View style={styles.row}>
+        </Box>
+        <Box style={styles.row}>
           <Action title="Choose file" style={styles.choice}
             disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => chooseCapture(scope))}
@@ -280,10 +281,10 @@ function Media({
             disabled={disabled || busy || retry || picking || !!file}
             onPress={() => void voice().catch((e) => setError(e.message))}
           />
-        </View>
-      </View>
+        </Box>
+      </Box>
       {file && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
             {name} · {file.size} bytes
           </Text>
@@ -326,11 +327,11 @@ function Media({
               setFile(null);
             }}
           />
-        </View>
+        </Box>
       )}
       {transfer && <AttachmentProgress transfer={transfer} />}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
-    </View>
+    </Box>
   );
 }
 const styles = StyleSheet.create({

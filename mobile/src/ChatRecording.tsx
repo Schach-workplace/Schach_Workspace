@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Box } from "./GluestackUI";
 import { chatMediaPath, type MessageRecording } from "../../shared/communication/media";
 import { client } from "./client";
 import { Action } from "./ConnectUI";
@@ -21,7 +22,7 @@ export default function ChatRecording({ company, conversation, recording, active
   if (recording.kind === "audio")
     return <ChatVoiceNote {...{ recording, uri, headers, token, active, onPlay, onDownload }} />;
   return (
-    <View style={styles.recording}>
+    <Box style={styles.recording}>
       {!active ? (
         <Action
           title="Play video"
@@ -32,7 +33,7 @@ export default function ChatRecording({ company, conversation, recording, active
         <RecordingVideo uri={uri} headers={headers} name={recording.fileName} autoPlay />
       )}
       <Action title="Download" quiet accessibilityLabel={"Download " + recording.fileName} onPress={onDownload} />
-    </View>
+    </Box>
   );
 }
 

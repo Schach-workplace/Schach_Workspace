@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Pressable, Text, Box } from "./GluestackUI";
 import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 import { recordingTime } from "../../shared/communication/waveform";
 import type { MessageRecording } from "../../shared/communication/media";
@@ -95,19 +96,19 @@ function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed
     onSeek?.(Math.max(0, Math.min(duration, seconds)));
   }
   return (
-    <View style={styles.card}>
-      <View style={styles.row}>
+    <Box style={styles.card}>
+      <Box style={styles.row}>
         <Pressable accessibilityRole="button" accessibilityLabel={(playing ? "Pause " : "Play ") + name}
           accessibilityState={{ busy: !!loading && !failed, disabled: !!failed }}
           disabled={failed} onPress={onToggle}
           style={({ pressed }) => [styles.playButton, pressed && styles.playPressed, failed && styles.disabled]}>
           {playing ? (
-            <View style={styles.pauseIcon} accessible={false}>
-              <View style={styles.pauseBar} /><View style={styles.pauseBar} />
-            </View>
-          ) : <View style={styles.playIcon} accessible={false} />}
+            <Box style={styles.pauseIcon} accessible={false}>
+              <Box style={styles.pauseBar} /><Box style={styles.pauseBar} />
+            </Box>
+          ) : <Box style={styles.playIcon} accessible={false} />}
         </Pressable>
-        <View style={styles.content}>
+        <Box style={styles.content}>
           <Pressable accessibilityRole="adjustable" accessibilityLabel={"Seek in " + name}
             accessibilityState={{ disabled: !onSeek }}
             accessibilityValue={{ min: 0, max: Math.ceil(duration), now: Math.floor(position),
@@ -119,18 +120,18 @@ function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed
             onPress={({ nativeEvent }) => { if (trackWidth > 0) seek(nativeEvent.locationX / trackWidth * duration); }}
             style={styles.seek}>
             {bars?.length ? (
-              <View style={styles.waveform} accessible={false} pointerEvents="none">
+              <Box style={styles.waveform} accessible={false} pointerEvents="none">
                 {bars.map((level, index) => (
-                  <View key={index} style={[
+                  <Box key={index} style={[
                     styles.bar, { height: `${level * 100}%` },
                     (index + 0.5) / bars.length <= fraction && styles.played,
                   ]} />
                 ))}
-              </View>
+              </Box>
             ) : (
-              <View style={styles.track} accessible={false} pointerEvents="none">
-                <View style={[styles.trackFill, { width: `${fraction * 100}%` }]} />
-              </View>
+              <Box style={styles.track} accessible={false} pointerEvents="none">
+                <Box style={[styles.trackFill, { width: `${fraction * 100}%` }]} />
+              </Box>
             )}
           </Pressable>
           <Text style={styles.time}>
@@ -138,14 +139,14 @@ function VoiceCard({ name, bars, duration, current = 0, playing, loading, failed
               ? recordingTime(position) + " / " + recordingTime(duration)
               : "0:00"}
           </Text>
-        </View>
+        </Box>
         <Pressable accessibilityRole="button" accessibilityLabel={"Download " + name} onPress={onDownload}
           style={({ pressed }) => [styles.download, pressed && styles.downloadPressed]}>
           <Text style={styles.downloadIcon} accessible={false}>↓</Text>
         </Pressable>
-      </View>
+      </Box>
       {failed && <Text accessibilityRole="alert" style={styles.error}>This audio could not play here.</Text>}
-    </View>
+    </Box>
   );
 }
 

@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text } from "./GluestackUI";
 import { useEvent } from "expo";
 import { useVideoPlayer, VideoView } from "expo-video";
 import type { RecordingVideoProps } from "./RecordingVideo";

@@ -5,14 +5,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  View,
-  type KeyboardMetrics,
-  type ViewInstance,
-} from "react-native";
+import { Keyboard, KeyboardAvoidingView, Platform, type KeyboardMetrics, type ViewInstance } from "react-native";
+import { Box } from "./GluestackUI";
 /** Keyboard coordinates are screen-relative; this frame sits below company and
  * route headers. Android navigation can move it after its initial layout. */
 export default function KeyboardFrame({
@@ -58,7 +52,7 @@ export default function KeyboardFrame({
     };
   }, [measure]);
   return (
-    <View ref={ref} style={{ flex: 1 }} onLayout={measure}>
+    <Box ref={ref} style={{ flex: 1 }} onLayout={measure}>
       {Platform.OS === "ios" ? (
         <KeyboardAvoidingView
           style={{ flex: 1 }}
@@ -69,10 +63,10 @@ export default function KeyboardFrame({
           {children}
         </KeyboardAvoidingView>
       ) : (
-        <View style={{ flex: 1, paddingBottom: enabled ? bottom : 0 }}>
+        <Box style={{ flex: 1, paddingBottom: enabled ? bottom : 0 }}>
           {children}
-        </View>
+        </Box>
       )}
-    </View>
+    </Box>
   );
 }

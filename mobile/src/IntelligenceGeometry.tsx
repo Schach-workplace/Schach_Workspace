@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Box } from "./GluestackUI";
 export default function IntelligenceGeometry({
   visible,
   children,
@@ -9,7 +9,7 @@ export default function IntelligenceGeometry({
 }) {
   const [height, setHeight] = useState(0);
   return (
-    <View
+    <Box
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? "auto" : "no-hide-descendants"}
       style={visible ? undefined : { height }}
@@ -20,6 +20,6 @@ export default function IntelligenceGeometry({
       }}
     >
       {visible ? children : null}
-    </View>
+    </Box>
   );
 }

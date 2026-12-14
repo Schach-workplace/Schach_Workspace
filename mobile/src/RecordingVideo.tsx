@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from "react";
-import { Text } from "react-native";
+import { Text } from "./GluestackUI";
 import { ui } from "./ConnectUI";
 
 export type RecordingVideoProps = {

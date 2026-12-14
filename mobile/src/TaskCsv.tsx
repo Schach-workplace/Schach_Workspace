@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import * as DocumentPicker from "expo-document-picker";
 import * as Sharing from "expo-sharing";
 import { Directory, File, Paths } from "expo-file-system";
@@ -223,12 +223,12 @@ export default function TaskCsv({
       }}
     >
       {projects.error ? (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text accessibilityRole="alert">{projects.error}</Text>
           {!projects.denied && (
             <Action title="Retry projects" onPress={projects.retry} />
           )}
-        </View>
+        </Box>
       ) : (
         !directory && (
           <Text style={ui.subtitle}>Checking authorized projects…</Text>
@@ -267,7 +267,7 @@ export default function TaskCsv({
             onPress={() => void choose()}
           />
           {shown.length > 0 && (
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <Text style={ui.name}>
                 {`${shown.length} tasks ready to import`}
               </Text>
@@ -281,7 +281,7 @@ export default function TaskCsv({
                   {`And ${shown.length - 5} more`}
                 </Text>
               )}
-            </View>
+            </Box>
           )}
           {!!business.attempt && (
             <Text accessibilityRole="alert">

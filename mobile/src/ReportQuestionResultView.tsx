@@ -1,4 +1,4 @@
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { metricValue } from "../../shared/reports/types";
 import { Action, ui } from "./ConnectUI";
 import {
@@ -47,10 +47,10 @@ function taskDeadline(task: ReportQuestionTask, timezone: string) {
 
 function Fact({ label, value }: { label: string; value: string | number }) {
   return (
-    <View>
+    <Box>
       <Text style={mobileUI.secondary}>{label}</Text>
       <Text style={copy.text}>{value}</Text>
-    </View>
+    </Box>
   );
 }
 
@@ -118,14 +118,14 @@ function Summary({ result }: { result: ReportQuestionResult }) {
           value={workload.coverage.uniqueSelectedRemainingHours}
         />
         {workload.weeks.map((week) => (
-          <View key={week.from} style={copy.stack}>
+          <Box key={week.from} style={copy.stack}>
             <SectionHeading title={"Week of " + formatWorkDate(week.from)} />
             <Fact
               label="Hours of weekly exposure"
               value={week.remainingHours}
             />
             {week.people.map((person) => (
-              <View key={person.id}>
+              <Box key={person.id}>
                 <Text style={ui.name}>{person.name}</Text>
                 <Text style={mobileUI.secondary}>
                   {person.remainingHours} remaining hours
@@ -136,9 +136,9 @@ function Summary({ result }: { result: ReportQuestionResult }) {
                     ? ` · ${person.utilization}% utilization`
                     : ""}
                 </Text>
-              </View>
+              </Box>
             ))}
-          </View>
+          </Box>
         ))}
       </Surface>
     );
@@ -164,7 +164,7 @@ export function ReportQuestionResultView({
     (source) => source.kind === "historical_report",
   );
   return (
-    <View style={copy.stack}>
+    <Box style={copy.stack}>
       <Text style={mobileUI.secondary}>
         As of {formatWorkDate(result.asOf, result.timezone)}
         {window?.from && window.to
@@ -278,6 +278,6 @@ export function ReportQuestionResultView({
           onPress={() => onOpenSnapshot(snapshot.id)}
         />
       )}
-    </View>
+    </Box>
   );
 }

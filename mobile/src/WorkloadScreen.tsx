@@ -7,7 +7,8 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { useState } from "react";
-import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { RefreshControl, ScrollView } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { useExecutionRead } from "./execution";
@@ -121,7 +122,7 @@ export default function WorkloadScreen() {
           </Text>
         </Surface>
         {view.weeks.map((week) => (
-          <View key={week.from} style={mobileUI.surface}>
+          <Box key={week.from} style={mobileUI.surface}>
             <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
               {`Week ${formatWorkDate(week.selectedFrom)} – ${formatWorkDate(week.selectedTo)}${week.partial ? " (partial)" : ""}`}
             </Text>
@@ -129,13 +130,13 @@ export default function WorkloadScreen() {
               {`${hours(week.remainingHours)} remaining · ${hours(week.positiveCapacityHours)} capacity · ${utilization(week.utilization)}`}
             </Text>
             {week.people.map((p) => (
-              <View
+              <Box
                 key={p.id}
                 style={mobileUI.record}
                 accessible
                 accessibilityLabel={`${p.name}: ${hours(p.remainingHours)} remaining, ${utilization(p.utilization)}`}
               >
-                <View style={{ flex: 1 }}>
+                <Box style={{ flex: 1 }}>
                   <Text style={ui.body}>{p.name}</Text>
                   <Text style={ui.metadata}>
                     {`${hours(p.remainingHours)} remaining · ${
@@ -146,13 +147,13 @@ export default function WorkloadScreen() {
                           : "capacity not recorded"
                     } · ${utilization(p.utilization)}`}
                   </Text>
-                </View>
-              </View>
+                </Box>
+              </Box>
             ))}
             {week.people.length === 0 && (
               <Text style={ui.subtitle}>No people with visible work.</Text>
             )}
-          </View>
+          </Box>
         ))}
         <Text style={ui.metadata}>
           {`Generated ${formatWorkDate(view.generatedAt, view.timezone)}`}
@@ -185,7 +186,7 @@ export default function WorkloadScreen() {
             title="Date range"
             description={`${formatWorkDate(from)} – ${formatWorkDate(to)} · ${zone}`}
           />
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title="Previous"
               onPress={() => setFrom(shiftDate(from, -7))}
@@ -199,11 +200,11 @@ export default function WorkloadScreen() {
               title={weeks === 2 ? "4 weeks" : "2 weeks"}
               onPress={() => setWeeks(weeks === 2 ? 4 : 2)}
             />
-          </View>
+          </Box>
         </Surface>
         <Surface>
           <SectionHeading title="Scope" />
-          <View style={ui.row}>
+          <Box style={ui.row}>
             <Action
               title={"Owner: " + (owner?.name ?? "Everyone")}
               expanded={choosing === "owner"}
@@ -216,9 +217,9 @@ export default function WorkloadScreen() {
                 setChoosing(choosing === "department" ? "" : "department")
               }
             />
-          </View>
+          </Box>
           {choosing === "owner" && (
-            <View style={[ui.row, { flexWrap: "wrap" }]}>
+            <Box style={[ui.row, { flexWrap: "wrap" }]}>
               <Action
                 title="Everyone"
                 selected={!owner}
@@ -232,10 +233,10 @@ export default function WorkloadScreen() {
                   onPress={() => choose({ ownerId: p.id })}
                 />
               ))}
-            </View>
+            </Box>
           )}
           {choosing === "department" && (
-            <View style={[ui.row, { flexWrap: "wrap" }]}>
+            <Box style={[ui.row, { flexWrap: "wrap" }]}>
               <Action
                 title="All departments"
                 selected={!department}
@@ -249,10 +250,10 @@ export default function WorkloadScreen() {
                   onPress={() => choose({ departmentId: d.id })}
                 />
               ))}
-            </View>
+            </Box>
           )}
           {(owner || department) && (
-            <View style={ui.row}>
+            <Box style={ui.row}>
               <Text style={ui.metadata}>
                 {"Filtered: " +
                   [
@@ -263,7 +264,7 @@ export default function WorkloadScreen() {
                     .join(" · ")}
               </Text>
               <Action title="Clear filters" onPress={() => choose(noFilters)} />
-            </View>
+            </Box>
           )}
         </Surface>
         {content()}

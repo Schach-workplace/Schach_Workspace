@@ -1,14 +1,8 @@
 import { connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
 import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
-import {
-  FlatList,
-  RefreshControl,
-  Text,
-  TextInput,
-  View,
-  Pressable,
-} from "react-native";
+import { FlatList, RefreshControl } from "react-native";
+import { Text, TextInput, Box, Pressable } from "./GluestackUI";
 import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
 import { Page, useWorkspace } from "./Workspace";
@@ -145,14 +139,14 @@ function List() {
     <Page scroll={false}>
       <FlatList
         ListHeaderComponent={
-          <View style={connectStyle.directoryHeader}>
+          <Box style={connectStyle.directoryHeader}>
             <ScreenHeading
               title="Connect"
               action={canStartConversation && (
                 <Action primary title="New conversation" onPress={() => setCreating(true)} />
               )}
             />
-            <View style={connectStyle.field}>
+            <Box style={connectStyle.field}>
               <Text style={connectStyle.sectionTitle}>Filter conversations</Text>
               <TextInput
                 placeholderTextColor={colors.secondary}
@@ -163,7 +157,7 @@ function List() {
                 value={q}
                 onChangeText={setQ}
               />
-            </View>
+            </Box>
             <FilterBar
               tabs
               label="Conversation filter"
@@ -171,8 +165,8 @@ function List() {
               value={filter}
               onChange={setFilter}
             />
-            <View style={connectStyle.summary}>
-              <View style={connectStyle.field}>
+            <Box style={connectStyle.summary}>
+              <Box style={connectStyle.field}>
                 <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
                   {filter === "unread"
                     ? "Unread conversations"
@@ -186,14 +180,14 @@ function List() {
                     {unreadCount} with unread messages
                   </Text>
                 )}
-              </View>
+              </Box>
               <Action
                 title="Search & saved messages"
                 quiet
                 onPress={() => setSearch(true)}
               />
-            </View>
-          </View>
+            </Box>
+          </Box>
         }
         data={rows}
         keyExtractor={(c) => c.id}
@@ -235,20 +229,20 @@ function List() {
               ]}
             >
               <PersonAvatar name={c.kind === "channel" ? "#" : name} />
-              <View style={connectStyle.conversationText}>
+              <Box style={connectStyle.conversationText}>
                 <Text style={ui.name}>{name}</Text>
                 <Text style={ui.subtitle} numberOfLines={2}>
                   {subtitle}
                 </Text>
-              </View>
+              </Box>
               {count > 0 && <Text style={ui.badge}>{count}</Text>}
             </Pressable>
           );
         }}
         ListFooterComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             {!rows.length && (
-              <View style={ui.empty}>
+              <Box style={ui.empty}>
                 <Text accessibilityRole="header" style={ui.title}>
                   {query || filter !== "all" || !canStartConversation
                     ? "No matching conversations"
@@ -277,7 +271,7 @@ function List() {
                     onPress={() => setCreating(true)}
                   />
                 )}
-              </View>
+              </Box>
             )}
             {w.listMore && (
               <Action
@@ -285,7 +279,7 @@ function List() {
                 onPress={w.loadMoreConversations}
               />
             )}
-            <View style={connectStyle.navigation}>
+            <Box style={connectStyle.navigation}>
               {w.work && w.work.me.role !== "member" && (
                 <Action
                   title="Overview"
@@ -308,8 +302,8 @@ function List() {
                   }
                 />
               )}
-            </View>
-          </View>
+            </Box>
+          </Box>
         }
       />
       {creating && (
@@ -407,7 +401,7 @@ function NewChat({
         />
       )}
     >
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {[
           ["dm", "Direct message"],
           ["group", "Group"],
@@ -424,13 +418,13 @@ function NewChat({
             }}
           />
         ))}
-      </View>
+      </Box>
       {kind === "dm" ? (
         <Text style={ui.subtitle}>
           Choose someone to open a private conversation.
         </Text>
       ) : (
-        <View style={connectStyle.field}>
+        <Box style={connectStyle.field}>
           <Text style={connectStyle.sectionTitle}>Conversation name</Text>
           <TextInput
             placeholderTextColor={colors.secondary}
@@ -442,7 +436,7 @@ function NewChat({
             value={title}
             onChangeText={setTitle}
           />
-        </View>
+        </Box>
       )}
       {kind === "channel" && (
         <Action
@@ -457,7 +451,7 @@ function NewChat({
           Every active company member can read retained history.
         </Text>
       )}
-      <View style={connectStyle.field}>
+      <Box style={connectStyle.field}>
         <Text style={connectStyle.sectionTitle}>Find a person</Text>
         <TextInput
           placeholderTextColor={colors.secondary}
@@ -468,7 +462,7 @@ function NewChat({
           editable={!busy}
           onChangeText={setQ}
         />
-      </View>
+      </Box>
       {kind !== "dm" && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">
           {ids.length} selected
@@ -513,7 +507,7 @@ function NewChat({
             }
           >
             <PersonAvatar name={p.name} />
-            <View style={connectStyle.conversationText}>
+            <Box style={connectStyle.conversationText}>
               <Text style={ui.name}>{p.name}</Text>
               <Text style={ui.subtitle}>
                 {kind === "dm"
@@ -522,7 +516,7 @@ function NewChat({
                     ? "Selected"
                     : "Add to conversation"}
               </Text>
-            </View>
+            </Box>
           </Pressable>
       ))}
     </Sheet>
@@ -590,7 +584,7 @@ export function SearchSheet({
     : path.endsWith("/pins") ? "Pinned messages" : "Search results";
   return (
     <Sheet title="Find messages" onClose={onClose}>
-      <View style={connectStyle.field}>
+      <Box style={connectStyle.field}>
         <Text style={connectStyle.sectionTitle}>Search company messages</Text>
         <TextInput
           placeholderTextColor={colors.secondary}
@@ -603,8 +597,8 @@ export function SearchSheet({
           onChangeText={setQ}
           onSubmitEditing={searchMessages}
         />
-      </View>
-      <View style={ui.row}>
+      </Box>
+      <Box style={ui.row}>
         <Action
           title="Search"
           primary
@@ -629,7 +623,7 @@ export function SearchSheet({
             }
           />
         )}
-      </View>
+      </Box>
       {!!path && !searching && !error && (
         <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
           {resultHeading} · {rows.length}
@@ -649,12 +643,12 @@ export function SearchSheet({
             accessibilityRole="button"
             accessibilityHint="Opens the original message."
           >
-            <View style={connectStyle.conversationText}>
+            <Box style={connectStyle.conversationText}>
               <Text style={connectStyle.sectionTitle}>
                 {source ? conversationName(source, w.work?.people ?? []) : "Conversation"}
               </Text>
               <Text style={ui.body} numberOfLines={3}>{m.body || "Attachment"}</Text>
-            </View>
+            </Box>
           </Pressable>
         );
       })}
@@ -667,7 +661,7 @@ export function SearchSheet({
         <Text style={ui.subtitle}>No accessible messages.</Text>
       )}
       {!!error && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text
             accessibilityRole="alert"
             accessibilityLiveRegion="assertive"
@@ -676,7 +670,7 @@ export function SearchSheet({
             {error}
           </Text>
           <Action title="Retry message search" onPress={() => void find(path)} />
-        </View>
+        </Box>
       )}
     </Sheet>
   );

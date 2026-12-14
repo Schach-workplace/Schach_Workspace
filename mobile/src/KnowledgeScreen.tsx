@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import {
@@ -87,7 +88,7 @@ function Home() {
           <Detail id={selected} />
         </Sheet>
       )}
-      <View style={{ flex: 1 }}>
+      <Box style={{ flex: 1 }}>
         <FlatList
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
@@ -95,7 +96,7 @@ function Home() {
           data={rows}
           keyExtractor={(a) => a.id}
           ListHeaderComponent={
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <ScreenHeading
                 title="Knowledge"
                 description="Reviewed guidance for engineering, office and field work."
@@ -109,7 +110,7 @@ function Home() {
                   ) : undefined
                 }
               />
-              <View>
+              <Box>
                 <Text style={mobileUI.filterLabel}>Search guidance</Text>
                 <TextInput
                   placeholderTextColor={colors.secondary}
@@ -121,7 +122,7 @@ function Home() {
                   onSubmitEditing={applySearch}
                   style={ui.input}
                 />
-                <View style={ui.row}>
+                <Box style={ui.row}>
                   <Action title="Search guidance" onPress={applySearch} />
                   {!!(query || search) && (
                     <Action
@@ -135,8 +136,8 @@ function Home() {
                       }}
                     />
                   )}
-                </View>
-              </View>
+                </Box>
+              </Box>
               <Action
                 title={citedOpen ? "Hide cited answers" : "Find a cited answer"}
                 expanded={citedOpen}
@@ -186,7 +187,7 @@ function Home() {
                   {q.error}
                 </StatusNotice>
               )}
-            </View>
+            </Box>
           }
           ListEmptyComponent={
             q.error ? undefined : q.ready ? (
@@ -207,7 +208,7 @@ function Home() {
             )
           }
           renderItem={({ item: a }) => (
-            <View>
+            <Box>
               <RecordCard
                 title={a.title}
                 label={"Open guidance: " + a.title}
@@ -242,10 +243,10 @@ function Home() {
                   }}
                 />
               )}
-            </View>
+            </Box>
           )}
         />
-      </View>
+      </Box>
       {creating && (
         <Editor
           onClose={() => setCreating(false)}
@@ -299,7 +300,7 @@ function Detail({ id }: { id: string }) {
   }, []);
   const d = q.ready ? q.data : undefined;
   return (
-    <View style={{ flex: 1 }}>
+    <Box style={{ flex: 1 }}>
       {!d ? (
         <Text style={copyStyle.text}>
           {q.error || "Checking current guidance access…"}
@@ -310,7 +311,7 @@ function Detail({ id }: { id: string }) {
           data={d.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <ScreenHeading
                 title={d.article.title}
                 description={
@@ -349,7 +350,7 @@ function Detail({ id }: { id: string }) {
                 />
               )}
               <Text style={mobileUI.sectionTitle}>Review history</Text>
-            </View>
+            </Box>
           }
           ListEmptyComponent={
             <Text style={ui.subtitle}>No visible review entries.</Text>
@@ -405,7 +406,7 @@ function Detail({ id }: { id: string }) {
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }
 function Field({
@@ -422,7 +423,7 @@ function Field({
   multiline?: boolean;
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
         placeholderTextColor={colors.secondary}
@@ -433,7 +434,7 @@ function Field({
         multiline={multiline}
         style={ui.input}
       />
-    </View>
+    </Box>
   );
 }
 function Editor({
@@ -510,7 +511,7 @@ function Editor({
         multiline
       />
       <Text style={ui.name}>Pilot audience</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {pilots.map((p) => (
           <Action
             key={p}
@@ -520,7 +521,7 @@ function Editor({
             onPress={() => set("pilot", p)}
           />
         ))}
-      </View>
+      </Box>
       <PersonPicker
         label="Independent guidance reviewer"
         people={people}
@@ -553,7 +554,7 @@ function Editor({
         onPress={() => set("audience", "selected")}
       />
       {shown.audience === "selected" && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <PersonPicker
             includeViewers
             label="Add guidance reader"
@@ -586,7 +587,7 @@ function Editor({
               }
             />
           ))}
-        </View>
+        </Box>
       )}
       {article && (
         <Action

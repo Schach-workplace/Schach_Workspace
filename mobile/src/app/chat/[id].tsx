@@ -4,7 +4,7 @@ import {
   useFocusEffect,
   useLocalSearchParams,
 } from "expo-router";
-import { Text, View } from "react-native";
+import { Text, Box } from "../../GluestackUI";
 import { useWorkspace } from "../../Workspace";
 import NativeConversation from "../../NativeConversation";
 import { copy as copyStyle } from "../../copy";
@@ -51,12 +51,12 @@ export default function ConversationRoute() {
     );
   if (w.selected !== params.id)
     return (
-      <View style={copyStyle.stack}>
+      <Box style={copyStyle.stack}>
         <Text style={copyStyle.text}>
           Conversation access changed. Open a conversation from the current
           company list.
         </Text>
-      </View>
+      </Box>
     );
   return (
     <NativeConversation

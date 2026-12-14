@@ -1,7 +1,7 @@
 import { entityRecoveryError } from "../../shared/business/recoveryCopy";
 import { frozenGoalDraft } from "../../shared/goals/recovery";
 import { useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
@@ -184,7 +184,7 @@ export default function GoalMetadataForm({
       </Text>
       {(["name", "description", "unit", "baseline", "target"] as const).map(
         (k) => (
-          <View key={k}>
+          <Box key={k}>
             <Text style={copyStyle.text}>{k}</Text>
             <TextInput
               placeholderTextColor="#6b7588"
@@ -194,7 +194,7 @@ export default function GoalMetadataForm({
               onChangeText={(v) => set(k, v)}
               editable={!action.busy && !action.attempt}
             />
-          </View>
+          </Box>
         ),
       )}
       <PersonPicker
@@ -205,7 +205,7 @@ export default function GoalMetadataForm({
         onChange={(id) => set("ownerId", id)}
       />
       <Text style={copyStyle.text}>Department</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         <Action
           title="Company"
           selected={(ready || draft.authored) && !draft.departmentId}
@@ -219,7 +219,7 @@ export default function GoalMetadataForm({
             onPress={() => set("departmentId", d.id)}
           />
         ))}
-      </View>
+      </Box>
       <DeadlinePicker
         date={ready || draft.authored ? draft.dueDate : ""}
         time=""

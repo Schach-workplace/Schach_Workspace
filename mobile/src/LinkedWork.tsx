@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
 import { client } from "./client";
@@ -64,13 +64,13 @@ export default function LinkedWork({
     };
   }, [w.company, conversation, w.foreground, w.recordEpoch]);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.title}>Current linked work</Text>
       <Text style={ui.subtitle}>
         Source and task access are checked independently.
       </Text>
       {rows.map(({ task, sources }) => (
-        <View key={task.id}>
+        <Box key={task.id}>
           <Text style={copyStyle.text}>
             {task.title} · {task.status} · {task.dueDate || "No deadline"}
           </Text>
@@ -88,7 +88,7 @@ export default function LinkedWork({
             }
           />
           {sources.map((s) => (
-            <View key={s.messageId}>
+            <Box key={s.messageId}>
               <Text style={copyStyle.text}>
                 {s.outOfDate
                   ? "Source changed; published excerpt remains its reviewed revision."
@@ -99,11 +99,11 @@ export default function LinkedWork({
                 title="Open current source"
                 onPress={() => onSource(s.messageId)}
               />
-            </View>
+            </Box>
           ))}
-        </View>
+        </Box>
       ))}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
-    </View>
+    </Box>
   );
 }

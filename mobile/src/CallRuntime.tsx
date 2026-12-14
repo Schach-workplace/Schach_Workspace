@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentType } from "react";
 import { isRunningInExpoGo } from "expo";
-import { Platform, Text, View } from "react-native";
+import { Platform } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
 import type { CallKind } from "./Calls";
@@ -29,13 +30,13 @@ function loadNativeCalls(): Promise<NativeCallRuntime> {
 
 function MissingNativeCalls() {
   return (
-    <View>
+    <Box>
       <ScreenHeading title="Calls" />
       <StatusNotice tone="error">
         This build could not start the call runtime. Install a Workspace Android
         or iOS build with calling support.
       </StatusNotice>
-    </View>
+    </Box>
   );
 }
 
@@ -75,13 +76,13 @@ export function ActiveCall() {
 export default function Calls(props: CallScreenProps) {
   if (isRunningInExpoGo())
     return (
-      <View>
+      <Box>
         <ScreenHeading title={props.initialKind === "audio" ? "Audio call" : props.initialKind === "video" ? "Video call" : "Calls"} />
         <EmptyState
           title="Calls are unavailable in Expo Go"
           description="Audio and video calls require a Workspace development or release build."
         />
-      </View>
+      </Box>
     );
   if (!nativePlatform()) return <MissingNativeCalls />;
   return (

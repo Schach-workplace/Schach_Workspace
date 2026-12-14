@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { statementLabels } from "../../shared/finance/labels";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace, styles } from "./Workspace";
 import { Sheet, Action } from "./ConnectUI";
 import { useRamInput } from "./ramInput";
@@ -68,7 +69,7 @@ export default function FinanceStatementReview({
     setPageCursor("");
   };
   const header = (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         Explicit CSV mapping. Debits/outflows are negative; this records
         evidence without paying expenses.
@@ -81,7 +82,7 @@ export default function FinanceStatementReview({
         decimalSeparator: ["dot", "comma"],
         groupingSeparator: ["none", "comma", "dot", "space"],
       }).map(([key, values]) => (
-        <View key={key}>
+        <Box key={key}>
           <Text style={copyStyle.text}>{statementLabels[key]}</Text>
           {values.map((v) => (
             <Action
@@ -92,7 +93,7 @@ export default function FinanceStatementReview({
               onPress={() => set(key as keyof typeof choices, v)}
             />
           ))}
-        </View>
+        </Box>
       ))}
       {(
         [
@@ -184,7 +185,7 @@ export default function FinanceStatementReview({
       <Text accessibilityRole="alert">
         {error || m.error || imported.error || q.error || p.error}
       </Text>
-    </View>
+    </Box>
   );
   return (
     <Sheet
@@ -204,7 +205,7 @@ export default function FinanceStatementReview({
           </Text>
         )}
         ListFooterComponent={
-          <View style={copyStyle.stack}>
+          <Box style={copyStyle.stack}>
             {p.data && (
               <>
                 {p.data.hasMore && (
@@ -259,7 +260,7 @@ export default function FinanceStatementReview({
                 />
               </>
             )}
-          </View>
+          </Box>
         }
       />
     </Sheet>

@@ -1,5 +1,18 @@
 # Test report
 
+## Gluestack UI migration · 14 Dec 2026
+
+| Check | Result |
+| --- | --- |
+| Unit and component tests | 634 passed across 93 suites, including the production Gluestack button, input, textarea, and checkbox regression. |
+| Lint and TypeScript | Both passed. |
+| Expo export | Android and iOS Hermes bundles generated successfully. |
+| Physical Android · Moto Edge 70 Fusion, Android 17, Expo Go 58.0.6 | Used wireless debugging with an isolated QA backend. Checked password visibility, system Back from password reset, sign-in, and Home. |
+| Physical Android workflow checks | Created and reopened a fictional task, verified the progress label and success toast, opened Projects, switched Inbox filters, and opened Finance from the More search. In Connect, searched and cleared filters, opened a QA conversation, dismissed the attachment sheet with Android Back, and sent one fixture message. |
+| Physical iOS | Device and simulator verification remain open. |
+
+Expo's compatibility check reports available updates for existing SDK dependencies. The Expo Go checks cover application UI and navigation. Signed binaries and device services such as LiveKit and push delivery are outside this verification run.
+
 Test environment is Windows 11 with Expo SDK 58. Use the [Maestro flows](../../mobile/.maestro) against an isolated backend and the corresponding native app ID when a target becomes available.
 
 | Check | Baseline | Redesigned branch |

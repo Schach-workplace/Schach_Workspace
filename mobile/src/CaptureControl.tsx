@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from "react";
-import { Image, Text, View } from "react-native";
+import { Image, Text, Box } from "./GluestackUI";
 import { confirmAction } from "./confirmAction";
 import { Action, ui } from "./ConnectUI";
 import {
@@ -56,9 +56,9 @@ export default function CaptureControl({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         <Action
           title="Take photo"
           disabled={busy || !!state.file}
@@ -69,9 +69,9 @@ export default function CaptureControl({
           disabled={busy || !!state.file}
           onPress={() => void select(false)}
         />
-      </View>
+      </Box>
       {state.file && !onFile && (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           {state.file.mime.startsWith("image/") && (
             <Image
               accessibilityLabel={"Preview for " + label}
@@ -118,13 +118,13 @@ export default function CaptureControl({
                 owner.clear();
             }}
           />
-        </View>
+        </Box>
       )}
       {!!(error || state.error) && (
         <Text accessibilityRole="alert" style={ui.error}>
           {error || state.error}
         </Text>
       )}
-    </View>
+    </Box>
   );
 }

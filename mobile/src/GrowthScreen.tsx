@@ -1,5 +1,6 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { FlatList, Text, TextInput, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import {
@@ -76,14 +77,14 @@ function GrowthHome() {
           <GrowthDetail id={selected} pilots={pilots} />
         </Sheet>
       )}
-      <View style={{ flex: 1 }}>
+      <Box style={{ flex: 1 }}>
         <FlatList
           showsVerticalScrollIndicator={false}
           data={list.ready ? (list.data?.plans ?? []) : []}
           keyExtractor={(p) => p.id}
           contentContainerStyle={mobileUI.listContent}
           ListHeaderComponent={
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <ScreenHeading
                 title="Development"
                 description="Your learning, evidence and mentor conversations."
@@ -120,7 +121,7 @@ function GrowthHome() {
                   onPress={() => list.retry()}
                 />
               )}
-            </View>
+            </Box>
           }
           ListEmptyComponent={
             list.error ? undefined : list.ready ? (
@@ -142,7 +143,7 @@ function GrowthHome() {
             />
           )}
         />
-      </View>
+      </Box>
       {creating && !!editorPilots.length && (
         <PlanEditor
           pilots={editorPilots}
@@ -175,21 +176,21 @@ function GrowthDetail({
     return () => clearInterval(timer);
   }, []);
   return (
-    <View style={{ flex: 1 }}>
+    <Box style={{ flex: 1 }}>
       {!q.ready || !q.data ? (
-        <View style={copyStyle.stack}>
+        <Box style={copyStyle.stack}>
           <Text style={copyStyle.text}>
             {q.error || "Checking current plan access…"}
           </Text>
           <Action title="Retry current plan" onPress={() => q.retry()} />
-        </View>
+        </Box>
       ) : (
         <FlatList
           showsVerticalScrollIndicator={false}
           data={q.data.reviews}
           keyExtractor={(r) => r.id}
           ListHeaderComponent={
-            <View style={copyStyle.stack}>
+            <Box style={copyStyle.stack}>
               <ScreenHeading
                 title={q.data.plan.title}
                 description={
@@ -234,7 +235,7 @@ function GrowthDetail({
                 />
               )}
               <Text style={mobileUI.sectionTitle}>Mentor feedback</Text>
-            </View>
+            </Box>
           }
           ListEmptyComponent={
             <Text style={ui.subtitle}>No mentor feedback yet.</Text>
@@ -272,7 +273,7 @@ function GrowthDetail({
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }
 function Field({
@@ -289,7 +290,7 @@ function Field({
   multiline?: boolean;
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.name}>{label}</Text>
       <TextInput
         placeholderTextColor={colors.secondary}
@@ -300,7 +301,7 @@ function Field({
         multiline={multiline}
         style={ui.input}
       />
-    </View>
+    </Box>
   );
 }
 function PlanEditor({
@@ -393,7 +394,7 @@ function PlanEditor({
       busy={action.busy}
     >
       {!plan && (
-        <View style={ui.row}>
+        <Box style={ui.row}>
           {pilots.map((p) => (
             <Action
               key={p.id}
@@ -407,7 +408,7 @@ function PlanEditor({
               }}
             />
           ))}
-        </View>
+        </Box>
       )}
       <Field
         label="Plan title"
@@ -422,7 +423,7 @@ function PlanEditor({
         onChange={(s) => set("careerRole", s)}
       />
       <Text style={ui.name}>Career level</Text>
-      <View style={ui.row}>
+      <Box style={ui.row}>
         {pilot.levels.map((level) => (
           <Action
             key={level}
@@ -432,7 +433,7 @@ function PlanEditor({
             onPress={() => set("careerLevel", level)}
           />
         ))}
-      </View>
+      </Box>
       <Text style={ui.name}>Development competencies</Text>
       {pilot.competencies.map((c) => (
         <Action

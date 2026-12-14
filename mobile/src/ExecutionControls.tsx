@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { Text, TextInput, View } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
@@ -58,7 +58,7 @@ export function ExecutionField({
   multiline?: boolean;
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>{label}</Text>
       <TextInput
         placeholderTextColor="#6b7588"
@@ -69,7 +69,7 @@ export function ExecutionField({
         multiline={multiline}
         style={ui.input}
       />
-    </View>
+    </Box>
   );
 }
 export function ExecutionStatus({
@@ -78,7 +78,7 @@ export function ExecutionStatus({
   query: { loading: boolean; error?: string; retry: () => void };
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {query.loading && (
         <Text style={copyStyle.text}>Checking current source access…</Text>
       )}
@@ -88,7 +88,7 @@ export function ExecutionStatus({
           <Action title="Retry current source" onPress={query.retry} />
         </>
       )}
-    </View>
+    </Box>
   );
 }
 export function ExecutionAttempt({
@@ -97,7 +97,7 @@ export function ExecutionAttempt({
   action: ReturnType<typeof useExecutionMutation>;
 }) {
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {!!action.error && <Text accessibilityRole="alert">{action.error}</Text>}
       {!!action.attempt && (
         <>
@@ -112,7 +112,7 @@ export function ExecutionAttempt({
           />
         </>
       )}
-    </View>
+    </Box>
   );
 }
 export function NativeDeadline({
@@ -149,7 +149,7 @@ export function NativeDeadline({
     if (e instanceof DeadlineChoiceError) choices = e.candidates;
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {onTimezone && (
         <ExecutionField
           label="Commitment timezone"
@@ -184,7 +184,7 @@ export function NativeDeadline({
           }
         />
       ))}
-    </View>
+    </Box>
   );
 }
 export function NativeProjects() {
@@ -210,7 +210,7 @@ export function NativeProjects() {
     w.work &&
     ["founder", "ceo", "admin", "head", "manager"].includes(w.work.me.role);
   return (
-    <View style={copyStyle.stack} testID="workspace-projects">
+    <Box style={copyStyle.stack} testID="workspace-projects">
       <ScreenHeading
         title="Projects"
         action={
@@ -226,7 +226,7 @@ export function NativeProjects() {
       <ExecutionStatus query={q} />
       {!!projects.length && (
         <>
-          <View style={{ gap: space.xs }}>
+          <Box style={{ gap: space.xs }}>
             <Text accessible={false} style={mobileUI.filterLabel}>Search projects</Text>
             <TextInput
               accessibilityLabel="Search projects"
@@ -237,14 +237,14 @@ export function NativeProjects() {
               onChangeText={setSearch}
               style={[ui.input, { marginVertical: 0 }]}
             />
-          </View>
+          </Box>
           <FilterBar label="Project status" value={status}
             options={[{ value: "", label: "All" }, ...projectStatusOptions]}
             onChange={setStatus} />
           <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
             {visible.length} {visible.length === 1 ? "project" : "projects"}
           </Text>
-          <View>
+          <Box>
             {visible.map(({ project, owner, department }) => {
               const badge = projectStatus(project.status);
               const name = project.name.trim();
@@ -260,7 +260,7 @@ export function NativeProjects() {
               <EmptyState title="No matching projects" description="Try a different search or status."
                 action={<Action title="Clear project filters" onPress={() => { setSearch(""); setStatus(""); }} />} />
             )}
-          </View>
+          </Box>
         </>
       )}
       {q.ready && !q.data?.projects.length && (
@@ -286,7 +286,7 @@ export function NativeProjects() {
           }}
         />
       )}
-    </View>
+    </Box>
   );
 }
 
@@ -478,14 +478,14 @@ function NewProject({
 export function NativeImpact({ id }: { id: string }) {
   const q = useExecutionRead<TaskImpactView>(`/tasks/${id}/impact`);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.title}>Dependency impact</Text>
       <ExecutionStatus query={q} />
       {q.data && (
         <>
           <Text style={copyStyle.text}>{q.data.notice}</Text>
           {q.data.nodes.map((n) => (
-            <View key={n.id}>
+            <Box key={n.id}>
               <Text style={copyStyle.text}>
                 {n.code} · {n.title}
               </Text>
@@ -495,7 +495,7 @@ export function NativeImpact({ id }: { id: string }) {
               <Text style={copyStyle.text}>
                 Current: {commitmentLabel(n.currentCommitment)}
               </Text>
-            </View>
+            </Box>
           ))}
           {q.data.edges.map((e) => (
             <Text key={e.from + e.to}>
@@ -506,7 +506,7 @@ export function NativeImpact({ id }: { id: string }) {
           <AttentionInbox sourceTaskId={id} />
         </>
       )}
-    </View>
+    </Box>
   );
 }
 export function NativeSchedule({
@@ -610,7 +610,7 @@ export function NativeSchedule({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.title}>Reviewed schedule</Text>
       <Text style={copyStyle.text}>
         Review original, current and proposed commitments. Cancel changes no
@@ -640,7 +640,7 @@ export function NativeSchedule({
           {rows.map((r) => {
             const t = tasks.find((t) => t.id === r.taskId);
             return (
-              <View key={r.taskId}>
+              <Box key={r.taskId}>
                 <Action
                   title={
                     (selected.includes(r.taskId) ? "Selected: " : "Select: ") +
@@ -709,7 +709,7 @@ export function NativeSchedule({
                   disabled={locked}
                   multiline
                 />
-              </View>
+              </Box>
             );
           })}
           <Action
@@ -800,7 +800,7 @@ export function NativeSchedule({
               </Text>
               <Text style={copyStyle.text}>{q.data.proposal.notice}</Text>
               {q.data.proposal.rows.map((r) => (
-                <View key={r.taskId}>
+                <Box key={r.taskId}>
                   <Text style={copyStyle.text}>{r.title}</Text>
                   <Text style={copyStyle.text}>
                     Original: {commitmentLabel(r.original)}
@@ -815,7 +815,7 @@ export function NativeSchedule({
                     Proposed: {commitmentLabel(r.after)}
                   </Text>
                   <Text style={copyStyle.text}>Reason: {r.reason}</Text>
-                </View>
+                </Box>
               ))}
               {q.data.proposal.advisories.map((a) => (
                 <Text key={a}>{a}</Text>
@@ -878,7 +878,7 @@ export function NativeSchedule({
         disabled={!ready || preview.busy || apply.busy}
         onPress={onDone ?? (() => setProposalId(""))}
       />
-    </View>
+    </Box>
   );
 }
 function ScheduleDeadline({
@@ -913,7 +913,7 @@ function ScheduleDeadline({
     }
   }
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <NativeDeadline
         timezone={zone}
         onTimezone={(zone) => publish(row.dueDate, time, "", zone)}
@@ -923,7 +923,7 @@ function ScheduleDeadline({
         onChange={(v) => publish(v.date, v.time, v.instant, zone)}
         disabled={disabled}
       />
-    </View>
+    </Box>
   );
 }
 
@@ -991,7 +991,7 @@ export function NativeTemplates({
       void Promise.resolve().then(() => scrubTemplate());
   }, [source.denied, p.denied]);
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={ui.title}>
         {task ? "Reusable checklist" : "Task templates"}
       </Text>
@@ -1214,7 +1214,7 @@ export function NativeTemplates({
           />
         </Sheet>
       )}
-    </View>
+    </Box>
   );
 }
 function NativeTemplateForm({
@@ -1352,7 +1352,7 @@ function NativeTemplateForm({
           },
   });
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>
         {template
           ? "Edit captured template version " + version
@@ -1589,7 +1589,7 @@ function NativeTemplateForm({
         />
       )}
       <ExecutionAttempt action={action} />
-    </View>
+    </Box>
   );
 }
 export function NativeProjectChoice({
@@ -1606,7 +1606,7 @@ export function NativeProjectChoice({
   const [error, setError] = useState("");
   const capture = useExecutionGuard("project-choice");
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       <Text style={copyStyle.text}>Selected project</Text>
       <ExecutionStatus query={q} />
       <Action
@@ -1642,6 +1642,6 @@ export function NativeProjectChoice({
         />
       ))}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
-    </View>
+    </Box>
   );
 }

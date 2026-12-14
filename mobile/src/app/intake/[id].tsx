@@ -1,6 +1,6 @@
 import { Redirect, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { Text } from "react-native";
+import { Text } from "../../GluestackUI";
 import { Page, useWorkspace } from "../../Workspace";
 import IntakeQueue from "../../Intake";
 import { copy as copyStyle } from "../../copy";

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet } from "react-native";
+import { Text, TextInput, Box } from "./GluestackUI";
 import { useWorkspace } from "./Workspace";
 import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
@@ -123,7 +124,7 @@ export default function TaskCollaboration({
   const comments = task.comments ?? [];
   const timeEntries = task.timeEntries ?? [];
   return (
-    <View style={copyStyle.stack}>
+    <Box style={copyStyle.stack}>
       {showActivity && (
         <Surface>
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
@@ -135,13 +136,13 @@ export default function TaskCollaboration({
             </Text>
           )}
           {comments.map((c) => (
-            <View key={c.id} style={styles.comment}>
+            <Box key={c.id} style={styles.comment}>
               <Text style={mobileUI.filterLabel}>
                 {person(c.userId)}
                 {c.createdAt ? " · " + formatWorkDate(c.createdAt, zone) : ""}
               </Text>
               <Text style={copyStyle.text}>{c.body}</Text>
-            </View>
+            </Box>
           ))}
           {rights.comment && (
             <>
@@ -195,7 +196,7 @@ export default function TaskCollaboration({
                 Logged time
               </Text>
               {timeEntries.map((entry) => (
-                <View key={entry.id} style={styles.comment}>
+                <Box key={entry.id} style={styles.comment}>
                   <Text style={mobileUI.recordTitle}>
                     {entry.hours} h · {person(entry.userId)}
                   </Text>
@@ -205,7 +206,7 @@ export default function TaskCollaboration({
                   {!!entry.note && (
                     <Text style={copyStyle.text}>{entry.note}</Text>
                   )}
-                </View>
+                </Box>
               ))}
             </Surface>
           )}
@@ -342,7 +343,7 @@ export default function TaskCollaboration({
       {!!notice && !error && (
         <StatusNotice tone="success">{notice}</StatusNotice>
       )}
-    </View>
+    </Box>
   );
 }
 

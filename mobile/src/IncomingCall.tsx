@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Modal, Text, Vibration, View } from "react-native";
+import { Modal, Vibration } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { answerNativeCall, supportsNativeCalls } from "./CallRuntime";
@@ -104,23 +105,23 @@ function IncomingCallHost() {
     <Modal visible animationType="fade" presentationStyle="fullScreen" onRequestClose={decline}>
       <SafeAreaView style={style.screen} accessibilityViewIsModal>
         <StatusBar style="light" />
-        <View style={style.caller}>
+        <Box style={style.caller}>
           <Text accessibilityRole="header" style={style.meta}>Incoming {video ? "video" : "voice"} call</Text>
           <PersonAvatar name={invitation.callerName} />
           <Text style={style.name}>{invitation.callerName}</Text>
           {!!invitation.conversationName && <Text style={style.meta}>{invitation.conversationName}</Text>}
-        </View>
+        </Box>
         {failure?.callId === invitation.id && <Text style={style.error} accessibilityRole="alert">{failure.message}</Text>}
-        <View style={style.controls}>
-          <View style={style.choice}>
+        <Box style={style.controls}>
+          <Box style={style.choice}>
             <CallIconButton label="Decline call" icon={endIcon} tone="danger" disabled={busy} onPress={decline} />
             <Text accessible={false} style={style.meta}>Decline</Text>
-          </View>
-          <View style={style.choice}>
+          </Box>
+          <Box style={style.choice}>
             <CallIconButton label={`Answer ${video ? "video" : "voice"} call`} icon={video ? videoIcon : phoneIcon} tone="answer" disabled={busy} onPress={() => void respond(true)} />
             <Text accessible={false} style={style.meta}>{busy ? "Connecting…" : "Answer"}</Text>
-          </View>
-        </View>
+          </Box>
+        </Box>
       </SafeAreaView>
     </Modal>
   );

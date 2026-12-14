@@ -1,14 +1,6 @@
 import { Redirect, Tabs } from "expo-router";
-import {
-  ActivityIndicator,
-  Image,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type ColorValue,
-  type ImageSourcePropType,
-} from "react-native";
+import { StyleSheet, useWindowDimensions, type ColorValue, type ImageSourcePropType } from "react-native";
+import { Spinner, Image, Text, Box } from "../../GluestackUI";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useWorkspace } from "../../Workspace";
 import { colors, leading, metrics, typeScale } from "../../mobileTheme";
@@ -31,7 +23,7 @@ function tabIcon(source: ImageSourcePropType) {
     focused: boolean;
   }) {
     return (
-      <View
+      <Box
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         style={[s.iconSlot, focused && s.selectedIcon]}
@@ -43,7 +35,7 @@ function tabIcon(source: ImageSourcePropType) {
           accessible={false}
           style={[s.icon, { tintColor: color }]}
         />
-      </View>
+      </Box>
     );
   };
 }
@@ -85,7 +77,7 @@ export default function Layout() {
           backgroundColor: colors.canvas,
         }}
       >
-        <ActivityIndicator
+        <Spinner
           size="large"
           color={colors.accent}
           accessible={false}

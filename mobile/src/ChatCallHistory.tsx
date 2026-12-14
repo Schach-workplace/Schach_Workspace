@@ -1,4 +1,4 @@
-import { Image, Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, Box } from "./GluestackUI";
 import type { CallKind } from "./Calls";
 import type { Message } from "./Workspace";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
@@ -50,10 +50,10 @@ export default function ChatCallHistory({ call, user, onCall }: {
   const content = (
     <>
       <Image accessible={false} source={highlight && call.kind !== "video" ? missed : call.kind === "video" ? video : phone} style={[style.icon, highlight && style.missedIcon]} />
-      <View style={style.copy}>
+      <Box style={style.copy}>
         <Text style={style.title}>{kind} · {status}</Text>
         <Text style={style.subtitle}>{direction} · {time}</Text>
-      </View>
+      </Box>
     </>
   );
   return onCall ? (
@@ -66,7 +66,7 @@ export default function ChatCallHistory({ call, user, onCall }: {
     >
       {content}
     </Pressable>
-  ) : <View style={[style.row, outgoing && style.outgoing]}>{content}</View>;
+  ) : <Box style={[style.row, outgoing && style.outgoing]}>{content}</Box>;
 }
 
 const style = {

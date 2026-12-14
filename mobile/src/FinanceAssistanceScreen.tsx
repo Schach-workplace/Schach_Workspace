@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useLayoutEffect } from "react";
-import { FlatList, Text, View } from "react-native";
+import { FlatList } from "react-native";
+import { Text, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import { client, NativeApiError } from "./client";
 import {
@@ -202,12 +203,12 @@ export default function FinanceAssistanceScreen({
   return (
     <Page scroll={false} safeBottom>
       {!ready ? (
-        <View>
+        <Box>
           <ScreenHeading title="Finance assistance" />
           <Text style={ui.subtitle} accessibilityRole="progressbar">
             Checking current finance access…
           </Text>
-        </View>
+        </Box>
       ) : w.work?.me.role === "viewer" ? (
         <EmptyState
           title="Finance access unavailable"
@@ -223,7 +224,7 @@ export default function FinanceAssistanceScreen({
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
             ListHeaderComponent={
-              <View style={copyStyle.stack}>
+              <Box style={copyStyle.stack}>
                 <ScreenHeading
                   title="Finance assistance"
                   description="Review extracted receipt details and reconcile statement records."
@@ -234,7 +235,7 @@ export default function FinanceAssistanceScreen({
                     description="Select a destination department first. Review extracted details before creating a draft."
                   />
                   <Text style={copyStyle.text}>Receipt destination department</Text>
-                  <View style={ui.row}>
+                  <Box style={ui.row}>
                     {w.work?.departments
                       .filter((d) => authority || d.id === w.work?.me.departmentId)
                       .map((d) => (
@@ -246,7 +247,7 @@ export default function FinanceAssistanceScreen({
                           onPress={() => setDepartment(d.id)}
                         />
                       ))}
-                  </View>
+                  </Box>
                   {m.attempt && (
                     <Action
                       title="Retry same private reservation"
@@ -281,7 +282,7 @@ export default function FinanceAssistanceScreen({
                   title="Review tools"
                   description="Statement review links records to payments already made."
                 />
-                <View style={ui.row}>
+                <Box style={ui.row}>
                   {authority && (
                     <Action
                       title="Choose bank CSV"
@@ -299,7 +300,7 @@ export default function FinanceAssistanceScreen({
                       onPress={() => setTool("reconciliation")}
                     />
                   )}
-                </View>
+                </Box>
                 {busy && (
                   <Text accessibilityRole="progressbar" style={ui.subtitle}>
                     Preparing private source…
@@ -309,7 +310,7 @@ export default function FinanceAssistanceScreen({
                   <StatusNotice tone="error">{sourceError}</StatusNotice>
                 )}
                 <SectionHeading title="Your current private sources" />
-              </View>
+              </Box>
             }
             ListEmptyComponent={
               list.loading ? (
@@ -334,7 +335,7 @@ export default function FinanceAssistanceScreen({
               </Surface>
             )}
             ListFooterComponent={
-              <View style={copyStyle.stack}>
+              <Box style={copyStyle.stack}>
                 <SectionHeading title="Your extraction requests" />
                 {jobs.data?.items.map((j) => (
                   <Action
@@ -349,7 +350,7 @@ export default function FinanceAssistanceScreen({
                 {!!jobs.error && (
                   <StatusNotice tone="error">{jobs.error}</StatusNotice>
                 )}
-              </View>
+              </Box>
             }
           />
           {intake && !tool && !job && (
