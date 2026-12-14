@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import sample from './data/sample.json';
 import { WorkspaceProvider, useWorkspace } from './store';
 import type { WorkspaceData } from './types';
@@ -9,6 +9,94 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
 });
+it('reauthorizes a recently opened company and its lists on a round-trip switch', async () => {
+  const makeCompany = (id: string, name: string) => {
+    const data = structuredClone(sample.workspaces[0]) as WorkspaceData;
+    data.company = { ...data.company, id, name };
+    data.me.id = 'company-switch-actor';
+    data.readBasis = id;
+    return data;
+  };
+  const schach = makeCompany('switch-schach', 'Schach test workspace');
+  const karo = makeCompany('switch-karo', 'Karo test workspace');
+  let returning = false;
+  let finishBootstrap!: () => void;
+  let finishFinance!: () => void;
+  const bootstrap = new Promise<void>((resolve) => {
+    finishBootstrap = resolve;
+  });
+  const finance = new Promise<void>((resolve) => {
+    finishFinance = resolve;
+  });
+  const fetchScope = vi.fn(async (input: string) => {
+    const path = String(input);
+    const data = path.includes('/' + schach.company.id + '/') ? schach : karo;
+    if (returning && data === schach) {
+      if (path.endsWith('/bootstrap')) await bootstrap;
+      if (path.endsWith('/finance/events')) await finance;
+    }
+    const value = path.endsWith('/auth/session')
+      ? {
+          user: { id: schach.me.id, name: schach.me.name, email: schach.me.email },
+          companies: [schach.company, karo.company],
+        }
+      : path.endsWith('/bootstrap')
+        ? { ...data, tasks: [], expenses: [], financeEvents: [] }
+        : path.includes('/tasks?')
+          ? { tasks: data.tasks.slice(0, 1), cursor: '', hasMore: false }
+          : path.includes('/expenses?')
+            ? { expenses: [], cursor: '', hasMore: false }
+            : { financeEvents: [] };
+    return new Response(JSON.stringify(value), { status: 200 });
+  });
+  vi.stubGlobal('fetch', fetchScope);
+  function Probe() {
+    const w = useWorkspace();
+    return (
+      <>
+        <button onClick={() => void w.switchCompany(schach.company.id)}>Select Schach</button>
+        <button onClick={() => void w.switchCompany(karo.company.id)}>Select Karo</button>
+        <p>{w.data?.company.name ?? (w.loading ? 'Loading company' : 'Company unavailable')}</p>
+        <p>{w.data?.tasks[0]?.title}</p>
+      </>
+    );
+  }
+  render(
+    <WorkspaceProvider>
+      <Probe />
+    </WorkspaceProvider>,
+  );
+  await screen.findByText(schach.company.name);
+  fireEvent.click(screen.getByText('Select Karo'));
+  await screen.findByText(karo.company.name);
+
+  returning = true;
+  schach.tasks[0].title = 'Fresh Schach task after switching back';
+  fetchScope.mockClear();
+  fireEvent.click(screen.getByText('Select Schach'));
+  expect(screen.getByText('Loading company')).toBeTruthy();
+  expect(screen.queryByText(karo.company.name)).toBeNull();
+  expect(screen.queryByText(schach.company.name)).toBeNull();
+  await waitFor(() =>
+    expect(fetchScope).toHaveBeenCalledWith(
+      '/api/companies/switch-schach/bootstrap',
+      expect.anything(),
+    ),
+  );
+  await act(async () => finishBootstrap());
+  await waitFor(() =>
+    expect(fetchScope).toHaveBeenCalledWith(
+      '/api/companies/switch-schach/finance/events',
+      expect.anything(),
+    ),
+  );
+  expect(screen.getByText('Loading company')).toBeTruthy();
+  expect(screen.queryByText(schach.company.name)).toBeNull();
+  await act(async () => finishFinance());
+  await screen.findByText('Fresh Schach task after switching back');
+  expect(screen.getByText(schach.company.name)).toBeTruthy();
+});
+
 it('withholds a cached manager list after the membership graph read basis changes', async () => {
   const data = structuredClone(sample.workspaces[0]) as WorkspaceData;
   data.me.role = 'manager';

@@ -173,6 +173,8 @@ function Store({ children }: { children: ReactNode }) {
   const workspace = useQuery({
     queryKey: bootstrapKey,
     enabled: scopeEnabled,
+    // A company must be reauthorized even when its cached response is recent.
+    staleTime: 0,
     retry: (count, error) =>
       !(error instanceof ApiError && [401, 403].includes(error.status)) && count < 1,
     queryFn: ({ signal }) =>
@@ -227,6 +229,7 @@ function Store({ children }: { children: ReactNode }) {
   const tasks = useQuery({
     queryKey: [...key, 'tasks', roleBasis],
     enabled: MODE === 'api' && authorized,
+    staleTime: 0,
     queryFn: ({ signal }) =>
       readPages<Task>(`/companies/${encodeURIComponent(companyId)}/tasks`, 'tasks', signal),
     refetchInterval: 30000,
@@ -234,6 +237,7 @@ function Store({ children }: { children: ReactNode }) {
   const finance = useQuery({
     queryKey: [...key, 'finance', roleBasis],
     enabled: MODE === 'api' && authorized,
+    staleTime: 0,
     queryFn: async ({ signal }) => ({
       expenses: await readPages<Expense>(
         `/companies/${encodeURIComponent(companyId)}/expenses`,
@@ -275,6 +279,12 @@ function Store({ children }: { children: ReactNode }) {
             }
           : null
       : null;
+  // Revalidation of cached queries is fetching, even when it is no longer an initial load.
+  const loading =
+    authLoading ||
+    (scopeEnabled &&
+      !scopedData &&
+      (workspace.isFetching || (authorized && (tasks.isFetching || finance.isFetching))));
   const invalidate = useCallback(
     async (path: string, user: string, company: string) => {
       const scopes = affectedScopes(path);
@@ -638,7 +648,7 @@ function Store({ children }: { children: ReactNode }) {
       authorizing: workspace.isFetching || authLoading,
       reauthorizing,
       companyId,
-      loading: authLoading || workspace.isLoading || (MODE === 'api' && authorized && !scopedData),
+      loading,
       sessionCheckError,
       saving: pending > 0,
       error,
@@ -661,12 +671,10 @@ function Store({ children }: { children: ReactNode }) {
     [
       session,
       scopedData,
-      authorized,
       workspace.isFetching,
       reauthorizing,
-      workspace.data,
       accessDenied,
-      workspace.isLoading,
+      loading,
       companyId,
       authLoading,
       sessionCheckError,
