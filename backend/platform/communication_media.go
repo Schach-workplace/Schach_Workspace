@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"gorm.io/gorm"
@@ -20,6 +21,12 @@ var communicationImageTypes = []string{"image/jpeg", "image/png", "image/webp"}
 type MessageImage struct {
 	ID       string `json:"id"`
 	FileName string `json:"fileName"`
+}
+
+type MessageRecording struct {
+	ID       string `json:"id"`
+	FileName string `json:"fileName"`
+	Kind     string `json:"kind"`
 }
 
 type CommunicationMedia struct {
@@ -46,10 +53,46 @@ func mediaType(name string, bytes []byte) (string, error) {
 	}
 	ext := strings.ToLower(filepath.Ext(name))
 	kind := http.DetectContentType(bytes)
-	if (ext == ".webm" && kind == "video/webm") || ((ext == ".mp4" || ext == ".m4a") && kind == "video/mp4") || (ext == ".wav" && kind == "audio/wave") || (ext == ".ogg" && kind == "application/ogg") || (ext == ".mp3" && (kind == "audio/mpeg" || kind == "audio/mp3")) {
+	switch {
+	case ext == ".webm" && kind == "video/webm":
 		return kind, nil
+	case ext == ".mp4" && kind == "video/mp4":
+		return kind, nil
+	case ext == ".m4a" && kind == "video/mp4":
+		return "audio/mp4", nil
+	case ext == ".wav" && kind == "audio/wave":
+		return "audio/wav", nil
+	case ext == ".ogg" && kind == "application/ogg":
+		return "audio/ogg", nil
+	case ext == ".mp3" && (kind == "audio/mpeg" || kind == "audio/mp3"):
+		return "audio/mpeg", nil
 	}
 	return "", invalid("Media type must match a supported image, document, WebM/MP4 video or WAV/OGG/MP3 recording.")
+}
+
+// Recognize recordings stored with the older content-sniffed MIME types.
+func (m CommunicationMedia) recordingType() (kind string, contentType string) {
+	switch m.MimeType {
+	case "audio/mp4", "audio/wav", "audio/ogg", "audio/webm", "audio/mpeg":
+		return "audio", m.MimeType
+	case "audio/wave":
+		return "audio", "audio/wav"
+	case "audio/mp3":
+		return "audio", "audio/mpeg"
+	case "application/ogg":
+		return "audio", "audio/ogg"
+	case "video/mp4":
+		if strings.EqualFold(filepath.Ext(m.FileName), ".m4a") || strings.EqualFold(m.FileName, "Voice note.mp4") {
+			return "audio", "audio/mp4"
+		}
+		return "video", m.MimeType
+	case "video/webm":
+		if strings.EqualFold(m.FileName, "Voice note.webm") {
+			return "audio", "audio/webm"
+		}
+		return "video", m.MimeType
+	}
+	return "", ""
 }
 func (s *Server) media(tx *gorm.DB, a *conversationScope, id string) (CommunicationMedia, error) {
 	return eligibleCommunicationMedia(tx, a, id)
@@ -265,7 +308,7 @@ func (s *Server) downloadMedia(w http.ResponseWriter, r *http.Request) error {
 	return s.serveCommunicationMedia(w, r, false)
 }
 
-func (s *Server) previewCommunicationImage(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) previewCommunicationMedia(w http.ResponseWriter, r *http.Request) error {
 	return s.serveCommunicationMedia(w, r, true)
 }
 
@@ -282,9 +325,14 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			return missing()
 		}
 		disposition := "attachment"
+		contentType := m.MimeType
 		if preview {
-			if m.MessageID == "" || !in(m.MimeType, communicationImageTypes...) {
+			_, playbackType := m.recordingType()
+			if m.MessageID == "" || (playbackType == "" && !in(m.MimeType, communicationImageTypes...)) {
 				return missing()
+			}
+			if playbackType != "" {
+				contentType = playbackType
 			}
 			disposition = "inline"
 		}
@@ -293,11 +341,23 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			return missing()
 		}
 		defer reader.Close()
-		w.Header().Set("Content-Type", m.MimeType)
+		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.FileName}))
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+		if preview {
+			seeker, ok := reader.(io.ReaderAt)
+			if !ok {
+				content, err := io.ReadAll(io.LimitReader(reader, m.Size))
+				if err != nil || int64(len(content)) != m.Size {
+					return missing()
+				}
+				seeker = bytes.NewReader(content)
+			}
+			http.ServeContent(w, r, m.FileName, time.Time{}, io.NewSectionReader(seeker, 0, m.Size))
+			return nil
+		}
 		_, e = io.Copy(w, io.LimitReader(reader, m.Size))
 		return e
 	})
@@ -307,5 +367,5 @@ func (s *Server) mediaRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/upload", s.uploadMedia)
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/finalize", s.finalizeMedia)
 	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/download", s.downloadMedia)
-	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/preview", s.previewCommunicationImage)
+	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/preview", s.previewCommunicationMedia)
 }

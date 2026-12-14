@@ -126,6 +126,77 @@ func TestChatImagePreviewRequiresVisibleCleanAttachment(t *testing.T) {
 	}
 }
 
+func TestChatRecordingPreviewSupportsSeekingWithCurrentAccess(t *testing.T) {
+	s, ownerCookie, cid, owner, uid, memberCookie := conversationFixture(t)
+	store, err := NewFileMediaStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.opts.MediaStore, s.opts.MediaScanner = store, cleanTestScanner{}
+	conversation := newConversation(t, s, ownerCookie, cid, []string{owner, uid}, "group")
+	root := "/api/companies/" + cid + "/conversations/" + conversation
+	content := append([]byte{0, 0, 0, 20}, []byte("ftypisom\x00\x00\x00\x00mp42fixture")...)
+	var lastPath string
+	for _, fixture := range []struct{ name, kind, mime string }{
+		{"Voice note.m4a", "audio", "audio/mp4"},
+		{"Video clip.mp4", "video", "video/mp4"},
+	} {
+		hash := sha256.Sum256(content)
+		id := financeOK(t, s, "POST", root+"/media", map[string]any{
+			"fileName": fixture.name, "size": len(content), "sha256": hex.EncodeToString(hash[:]),
+		}, ownerCookie)["id"].(string)
+		path := root + "/media/" + id
+		request := httptest.NewRequest("POST", path+"/upload", bytes.NewReader(content))
+		request.AddCookie(ownerCookie)
+		response := httptest.NewRecorder()
+		s.ServeHTTP(response, request)
+		if response.Code != 200 {
+			t.Fatal(response.Code, response.Body.String())
+		}
+		financeOK(t, s, "POST", path+"/finalize", map[string]any{}, ownerCookie)
+		if status, _, _ := req(t, s, "GET", path+"/preview", nil, ownerCookie); status != 404 {
+			t.Fatal("unsent recording played", status)
+		}
+		sent := financeOK(t, s, "POST", root+"/messages", map[string]any{
+			"clientMessageId": fixture.name, "body": fixture.name, "mediaIds": []string{id},
+		}, ownerCookie)["message"].(map[string]any)
+		if fixture.kind == "audio" {
+			// Existing M4A voice notes were sniffed and stored as video/mp4.
+			if err := s.db.Model(&CommunicationMedia{}).Where("id=?", id).Update("mime_type", "video/mp4").Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		history := financeOK(t, s, "GET", root+"/messages", nil, memberCookie)["messages"].([]any)
+		for _, message := range []map[string]any{sent, history[len(history)-1].(map[string]any)} {
+			recording := message["recordings"].([]any)[0].(map[string]any)
+			if recording["kind"] != fixture.kind || recording["id"] != id {
+				t.Fatal("wrong recording projection", recording)
+			}
+		}
+		request = httptest.NewRequest("GET", path+"/preview", nil)
+		request.Header.Set("Range", "bytes=2-7")
+		request.AddCookie(memberCookie)
+		response = httptest.NewRecorder()
+		s.ServeHTTP(response, request)
+		headers := response.Header()
+		if response.Code != 206 || !bytes.Equal(response.Body.Bytes(), content[2:8]) ||
+			headers.Get("Content-Type") != fixture.mime || headers.Get("Cache-Control") != "private, no-store" ||
+			headers.Get("Accept-Ranges") != "bytes" || headers.Get("Content-Disposition") == "" {
+			t.Fatal("invalid recording range response", response.Code, headers)
+		}
+		if status, _, _ := req(t, s, "GET", path+"/preview", nil, nil); status != 401 {
+			t.Fatal("anonymous recording played", status)
+		}
+		lastPath = path
+	}
+	financeOK(t, s, "POST", root+"/members", map[string]any{
+		"expectedVersion": 1, "userId": uid, "role": "member", "active": false,
+	}, ownerCookie)
+	if status, _, _ := req(t, s, "GET", lastPath+"/preview", nil, memberCookie); status != 404 {
+		t.Fatal("revoked recording played", status)
+	}
+}
+
 func TestExpiredMediaIsDeniedBeforeCleanupAndQuotaIncludesRejected(t *testing.T) {
 	s, c, cid, owner, uid, _ := conversationFixture(t)
 	store, e := NewFileMediaStore(t.TempDir())

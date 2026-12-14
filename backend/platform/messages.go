@@ -12,24 +12,25 @@ import (
 )
 
 type Message struct {
-	ContentPurged   bool           `json:"-"`
-	MentionIDs      []string       `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
-	MentionAll      bool           `json:"mentionAll"`
-	MediaIDs        []string       `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
-	Images          []MessageImage `json:"images,omitempty" gorm:"-"`
-	ID              string         `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID       string         `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	ConversationID  string         `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	SenderID        string         `json:"senderId" gorm:"uniqueIndex:message_send"`
-	ClientMessageID string         `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
-	RequestHash     string         `json:"-"`
-	Body            string         `json:"body"`
-	ReplyToID       string         `json:"replyToId"`
-	Sequence        int64          `json:"sequence" gorm:"uniqueIndex:message_order"`
-	Revision        int64          `json:"revision"`
-	Removed         bool           `json:"removed"`
-	CreatedAt       string         `json:"createdAt"`
-	UpdatedAt       string         `json:"updatedAt"`
+	ContentPurged   bool               `json:"-"`
+	MentionIDs      []string           `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
+	MentionAll      bool               `json:"mentionAll"`
+	MediaIDs        []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
+	Images          []MessageImage     `json:"images,omitempty" gorm:"-"`
+	Recordings      []MessageRecording `json:"recordings,omitempty" gorm:"-"`
+	ID              string             `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID       string             `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	ConversationID  string             `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	SenderID        string             `json:"senderId" gorm:"uniqueIndex:message_send"`
+	ClientMessageID string             `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
+	RequestHash     string             `json:"-"`
+	Body            string             `json:"body"`
+	ReplyToID       string             `json:"replyToId"`
+	Sequence        int64              `json:"sequence" gorm:"uniqueIndex:message_order"`
+	Revision        int64              `json:"revision"`
+	Removed         bool               `json:"removed"`
+	CreatedAt       string             `json:"createdAt"`
+	UpdatedAt       string             `json:"updatedAt"`
 }
 type MessageRevision struct {
 	CompanyID      string `json:"-"`
@@ -74,6 +75,7 @@ func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {
 		m.ReplyToID = ""
 		m.MediaIDs = []string{}
 		m.Images = nil
+		m.Recordings = nil
 		m.MentionIDs = []string{}
 		m.MentionAll = false
 	}
@@ -84,17 +86,25 @@ func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {
 		}
 	}
 	if len(m.MediaIDs) > 0 {
-		var images []CommunicationMedia
-		if e := tx.Select("id", "file_name", "expires_at").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state=? AND mime_type IN ?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, "clean", communicationImageTypes).Find(&images).Error; e == nil {
+		var attachments []CommunicationMedia
+		if e := tx.Select("id", "file_name", "mime_type", "expires_at").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state=?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, "clean").Find(&attachments).Error; e == nil {
 			now := time.Now()
-			for _, image := range images {
-				if expiry, e := time.Parse(time.RFC3339Nano, image.ExpiresAt); e == nil && now.Before(expiry) {
-					m.Images = append(m.Images, MessageImage{ID: image.ID, FileName: image.FileName})
+			for _, attachment := range attachments {
+				if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
+					m.addInlineMedia(attachment)
 				}
 			}
 		}
 	}
 	return m
+}
+
+func (m *Message) addInlineMedia(attachment CommunicationMedia) {
+	if in(attachment.MimeType, communicationImageTypes...) {
+		m.Images = append(m.Images, MessageImage{ID: attachment.ID, FileName: attachment.FileName})
+	} else if kind, _ := attachment.recordingType(); kind != "" {
+		m.Recordings = append(m.Recordings, MessageRecording{ID: attachment.ID, FileName: attachment.FileName, Kind: kind})
+	}
 }
 func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	var input SendMessageInput
@@ -173,9 +183,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)}).Error; e != nil {
 				return e
 			}
-			if in(m.MimeType, communicationImageTypes...) {
-				result.Images = append(result.Images, MessageImage{ID: m.ID, FileName: m.FileName})
-			}
+			result.addInlineMedia(m)
 		}
 
 		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, MessageID: result.ID, Revision: 1, Body: result.Body, CreatedAt: result.CreatedAt}).Error; e != nil {
