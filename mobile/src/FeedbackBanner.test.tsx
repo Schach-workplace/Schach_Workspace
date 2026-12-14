@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement, useState } from "react";
 import { createRoot } from "react-dom/client";
+import type { GestureResponderEvent, ViewProps } from "react-native";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FeedbackLayer, FeedbackProvider } from "./FeedbackBanner";
 import { useFeedback } from "./feedback";
@@ -9,6 +10,7 @@ const device = vi.hoisted(() => ({
   reduceMotion: false,
   announce: vi.fn(),
   animations: [] as number[],
+  responder: {} as ViewProps,
 }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 24, left: 10, right: 10, bottom: 0 }),
@@ -22,6 +24,7 @@ vi.mock("react-native", () => ({
     announceForAccessibility: device.announce,
   },
   StyleSheet: { create: <T,>(styles: T) => styles },
+  useWindowDimensions: () => ({ width: 390 }),
   Easing: {
     cubic: (value: number) => value ** 3,
     in: (curve: unknown) => curve,
@@ -30,14 +33,18 @@ vi.mock("react-native", () => ({
   Animated: {
     Value: class {
       setValue() {}
+      stopAnimation() {}
       interpolate() { return 0; }
     },
-    View: ({ children, testID, accessibilityLabel, style }: any) =>
-      createElement("article", {
+    View: ({ children, testID, accessibilityLabel, style, accessibilityActions, onAccessibilityAction, ...responder }: any) => {
+      device.responder = responder;
+      return createElement("article", {
         "data-testid": testID,
         "aria-label": accessibilityLabel,
         style: { backgroundColor: style[1].backgroundColor },
-      }, children),
+      }, children, ...accessibilityActions.map(({ name, label }: { name: string; label: string }) =>
+        createElement("button", { key: name, onClick: () => onAccessibilityAction({ nativeEvent: { actionName: name } }) }, label)));
+    },
     timing: (_value: unknown, { toValue, duration }: { toValue: number; duration: number }) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       return {
@@ -102,7 +109,7 @@ it("slides in below the safe area and dismisses after the exit animation", async
   const banner = container.querySelector("[data-testid=workspace-feedback-success]")!;
   expect(banner.getAttribute("aria-label")).toBe("Success. Task saved.");
   expect(banner.parentElement?.style.top).toBe("24px");
-  expect(banner.parentElement?.dataset.pointerEvents).toBe("none");
+  expect(banner.parentElement?.dataset.pointerEvents).toBe("box-none");
   expect(device.announce).toHaveBeenCalledWith("Success. Task saved.");
   expect(device.animations).toEqual([1]);
   await wait(3200);
@@ -110,6 +117,68 @@ it("slides in below the safe area and dismisses after the exit animation", async
   expect(banner.isConnected || container.contains(banner)).toBe(true);
   await wait(200);
   expect(container.querySelector("article")).toBeNull();
+});
+
+const touch = (pageX: number, pageY = 0) => ({ nativeEvent: { pageX, pageY } }) as GestureResponderEvent;
+
+function swipeBy(dx: number, dy = 0) {
+  const { onResponderGrant, onResponderMove, onResponderRelease } = device.responder;
+  onResponderGrant!(touch(100, 100));
+  onResponderMove!(touch(100 + dx, 100 + dy));
+  onResponderRelease!(touch(100 + dx, 100 + dy));
+}
+
+it.each([
+  { tone: "success", dx: 85 },
+  { tone: "warning", dx: -85 },
+  { tone: "error", dx: 85 },
+] as const)("dismisses a $tone banner after a sideways swipe of $dx points", async ({ tone, dx }) => {
+  const { container, show, wait } = await render();
+  await show("Action feedback.", tone);
+  swipeBy(dx);
+  expect(device.animations).toEqual([1, Math.sign(dx) * 390]);
+  expect(container.querySelector("article")).not.toBeNull();
+  await wait(180);
+  expect(container.querySelector("article")).toBeNull();
+});
+
+it("ignores vertical movement, pauses auto-dismiss during a drag and restores after a short swipe", async () => {
+  const { container, show, wait } = await render();
+  await show("Task saved.");
+  const responder = device.responder;
+  swipeBy(6, 80);
+  expect(device.animations).toEqual([1]);
+  responder.onResponderGrant!(touch(100));
+  responder.onResponderMove!(touch(120));
+  await wait(3500);
+  expect(container.querySelector("article")).not.toBeNull();
+  responder.onResponderRelease!(touch(120));
+  await wait(180);
+  expect(device.animations).toEqual([1, 0]);
+  expect(container.querySelector("article")).not.toBeNull();
+  await wait(3220);
+  expect(container.querySelector("article")).toBeNull();
+});
+
+it("dismisses with reduced motion or the screen reader action", async () => {
+  device.reduceMotion = true;
+  const { container, show } = await render();
+  await show("Task saved.");
+  await act(async () => swipeBy(-80));
+  expect(container.querySelector("article")).toBeNull();
+  expect(device.animations).toEqual([]);
+  await show("Try again later.", "error");
+  await act(async () => container.querySelector<HTMLButtonElement>("article button")!.click());
+  expect(container.querySelector("article")).toBeNull();
+});
+
+it("keeps a replacement banner visible when the previous one was swiped away", async () => {
+  const { container, show, wait } = await render();
+  await show("Task saved.");
+  swipeBy(80);
+  await show("Try again later.", "error");
+  await wait(200);
+  expect(container.querySelector("[data-testid=workspace-feedback-error]")?.textContent).toContain("Try again later.");
 });
 
 it("replaces older results and respects reduced motion without dropping the message", async () => {

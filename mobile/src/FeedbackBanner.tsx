@@ -9,12 +9,18 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, View } from "react-native";
+import {
+  AccessibilityInfo, Animated, Easing, Platform, StyleSheet, Text, useWindowDimensions, View,
+  type GestureResponderEvent,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import { FeedbackContext, type FeedbackTone, type ShowFeedback } from "./feedback";
 
-type Feedback = { message: string; tone: FeedbackTone };
+type Feedback = { id: number; message: string; tone: FeedbackTone };
+const swipeStartDistance = 10;
+const swipeDismissDistance = 56;
+const dismissAction = { name: "dismiss", label: "Dismiss notification" };
 const present = {
   success: { label: "Success", symbol: "✓", color: colors.success },
   warning: { label: "Warning", symbol: "!", color: colors.warning },
@@ -36,6 +42,7 @@ export function FeedbackProvider({ scope, enabled = true, children }: {
   const token = useMemo(() => ({ scope }), [scope]);
   const presentation = useMemo(() => ({ token, enabled }), [token, enabled]);
   const active = useRef(presentation);
+  const nextId = useRef(0);
   const [entry, setEntry] = useState<{ owner: typeof presentation; feedback: Feedback } | null>(null);
   const [sheets, setSheets] = useState<symbol[]>([]);
   if (entry && entry.owner !== presentation) setEntry(null);
@@ -50,7 +57,7 @@ export function FeedbackProvider({ scope, enabled = true, children }: {
     const owner = active.current;
     if (!text || !owner.enabled || owner.token !== token || token.scope === null)
       return false;
-    setEntry({ owner, feedback: { message: text, tone } });
+    setEntry({ owner, feedback: { id: ++nextId.current, message: text, tone } });
     return true;
   }, [token]);
 
@@ -95,7 +102,7 @@ export function FeedbackLayer({ sheet = false }: { sheet?: boolean }) {
     if (sheet && mountSheet) return mountSheet(key);
   }, [key, mountSheet, sheet]);
   if (!layer?.feedback || layer.currentSheet !== (sheet ? key : undefined)) return null;
-  return <Banner feedback={layer.feedback} sheet={sheet} hide={layer.hide} />;
+  return <Banner key={layer.feedback.id} feedback={layer.feedback} sheet={sheet} hide={layer.hide} />;
 }
 
 function Banner({ feedback, sheet, hide }: {
@@ -104,8 +111,13 @@ function Banner({ feedback, sheet, hide }: {
   hide: (feedback: Feedback) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const [motion, setMotion] = useState<boolean | null>(null);
   const [progress] = useState(() => new Animated.Value(0));
+  const [offset] = useState(() => new Animated.Value(0));
+  const swipe = useRef<{ x: number; y: number; direction: "pending" | "horizontal" | "vertical" } | null>(null);
+  const closing = useRef(false);
+  const autoDismiss = useRef<{ pause: () => void; resume: () => void } | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -130,6 +142,7 @@ function Banner({ feedback, sheet, hide }: {
   useEffect(() => {
     if (motion === null) return;
     let live = true;
+    let duration: number | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const animate = (toValue: number, duration: number, easing: (value: number) => number) =>
       Animated.timing(progress, {
@@ -137,15 +150,21 @@ function Banner({ feedback, sheet, hide }: {
       });
     const enter = animate(1, 240, Easing.out(Easing.cubic));
     const exit = animate(0, 200, Easing.in(Easing.cubic));
-    progress.setValue(motion ? 0 : 1);
-    if (motion) enter.start();
+    const shouldEnter = motion && swipe.current?.direction !== "horizontal" && !closing.current;
+    progress.setValue(shouldEnter ? 0 : 1);
+    if (shouldEnter) enter.start();
 
     const timeout = feedback.tone === "success" ? 3200 : 5200;
     const hold = Platform.OS === "android"
       ? AccessibilityInfo.getRecommendedTimeoutMillis(timeout).catch(() => timeout)
       : Promise.resolve(timeout);
-    void hold.then((duration) => {
-      if (!live) return;
+    const pause = () => {
+      clearTimeout(timer);
+      exit.stop();
+    };
+    const resume = () => {
+      if (!live || duration === undefined || swipe.current?.direction === "horizontal" || closing.current) return;
+      clearTimeout(timer);
       timer = setTimeout(() => {
         if (motion) {
           exit.start(({ finished }) => {
@@ -153,36 +172,106 @@ function Banner({ feedback, sheet, hide }: {
           });
         } else hide(feedback);
       }, duration);
+    };
+    autoDismiss.current = { pause, resume };
+    void hold.then((recommendedDuration) => {
+      duration = recommendedDuration;
+      resume();
     });
     return () => {
       live = false;
-      clearTimeout(timer);
+      autoDismiss.current = null;
+      pause();
       enter.stop();
-      exit.stop();
     };
   }, [feedback, hide, motion, progress]);
+
+  useEffect(() => () => offset.stopAnimation(), [offset]);
+
+  const slideTo = (toValue: number) => Animated.timing(offset, {
+    toValue, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== "web",
+  });
+  const reset = () => {
+    const dragged = swipe.current?.direction === "horizontal";
+    swipe.current = null;
+    if (!dragged) return;
+    if (motion) slideTo(0).start();
+    else offset.setValue(0);
+    autoDismiss.current?.resume();
+  };
+  const startSwipe = ({ nativeEvent }: GestureResponderEvent) => {
+    if (closing.current) return;
+    swipe.current = { x: nativeEvent.pageX, y: nativeEvent.pageY, direction: "pending" };
+  };
+  const moveSwipe = ({ nativeEvent }: GestureResponderEvent) => {
+    const drag = swipe.current;
+    if (!drag || drag.direction === "vertical") return;
+    const dx = nativeEvent.pageX - drag.x;
+    const dy = nativeEvent.pageY - drag.y;
+    if (drag.direction === "pending") {
+      if (Math.abs(dy) >= swipeStartDistance && Math.abs(dy) >= Math.abs(dx)) {
+        drag.direction = "vertical";
+        return;
+      }
+      if (Math.abs(dx) < swipeStartDistance || Math.abs(dx) <= Math.abs(dy) * 1.25) return;
+      drag.direction = "horizontal";
+      autoDismiss.current?.pause();
+      progress.setValue(1);
+    }
+    if (motion) offset.setValue(dx);
+  };
+  const finishSwipe = ({ nativeEvent }: GestureResponderEvent) => {
+    const drag = swipe.current;
+    if (!drag) return;
+    const dx = nativeEvent.pageX - drag.x;
+    const dy = nativeEvent.pageY - drag.y;
+    if (drag.direction === "vertical" || Math.abs(dx) < swipeDismissDistance || Math.abs(dx) <= Math.abs(dy) * 1.25) {
+      reset();
+      return;
+    }
+    swipe.current = null;
+    closing.current = true;
+    autoDismiss.current?.pause();
+    if (motion) {
+      slideTo(Math.sign(dx) * width).start(({ finished }) => {
+        if (finished) hide(feedback);
+      });
+    } else hide(feedback);
+  };
 
   const { label, symbol, color } = present[feedback.tone];
   return (
     <View
-      pointerEvents="none"
+      pointerEvents="box-none"
       style={[
         styles.layer,
         { top: sheet ? 0 : insets.top, left: sheet ? 0 : insets.left, right: sheet ? 0 : insets.right },
       ]}
     >
       <Animated.View
+        onStartShouldSetResponder={() => !closing.current}
+        onResponderGrant={startSwipe}
+        onResponderMove={moveSwipe}
+        onResponderRelease={finishSwipe}
+        onResponderTerminate={reset}
         accessible
         accessibilityLabel={`${label}. ${feedback.message}`}
         accessibilityRole={feedback.tone === "error" ? "alert" : undefined}
         accessibilityLiveRegion={Platform.OS === "web" ? "polite" : undefined}
+        accessibilityActions={[dismissAction]}
+        onAccessibilityAction={({ nativeEvent }) => {
+          if (nativeEvent.actionName === dismissAction.name) hide(feedback);
+        }}
         testID={`workspace-feedback-${feedback.tone}`}
         style={[
           styles.banner,
           {
             backgroundColor: color,
             opacity: progress,
-            transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-36, 0] }) }],
+            transform: [
+              { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [-36, 0] }) },
+              { translateX: offset },
+            ],
           },
         ]}
       >

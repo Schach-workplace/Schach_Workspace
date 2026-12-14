@@ -151,3 +151,7 @@ All 507 website tests passed. All 587 mobile tests passed across the regression 
 Expo Web checked a successful preference save and controlled version-conflict and failure responses against the local QA workspace. The 320 px run verified all three banner colors. The 700 px run verified warning and failure with reduced motion. The banners appeared at the top of the open sheet, left its controls usable and dismissed automatically. The component tests covered entry and exit, replacement by a new result, clearing on a company or foreground change, and switching between sheet and screen without announcing a result twice.
 
 On the Moto Edge 70 Fusion running Android 17, a successful save showed the green banner below the status bar and dismissed automatically. The controlled warning and failure were verified in the preview. All 592 mobile tests, typecheck, lint, and the Android and iOS Hermes exports passed. Physical iOS remains unverified.
+
+### Swipe to dismiss
+
+On the Moto Edge 70 Fusion running Android 17, a real preferences save showed the success banner in the open sheet. Left and right swipes cleared it before the automatic timeout. Short horizontal drags and vertical swipes left it visible. Component tests covered swiping all three banner tones, the resumed timeout after a short drag, reduced motion, the screen-reader dismiss action, and replacement during dismissal. All 598 mobile tests, lint, typecheck, and the Android and iOS Hermes exports passed. Physical iOS and spoken screen-reader checks remain pending.
