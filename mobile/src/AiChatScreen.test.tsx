@@ -3,15 +3,30 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import AiChatScreen from "./AiChatScreen";
+import { companyNetworkMessage, NativeApiError } from "./client";
 
 const fixture = vi.hoisted(() => ({
   request: vi.fn(),
   replace: vi.fn(),
+  connected: true,
+  networkListener: undefined as ((state: { isConnected: boolean }) => void) | undefined,
   work: { people: [{ id: "dev", name: "Dev Kulkarni", active: true }] },
 }));
 vi.mock("./client", () => ({
   client: { requestReportQuestion: fixture.request },
-  NativeApiError: class extends Error {},
+  companyNetworkMessage: "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.",
+  NativeApiError: class extends Error {
+    constructor(public status: number, public code: string, message: string) {
+      super(message);
+    }
+  },
+}));
+vi.mock("expo-network", () => ({
+  getNetworkStateAsync: async () => ({ isConnected: fixture.connected }),
+  addNetworkStateListener: (listener: typeof fixture.networkListener) => {
+    fixture.networkListener = listener;
+    return { remove: () => { fixture.networkListener = undefined; } };
+  },
 }));
 vi.mock("expo-router", () => ({ router: { replace: fixture.replace } }));
 vi.mock("./Workspace", () => ({
@@ -89,18 +104,20 @@ vi.mock("react-native", () => ({
   Pressable: ({
     children,
     accessibilityLabel,
+    disabled,
     onPress,
   }: {
     children: ReactNode;
     accessibilityLabel: string;
+    disabled?: boolean;
     onPress: () => void;
   }) => (
-    <button aria-label={accessibilityLabel} onClick={onPress}>
+    <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>
       {children}
     </button>
   ),
-  View: ({ children }: { children: ReactNode }) =>
-    createElement("div", {}, children),
+  View: ({ children, testID }: { children: ReactNode; testID?: string }) =>
+    createElement("div", { "data-testid": testID }, children),
   Text: ({ children }: { children: ReactNode }) =>
     createElement("span", {}, children),
   ScrollView: ({ children }: { children: ReactNode }) =>
@@ -139,6 +156,7 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   fixture.request.mockReset();
   fixture.replace.mockReset();
+  fixture.connected = true;
   node = document.createElement("div");
   document.body.append(node);
   root = createRoot(node);
@@ -277,4 +295,51 @@ it("restores the question after stopping a slow request", async () => {
   await press("Stop");
   expect(signal?.aborted).toBe(true);
   expect(node.querySelector("textarea")?.value).toBe("Read current workload.");
+});
+
+it("explains that the device is offline, keeps the draft editable, and allows retry after reconnection", async () => {
+  fixture.request.mockImplementation(async (_company, endpoint) =>
+    endpoint.endsWith("/capabilities") ? capability : { state: "answered", answer: "Workspace is reachable." },
+  );
+  const onClose = vi.fn();
+  const render = () => act(async () => root.render(<AiChatScreen onClose={onClose} />));
+  await render();
+  await question("Which tasks are overdue?");
+  fixture.connected = false;
+  await act(async () => fixture.networkListener?.({ isConnected: false }));
+  const composer = node.querySelector('[data-testid="ai-chat-composer"]')!;
+  expect(composer.textContent).toContain("Turn on Wi-Fi or mobile data");
+  expect(composer.querySelector("textarea")?.disabled).toBe(false);
+  await press("Ask");
+  await press("Which tasks are overdue?");
+  expect(fixture.request.mock.calls.some((args) => args[2] === "POST")).toBe(false);
+  fixture.connected = true;
+  await act(async () => fixture.networkListener?.({ isConnected: true }));
+  expect(composer.textContent).not.toContain("Turn on Wi-Fi or mobile data");
+  expect(composer.querySelector("textarea")?.value).toBe("Which tasks are overdue?");
+  await press("Ask");
+  expect(node.textContent).toContain("Workspace is reachable.");
+});
+
+it("shows a transport failure beside the composer and retries the same person-scoped question", async () => {
+  let attempts = 0;
+  fixture.request.mockImplementation(async (_company, endpoint) => {
+    if (endpoint.endsWith("/capabilities")) return capability;
+    if (++attempts === 1) throw new NativeApiError(0, "network", companyNetworkMessage);
+    return { state: "answered", answer: "Retry succeeded." };
+  });
+  await act(async () => root.render(<AiChatScreen onClose={vi.fn()} />));
+  await question("What is @dev");
+  await press("Mention Dev Kulkarni");
+  await question("What is @Dev Kulkarni working on?");
+  await press("Ask");
+  const composer = node.querySelector('[data-testid="ai-chat-composer"]')!;
+  expect(composer.textContent).toContain(companyNetworkMessage);
+  expect(composer.querySelector("textarea")?.value).toBe("What is @Dev Kulkarni working on?");
+  await press("Ask");
+  expect(fixture.request).toHaveBeenLastCalledWith("demo", "/chat", "POST", {
+    question: "What is @Dev Kulkarni working on?", personId: "dev",
+  }, expect.any(AbortSignal));
+  expect(node.textContent).toContain("Retry succeeded.");
+  expect(composer.textContent).not.toContain(companyNetworkMessage);
 });

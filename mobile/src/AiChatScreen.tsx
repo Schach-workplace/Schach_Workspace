@@ -15,7 +15,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { client } from "./client";
+import { client, companyNetworkMessage, NativeApiError } from "./client";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { useExecutionRead, type ExecutionProject } from "./execution";
 import KeyboardFrame from "./KeyboardFrame";
@@ -25,6 +25,7 @@ import { ReportChoice } from "./ReportControls";
 import { ReportQuestionResultView } from "./ReportQuestionResultView";
 import type { ReportQuestionResult } from "./reportQuestions";
 import { useReportQuestionCapabilities } from "./useReportQuestionCapabilities";
+import { useDeviceOffline } from "./useDeviceOffline";
 import { Page, useWorkspace, type Person } from "./Workspace";
 
 interface Answer {
@@ -59,6 +60,7 @@ const projectExamples = [
   "Which tasks are pending?",
   "What is overdue?",
 ];
+const offlineMessage = "You’re offline. Turn on Wi-Fi or mobile data to use AI Chat.";
 
 const destinationRoutes: Readonly<Record<string, string>> = {
   overview: "/overview",
@@ -133,6 +135,7 @@ export default function AiChatScreen({
   onClose: () => void;
 }) {
   const w = useWorkspace();
+  const offline = useDeviceOffline();
   const [projectId, setProjectId] = useState(initialProject ?? "");
   const {
     capabilities,
@@ -161,55 +164,51 @@ export default function AiChatScreen({
       onChange={setProjectId}
     />
   );
+  const projectError = projects.error ? (
+    <StatusNotice
+      tone="error"
+      action={<Action title="Retry projects" onPress={projects.retry} />}
+    >
+      Could not load projects for AI Chat.
+    </StatusNotice>
+  ) : null;
 
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false}>
       <KeyboardFrame>
         <View style={s.screen}>
-          <View style={s.header}>
-            <Text
-              accessibilityRole="header"
-              style={[mobileUI.heading, s.heading]}
-            >
-              AI Chat
-            </Text>
-            <Action title="Close" onPress={onClose} />
-          </View>
-          {loading ? (
-            <StatusNotice>Checking AI Chat availability…</StatusNotice>
-          ) : error ? (
-            <StatusNotice
-              tone="error"
-              action={<Action title="Try again" onPress={retry} />}
-            >
-              {error}
-            </StatusNotice>
-          ) : !enabled ? (
-            <StatusNotice>
-              AI Chat is unavailable on this Workspace server.
-            </StatusNotice>
+          {scope && enabled && !loading && !error ? (
+            <Conversation
+              key={capabilityScope + ":" + scope.id}
+              company={w.company}
+              projectId={scope.id}
+              people={w.work?.people ?? []}
+              scopePicker={scopePicker}
+              projectError={projectError}
+              onClose={onClose}
+              offline={offline}
+            />
           ) : (
             <>
-              {projects.error && (
+              <ChatHeader onClose={onClose} />
+              {offline ? (
+                <StatusNotice>{offlineMessage}</StatusNotice>
+              ) : loading ? (
+                <StatusNotice>Checking AI Chat availability…</StatusNotice>
+              ) : error ? (
                 <StatusNotice
                   tone="error"
-                  action={
-                    <Action title="Retry projects" onPress={projects.retry} />
-                  }
+                  action={<Action title="Try again" onPress={retry} />}
                 >
-                  Could not load projects for AI Chat.
+                  {error}
                 </StatusNotice>
-              )}
-              {scope ? (
-                <Conversation
-                  key={capabilityScope + ":" + scope.id}
-                  company={w.company}
-                  projectId={scope.id}
-                  people={w.work?.people ?? []}
-                  scopePicker={scopePicker}
-                />
+              ) : !enabled ? (
+                <StatusNotice>
+                  AI Chat is unavailable on this Workspace server.
+                </StatusNotice>
               ) : (
                 <>
+                  {projectError}
                   {scopePicker}
                   <StatusNotice>
                     {projectId &&
@@ -229,16 +228,50 @@ export default function AiChatScreen({
   );
 }
 
+function ChatHeader({
+  onClose,
+  onNewChat,
+  newChatDisabled,
+}: {
+  onClose: () => void;
+  onNewChat?: () => void;
+  newChatDisabled?: boolean;
+}) {
+  return (
+    <View style={s.header}>
+      <Text accessibilityRole="header" style={s.heading}>AI Chat</Text>
+      <View style={s.headerActions}>
+        {onNewChat && (
+          <Action
+            title="New chat"
+            quiet
+            style={s.headerAction}
+            disabled={newChatDisabled}
+            onPress={onNewChat}
+          />
+        )}
+        <Action title="Close" style={s.headerAction} onPress={onClose} />
+      </View>
+    </View>
+  );
+}
+
 function Conversation({
   company,
   projectId,
   people,
   scopePicker,
+  projectError,
+  onClose,
+  offline,
 }: {
   company: string;
   projectId: string;
   people: Person[];
   scopePicker: ReactNode;
+  projectError: ReactNode;
+  onClose: () => void;
+  offline: boolean;
 }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -247,6 +280,7 @@ function Conversation({
   const [person, setPerson] = useState<Person>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [focused, setFocused] = useState(false);
   const [source, setSource] = useState<{
     id: string;
     result?: ReportQuestionResult;
@@ -303,7 +337,7 @@ function Conversation({
 
   async function send(text: string) {
     const question = text.trim().replace(/\r\n?|\n/g, " ");
-    if (!question || request.current) return;
+    if (!question || request.current || offline) return;
     const id = ++nextTurn.current;
     const abort = new AbortController();
     request.current = abort;
@@ -332,11 +366,14 @@ function Conversation({
       setTurns((current) =>
         current.map((turn) => (turn.id === id ? { ...turn, reply } : turn)),
       );
-    } catch {
+    } catch (failure) {
       if (abort.signal.aborted) return;
       setTurns((current) => current.filter((turn) => turn.id !== id));
       setDraft(question);
-      setError("Could not read Workspace records. Try again.");
+      setPerson(person);
+      setError(failure instanceof NativeApiError && failure.code === "network"
+        ? companyNetworkMessage
+        : "Could not read Workspace records. Try again.");
     } finally {
       if (request.current === abort) {
         request.current = null;
@@ -360,9 +397,14 @@ function Conversation({
         abort.signal,
       );
       if (!abort.signal.aborted) setSource({ id, result });
-    } catch {
+    } catch (failure) {
       if (!abort.signal.aborted)
-        setSource({ id, error: "This task source is unavailable." });
+        setSource({
+          id,
+          error: failure instanceof NativeApiError && failure.code === "network"
+            ? companyNetworkMessage
+            : "This task source is unavailable.",
+        });
     }
   }
 
@@ -372,46 +414,57 @@ function Conversation({
 
   return (
     <View style={s.conversation}>
-      <View style={s.toolbar}>
-        <View style={s.scope}>{scopePicker}</View>
-        <Action
-          title="New chat"
-          quiet
-          disabled={!turns.length && !draft && !error}
-          onPress={() => {
-            stop();
-            setTurns([]);
-            setDraft("");
-            setCaret(undefined);
-            setPerson(undefined);
-            setError("");
-            context.current = undefined;
-          }}
-        />
-      </View>
+      <ChatHeader
+        onClose={onClose}
+        newChatDisabled={!turns.length && !draft && !error}
+        onNewChat={() => {
+          stop();
+          setTurns([]);
+          setDraft("");
+          setCaret(undefined);
+          setPerson(undefined);
+          setError("");
+          context.current = undefined;
+        }}
+      />
+      {scopePicker}
       <ScrollView
         ref={history}
         style={s.history}
         contentContainerStyle={s.turns}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
       >
+        {projectError}
         {!turns.length && (
           <View style={s.intro}>
-            <Text style={s.messageText}>
+            <Text style={mobileUI.secondary}>
               {projectId
                 ? "Ask about this project’s tasks, team, and deadlines."
                 : "Ask about the work and records you can access."}
             </Text>
-            {(projectId ? projectExamples : workspaceExamples).map(
-              (example) => (
-                <Action
+            <Text accessibilityRole="header" style={s.fieldLabel}>Suggested questions</Text>
+            <View style={s.suggestionsCard}>
+              {(projectId ? projectExamples : workspaceExamples).map((example, index) => (
+                <Pressable
                   key={example}
-                  title={example}
+                  accessibilityRole="button"
+                  accessibilityLabel={example}
+                  accessibilityState={{ disabled: offline }}
+                  disabled={offline}
                   onPress={() => void send(example)}
-                />
-              ),
-            )}
+                  style={({ pressed }) => [
+                    s.example,
+                    index > 0 && s.divider,
+                    pressed && s.sourcePressed,
+                  ]}
+                >
+                  <Text style={[s.sourceTitle, offline && s.exampleDisabled]}>{example}</Text>
+                </Pressable>
+              ))}
+            </View>
           </View>
         )}
         {turns.map((turn) => (
@@ -431,7 +484,7 @@ function Conversation({
                 </Text>
                 {!!turn.reply.sources?.length && (
                   <View>
-                    <Text style={s.sourcesTitle}>Task sources</Text>
+                    <Text accessibilityRole="header" style={s.sourcesTitle}>Task sources</Text>
                     {turn.reply.sources.map((record) => (
                       <Pressable
                         key={record.taskId}
@@ -469,16 +522,25 @@ function Conversation({
                 })}
               </View>
             )}
+            {!turn.reply && pending && (
+              <View style={s.answer}>
+                <Text accessibilityLiveRegion="polite" style={mobileUI.secondary}>
+                  Checking Workspace records…
+                </Text>
+              </View>
+            )}
           </View>
         ))}
-        {pending && <StatusNotice>Checking Workspace records…</StatusNotice>}
-        {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
       </ScrollView>
-      <View style={s.composer}>
+      <View testID="ai-chat-composer" style={s.composer}>
+        {offline ? (
+          <StatusNotice>{offlineMessage}</StatusNotice>
+        ) : !!error && <StatusNotice tone="error">{error}</StatusNotice>}
         {suggestions.length > 0 && (
           <ScrollView
             style={s.suggestions}
             keyboardShouldPersistTaps="always"
+            showsVerticalScrollIndicator={false}
             nestedScrollEnabled
           >
             {suggestions.map((candidate) => (
@@ -498,6 +560,7 @@ function Conversation({
         <View style={s.composerRow}>
           <TextInput
             accessibilityLabel="Question"
+            accessibilityHint="Use @ to mention a person."
             placeholder={projectId ? "Ask about this project" : "Ask Workspace"}
             placeholderTextColor={colors.secondary}
             multiline
@@ -505,6 +568,8 @@ function Conversation({
             value={draft}
             editable={!pending}
             selection={selection}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
             onSelectionChange={({ nativeEvent: { selection: range } }) => {
               setSelection(undefined);
               setCaret(range.start === range.end ? range.end : undefined);
@@ -516,17 +581,18 @@ function Conversation({
               if (person && !includesMention(text, person))
                 setPerson(undefined);
             }}
-            style={[ui.input, s.input]}
+            style={[ui.input, s.input, focused && s.inputFocused]}
             testID="ai-chat-question"
           />
           {pending ? (
-            <Action title="Stop" onPress={stop} />
+            <Action title="Stop" style={s.sendAction} onPress={stop} />
           ) : (
             <Action
               title="Ask"
               testID="ai-chat-ask"
               primary
-              disabled={!draft.trim()}
+              style={s.sendAction}
+              disabled={offline || !draft.trim()}
               onPress={() => void send(draft)}
             />
           )}
@@ -558,7 +624,7 @@ function Conversation({
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, paddingTop: space.sm, gap: space.sm },
+  screen: { flex: 1, minHeight: 0, paddingTop: space.sm, gap: space.sm },
   header: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -566,22 +632,40 @@ const s = StyleSheet.create({
     justifyContent: "space-between",
     gap: space.sm,
   },
-  heading: { flex: 1, minWidth: 0 },
-  conversation: { flex: 1, minHeight: 0, gap: space.sm },
-  toolbar: {
+  heading: {
+    flexGrow: 1,
+    flexShrink: 1,
+    fontSize: typeScale.heading,
+    lineHeight: leading.heading,
+    fontWeight: "700",
+    color: colors.text,
+  },
+  headerActions: {
+    minWidth: 0,
     flexDirection: "row",
     flexWrap: "wrap",
-    alignItems: "center",
     gap: space.sm,
   },
-  scope: { flexGrow: 1, flexBasis: 150, minWidth: 0 },
-  history: {
-    flex: 1,
-    backgroundColor: colors.canvas,
+  headerAction: { paddingHorizontal: space.sm },
+  conversation: { flex: 1, minHeight: 0, gap: space.sm },
+  history: { flex: 1, minHeight: 0, borderTopWidth: 1, borderTopColor: colors.border },
+  turns: { paddingVertical: space.md, gap: space.lg },
+  intro: { gap: space.md },
+  suggestionsCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: metrics.radius,
+    overflow: "hidden",
   },
-  turns: { padding: space.md, gap: space.lg },
-  intro: { gap: space.sm },
+  example: {
+    justifyContent: "center",
+    minHeight: metrics.touch,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  divider: { borderTopWidth: 1, borderTopColor: colors.border },
+  exampleDisabled: { color: colors.disabled },
   turn: { gap: space.sm },
   messageText: {
     fontSize: typeScale.body,
@@ -592,12 +676,15 @@ const s = StyleSheet.create({
     alignSelf: "flex-end",
     maxWidth: "92%",
     borderRadius: metrics.radius,
+    borderBottomRightRadius: space.xs,
     padding: space.md,
     backgroundColor: colors.accentSoft,
   },
   answer: {
     gap: space.md,
     borderRadius: metrics.radius,
+    borderWidth: 1,
+    borderColor: colors.border,
     padding: space.md,
     backgroundColor: colors.surface,
   },
@@ -625,7 +712,7 @@ const s = StyleSheet.create({
   },
   sourcePressed: { backgroundColor: colors.accentSoft },
   composer: {
-    gap: space.xs,
+    gap: space.sm,
     paddingTop: space.sm,
     paddingBottom: space.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -645,16 +732,18 @@ const s = StyleSheet.create({
   },
   composerRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
     alignItems: "flex-end",
     gap: space.sm,
   },
   input: {
-    flexGrow: 1,
-    flexBasis: 180,
+    flex: 1,
+    minWidth: 0,
     minHeight: metrics.input,
     maxHeight: 104,
+    marginVertical: 0,
     textAlignVertical: "top",
   },
-  suggestions: { maxHeight: 144 },
+  inputFocused: { borderColor: colors.focus },
+  sendAction: { maxWidth: "40%", paddingHorizontal: space.md },
+  suggestions: { maxHeight: 112 },
 });

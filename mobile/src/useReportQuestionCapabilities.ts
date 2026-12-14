@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { client, NativeApiError } from "./client";
+import { client, companyNetworkMessage, NativeApiError } from "./client";
 import { useWorkspace } from "./Workspace";
 import type { ReportQuestionCapabilities } from "./reportQuestions";
 
@@ -58,14 +58,14 @@ export function useReportQuestionCapabilities(enabled = true) {
       })
       .catch((error: unknown) => {
         if (!current()) return;
-        const unavailable =
-          error instanceof NativeApiError &&
-          [401, 403, 404].includes(error.status);
+        const apiError = error instanceof NativeApiError ? error : undefined;
         setLoaded({
           scope,
-          error: unavailable
-            ? "This feature is unavailable in your workspace."
-            : "Could not check availability. Try again.",
+          error: apiError?.code === "network"
+            ? companyNetworkMessage
+            : apiError && [401, 403, 404].includes(apiError.status)
+              ? "This feature is unavailable in your workspace."
+              : "Could not check availability. Try again.",
         });
       });
     return () => job.abort();

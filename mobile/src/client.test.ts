@@ -141,6 +141,18 @@ describe("native authorization boundary", () => {
     finish({ answer: "late answer" });
     await expect(pending).rejects.toThrow("cancelled");
   });
+  it("classifies query transport failure without invalidating the workspace session", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    c.onPolicyChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    await expect(c.requestReportQuestion("one", "/chat", "POST", { question: "My tasks?" }))
+      .rejects.toMatchObject({ status: 0, code: "network" });
+    expect(c.generation).toBe(0);
+    expect(c.token).toBe("session");
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+  });
   it("clears the secure token after logout even when the network fails", async () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";

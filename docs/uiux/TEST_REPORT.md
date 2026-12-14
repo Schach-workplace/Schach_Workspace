@@ -205,3 +205,11 @@ The Expo Web preview used the local QA backend to open all 21 More destinations 
 The Moto Edge 70 Fusion running Android 17 verified More search and categories, Android Back, Account preferences, local assistance history, People invitations and onboarding, presets and access review, company settings, the team request form, calendar export preview, finance status labels and draft entry, and the Calls conversation picker and its dismissal.
 
 All 611 mobile tests passed, along with lint, typecheck, Android and iOS Hermes exports, and parsing of all 10 Maestro YAML flows. The local QA company had no saved assistance requests, so opening a history record was covered by the component regression. The browser and phone runs opened and inspected workflows without submitting changes or completing live calls. Physical iOS was unavailable.
+
+## Mobile AI Chat layout and connection recovery, 14 December 2026
+
+The Expo Web preview used the local QA backend. The header, scope picker, suggestions, history and composer fit at six viewport sizes from 320 to 920 px, including landscape and a 350 px-high viewport. The browser went offline with a draft, verified the connection notice and disabled Ask, edited the draft, reconnected and opened the returned task source. A separate request failure while the browser stayed online showed the server connection message and preserved the project question for retry. Workspace and project answers, scope changes and New chat also passed.
+
+On the Moto Edge 70 Fusion running Android 17 in Expo Go, the question field and Ask stayed aligned and above the keyboard while entering a draft. With Wi-Fi and mobile data disabled, the offline message appeared, Ask was visually disabled, and the draft stayed in the input. Restoring both radios re-enabled Ask. The same draft produced a response from the QA backend and opened its task source. Android Back closed the task source and returned to AI Chat.
+
+All 614 mobile tests passed, including the offline draft and retry regressions. Lint, typecheck and Android and iOS Hermes exports passed. Physical iOS was unavailable.

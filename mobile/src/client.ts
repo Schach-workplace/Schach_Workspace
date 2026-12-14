@@ -5,6 +5,8 @@ import { configuredServer, expoGoServerPinned } from "./serverConfig";
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
+export const companyNetworkMessage =
+  "Could not reach Workspace. Check Wi-Fi or mobile data, then try again.";
 export interface Session {
   user: { id: string; name: string; isPlatformAdmin?: boolean };
   companies: { id: string; name: string }[];
@@ -245,16 +247,22 @@ export class NativeClient {
     signal?.addEventListener("abort", cancel, { once: true });
     this.requests.add(abort);
     try {
-      const response = await fetch(this.endpoint + "/api" + path, {
-        method,
-        signal: abort.signal,
-        headers: {
-          Accept: "application/json",
-          ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
+      let response: Response;
+      try {
+        response = await fetch(this.endpoint + "/api" + path, {
+          method,
+          signal: abort.signal,
+          headers: {
+            Accept: "application/json",
+            ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (error) {
+        if (!contextual || abort.signal.aborted) throw error;
+        throw new NativeApiError(0, "network", companyNetworkMessage);
+      }
       const value = await response.json().catch(() => ({}));
       if (current !== this.generation)
         throw new Error("Account or company changed. Refresh current access.");
