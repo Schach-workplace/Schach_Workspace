@@ -115,6 +115,9 @@ export function Sheet({
   scroll = true,
   busy = false,
   swipeToDismiss = false,
+  footer,
+  visible = true,
+  onDismiss,
 }: {
   title: string;
   onClose: () => void;
@@ -123,13 +126,17 @@ export function Sheet({
   scroll?: boolean;
   busy?: boolean;
   swipeToDismiss?: boolean;
+  footer?: ReactNode;
+  visible?: boolean;
+  onDismiss?: () => void;
 }) {
   return (
     <Modal
-      visible
+      visible={visible}
       animationType="none"
       presentationStyle="pageSheet"
       allowSwipeDismissal={swipeToDismiss && !busy}
+      onDismiss={onDismiss}
       onRequestClose={() => {
         if (!busy) onClose();
       }}
@@ -154,6 +161,7 @@ export function Sheet({
             ) : (
               <View style={[ui.sheetBody, { flex: 1 }]}>{children}</View>
             )}
+            {footer && <View style={ui.sheetFooter}>{footer}</View>}
           </KeyboardFrame>
           <FeedbackLayer sheet />
         </View>
@@ -181,6 +189,15 @@ export const ui = StyleSheet.create({
     paddingTop: space.lg,
   },
   sheetTitle: { flex: 1, minWidth: 0 },
+  sheetFooter: {
+    alignSelf: "center",
+    width: "100%",
+    maxWidth: metrics.maxForm,
+    paddingHorizontal: metrics.gutter,
+    paddingVertical: space.sm,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",

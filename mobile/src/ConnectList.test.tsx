@@ -52,12 +52,13 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
-  Sheet: container,
+  Sheet: ({ children, footer }: any) => container({ children: [children, footer] }),
   PersonAvatar: () => null,
   Action: ({ title, onPress }: any) =>
     createElement("button", { onClick: onPress }, title),
 }));
 vi.mock("react-native", () => ({
+  StyleSheet: { create: (styles: unknown) => styles },
   View: container,
   Pressable: ({ children, onPress, accessibilityLabel }: any) =>
     createElement(
@@ -187,7 +188,7 @@ it("recovers from an empty filter and opens the current company's conversation",
   await act(async () => button("Clear filters").click());
   expect(host.textContent).not.toContain("No matching conversations");
   const dm = host.querySelector(
-    'button[aria-label="Sam"]',
+    'button[aria-label="Sam, Direct message"]',
   )! as HTMLButtonElement;
   expect(dm).toBeTruthy();
   await act(async () => dm.click());
@@ -242,7 +243,7 @@ it("shows the sent message preview and refreshes unread counts on returning to C
     ws.focused = true;
     await act(async () => root.render(<ConnectList />));
     expect(host.querySelector('[aria-label="Delivery, Ready to review"]')).toBeTruthy();
-    expect(host.textContent).toContain("0 with unread messages");
+    expect(host.textContent).not.toContain("with unread messages");
   } finally {
     ws.focused = true;
     ws.conversations = [];

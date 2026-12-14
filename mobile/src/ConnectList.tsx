@@ -1,4 +1,4 @@
-import { connectStyle } from "./ConnectPresentation";
+import { connectStyle, conversationType } from "./ConnectPresentation";
 import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
 import {
   FlatList,
@@ -14,6 +14,14 @@ import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
+import { FilterBar, ScreenHeading } from "./MobileUI";
+
+const conversationFilters = [
+  { value: "all", label: "All" },
+  { value: "unread", label: "Unread" },
+  { value: "chats", label: "Chats" },
+  { value: "channels", label: "Channels" },
+] as const;
 
 type ConversationSummary = {
   conversationId: string;
@@ -49,7 +57,7 @@ export default function ConnectList() {
 function List() {
   const w = useWorkspace();
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<(typeof conversationFilters)[number]["value"]>("all");
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState(false);
   const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
@@ -143,58 +151,53 @@ function List() {
     <Page scroll={false}>
       <FlatList
         ListHeaderComponent={
-          <View style={copyStyle.stack}>
-            <View style={connectStyle.listHeading}>
-              <Text accessibilityRole="header" style={connectStyle.title}>
-                Connect
-              </Text>
-              {canStartConversation && (
-                <Action
-                  primary
-                  title="New conversation"
-                  onPress={() => setCreating(true)}
-                />
+          <View style={connectStyle.directoryHeader}>
+            <ScreenHeading
+              title="Connect"
+              action={canStartConversation && (
+                <Action primary title="New conversation" onPress={() => setCreating(true)} />
               )}
-            </View>
-            <TextInput
-              placeholderTextColor={colors.secondary}
-              style={[ui.input, connectStyle.search]}
-              accessibilityLabel="Filter conversations"
-              placeholder="Find a conversation…"
-              value={q}
-              onChangeText={setQ}
             />
-            <View style={connectStyle.filters}>
-              {[
-                ["all", "All"],
-                ["unread", "Unread"],
-                ["chats", "Chats"],
-                ["channels", "Channels"],
-              ].map(([key, title]) => (
-                <Action
-                  key={key}
-                  title={title}
-                  selected={filter === key}
-                  onPress={() => setFilter(key)}
-                />
-              ))}
+            <View style={connectStyle.field}>
+              <Text style={connectStyle.sectionTitle}>Filter conversations</Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                style={[ui.input, connectStyle.search]}
+                testID="connect-conversation-filter"
+                accessibilityLabel="Filter conversations"
+                placeholder="Search by name"
+                value={q}
+                onChangeText={setQ}
+              />
             </View>
-            <Action
-              title="Search & saved messages"
-              onPress={() => setSearch(true)}
+            <FilterBar
+              tabs
+              label="Conversation filter"
+              options={conversationFilters}
+              value={filter}
+              onChange={setFilter}
             />
             <View style={connectStyle.summary}>
-              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
-                {filter === "unread"
-                  ? "Unread conversations"
-                  : query
-                    ? "Search results"
-                    : "Conversations"}{" "}
-                · {rows.length}
-              </Text>
-              <Text style={connectStyle.support}>
-                {unreadCount} with unread messages
-              </Text>
+              <View style={connectStyle.field}>
+                <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
+                  {filter === "unread"
+                    ? "Unread conversations"
+                    : query
+                      ? "Search results"
+                      : "Conversations"}{" "}
+                  · {rows.length}
+                </Text>
+                {unreadCount > 0 && filter !== "unread" && (
+                  <Text style={connectStyle.support}>
+                    {unreadCount} with unread messages
+                  </Text>
+                )}
+              </View>
+              <Action
+                title="Search & saved messages"
+                quiet
+                onPress={() => setSearch(true)}
+              />
             </View>
           </View>
         }
@@ -202,6 +205,9 @@ function List() {
         keyExtractor={(c) => c.id}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        showsHorizontalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
@@ -214,16 +220,7 @@ function List() {
             !c.archived && summary?.latestSenderId
               ? `${summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
               : "";
-          const subtitle = c.archived
-            ? "Archived"
-            : latest ||
-              (c.kind === "dm"
-                ? "Direct message"
-                : c.public
-                  ? "Company channel"
-                  : c.kind === "channel"
-                    ? "Private channel"
-                    : "Private group");
+          const subtitle = latest || conversationType(c);
           return (
             <Pressable
               key={c.id}
@@ -233,19 +230,20 @@ function List() {
                 (count > 0
                   ? `, ${count} unread ${count === 1 ? "message" : "messages"}`
                   : "") +
-                (latest ? `, ${latest}` : "")
+                `, ${subtitle}`
               }
               onPress={() => open(c.id)}
-              style={[
+              style={({ pressed }) => [
                 ui.conversation,
                 connectStyle.conversation,
                 count > 0 && connectStyle.unread,
+                pressed && connectStyle.pressed,
               ]}
             >
               <PersonAvatar name={c.kind === "channel" ? "#" : name} />
               <View style={connectStyle.conversationText}>
                 <Text style={ui.name}>{name}</Text>
-                <Text style={ui.subtitle} numberOfLines={1}>
+                <Text style={ui.subtitle} numberOfLines={2}>
                   {subtitle}
                 </Text>
               </View>
@@ -398,7 +396,23 @@ function NewChat({
     }
   }
   return (
-    <Sheet keyboard busy={busy} title="New conversation" onClose={onClose}>
+    <Sheet
+      busy={busy}
+      title="New conversation"
+      onClose={onClose}
+      footer={kind === "dm" ? undefined : (
+        <Action
+          primary
+          busy={busy}
+          title="Create conversation"
+          disabled={
+            !title.trim() ||
+            (!(kind === "channel" && publicChannel) && !ids.length)
+          }
+          onPress={() => void create()}
+        />
+      )}
+    >
       <View style={ui.row}>
         {[
           ["dm", "Direct message"],
@@ -419,18 +433,17 @@ function NewChat({
       </View>
       {kind === "dm" ? (
         <Text style={ui.subtitle}>
-          Choose a person. Your existing private chat will open, or a new one
-          will start.
+          Choose someone to open a private conversation.
         </Text>
       ) : (
-        <View>
+        <View style={connectStyle.field}>
           <Text style={connectStyle.sectionTitle}>Conversation name</Text>
           <TextInput
             placeholderTextColor={colors.secondary}
             accessibilityLabel="Conversation name"
             placeholder="Name your conversation"
             maxLength={120}
-            style={ui.input}
+            style={[ui.input, connectStyle.search]}
             editable={!busy}
             value={title}
             onChangeText={setTitle}
@@ -450,13 +463,13 @@ function NewChat({
           Every active company member can read retained history.
         </Text>
       )}
-      <View>
+      <View style={connectStyle.field}>
         <Text style={connectStyle.sectionTitle}>Find a person</Text>
         <TextInput
           placeholderTextColor={colors.secondary}
           accessibilityLabel="Find a person"
           placeholder="Search by name"
-          style={ui.input}
+          style={[ui.input, connectStyle.search]}
           value={q}
           editable={!busy}
           onChangeText={setQ}
@@ -465,6 +478,16 @@ function NewChat({
       {kind !== "dm" && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">
           {ids.length} selected
+        </Text>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={ui.error}>
+          {error}
+        </Text>
+      )}
+      {busy && kind === "dm" && (
+        <Text style={ui.subtitle} accessibilityLiveRegion="polite">
+          Opening conversation…
         </Text>
       )}
       {people.length === 0 && (
@@ -479,7 +502,12 @@ function NewChat({
             accessibilityLabel={p.name}
             accessibilityState={{ selected: ids.includes(p.id), disabled: busy }}
             disabled={busy}
-            style={[ui.conversation, ids.includes(p.id) && ui.selected]}
+            style={({ pressed }) => [
+              ui.conversation,
+              connectStyle.conversation,
+              ids.includes(p.id) && ui.selected,
+              pressed && connectStyle.pressed,
+            ]}
             onPress={() =>
               kind === "dm"
                 ? void create([p.id])
@@ -491,7 +519,7 @@ function NewChat({
             }
           >
             <PersonAvatar name={p.name} />
-            <View style={{ flex: 1 }}>
+            <View style={connectStyle.conversationText}>
               <Text style={ui.name}>{p.name}</Text>
               <Text style={ui.subtitle}>
                 {kind === "dm"
@@ -503,32 +531,6 @@ function NewChat({
             </View>
           </Pressable>
       ))}
-      {!!error && (
-        <Text
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          style={ui.error}
-        >
-          {error}
-        </Text>
-      )}
-      {busy && (
-        <Text style={ui.subtitle} accessibilityLiveRegion="polite">
-          Opening conversation…
-        </Text>
-      )}
-      {kind !== "dm" && (
-        <Action
-          primary
-          busy={busy}
-          title="Create conversation"
-          disabled={
-            !title.trim() ||
-            (!(kind === "channel" && publicChannel) && !ids.length)
-          }
-          onPress={() => void create()}
-        />
-      )}
     </Sheet>
   );
 }
@@ -589,21 +591,25 @@ export function SearchSheet({
       `/companies/${w.company}/communication/search?q=${encodeURIComponent(query)}`,
     );
   }
+  const resultHeading = path.endsWith("/saved")
+    ? "Saved messages"
+    : path.endsWith("/pins") ? "Pinned messages" : "Search results";
   return (
     <Sheet title="Find messages" onClose={onClose}>
-      <Text style={ui.subtitle}>
-        Only messages you can currently access are shown.
-      </Text>
-      <TextInput
-        placeholderTextColor={colors.secondary}
-        style={ui.input}
-        placeholder="Search messages…"
-        accessibilityLabel="Search authorized messages"
-        returnKeyType="search"
-        value={q}
-        onChangeText={setQ}
-        onSubmitEditing={searchMessages}
-      />
+      <View style={connectStyle.field}>
+        <Text style={connectStyle.sectionTitle}>Search company messages</Text>
+        <TextInput
+          placeholderTextColor={colors.secondary}
+          style={[ui.input, connectStyle.search]}
+          placeholder="Enter a word or phrase"
+          accessibilityLabel="Search authorized messages"
+          returnKeyType="search"
+          maxLength={200}
+          value={q}
+          onChangeText={setQ}
+          onSubmitEditing={searchMessages}
+        />
+      </View>
       <View style={ui.row}>
         <Action
           title="Search"
@@ -630,16 +636,34 @@ export function SearchSheet({
           />
         )}
       </View>
-      {rows.map((m) => (
-        <Pressable
-          key={m.id}
-          style={ui.conversation}
-          onPress={() => onOpen(m.conversationId, m.id)}
-          accessibilityRole="button"
-        >
-          <Text style={ui.body}>{m.body}</Text>
-        </Pressable>
-      ))}
+      {!!path && !searching && !error && (
+        <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
+          {resultHeading} · {rows.length}
+        </Text>
+      )}
+      {rows.map((m) => {
+        const source = w.conversations.find((c) => c.id === m.conversationId);
+        return (
+          <Pressable
+            key={m.id}
+            style={({ pressed }) => [
+              ui.conversation,
+              connectStyle.conversation,
+              pressed && connectStyle.pressed,
+            ]}
+            onPress={() => onOpen(m.conversationId, m.id)}
+            accessibilityRole="button"
+            accessibilityHint="Opens the original message."
+          >
+            <View style={connectStyle.conversationText}>
+              <Text style={connectStyle.sectionTitle}>
+                {source ? conversationName(source, w.work?.people ?? []) : "Conversation"}
+              </Text>
+              <Text style={ui.body} numberOfLines={3}>{m.body || "Attachment"}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
       {searching && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">
           Checking messages…

@@ -11,7 +11,8 @@ tags: [smoke, search]
 - assertVisible: Search tasks
 - tapOn:
     id: workspace-tab-connect
-- tapOn: '(Filter conversations|Find a conversation…)'
+- tapOn:
+    id: connect-conversation-filter
 - inputText: no-match-maestro-conversation
 - hideKeyboard
 - scrollUntilVisible:

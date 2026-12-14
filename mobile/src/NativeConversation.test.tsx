@@ -457,11 +457,17 @@ const dependencyScope = {
   userId: "person",
   conversationId: "chat",
 };
-const openReplyThread = () =>
-  [...container.querySelectorAll("button")]
-    .filter((b) => b.textContent === "Thread")
-    .at(-1)!
-    .click();
+async function openReplyThread() {
+  await act(async () =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")]
+      .filter((button) => button.getAttribute("aria-label")?.startsWith("You: "))
+      .at(-1)!
+      .click(),
+  );
+  const menu = container.querySelector('[aria-label="Message actions"]')!;
+  const thread = [...menu.querySelectorAll("button")].find((b) => b.textContent === "Open thread")!;
+  await act(async () => thread.click());
+}
 it.each([
   {
     name: "known reply root deletion",
@@ -504,7 +510,7 @@ it.each([
     state.rows = c.known ? [dependencyReply] : [];
     if (!c.known) state.target = "reply";
     await act(async () => root.render(<NativeConversation />));
-    if (c.known) await act(async () => openReplyThread());
+    if (c.known) await openReplyThread();
     expect(state.thread).toHaveBeenCalledOnce();
     const frozen = Object.freeze({
       clientMessageId: "frozen",
@@ -557,7 +563,7 @@ it.each([
         root: currentRoot,
         messages: [dependencyReply],
       }));
-      await act(async () => openReplyThread());
+      await openReplyThread();
       expect(container.textContent).toContain(
         "Reply to Current authorized root",
       );
@@ -571,7 +577,7 @@ it("allows a current pending thread through unrelated source invalidation", asyn
   state.rows = [dependencyReply];
   state.thread = vi.fn(() => new Promise((r) => (release = r)));
   await act(async () => root.render(<NativeConversation />));
-  await act(async () => openReplyThread());
+  await openReplyThread();
   await act(async () =>
     writeDraft(dependencyScope, { body: "Unrelated authored draft" }),
   );
@@ -613,7 +619,7 @@ it("hydrates a confirmed thread reply and retires send despite a later thread GE
     })
     .mockRejectedValueOnce(Error("Thread GET unavailable"));
   await act(async () => root.render(<NativeConversation />));
-  await act(async () => openReplyThread());
+  await openReplyThread();
   async function send(body: string) {
     const input = [
       ...container.querySelectorAll<HTMLTextAreaElement>(
@@ -664,7 +670,7 @@ it.each(["message_edited", "message_removed", "message_created"])(
       .fn()
       .mockResolvedValue({ root: dependencyRoot, messages: [dependencyReply] });
     await act(async () => root.render(<NativeConversation />));
-    await act(async () => openReplyThread());
+    await openReplyThread();
     expect(container.querySelector('[aria-label="Thread"]')).toBeTruthy();
     const incoming = {
       ...dependencyReply,

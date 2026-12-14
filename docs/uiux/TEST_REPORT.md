@@ -181,3 +181,11 @@ On the Moto Edge 70 Fusion running Android 17, a horizontal swipe left the proje
 The Expo Web preview checked both Projects screens at 320, 375, 430, 844 and 920 px, including a landscape viewport. The preview exercised search, status filters, clearing filters, the new-project sheet, schedule review, task defaults, milestone history, linked tasks and Back. The views fit without horizontal overflow or a visible scroll indicator. Component tests covered the authorized project task list and its empty state, readable delivery totals, search and status filters.
 
 All 608 mobile tests, lint, typecheck, and Android and iOS Hermes exports passed. Physical iOS was unavailable.
+
+## Mobile Connect, 14 December 2026
+
+The Moto Edge 70 Fusion running Android 17 opened Connect and the direct, group and channel creation options. Selecting a QA person opened the existing direct conversation. The device verified participants, Tools to search and pins, saved messages, message actions, threads, reply cancellation, attachments, mentions and Android Back. With the keyboard open, the composer accepted text and kept Send reachable. Clearing the draft disabled Send again.
+
+The Expo Web preview checked the directory and conversation at 320, 375, 430, 844 and 920 px, including a landscape viewport. It verified minimum 48 px primary controls, no horizontal overflow, conversation filtering, creation validation, search results opening their source, pins and saved messages, and the inner sheets and Back. One newly sent message appeared once, cleared the draft, updated the directory preview and still appeared exactly once after reopening the QA conversation.
+
+All 609 mobile tests passed, along with lint, typecheck and Android and iOS Hermes exports. Focused coverage checks conversation scoping, frozen send retries, message invalidation and the iOS tools dismissal handoff. All 10 Maestro YAML files parsed and the updated filter selector appeared in the Moto's hierarchy. Maestro's Android driver timed out on startup, so Mobile MCP and ADB provided the native evidence. Physical iOS, live media capture and call delivery were outside the device run.

@@ -1,15 +1,15 @@
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import { confirmAction } from "./confirmAction";
-import { Button } from "./ButtonCompat";
+import { Action as Button, PersonAvatar, ui } from "./ConnectUI";
 import { client } from "./client";
 import {
   useWorkspace,
-  styles,
   type Message,
   type Conversation,
 } from "./Workspace";
-import { copy as copyStyle } from "./copy";
+import { colors } from "./mobileTheme";
+import { connectStyle } from "./ConnectPresentation";
 export interface Member {
   userId: string;
   role: string;
@@ -54,19 +54,20 @@ export default function ChatControls({
     }
   }
   return (
-    <View style={styles.message}>
+    <View style={connectStyle.sheetSection}>
       {message ? (
         <>
-          <Text style={copyStyle.text}>
-            Selected revision {message.revision}
+          <Text style={ui.subtitle}>
+            Message revision {message.revision}
           </Text>
           {message.senderId === w.session?.user.id && !readOnly && (
             <>
+              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
               <TextInput
-                placeholderTextColor="#6b7588"
+                placeholderTextColor={colors.secondary}
                 accessibilityLabel="Edit selected message"
                 multiline
-                style={styles.input}
+                style={[ui.input, connectStyle.composerInput]}
                 value={edit}
                 onChangeText={setEdit}
               />
@@ -104,6 +105,7 @@ export default function ChatControls({
               />
             </>
           )}
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Reactions and pins</Text>
           <Button
             disabled={readOnly}
             title="React 👍"
@@ -136,14 +138,18 @@ export default function ChatControls({
               }
             />
           )}
-          <TextInput
-            placeholderTextColor="#6b7588"
-            accessibilityLabel="Private reminder with offset"
-            style={styles.input}
-            placeholder="Remind at e.g. 2026-10-12T16:00:00+05:30"
-            value={remind}
-            onChangeText={setRemind}
-          />
+          <View style={connectStyle.field}>
+            <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>
+            <Text style={ui.subtitle}>Enter a future date, time and timezone offset.</Text>
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Private reminder with offset"
+              style={[ui.input, connectStyle.search]}
+              placeholder="2026-12-18T16:00:00+05:30"
+              value={remind}
+              onChangeText={setRemind}
+            />
+          </View>
           <Button
             title="Save with private reminder"
             disabled={!remind}
@@ -165,18 +171,23 @@ export default function ChatControls({
         </>
       ) : (
         <>
-          <Text style={copyStyle.text}>
+          <Text accessibilityRole="header" style={ui.title}>Participants</Text>
+          <Text style={ui.subtitle}>
             {conversation.kind === "dm"
-              ? "Fixed pair direct message"
-              : "Private participants start with future messages on join/rejoin"}
+              ? "A private chat between two people."
+              : conversation.public
+                ? "Available to active company members."
+                : "New and returning participants can see messages sent after they join."}
           </Text>
           {members.map((m) => (
-            <View key={m.userId}>
-              <Text style={copyStyle.text}>
-                {w.work?.people.find((p) => p.id === m.userId)?.name ??
-                  "Company member"}{" "}
-                · {m.role}
-              </Text>
+            <View key={m.userId} style={[connectStyle.conversation, connectStyle.sheetSection]}>
+              <View style={ui.conversation}>
+                <PersonAvatar name={w.work?.people.find((p) => p.id === m.userId)?.name ?? "Company member"} />
+                <View style={connectStyle.conversationText}>
+                  <Text style={ui.name}>{w.work?.people.find((p) => p.id === m.userId)?.name ?? "Company member"}</Text>
+                  <Text style={ui.subtitle}>{m.role.charAt(0).toUpperCase() + m.role.slice(1)}</Text>
+                </View>
+              </View>
               {manage && conversation.kind !== "dm" && m.role !== "owner" && (
                 <>
                   <Button
@@ -220,14 +231,17 @@ export default function ChatControls({
           ))}
           {manage && conversation.kind !== "dm" && (
             <>
-              <Text style={copyStyle.text}>Add participant role</Text>
-              {["member", "viewer", "moderator"].map((r) => (
-                <Button
-                  key={r}
-                  title={r + (role === r ? " ✓" : "")}
-                  onPress={() => setRole(r)}
-                />
-              ))}
+              <Text accessibilityRole="header" style={ui.title}>Add participants</Text>
+              <View style={ui.row}>
+                {["member", "viewer", "moderator"].map((r) => (
+                  <Button
+                    key={r}
+                    title={r.charAt(0).toUpperCase() + r.slice(1)}
+                    selected={role === r}
+                    onPress={() => setRole(r)}
+                  />
+                ))}
+              </View>
               {w.work?.people
                 .filter(
                   (p) => p.active && !members.some((m) => m.userId === p.id),
@@ -248,6 +262,7 @@ export default function ChatControls({
                 ))}
             </>
           )}
+          {manage && <Text accessibilityRole="header" style={ui.title}>Conversation settings</Text>}
           {manage && (
             <Button
               title={
@@ -266,7 +281,7 @@ export default function ChatControls({
                 )
               }
             />
-          )}{" "}
+          )}
           {mine?.role === "owner" && w.work?.me.role !== "viewer" && (
             <Button
               title={
@@ -286,9 +301,10 @@ export default function ChatControls({
                 )
               }
             />
-          )}{" "}
+          )}
           {conversation.kind === "dm" && (
             <>
+              <Text accessibilityRole="header" style={ui.title}>Privacy</Text>
               <Button
                 title="Block direct messages and calls"
                 onPress={() =>
@@ -313,7 +329,6 @@ export default function ChatControls({
           )}
         </>
       )}
-      <Button title="Close controls" onPress={onClose} />
     </View>
   );
 }

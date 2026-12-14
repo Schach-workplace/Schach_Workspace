@@ -17,7 +17,8 @@ import { Action, Sheet, ui } from "./ConnectUI";
 import type { Member } from "./ChatControls";
 import type { Message } from "./Workspace";
 import { copy as copyStyle } from "./copy";
-import { colors, metrics, space } from "./mobileTheme";
+import { colors, space } from "./mobileTheme";
+import { connectStyle } from "./ConnectPresentation";
 interface Input {
   body: string;
   clientMessageId: string;
@@ -115,7 +116,7 @@ export default function NativeComposer({
     }
   }
   return (
-    <View style={ui.composer}>
+    <View style={[ui.composer, connectStyle.composerGroup]}>
       {reply && (
         <View style={ui.quote}>
           <Text numberOfLines={2} style={ui.subtitle}>
@@ -138,7 +139,7 @@ export default function NativeComposer({
         maxLength={20000}
         style={[
           ui.input,
-          { minHeight: metrics.input, maxHeight: 120, textAlignVertical: "top" },
+          connectStyle.composerInput,
         ]}
         editable={!disabled && !pending && !busy}
         value={draft}
@@ -157,15 +158,17 @@ export default function NativeComposer({
       <View style={[ui.row, { gap: space.sm }]}>
         {onMedia && (
           <Action
-            title="+"
+            title="Attach"
             accessibilityLabel="Attach media"
+            quiet
             disabled={disabled || busy}
             onPress={onMedia}
           />
         )}
         <Action
-          title="@"
+          title="Mention"
           accessibilityLabel="Mention participants"
+          quiet
           selected={!!(mentions.length || all)}
           disabled={disabled || !!pending || busy}
           onPress={() => setShowMentions(true)}
@@ -223,6 +226,7 @@ export default function NativeComposer({
               <Text style={ui.subtitle}>No participants match your search.</Text>
             }
             keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
             renderItem={({ item: m }) => (
               <Action
                 key={m.userId}

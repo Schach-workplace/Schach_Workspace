@@ -1,4 +1,4 @@
-import { ConversationTools, connectStyle } from "./ConnectPresentation";
+import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -581,6 +581,9 @@ export default function NativeConversation() {
   const names = Object.fromEntries(
     (w.work?.people ?? []).map((p) => [p.id, p.name]),
   );
+  const title = conversation
+    ? conversationName(conversation, w.work?.people ?? [])
+    : "Checking access…";
   function openOther(id: string, messageId?: string) {
     w.select(id);
     router.replace({
@@ -590,44 +593,65 @@ export default function NativeConversation() {
   }
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false}>
-      <IntelligenceLauncher
-        choices={messages
-          .filter((m) => !m.removed)
-          .flatMap((m) => [
-            {
-              label: "Message: " + m.body.slice(0, 100),
-              source: {
-                kind: "message" as const,
-                id: m.id,
-                conversationId: w.selected,
-                expectedRevision: m.revision,
-                selectedFieldSet: "body",
-              },
-            },
-            ...(m.mediaIds ?? []).map((id) => ({
-              label: "Attached audio from selected message",
-              source: {
-                kind: "voice_media" as const,
-                id,
-                parentId: m.id,
-                conversationId: w.selected,
-                expectedRevision: m.revision,
-                selectedFieldSet: "audio",
-              },
-            })),
-          ])}
-      />
-
       <KeyboardFrame>
         <View style={connectStyle.chatHeader}>
+          <View style={connectStyle.chatIdentityRow}>
+            {conversation && (
+              <PersonAvatar name={conversation.kind === "channel" ? "#" : title} />
+            )}
+            <View style={connectStyle.chatIdentity}>
+              <Text accessibilityRole="header" style={ui.title}>
+                {title}
+              </Text>
+              {conversation && (
+                <Text style={ui.subtitle}>
+                  {conversationType(conversation)} ·{" "}
+                  {members.length}{" "}
+                  {members.length === 1 ? "participant" : "participants"}
+                </Text>
+              )}
+            </View>
+          </View>
           {conversation && (
             <ConversationTools
               trailing={
-                <Action
-                  title="Details"
-                  style={connectStyle.chatUtility}
-                  onPress={() => setSettings(true)}
-                />
+                <>
+                  <Action title="Details" onPress={() => setSettings(true)} />
+                  <Action
+                    title="AI Chat"
+                    quiet
+                    testID="workspace-ai-chat"
+                    disabled={!w.foreground}
+                    onPress={() => router.push({
+                      pathname: "/ai-chat", params: { company: w.company },
+                    })}
+                  />
+                  <IntelligenceLauncher
+                    choices={messages.filter((m) => !m.removed).flatMap((m) => [
+                      {
+                        label: "Message: " + m.body.slice(0, 100),
+                        source: {
+                          kind: "message" as const,
+                          id: m.id,
+                          conversationId: w.selected,
+                          expectedRevision: m.revision,
+                          selectedFieldSet: "body",
+                        },
+                      },
+                      ...(m.mediaIds ?? []).map((id) => ({
+                        label: "Attached audio from selected message",
+                        source: {
+                          kind: "voice_media" as const,
+                          id,
+                          parentId: m.id,
+                          conversationId: w.selected,
+                          expectedRevision: m.revision,
+                          selectedFieldSet: "audio",
+                        },
+                      })),
+                    ])}
+                  />
+                </>
               }
               disabled={disabled}
               onSearch={() => setSearch(true)}
@@ -636,33 +660,6 @@ export default function NativeConversation() {
               onCall={() => router.push("/(tabs)/calls")}
             />
           )}
-          <View style={connectStyle.chatUtilities}>
-            <View style={[connectStyle.chatIdentity, { flex: 1 }]}>
-              <Text accessibilityRole="header" style={ui.title} numberOfLines={2}>
-                {conversation
-                  ? conversationName(conversation, w.work?.people ?? [])
-                  : "Checking access…"}
-              </Text>
-              {conversation && (
-                <Text style={ui.subtitle}>
-                  {conversation.public ? "Company channel" : "Private"} ·{" "}
-                  {members.length}{" "}
-                  {members.length === 1 ? "participant" : "participants"}
-                </Text>
-              )}
-            </View>
-            {conversation && (
-              <Action
-                title="AI Chat"
-                testID="workspace-ai-chat"
-                disabled={!w.foreground}
-                style={connectStyle.chatUtility}
-                onPress={() =>
-                  router.push({ pathname: "/ai-chat", params: { company: w.company } })
-                }
-              />
-            )}
-          </View>
         </View>
         {!!error && (
           <Text
@@ -683,6 +680,9 @@ export default function NativeConversation() {
             contentContainerStyle={[ui.historyBody, connectStyle.history]}
             maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
             viewabilityConfig={{ itemVisiblePercentThreshold: 60 }}
             onViewableItemsChanged={onViewableItemsChanged}
             onLayout={(e) => {
@@ -805,7 +805,7 @@ export default function NativeConversation() {
                   >
                     {!own && <PersonAvatar name={name} />}
                     <View style={connectStyle.messageContent}>
-                      <View style={[ui.row, own && connectStyle.ownRow]}>
+                      <View style={[connectStyle.messageRow, own && connectStyle.ownRow]}>
                         <Text style={ui.name}>{own ? "You" : name}</Text>
                         <Text style={ui.metadata}>
                           {new Date(m.createdAt).toLocaleTimeString(undefined, {
@@ -828,33 +828,26 @@ export default function NativeConversation() {
                         disabled={m.removed}
                         onPress={() => setActions(m)}
                         onLongPress={() => setActions(m)}
-                        style={[
+                        style={({ pressed }) => [
                           ui.bubble,
                           connectStyle.bubble,
-                          own && ui.ownBubble,
+                          own ? ui.ownBubble : undefined,
+                          own ? connectStyle.sentBubble : connectStyle.receivedBubble,
+                          pressed && connectStyle.pressed,
                         ]}
                       >
                         {!!m.replyToId && (
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
-                        <Text style={ui.body}>
-                          {m.removed ? "Message removed" : m.body}
-                        </Text>
-                      </Pressable>
-                      {!m.removed && (
-                        <View style={[ui.row, own && connectStyle.ownRow]}>
-                          <Action
-                            title="Reply"
-                            disabled={disabled}
-                            onPress={() => chooseReply(m)}
-                          />
-                          <Action
-                            title="Thread"
-                            onPress={() => void openThread(m)}
-                          />
-                          <Action title="More" onPress={() => setActions(m)} />
+                        <View style={connectStyle.messageRow}>
+                          <Text style={[ui.body, connectStyle.bubbleBody]}>
+                            {m.removed ? "Message removed" : m.body || "Attachment"}
+                          </Text>
+                          {!m.removed && (
+                            <Text accessible={false} style={ui.metadata}>⋯</Text>
+                          )}
                         </View>
-                      )}
+                      </Pressable>
                       {!m.removed &&
                         m.mediaIds?.map((id) => (
                           <Action
@@ -887,10 +880,10 @@ export default function NativeConversation() {
           />
         )}
 
-        <View style={connectStyle.composer}>
+        <View>
           {conversation &&
             (disabled ? (
-              <Text style={ui.subtitle}>
+              <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
                   : "You have read-only access."}
@@ -944,6 +937,7 @@ export default function NativeConversation() {
                   m.mentionIds?.includes(w.session?.user.id ?? "")),
             )}
             keyExtractor={(m) => m.id}
+            showsVerticalScrollIndicator={false}
             ListEmptyComponent={
               <Text style={copyStyle.text}>No mentions in loaded history.</Text>
             }
@@ -992,7 +986,10 @@ export default function NativeConversation() {
         <SearchSheet
           conversation={w.selected}
           onClose={() => setSearch(false)}
-          onOpen={openOther}
+          onOpen={(id, messageId) => {
+            setSearch(false);
+            openOther(id, messageId);
+          }}
         />
       )}
       {media && (
@@ -1091,21 +1088,34 @@ export default function NativeConversation() {
           <FlatList
             data={thread.messages}
             keyExtractor={(m) => m.id}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
             ListEmptyComponent={
               <Text style={copyStyle.text}>
                 No replies yet. Keep this discussion together.
               </Text>
             }
-            renderItem={({ item: m }) => (
-              <View style={ui.bubble}>
-                <Text style={ui.name}>
-                  {names[m.senderId] ?? "Company member"}
-                </Text>
-                <Text style={ui.body}>
-                  {m.removed ? "Message removed" : m.body}
-                </Text>
-              </View>
-            )}
+            renderItem={({ item: m }) => {
+              const own = m.senderId === w.session?.user.id;
+              return (
+                <View style={[connectStyle.message, own && connectStyle.ownMessage]}>
+                  <View style={[
+                    ui.bubble,
+                    connectStyle.bubble,
+                    own && ui.ownBubble,
+                    own ? connectStyle.sentBubble : connectStyle.receivedBubble,
+                  ]}>
+                    <Text style={ui.name}>
+                      {own ? "You" : names[m.senderId] ?? "Company member"}
+                    </Text>
+                    <Text style={ui.body}>
+                      {m.removed ? "Message removed" : m.body || "Attachment"}
+                    </Text>
+                  </View>
+                </View>
+              );
+            }}
           />
           <NativeComposer
             scope={{ ...draftScope, threadRootId: thread.root.id }}
@@ -1143,68 +1153,75 @@ export default function NativeConversation() {
           <Text style={ui.quote} numberOfLines={4}>
             {actions.body}
           </Text>
-          <Action
-            title="Reply"
-            disabled={disabled}
-            onPress={() => {
-              chooseReply(actions);
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Open thread"
-            onPress={() => {
-              void openThread(actions);
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Save privately"
-            onPress={() => {
-              void client
-                .request(root + "/messages/" + actions.id + "/save", "POST", {
-                  saved: true,
-                })
-                .catch((e) => setError(e.message));
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Edit, reaction & reminder"
-            onPress={() => {
-              setControls(actions);
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Request acknowledgement / poll / decision"
-            disabled={disabled}
-            onPress={() => {
-              setRecordSource(actions);
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Create task"
-            disabled={disabled || conversation?.forwarding !== "selected"}
-            onPress={() => {
-              setConversion(actions);
-              setActions(null);
-            }}
-          />
-          <Action
-            title="Publish request / expense draft"
-            disabled={disabled || conversation?.forwarding !== "selected"}
-            onPress={() => {
-              setPublication(actions);
-              setActions(null);
-            }}
-          />
-          {conversation?.forwarding === "deny" && (
-            <Text style={ui.subtitle}>
-              This conversation does not allow work publication.
-            </Text>
-          )}
+          <View style={connectStyle.sheetSection}>
+            <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Conversation</Text>
+            <Action
+              title="Reply"
+              quiet={false}
+              disabled={disabled}
+              onPress={() => {
+                chooseReply(actions);
+                setActions(null);
+              }}
+            />
+            <Action
+              title="Open thread"
+              onPress={() => {
+                void openThread(actions);
+                setActions(null);
+              }}
+            />
+            <Action
+              title="Save privately"
+              onPress={() => {
+                void client
+                  .request(root + "/messages/" + actions.id + "/save", "POST", {
+                    saved: true,
+                  })
+                  .catch((e) => setError(e.message));
+                setActions(null);
+              }}
+            />
+            <Action
+              title="Edit, reaction & reminder"
+              onPress={() => {
+                setControls(actions);
+                setActions(null);
+              }}
+            />
+          </View>
+          <View style={connectStyle.sheetSection}>
+            <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Work from this message</Text>
+            <Action
+              title="Request acknowledgement / poll / decision"
+              disabled={disabled}
+              onPress={() => {
+                setRecordSource(actions);
+                setActions(null);
+              }}
+            />
+            <Action
+              title="Create task"
+              disabled={disabled || conversation?.forwarding !== "selected"}
+              onPress={() => {
+                setConversion(actions);
+                setActions(null);
+              }}
+            />
+            <Action
+              title="Publish request / expense draft"
+              disabled={disabled || conversation?.forwarding !== "selected"}
+              onPress={() => {
+                setPublication(actions);
+                setActions(null);
+              }}
+            />
+            {conversation?.forwarding === "deny" && (
+              <Text style={ui.subtitle}>
+                This conversation does not allow work publication.
+              </Text>
+            )}
+          </View>
         </Sheet>
       )}
     </Page>
