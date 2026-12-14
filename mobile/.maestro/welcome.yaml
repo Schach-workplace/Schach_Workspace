@@ -1,5 +1,5 @@
 appId: com.schachengineers.workspace
-name: Welcome on launch with and without a session
+name: Welcome stays dismissed after Get Started
 tags: [smoke, welcome]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -7,13 +7,7 @@ tags: [smoke, welcome]
 - launchApp
 - extendedWaitUntil:
     visible:
-      id: workspace-get-started
-    timeout: 15000
-- assertVisible:
-    id: workspace-welcome-illustration
-- tapOn:
-    id: workspace-get-started
-- extendedWaitUntil:
-    visible:
       id: workspace-tab-home
     timeout: 20000
+- assertNotVisible:
+    id: workspace-get-started

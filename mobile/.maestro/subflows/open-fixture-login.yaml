@@ -8,13 +8,17 @@ appId: com.schachengineers.workspace
     permissions:
       all: deny
 - extendedWaitUntil:
-    visible:
-      id: workspace-get-started
+    visible: '^(Get Started|Sign in to Workspace)$'
     timeout: 15000
-- assertVisible:
-    id: workspace-welcome-illustration
-- tapOn:
-    id: workspace-get-started
+- runFlow:
+    when:
+      visible:
+        id: workspace-get-started
+    commands:
+      - assertVisible:
+          id: workspace-welcome-illustration
+      - tapOn:
+          id: workspace-get-started
 - extendedWaitUntil:
     visible: Sign in to Workspace
     timeout: 15000

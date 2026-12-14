@@ -9,9 +9,13 @@ const env = vi.hoisted(() => ({
   active: false,
   missingNativeCall: false,
   events: [] as string[],
-  appStateChange: undefined as ((state: string) => void) | undefined,
+  stored: new Map<string, string>(),
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
+vi.mock("expo-secure-store", () => ({
+  getItemAsync: async (key: string) => env.stored.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => { env.stored.set(key, value); },
+}));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
@@ -57,13 +61,6 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
-  AppState: {
-    currentState: "active",
-    addEventListener: (_event: string, listener: (state: string) => void) => {
-      env.appStateChange = listener;
-      return { remove: () => { env.appStateChange = undefined; } };
-    },
-  },
   Platform: {
     get OS() {
       return env.platform;
@@ -83,6 +80,7 @@ afterEach(async () => {
   env.active = false;
   env.platform = "android";
   env.missingNativeCall = false;
+  env.stored.clear();
 });
 
 async function render(Component: React.ComponentType) {
@@ -108,7 +106,7 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
   expect(env.events).toEqual([]);
 });
 
-it("presents Welcome on launch and reopening while preserving the navigator", async () => {
+it("preserves the navigator and remembers Welcome completion after relaunch", async () => {
   env.go = true;
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
@@ -120,18 +118,13 @@ it("presents Welcome on launch and reopening while preserving the navigator", as
   expect(navigator).toBeDefined();
   await act(async () => action?.click());
   expect(container.contains(action)).toBe(false);
-  await act(async () => {
-    env.appStateChange?.("inactive");
-    env.appStateChange?.("active");
-  });
-  expect(container.querySelector("button")).toBeNull();
-  await act(async () => {
-    env.appStateChange?.("background");
-    env.appStateChange?.("inactive");
-    env.appStateChange?.("active");
-  });
-  expect(container.querySelector("button")?.textContent).toBe("Get Started");
   expect(container.contains(navigator ?? null)).toBe(true);
+  expect(env.stored.get("schach.welcome.completed")).toBe("1");
+
+  await cleanup();
+  const relaunched = await render(Layout);
+  expect(relaunched.querySelector("button")).toBeNull();
+  expect(relaunched.textContent).toContain("Workspace routes");
 });
 
 it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {

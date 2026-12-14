@@ -14,16 +14,16 @@ const illustrationEntrance = FadeInUp.duration(420)
 const copyEntrance = FadeIn.duration(280).delay(90).reduceMotion(ReduceMotion.System);
 const actionEntrance = FadeIn.duration(240).delay(140).reduceMotion(ReduceMotion.System);
 
-export default function WelcomeScreen({ onContinue }: { onContinue: () => void }) {
+export default function WelcomeScreen({ onContinue, saving }: { onContinue: () => void; saving: boolean }) {
   const { height } = useWindowDimensions();
 
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      onContinue();
+      if (!saving) BackHandler.exitApp();
       return true;
     });
     return () => back.remove();
-  }, [onContinue]);
+  }, [saving]);
 
   return (
     <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen]} accessibilityViewIsModal>
@@ -67,6 +67,7 @@ export default function WelcomeScreen({ onContinue }: { onContinue: () => void }
               title="Get Started"
               primary
               centered
+              busy={saving}
               style={styles.button}
               testID="workspace-get-started"
               onPress={onContinue}

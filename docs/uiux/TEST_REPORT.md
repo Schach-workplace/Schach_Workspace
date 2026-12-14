@@ -221,3 +221,7 @@ On the Moto Edge 70 Fusion running Android 17 with Expo Go 58.0.6, a cold launch
 The Expo Web fixture preview loaded the SVG at 320 × 580, 390 × 844, 768 × 1024 and 844 × 390. The image kept its 1200:820 aspect ratio and the 52-unit button was reachable at every size. Reduced motion was enabled in the preview, and continuing from Welcome on an authenticated Account link preserved that destination. The web fixture used test-only session storage.
 
 Mobile lint, TypeScript, 30 focused startup and navigation tests, and Android and iOS bundle exports passed. Both checked Maestro flow files parsed as YAML. The five unrelated full-suite import failures reproduced against the pre-change source. No physical iOS device was available.
+
+### One-time Welcome
+
+The updated launch flow showed Welcome on a first visit in Expo Go 58.0.6 on the Moto Edge 70 Fusion running Android 17. After tapping **Get Started**, both a return from the Android Home screen in the same process and a cold launch in a new process opened sign-in without the illustration. TypeScript, lint and all 30 focused startup and navigation tests passed. The updated Maestro flows parsed as YAML.
