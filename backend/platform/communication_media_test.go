@@ -109,6 +109,10 @@ func TestChatImagePreviewRequiresVisibleCleanAttachment(t *testing.T) {
 	if images := message["images"].([]any); len(images) != 1 || images[0].(map[string]any)["id"] != mediaID {
 		t.Fatal("image not identified in send response", message)
 	}
+	summary := financeOK(t, s, "GET", "/api/companies/"+cid+"/communication/attention?conversationIds="+conversation, nil, memberCookie)["conversations"].([]any)[0].(map[string]any)
+	if summary["latestText"] != "Photo" {
+		t.Fatal("image filename was exposed in the conversation preview", summary)
+	}
 	status, _, imageResponse := req(t, s, "GET", asset+"/preview", nil, memberCookie)
 	if status != 200 || imageResponse.Header().Get("Content-Type") != "image/png" ||
 		imageResponse.Header().Get("Cache-Control") != "private, no-store" ||

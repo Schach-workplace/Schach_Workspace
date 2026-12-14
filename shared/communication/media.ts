@@ -3,8 +3,9 @@ export type MessageRecording = MessageImage & { kind: "audio" | "video"; size?: 
 
 export function chatMediaBody(
   body: string,
-  media: { images?: readonly MessageImage[]; recordings?: readonly MessageRecording[] },
+  media: { images?: readonly MessageImage[]; recordings?: readonly MessageRecording[]; mediaIds?: readonly string[] },
 ) {
+  if (media.mediaIds?.includes(body)) return "";
   const isFileReference = (attachment: MessageImage) => body === attachment.fileName || body === attachment.id;
   return media.images?.some(isFileReference) || media.recordings?.some(isFileReference) ? "" : body;
 }

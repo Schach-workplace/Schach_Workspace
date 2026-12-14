@@ -174,6 +174,9 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		ReadSequence   int64  `json:"readSequence"`
 		LatestText     string `json:"latestText,omitempty"`
 		LatestSenderID string `json:"latestSenderId,omitempty"`
+		PreviewMediaID string `json:"-"`
+		PreviewName    string `json:"-"`
+		PreviewMIME    string `json:"-"`
 	}
 	var ids []string
 	if raw := r.URL.Query().Get("conversationIds"); raw != "" {
@@ -196,13 +199,36 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 				SELECT p.id FROM messages p WHERE p.company_id=c.company_id AND p.conversation_id=c.id
 				AND p.removed=? AND (c.public=? OR p.sequence>=cm.history_from_sequence)
 				ORDER BY p.sequence DESC LIMIT 1)`, false, true)
-			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id"
-			group += ",latest.body,latest.sender_id"
+			q = q.Joins(`LEFT JOIN communication_media asset ON asset.id=(
+				SELECT f.id FROM communication_media f WHERE f.company_id=c.company_id AND f.conversation_id=c.id
+				AND f.message_id=latest.id AND (f.id=latest.body OR f.file_name=latest.body)
+				ORDER BY f.id LIMIT 1)`)
+			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id" +
+				",COALESCE(asset.id,'') AS preview_media_id,COALESCE(asset.file_name,'') AS preview_name,COALESCE(asset.mime_type,'') AS preview_mime"
+			group += ",latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
 		}
 		return q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error
 	})
 	if e != nil {
 		return e
+	}
+	for i := range rows {
+		row := &rows[i]
+		if row.PreviewMediaID == "" {
+			continue
+		}
+		asset := CommunicationMedia{FileName: row.PreviewName, MimeType: row.PreviewMIME}
+		kind, _ := asset.recordingType()
+		switch {
+		case kind == "audio":
+			row.LatestText = "Audio"
+		case kind == "video":
+			row.LatestText = "Video"
+		case in(asset.MimeType, communicationImageTypes...):
+			row.LatestText = "Photo"
+		default:
+			row.LatestText = "Attachment"
+		}
 	}
 	return respond(w, 200, map[string]any{"conversations": rows})
 }
