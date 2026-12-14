@@ -32,6 +32,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(false);
+  const [callRevision, setCallRevision] = useState(0);
   const [privacyEpoch, setPrivacyEpoch] = useState(0);
   const [listCursor, setListCursor] = useState('');
   const [listHasMore, setListHasMore] = useState(false);
@@ -298,6 +299,13 @@ export function useCommunication(company: string, user: string, enabled = true) 
               detail: { company, user, kind: hint.eventKind ?? hint.kind },
             }),
           );
+          if (
+            hint.kind !== 'changed' ||
+            hint.eventKind === 'call_started' ||
+            hint.eventKind === 'call_ended'
+          ) {
+            setCallRevision((revision) => revision + 1);
+          }
           void schedule();
         } catch {}
       };
@@ -423,6 +431,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     messages: scope === key ? messages : [],
     error,
     connected,
+    callRevision,
     privacyEpoch,
     changedSources,
     command,

@@ -6,6 +6,7 @@ import {
   ControlBar,
 } from '@livekit/components-react';
 import { Phone, Video, CircleDot } from 'lucide-react';
+import { businessKey } from '../data/businessAttempts';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
@@ -17,9 +18,11 @@ interface Call {
 }
 export default function Calls({
   conversation,
+  revision = 0,
   command,
 }: {
   conversation: string;
+  revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
 }) {
   const userId = useSignedInUserId();
@@ -31,21 +34,34 @@ export default function Calls({
   const [busy, setBusy] = useState(false);
   const attempt = useRef<{ kind: string; retryKey: string; id?: string } | null>(null);
   const alive = useRef(true);
+  const loadSequence = useRef(0);
   async function load() {
+    const sequence = ++loadSequence.current;
     const v = await command<{ calls: Call[] }>(
       `/conversations/${conversation}/calls`,
       undefined,
       'GET',
     );
-    if (alive.current) setAvailable(v.calls);
+    if (alive.current && sequence === loadSequence.current) {
+      setAvailable(v.calls);
+      setConnection((current) =>
+        current && v.calls.some((call) => call.id === current.call.id && call.state !== 'active')
+          ? null
+          : current,
+      );
+    }
   }
   useEffect(() => {
     alive.current = true;
-    void load().catch((e) => setError(e.message));
     return () => {
       alive.current = false;
     };
   }, [conversation]);
+  useEffect(() => {
+    void load().catch((e) => {
+      if (alive.current) setError(e.message);
+    });
+  }, [conversation, revision]);
   async function join(id: string) {
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
@@ -59,7 +75,7 @@ export default function Calls({
     setBusy(true);
     setError('');
     try {
-      const pending = attempt.current ?? { kind, retryKey: crypto.randomUUID() };
+      const pending = attempt.current ?? { kind, retryKey: businessKey() };
       attempt.current = pending;
       if (!pending.id) {
         const call = await command<{ id: string }>(`/conversations/${conversation}/calls`, {
@@ -79,32 +95,9 @@ export default function Calls({
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
-        <LiveKitRoom
-          token={connection.token}
-          serverUrl={connection.url}
-          connect
-          audio
-          video={connection.call.kind === 'video'}
-          data-lk-theme="default"
-          onDisconnected={() => {
-            setConnection(null);
-            void load().catch((e) => setError(e.message));
-          }}
-          onError={(e) => setError(e.message)}
-        >
-          {connection.call.kind === 'video' ? (
-            <VideoConference />
-          ) : (
-            <>
-              <RoomAudioRenderer />
-              <ControlBar variation="minimal" />
-            </>
-          )}
-          <p className="connect-call-recording">
-            Recording is off. Recordings require a separate declared consent flow.
-          </p>
+        <>
           <button
-            className="button button-secondary connect-danger"
+            className="button button-secondary connect-danger connect-end-call"
             onClick={() =>
               void command(`/calls/${connection.call.id}/end`, {
                 expectedVersion: connection.call.version,
@@ -115,7 +108,32 @@ export default function Calls({
           >
             End call for everyone
           </button>
-        </LiveKitRoom>
+          <LiveKitRoom
+            token={connection.token}
+            serverUrl={connection.url}
+            connect
+            audio
+            video={connection.call.kind === 'video'}
+            data-lk-theme="default"
+            onDisconnected={() => {
+              setConnection((current) => current?.call.id === connection.call.id ? null : current);
+              void load().catch((e) => setError(e.message));
+            }}
+            onError={(e) => setError(e.message)}
+          >
+            {connection.call.kind === 'video' ? (
+              <VideoConference />
+            ) : (
+              <>
+                <RoomAudioRenderer />
+                <ControlBar variation="minimal" />
+              </>
+            )}
+          </LiveKitRoom>
+          <p className="connect-call-recording">
+            Recording is off. Recordings require a separate declared consent flow.
+          </p>
+        </>
       ) : (
         <div className="connect-call-actions">
           {attempt.current ? (
