@@ -2,19 +2,39 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { ConversationTools } from "./ConnectPresentation";
+import { ChatCallControls, ConversationTools } from "./ConnectPresentation";
 const platform = vi.hoisted(() => ({ OS: "android" }));
 vi.mock("react-native", () => ({
   Platform: platform,
   View: ({ children }: any) => createElement("div", {}, children),
+  Image: () => null,
   Text: ({ children }: any) => createElement("span", {}, children),
-  Pressable: ({ children, onPress, accessibilityState }: any) =>
+  Pressable: ({ children, onPress, accessibilityLabel, accessibilityState, disabled }: any) =>
     createElement(
       "button",
-      { onClick: onPress, "aria-expanded": accessibilityState?.expanded },
+      { onClick: onPress, "aria-expanded": accessibilityState?.expanded, "aria-label": accessibilityLabel, disabled },
       children,
     ),
 }));
+it("provides separately labeled audio and video call shortcuts", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const onCall = vi.fn();
+  try {
+    await act(async () => root.render(<ChatCallControls disabled={false} onCall={onCall} />));
+    for (const label of ["Audio call", "Video call"]) {
+      const button = host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+      expect(button).not.toBeNull();
+      await act(async () => button!.click());
+    }
+    expect(onCall.mock.calls).toEqual([["audio"], ["video"]]);
+    await act(async () => root.render(<ChatCallControls disabled onCall={onCall} />));
+    expect(host.querySelectorAll("button:disabled")).toHaveLength(2);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
 vi.mock("./ConnectUI", () => ({
   Sheet: ({ children, title, onClose, visible, onDismiss }: any) =>
     createElement("section", { "aria-label": title },
@@ -68,7 +88,7 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
     await act(async () => toggle.click());
   }
   const calls = [...host.querySelectorAll("button")].find(
-    (b) => b.textContent === "Audio / video",
+    (b) => b.textContent === "Calls in progress",
   )!;
   expect(calls.disabled).toBe(true);
   await act(async () => calls.click());
@@ -119,14 +139,14 @@ it("keeps enabled calling explicit and resets tool expansion on a conversation-s
     await act(async () => node.querySelector("button")!.click());
     await act(async () =>
       [...node.querySelectorAll("button")]
-        .find((b) => b.textContent === "Audio / video")!
+        .find((b) => b.textContent === "Calls in progress")!
         .click(),
     );
     expect(call).toHaveBeenCalledTimes(1);
     await act(async () =>
       root.render(<ConversationTools key="company:b:chat:two" {...props} />),
     );
-    expect(node.textContent).not.toContain("Audio / video");
+    expect(node.textContent).not.toContain("Calls in progress");
     expect(node.querySelector("button")!.getAttribute("aria-expanded")).toBe(
       "false",
     );

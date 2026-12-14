@@ -3,10 +3,11 @@ import { isRunningInExpoGo } from "expo";
 import { Platform, Text, View } from "react-native";
 import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
+import type { CallKind } from "./Calls";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
 // either module there, including when the root active-call host is mounted.
-type CallScreenProps = { focused?: boolean; initialConversation?: string };
+type CallScreenProps = { focused?: boolean; initialConversation?: string; initialKind?: CallKind };
 type NativeCallRuntime = {
   default: ComponentType<CallScreenProps>;
   ActiveCall: ComponentType;
@@ -58,7 +59,7 @@ export default function Calls(props: CallScreenProps) {
   if (isRunningInExpoGo())
     return (
       <View>
-        <ScreenHeading title="Calls" />
+        <ScreenHeading title={props.initialKind === "audio" ? "Audio call" : props.initialKind === "video" ? "Video call" : "Calls"} />
         <EmptyState
           title="Calls are unavailable in Expo Go"
           description="Audio and video calls require a Workspace development or release build."

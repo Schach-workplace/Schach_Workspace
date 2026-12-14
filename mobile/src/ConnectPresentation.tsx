@@ -1,14 +1,67 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Platform, View, type ViewStyle, type TextStyle } from "react-native";
+import { Image, Platform, Pressable, View, type ImageSourcePropType, type ViewStyle, type TextStyle } from "react-native";
 import { Action, Sheet } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import type { Conversation } from "./Workspace";
+import type { CallKind } from "./Calls";
+import phoneIcon from "../assets/tabs/phone.png";
+import videoIcon from "../assets/tabs/video.png";
 
 export function conversationType(conversation: Conversation) {
   if (conversation.archived) return "Archived";
   if (conversation.kind === "dm") return "Direct message";
   if (conversation.public) return "Company channel";
   return conversation.kind === "channel" ? "Private channel" : "Private group";
+}
+
+export function ChatCallControls({ disabled, onCall }: { disabled: boolean; onCall: (kind: CallKind) => void }) {
+  return (
+    <View style={connectStyle.chatCallControls}>
+      <CallIconButton label="Audio call" icon={phoneIcon} disabled={disabled} testID="chat-audio-call" onPress={() => onCall("audio")} />
+      <CallIconButton label="Video call" icon={videoIcon} disabled={disabled} testID="chat-video-call" onPress={() => onCall("video")} />
+    </View>
+  );
+}
+
+export function CallIconButton({ label, icon, disabled, testID, tone, onPress }: {
+  label: string;
+  icon: ImageSourcePropType;
+  disabled?: boolean;
+  testID?: string;
+  tone?: "inCall" | "off" | "danger";
+  onPress: () => void;
+}) {
+  const [focused, setFocused] = useState(false);
+  const tintColor = tone === "danger" || tone === "inCall"
+    ? colors.onAccent
+    : disabled ? colors.disabled : colors.accent;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      testID={testID}
+      disabled={disabled}
+      onPress={onPress}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed }) => [
+        connectStyle.chatCallButton,
+        tone && connectStyle.inCallButton,
+        tone === "off" && connectStyle.callButtonOff,
+        tone === "danger" && connectStyle.callButtonDanger,
+        pressed && connectStyle.callButtonPressed,
+        disabled && connectStyle.callButtonDisabled,
+        focused && (tone ? connectStyle.inCallButtonFocused : connectStyle.callButtonFocused),
+      ]}
+    >
+      <Image
+        accessible={false}
+        source={icon}
+        style={{ width: 23, height: 23, tintColor }}
+      />
+    </Pressable>
+  );
 }
 
 /** Keep secondary actions out of the conversation header until requested. */
@@ -66,7 +119,7 @@ export function ConversationTools({
             { title: "Search & pins", open: onSearch },
             { title: "Mentions in loaded history", open: onMentions },
             { title: "Conversation records", open: onRecords },
-            { title: "Audio / video", open: onCall, disabled },
+            { title: "Calls in progress", open: onCall, disabled },
           ].map(({ title, open, disabled }) => (
             <Action
               key={title}
@@ -102,6 +155,8 @@ export const connectStyle = {
     alignItems: "center",
     paddingBottom: space.sm,
   } as ViewStyle,
+  inCallButton: { borderRadius: metrics.touch / 2, backgroundColor: "#34433b", borderColor: "#58675e" } as ViewStyle,
+  inCallButtonFocused: { borderColor: colors.onAccent, borderWidth: 2 } as ViewStyle,
   search: {
     backgroundColor: colors.surface,
     marginVertical: space.xs,
@@ -143,6 +198,22 @@ export const connectStyle = {
     gap: space.md,
   } as ViewStyle,
   chatIdentity: { flex: 1, minWidth: 0, gap: space.xs } as ViewStyle,
+  chatCallControls: { flexDirection: "row", alignItems: "center", gap: space.xs } as ViewStyle,
+  chatCallButton: {
+    width: metrics.touch,
+    height: metrics.touch,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: metrics.radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  } as ViewStyle,
+  callButtonOff: { backgroundColor: colors.accentSoft, borderColor: colors.accent } as ViewStyle,
+  callButtonDanger: { backgroundColor: colors.error, borderColor: colors.error } as ViewStyle,
+  callButtonPressed: { opacity: 0.75 } as ViewStyle,
+  callButtonDisabled: { opacity: 0.65 } as ViewStyle,
+  callButtonFocused: { borderColor: colors.text, borderWidth: 2 } as ViewStyle,
   chatUtilities: {
     flexDirection: "row",
     flexWrap: "wrap",

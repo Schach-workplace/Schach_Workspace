@@ -1,4 +1,5 @@
-import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
+import { ChatCallControls, ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
+import type { CallKind } from "./Calls";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { scrollingTowardOlderMessages } from "../../shared/communication/history";
 import { isGeneratedVoiceNote, type AttachmentTransfer } from "../../shared/communication/media";
@@ -663,6 +664,12 @@ function ConversationContent() {
       params: { id, company: w.company, messageId },
     });
   }
+  function openCalls(kind?: CallKind) {
+    router.push({
+      pathname: "/calls",
+      params: { company: w.company, conversation: w.selected, kind },
+    });
+  }
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false} fill>
       <KeyboardFrame>
@@ -672,7 +679,7 @@ function ConversationContent() {
               <PersonAvatar name={conversation.kind === "channel" ? "#" : title} />
             )}
             <View style={connectStyle.chatIdentity}>
-              <Text accessibilityRole="header" style={ui.title}>
+              <Text accessibilityRole="header" numberOfLines={2} style={ui.title}>
                 {title}
               </Text>
               {conversation && (
@@ -683,6 +690,7 @@ function ConversationContent() {
                 </Text>
               )}
             </View>
+            {!disabled && <ChatCallControls disabled={!!w.call} onCall={openCalls} />}
           </View>
           {conversation && (
             <ConversationTools
@@ -729,10 +737,7 @@ function ConversationContent() {
               onSearch={() => setSearch(true)}
               onRecords={() => setRecords(true)}
               onMentions={() => setShowMentions(true)}
-              onCall={() => router.push({
-                pathname: "/calls",
-                params: { company: w.company, conversation: w.selected },
-              })}
+              onCall={() => openCalls()}
             />
           )}
         </View>

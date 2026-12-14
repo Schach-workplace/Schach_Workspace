@@ -4,7 +4,9 @@ import Calls from "../CallRuntime";
 import { Page, useWorkspace } from "../Workspace";
 export default function CallScreen() {
   const w = useWorkspace();
-  const { company, conversation } = useLocalSearchParams<{ company?: string; conversation?: string }>();
+  const { company, conversation, kind } = useLocalSearchParams<{ company?: string; conversation?: string; kind?: string }>();
+  const scopedConversation = company === w.company ? conversation : undefined;
+  const callKind = scopedConversation && (kind === "audio" || kind === "video") ? kind : undefined;
   const [focused, setFocused] = useState(false);
   // Refresh active calls only while this screen is shown.
   useFocusEffect(
@@ -20,7 +22,8 @@ export default function CallScreen() {
       <Calls
         key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
         focused={focused}
-        initialConversation={company === w.company ? conversation : undefined}
+        initialConversation={scopedConversation}
+        initialKind={callKind}
       />
     </Page>
   );

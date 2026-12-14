@@ -6,15 +6,16 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Button } from "./ButtonCompat";
 import * as Crypto from "expo-crypto";
 import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
+import { StatusBar } from "expo-status-bar";
 import {
   AudioSession,
   LiveKitRoom,
@@ -34,6 +35,7 @@ import {
 } from "./Workspace";
 import { copy as copyStyle } from "./copy";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
+import { CallIconButton } from "./ConnectPresentation";
 import { conversationName } from "./ConnectList";
 import {
   EmptyState,
@@ -43,6 +45,14 @@ import {
   mobileUI,
 } from "./MobileUI";
 import { colors, metrics, space } from "./mobileTheme";
+import micIcon from "../assets/tabs/mic.png";
+import micOffIcon from "../assets/tabs/mic-off.png";
+import videoIcon from "../assets/tabs/video.png";
+import videoOffIcon from "../assets/tabs/video-off.png";
+import speakerIcon from "../assets/tabs/speaker.png";
+import headphonesIcon from "../assets/tabs/headphones.png";
+import leaveIcon from "../assets/tabs/log-out.png";
+import endIcon from "../assets/tabs/phone-off.png";
 
 export type CallKind = "audio" | "video";
 
@@ -141,9 +151,50 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-function Tracks({ kind }: { kind: string }) {
+function CallVideoFeeds() {
+  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]).filter(isTrackReference);
+  const primary = tracks.find((track) => !track.participant.isLocal) ?? tracks[0];
+  const previews = tracks.filter((track) => track !== primary);
+  return (
+    <View accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
+      {primary ? (
+        <VideoTrack
+          trackRef={primary}
+          style={StyleSheet.absoluteFill}
+          objectFit={primary.source === Track.Source.ScreenShare ? "contain" : "cover"}
+          mirror={primary.participant.isLocal && primary.source === Track.Source.Camera}
+        />
+      ) : (
+        <Text style={callStyles.callMeta}>Video is off</Text>
+      )}
+      {previews.length > 0 && (
+        <View style={callStyles.previewTray}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={callStyles.previews}>
+            {previews.map((track) => (
+              <VideoTrack
+                key={track.publication.trackSid}
+                trackRef={track}
+                style={callStyles.secondaryVideo}
+                zOrder={1}
+                objectFit={track.source === Track.Source.ScreenShare ? "contain" : "cover"}
+                mirror={track.participant.isLocal && track.source === Track.Source.Camera}
+              />
+            ))}
+          </ScrollView>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function CallControls({ video, canEnd, ending, leave, end }: {
+  video: boolean;
+  canEnd: boolean;
+  ending: boolean;
+  leave: () => void;
+  end: () => void;
+}) {
   const w = useWorkspace();
-  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]);
   const {
     localParticipant,
     isMicrophoneEnabled,
@@ -178,59 +229,59 @@ function Tracks({ kind }: { kind: string }) {
     (lastMicrophoneError && `Microphone: ${lastMicrophoneError.message}`) ||
     (lastCameraError && `Camera: ${lastCameraError.message}`) ||
     "";
-  const visibleTracks = tracks.filter(isTrackReference);
-  const primary = visibleTracks.find((entry) => !entry.participant.isLocal) ?? visibleTracks[0];
   return (
-    <View style={copyStyle.stack}>
-      {kind === "video" && (
-        <View accessibilityLabel="Call video feeds" style={callStyles.videoFeeds}>
-          {primary ? (
-            <VideoTrack trackRef={primary} style={callStyles.primaryVideo} />
-          ) : (
-            <Text style={callStyles.videoPlaceholder}>Video is off</Text>
-          )}
-          {visibleTracks.length > 1 && (
-            <View style={callStyles.additionalFeeds}>
-              {visibleTracks.filter((track) => track !== primary).map((track) => (
-                <VideoTrack
-                  key={track.publication.trackSid}
-                  trackRef={track}
-                  style={callStyles.secondaryVideo}
-                />
-              ))}
-            </View>
-          )}
-        </View>
-      )}
-      <View style={ui.row}>
-        <Button
-          disabled={!!toggling}
-          title={isMicrophoneEnabled ? "Mute microphone" : "Unmute microphone"}
-          onPress={() => void toggle("microphone")}
-        />
-        {kind === "video" && (
-          <Button
-            disabled={!!toggling}
-            title={isCameraEnabled ? "Stop camera" : "Start camera"}
-            onPress={() => void toggle("camera")}
-          />
-        )}
-        <Button title="Use speaker" onPress={() => output("speaker")} />
-        <Button
-          title="Use headset / earpiece"
-          onPress={() => output("earpiece")}
-        />
-      </View>
+    <>
       {!!deviceError && (
         <Text
           accessibilityRole="alert"
           accessibilityLiveRegion="assertive"
-          style={ui.error}
+          style={callStyles.callError}
         >
           {deviceError}
         </Text>
       )}
-    </View>
+      <View accessibilityLabel="Active call controls" style={callStyles.callTools}>
+        {w.foreground && (
+          <>
+            <CallIconButton
+              disabled={!!toggling}
+              label={isMicrophoneEnabled ? "Mute microphone" : "Unmute microphone"}
+              icon={isMicrophoneEnabled ? micIcon : micOffIcon}
+              tone={isMicrophoneEnabled ? "inCall" : "off"}
+              testID="call-microphone"
+              onPress={() => void toggle("microphone")}
+            />
+            {video && (
+              <CallIconButton
+                disabled={!!toggling}
+                label={isCameraEnabled ? "Stop camera" : "Start camera"}
+                icon={isCameraEnabled ? videoIcon : videoOffIcon}
+                tone={isCameraEnabled ? "inCall" : "off"}
+                testID="call-camera"
+                onPress={() => void toggle("camera")}
+              />
+            )}
+            <CallIconButton label="Use speaker" icon={speakerIcon} tone="inCall" onPress={() => output("speaker")} />
+            <CallIconButton label="Use headset / earpiece" icon={headphonesIcon} tone="inCall" onPress={() => output("earpiece")} />
+          </>
+        )}
+        <CallIconButton
+          label="Leave call"
+          icon={canEnd ? leaveIcon : endIcon}
+          tone={canEnd ? "inCall" : "danger"}
+          onPress={leave}
+        />
+        {canEnd && (
+          <CallIconButton
+            label={ending ? "Ending call…" : "End call for everyone"}
+            icon={endIcon}
+            tone="danger"
+            disabled={ending}
+            onPress={end}
+          />
+        )}
+      </View>
+    </>
   );
 }
 
@@ -294,34 +345,26 @@ export function ActiveCall() {
       >
         <PrivacyCallState />
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
+          <StatusBar style="light" />
           <View style={callStyles.activeHeader}>
-            <Text style={mobileUI.sectionTitle} accessibilityRole="header">
+            <Text style={callStyles.callTitle} accessibilityRole="header">
               {video ? "Video call" : "Audio call"}
             </Text>
-            <Text style={mobileUI.secondary}>{name}</Text>
+            <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </View>
-          <ScrollView
-            accessibilityLabel="Active call controls"
-            style={callStyles.activeBody}
-            contentContainerStyle={callStyles.activeContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {!video && (
-              <View style={callStyles.audioStage} accessible={false}>
-                <PersonAvatar name={name} />
-              </View>
-            )}
-            {w.foreground && <Tracks kind={connection.call.kind} />}
-            {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
-          </ScrollView>
+          {video && w.foreground ? (
+            <CallVideoFeeds />
+          ) : (
+            <View style={callStyles.audioStage} accessible={false}>
+              <PersonAvatar name={name} />
+            </View>
+          )}
           <View style={callStyles.activeFooter}>
-            <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+            {!!error && <Text accessibilityRole="alert" style={callStyles.callError}>{error}</Text>}
+            <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
-            <View style={ui.row}>
-              <Button title="Leave call" onPress={leave} />
-              {canEnd && <Action title={ending ? "Ending call…" : "End call for everyone"} busy={ending} onPress={() => void end()} />}
-            </View>
+            <CallControls video={video} canEnd={canEnd} ending={ending} leave={leave} end={() => void end()} />
           </View>
         </SafeAreaView>
       </LiveKitRoom>
@@ -440,7 +483,11 @@ function CallConversationPicker({
 /** How often active calls are re-read while the Calls screen is focused. */
 export const ACTIVE_CALL_REFRESH_MS = 10000;
 
-export default function Calls({ focused = true, initialConversation }: { focused?: boolean; initialConversation?: string }) {
+export default function Calls({
+  focused = true,
+  initialConversation,
+  initialKind,
+}: { focused?: boolean; initialConversation?: string; initialKind?: CallKind }) {
   const w = useWorkspace();
   // Active-call reads are keyed by company and conversation so a result from
   // a previous selection is never shown for the current one.
@@ -457,6 +504,11 @@ export default function Calls({ focused = true, initialConversation }: { focused
   const [busy, setBusy] = useState(false);
   const [pickerScope, setPickerScope] = useState("");
   const [pickedConversation, setPickedConversation] = useState<string>();
+  const [chatDetails, setChatDetails] = useState<{
+    key: string;
+    conversation?: Conversation;
+    viewer?: boolean;
+  }>();
   const requesting = useRef(false);
   const loadSequence = useRef(0);
   const scope = callScope(
@@ -468,11 +520,39 @@ export default function Calls({ focused = true, initialConversation }: { focused
   // Attempts from another company, session or access epoch are discarded.
   const pending = pendingInScope(pendingCall, scope);
   const visibleConflict = pending ? conflict : null;
-  const selected = w.conversations.find(
-    (c) => c.id === (pickedConversation ?? initialConversation ?? w.selected) && !c.archived,
-  );
+  const requestedId = pickedConversation ?? initialConversation ?? w.selected;
+  const listed = w.conversations.find((c) => c.id === requestedId);
+  const needsDetails = !listed && !!requestedId && requestedId === initialConversation;
+  const detailsKey = scope + "|" + requestedId;
+  const details = chatDetails?.key === detailsKey ? chatDetails : undefined;
+  const conversation = listed ?? details?.conversation;
+  const selected = conversation?.archived ? undefined : conversation;
+  const callingBlocked = !!selected?.postingBlocked || w.work?.me?.role === "viewer" || !!details?.viewer;
+  const viewerId = w.session?.user.id;
+
+  // A conversation opened from search or a notification can be outside the loaded list.
+  useEffect(() => {
+    if (!focused || !w.foreground || !needsDetails) return;
+    const generation = client.generation;
+    let current = true;
+    void client.request<{ conversation: Conversation; members: { userId: string; role: string }[] }>(
+      `/companies/${w.company}/conversations/${encodeURIComponent(requestedId)}`,
+    ).then((data) => {
+      if (current && generation === client.generation && data.conversation.id === requestedId) {
+        setChatDetails({
+          key: detailsKey,
+          conversation: data.conversation,
+          viewer: data.members.some((member) => member.userId === viewerId && member.role === "viewer"),
+        });
+      }
+    }).catch(() => {
+      if (current && generation === client.generation) setChatDetails({ key: detailsKey });
+    });
+    return () => { current = false; };
+  }, [focused, w.foreground, needsDetails, w.company, requestedId, detailsKey, viewerId]);
+
   const title = (id: string) => {
-    const conversation = w.conversations.find((c) => c.id === id);
+    const conversation = selected?.id === id ? selected : w.conversations.find((c) => c.id === id);
     return conversation
       ? conversationName(conversation, w.work?.people ?? [])
       : "another conversation";
@@ -557,7 +637,7 @@ export default function Calls({ focused = true, initialConversation }: { focused
   }
 
   function start(kind: CallKind) {
-    if (!selected || requesting.current || w.call || !w.device) return;
+    if (!selected || callingBlocked || requesting.current || w.call || !w.device) return;
     const plan = planCallStart(pendingCall, scope, selected.id, kind);
     if (plan.type === "conflict") {
       setConflict({ kind, conversationId: selected.id });
@@ -616,11 +696,12 @@ export default function Calls({ focused = true, initialConversation }: { focused
     };
   }, [focused, w.foreground, readKey, selectedId, w.call?.call.id]);
 
-  const canStart = !busy && !w.call && !!w.device && !!selected && !selected.postingBlocked;
-  const activeCalls = available.filter((call) => call.state === "active");
+  const canStart = !busy && !w.call && !!w.device && !!selected && !callingBlocked;
+  const activeCalls = available.filter((call) => call.state === "active" && (!initialKind || call.kind === initialKind));
+  const kinds = initialKind ? [initialKind] : (["audio", "video"] as const);
   return (
     <View style={copyStyle.stack}>
-      <ScreenHeading title="Calls" />
+      <ScreenHeading title={initialKind === "audio" ? "Audio call" : initialKind === "video" ? "Video call" : "Calls"} />
       {!w.device && (
         <StatusNotice
           action={
@@ -704,37 +785,40 @@ export default function Calls({ focused = true, initialConversation }: { focused
             </View>
           ) : (
             <Text style={mobileUI.secondary}>
-              Choose a conversation to start or join a call.
+              {initialKind
+                ? needsDetails && !details
+                  ? "Loading conversation…"
+                  : "This conversation is unavailable for calls."
+                : "Choose a conversation to start or join a call."}
             </Text>
           )}
-          <Action
-            disabled={busy}
-            title={selected ? "Change conversation" : "Choose conversation"}
-            onPress={() => setPickerScope(scope)}
-          />
+          {!initialKind && (
+            <Action
+              disabled={busy}
+              title={selected ? "Change conversation" : "Choose conversation"}
+              onPress={() => setPickerScope(scope)}
+            />
+          )}
         </View>
-        {selected?.postingBlocked && (
+        {selected && callingBlocked && (
           <Text style={mobileUI.secondary}>Calls are unavailable in this conversation.</Text>
         )}
-        {selected && !selected.postingBlocked && (
+        {selected && !callingBlocked && (
           <View style={callStyles.controls}>
-            <Action
-              disabled={!canStart}
-              title="Audio call"
-              primary
-              style={callStyles.callButton}
-              onPress={() => start("audio")}
-            />
-            <Action
-              disabled={!canStart}
-              title="Video call"
-              style={callStyles.callButton}
-              onPress={() => start("video")}
-            />
+            {kinds.map((kind) => (
+              <Action
+                key={kind}
+                disabled={!canStart}
+                title={initialKind ? `Start ${kind} call` : kind === "audio" ? "Audio call" : "Video call"}
+                primary={!!initialKind || kind === "audio"}
+                style={callStyles.callButton}
+                onPress={() => start(kind)}
+              />
+            ))}
           </View>
         )}
       </Surface>
-      {selected && !selected.postingBlocked && !w.call && (
+      {selected && !callingBlocked && !w.call && (
         <Surface>
           <View style={callStyles.choiceHeader}>
             <Text style={mobileUI.sectionTitle} accessibilityRole="header">
@@ -751,7 +835,7 @@ export default function Calls({ focused = true, initialConversation }: { focused
           {!activeCalls.length && !loadError && (
             <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
               {read.key === readKey
-                ? "No calls in progress in this conversation."
+                ? initialKind ? `No ${initialKind} calls in progress.` : "No calls in progress in this conversation."
                 : "Checking for calls…"}
             </Text>
           )}
@@ -806,30 +890,26 @@ const callStyles = {
   },
   active: {
     flex: 1,
-    backgroundColor: colors.canvas,
+    backgroundColor: colors.text,
   },
   activeHeader: {
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     gap: space.xs,
-    borderBottomWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
+    alignItems: "center",
   },
-  activeBody: { flex: 1 },
-  activeContent: { flexGrow: 1, padding: space.lg, gap: space.lg },
-  audioStage: { flex: 1, minHeight: 150, alignItems: "center", justifyContent: "center" },
-  videoFeeds: { gap: space.sm },
-  primaryVideo: { width: "100%", aspectRatio: 16 / 10, backgroundColor: colors.text, borderRadius: metrics.radius },
-  videoPlaceholder: { padding: space.xl, textAlign: "center", backgroundColor: colors.surfaceMuted },
-  additionalFeeds: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
-  secondaryVideo: { width: "48%", aspectRatio: 4 / 3, backgroundColor: colors.text, borderRadius: metrics.radius },
+  callTitle: { ...mobileUI.sectionTitle, color: colors.onAccent, textAlign: "center" },
+  callMeta: { ...mobileUI.secondary, color: "#D7DFD9", textAlign: "center" },
+  callError: { ...mobileUI.secondary, color: "#FFDAD3", textAlign: "center" },
+  audioStage: { flex: 1, alignItems: "center", justifyContent: "center" },
+  videoStage: { flex: 1, backgroundColor: "#111914", alignItems: "center", justifyContent: "center" },
+  previewTray: { position: "absolute", bottom: space.md, right: space.md, left: space.md },
+  previews: { flexGrow: 1, justifyContent: "flex-end", gap: space.sm },
+  secondaryVideo: { width: 100, aspectRatio: 3 / 4, backgroundColor: colors.text, borderRadius: metrics.radius },
+  callTools: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.sm },
   activeFooter: {
     padding: space.lg,
     gap: space.sm,
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderColor: colors.border,
   },
   recovery: {
     padding: space.md,

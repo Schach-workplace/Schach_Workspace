@@ -29,6 +29,7 @@ const env = vi.hoisted(() => ({
   },
   uuid: 0,
   pushed: [] as unknown[],
+  tracks: [] as any[],
 }));
 vi.mock("./client", () => ({
   client: {
@@ -49,6 +50,7 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-audio", () => ({
   requestRecordingPermissionsAsync: async () => env.mic,
 }));
+vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: async () => {
     env.cameraRequests++;
@@ -66,9 +68,13 @@ vi.mock("@livekit/react-native", () => ({
     selectAudioOutput: async () => {},
   },
   LiveKitRoom: ({ children }: any) => createElement("div", {}, children),
-  VideoTrack: () => null,
+  VideoTrack: ({ trackRef, zOrder, objectFit }: any) => createElement("div", {
+    "data-track": trackRef.publication.trackSid,
+    "data-z-order": zOrder,
+    "data-fit": objectFit,
+  }),
   isTrackReference: () => true,
-  useTracks: () => [],
+  useTracks: () => env.tracks,
   useLocalParticipant: () => env.participant,
   useRoomContext: () => ({
     localParticipant: env.participant.localParticipant,
@@ -78,6 +84,7 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
   NativeModules: {},
   StyleSheet: { create: (style: unknown) => style },
+  Image: () => null,
   ScrollView: ({ children, accessibilityLabel }: any) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
   FlatList: ({
@@ -106,11 +113,13 @@ vi.mock("react-native", () => ({
     onPress,
     accessibilityLabel,
     accessibilityState,
+    disabled,
   }: any) =>
     createElement(
       "button",
       {
         onClick: onPress,
+        disabled,
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
       },
@@ -128,8 +137,8 @@ vi.mock("react-native", () => ({
     fontScale: 1,
     scale: 1,
   }),
-  View: ({ children, accessibilityRole }: any) =>
-    createElement("div", { role: accessibilityRole }, children),
+  View: ({ children, accessibilityRole, accessibilityLabel }: any) =>
+    createElement("div", { role: accessibilityRole, "aria-label": accessibilityLabel }, children),
   Modal: ({ children, presentationStyle }: any) =>
     createElement("section", { role: "dialog", "data-presentation": presentationStyle }, children),
   Text: ({ children, accessibilityRole }: any) =>
@@ -223,6 +232,7 @@ beforeEach(() => {
   env.pushed = [];
   env.uuid = 0;
   env.cameraRequests = 0;
+  env.tracks = [];
   env.mic = { granted: true, canAskAgain: true };
   env.camera = { granted: true, canAskAgain: true };
   env.respond = (path, method) => {
@@ -263,6 +273,27 @@ it("plans retries only for the same scope, conversation and kind", () => {
     planCallStart(attempt, callScope("e", "c", "u", 2), "a", "audio"),
   ).toEqual({ type: "new" });
   expect(planCallStart(null, scope, "a", "audio")).toEqual({ type: "new" });
+});
+
+it.each(["audio", "video"] as const)("starts the requested %s call in the originating chat", async (kind) => {
+  workspace({ conversations: env.w.conversations.filter((c: { id: string }) => c.id !== "b") });
+  const respond = env.respond;
+  env.respond = (path, method) => {
+    if (path.endsWith("/conversations/b")) {
+      return { conversation: { id: "b", title: "Beta" }, members: [{ userId: "u", role: "member" }] };
+    }
+    if (path.endsWith("/token")) return { ...respond(path, method), call: { id: "call-1", kind, version: 1 } };
+    return respond(path, method);
+  };
+  await render(createElement(Calls, { initialConversation: "b", initialKind: kind }));
+  expect(container.textContent).toContain("Beta");
+  expect(posts()).toHaveLength(0);
+  expect(container.textContent).not.toContain("Change conversation");
+  await press(`Start ${kind} call`);
+  expect(posts()).toEqual([
+    { path: "/companies/c/conversations/b/calls", method: "POST", body: { kind, retryKey: "key-1" } },
+  ]);
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ call: { id: "call-1", kind, version: 1 } }));
 });
 
 it("does not silently re-send a failed attempt for a different call and retries the frozen original explicitly", async () => {
@@ -409,17 +440,17 @@ it("shows camera controls only in video calls and reflects the actual local trac
   };
   workspace({ call });
   await render(createElement(ActiveCall));
-  const scroll = container.querySelector('[aria-label="Active call controls"]');
-  expect(scroll?.contains(button("End call for everyone"))).toBe(false);
-  expect(scroll?.contains(button("Leave call"))).toBe(false);
+  const controls = container.querySelector('[aria-label="Active call controls"]');
+  expect(controls?.contains(button("End call for everyone"))).toBe(true);
+  expect(controls?.contains(button("Leave call"))).toBe(true);
   expect(container.querySelector('[role="dialog"]')?.getAttribute("data-presentation")).toBe("fullScreen");
-  expect(container.textContent).toContain("Mute microphone");
-  expect(container.textContent).not.toContain("camera");
+  expect(button("Mute microphone").textContent).toBe("");
+  expect(container.querySelector('[aria-label$="camera"]')).toBeNull();
   workspace({ call: { ...call, canEnd: false, call: { ...call.call, kind: "video" } } });
   env.participant.isCameraEnabled = false;
   await render(createElement(ActiveCall));
-  expect(container.textContent).toContain("Start camera");
-  expect(container.textContent).not.toContain("End call for everyone");
+  expect(button("Start camera").textContent).toBe("");
+  expect(container.querySelector('[aria-label="End call for everyone"]')).toBeNull();
   env.participant.localParticipant.setCameraEnabled.mockRejectedValueOnce(
     Error("Camera busy"),
   );
@@ -433,8 +464,20 @@ it("shows camera controls only in video calls and reflects the actual local trac
   env.participant.isCameraEnabled = true;
   env.participant.isMicrophoneEnabled = false;
   await render(createElement(ActiveCall));
-  expect(container.textContent).toContain("Stop camera");
-  expect(container.textContent).toContain("Unmute microphone");
+  expect(button("Stop camera").textContent).toBe("");
+  expect(button("Unmute microphone").textContent).toBe("");
+});
+
+it("fills the video stage with the remote feed and layers the local preview above it", async () => {
+  env.tracks = [
+    { source: "camera", participant: { isLocal: true }, publication: { trackSid: "local" } },
+    { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote" } },
+  ];
+  workspace({ call: { call: { id: "1", kind: "video" } } });
+  await render(createElement(ActiveCall));
+  const stage = container.querySelector('[aria-label="Call video feeds"]');
+  expect(stage?.querySelector('[data-track="remote"]')?.getAttribute("data-fit")).toBe("cover");
+  expect(stage?.querySelector('[data-track="local"]')?.getAttribute("data-z-order")).toBe("1");
 });
 
 it("names direct calls by the conversation peer when the stored title is empty", async () => {
