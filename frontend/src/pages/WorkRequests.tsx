@@ -165,12 +165,8 @@ function NewRequestForm({
 }) {
   const store = useWorkspace();
   const data = store.data!;
-  const departments = targets.filter((d) => d.id !== data.me.departmentId);
-  const [departmentId, setDepartmentId] = useState(departments[0]?.id ?? '');
-  // The destination list can arrive after the form opens.
-  const chosen = departments.some((d) => d.id === departmentId)
-    ? departmentId
-    : (departments[0]?.id ?? '');
+  const [departmentId, setDepartmentId] = useState(targets[0]?.id ?? '');
+  const chosen = targets.some((d) => d.id === departmentId) ? departmentId : (targets[0]?.id ?? '');
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [neededBy, setNeededBy] = useState('');
@@ -200,14 +196,12 @@ function NewRequestForm({
       setBusy(false);
     }
   }
-  if (!departments.length)
-    return <p className="wr-note">Create another department first; requests go to a team.</p>;
   return (
-    <form onSubmit={submit} className="form-grid wr-form">
+    <form onSubmit={submit} className="entity-form form-grid wr-form">
       <ErrorMessage error={error} />
       <Field label="Team that should do it">
         <select value={chosen} onChange={(e) => setDepartmentId(e.target.value)} required>
-          {departments.map((d) => (
+          {targets.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}
             </option>
@@ -304,7 +298,7 @@ export function ScheduleForm({
   if (declining)
     return (
       <form
-        className="form-grid wr-form-single"
+        className="entity-form form-grid wr-form-single"
         onSubmit={(e) => {
           e.preventDefault();
           void send('decline', { reason: reason.trim() }, 'Request declined.');
@@ -340,7 +334,7 @@ export function ScheduleForm({
     );
   return (
     <form
-      className="form-grid wr-form-single"
+      className="entity-form form-grid wr-form-single"
       onSubmit={(e) => {
         e.preventDefault();
         void send(
@@ -485,6 +479,7 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
     departments: [],
   });
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [scheduling, setScheduling] = useState<WorkRequest | null>(null);
@@ -499,9 +494,9 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
         pipelines: r.pipelines ?? {},
         departments: r.departments ?? [],
       });
-      setError('');
+      setLoadError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to load requests.');
+      setLoadError(e instanceof Error ? e.message : 'Unable to load requests.');
     } finally {
       setLoaded(true);
     }
@@ -511,6 +506,9 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
   }, [load]);
   const open = useMemo(() => listing.incoming.filter((r) => r.state === 'open'), [listing]);
   const rest = useMemo(() => listing.incoming.filter((r) => r.state !== 'open'), [listing]);
+  const targets = listing.departments.filter(
+    (department) => department.id !== data.me.departmentId,
+  );
   async function withdraw(item: WorkRequest) {
     if (
       !(await confirm({
@@ -520,6 +518,7 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
       }))
     )
       return;
+    setError('');
     try {
       await request(`/companies/${company}/work-requests/${item.id}/cancel`, {
         method: 'POST',
@@ -536,7 +535,7 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
   const showTeam = Object.keys(listing.pipelines).length > 0 || listing.incoming.length > 0;
   return (
     <div className="page wr-page">
-      <ErrorMessage error={error} />
+      <ErrorMessage error={error || (creating ? '' : loadError)} />
       {demo && (
         <p className="wr-note">
           Work requests are available when connected to your company server.
@@ -602,15 +601,44 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
         title="Request work from another team"
         description="The receiving team sets the start and delivery dates from its current workload."
       >
-        {creating && (
-          <NewRequestForm
-            targets={listing.departments}
-            onDone={() => {
-              setCreating(false);
-              void load();
-            }}
-          />
-        )}
+        {creating &&
+          (loaded && !loadError && targets.length > 0 ? (
+            <NewRequestForm
+              targets={targets}
+              onDone={() => {
+                setCreating(false);
+                void load();
+              }}
+            />
+          ) : (
+            <div className="entity-form wr-dialog-message">
+              {!loaded ? (
+                <p className="wr-note" role="status">
+                  Loading receiving teams…
+                </p>
+              ) : loadError ? (
+                <>
+                  <ErrorMessage error="Couldn’t load receiving teams." />
+                  <button
+                    className="button button-secondary"
+                    onClick={() => {
+                      setLoaded(false);
+                      void load();
+                    }}
+                  >
+                    Retry
+                  </button>
+                </>
+              ) : (
+                <div role="status">
+                  <h3>No other department available</h3>
+                  <p className="wr-note">
+                    Ask a company admin to add a department to receive work requests.
+                  </p>
+                </div>
+              )}
+            </div>
+          ))}
       </Modal>
       <Modal
         open={!!scheduling}

@@ -68,6 +68,43 @@ it('converts open hours to weeks of capacity', () => {
   expect(pipelineWeeks({ ...people[0], capacityHours: 0 })).toBe(0);
 });
 
+it('waits for receiving teams before showing the empty state and excludes the current department', async () => {
+  let resolveTeams!: (listing: { departments: { id: string; name: string }[] }) => void;
+  env.request.mockReturnValue(
+    new Promise((resolve) => {
+      resolveTeams = resolve;
+    }),
+  );
+  render(<WorkRequestsPage onTask={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Request work' }));
+
+  expect(screen.getByRole('status').textContent).toBe('Loading receiving teams…');
+  expect(screen.queryByText('No other department available')).toBeNull();
+  resolveTeams({ departments: [{ id: 'ops', name: 'Operations' }] });
+
+  expect(
+    await screen.findByRole('heading', { name: 'No other department available' }),
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Send request' })).toBeNull();
+});
+
+it('offers a retry after a failed team lookup and opens the form when the retry succeeds', async () => {
+  env.request
+    .mockRejectedValueOnce(new Error('Unable to load requests.'))
+    .mockResolvedValueOnce({ departments: [{ id: 'tech', name: 'Tech' }] });
+  render(<WorkRequestsPage onTask={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Request work' }));
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Couldn’t load receiving teams.');
+  expect(screen.queryByText('No other department available')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+  expect((await screen.findByLabelText<HTMLSelectElement>('Team that should do it')).value).toBe(
+    'tech',
+  );
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('prompts for a date when the optional needed-by field is empty and sends the selected date', async () => {
   env.request.mockResolvedValue({ departments: [{ id: 'tech', name: 'Tech' }] });
   render(<WorkRequestsPage onTask={vi.fn()} />);
