@@ -93,11 +93,13 @@ export function overview(data: OverviewSource, now = new Date()) {
     date,
     cards: [
       {
+        id: "open",
         title: "Open commitments",
         value: String(tasks.filter(isOpen).length),
-        detail: `Across ${activeProjects.length} active projects`,
+        detail: `${activeProjects.length} active ${activeProjects.length === 1 ? "project" : "projects"}`,
       },
       {
+        id: "overdue",
         title: "Overdue tasks",
         value: String(overdue.length),
         detail: overdue.length
@@ -105,18 +107,23 @@ export function overview(data: OverviewSource, now = new Date()) {
           : "All current deadlines are clear",
       },
       {
+        id: "review",
         title: "Awaiting review",
         value: String(review.length),
         detail: review.length ? "Ready for a decision" : "No pending decisions",
       },
       {
+        id: "on-time",
         title: "On-time acceptance",
         value: completed.length
           ? `${percent(ontime.length, completed.length)}%`
           : "—",
-        detail: `${ontime.length} of ${completed.length} accepted · original deadline`,
+        detail: completed.length
+          ? `${ontime.length} of ${completed.length} met the original deadline`
+          : "No accepted tasks with deadlines",
+        progress: completed.length ? percent(ontime.length, completed.length) : undefined,
       },
-    ],
+    ] as const,
     focus: { overdue, blocked, review, soon },
     attention,
     pulse,

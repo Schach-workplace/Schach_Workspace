@@ -155,3 +155,9 @@ On the Moto Edge 70 Fusion running Android 17, a successful save showed the gree
 ### Swipe to dismiss
 
 On the Moto Edge 70 Fusion running Android 17, a real preferences save showed the success banner in the open sheet. Left and right swipes cleared it before the automatic timeout. Short horizontal drags and vertical swipes left it visible. Component tests covered swiping all three banner tones, the resumed timeout after a short drag, reduced motion, the screen-reader dismiss action, and replacement during dismissal. All 598 mobile tests, lint, typecheck, and the Android and iOS Hermes exports passed. Physical iOS and spoken screen-reader checks remain pending.
+
+## Mobile Home overview, 14 December 2026
+
+The Moto Edge 70 Fusion running Android 17 showed all four KPI values in evenly aligned pairs. A horizontal swipe left the card positions unchanged. Vertical swipes reached department counts, the project completion bar and the timestamped activity timeline, then returned to the KPIs. The Expo Web preview checked the grid and all three sections at 320, 375, 430, 844 and 920 px, including a landscape viewport. Cards and text fit the content width, and the overview scroll view exposed no scroll indicator. Text on the KPI tints met 4.5:1 contrast.
+
+Component tests verified the single-column fallback at 160 percent text scale, the attention task link, pull-to-refresh error handling, overdue and empty projects, and readable activity in the company timezone. All 603 mobile tests, lint, typecheck, and the Android and iOS Hermes exports passed. Physical iOS remains unverified.

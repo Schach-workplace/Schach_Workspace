@@ -11,15 +11,16 @@ const env = vi.hoisted(() => ({
   read: {} as any,
   paths: [] as string[],
   company: "c",
+  dimensions: { width: 390, fontScale: 1 },
 }));
-function container({ children, accessibilityRole }: any) {
+function container({ children, accessibilityRole, accessibilityLabel, testID }: any) {
   for (const child of Children.toArray(children))
     if (
       (typeof child === "string" && child !== "") ||
       typeof child === "number"
     )
       throw Error("Raw native container text: " + JSON.stringify(child));
-  return createElement("div", { role: accessibilityRole }, children);
+  return createElement("div", { role: accessibilityRole, "aria-label": accessibilityLabel, "data-testid": testID }, children);
 }
 vi.mock("./Workspace", () => ({
   Page: container,
@@ -45,6 +46,7 @@ vi.mock("./ConnectUI", () => ({
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (value: unknown) => value },
+  useWindowDimensions: () => env.dimensions,
   View: container,
   Pressable: ({ children, onPress, accessibilityLabel }: any) =>
     createElement(
@@ -54,10 +56,13 @@ vi.mock("react-native", () => ({
     ),
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
-  ScrollView: ({ children, refreshControl }: any) =>
+  ScrollView: ({ children, refreshControl, showsHorizontalScrollIndicator, showsVerticalScrollIndicator }: any) =>
     createElement(
       "div",
-      {},
+      {
+        "data-horizontal-indicator": String(showsHorizontalScrollIndicator),
+        "data-vertical-indicator": String(showsVerticalScrollIndicator),
+      },
       createElement(
         "button",
         {
@@ -76,6 +81,7 @@ afterEach(() => {
   env.read = {};
   env.paths = [];
   env.company = "c";
+  env.dimensions = { width: 390, fontScale: 1 };
   env.refresh.mockReset();
   env.push.mockReset();
 });
@@ -166,6 +172,74 @@ it("Overview shows loading, then read-only cards and empty states", async () => 
   expect(r.host.textContent).toContain("No recent activity is visible.");
   await act(async () => r.root.unmount());
 });
+
+it.each([
+  { width: 320, fontScale: 1, sizes: [1, 1, 1, 1] },
+  { width: 375, fontScale: 1, sizes: [2, 2] },
+  { width: 430, fontScale: 1.6, sizes: [1, 1, 1, 1] },
+  { width: 920, fontScale: 1, sizes: [4] },
+])("fits the Overview KPIs at $width points and text scale $fontScale with hidden indicators", async ({ width, fontScale, sizes }) => {
+  env.dimensions = { width, fontScale };
+  env.work = work("founder");
+  const r = await render(<OverviewScreen />);
+  try {
+    const rows = [...r.host.querySelectorAll('[data-testid="overview-kpi-row"]')];
+    expect(rows.map((row) => row.children.length)).toEqual(sizes);
+    expect(rows.flatMap((row) => [...row.children].map((card) => card.getAttribute("aria-label")))).toEqual([
+      "Open commitments: 0. 0 active projects",
+      "Overdue tasks: 0. All current deadlines are clear",
+      "Awaiting review: 0. No pending decisions",
+      "On-time acceptance: No data. No accepted tasks with deadlines",
+    ]);
+    expect(r.host.querySelector('[data-horizontal-indicator="false"][data-vertical-indicator="false"]')).not.toBeNull();
+  } finally {
+    await act(async () => r.root.unmount());
+  }
+});
+it("shows department counts, project risk and completion, and readable activity in the company timezone", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-14T06:00:00Z"));
+  const task = {
+    title: "Folder handoff", ownerId: "u", departmentId: "ops", projectId: "delivery",
+    deadlineMode: "all_day", dueDate: "2026-12-12", dueAt: "",
+  };
+  env.work = {
+    ...work("founder", [{ ...task, id: "t1", status: "todo" }, { ...task, id: "t2", status: "done" }]),
+    company: { timezone: "Asia/Kolkata" },
+    departments: [{ id: "ops", name: "Operations" }],
+    projects: [
+      { id: "delivery", name: "Delivery project ", status: "active" },
+      { id: "empty", name: "Empty project", status: "active" },
+    ],
+    activities: [
+      { id: "earlier", userId: "u", action: "comment_added", detail: "Waiting on files.", createdAt: "2026-12-12T20:00:00Z" },
+      { id: "later", userId: "u", action: "task_updated", detail: "Changed ownerId, status. Status: todo → in_review.", createdAt: "2026-12-13T20:00:00Z" },
+      { id: "duplicate", userId: "u", action: "comment_added", detail: "Added a comment.", createdAt: "2026-12-12T19:00:00Z" },
+    ],
+  };
+  const r = await render(<OverviewScreen />);
+  try {
+    expect(r.host.querySelector('[data-testid="overview-departments"] [aria-label]')?.getAttribute("aria-label"))
+      .toBe("Operations. 1 open, 1 overdue, 1 of 2 accepted.");
+    const projects = [...r.host.querySelectorAll('[data-testid="overview-projects"] [aria-label]')];
+    expect(projects.map((project) => project.getAttribute("aria-label"))).toEqual([
+      "Delivery project. 1 task needs attention. 1 of 2 accepted, 50 percent.",
+      "Empty project. No tasks yet.",
+    ]);
+    expect(projects[0].textContent).toContain("50%");
+    expect(projects[1].textContent).not.toContain("0%");
+    const activity = r.host.querySelector('[data-testid="overview-activity"]')!.textContent!;
+    expect(activity).toContain("14 Dec 2026");
+    expect(activity).toContain("Status changed from To do to In review.");
+    expect(activity).toContain("Waiting on files.");
+    expect(activity).not.toContain("Added a comment.");
+    expect(activity).not.toContain("ownerId");
+    expect(activity.indexOf("Una updated the task")).toBeLessThan(activity.indexOf("Una added a comment"));
+  } finally {
+    await act(async () => r.root.unmount());
+  }
+});
+
 it("Overview links attention to task detail and refreshes through the workspace reauthorization", async () => {
   env.work = work("ceo", [
     {
