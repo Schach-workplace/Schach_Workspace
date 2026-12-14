@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NativeClient, logoutWaitMs } from "./client";
+import { NativeClient, companyNetworkMessage, logoutWaitMs } from "./client";
 const storage = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async (k: string) => storage.get(k) ?? null),
@@ -153,6 +153,30 @@ describe("native authorization boundary", () => {
     expect(c.token).toBe("session");
     expect(c.onPolicyChange).not.toHaveBeenCalled();
   });
+  it("shows a readable server connection error during session checks and ordinary requests", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    c.onPolicyChange = vi.fn();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(
+        new TypeError(
+          "fetch failed: java.net.ConnectException: Failed to connect to /127.0.0.1:18791",
+        ),
+      ),
+    );
+    for (const path of ["/auth/session", "/companies/one/bootstrap"]) {
+      await expect(c.request(path)).rejects.toMatchObject({
+        status: 0,
+        code: "network",
+        message: companyNetworkMessage,
+      });
+    }
+    expect(c.token).toBe("session");
+    expect(c.generation).toBe(0);
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+  });
   it("clears the secure token after logout even when the network fails", async () => {
     const c = new NativeClient();
     c.endpoint = "https://workspace.example.in";
@@ -258,7 +282,11 @@ it("exposes status/code while retaining a recoverable transport scope", async ()
   ).rejects.toMatchObject({ status: 409, code: "refetch_required" });
   expect(c.generation).toBe(before);
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Error("offline")));
-  await expect(c.request("/companies/c/bootstrap")).rejects.toThrow("offline");
+  await expect(c.request("/companies/c/bootstrap")).rejects.toMatchObject({
+    status: 0,
+    code: "network",
+    message: companyNetworkMessage,
+  });
   expect(c.generation).toBe(before);
 });
 it("sends additive evidence as multipart file with bearer auth and no JSON content type", async () => {

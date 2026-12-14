@@ -382,7 +382,12 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
                 : "The result is unknown. Retry this same submission when connected.";
         setError(message);
         if (acknowledged)
-          feedback(message, versionConflict || !(e instanceof NativeApiError) ? "warning" : "error");
+          feedback(
+            message,
+            versionConflict || !(e instanceof NativeApiError) || e.status === 0
+              ? "warning"
+              : "error",
+          );
       }
       throw e;
     } finally {

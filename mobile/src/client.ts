@@ -260,7 +260,7 @@ export class NativeClient {
           body: body === undefined ? undefined : JSON.stringify(body),
         });
       } catch (error) {
-        if (!contextual || abort.signal.aborted) throw error;
+        if (abort.signal.aborted) throw error;
         throw new NativeApiError(0, "network", companyNetworkMessage);
       }
       const value = await response.json().catch(() => ({}));

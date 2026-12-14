@@ -191,6 +191,7 @@ function FinanceEditor({
       if (generation !== client.generation) return;
       if (
         !(e instanceof NativeApiError) ||
+        e.status === 0 ||
         e.status === 409 ||
         e.status >= 500
       ) {
