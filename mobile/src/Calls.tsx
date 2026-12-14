@@ -22,6 +22,7 @@ import {
   VideoTrack,
   isTrackReference,
   useLocalParticipant,
+  useRemoteParticipants,
   useRoomContext,
   useTracks,
 } from "@livekit/react-native";
@@ -53,6 +54,7 @@ import speakerIcon from "../assets/tabs/speaker.png";
 import headphonesIcon from "../assets/tabs/headphones.png";
 import leaveIcon from "../assets/tabs/log-out.png";
 import endIcon from "../assets/tabs/phone-off.png";
+import switchCameraIcon from "../assets/tabs/switch-camera.png";
 
 export type CallKind = "audio" | "video";
 
@@ -147,13 +149,70 @@ function stopNativeCall() {
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
+export async function connectNativeCall(
+  company: string,
+  deviceId: string,
+  id: string,
+  kind: string,
+  permissionsGranted = false,
+) {
+  const { token, endpoint } = client;
+  // The system permission prompt can background the app and invalidate the
+  // read generation while keeping the same authenticated account.
+  if (!permissionsGranted) await requestCallPermissions(kind);
+  if (!token || token !== client.token || endpoint !== client.endpoint)
+    throw new Error("The account changed during call setup.");
+  const generation = client.generation;
+  const check = () => {
+    if (generation !== client.generation || token !== client.token)
+      throw new Error("Company or session changed during call setup.");
+  };
+  try {
+    const connection = await client.request<CallConnection>(
+      `/companies/${company}/calls/${id}/token`, "POST", { deviceId },
+    );
+    if (connection.call.kind !== kind) await requestCallPermissions(connection.call.kind);
+    check();
+    if (Platform.OS === "android") {
+      if (!NativeModules.SchachCallService)
+        throw new Error("Install the current native development build to use calling.");
+      await NativeModules.SchachCallService.start();
+    }
+    await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
+    await AudioSession.startAudioSession();
+    check();
+    return connection;
+  } catch (e) {
+    stopNativeCall();
+    throw e;
+  }
+}
+
+export async function startNativeChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+  const { token, endpoint } = client;
+  if (Platform.OS === "android" && !NativeModules.SchachCallService)
+    throw new Error("Install the current native development build to use calling.");
+  await requestCallPermissions(kind);
+  if (!isCurrent() || !token || token !== client.token || endpoint !== client.endpoint)
+    throw new Error("The account changed during call setup.");
+  const attempt = createPendingCall("", company, conversation, kind, retryKey);
+  const { id } = await client.request<{ id: string }>(attempt.path, "POST", attempt.body);
+  if (!isCurrent()) throw new Error("The conversation changed during call setup.");
+  return connectNativeCall(company, device, id, kind, true);
+}
+
 function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-function CallVideoFeeds() {
-  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare]).filter(isTrackReference);
-  const primary = tracks.find((track) => !track.participant.isLocal) ?? tracks[0];
+type CameraFacing = "user" | "environment";
+
+function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
+  const remoteParticipants = useRemoteParticipants();
+  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare])
+    .filter(isTrackReference)
+    .filter((track) => !track.publication.isMuted && !!track.publication.track);
+  const primary = tracks.find((track) => !track.participant.isLocal);
   const previews = tracks.filter((track) => track !== primary);
   return (
     <View accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
@@ -162,10 +221,11 @@ function CallVideoFeeds() {
           trackRef={primary}
           style={StyleSheet.absoluteFill}
           objectFit={primary.source === Track.Source.ScreenShare ? "contain" : "cover"}
-          mirror={primary.participant.isLocal && primary.source === Track.Source.Camera}
         />
       ) : (
-        <Text style={callStyles.callMeta}>Video is off</Text>
+        <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
+          {remoteParticipants.length ? "Their camera is off" : "Waiting for someone to join"}
+        </Text>
       )}
       {previews.length > 0 && (
         <View style={callStyles.previewTray}>
@@ -177,7 +237,7 @@ function CallVideoFeeds() {
                 style={callStyles.secondaryVideo}
                 zOrder={1}
                 objectFit={track.source === Track.Source.ScreenShare ? "contain" : "cover"}
-                mirror={track.participant.isLocal && track.source === Track.Source.Camera}
+                mirror={track.participant.isLocal && track.source === Track.Source.Camera && facing === "user"}
               />
             ))}
           </ScrollView>
@@ -187,10 +247,12 @@ function CallVideoFeeds() {
   );
 }
 
-function CallControls({ video, canEnd, ending, leave, end }: {
+function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, end }: {
   video: boolean;
   canEnd: boolean;
   ending: boolean;
+  facing: CameraFacing;
+  onFacingChange: (facing: CameraFacing) => void;
   leave: () => void;
   end: () => void;
 }) {
@@ -202,7 +264,7 @@ function CallControls({ video, canEnd, ending, leave, end }: {
     lastMicrophoneError,
     lastCameraError,
   } = useLocalParticipant();
-  const [toggling, setToggling] = useState<"" | "microphone" | "camera">("");
+  const [toggling, setToggling] = useState<"" | "microphone" | "camera" | "switch">("");
   const [problem, setProblem] = useState("");
   async function toggle(device: "microphone" | "camera") {
     setToggling(device);
@@ -210,9 +272,26 @@ function CallControls({ video, canEnd, ending, leave, end }: {
     try {
       if (device === "microphone")
         await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
-      else await localParticipant.setCameraEnabled(!isCameraEnabled);
+      else await localParticipant.setCameraEnabled(!isCameraEnabled, { facingMode: facing });
     } catch (e) {
       const text = `Could not change the ${device}: ${message(e)}`;
+      setProblem(text);
+      w.setError(text);
+    } finally {
+      setToggling("");
+    }
+  }
+  const camera = video ? localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack : undefined;
+  async function switchCamera() {
+    if (!camera || !isCameraEnabled || toggling) return;
+    const next = facing === "user" ? "environment" : "user";
+    setToggling("switch");
+    setProblem("");
+    try {
+      await camera.restartTrack({ facingMode: next });
+      onFacingChange(next);
+    } catch (e) {
+      const text = `Could not switch cameras: ${message(e)}`;
       setProblem(text);
       w.setError(text);
     } finally {
@@ -252,14 +331,24 @@ function CallControls({ video, canEnd, ending, leave, end }: {
               onPress={() => void toggle("microphone")}
             />
             {video && (
-              <CallIconButton
-                disabled={!!toggling}
-                label={isCameraEnabled ? "Stop camera" : "Start camera"}
-                icon={isCameraEnabled ? videoIcon : videoOffIcon}
-                tone={isCameraEnabled ? "inCall" : "off"}
-                testID="call-camera"
-                onPress={() => void toggle("camera")}
-              />
+              <>
+                <CallIconButton
+                  disabled={!!toggling}
+                  label={isCameraEnabled ? "Stop camera" : "Start camera"}
+                  icon={isCameraEnabled ? videoIcon : videoOffIcon}
+                  tone={isCameraEnabled ? "inCall" : "off"}
+                  testID="call-camera"
+                  onPress={() => void toggle("camera")}
+                />
+                <CallIconButton
+                  disabled={!camera || !isCameraEnabled || !!toggling}
+                  label={facing === "user" ? "Switch to rear camera" : "Switch to front camera"}
+                  icon={switchCameraIcon}
+                  tone="inCall"
+                  testID="call-switch-camera"
+                  onPress={() => void switchCamera()}
+                />
+              </>
             )}
             <CallIconButton label="Use speaker" icon={speakerIcon} tone="inCall" onPress={() => output("speaker")} />
             <CallIconButton label="Use headset / earpiece" icon={headphonesIcon} tone="inCall" onPress={() => output("earpiece")} />
@@ -304,6 +393,7 @@ export function ActiveCall() {
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
+  const [facing, setFacing] = useState<CameraFacing>("user");
   const activeID = w.call?.call.id;
   useEffect(() => {
     if (activeID) return stopNativeCall;
@@ -353,7 +443,7 @@ export function ActiveCall() {
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </View>
           {video && w.foreground ? (
-            <CallVideoFeeds />
+            <CallVideoFeeds facing={facing} />
           ) : (
             <View style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
@@ -364,7 +454,7 @@ export function ActiveCall() {
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
-            <CallControls video={video} canEnd={canEnd} ending={ending} leave={leave} end={() => void end()} />
+            <CallControls video={video} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={leave} end={() => void end()} />
           </View>
         </SafeAreaView>
       </LiveKitRoom>
@@ -559,40 +649,7 @@ export default function Calls({
   };
 
   async function join(id: string, kind: string) {
-    // System permission prompts move the app out of "active", which resets the
-    // client generation. Ask first, then capture the generation, so a first
-    // join after install is not refused as a company/session change.
-    await requestCallPermissions(kind);
-    const generation = client.generation;
-    const check = () => {
-      if (generation !== client.generation || !client.token)
-        throw new Error("Company or session changed during call setup.");
-    };
-    try {
-      const connection = await client.request<CallConnection>(
-        `/companies/${w.company}/calls/${id}/token`,
-        "POST",
-        { deviceId: w.device },
-      );
-      if (connection.call.kind !== kind) {
-        await requestCallPermissions(connection.call.kind);
-      }
-      check();
-      if (Platform.OS === "android") {
-        if (!NativeModules.SchachCallService)
-          throw new Error(
-            "Install the current native development build to use calling.",
-          );
-        await NativeModules.SchachCallService.start();
-      }
-      await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
-      await AudioSession.startAudioSession();
-      check();
-      w.setCall(connection);
-    } catch (e) {
-      stopNativeCall();
-      throw e;
-    }
+    w.setCall(await connectNativeCall(w.company, w.device, id, kind));
   }
 
   async function run(attempt: PendingCall) {

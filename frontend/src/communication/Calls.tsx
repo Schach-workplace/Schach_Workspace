@@ -5,6 +5,9 @@ import {
   ParticipantTile,
   RoomAudioRenderer,
   ControlBar,
+  isTrackReference,
+  useIsMuted,
+  useTrackRefContext,
   useTracks,
 } from '@livekit/components-react';
 import { Phone, Video, CircleDot } from 'lucide-react';
@@ -29,9 +32,18 @@ function VideoStage() {
   ]);
   return (
     <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
-      <ParticipantTile />
+      <CallVideoTile />
     </GridLayout>
   );
+}
+
+function CallVideoTile() {
+  const track = useTrackRefContext();
+  const muted = useIsMuted(track);
+  if (!track.participant.isLocal && track.source === Track.Source.Camera && (muted || !isTrackReference(track))) {
+    return <div className="lk-participant-tile connect-call-camera-off"><span role="status">Their camera is off</span></div>;
+  }
+  return <ParticipantTile />;
 }
 
 export default function Calls({

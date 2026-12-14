@@ -25,11 +25,14 @@ const env = vi.hoisted(() => ({
       setMicrophoneEnabled: vi.fn(async () => {}),
       setCameraEnabled: vi.fn(async () => {}),
       setScreenShareEnabled: vi.fn(async () => {}),
+      getTrackPublication: () => ({ videoTrack: { restartTrack: env.restartCamera } }),
     },
   },
   uuid: 0,
   pushed: [] as unknown[],
   tracks: [] as any[],
+  remoteParticipants: [] as any[],
+  restartCamera: vi.fn(async (_options: { facingMode: string }) => {}),
 }));
 vi.mock("./client", () => ({
   client: {
@@ -75,6 +78,7 @@ vi.mock("@livekit/react-native", () => ({
   }),
   isTrackReference: () => true,
   useTracks: () => env.tracks,
+  useRemoteParticipants: () => env.remoteParticipants,
   useLocalParticipant: () => env.participant,
   useRoomContext: () => ({
     localParticipant: env.participant.localParticipant,
@@ -233,6 +237,8 @@ beforeEach(() => {
   env.uuid = 0;
   env.cameraRequests = 0;
   env.tracks = [];
+  env.remoteParticipants = [];
+  env.restartCamera.mockClear();
   env.mic = { granted: true, canAskAgain: true };
   env.camera = { granted: true, canAskAgain: true };
   env.respond = (path, method) => {
@@ -470,14 +476,32 @@ it("shows camera controls only in video calls and reflects the actual local trac
 
 it("fills the video stage with the remote feed and layers the local preview above it", async () => {
   env.tracks = [
-    { source: "camera", participant: { isLocal: true }, publication: { trackSid: "local" } },
-    { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote" } },
+    { source: "camera", participant: { isLocal: true }, publication: { trackSid: "local", track: {} } },
+    { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote", track: {} } },
   ];
   workspace({ call: { call: { id: "1", kind: "video" } } });
   await render(createElement(ActiveCall));
   const stage = container.querySelector('[aria-label="Call video feeds"]');
   expect(stage?.querySelector('[data-track="remote"]')?.getAttribute("data-fit")).toBe("cover");
   expect(stage?.querySelector('[data-track="local"]')?.getAttribute("data-z-order")).toBe("1");
+  env.tracks[1].publication.isMuted = true;
+  env.remoteParticipants = [{ identity: "remote" }];
+  await render(createElement(ActiveCall));
+  expect(stage?.querySelector('[data-track="remote"]')).toBeNull();
+  expect(stage?.textContent).toContain("Their camera is off");
+  expect(stage?.querySelector('[data-track="local"]')).not.toBeNull();
+});
+
+it("switches the published camera both ways and disables the switch while the camera is off", async () => {
+  env.participant.isCameraEnabled = true;
+  workspace({ call: { call: { id: "switch", kind: "video" } } });
+  await render(createElement(ActiveCall));
+  await press("Switch to rear camera");
+  await press("Switch to front camera");
+  expect(env.restartCamera.mock.calls).toEqual([[{ facingMode: "environment" }], [{ facingMode: "user" }]]);
+  env.participant.isCameraEnabled = false;
+  await render(createElement(ActiveCall));
+  expect(button("Switch to rear camera").disabled).toBe(true);
 });
 
 it("names direct calls by the conversation peer when the stored title is empty", async () => {
