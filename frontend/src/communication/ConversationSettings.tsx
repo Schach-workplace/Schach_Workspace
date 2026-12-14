@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { LockKeyhole, Globe2 } from 'lucide-react';
+import { conversationParticipantNames } from '../../../shared/communication/identity';
 import { Avatar } from '../components/UI';
 import { useConfirmation } from '../components/ConfirmationDialog';
 import type { Conversation, Member } from './types';
@@ -20,6 +21,7 @@ export default function ConversationSettings({
   const [role, setRole] = useState('member');
   const [error, setError] = useState('');
   const confirm = useConfirmation();
+  const names = conversationParticipantNames(conversation, data.people);
   const mine = members.find((m) => m.userId === data.me.id);
   const canManage = ['owner', 'moderator'].includes(mine?.role ?? '') && data.me.role !== 'viewer';
   async function change(userId: string, active: boolean, nextRole: string) {
@@ -55,7 +57,7 @@ export default function ConversationSettings({
         </h3>
         <ul className="connect-member-list">
           {members.map((m) => {
-            const name = data.people.find((p) => p.id === m.userId)?.name ?? 'Company member';
+            const name = names[m.userId] ?? 'Company member';
             return (
               <li key={m.userId}>
                 <Avatar name={name} size="sm" />

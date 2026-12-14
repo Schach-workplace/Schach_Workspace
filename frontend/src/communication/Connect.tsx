@@ -1,5 +1,9 @@
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import {
+  conversationDisplayName,
+  conversationParticipantNames,
+} from '../../../shared/communication/identity';
+import {
   lazy,
   Suspense,
   useEffect,
@@ -384,16 +388,10 @@ function ConnectView({
       clearInterval(timer);
     };
   }, [chat.messages.at(-1)?.sequence]);
+  const selectedPeerId = chat.members.find((m) => m.userId !== data.me.id)?.userId;
   const label = (c: Conversation) =>
-    c.kind === 'dm'
-      ? (data.people.find((p) => p.id === c.peerId)?.name ??
-        (c.id === chat.selected
-          ? data.people.find(
-              (p) => p.id === chat.members.find((m) => m.userId !== data.me.id)?.userId,
-            )?.name
-          : undefined) ??
-        'Direct message')
-      : c.title;
+    conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
+  const names = conversationParticipantNames(conversation, data.people);
   const icon = (c: Conversation) =>
     c.kind === 'channel' ? (
       <Hash size={21} />
@@ -697,8 +695,7 @@ function ConnectView({
               ) : (
                 <ol className="connect-messages">
                   {chat.messages.map((m, i) => {
-                    const author =
-                      data.people.find((p) => p.id === m.senderId)?.name ?? 'Company member';
+                    const author = names[m.senderId] ?? 'Company member';
                     const own = m.senderId === data.me.id;
                     const previous = chat.messages[i - 1];
                     const day = new Date(m.createdAt).toLocaleDateString(undefined, {
@@ -833,7 +830,7 @@ function ConnectView({
                   <Composer
                     scope={draftScope}
                     members={chat.members}
-                    names={Object.fromEntries(data.people.map((p) => [p.id, p.name]))}
+                    names={names}
                     canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
                     disabled={disabled}
                     reply={reply}
@@ -1073,9 +1070,7 @@ function ConnectView({
               return (
                 <article key={m.id} className={own ? 'connect-thread-own' : undefined}>
                   <strong>
-                    {own
-                      ? 'You'
-                      : (data.people.find((p) => p.id === m.senderId)?.name ?? 'Company member')}
+                    {own ? 'You' : (names[m.senderId] ?? 'Company member')}
                   </strong>
                   <p>{m.removed ? 'Message removed' : m.body}</p>
                 </article>
@@ -1089,7 +1084,7 @@ function ConnectView({
             <Composer
               scope={{ ...draftScope, threadRootId: thread.root.id }}
               members={chat.members}
-              names={Object.fromEntries(data.people.map((p) => [p.id, p.name]))}
+              names={names}
               disabled={disabled}
               reply={null}
               onClearReply={() => {}}

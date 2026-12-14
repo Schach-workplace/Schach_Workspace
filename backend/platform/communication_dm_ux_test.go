@@ -6,15 +6,27 @@ import "testing"
 func TestNamelessDMReopensPairAndProjectsCurrentPeer(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	path := "/api/companies/" + cid + "/conversations"
+	const ownerName, memberName = "Fictional Founder", "Fictional Team Member"
+	for id, name := range map[string]string{owner: ownerName, uid: memberName} {
+		if err := s.db.Model(&User{}).Where("id=?", id).Update("name", name).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, bootstrap, _ := req(t, s, "GET", "/api/companies/"+cid+"/bootstrap", nil, mc)
+	for _, person := range bootstrap["people"].([]any) {
+		if person.(map[string]any)["id"] == owner {
+			t.Fatal("test requires the DM peer to be outside the recipient's People projection")
+		}
+	}
 	st, created, w := req(t, s, "POST", path, map[string]any{"kind": "dm", "participantIds": []string{uid}}, c)
 	if st != 200 {
 		t.Fatalf("nameless DM: %d %s", st, w.Body.String())
 	}
 	id := created["id"].(string)
 	for _, attempt := range []struct{ reverse bool }{{false}, {true}, {false}} {
-		cookie, peer := c, uid
+		cookie, peer, name := c, uid, memberName
 		if attempt.reverse {
-			cookie, peer = mc, owner
+			cookie, peer, name = mc, owner, ownerName
 		}
 		st, got, w := req(t, s, "POST", path, map[string]any{"kind": "dm", "participantIds": []string{peer}}, cookie)
 		if st != 200 || got["id"] != id {
@@ -22,19 +34,31 @@ func TestNamelessDMReopensPairAndProjectsCurrentPeer(t *testing.T) {
 		}
 		st, list, _ := req(t, s, "GET", path, nil, cookie)
 		rows := list["conversations"].([]any)
-		if st != 200 || len(rows) != 1 || rows[0].(map[string]any)["peerId"] != peer {
+		if st != 200 || len(rows) != 1 || rows[0].(map[string]any)["peerId"] != peer || rows[0].(map[string]any)["peerName"] != name {
 			t.Fatalf("peer projection: %d %v", st, list)
 		}
 		st, metadata, _ := req(t, s, "GET", path+"/"+id, nil, cookie)
-		if st != 200 || metadata["conversation"].(map[string]any)["peerId"] != peer {
+		detail, _ := metadata["conversation"].(map[string]any)
+		if st != 200 || detail["peerId"] != peer || detail["peerName"] != name {
 			t.Fatalf("metadata peer: %d %v", st, metadata)
 		}
 	}
-	outsider := addPerson(t, s, c, cid, "outsider-dm@example.com", "admin")
-	_ = outsider
-	st, list, _ := req(t, s, "GET", path, nil, login(t, s, "outsider-dm@example.com"))
+	addPerson(t, s, c, cid, "outsider-dm@example.com", "admin")
+	outsider := login(t, s, "outsider-dm@example.com")
+	st, list, _ := req(t, s, "GET", path, nil, outsider)
 	if st != 200 || len(list["conversations"].([]any)) != 0 {
 		t.Fatalf("private pair disclosed: %d %v", st, list)
+	}
+	if st, _, _ := req(t, s, "GET", path+"/"+id, nil, outsider); st != 404 {
+		t.Fatalf("private detail disclosed: %d", st)
+	}
+	if err := s.db.Model(&User{}).Where("id=?", owner).Update("name", "Renamed Founder").Error; err != nil {
+		t.Fatal(err)
+	}
+	st, metadata, _ := req(t, s, "GET", path+"/"+id, nil, mc)
+	detail, _ := metadata["conversation"].(map[string]any)
+	if st != 200 || detail["peerName"] != "Renamed Founder" {
+		t.Fatalf("DM name is not current: %d %v", st, metadata)
 	}
 }
 

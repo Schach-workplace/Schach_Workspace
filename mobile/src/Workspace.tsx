@@ -39,6 +39,7 @@ import { clearAllDrafts } from "./conversationDrafts";
 import { client, NativeApiError, type Session } from "./client";
 export interface Conversation {
   peerId?: string;
+  peerName?: string;
   public: boolean;
   id: string;
   title: string;

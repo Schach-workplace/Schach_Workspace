@@ -1,5 +1,6 @@
 export interface Conversation {
   peerId?: string;
+  peerName?: string;
   id: string;
   companyId: string;
   title: string;

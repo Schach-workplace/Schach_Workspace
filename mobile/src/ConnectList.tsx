@@ -1,4 +1,5 @@
 import { connectStyle, conversationType } from "./ConnectPresentation";
+import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
 import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
 import {
   FlatList,
@@ -10,7 +11,7 @@ import {
 } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
-import { Page, useWorkspace, type Conversation } from "./Workspace";
+import { Page, useWorkspace } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
@@ -30,14 +31,7 @@ type ConversationSummary = {
   latestSenderId?: string;
 };
 
-export function conversationName(
-  c: Conversation,
-  people: { id: string; name: string }[],
-) {
-  return c.kind === "dm"
-    ? (people.find((p) => p.id === c.peerId)?.name ?? "Direct message")
-    : c.title;
-}
+export { conversationName };
 export default function ConnectList() {
   const w = useWorkspace();
   return (

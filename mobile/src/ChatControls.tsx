@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Text, TextInput, View } from "react-native";
+import { conversationParticipantNames } from "../../shared/communication/identity";
 import { confirmAction } from "./confirmAction";
 import { Action as Button, PersonAvatar, ui } from "./ConnectUI";
 import { client } from "./client";
@@ -43,6 +44,7 @@ export default function ChatControls({
     w.work?.me.role !== "viewer" &&
     ["owner", "moderator"].includes(mine?.role ?? "");
   const [role, setRole] = useState("member");
+  const names = conversationParticipantNames(conversation, w.work?.people ?? []);
   const root = `/companies/${w.company}/conversations/${conversation.id}`;
   async function act(path: string, body: unknown, method = "POST") {
     try {
@@ -182,9 +184,9 @@ export default function ChatControls({
           {members.map((m) => (
             <View key={m.userId} style={[connectStyle.conversation, connectStyle.sheetSection]}>
               <View style={ui.conversation}>
-                <PersonAvatar name={w.work?.people.find((p) => p.id === m.userId)?.name ?? "Company member"} />
+                <PersonAvatar name={names[m.userId] ?? "Company member"} />
                 <View style={connectStyle.conversationText}>
-                  <Text style={ui.name}>{w.work?.people.find((p) => p.id === m.userId)?.name ?? "Company member"}</Text>
+                  <Text style={ui.name}>{names[m.userId] ?? "Company member"}</Text>
                   <Text style={ui.subtitle}>{m.role.charAt(0).toUpperCase() + m.role.slice(1)}</Text>
                 </View>
               </View>
@@ -193,9 +195,7 @@ export default function ChatControls({
                   <Button
                     title="Remove participant"
                     onPress={async () => {
-                      const name =
-                        w.work?.people.find((p) => p.id === m.userId)?.name ??
-                        "This person";
+                      const name = names[m.userId] ?? "This person";
                       if (
                         !(await confirmAction({
                           title: "Remove this participant?",

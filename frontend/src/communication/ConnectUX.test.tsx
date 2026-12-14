@@ -60,6 +60,26 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe('Connect everyday flows', () => {
+  it('names a private peer outside the People projection in the list, header, and incoming message', () => {
+    const conversation = {
+      id: 'chat',
+      title: 'Direct message',
+      kind: 'dm',
+      peerId: 'out-of-scope-peer',
+      peerName: 'Mira Sen',
+    };
+    fixture.chat = {
+      ...fixture.chat,
+      selected: conversation.id,
+      conversation,
+      conversations: [conversation],
+      messages: [{ ...message, senderId: conversation.peerId }],
+    };
+    render(<Connect />);
+    expect(screen.getByRole('button', { name: /^Mira Sen/ })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Mira Sen' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'More actions for message from Mira Sen' })).toBeTruthy();
+  });
   it('opens a person’s existing DM without asking for a conversation name', async () => {
     fixture.chat.command.mockImplementation(async (path: string) =>
       path === '/conversations' ? { id: 'existing-on-second-page' } : { conversations: [] },

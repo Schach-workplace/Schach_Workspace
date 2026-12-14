@@ -1,4 +1,5 @@
 import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
+import { conversationParticipantNames } from "../../shared/communication/identity";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -578,9 +579,7 @@ export default function NativeConversation() {
       if (valid()) clear(e as Error);
     }
   }
-  const names = Object.fromEntries(
-    (w.work?.people ?? []).map((p) => [p.id, p.name]),
-  );
+  const names = conversationParticipantNames(conversation, w.work?.people ?? []);
   const title = conversation
     ? conversationName(conversation, w.work?.people ?? [])
     : "Checking access…";

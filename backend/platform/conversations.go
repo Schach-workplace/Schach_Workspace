@@ -120,6 +120,15 @@ func conversationListQuery(tx *gorm.DB, companyID, userID string) *gorm.DB {
 	return tx.Model(&Conversation{}).Where("company_id = ? AND (public = ? OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?))", companyID, true, userID, true)
 }
 
+// Both callers have already authorized the conversation and selected its active
+// DM peer. Project the name from the current, locked company directory.
+func (a *conversationScope) projectDMPeer(c *Conversation, peerID string) {
+	c.PeerID = peerID
+	if user := a.companyUsers[peerID]; a.activeCompanyUsers[peerID] && !user.Suspended {
+		c.PeerName = user.Name
+	}
+}
+
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error {
 	rows := []Conversation{}
 	cursor := ""
@@ -161,7 +170,9 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 				peerByConversation[peer.ConversationID] = peer.UserID
 			}
 			for i := range rows {
-				rows[i].PeerID = peerByConversation[rows[i].ID]
+				if peerID := peerByConversation[rows[i].ID]; peerID != "" {
+					a.projectDMPeer(&rows[i], peerID)
+				}
 			}
 		}
 		if len(rows) > 0 {
@@ -187,7 +198,7 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 		if c.Kind == "dm" {
 			for _, member := range members {
 				if member.UserID != a.UserID {
-					c.PeerID = member.UserID
+					a.projectDMPeer(&c, member.UserID)
 				}
 			}
 		}

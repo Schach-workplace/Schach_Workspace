@@ -105,3 +105,7 @@ Scope excludes the browser-only administration, checkout, booking and real payme
 ## Bulk import device check
 
 On 14 December 2026, a Moto Edge 70 Fusion running Android 17 opened Bulk import in Expo Go against an isolated PostgreSQL 18 workspace. The Android share sheet showed the department template, and both picked CSVs stayed selected after the Files app returned control. The invalid preview listed employee rows 2 and 3 and saved zero rows. Confirming the corrected files created two departments and queued two invitations. PostgreSQL verified the linked departments, roles, titles, weekly capacity and delivery to the local SMTP receiver. Reopening the same files showed existing departments and pending invitations, with confirmation unavailable. Physical iOS remains unverified.
+
+## Direct message name check
+
+On 14 December 2026, a Founder sent a fictional private message through the website in an isolated PostgreSQL 18 workspace. The recipient was a Member whose People directory omitted the sender. The Member saw the sender's name in the conversation list, header, incoming message and participant details on the website and in Expo Go on a Moto Edge 70 Fusion running Android 17. The name persisted after reloading the website and reopening the Android app. Physical iOS remains unverified.

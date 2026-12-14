@@ -18,6 +18,8 @@ type conversationScope struct {
 	Epoch               int64
 	CompanyRole         string
 	Conversation        Conversation
+	activeCompanyUsers  map[string]bool
+	companyUsers        map[string]User
 }
 
 func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (*conversationScope, error) {
@@ -131,7 +133,7 @@ func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []stri
 					m = member
 				}
 			}
-			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role})
+			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role, activeCompanyUsers: active, companyUsers: current})
 		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND id = ?", cid, id).First(&c).Error; e != nil {
@@ -144,6 +146,7 @@ func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []stri
 		if e != nil {
 			return e
 		}
+		scope.activeCompanyUsers, scope.companyUsers = active, current
 		return fn(tx, scope)
 	})
 }
