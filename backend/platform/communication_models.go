@@ -21,6 +21,7 @@ type Conversation struct {
 	CreatedAt      string `json:"createdAt"`
 }
 type ConversationMember struct {
+	DisplayName         string `json:"displayName,omitempty" gorm:"-"`
 	CompanyID           string `json:"-" gorm:"primaryKey;size:80"`
 	ConversationID      string `json:"conversationId" gorm:"primaryKey;size:80"`
 	UserID              string `json:"userId" gorm:"primaryKey;size:80"`

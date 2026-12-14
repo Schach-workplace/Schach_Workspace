@@ -210,6 +210,12 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", a.CompanyID, c.ID, true).Find(&members).Error; e != nil {
 			return e
 		}
+		for i := range members {
+			id := members[i].UserID
+			if user := a.companyUsers[id]; a.activeCompanyUsers[id] && !user.Suspended {
+				members[i].DisplayName = user.Name
+			}
+		}
 		if c.Kind == "dm" {
 			c.PostingBlocked = a.Blocked
 			c.BlockedByYou = a.BlockedByViewer

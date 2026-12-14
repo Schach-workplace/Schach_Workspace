@@ -48,3 +48,57 @@ func TestPushHintsReauthorizeDeduplicateAndHonorAttention(t *testing.T) {
 		t.Fatal("departed push", n, e)
 	}
 }
+
+func TestGroupMentionInboxAndPushArePersonalized(t *testing.T) {
+	s, c, cid, owner, targetID, target := conversationFixture(t)
+	otherID := addPerson(t, s, c, cid, "other@example.com", "member")
+	other := login(t, s, "other@example.com")
+	id := newConversation(t, s, c, cid, []string{owner, targetID, otherID}, "group")
+	sender := &testPushSender{}
+	s.opts.PushSender = sender
+	financeOK(t, s, "POST", "/api/devices", map[string]any{
+		"platform": "android", "name": "Target device", "pushProvider": "fcm", "pushToken": "target-opaque-token",
+	}, target)
+	financeOK(t, s, "POST", "/api/devices", map[string]any{
+		"platform": "android", "name": "Other device", "pushProvider": "fcm", "pushToken": "other-opaque-token",
+	}, other)
+	base := "/api/companies/" + cid
+	messageID := financeOK(t, s, "POST", base+"/conversations/"+id+"/messages", map[string]any{
+		"clientMessageId": "specific-mention", "body": "@Member a private message", "mentionIds": []string{targetID},
+	}, c)["message"].(map[string]any)["id"]
+	sendMessage(t, s, c, cid, id, "after-mention", "Newer ordinary message")
+	if _, err := s.RunCommunicationOutbox(t.Context(), 100); err != nil {
+		t.Fatal(err)
+	}
+	targetRows := financeOK(t, s, "GET", base+"/communication/inbox", nil, target)["events"].([]any)
+	otherRows := financeOK(t, s, "GET", base+"/communication/inbox", nil, other)["events"].([]any)
+	var count int
+	for _, row := range targetRows {
+		event := row.(map[string]any)
+		if event["kind"] == "message_mention" {
+			count++
+			if event["messageId"] != messageID || event["body"] != nil {
+				t.Fatal("invalid mention projection", event)
+			}
+		}
+	}
+	if count != 1 || len(otherRows) != 2 {
+		t.Fatal("incorrect mention delivery", targetRows, otherRows)
+	}
+	for _, row := range otherRows {
+		event := row.(map[string]any)
+		if event["kind"] != "message_created" || event["messageId"] != nil {
+			t.Fatal("mention metadata leaked to another recipient", event)
+		}
+	}
+	if n, err := s.RunCommunicationPush(t.Context(), time.Now().UTC()); n != 2 || err != nil {
+		t.Fatal(n, err)
+	}
+	titles := map[string]int{}
+	for _, hint := range sender.Hints {
+		titles[nativePushTitle(hint)]++
+	}
+	if titles["Mentioned in chat"] != 1 || titles["New chat message"] != 1 {
+		t.Fatal("incorrect or suppressed mention alert", titles)
+	}
+}

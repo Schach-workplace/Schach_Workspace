@@ -142,15 +142,6 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
 				return finishPush(tx, job, token)
 			}
-			// A newer event from this conversation already reached this device;
-			// an older one arriving afterwards would be stale.
-			var newer int64
-			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
-				return e
-			}
-			if newer > 0 {
-				return finishPush(tx, job, token)
-			}
 			var inbox CommunicationInbox
 			if e := tx.First(&inbox, "event_id=? AND user_id=?", job.EventID, job.UserID).Error; e != nil {
 				return e
@@ -166,18 +157,37 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			if quietAttention(pref, now) {
 				return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(time.Minute), "lease_token": ""}).Error
 			}
-			if pref.MentionsOnly {
+			alertKind := event.Kind
+			if event.Kind == "message_created" || pref.MentionsOnly {
 				if event.MessageID == "" {
 					return finishPush(tx, job, token)
 				}
 				m, e := scopedMessage(tx, scope, event.MessageID)
-				if e != nil || !m.MentionAll && !in(job.UserID, m.MentionIDs...) {
+				if e != nil || m.Removed {
+					return finishPush(tx, job, token)
+				}
+				mentioned := m.MentionAll || in(job.UserID, m.MentionIDs...)
+				if pref.MentionsOnly && !mentioned {
+					return finishPush(tx, job, token)
+				}
+				if mentioned && event.Kind == "message_created" {
+					alertKind = "message_mention"
+				}
+			}
+			// An ordinary alert is stale once a newer event is handled. An unread
+			// mention remains relevant even if a later ordinary event was retired.
+			if alertKind != "message_mention" {
+				var newer int64
+				if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
+					return e
+				}
+				if newer > 0 {
 					return finishPush(tx, job, token)
 				}
 			}
 			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
-			e = s.opts.PushSender.Send(bounded, device, PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID, alertKind: event.Kind})
+			e = s.opts.PushSender.Send(bounded, device, PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID, alertKind: alertKind})
 			if errors.Is(e, ErrPushDeviceGone) {
 				if e := tx.Model(&device).Update("push_token", "").Error; e != nil {
 					return e
@@ -232,9 +242,8 @@ func (s *Server) ackCommunicationInbox(w http.ResponseWriter, r *http.Request) e
 	return ok(w, "")
 }
 
-// collapseClaimedPushes keeps, per device and conversation, only the newest
-// claimed event, and retires the older ones, so a burst of messages produces
-// one notification about the latest message instead of many out of order.
+// collapseClaimedPushes keeps the latest mention for the recipient when a
+// burst contains one, otherwise it keeps the newest claimed event.
 // The returned jobs are ordered oldest conversation activity first.
 func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token string) ([]CommunicationPush, error) {
 	if len(claimed) == 0 {
@@ -245,12 +254,31 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 		ids = append(ids, job.EventID)
 	}
 	var events []CommunicationEvent
-	if e := db.Select("id", "conversation_id", "sequence", "created_at").Where("id IN ?", ids).Find(&events).Error; e != nil {
+	if e := db.Select("id", "conversation_id", "sequence", "created_at", "kind", "message_id").Where("id IN ?", ids).Find(&events).Error; e != nil {
 		return nil, e
 	}
 	byID := map[string]CommunicationEvent{}
+	var messageIDs []string
 	for _, ev := range events {
 		byID[ev.ID] = ev
+		if ev.Kind == "message_created" && ev.MessageID != "" {
+			messageIDs = append(messageIDs, ev.MessageID)
+		}
+	}
+	byMessage := map[string]Message{}
+	if len(messageIDs) > 0 {
+		var messages []Message
+		if e := db.Select("id", "mention_all", "mention_ids").Where("removed=false AND id IN ?", messageIDs).Find(&messages).Error; e != nil {
+			return nil, e
+		}
+		for _, message := range messages {
+			byMessage[message.ID] = message
+		}
+	}
+	mention := func(job CommunicationPush) bool {
+		event := byID[job.EventID]
+		message := byMessage[event.MessageID]
+		return event.Kind == "message_created" && (message.MentionAll || in(job.UserID, message.MentionIDs...))
 	}
 	type key struct{ device, conversation string }
 	newest := map[key]CommunicationPush{}
@@ -262,8 +290,11 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			continue
 		}
 		k := key{job.DeviceID, ev.ConversationID}
-		if prior, ok := newest[k]; !ok || byID[prior.EventID].Sequence < ev.Sequence {
-			if ok {
+		prior, exists := newest[k]
+		currentMention, priorMention := mention(job), mention(prior)
+		if !exists || currentMention && !priorMention ||
+			currentMention == priorMention && byID[prior.EventID].Sequence < ev.Sequence {
+			if exists {
 				if e := finishPush(db, prior, token); e != nil {
 					return nil, e
 				}
