@@ -39,8 +39,10 @@ func parseCommunicationCursor(a *conversationScope, raw, kind string) (int64, er
 	return c.After, nil
 }
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
+	const pageSize = 100
 	rows := []Message{}
-	cursor := ""
+	cursor, eventsCursor := "", ""
+	hasMore := false
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		after, e := parseCommunicationCursor(a, r.URL.Query().Get("cursor"), "messages")
 		if e != nil {
@@ -49,8 +51,12 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 		if after == 0 {
 			after = a.Conversation.NextSequence + 1
 		}
-		if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence >= ? AND sequence < ?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, after).Order("sequence DESC").Limit(100).Find(&rows).Error; e != nil {
+		if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence >= ? AND sequence < ?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, after).Order("sequence DESC").Limit(pageSize + 1).Find(&rows).Error; e != nil {
 			return e
+		}
+		hasMore = len(rows) > pageSize
+		if hasMore {
+			rows = rows[:pageSize]
 		}
 		for i, m := range rows {
 			rows[i] = projectMessage(tx, a, m)
@@ -60,12 +66,15 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 			rows[left], rows[right] = rows[right], rows[left]
 		}
 		cursor = makeCommunicationCursor(a, after, "messages")
+		if r.URL.Query().Get("cursor") == "" {
+			eventsCursor = makeCommunicationCursor(a, a.Conversation.NextEvent, "events")
+		}
 		return nil
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"messages": rows, "cursor": cursor, "hasMore": len(rows) == 100})
+	return respond(w, 200, map[string]any{"messages": rows, "cursor": cursor, "eventsCursor": eventsCursor, "hasMore": hasMore})
 }
 func (s *Server) syncCommunication(w http.ResponseWriter, r *http.Request) error {
 	rows := []CommunicationEvent{}

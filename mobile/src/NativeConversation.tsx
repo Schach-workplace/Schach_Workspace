@@ -1,5 +1,6 @@
 import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationParticipantNames } from "../../shared/communication/identity";
+import { scrollingTowardOlderMessages } from "../../shared/communication/history";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -37,6 +38,7 @@ import {
   writeHistoryPosition,
 } from "./conversationDrafts";
 import Media from "./Media";
+import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
@@ -91,6 +93,7 @@ export default function NativeConversation() {
   const [sourceEpoch, setSourceEpoch] = useState(0);
   const [showMentions, setShowMentions] = useState(false);
   const [media, setMedia] = useState(false);
+  const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [thread, setThread] = useState<{
     root: Message;
     messages: Message[];
@@ -106,8 +109,14 @@ export default function NativeConversation() {
   const historyView = useRef<FlatList<Message>>(null);
   const [newCount, setNewCount] = useState(0);
   const lastSequence = useRef(0);
+  const previousScrollTop = useRef(0);
+  const requestedOlderFrom = useRef("");
   const viewed = useRef(0);
   const readSent = useRef(0);
+  useEffect(() => {
+    previousScrollTop.current = 0;
+    requestedOlderFrom.current = "";
+  }, [root]);
   const { messageId: target, recordId } = useLocalSearchParams<{
     messageId?: string;
     recordId?: string;
@@ -581,6 +590,34 @@ export default function NativeConversation() {
     }
   }
   const names = conversationParticipantNames(conversation, w.work?.people ?? []);
+  const picturedMessage = picture && (
+    messages.find((m) => m.id === picture.messageId) ??
+    thread?.messages.find((m) => m.id === picture.messageId)
+  );
+  const activePicture = w.foreground &&
+    picturedMessage &&
+    !picturedMessage.removed &&
+    picturedMessage.conversationId === w.selected &&
+    picturedMessage.images?.find((image) => image.id === picture?.imageId);
+  const attachments = (message: Message) => w.foreground && !message.removed && message.mediaIds?.map((id) => {
+    const image = message.images?.find((file) => file.id === id);
+    return image ? (
+      <Pressable
+        key={id}
+        accessibilityRole="button"
+        accessibilityLabel={`Open image ${image.fileName}`}
+        onPress={() => setPicture({ messageId: message.id, imageId: id })}
+      >
+        <ChatPicture company={w.company} conversation={w.selected} image={image} thumbnail />
+      </Pressable>
+    ) : (
+      <Action
+        key={id}
+        title="Download attachment"
+        onPress={() => void Media.download(w.company, w.selected, id).catch((e) => setError(e.message))}
+      />
+    );
+  });
   const title = conversation
     ? conversationName(conversation, w.work?.people ?? [])
     : "Checking access…";
@@ -691,6 +728,9 @@ export default function NativeConversation() {
             }}
             onScroll={(e) => {
               const s = e.nativeEvent;
+              const offset = Math.max(0, s.contentOffset.y);
+              const movingUp = scrollingTowardOlderMessages(previousScrollTop.current, offset);
+              previousScrollTop.current = offset;
               atBottom.current =
                 s.contentSize.height -
                   s.contentOffset.y -
@@ -703,6 +743,12 @@ export default function NativeConversation() {
                   atBottom: atBottom.current,
                   ...anchor,
                 });
+              const oldest = messages[0]?.id;
+              if (movingUp && !first.current && !restorePosition.current && !atBottom.current &&
+                  hasMore && !olderBusy && oldest && requestedOlderFrom.current !== oldest) {
+                requestedOlderFrom.current = oldest;
+                void older().catch((error) => setError(error.message));
+              }
               if (atBottom.current) {
                 setNewCount(0);
                 void acknowledge();
@@ -848,20 +894,7 @@ export default function NativeConversation() {
                           )}
                         </View>
                       </Pressable>
-                      {!m.removed &&
-                        m.mediaIds?.map((id) => (
-                          <Action
-                            key={id}
-                            title="Download attachment"
-                            onPress={() =>
-                              void Media.download(
-                                w.company,
-                                w.selected,
-                                id,
-                              ).catch((e) => setError(e.message))
-                            }
-                          />
-                        ))}
+                      {attachments(m)}
                     </View>
                   </View>
                 </View>
@@ -1007,6 +1040,21 @@ export default function NativeConversation() {
           />
         </Sheet>
       )}
+      {activePicture && (
+        <Sheet
+          title="Image preview"
+          onClose={() => setPicture(null)}
+          keyboard={false}
+          scroll={false}
+        >
+          <Text style={ui.subtitle}>{activePicture.fileName}</Text>
+          <ChatPicture company={w.company} conversation={w.selected} image={activePicture} />
+          <Action
+            title="Download original"
+            onPress={() => void Media.download(w.company, w.selected, activePicture.id).catch((e) => setError(e.message))}
+          />
+        </Sheet>
+      )}
       {(records || recordSource) && (
         <Sheet
           title="Conversation records"
@@ -1075,7 +1123,7 @@ export default function NativeConversation() {
           />
         </Sheet>
       )}
-      {thread && (
+      {thread && !activePicture && (
         <Sheet
           keyboard
           scroll={false}
@@ -1114,6 +1162,7 @@ export default function NativeConversation() {
                     <Text style={ui.body}>
                       {m.removed ? "Message removed" : m.body || "Attachment"}
                     </Text>
+                    {attachments(m)}
                   </View>
                 </View>
               );

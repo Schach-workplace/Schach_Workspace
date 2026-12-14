@@ -15,6 +15,13 @@ import (
 const maxCommunicationMedia = 25 << 20
 const communicationUserQuota = 500 << 20
 
+var communicationImageTypes = []string{"image/jpeg", "image/png", "image/webp"}
+
+type MessageImage struct {
+	ID       string `json:"id"`
+	FileName string `json:"fileName"`
+}
+
 type CommunicationMedia struct {
 	ClientUploadID  string `json:"-"`
 	RequestHash     string `json:"-"`
@@ -255,6 +262,14 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 	return ok(w, candidate.ID)
 }
 func (s *Server) downloadMedia(w http.ResponseWriter, r *http.Request) error {
+	return s.serveCommunicationMedia(w, r, false)
+}
+
+func (s *Server) previewCommunicationImage(w http.ResponseWriter, r *http.Request) error {
+	return s.serveCommunicationMedia(w, r, true)
+}
+
+func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request, preview bool) error {
 	if s.opts.MediaStore == nil {
 		return missing()
 	}
@@ -266,13 +281,22 @@ func (s *Server) downloadMedia(w http.ResponseWriter, r *http.Request) error {
 		if m.State != "clean" {
 			return missing()
 		}
+		disposition := "attachment"
+		if preview {
+			if m.MessageID == "" || !in(m.MimeType, communicationImageTypes...) {
+				return missing()
+			}
+			disposition = "inline"
+		}
 		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
 		if e != nil {
 			return missing()
 		}
 		defer reader.Close()
 		w.Header().Set("Content-Type", m.MimeType)
-		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": m.FileName}))
+		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.FileName}))
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
 		_, e = io.Copy(w, io.LimitReader(reader, m.Size))
 		return e
@@ -283,4 +307,5 @@ func (s *Server) mediaRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/upload", s.uploadMedia)
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/finalize", s.finalizeMedia)
 	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/download", s.downloadMedia)
+	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/preview", s.previewCommunicationImage)
 }

@@ -34,6 +34,12 @@ func TestHistoryStartsAtNewestMessages(t *testing.T) {
 	if st != 200 || len(rows) != 100 || rows[0].(map[string]any)["sequence"] != float64(4) || rows[99].(map[string]any)["sequence"] != float64(103) {
 		t.Fatal("latest history missing", st)
 	}
+	eventsCursor := b["eventsCursor"].(string)
+	next := sendMessage(t, s, c, cid, id, "snapshot-later", "After history opened")
+	st, events, _ := req(t, s, "GET", "/api/companies/"+cid+"/conversations/"+id+"/sync?cursor="+eventsCursor, nil, c)
+	if rows := events["events"].([]any); st != 200 || len(rows) != 1 || rows[0].(map[string]any)["messageId"] != next["id"] {
+		t.Fatal("snapshot cursor did not return only the new event", st, events)
+	}
 	st, b, _ = req(t, s, "GET", root+"?cursor="+b["cursor"].(string), nil, c)
 	if st != 200 || len(b["messages"].([]any)) != 3 {
 		t.Fatal("older page", st, b)

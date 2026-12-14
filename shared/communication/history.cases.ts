@@ -222,12 +222,14 @@ export function registerHistoryCases(
                   "reaction_changed",
                   "poll_voted",
                   "work_linked",
+                  "call_started",
+                  "call_ended",
                 ].map((kind) => ({ kind, messageId: "m1" }))
               : [],
             cursor: replay ? "next" : "base",
             hasMore: false,
           };
-        return { messages: [row(1), row(2)], cursor: "oldest", hasMore: true };
+        return { messages: [row(1), row(2)], cursor: "oldest", eventsCursor: "base", hasMore: true };
       },
       () => {},
     );
@@ -238,5 +240,30 @@ export function registerHistoryCases(
     expect(h.olderCursor).toBe("oldest");
     expect(h.eventsCursor).toBe("next");
     expect(requests.filter((p) => p === "/messages")).toHaveLength(1);
+    expect(requests).not.toContain("/sync");
+  });
+
+  it("opens a large conversation at the newest page and coalesces older page reads", async () => {
+    const requests: string[] = [];
+    const page = (last: number) => Array.from({ length: 100 }, (_, index) => row(last - 99 + index));
+    const h = new ConversationHistory(async (path): Promise<any> => {
+      requests.push(path);
+      if (path === "/messages") {
+        return { messages: page(10_000), cursor: "older-9901", eventsCursor: "snapshot", hasMore: true };
+      }
+      if (path === "/sync?cursor=snapshot") return { events: [], cursor: "snapshot", hasMore: false };
+      if (path === "/messages?cursor=older-9901") {
+        return { messages: page(9_900), cursor: "older-9801", hasMore: true };
+      }
+      throw Error(`Unexpected history read ${path}`);
+    }, () => {});
+    await h.bootstrap();
+    expect(h.messages).toHaveLength(100);
+    expect(requests).toEqual(["/messages", "/sync?cursor=snapshot"]);
+    await Promise.all([h.older(), h.older()]);
+    expect(h.messages).toHaveLength(200);
+    expect(h.messages[0].sequence).toBe(9_801);
+    expect(h.messages.at(-1)?.sequence).toBe(10_000);
+    expect(requests.filter((path) => path.includes("older-9901"))).toHaveLength(1);
   });
 }

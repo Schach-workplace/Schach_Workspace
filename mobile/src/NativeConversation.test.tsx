@@ -27,6 +27,8 @@ const state = vi.hoisted(() => ({
   thread: null as any,
   offline: false,
   rows: [] as any[],
+  olderRows: [] as any[],
+  olderReads: 0,
   reads: [] as number[],
   list: null as any,
   scrolls: [] as number[],
@@ -51,8 +53,12 @@ vi.mock("./client", () => ({
       if (state.offline) throw Error("Network unavailable");
       if (_path.includes("/sync"))
         return { events: state.events, cursor: "events", hasMore: false };
+      if (_path.includes("/messages?cursor=older")) {
+        state.olderReads++;
+        return { messages: state.olderRows, cursor: "done", hasMore: false };
+      }
       if (_path.endsWith("/messages"))
-        return { messages: state.rows, cursor: "", hasMore: false };
+        return { messages: state.rows, cursor: "older", hasMore: state.olderRows.length > 0 };
       if (_path.endsWith("/read")) {
         state.reads.push((body as any).sequence);
         return {};
@@ -79,6 +85,7 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Media", () => ({ default: () => null }));
+vi.mock("./ChatPicture", () => ({ default: () => null }));
 vi.mock("./LinkedWork", () => ({ default: () => null }));
 vi.mock("./PublicationSheet", () => ({ default: () => null }));
 vi.mock("./Structured", () => ({ default: () => null }));
@@ -218,6 +225,8 @@ beforeEach(() => {
   state.loseFirstPost = true;
   state.metadataGate = null;
   state.rows = [];
+  state.olderRows = [];
+  state.olderReads = 0;
   state.reads = [];
   state.list = null;
   state.scrolls = [];
@@ -307,6 +316,39 @@ it("places outgoing and incoming messages on opposite sides with their body in t
     .toBe("flex-start");
   expect(outgoing?.closest("[data-align-self]")?.getAttribute("data-align-self"))
     .toBe("flex-end");
+});
+
+it("opens a scanned picture using its accessible thumbnail action", async () => {
+  state.rows = [{
+    id: "image-message", conversationId: "chat", sequence: 1, revision: 1,
+    senderId: "other", body: "Picture", createdAt: "2026-10-10T12:00:00Z",
+    removed: false, mediaIds: ["picture"],
+    images: [{ id: "picture", fileName: "site.png" }],
+  }];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open image site.png"]')!.click());
+  expect(container.querySelector('[aria-label="Image preview"]')?.textContent).toContain("site.png");
+});
+
+it("requests one older page when the reader scrolls up near the beginning", async () => {
+  const row = (sequence: number) => ({
+    id: `history-${sequence}`, sequence, revision: 1, body: `Message ${sequence}`,
+    senderId: "other", createdAt: "2026-10-10T12:00:00Z", removed: false, mediaIds: [],
+  });
+  state.rows = [row(10)];
+  state.olderRows = [row(9)];
+  await act(async () => root.render(<NativeConversation />));
+  const scroll = (y: number) => state.list.onScroll({ nativeEvent: {
+    contentOffset: { y }, contentSize: { height: 600 }, layoutMeasurement: { height: 200 },
+  } });
+  await act(async () => {
+    state.list.onContentSizeChange(300, 600);
+    scroll(250);
+    scroll(100);
+    scroll(90);
+  });
+  expect(state.olderReads).toBe(1);
+  expect(state.list.data.map((message: { sequence: number }) => message.sequence)).toEqual([9, 10]);
 });
 
 it("uses stable virtual list IDs and acknowledges the highest viewed sequence only at foreground bottom", async () => {

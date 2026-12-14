@@ -1,4 +1,6 @@
 /** Opaque cursor transport; stream event sequences are never message sequences. */
+import type { MessageImage } from "./media";
+
 export interface HistoryMessage {
   id: string;
   sequence: number;
@@ -7,13 +9,19 @@ export interface HistoryMessage {
   removed: boolean;
   replyToId?: string;
   mediaIds?: string[];
+  images?: MessageImage[];
   mentionIds?: string[];
   mentionAll?: boolean;
 }
 interface Page<M> {
   messages: M[];
   cursor: string;
+  eventsCursor?: string;
   hasMore: boolean;
+}
+
+export function scrollingTowardOlderMessages(previous: number, current: number) {
+  return current < previous && current <= 120;
 }
 interface Event {
   kind: string;
@@ -101,16 +109,22 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
   }
   bootstrap() {
     return this.run(async () => {
-      let cursor = "";
-      let page: Events;
-      do {
-        page = await this.get<Events>(
-          "/sync" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
-        );
+      let head = await this.get<Page<M>>("/messages");
+      let cursor = head.eventsCursor ?? "";
+      // Older servers have no snapshot cursor. Establish their event position
+      // first and refetch the message page so intervening writes still sync.
+      if (!cursor) {
+        let page: Events;
+        do {
+          if (!this.alive) return;
+          page = await this.get<Events>(
+            "/sync" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
+          );
+          cursor = page.cursor;
+        } while (page.hasMore);
         if (!this.alive) return;
-        cursor = page.cursor;
-      } while (page.hasMore);
-      const head = await this.get<Page<M>>("/messages");
+        head = await this.get<Page<M>>("/messages");
+      }
       if (!this.alive) return;
       this.olderCursor = head.cursor;
       this.hasMore = head.hasMore;
@@ -171,6 +185,8 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
             "event_created",
             "event_rsvp",
             "decision_created",
+            "call_started",
+            "call_ended",
           ].includes(e.kind)
         )
           reconcile = true;
@@ -208,6 +224,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
                   body: "",
                   replyToId: "",
                   mediaIds: [],
+                  images: [],
                   mentionIds: [],
                   mentionAll: false,
                 }
@@ -238,6 +255,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
                     body: "",
                     replyToId: "",
                     mediaIds: [],
+                    images: [],
                     mentionIds: [],
                     mentionAll: false,
                   }
@@ -280,22 +298,23 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
   private async reconcileNow(bound?: number) {
     const oldest = bound ?? this.messages[0]?.sequence ?? Infinity;
     let cursor = "";
-    let rows: M[] = [];
+    const rows: M[] = [];
     let page: Page<M>;
     do {
       page = await this.get<Page<M>>(
         "/messages" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""),
       );
       if (!this.alive) return;
-      rows = rows.concat(page.messages);
+      rows.push(...page.messages);
       cursor = page.cursor;
     } while (page.hasMore && (page.messages[0]?.sequence ?? 0) > oldest);
     if (!this.alive) return;
     this.olderCursor = cursor;
     this.hasMore = page.hasMore;
+    const byId = new Map(rows.map((message) => [message.id, message]));
     const ids = this.messages
       .filter((old) => {
-        const fresh = rows.find((m) => m.id === old.id);
+        const fresh = byId.get(old.id);
         return (
           !fresh ||
           fresh.revision !== old.revision ||

@@ -5,6 +5,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"net/http/httptest"
 	"os"
@@ -64,6 +67,63 @@ func TestMediaQuarantineAndRevocation(t *testing.T) {
 		t.Fatal("unsafe key")
 	}
 	_ = os.ErrNotExist
+}
+
+func TestChatImagePreviewRequiresVisibleCleanAttachment(t *testing.T) {
+	s, ownerCookie, cid, owner, uid, memberCookie := conversationFixture(t)
+	store, e := NewFileMediaStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.opts.MediaStore = store
+	s.opts.MediaScanner = cleanTestScanner{}
+	conversation := newConversation(t, s, ownerCookie, cid, []string{owner, uid}, "group")
+	root := "/api/companies/" + cid + "/conversations/" + conversation
+	var content bytes.Buffer
+	fixture := image.NewRGBA(image.Rect(0, 0, 32, 24))
+	fixture.Set(1, 1, color.RGBA{R: 255, A: 255})
+	if e := png.Encode(&content, fixture); e != nil {
+		t.Fatal(e)
+	}
+	hash := sha256.Sum256(content.Bytes())
+	reserved := financeOK(t, s, "POST", root+"/media", map[string]any{
+		"fileName": "picture.png", "size": content.Len(), "sha256": hex.EncodeToString(hash[:]),
+	}, ownerCookie)
+	mediaID := reserved["id"].(string)
+	asset := root + "/media/" + mediaID
+	request := httptest.NewRequest("POST", asset+"/upload", bytes.NewReader(content.Bytes()))
+	request.AddCookie(ownerCookie)
+	response := httptest.NewRecorder()
+	s.ServeHTTP(response, request)
+	if response.Code != 200 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	financeOK(t, s, "POST", asset+"/finalize", map[string]any{}, ownerCookie)
+	if st, _, _ := req(t, s, "GET", asset+"/preview", nil, ownerCookie); st != 404 {
+		t.Fatal("unsent image preview", st)
+	}
+	result := financeOK(t, s, "POST", root+"/messages", map[string]any{
+		"clientMessageId": "image", "body": "picture.png", "mediaIds": []string{mediaID},
+	}, ownerCookie)
+	message := result["message"].(map[string]any)
+	if images := message["images"].([]any); len(images) != 1 || images[0].(map[string]any)["id"] != mediaID {
+		t.Fatal("image not identified in send response", message)
+	}
+	status, _, imageResponse := req(t, s, "GET", asset+"/preview", nil, memberCookie)
+	if status != 200 || imageResponse.Header().Get("Content-Type") != "image/png" ||
+		imageResponse.Header().Get("Cache-Control") != "private, no-store" ||
+		!bytes.Equal(imageResponse.Body.Bytes(), content.Bytes()) {
+		t.Fatal("invalid member image response", status, imageResponse.Header())
+	}
+	if st, _, _ := req(t, s, "GET", asset+"/preview", nil, nil); st != 401 {
+		t.Fatal("anonymous image disclosure", st)
+	}
+	financeOK(t, s, "PATCH", root+"/messages/"+message["id"].(string), map[string]any{
+		"expectedRevision": 1, "removed": true,
+	}, ownerCookie)
+	if st, _, _ := req(t, s, "GET", asset+"/preview", nil, memberCookie); st != 404 {
+		t.Fatal("removed image preview", st)
+	}
 }
 
 func TestExpiredMediaIsDeniedBeforeCleanupAndQuotaIncludesRejected(t *testing.T) {

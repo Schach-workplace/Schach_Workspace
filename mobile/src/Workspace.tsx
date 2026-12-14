@@ -1,4 +1,5 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
+import type { MessageImage } from "../../shared/communication/media";
 import {
   clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
@@ -62,6 +63,7 @@ export interface Message {
   removed: boolean;
   senderId: string;
   mediaIds: string[];
+  images?: MessageImage[];
   replyToId: string;
   createdAt: string;
 }

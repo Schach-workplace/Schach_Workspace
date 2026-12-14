@@ -1,4 +1,7 @@
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
+import ChatPicture from './ChatPicture';
+import { chatMediaPath } from '../../../shared/communication/media';
+import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
   conversationDisplayName,
   conversationParticipantNames,
@@ -132,6 +135,7 @@ function ConnectView({
   const [workSource, setWorkSource] = useState<Message | null>(null);
   const [structured, setStructured] = useState<Message | null>(null);
   const [thread, setThread] = useState<{ root: Message; messages: Message[] } | null>(null);
+  const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [actionSource, setActionSource] = useState<Message | null>(null);
   const [edit, setEdit] = useState<Message | null>(null);
   const [remind, setRemind] = useState<Message | null>(null);
@@ -143,6 +147,8 @@ function ConnectView({
   const anchor = useRef<{ id: string; offset: number } | null>(null);
   const [newCount, setNewCount] = useState(0);
   const lastSequence = useRef(0);
+  const previousScrollTop = useRef(0);
+  const requestedOlderFrom = useRef('');
   const targetRequest = useRef(0);
   const pendingSource = useRef('');
   const draftScope = {
@@ -152,6 +158,8 @@ function ConnectView({
     conversationId: chat.selected,
   };
   useLayoutEffect(() => {
+    previousScrollTop.current = 0;
+    requestedOlderFrom.current = '';
     const p = readHistoryPosition(draftScope);
     if (p) {
       atBottom.current = p.atBottom ?? true;
@@ -396,6 +404,35 @@ function ConnectView({
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
   const names = conversationParticipantNames(conversation, data.people);
+  const picturedMessage = picture && (
+    chat.messages.find((m) => m.id === picture.messageId) ??
+    thread?.messages.find((m) => m.id === picture.messageId)
+  );
+  const activePicture = picturedMessage &&
+    !picturedMessage.removed &&
+    picturedMessage.conversationId === chat.selected &&
+    picturedMessage.images?.find((image) => image.id === picture?.imageId);
+  const mediaURL = (id: string, action: 'preview' | 'download') =>
+    `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${chatMediaPath(workspace.companyId, chat.selected, id, action)}`;
+  const attachments = (message: Message) =>
+    !message.removed && message.mediaIds?.map((id) => {
+      const image = message.images?.find((file) => file.id === id);
+      return image ? (
+        <button
+          className="connect-picture-button"
+          key={id}
+          type="button"
+          aria-label={`Open image ${image.fileName}`}
+          onClick={() => setPicture({ messageId: message.id, imageId: id })}
+        >
+          <ChatPicture url={mediaURL(id, 'preview')} name={image.fileName} thumbnail />
+        </button>
+      ) : (
+        <a className="connect-file" key={id} href={mediaURL(id, 'download')}>
+          <FileDown size={17} /> Download attachment
+        </a>
+      );
+    });
   const icon = (c: Conversation) =>
     c.kind === 'channel' ? (
       <Hash size={21} />
@@ -667,8 +704,18 @@ function ConnectView({
               ref={historyRef}
               onScroll={(e) => {
                 const el = e.currentTarget;
+                const movingUp = scrollingTowardOlderMessages(previousScrollTop.current, el.scrollTop);
+                previousScrollTop.current = el.scrollTop;
                 atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70;
                 captureAnchor();
+                const oldest = chat.messages[0]?.id;
+                if (
+                  movingUp && !atBottom.current && chat.hasMore && !chat.olderBusy &&
+                  oldest && requestedOlderFrom.current !== oldest
+                ) {
+                  requestedOlderFrom.current = oldest;
+                  void chat.loadMore().catch((error) => setError(error.message));
+                }
                 if (atBottom.current) {
                   setNewCount(0);
                   acknowledgeRead();
@@ -684,7 +731,7 @@ function ConnectView({
                     void chat.loadMore().catch((e) => setError(e.message));
                   }}
                 >
-                  Load older messages
+                  {chat.olderBusy ? 'Loading older messages…' : 'Load older messages'}
                 </button>
               )}
               {chat.messages.length === 0 ? (
@@ -754,17 +801,7 @@ function ConnectView({
                             <p className="connect-message-body">
                               {m.removed ? 'Message removed' : m.body}
                             </p>
-                            {!m.removed &&
-                              m.mediaIds?.map((id) => (
-                                <a
-                                  className="connect-file"
-                                  key={id}
-                                  href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api/companies/${workspace.companyId}/conversations/${chat.selected}/media/${id}/download`}
-                                >
-                                  <FileDown size={17} />
-                                  Download attachment
-                                </a>
-                              ))}
+                            {attachments(m)}
                             {!m.removed && (
                               <div className="connect-message-actions">
                                 <button disabled={disabled} onClick={() => chooseReply(m)}>
@@ -1080,6 +1117,7 @@ function ConnectView({
                     {own ? 'You' : (names[m.senderId] ?? 'Company member')}
                   </strong>
                   <p>{m.removed ? 'Message removed' : m.body}</p>
+                  {attachments(m)}
                 </article>
               );
             })}
@@ -1104,6 +1142,26 @@ function ConnectView({
                 return result;
               }}
             />
+          </div>
+        </Modal>
+      )}
+      {activePicture && (
+        <Modal
+          open
+          title="Image preview"
+          description={activePicture.fileName}
+          onClose={() => setPicture(null)}
+          wide
+        >
+          <div className="connect-dialog-body connect-picture-dialog">
+            <ChatPicture
+              key={activePicture.id}
+              url={mediaURL(activePicture.id, 'preview')}
+              name={activePicture.fileName}
+            />
+            <a className="connect-file" href={mediaURL(activePicture.id, 'download')}>
+              <FileDown size={17} /> Download original
+            </a>
           </div>
         </Modal>
       )}
