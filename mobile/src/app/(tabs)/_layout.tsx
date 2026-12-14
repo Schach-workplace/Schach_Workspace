@@ -14,11 +14,14 @@ import { useWorkspace } from "../../Workspace";
 import { colors, leading, metrics, typeScale } from "../../mobileTheme";
 import { tabBadge, unreadNotificationCount } from "../../tabBadges";
 import { NoCompanyScreen } from "../../Invitations";
-import chatIcon from "../../../assets/tabs/message-circle.png";
+import { mobileQuickNavigation } from "../../../../shared/workspaceNavigation";
+import homeIcon from "../../../assets/tabs/layout-dashboard.png";
 import workIcon from "../../../assets/tabs/clipboard-list.png";
+import projectsIcon from "../../../assets/tabs/folder-kanban.png";
 import inboxIcon from "../../../assets/tabs/bell.png";
-import callsIcon from "../../../assets/tabs/phone.png";
-import moreIcon from "../../../assets/tabs/ellipsis.png";
+import moreIcon from "../../../assets/tabs/menu.png";
+
+export const unstable_settings = { anchor: "home" };
 
 function tabIcon(source: ImageSourcePropType) {
   return function TabIcon({
@@ -45,12 +48,18 @@ function tabIcon(source: ImageSourcePropType) {
     );
   };
 }
-const icons = {
-  chats: tabIcon(chatIcon),
-  work: tabIcon(workIcon),
-  inbox: tabIcon(inboxIcon),
-  calls: tabIcon(callsIcon),
-  more: tabIcon(moreIcon),
+const quickTabs = {
+  home: { name: "home", icon: tabIcon(homeIcon), testID: "workspace-tab-home" },
+  tasks: { name: "work", icon: tabIcon(workIcon), testID: "workspace-tab-work" },
+  projects: { name: "project-list", icon: tabIcon(projectsIcon), testID: "workspace-tab-projects" },
+  inbox: { name: "inbox", icon: tabIcon(inboxIcon), testID: "workspace-tab-inbox" },
+  more: { name: "more", icon: tabIcon(moreIcon), testID: "workspace-tab-more" },
+};
+// Keep these routes openable from More and deep links. On SDK 58, href: null
+// redirects away from an active hidden tab.
+const directoryTabOptions = {
+  tabBarButton: () => null,
+  tabBarItemStyle: { display: "none" as const },
 };
 const maxLabelScale = 1.6;
 
@@ -99,6 +108,7 @@ export default function Layout() {
   return (
     <Tabs
       key={w.session.user.id + ":" + w.company + ":" + w.policyEpoch}
+      backBehavior="history"
       screenOptions={{
         headerShown: false,
         tabBarHideOnKeyboard: true,
@@ -118,50 +128,27 @@ export default function Layout() {
         },
       }}
     >
-      <Tabs.Screen
-        name="chats"
-        options={{
-          title: "Chats",
-          tabBarIcon: icons.chats,
-          tabBarButtonTestID: "workspace-tab-chats",
-        }}
-      />
-      <Tabs.Screen
-        name="work"
-        options={{
-          title: "Work",
-          tabBarIcon: icons.work,
-          tabBarButtonTestID: "workspace-tab-work",
-        }}
-      />
-      <Tabs.Screen
-        name="inbox"
-        options={{
-          title: "Inbox",
-          tabBarIcon: icons.inbox,
-          tabBarButtonTestID: "workspace-tab-inbox",
-          tabBarBadge: tabBadge(unread),
-          tabBarAccessibilityLabel: unread
-            ? `Inbox, ${unread} unread ${unread === 1 ? "notification" : "notifications"}`
-            : "Inbox",
-        }}
-      />
-      <Tabs.Screen
-        name="calls"
-        options={{
-          title: "Calls",
-          tabBarIcon: icons.calls,
-          tabBarButtonTestID: "workspace-tab-calls",
-        }}
-      />
-      <Tabs.Screen
-        name="more"
-        options={{
-          title: "More",
-          tabBarIcon: icons.more,
-          tabBarButtonTestID: "workspace-tab-more",
-        }}
-      />
+      {mobileQuickNavigation.map(({ id, label }) => {
+        const tab = quickTabs[id];
+        return (
+          <Tabs.Screen
+            key={id}
+            name={tab.name}
+            options={{
+              title: label,
+              tabBarIcon: tab.icon,
+              tabBarButtonTestID: tab.testID,
+              tabBarBadge: id === "inbox" ? tabBadge(unread) : undefined,
+              tabBarAccessibilityLabel: id === "inbox" && unread
+                ? `Inbox, ${unread} unread ${unread === 1 ? "notification" : "notifications"}`
+                : label,
+            }}
+          />
+        );
+      })}
+      <Tabs.Screen name="chats" options={directoryTabOptions} />
+      <Tabs.Screen name="calls" options={directoryTabOptions} />
+      <Tabs.Screen name="my-work" options={directoryTabOptions} />
     </Tabs>
   );
 }

@@ -28,5 +28,6 @@ appId: com.schachengineers.workspace
       - hideKeyboard
       - tapOn: Verify and sign in
 - extendedWaitUntil:
-    visible: Connect
+    visible:
+      id: workspace-tab-home
     timeout: 20000

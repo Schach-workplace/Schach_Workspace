@@ -5,6 +5,7 @@ import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
 import { describeActivity } from '../../../shared/taskActivity';
+import { taskSections } from '../../../shared/workspaceNavigation';
 import TaskTemplates from './TaskTemplates';
 import TaskImpact from './TaskImpact';
 import ScheduleReview from './ScheduleReview';
@@ -609,25 +610,21 @@ function TaskDrawerBody({
           </div>
           {task && (
             <div className="sheet-tabs" role="group" aria-label="Task sections">
-              {[
-                { id: 'details', icon: ClipboardList, label: 'Details' },
-                {
-                  id: 'activity',
-                  icon: MessageSquare,
-                  label: `Activity${task.comments.length ? ` · ${task.comments.length}` : ''}`,
-                },
-                { id: 'evidence', icon: Paperclip, label: `Evidence & time` },
-              ].map((t) => (
-                <button
-                  key={t.id}
-                  aria-pressed={tab === t.id}
-                  onClick={() => setTab(t.id)}
-                  className={tab === t.id ? 'active' : ''}
-                >
-                  <t.icon size={15} />
-                  {t.label}
-                </button>
-              ))}
+              {taskSections.map(({ value, label }) => {
+                const Icon = { details: ClipboardList, activity: MessageSquare, evidence: Paperclip }[value];
+                return (
+                  <button
+                    key={value}
+                    aria-pressed={tab === value}
+                    onClick={() => setTab(value)}
+                    className={tab === value ? 'active' : ''}
+                  >
+                    <Icon size={15} />
+                    {label}
+                    {value === 'activity' && task.comments.length > 0 && ` · ${task.comments.length}`}
+                  </button>
+                );
+              })}
             </div>
           )}
           <div className="sheet-scroll">

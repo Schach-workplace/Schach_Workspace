@@ -91,7 +91,7 @@ export default function Login() {
       setBusy(false);
     }
   }
-  if (w.session) return <Redirect href="/(tabs)/chats" />;
+  if (w.session) return <Redirect href="/(tabs)/home" />;
   if (forgot && resetServer)
     return (
       <LoginFrame>

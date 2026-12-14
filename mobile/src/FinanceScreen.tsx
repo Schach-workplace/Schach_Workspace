@@ -80,11 +80,11 @@ export default function FinanceScreen() {
             ListHeaderComponent={
               <View style={copyStyle.stack}>
                 <ScreenHeading
-                  title="Finance"
+                  title="Budgets & expenses"
                   description="Track expenses from draft to payment."
                   action={
                     <Action
-                      title="Create expense draft"
+                      title="New expense"
                       primary
                       onPress={() => setCreate(true)}
                     />

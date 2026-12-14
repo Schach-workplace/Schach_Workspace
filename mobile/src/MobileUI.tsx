@@ -62,27 +62,33 @@ export function SectionHeading({
     </View>
   );
 }
-export function FilterBar({
+export function FilterBar<T extends string>({
   label,
   options,
   value,
   onChange,
   disabled = false,
+  tabs = false,
 }: {
   label: string;
-  options: readonly { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
   disabled?: boolean;
+  tabs?: boolean;
 }) {
   return (
     <View style={mobileUI.filterBlock}>
-      <Text style={mobileUI.filterLabel}>{label}</Text>
-      <View style={mobileUI.filters}>
+      {!tabs && <Text style={mobileUI.filterLabel}>{label}</Text>}
+      <View
+        style={mobileUI.filters}
+        accessibilityRole={tabs ? "tablist" : undefined}
+        accessibilityLabel={tabs ? label : undefined}
+      >
         {options.map((o) => (
           <Pressable
             key={o.value}
-            accessibilityRole="button"
+            accessibilityRole={tabs ? "tab" : "button"}
             accessibilityLabel={o.label}
             accessibilityState={{ selected: o.value === value, disabled }}
             disabled={disabled}

@@ -16,6 +16,7 @@ import { Surface, StatusNotice, mobileUI } from "./MobileUI";
 import { colors, space } from "./mobileTheme";
 import type { TaskPerson } from "./TaskFacts";
 import type { WorkTask } from "./Workspace";
+import type { TaskSection } from "../../shared/workspaceNavigation";
 export interface CollaborationDetail extends CollaborationTask {
   id: string;
   comments?: {
@@ -35,10 +36,12 @@ export interface CollaborationDetail extends CollaborationTask {
 export default function TaskCollaboration({
   task,
   evidencePeople = [],
+  section = "all",
   onChanged,
 }: {
   task: CollaborationDetail;
   evidencePeople?: TaskPerson[];
+  section?: TaskSection | "all";
   onChanged: () => Promise<void>;
 }) {
   const w = useWorkspace();
@@ -64,7 +67,9 @@ export default function TaskCollaboration({
       alive.current = false;
     };
   }, []);
-  if (!w.work) return null;
+  if (!w.work || section === "details") return null;
+  const showActivity = section !== "evidence";
+  const showTime = section !== "activity";
   const rights = taskCollaborationRights(
     { me: w.work.me, people: w.work.people },
     task,
@@ -115,58 +120,60 @@ export default function TaskCollaboration({
   const timeEntries = task.timeEntries ?? [];
   return (
     <View style={copyStyle.stack}>
-      <Surface>
-        <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
-          Comments
-        </Text>
-        {comments.length === 0 && (
-          <Text style={ui.subtitle}>
-            No comments yet. Share an update or ask a question.
+      {showActivity && (
+        <Surface>
+          <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
+            Comments
           </Text>
-        )}
-        {comments.map((c) => (
-          <View key={c.id} style={styles.comment}>
-            <Text style={mobileUI.filterLabel}>
-              {person(c.userId)}
-              {c.createdAt ? " · " + formatWorkDate(c.createdAt, zone) : ""}
+          {comments.length === 0 && (
+            <Text style={ui.subtitle}>
+              No comments yet. Share an update or ask a question.
             </Text>
-            <Text style={copyStyle.text}>{c.body}</Text>
-          </View>
-        ))}
-        {rights.comment && (
-          <>
-            <Text accessible={false} style={mobileUI.filterLabel}>
-              Write a comment
-            </Text>
-            <TextInput
-              placeholderTextColor={colors.secondary}
-              accessibilityLabel="Write a comment"
-              placeholder="Share an update or ask a question"
-              multiline
-              textAlignVertical="top"
-              editable={!busy}
-              maxLength={10000}
-              value={comment}
-              onChangeText={setComment}
-              style={[ui.input, styles.multiline, styles.fieldInput]}
-            />
-            <Action
-              title="Post comment"
-              primary
-              disabled={busy || !comment.trim()}
-              onPress={() =>
-                perform(
-                  "/comments",
-                  { body: comment.trim() },
-                  () => setComment(""),
-                  "Comment posted.",
-                )
-              }
-            />
-          </>
-        )}
-      </Surface>
-      {timeEntries.length > 0 && (
+          )}
+          {comments.map((c) => (
+            <View key={c.id} style={styles.comment}>
+              <Text style={mobileUI.filterLabel}>
+                {person(c.userId)}
+                {c.createdAt ? " · " + formatWorkDate(c.createdAt, zone) : ""}
+              </Text>
+              <Text style={copyStyle.text}>{c.body}</Text>
+            </View>
+          ))}
+          {rights.comment && (
+            <>
+              <Text accessible={false} style={mobileUI.filterLabel}>
+                Write a comment
+              </Text>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Write a comment"
+                placeholder="Share an update or ask a question"
+                multiline
+                textAlignVertical="top"
+                editable={!busy}
+                maxLength={10000}
+                value={comment}
+                onChangeText={setComment}
+                style={[ui.input, styles.multiline, styles.fieldInput]}
+              />
+              <Action
+                title="Post comment"
+                primary
+                disabled={busy || !comment.trim()}
+                onPress={() =>
+                  perform(
+                    "/comments",
+                    { body: comment.trim() },
+                    () => setComment(""),
+                    "Comment posted.",
+                  )
+                }
+              />
+            </>
+          )}
+        </Surface>
+      )}
+      {showTime && timeEntries.length > 0 && (
         <>
           <Action
             title={
@@ -200,7 +207,7 @@ export default function TaskCollaboration({
           )}
         </>
       )}
-      {rights.nudge && (
+      {showActivity && rights.nudge && (
         <>
           <Action
             title={
@@ -249,7 +256,7 @@ export default function TaskCollaboration({
           )}
         </>
       )}
-      {rights.logTime && (
+      {showTime && rights.logTime && (
         <>
           <Action
             title={expanded === "time" ? "Hide time entry" : "Log time"}

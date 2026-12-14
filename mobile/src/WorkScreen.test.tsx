@@ -261,6 +261,37 @@ it("keeps creation out of the list and supports search/status filters", async ()
   await fill("Search tasks", "unrelated");
   expect(container.textContent).not.toContain("Prepare handover");
 });
+
+it("shows owned and reviewed tasks in My work and other visible tasks in All tasks", async () => {
+  state.w.work.tasks.push({
+    ...state.w.work.tasks[0],
+    id: "review",
+    title: "Review another member's handover",
+    ownerId: "reviewer",
+    reviewerId: "me",
+    status: "in_review",
+  });
+  await act(async () => root.render(<WorkScreen personal />));
+  expect(container.textContent).toContain("Prepare handover");
+  expect(container.textContent).toContain("Review another member's handover");
+  expect(container.textContent).not.toContain("Finished work");
+  await act(async () => root.render(<WorkScreen />));
+  expect(container.textContent).toContain("Finished work");
+});
+
+it("keeps the task draft when switching between Details and Activity", async () => {
+  const task = state.w.work.tasks[0];
+  task.comments = [{ id: "note", body: "Reviewed by another member" }];
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await fill("Task title", "Draft title");
+  await click("Activity · 1");
+  expect(container.textContent).toContain("Reviewed by another member");
+  expect(container.querySelector('[aria-label="Task title"]')).toBeNull();
+  await click("Details");
+  expect((container.querySelector('[aria-label="Task title"]') as HTMLInputElement).value)
+    .toBe("Draft title");
+  expect(state.request.mock.calls.every(([, method]) => !method || method === "GET")).toBe(true);
+});
 it("opens Tasks CSV with the currently shown tasks for every role", async () => {
   state.w.work.me.role = "viewer";
   await act(async () => root.render(createElement(WorkScreen)));
@@ -571,6 +602,8 @@ it("routes to a task outside the loaded list and inspects all bounded evidence p
   );
   await act(async () => root.render(<TaskDetailScreen id="target" />));
   expect(container.textContent).toContain("Outside list");
+  expect(container.querySelector('[aria-label="Open attachment Later evidence.pdf"]')).toBeNull();
+  await click("Evidence & time");
   expect(container.querySelector('[aria-label="Open attachment Later evidence.pdf"]')).toBeTruthy();
   expect(state.request.mock.calls[1][0]).toContain(
     "/tasks/target/attachments?limit=100&cursor=next",

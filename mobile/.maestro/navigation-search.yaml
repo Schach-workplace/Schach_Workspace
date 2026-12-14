@@ -3,6 +3,15 @@ name: Signed-in navigation and search recovery
 tags: [smoke, search]
 ---
 - runFlow: subflows/sign-in.yaml
+- tapOn:
+    id: workspace-tab-projects
+- assertVisible: Projects
+- tapOn:
+    id: workspace-tab-work
+- assertVisible: Search tasks
+- tapOn:
+    id: workspace-tab-more
+- tapOn: Connect
 - tapOn: '(Filter conversations|Find a conversation…)'
 - inputText: no-match-maestro-conversation
 - hideKeyboard

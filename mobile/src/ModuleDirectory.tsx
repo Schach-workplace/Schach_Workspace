@@ -6,8 +6,13 @@ import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { overviewAvailable } from "./overviewModel";
 
 export type ModulePath =
+  | "/(tabs)/chats"
+  | "/(tabs)/my-work"
+  | "/(tabs)/work"
+  | "/(tabs)/project-list"
+  | "/(tabs)/inbox"
+  | "/(tabs)/calls"
   | "/overview"
-  | "/projects"
   | "/calendar"
   | "/workload"
   | "/planning"
@@ -25,92 +30,123 @@ interface Entry {
   title: string;
   description: string;
   path: ModulePath | "/account";
-  group: string;
+  group: (typeof groups)[number];
 }
+const groups = ["Workspace", "Organisation", "Tools"] as const;
 const workEntries: Entry[] = [
   {
-    title: "Knowledge",
-    description: "Reviewed guidance, lessons and selected-source citations",
-    path: "/knowledge",
-    group: "Learn & grow",
-  },
-  {
-    title: "Development",
-    description: "Career competencies, learning plans and mentor feedback",
-    path: "/growth",
-    group: "Learn & grow",
+    title: "Connect",
+    description: "Direct messages, groups and company channels",
+    path: "/(tabs)/chats",
+    group: "Workspace",
   },
   {
     title: "Overview",
     description: "Company delivery and work needing attention",
     path: "/overview",
-    group: "Plan & deliver",
+    group: "Workspace",
+  },
+  {
+    title: "My work",
+    description: "Tasks you own or review",
+    path: "/(tabs)/my-work",
+    group: "Workspace",
+  },
+  {
+    title: "All tasks",
+    description: "Search and filter the tasks you can access",
+    path: "/(tabs)/work",
+    group: "Workspace",
   },
   {
     title: "Projects",
     description: "Initiatives, milestones and related tasks",
-    path: "/projects",
-    group: "Plan & deliver",
+    path: "/(tabs)/project-list",
+    group: "Workspace",
+  },
+  {
+    title: "Requests",
+    description: "Request work from another team or review requests to yours",
+    path: "/team-requests",
+    group: "Workspace",
   },
   {
     title: "Calendar",
     description: "Deadlines and your upcoming agenda",
     path: "/calendar",
-    group: "Plan & deliver",
+    group: "Workspace",
   },
   {
     title: "Workload",
     description: "Recorded capacity and upcoming commitments",
     path: "/workload",
-    group: "Plan & deliver",
-  },
-  {
-    title: "Planning",
-    description: "Review schedules, dependencies and conflicts",
-    path: "/planning",
-    group: "Plan & deliver",
+    group: "Organisation",
   },
   {
     title: "Goals",
     description: "Measured outcomes and supporting evidence",
     path: "/goals",
-    group: "Measure & manage",
-  },
-  {
-    title: "Reports",
-    description: "Delivery trends, saved reports and exports",
-    path: "/reports",
-    group: "Measure & manage",
+    group: "Organisation",
   },
   {
     title: "Finance",
     description: "Expenses, budgets and financial decisions",
     path: "/finance",
-    group: "Measure & manage",
+    group: "Organisation",
   },
   {
-    title: "Team requests",
-    description: "Ask another team for work; set timelines for yours",
-    path: "/team-requests",
-    group: "Measure & manage",
-  },
-  {
-    title: "Requests",
-    description: "Review incoming work and expense requests",
-    path: "/requests",
-    group: "Measure & manage",
+    title: "Reports",
+    description: "Delivery trends, saved reports and exports",
+    path: "/reports",
+    group: "Organisation",
   },
   {
     title: "People",
     description: "Company members, onboarding and access",
     path: "/people",
-    group: "Measure & manage",
+    group: "Organisation",
   },
   {
-    title: "Company settings",
+    title: "Inbox",
+    description: "Notifications, actions and chat updates",
+    path: "/(tabs)/inbox",
+    group: "Tools",
+  },
+  {
+    title: "Settings",
     description: "Company details, branding, financial year and workflow",
     path: "/company-settings",
-    group: "Your workspace",
+    group: "Tools",
+  },
+  {
+    title: "Calls",
+    description: "Start or join an audio or video call",
+    path: "/(tabs)/calls",
+    group: "Tools",
+  },
+  {
+    title: "Planning",
+    description: "Review schedules, dependencies and conflicts",
+    path: "/planning",
+    group: "Tools",
+  },
+  {
+    title: "Knowledge",
+    description: "Reviewed guidance, lessons and selected-source citations",
+    path: "/knowledge",
+    group: "Tools",
+  },
+  {
+    title: "Development",
+    description: "Career competencies, learning plans and mentor feedback",
+    path: "/growth",
+    group: "Tools",
+  },
+  {
+    title: "Request intake",
+    description: "Review incoming work and expense requests",
+    path: "/requests",
+    group: "Tools",
   },
 ];
 const personalEntries: Entry[] = [
@@ -118,20 +154,14 @@ const personalEntries: Entry[] = [
     title: "Local assistance history",
     description: "Your selected-source assistance jobs",
     path: "/intelligence/[id]",
-    group: "Your workspace",
+    group: "Tools",
   },
   {
     title: "Account",
     description: "Sign-in security, devices and preferences",
     path: "/account",
-    group: "Your workspace",
+    group: "Tools",
   },
-];
-const groups = [
-  "Plan & deliver",
-  "Measure & manage",
-  "Learn & grow",
-  "Your workspace",
 ];
 export default function ModuleDirectory({
   workReady,

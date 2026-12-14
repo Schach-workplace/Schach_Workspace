@@ -50,6 +50,7 @@ import { ApiError } from './data/api';
 import { reportQuestionScope } from './data/reportQuestions';
 import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
 import { signOutConfirmation } from '../../shared/auth/confirmation';
+import { mobileQuickNavigation, workspaceHomeView } from '../../shared/workspaceNavigation';
 import {
   ConfirmPasswordReset,
   isResetPasswordHash,
@@ -94,6 +95,13 @@ const navigation = [
   { id: 'inbox' as View, label: 'Inbox', icon: Bell, group: 'tools' },
   { id: 'settings' as View, label: 'Settings', icon: Settings, group: 'tools' },
 ];
+const quickIcons = {
+  home: LayoutDashboard,
+  tasks: ClipboardList,
+  projects: FolderKanban,
+  inbox: Bell,
+  more: Menu,
+};
 const headings: Record<View, { title: string; description: string }> = {
   connect: { title: 'Connect', description: 'Company conversations and accountable work.' },
   overview: {
@@ -1097,32 +1105,24 @@ function WorkspaceApp() {
         </main>
       </div>
       <nav className="mobile-bottom-nav" aria-label="Quick navigation">
-        {[
-          {
-            id: role === 'finance' ? 'finance' : role === 'member' ? 'my-work' : 'overview',
-            label: 'Home',
-            icon: LayoutDashboard,
-          },
-          { id: 'tasks', label: 'Tasks', icon: ClipboardList },
-          { id: 'projects', label: 'Projects', icon: FolderKanban },
-          { id: 'inbox', label: 'Inbox', icon: Bell },
-        ].map((n) => (
-          <button
-            key={n.id}
-            className={view === n.id ? 'active' : ''}
-            aria-label={n.id === 'inbox' ? inboxLabel : undefined}
-            aria-current={view === n.id ? 'page' : undefined}
-            onClick={() => navigate(n.id as View)}
-          >
-            <n.icon size={20} />
-            <span>{n.label}</span>
-            {n.id === 'inbox' && unreadBadge}
-          </button>
-        ))}
-        <button onClick={() => setMobileNav(true)}>
-          <Menu size={20} />
-          <span>More</span>
-        </button>
+        {mobileQuickNavigation.map(({ id, label }) => {
+          const Icon = quickIcons[id];
+          const destination = id === 'home' ? workspaceHomeView(role) : id;
+          return (
+            <button
+              key={id}
+              className={view === destination ? 'active' : ''}
+              aria-label={id === 'inbox' ? inboxLabel : undefined}
+              aria-current={view === destination ? 'page' : undefined}
+              aria-expanded={id === 'more' ? mobileNav : undefined}
+              onClick={() => destination === 'more' ? setMobileNav(true) : navigate(destination)}
+            >
+              <Icon size={20} />
+              <span>{label}</span>
+              {id === 'inbox' && unreadBadge}
+            </button>
+          );
+        })}
       </nav>
       <Dialog.Root open={mobileNav} onOpenChange={setMobileNav}>
         <Dialog.Portal>

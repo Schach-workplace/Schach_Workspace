@@ -126,7 +126,7 @@ it("keeps real manual finance/exact money and company route, withholds fetched e
   });
   await act(async () =>
     [...node.querySelectorAll("button")]
-      .find((b) => b.textContent === "Create expense draft")!
+      .find((b) => b.textContent === "New expense")!
       .click(),
   );
   expect(node.textContent).toContain("Human draft form");

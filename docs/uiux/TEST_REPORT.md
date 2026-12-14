@@ -127,3 +127,13 @@ The website and native clients used the same local API and Postgres workspace. T
 Website typecheck and all 507 website tests passed. Mobile lint, typecheck and all 584 mobile tests passed.
 
 The repository screen inventory maps the existing projects, requests, calendar, workload, reporting, People, chat, Inbox and assistance modules. Their individual workflow and role permutations were outside the executed cross-client checks for this change. Native iOS, push and live media still require their platform and provider environments. Task ownership and other structural editing still have additional controls on the website.
+
+## Mobile navigation and task flow, 14 December 2026
+
+The mobile website and Expo Web preview signed in to the same local QA backend. Both showed Home, Tasks, Projects, Inbox and More in the same order. Founder Home opened Overview, Member Home opened My work, and Finance Home opened Budgets & expenses. The native preview kept all five controls visible with a minimum 48 px touch height at 320, 390 and 430 px.
+
+The browser runs opened Projects and Connect in both clients. The native preview also opened Inbox, Calls and team Requests. From Tasks, both clients opened `QAR-0010` and found the same saved comment, logged time and progress under their matching task sections. Back returned the native preview to Tasks. Component regressions verified that switching sections preserves an unsaved title and that My work contains owned and assigned-review tasks.
+
+On the Moto Edge 70 Fusion running Android 17, wireless ADB forwarded Metro and the local API. The development build displayed the five tabs and the unread Inbox count. The QA Founder opened Overview, Projects, Inbox and Connect from More. The same QA task opened in Details and displayed its stored comment and time entry in Activity and Evidence & time. Android Back returned to All tasks.
+
+All 507 website tests and 586 mobile tests passed. Both typechecks, the website production build, mobile lint, Android and iOS Hermes exports, and parsing of all 10 Maestro flows passed. Physical iOS remains unverified.

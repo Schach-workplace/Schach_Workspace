@@ -84,9 +84,16 @@ it("retains every existing destination and makes calendar/workload findable with
     ["Goals", "/goals"],
     ["Development", "/growth"],
     ["Knowledge", "/knowledge"],
-    ["Projects", "/projects"],
+    ["Connect", "/(tabs)/chats"],
+    ["My work", "/(tabs)/my-work"],
+    ["All tasks", "/(tabs)/work"],
+    ["Projects", "/(tabs)/project-list"],
+    ["Inbox", "/(tabs)/inbox"],
+    ["Calls", "/(tabs)/calls"],
+    ["Settings", "/company-settings"],
     ["Reports", "/reports"],
-    ["Requests", "/requests"],
+    ["Requests", "/team-requests"],
+    ["Request intake", "/requests"],
     ["Calendar", "/calendar"],
     ["Workload", "/workload"],
   ]) {
@@ -110,7 +117,7 @@ it("finds modules by purpose or group and recovers from an empty search", async 
   await search("capacity");
   expect(c.querySelector('[aria-label="Workload"]')).not.toBeNull();
   expect(c.querySelector('[aria-label="Finance"]')).toBeNull();
-  await search("plan & deliver");
+  await search("workspace");
   expect(c.querySelector('[aria-label="Calendar"]')).not.toBeNull();
   await search("no-such-fictional-module");
   expect(c.textContent).toContain("No matching modules");

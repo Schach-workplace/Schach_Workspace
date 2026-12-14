@@ -48,7 +48,7 @@ vi.mock("expo-router", () => {
       ),
     {
       Screen: ({ name, options }: any) =>
-        createElement(
+        options.tabBarButton ? options.tabBarButton() : createElement(
           "button",
           {
             "data-testid": options.tabBarButtonTestID,
@@ -84,11 +84,14 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
     expect(container.querySelector("nav")?.dataset.height).toBe("84");
     const buttons = [...container.querySelectorAll("button")];
     expect(buttons.map((button) => button.dataset.testid)).toEqual([
-      "workspace-tab-chats",
+      "workspace-tab-home",
       "workspace-tab-work",
+      "workspace-tab-projects",
       "workspace-tab-inbox",
-      "workspace-tab-calls",
       "workspace-tab-more",
+    ]);
+    expect(buttons.map((button) => button.childNodes[1]?.textContent)).toEqual([
+      "Home", "Tasks", "Projects", "Inbox", "More",
     ]);
     const images = [...container.querySelectorAll("img")];
     expect(new Set(images.map((image) => image.src)).size).toBe(5);
@@ -100,13 +103,13 @@ it("keeps all five tabs named and aligned with distinct icons and a scoped Inbox
       expect(image.parentElement?.style.justifyContent).toBe("center");
     }
     expect(images[1]?.parentElement?.style.backgroundColor).not.toBe("");
-    expect(buttons[2]?.getAttribute("aria-label")).toBe(
+    expect(buttons[3]?.getAttribute("aria-label")).toBe(
       "Inbox, 2 unread notifications",
     );
-    expect(buttons[2]?.querySelector("[data-badge]")?.textContent).toBe("2");
+    expect(buttons[3]?.querySelector("[data-badge]")?.textContent).toBe("2");
     workspace.work.notifications = [{ read: false }];
     await act(async () => root.render(<Layout />));
-    expect(buttons[2]?.getAttribute("aria-label")).toBe("Inbox, 1 unread notification");
+    expect(buttons[3]?.getAttribute("aria-label")).toBe("Inbox, 1 unread notification");
     workspace.foreground = false;
     workspace.fontScale = 2;
     await act(async () => root.render(<Layout />));

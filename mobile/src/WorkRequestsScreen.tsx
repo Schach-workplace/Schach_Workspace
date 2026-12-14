@@ -397,7 +397,7 @@ function NewRequestSheet({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
-    <Sheet title="Request work" onClose={onClose} busy={busy}>
+    <Sheet title="Request work from another team" onClose={onClose} busy={busy}>
       <Text style={ui.subtitle}>
         The receiving team sets the start and delivery dates from its current
         workload.
@@ -514,7 +514,7 @@ export default function WorkRequestsScreen() {
         />
       </View>
       <ScreenHeading
-        title="Team requests"
+        title="Requests"
         description="Ask another team for work or schedule requests sent to your team."
         action={
           !viewer && w.work ? (

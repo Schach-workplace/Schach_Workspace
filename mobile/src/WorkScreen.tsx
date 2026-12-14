@@ -41,7 +41,11 @@ import { copy as copyStyle } from "./copy";
 import { colors, space } from "./mobileTheme";
 type TaskComposerRequest = { company: string; onHandled: () => void };
 
-export default function WorkScreen({ taskComposerRequest }: { taskComposerRequest?: TaskComposerRequest } = {}) {
+export default function WorkScreen({ personal = false, form = "$work", taskComposerRequest }: {
+  personal?: boolean;
+  form?: string;
+  taskComposerRequest?: TaskComposerRequest;
+} = {}) {
   const w = useWorkspace();
   // Missing work can mean an outage/background clear, not a confirmed role change.
   const role = w.work?.me.role;
@@ -54,65 +58,69 @@ export default function WorkScreen({ taskComposerRequest }: { taskComposerReques
     <WorkView
       key={`${w.company}:${w.session?.user.id}:${w.policyEpoch}:${basis}:${lastRole}`}
       w={w}
+      personal={personal}
+      form={form}
       taskComposerRequest={taskComposerRequest}
     />
   );
 }
-function WorkView({ w, taskComposerRequest }: {
+function WorkView({ w, personal, form, taskComposerRequest }: {
   w: ReturnType<typeof useWorkspace>;
+  personal: boolean;
+  form: string;
   taskComposerRequest?: TaskComposerRequest;
 }) {
   const business = useBusinessAttempt<Record<string, unknown>>("task-create");
   const [templates, setTemplates] = useState(false);
   const [csv, setCsv] = useState(false);
   const [tools, setTools] = useState(false);
-  const [ownedError, setOwnedError] = useRamInput("$work", "ownedError", "");
+  const [ownedError, setOwnedError] = useRamInput(form, "ownedError", "");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [filterSheet, setFilterSheet] = useState(false);
   const [listFilters, setListFilters] = useState<TaskListFilters>(emptyTaskFilters);
   const [creating, setCreating, retireCreating, matchesCreating] = useRamInput(
-    "$work",
+    form,
     "creating",
     false,
   );
   const [title, setTitle, retireTitle, matchesTitle] = useRamInput(
-    "$work",
+    form,
     "title",
     "",
   );
   const [dueDate, setDate, retireDate, matchesDate] = useRamInput(
-    "$work",
+    form,
     "dueDate",
     "",
   );
   const [time, setTime, retireTime, matchesTime] = useRamInput(
-    "$work",
+    form,
     "time",
     "",
   );
   const [instant, setInstant, retireInstant, matchesInstant] = useRamInput(
-    "$work",
+    form,
     "instant",
     "",
   );
   const [reviewer, setReviewer, retireReviewer, matchesReviewer] = useRamInput(
-    "$work",
+    form,
     "reviewer",
     "",
   );
   const [owner, setOwner, retireOwner, matchesOwner] = useRamInput(
-    "$work",
+    form,
     "owner",
     w.session?.user.id ?? "",
   );
   const [projectId, setProjectId, retireProject, matchesProject] = useRamInput(
-    "$work",
+    form,
     "project",
     "",
   );
   const [required, setRequired, retireRequired, matchesRequired] = useRamInput(
-    "$work",
+    form,
     "required",
     false,
   );
@@ -139,8 +147,11 @@ function WorkView({ w, taskComposerRequest }: {
   useEffect(() => {
     if (requested && accessReady) openRequestedForm();
   }, [requested, accessReady]);
-  const tasks = w.work?.tasks ?? [];
   const actorId = w.session?.user.id ?? "";
+  const allTasks = w.work?.tasks ?? [];
+  const isMyTask = (task: (typeof allTasks)[number]) =>
+    task.ownerId === actorId || task.reviewerId === actorId;
+  const tasks = personal ? allTasks.filter(isMyTask) : allTasks;
   const filterCount = Object.values(listFilters).filter(Boolean).length;
   const rows = filterTaskList(tasks, { ...listFilters, search: query }, companyDate(new Date(), zone)).filter(
     (t) =>
@@ -148,7 +159,7 @@ function WorkView({ w, taskComposerRequest }: {
         (filter === "focus"
           ? workFocusReasons(t, actorId, zone).length > 0
           : filter === "mine"
-            ? t.ownerId === actorId || t.reviewerId === actorId
+            ? isMyTask(t)
           : filter === "open"
             ? !["done", "cancelled"].includes(t.status)
             : t.status === "in_review")),
@@ -287,7 +298,7 @@ function WorkView({ w, taskComposerRequest }: {
         ListHeaderComponent={
           <View style={copyStyle.stack}>
             <ScreenHeading
-              title="Work"
+              title={personal ? "My work" : "All tasks"}
               action={
                 editable ? (
                   <Action title="New task" primary onPress={openCreate} />
@@ -311,8 +322,8 @@ function WorkView({ w, taskComposerRequest }: {
               label="Show tasks"
               value={filter}
               options={[
-                { value: "all", label: "All tasks" },
-                { value: "mine", label: "My work" },
+                { value: "all", label: personal ? "All" : "All tasks" },
+                ...(personal ? [] : [{ value: "mine", label: "My work" }]),
                 { value: "focus", label: "Focus" },
                 { value: "open", label: "Open" },
                 { value: "review", label: "Awaiting review" },
