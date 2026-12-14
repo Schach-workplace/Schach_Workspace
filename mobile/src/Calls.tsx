@@ -586,7 +586,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
     };
   }, [focused, w.foreground, readKey, selectedId, w.call?.call.id]);
 
-  const canStart = !busy && !w.call && !!w.device && !!selected;
+  const canStart = !busy && !w.call && !!w.device && !!selected && !selected.postingBlocked;
   const activeCalls = available.filter((call) => call.state === "active");
   return (
     <View style={copyStyle.stack}>
@@ -683,7 +683,10 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
             onPress={() => setPickerScope(scope)}
           />
         </View>
-        {selected && (
+        {selected?.postingBlocked && (
+          <Text style={mobileUI.secondary}>Calls are unavailable in this conversation.</Text>
+        )}
+        {selected && !selected.postingBlocked && (
           <View style={callStyles.controls}>
             <Action
               disabled={!canStart}
@@ -701,7 +704,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
           </View>
         )}
       </Surface>
-      {selected && !w.call && (
+      {selected && !selected.postingBlocked && !w.call && (
         <Surface>
           <View style={callStyles.choiceHeader}>
             <Text style={mobileUI.sectionTitle} accessibilityRole="header">

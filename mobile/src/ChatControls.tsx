@@ -39,7 +39,8 @@ export default function ChatControls({
   const readOnly =
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
-    conversation.archived;
+    conversation.archived ||
+    conversation.postingBlocked;
   const manage =
     w.work?.me.role !== "viewer" &&
     ["owner", "moderator"].includes(mine?.role ?? "");
@@ -302,28 +303,23 @@ export default function ChatControls({
               }
             />
           )}
-          {conversation.kind === "dm" && (
+          {conversation.kind === "dm" && conversation.peerId && (
             <>
               <Text accessibilityRole="header" style={ui.title}>Privacy</Text>
               <Button
-                title="Block direct messages and calls"
-                onPress={() =>
+                title={conversation.blockedByYou ? "Unblock direct messages and calls" : "Block direct messages and calls"}
+                onPress={async () => {
+                  const blocked = !conversation.blockedByYou;
+                  if (blocked && !(await confirmAction({
+                    title: "Block direct messages and calls?",
+                    description: "Neither of you can send new private messages or start private calls until the block is removed.",
+                    confirmLabel: "Block",
+                  }))) return;
                   void act(`/companies/${w.company}/communication/blocks`, {
-                    userId: members.find((m) => m.userId !== w.session?.user.id)
-                      ?.userId,
-                    blocked: true,
-                  })
-                }
-              />
-              <Button
-                title="Unblock direct messages and calls"
-                onPress={() =>
-                  void act(`/companies/${w.company}/communication/blocks`, {
-                    userId: members.find((m) => m.userId !== w.session?.user.id)
-                      ?.userId,
-                    blocked: false,
-                  })
-                }
+                    userId: conversation.peerId,
+                    blocked,
+                  });
+                }}
               />
             </>
           )}

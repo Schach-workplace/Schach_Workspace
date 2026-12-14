@@ -150,19 +150,25 @@ export default function ConversationSettings({
               {conversation.archived ? 'Reopen conversation' : 'Archive conversation'}
             </button>
           )}
-          {conversation.kind === 'dm' && (
+          {conversation.kind === 'dm' && members.some((m) => m.userId !== data.me.id) && (
             <button
               className="button button-secondary connect-danger"
-              onClick={() => {
+              onClick={async () => {
                 const target = members.find((m) => m.userId !== data.me.id);
-                if (target)
-                  void command('/communication/blocks', {
-                    userId: target.userId,
-                    blocked: true,
-                  }).catch((e) => setError(e.message));
+                if (!target) return;
+                const blocked = !conversation.blockedByYou;
+                if (blocked && !(await confirm({
+                  title: 'Block direct messages and calls?',
+                  description: 'Neither of you can send new private messages or start private calls until the block is removed.',
+                  confirmLabel: 'Block',
+                }))) return;
+                await command('/communication/blocks', {
+                  userId: target.userId,
+                  blocked,
+                }).catch((e) => setError(e.message));
               }}
             >
-              Block direct messages and calls from this participant
+              {conversation.blockedByYou ? 'Unblock direct messages and calls' : 'Block direct messages and calls'}
             </button>
           )}
         </div>

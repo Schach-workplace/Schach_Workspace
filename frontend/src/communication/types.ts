@@ -1,6 +1,8 @@
 export interface Conversation {
   peerId?: string;
   peerName?: string;
+  postingBlocked?: boolean;
+  blockedByYou?: boolean;
   id: string;
   companyId: string;
   title: string;

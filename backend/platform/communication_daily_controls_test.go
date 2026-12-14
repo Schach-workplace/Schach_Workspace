@@ -12,7 +12,19 @@ func TestBlockedDMStopsSendsWithoutLeadershipBypass(t *testing.T) {
 	if st != 200 {
 		t.Fatal(st, w.Body.String())
 	}
-	st, _, _ = req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+id+"/messages", map[string]any{"clientMessageId": "after", "body": "Blocked founder"}, c)
+	root := "/api/companies/" + cid + "/conversations/" + id
+	_, blocked, _ := req(t, s, "GET", root, nil, c)
+	_, blocker, _ := req(t, s, "GET", root, nil, mc)
+	if blocked["conversation"].(map[string]any)["postingBlocked"] != true ||
+		blocked["conversation"].(map[string]any)["blockedByYou"] != nil ||
+		blocker["conversation"].(map[string]any)["blockedByYou"] != true {
+		t.Fatal("unexpected block capabilities", blocked, blocker)
+	}
+	_, listed, _ := req(t, s, "GET", "/api/companies/"+cid+"/conversations", nil, c)
+	if row := listed["conversations"].([]any)[0].(map[string]any); row["id"] != id || row["postingBlocked"] != true || row["blockedByYou"] != nil {
+		t.Fatal("unexpected block capabilities in list", row)
+	}
+	st, _, _ = req(t, s, "POST", root+"/messages", map[string]any{"clientMessageId": "after", "body": "Blocked founder"}, c)
 	if st != 403 {
 		t.Fatal("block bypass", st)
 	}
@@ -20,6 +32,8 @@ func TestBlockedDMStopsSendsWithoutLeadershipBypass(t *testing.T) {
 	if st != 200 {
 		t.Fatal("block erased history", st)
 	}
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/communication/blocks", map[string]any{"userId": owner, "blocked": false}, mc)
+	sendMessage(t, s, c, cid, id, "unblocked", "After unblock")
 }
 func TestThreadAndPinsRespectRejoinBoundary(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)

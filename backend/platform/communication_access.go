@@ -10,6 +10,7 @@ import (
 
 type conversationScope struct {
 	Blocked             bool
+	BlockedByViewer     bool
 	CompanyID           string
 	UserID              string
 	Role                string
@@ -57,15 +58,20 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 	if m.Role == "viewer" {
 		role = "viewer"
 	}
-	blocked := false
+	var blocks []CommunicationBlock
 	if c.Kind == "dm" {
-		var count int64
-		if e := tx.Model(&CommunicationBlock{}).Where("company_id=? AND user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?) AND blocked_user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?)", companyID, companyID, c.ID, companyID, c.ID).Count(&count).Error; e != nil {
+		if e := tx.Where("company_id=? AND user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?) AND blocked_user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?)", companyID, companyID, c.ID, companyID, c.ID).Find(&blocks).Error; e != nil {
 			return nil, e
 		}
-		blocked = count > 0
 	}
-	return &conversationScope{Blocked: blocked, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, Conversation: c}, nil
+	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, Conversation: c}
+	for _, block := range blocks {
+		if block.UserID == userID {
+			scope.BlockedByViewer = true
+			break
+		}
+	}
+	return scope, nil
 }
 func lockCommunicationRow(tx *gorm.DB, strength string) *gorm.DB {
 	if tx.Dialector.Name() == "postgres" {

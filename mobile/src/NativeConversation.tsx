@@ -241,7 +241,8 @@ export default function NativeConversation() {
     !conversation ||
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
-    !!conversation.archived;
+    !!conversation.archived ||
+    !!conversation.postingBlocked;
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
     if (created) {
       const dependencies = [
@@ -885,7 +886,9 @@ export default function NativeConversation() {
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
-                  : "You have read-only access."}
+                  : conversation.postingBlocked
+                    ? "Messaging and calls are unavailable in this conversation."
+                    : "You have read-only access."}
               </Text>
             ) : (
               <NativeComposer

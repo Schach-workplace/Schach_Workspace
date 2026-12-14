@@ -117,7 +117,11 @@ function ConnectView({
   const me = chat.members.find((m) => m.userId === data.me.id);
   const conversation = chat.conversation;
   const disabled =
-    data.me.role === 'viewer' || !conversation || conversation.archived || me?.role === 'viewer';
+    data.me.role === 'viewer' ||
+    !conversation ||
+    conversation.archived ||
+    conversation.postingBlocked ||
+    me?.role === 'viewer';
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -754,7 +758,7 @@ function ConnectView({
                                 <a
                                   className="connect-file"
                                   key={id}
-                                  href={`${import.meta.env.VITE_API_URL ?? ''}/api/companies/${workspace.companyId}/conversations/${chat.selected}/media/${id}/download`}
+                                  href={`${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api/companies/${workspace.companyId}/conversations/${chat.selected}/media/${id}/download`}
                                 >
                                   <FileDown size={17} />
                                   Download attachment
@@ -823,7 +827,9 @@ function ConnectView({
                   <LockKeyhole size={16} />
                   {conversation.archived
                     ? 'This conversation is archived. Reopen it in details to send messages.'
-                    : 'You have read-only access to this conversation.'}
+                    : conversation.postingBlocked
+                      ? 'Messaging and calls are unavailable in this conversation.'
+                      : 'You have read-only access to this conversation.'}
                 </p>
               ) : (
                 <>

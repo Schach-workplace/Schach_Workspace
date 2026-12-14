@@ -40,6 +40,8 @@ import { client, NativeApiError, type Session } from "./client";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
+  postingBlocked?: boolean;
+  blockedByYou?: boolean;
   public: boolean;
   id: string;
   title: string;

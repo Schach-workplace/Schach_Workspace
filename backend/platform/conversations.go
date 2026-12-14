@@ -169,9 +169,24 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 			for _, peer := range peers {
 				peerByConversation[peer.ConversationID] = peer.UserID
 			}
+			var blocks []CommunicationBlock
+			if e := tx.Where("company_id=? AND (user_id=? OR blocked_user_id=?)", a.CompanyID, a.UserID, a.UserID).Find(&blocks).Error; e != nil {
+				return e
+			}
+			blockedPeers := map[string]bool{}
+			ownBlocks := map[string]bool{}
+			for _, block := range blocks {
+				if block.UserID == a.UserID {
+					blockedPeers[block.BlockedUserID], ownBlocks[block.BlockedUserID] = true, true
+				} else {
+					blockedPeers[block.UserID] = true
+				}
+			}
 			for i := range rows {
 				if peerID := peerByConversation[rows[i].ID]; peerID != "" {
 					a.projectDMPeer(&rows[i], peerID)
+					rows[i].PostingBlocked = blockedPeers[peerID]
+					rows[i].BlockedByYou = ownBlocks[peerID]
 				}
 			}
 		}
@@ -196,6 +211,8 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if c.Kind == "dm" {
+			c.PostingBlocked = a.Blocked
+			c.BlockedByYou = a.BlockedByViewer
 			for _, member := range members {
 				if member.UserID != a.UserID {
 					a.projectDMPeer(&c, member.UserID)
