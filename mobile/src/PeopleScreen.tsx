@@ -136,6 +136,17 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
                     title="Invite by email"
                     onPress={() => setInviting(true)}
                   />
+                  {w.work?.peopleBulkImportEnabled && (
+                    <Action
+                      title="Bulk import"
+                      onPress={() =>
+                        router.push({
+                          pathname: "/people/import",
+                          params: { company: w.company },
+                        })
+                      }
+                    />
+                  )}
                   <Action
                     title="Onboarding presets"
                     onPress={() =>

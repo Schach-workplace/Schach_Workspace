@@ -41,6 +41,25 @@ Leadership (founder, CEO, admin) can invite by email from People → Invite by e
 
 Acceptance takes the People lock order (Company, sessions, memberships, users) and re-checks that the inviter is still an active leader able to grant the role; otherwise it returns 409 `invitation_authority_changed`. Links expire after 14 days and store only the token's SHA-256. Acceptance, declines, withdrawals and sends are recorded in company activity.
 
+## Bulk CSV import
+
+Set `PEOPLE_BULK_IMPORT_ENABLED=true` in the backend environment to show **People → Bulk import** for company leadership. The flag defaults to `false`. Docker Compose passes it from the project `.env` file into the app container. Recreate the app container after changing it, using the same Compose files as the running deployment. A standalone or Encore process needs a restart with the updated environment. No database migration is required.
+
+In the native app, open **More → People → Bulk import**. Use the system file picker to choose each CSV. The template actions open the device share sheet. The native app uses the same company capability, preview and confirmation endpoints as the website.
+
+Download the templates in the dialog and upload either file or both. Use UTF-8 CSV with a combined limit of 200 data rows and 256 KiB.
+
+| File | Required column | Optional columns |
+| --- | --- | --- |
+| Departments | `department_name` | `description`, `color` (six-digit hex) |
+| Employees | `email` | `department_name`, `role`, `title`, `weekly_capacity` |
+
+Department names are matched case-insensitively in the current company. An ambiguous name requires correction. A blank employee role defaults to `member`, and a blank weekly capacity defaults to 40 hours. Supported role codes are `founder`, `ceo`, `admin`, `head`, `manager`, `finance`, `member`, and `viewer`, subject to the sender's rank. Assign department heads and reporting managers in People after the employees have joined.
+
+The preview shows new departments, matched departments, queued invitation candidates, existing memberships, and pending or expired invitations. Use the existing edit, rejoin, and resend actions for those records. Each successful confirmation saves new departments, invitations, and queued emails together. Employee invitations require configured email delivery, and a company can submit up to three invitation batches per 15 minutes per app instance. Employees become members when they accept.
+
+The endpoints are `POST /api/companies/{cid}/people/import/preview` with `departmentsCsv` and `employeesCsv`, and `POST /api/companies/{cid}/people/import/apply` with the same files plus the returned `previewKey` and a client-generated `retryKey`. The server revalidates the preview on confirmation. Retrying the same confirmed request returns the original counts.
+
 Onboarding never automatically invites someone into private conversations. Its generated tasks go through the existing template/task engine, including independent review, exact commitments, checklists, facts, notifications and attention. Company departure reuses task, project, milestone, goal, department and attention validation/commit helpers inside one transaction. Accepted tasks and milestones, original task deadlines, measured goal facts, finance amounts and recorded financial actors remain unchanged. Goal handover changes metadata ownership once and does not transfer personal reminder preferences.
 
 An in-review milestone requires a separate authorized human `request_changes` action before a fresh departure preview. Open private review obligations remain blockers even if archived or past due. The People API introduces no private decision close/reviewer-transfer operation. Expense handover transfers or explicitly retains an already-current eligible independent reviewer route; it does not approve or pay an expense. Reporting-manager removal is an explicit reviewed choice.

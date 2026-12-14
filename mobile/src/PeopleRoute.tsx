@@ -5,6 +5,7 @@ import { Text } from "react-native";
 import { useWorkspace } from "./Workspace";
 import PeopleScreen from "./PeopleScreen";
 import PeopleOnboarding from "./PeopleOnboarding";
+import PeopleBulkImport from "./PeopleBulkImport";
 import PeoplePresetEditor from "./PeoplePresetEditor";
 import AccessReview from "./AccessReview";
 import DepartureHandover from "./DepartureHandover";
@@ -13,7 +14,13 @@ export default function PeopleRoute({
   flow,
 }: {
   flow:
-    "directory" | "person" | "onboard" | "presets" | "reviews" | "departure";
+    | "directory"
+    | "person"
+    | "onboard"
+    | "presets"
+    | "reviews"
+    | "departure"
+    | "import";
 }) {
   const w = useWorkspace();
   const [actor, setActor] = useState("");
@@ -33,7 +40,10 @@ export default function PeopleRoute({
     ":" +
     w.session.user.id +
     ":" +
-    client.generation +
+    // The system document picker advances the transport generation when it
+    // backgrounds the app. This route owns only authored files during that
+    // check. Company, actor and policy changes still retire the screen.
+    (flow === "import" ? w.policyEpoch : client.generation) +
     ":" +
     currentActor +
     ":" +
@@ -41,6 +51,8 @@ export default function PeopleRoute({
   switch (flow) {
     case "onboard":
       return <PeopleOnboarding key={key} />;
+    case "import":
+      return <PeopleBulkImport key={key} />;
     case "presets":
       return <PeoplePresetEditor key={key} />;
     case "reviews":

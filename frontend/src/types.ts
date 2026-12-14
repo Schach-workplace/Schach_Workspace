@@ -188,6 +188,7 @@ export interface Session {
   companies: Company[];
 }
 export interface WorkspaceData {
+  peopleBulkImportEnabled?: boolean;
   readBasis?: string;
   company: Company;
   me: Person;

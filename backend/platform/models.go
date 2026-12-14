@@ -232,4 +232,6 @@ type WorkspaceData struct {
 	Budgets           []Budget          `json:"budgets"`
 	Expenses          []Expense         `json:"expenses"`
 	FinanceEvents     []FinanceEvent    `json:"financeEvents"`
+
+	PeopleBulkImportEnabled bool `json:"peopleBulkImportEnabled,omitempty"`
 }

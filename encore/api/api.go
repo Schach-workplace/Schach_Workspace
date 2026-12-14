@@ -106,6 +106,7 @@ func initService() (*Service, error) {
 		}
 	}
 	options := platform.Options{AllowedOrigins: cfg.AllowedOrigins, SecureCookies: cfg.SecureCookies, SessionHours: cfg.SessionHours, ReportQuestionsEnabled: os.Getenv("REPORT_QUESTIONS_ENABLED") == "true"}
+	options.PeopleBulkImportEnabled = os.Getenv("PEOPLE_BULK_IMPORT_ENABLED") == "true"
 	if err := platform.ConfigurePeopleCredentialRetry(&options); err != nil {
 		return nil, err
 	}

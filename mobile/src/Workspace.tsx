@@ -165,6 +165,7 @@ export interface WorkCompany {
   fiscalYearStartMonth?: number;
 }
 export interface WorkData {
+  peopleBulkImportEnabled?: boolean;
   readBasis?: string;
   tasks: WorkTask[];
   people: Person[];

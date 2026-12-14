@@ -49,6 +49,7 @@ All implementation names in this table refer to `mobile/src`.
 | [`/people`](../../mobile/src/app/people/index.tsx) | `PeopleRoute`, `PeopleScreen`, `InviteSheet` | Search company directory, open a person, leadership entry to invite, onboard, presets and review. |
 | [`/people/[id]`](../../mobile/src/app/people/%5Bid%5D.tsx) | `PeopleRoute`, `PeopleScreen`, `PeopleMembershipEditor`, `DirectCompanyRevocation` | Person and membership, versioned edit/preview, departure or direct revoke where authorized. |
 | [`/people/onboard`](../../mobile/src/app/people/onboard.tsx) | `PeopleRoute`, `PeopleOnboarding` | Create/link person, access and starter work preview, confirm, result and retry. |
+| [`/people/import`](../../mobile/src/app/people/import.tsx) | `PeopleRoute`, `PeopleBulkImport` | Flag-gated department and employee CSV picker, templates, row validation, confirmation and retry. |
 | [`/people/presets`](../../mobile/src/app/people/presets.tsx) | `PeopleRoute`, `PeoplePresetEditor` | Onboarding preset list, draft, review, versioned save/archive. |
 | [`/people/reviews`](../../mobile/src/app/people/reviews.tsx) | `PeopleRoute`, `AccessReview` | Access review queue, membership decision, historical review, current authority refresh. |
 | [`/people/departure/[id]`](../../mobile/src/app/people/departure/%5Bid%5D.tsx) | `PeopleRoute`, `DepartureHandover` | Impact, authorized replacements, plan, decision, result and frozen retry. |
@@ -100,3 +101,7 @@ Role names and business authority come from the [permissions layer](../../backen
 - [`KeyboardFrame`](../../mobile/src/KeyboardFrame.tsx), [`DeadlinePicker`](../../mobile/src/DeadlinePicker.tsx), [`CallRuntime`](../../mobile/src/CallRuntime.tsx), [`Calls`](../../mobile/src/Calls.tsx), [`Workspace`](../../mobile/src/Workspace.tsx) and [`confirmAction.web`](../../mobile/src/confirmAction.web.ts) implement platform-specific branches. Native keyboard measurement, touch and focus, Android back, iOS modal gestures, dynamic text and real OS permissions need actual platform evidence.
 
 Scope excludes the browser-only administration, checkout, booking and real payment execution that the native route tree does not contain. The finance route records an already completed external payment under a reviewed decision.
+
+## Bulk import device check
+
+On 14 December 2026, a Moto Edge 70 Fusion running Android 17 opened Bulk import in Expo Go against an isolated PostgreSQL 18 workspace. The Android share sheet showed the department template, and both picked CSVs stayed selected after the Files app returned control. The invalid preview listed employee rows 2 and 3 and saved zero rows. Confirming the corrected files created two departments and queued two invitations. PostgreSQL verified the linked departments, roles, titles, weekly capacity and delivery to the local SMTP receiver. Reopening the same files showed existing departments and pending invitations, with confirmation unavailable. Physical iOS remains unverified.

@@ -12,6 +12,46 @@
   min-width: 0;
 }
 
+.people-import-files {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.people-import-files input {
+  width: 100%;
+  min-width: 0;
+}
+
+.people-import-files .button {
+  white-space: normal;
+}
+
+@media (max-width: 600px) {
+  .people-import-files {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.people-import-review {
+  max-height: 42dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  padding-inline-end: 8px;
+}
+
+.people-import-review ul {
+  padding: 0;
+  list-style: none;
+}
+
+.people-import-review li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border, #e4e7ec);
+}
+
 @media (max-width: 700px) {
   .dialog-content .invite-panel {
     grid-template-columns: minmax(0, 1fr);

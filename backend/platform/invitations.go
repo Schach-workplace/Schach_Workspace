@@ -94,6 +94,25 @@ func (s *Server) queueInvitationEmail(tx *gorm.DB, r *http.Request, inv CompanyI
 	return s.enqueueEmail(tx, EmailMessage{To: inv.Email, Subject: "You're invited to join " + company.Name + " on Schach Workspace", Body: body}, invitationTTL)
 }
 
+func (s *Server) persistCompanyInvitation(tx *gorm.DB, r *http.Request, a *access, member Membership, email string, now time.Time) (CompanyInvitation, error) {
+	token, hash, e := newInvitationToken()
+	if e != nil {
+		return CompanyInvitation{}, e
+	}
+	inv := CompanyInvitation{
+		ID: newID("inv"), CompanyID: a.Company.ID, Email: email,
+		Role: member.Role, DepartmentID: member.DepartmentID, Title: member.Title, CapacityHours: member.CapacityHours,
+		InvitedBy: a.User.ID, TokenHash: hash, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(invitationTTL),
+	}
+	if e = tx.Create(&inv).Error; e != nil {
+		return inv, e
+	}
+	if e = s.queueInvitationEmail(tx, r, inv, a.Company, a.User, token); e != nil {
+		return inv, e
+	}
+	return inv, audit(tx, a.Company.ID, "", a.User.ID, "invitation_sent", "Invitation sent to "+email+" as "+roleLabel(inv.Role)+".")
+}
+
 type invitationView struct {
 	ID            string     `json:"id"`
 	Email         string     `json:"email"`
@@ -207,7 +226,8 @@ func (s *Server) createCompanyInvitation(w http.ResponseWriter, r *http.Request)
 		if !canGrantRole(a.Member, input.Role) {
 			return denied()
 		}
-		if e := validateMember(tx, a, Membership{UserID: "invitation", Role: input.Role, DepartmentID: input.DepartmentID, Title: title, CapacityHours: capacity}); e != nil {
+		member := Membership{UserID: "invitation", Role: input.Role, DepartmentID: input.DepartmentID, Title: title, CapacityHours: capacity}
+		if e := validateMember(tx, a, member); e != nil {
 			return e
 		}
 		var existing User
@@ -225,18 +245,9 @@ func (s *Server) createCompanyInvitation(w http.ResponseWriter, r *http.Request)
 		if e := tx.Model(&CompanyInvitation{}).Where("company_id=? AND email=? AND status=?", a.Company.ID, email, "pending").Updates(map[string]any{"status": "revoked", "responded_at": now}).Error; e != nil {
 			return e
 		}
-		token, hash, e := newInvitationToken()
-		if e != nil {
-			return e
-		}
-		inv = CompanyInvitation{ID: newID("inv"), CompanyID: a.Company.ID, Email: email, Role: input.Role, DepartmentID: input.DepartmentID, Title: title, CapacityHours: capacity, InvitedBy: a.User.ID, TokenHash: hash, Status: "pending", CreatedAt: now, ExpiresAt: now.Add(invitationTTL)}
-		if e := tx.Create(&inv).Error; e != nil {
-			return e
-		}
-		if e := s.queueInvitationEmail(tx, r, inv, a.Company, a.User, token); e != nil {
-			return e
-		}
-		return audit(tx, a.Company.ID, "", a.User.ID, "invitation_sent", "Invitation sent to "+email+" as "+roleLabel(inv.Role)+".")
+		var e error
+		inv, e = s.persistCompanyInvitation(tx, r, a, member, email, now)
+		return e
 	})
 	if e != nil {
 		return e

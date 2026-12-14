@@ -1,0 +1,257 @@
+import { useState } from 'react';
+import {
+  peopleImportEmployeeActions as employeeActions,
+  peopleImportMaxBytes,
+  peopleImportTemplates as templates,
+  type PeopleImportPreview as ImportPreview,
+  type PeopleImportResult as ImportResult,
+} from '../../../shared/people/bulkImport';
+import { workspaceRoleLabels } from '../../../shared/workspaceNavigation';
+import { ApiError, request } from '../data/api';
+import { usePeopleMutation, usePeopleResult } from '../data/people';
+import { useWorkspace } from '../store';
+import { downloadText, ErrorMessage, Field, Modal } from './UI';
+
+export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
+  const workspace = useWorkspace();
+  const action = usePeopleMutation('people-bulk-import');
+  const [departments, setDepartments] = useState<File>();
+  const [employees, setEmployees] = useState<File>();
+  const [review, setReview] = useState<{ preview: ImportPreview; files: Record<string, string> }>();
+  const [result, setResult] = usePeopleResult<ImportResult>();
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState('');
+  const unknown = action.attempt?.state === 'unknown';
+  const busy = reading || action.busy;
+  const preview = review?.preview;
+  const createCount = preview?.departments.filter((row) => !row.existingId).length ?? 0;
+  const inviteCount = preview?.employees.filter((row) => row.action === 'invite').length ?? 0;
+
+  function clearReview() {
+    setReview(undefined);
+    setError('');
+  }
+
+  async function inspect() {
+    clearReview();
+    setReading(true);
+    try {
+      if ((departments?.size ?? 0) + (employees?.size ?? 0) > peopleImportMaxBytes)
+        throw Error('The combined CSV files must be no larger than 256 KiB.');
+      const decoder = new TextDecoder('utf-8', { fatal: true });
+      const files = {
+        departmentsCsv: departments ? decoder.decode(await departments.arrayBuffer()) : '',
+        employeesCsv: employees ? decoder.decode(await employees.arrayBuffer()) : '',
+      };
+      const preview = await request<ImportPreview>(
+        `/companies/${encodeURIComponent(workspace.companyId)}/people/import/preview`,
+        { method: 'POST', body: files },
+      );
+      setReview({ preview, files });
+    } catch (e) {
+      setError(
+        e instanceof TypeError
+          ? 'Save the files as UTF-8 CSV and try again.'
+          : (e as Error).message,
+      );
+    } finally {
+      setReading(false);
+    }
+  }
+
+  async function apply() {
+    const payload =
+      action.attempt?.payload ??
+      (preview?.previewKey && review
+        ? { ...review.files, previewKey: preview.previewKey }
+        : undefined);
+    if (!payload) return;
+    setError('');
+    try {
+      await action.execute<ImportResult>('/people/import/apply', payload, 'POST', (saved) => {
+        setResult(saved);
+        setReview(undefined);
+        setDepartments(undefined);
+        setEmployees(undefined);
+      });
+    } catch (e) {
+      if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
+        action.abandon();
+        if (e.code === 'people_import_stale' || e.code === 'version_conflict') setReview(undefined);
+      }
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      wide
+      title="Bulk import"
+      description="Upload departments, employees, or both. Review the changes before confirming."
+      onClose={() => {
+        if (!action.busy) onClose();
+      }}
+    >
+      <div className="entity-form people-form">
+        {result ? (
+          <>
+            <p role="status">
+              Import complete. Departments created: {result.departmentsCreated}. Employee
+              invitations queued: {result.invitationsQueued}.
+            </p>
+            <div className="form-actions">
+              <button type="button" className="button button-primary" onClick={onClose}>
+                Done
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {unknown ? (
+              <p role="status">
+                The import result is unknown. Retry the same submission to check its outcome.
+              </p>
+            ) : (
+              <>
+                <div className="people-import-files">
+                  <div>
+                    <Field label="Departments CSV">
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        disabled={busy}
+                        onChange={(event) => {
+                          setDepartments(event.target.files?.[0]);
+                          clearReview();
+                        }}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => downloadText('departments.csv', templates.departments)}
+                    >
+                      Download departments template
+                    </button>
+                  </div>
+                  <div>
+                    <Field label="Employees CSV">
+                      <input
+                        type="file"
+                        accept=".csv,text/csv"
+                        disabled={busy}
+                        onChange={(event) => {
+                          setEmployees(event.target.files?.[0]);
+                          clearReview();
+                        }}
+                      />
+                    </Field>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      onClick={() => downloadText('employees.csv', templates.employees)}
+                    >
+                      Download employees template
+                    </button>
+                  </div>
+                </div>
+                <p className="muted">
+                  Use UTF-8 CSV with up to 200 rows in total. A blank role uses Member and a blank
+                  weekly capacity uses 40 hours. Employees join after accepting an email invitation.
+                </p>
+                {preview && (
+                  <section
+                    aria-label="Import preview"
+                    className="people-import-review"
+                    tabIndex={0}
+                  >
+                    <h3>Import preview</h3>
+                    {preview.issues.length > 0 && (
+                      <ul aria-label="Rows to correct">
+                        {preview.issues.map((issue, index) => (
+                          <li key={index}>
+                            <strong>
+                              {issue.file === 'departments' ? 'Departments' : 'Employees'} row{' '}
+                              {issue.row}
+                            </strong>
+                            <span>{issue.message}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {(createCount > 0 || inviteCount > 0) && (
+                      <p role="status">
+                        Departments to create: {createCount}. Invitations to queue: {inviteCount}.
+                      </p>
+                    )}
+                    {preview.previewKey && createCount + inviteCount === 0 && (
+                      <p role="status">
+                        There are no new departments or invitations in these files.
+                      </p>
+                    )}
+                    {preview.departments.length > 0 && (
+                      <ul aria-label="Departments in this import">
+                        {preview.departments.map((row) => (
+                          <li key={row.row}>
+                            <strong>{row.name}</strong>
+                            <span>
+                              {row.existingId
+                                ? 'Use existing department'
+                                : `Create department · ${row.color}`}
+                              {!row.existingId && row.description && ` · ${row.description}`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {preview.employees.length > 0 && (
+                      <ul aria-label="Employees in this import">
+                        {preview.employees.map((row) => (
+                          <li key={row.row}>
+                            <strong>{row.email}</strong>
+                            <span>{employeeActions[row.action]}</span>
+                            {row.action === 'invite' && (
+                              <span>
+                                {workspaceRoleLabels[row.role]} ·{' '}
+                                {row.department || 'No department'} · {row.capacity} hours/week
+                                {row.title && ` · ${row.title}`}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                )}
+              </>
+            )}
+            <ErrorMessage error={error} />
+            <div className="form-actions">
+              {!unknown && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy || workspace.authorizing || (!departments && !employees)}
+                  onClick={() => void inspect()}
+                >
+                  {reading ? 'Reviewing…' : 'Preview import'}
+                </button>
+              )}
+              {(unknown || (preview?.previewKey && createCount + inviteCount > 0)) && (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={busy || workspace.authorizing}
+                  onClick={() => void apply()}
+                >
+                  {action.busy ? 'Saving…' : unknown ? 'Retry import' : 'Confirm import'}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </Modal>
+  );
+}

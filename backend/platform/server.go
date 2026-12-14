@@ -22,6 +22,7 @@ import (
 )
 
 type Options struct {
+	PeopleBulkImportEnabled          bool
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
@@ -86,6 +87,7 @@ type Server struct {
 	resetEmails      *attemptLimiter
 	inviteActors     *attemptLimiter
 	inviteAddresses  *attemptLimiter
+	peopleImports    *attemptLimiter
 }
 type apiError struct {
 	Status  int
@@ -203,6 +205,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 		}
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
+	s.peopleImports = newAttemptLimiter(3)
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -308,6 +311,8 @@ func (s *Server) routes() {
 	s.route("POST /api/companies/{cid}/departments", s.saveDepartment)
 	s.route("PATCH /api/companies/{cid}/departments/{id}", s.saveDepartment)
 	s.route("POST /api/companies/{cid}/people", s.addPerson)
+	s.route("POST /api/companies/{cid}/people/import/preview", s.previewPeopleImport)
+	s.route("POST /api/companies/{cid}/people/import/apply", s.applyPeopleImport)
 	s.route("PATCH /api/companies/{cid}/people/{id}", s.patchPerson)
 	s.route("POST /api/companies/{cid}/projects", s.saveProject)
 	s.route("PATCH /api/companies/{cid}/projects/{id}", s.saveProject)

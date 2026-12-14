@@ -28,6 +28,7 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 		return e
 	}
 	d := WorkspaceData{ReadBasis: accessBasis(a), Company: a.Company, Me: person(a.User, a.Member, a.Company.PermissionEpoch), Departments: []Department{}, People: []Person{}, Projects: []Project{}, Tasks: []Task{}, Goals: []Goal{}, Activities: []Activity{}, Notifications: []Notification{}}
+	d.PeopleBulkImportEnabled = s.opts.PeopleBulkImportEnabled && leadership(a.Member.Role)
 	db := s.db.WithContext(r.Context())
 	var tasks []Task
 	taskQuery := db.Where("company_id = ?", a.Company.ID)

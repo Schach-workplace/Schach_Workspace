@@ -6,6 +6,7 @@ import '../styles/people.css';
 import {
   ArrowRight,
   Building2,
+  FileUp,
   GitBranch,
   Mail,
   Pencil,
@@ -19,6 +20,7 @@ import { useWorkspace } from '../store';
 import type { Department, Person, TaskFilters, View } from '../types';
 import EntityForm, { type EntityKind } from '../components/EntityForm';
 import { InvitePeoplePanel } from '../components/Invitations';
+import PeopleBulkImport from '../components/PeopleBulkImport';
 import {
   Avatar,
   canAdmin,
@@ -39,6 +41,7 @@ export default function Organization({
   const data = workspace!;
   const [tab, setTab] = useState('people');
   const [inviting, setInviting] = useState(false);
+  const [importCompany, setImportCompany] = useState('');
   const openPeople = usePeopleTools();
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -54,6 +57,7 @@ export default function Organization({
       (active === 'all' || p.active === (active === 'active')),
   );
   const admin = canAdmin(data);
+  const canImport = admin && mode === 'api' && data.peopleBulkImportEnabled;
   return (
     <div className="page-content">
       {mode === 'demo' && (
@@ -123,6 +127,15 @@ export default function Organization({
         </div>
         {admin && (
           <div className="people-toolbar-actions">
+            {canImport && (
+              <button
+                className="button button-secondary"
+                onClick={() => setImportCompany(data.company.id)}
+              >
+                <FileUp size={15} />
+                Bulk import
+              </button>
+            )}
             <button className="button button-secondary" onClick={() => setInviting(true)}>
               <Mail size={15} />
               Invite by email
@@ -394,6 +407,9 @@ export default function Organization({
             })}
           </div>
         </div>
+      )}
+      {canImport && importCompany === data.company.id && (
+        <PeopleBulkImport key={importCompany} onClose={() => setImportCompany('')} />
       )}
       {inviting && (
         <Modal

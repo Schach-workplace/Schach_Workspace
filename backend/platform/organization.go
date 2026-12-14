@@ -181,6 +181,17 @@ func departmentExists(db *gorm.DB, cid, id string) bool {
 	var n int64
 	return db.Model(&Department{}).Where("id = ? AND company_id = ?", id, cid).Count(&n).Error == nil && n == 1
 }
+
+func validateDepartmentDetails(d Department) error {
+	if !clean(d.Name, 120) || len(d.Description) > 4000 {
+		return invalid("Department name is required (up to 120 characters); description allows 4,000.")
+	}
+	if !colorPattern.MatchString(d.Color) {
+		return invalid("Use a six-digit hex color.")
+	}
+	return nil
+}
+
 func (s *Server) saveDepartment(w http.ResponseWriter, r *http.Request) error {
 	a, e := s.access(r)
 	if e != nil {
@@ -218,11 +229,8 @@ func (s *Server) saveDepartment(w http.ResponseWriter, r *http.Request) error {
 		if e := applyFields(f, &d); e != nil {
 			return e
 		}
-		if !clean(d.Name, 120) || len(d.Description) > 4000 {
-			return invalid("Department name is required (up to 120 characters); description allows 4,000.")
-		}
-		if !colorPattern.MatchString(d.Color) {
-			return invalid("Use a six-digit hex color.")
+		if e := validateDepartmentDetails(d); e != nil {
+			return e
 		}
 		if d.HeadID != "" && !a.activeUser(d.HeadID) {
 			return invalid("Department head must be an active member of this company.")
