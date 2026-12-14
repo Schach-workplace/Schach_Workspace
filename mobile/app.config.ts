@@ -124,6 +124,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     "expo-sharing",
     "expo-asset",
+    "expo-image",
     "./plugins/withCallService",
     "@react-native-community/datetimepicker",
     [

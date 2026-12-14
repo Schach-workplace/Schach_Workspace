@@ -1,0 +1,124 @@
+import { Image } from "expo-image";
+import { useEffect } from "react";
+import { BackHandler, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Animated, { FadeIn, FadeInUp, ReduceMotion } from "react-native-reanimated";
+import { SafeAreaView } from "react-native-safe-area-context";
+import logo from "../assets/schach-logo.webp";
+import illustration from "../assets/schach_workspace_orange_charcoal.svg";
+import { Action } from "./ConnectUI";
+import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
+
+const illustrationEntrance = FadeInUp.duration(420)
+  .withInitialValues({ opacity: 0, transform: [{ translateY: 12 }] })
+  .reduceMotion(ReduceMotion.System);
+const copyEntrance = FadeIn.duration(280).delay(90).reduceMotion(ReduceMotion.System);
+const actionEntrance = FadeIn.duration(240).delay(140).reduceMotion(ReduceMotion.System);
+
+export default function WelcomeScreen({ onContinue }: { onContinue: () => void }) {
+  const { height } = useWindowDimensions();
+
+  useEffect(() => {
+    const back = BackHandler.addEventListener("hardwareBackPress", () => {
+      onContinue();
+      return true;
+    });
+    return () => back.remove();
+  }, [onContinue]);
+
+  return (
+    <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen]} accessibilityViewIsModal>
+      <ScrollView contentContainerStyle={styles.body}>
+        <View style={styles.content}>
+          <View style={styles.brand}>
+            <View style={styles.logoPlate}>
+              <Image
+                source={logo}
+                style={styles.logo}
+                contentFit="contain"
+                accessible
+                accessibilityLabel="Schach Engineers"
+              />
+            </View>
+            <Text style={styles.name}>Schach Workspace</Text>
+          </View>
+
+          <Animated.View entering={illustrationEntrance} style={styles.artwork}>
+            <Image
+              source={illustration}
+              style={[styles.illustration, { maxWidth: Math.min(520, height * 0.62) }]}
+              contentFit="contain"
+              accessible
+              accessibilityLabel="Engineering, construction and manufacturing teams around a digital work report"
+              testID="workspace-welcome-illustration"
+            />
+          </Animated.View>
+
+          <Animated.View entering={copyEntrance} style={styles.copy}>
+            <Text accessibilityRole="header" style={styles.headline}>
+              Engineering Excellence. Everyday Progress.
+            </Text>
+            <Text style={styles.support}>
+              Report your work, track progress and stay connected across teams, projects and operations.
+            </Text>
+          </Animated.View>
+
+          <Animated.View entering={actionEntrance} style={styles.action}>
+            <Action
+              title="Get Started"
+              primary
+              centered
+              style={styles.button}
+              testID="workspace-get-started"
+              onPress={onContinue}
+            />
+          </Animated.View>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { backgroundColor: colors.canvas },
+  body: { flexGrow: 1, justifyContent: "center", padding: metrics.gutter },
+  content: {
+    width: "100%",
+    maxWidth: metrics.maxForm,
+    alignSelf: "center",
+    alignItems: "center",
+    gap: space.lg,
+  },
+  brand: { alignItems: "center", gap: space.sm },
+  logoPlate: {
+    backgroundColor: colors.text,
+    borderRadius: metrics.radius,
+    paddingHorizontal: space.md,
+    paddingVertical: space.xs,
+  },
+  logo: { width: 112, height: 42 },
+  name: {
+    color: colors.text,
+    fontSize: typeScale.support,
+    lineHeight: leading.support,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  artwork: { width: "100%", alignItems: "center" },
+  illustration: { width: "100%", aspectRatio: 1200 / 820 },
+  copy: { width: "100%", maxWidth: 400, gap: space.sm },
+  headline: {
+    color: colors.text,
+    fontSize: typeScale.heading,
+    lineHeight: leading.heading,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  support: {
+    color: colors.secondary,
+    fontSize: typeScale.body,
+    lineHeight: leading.body,
+    textAlign: "center",
+  },
+  action: { width: "100%", maxWidth: 360, paddingTop: space.sm },
+  button: { minHeight: metrics.input },
+});

@@ -213,3 +213,11 @@ The Expo Web preview used the local QA backend. The header, scope picker, sugges
 On the Moto Edge 70 Fusion running Android 17 in Expo Go, the question field and Ask stayed aligned and above the keyboard while entering a draft. With Wi-Fi and mobile data disabled, the offline message appeared, Ask was visually disabled, and the draft stayed in the input. Restoring both radios re-enabled Ask. The same draft produced a response from the QA backend and opened its task source. Android Back closed the task source and returned to AI Chat.
 
 All 614 mobile tests passed, including the offline draft and retry regressions. Lint, typecheck and Android and iOS Hermes exports passed. Physical iOS was unavailable.
+
+## Schach Workspace welcome screen, 14 December 2026
+
+On the Moto Edge 70 Fusion running Android 17 with Expo Go 58.0.6, a cold launch showed the official logo, the original SVG and the **Get Started** button. The status bar and navigation gesture area stayed clear. **Get Started** revealed sign-in. Pressing Home and reopening the same app process showed Welcome again. Continuing returned to the same sign-in form and preserved its field value. The device check used a local QA server.
+
+The Expo Web fixture preview loaded the SVG at 320 × 580, 390 × 844, 768 × 1024 and 844 × 390. The image kept its 1200:820 aspect ratio and the 52-unit button was reachable at every size. Reduced motion was enabled in the preview, and continuing from Welcome on an authenticated Account link preserved that destination. The web fixture used test-only session storage.
+
+Mobile lint, TypeScript, 30 focused startup and navigation tests, and Android and iOS bundle exports passed. Both checked Maestro flow files parsed as YAML. The five unrelated full-suite import failures reproduced against the pre-change source. No physical iOS device was available.

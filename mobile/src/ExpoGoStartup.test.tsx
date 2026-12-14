@@ -9,6 +9,7 @@ const env = vi.hoisted(() => ({
   active: false,
   missingNativeCall: false,
   events: [] as string[],
+  appStateChange: undefined as ((state: string) => void) | undefined,
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
@@ -33,6 +34,10 @@ vi.mock("./Calls", () => {
   };
 });
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
+vi.mock("./WelcomeScreen", () => ({
+  default: ({ onContinue }: { onContinue: () => void }) =>
+    createElement("button", { onClick: onContinue }, "Get Started"),
+}));
 vi.mock("./client", () => ({ client: {} }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
@@ -52,6 +57,13 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
+  AppState: {
+    currentState: "active",
+    addEventListener: (_event: string, listener: (state: string) => void) => {
+      env.appStateChange = listener;
+      return { remove: () => { env.appStateChange = undefined; } };
+    },
+  },
   Platform: {
     get OS() {
       return env.platform;
@@ -94,6 +106,32 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
   expect(container.textContent).toContain("Workspace routes");
   expect(container.textContent).not.toContain("Native active call");
   expect(env.events).toEqual([]);
+});
+
+it("presents Welcome on launch and reopening while preserving the navigator", async () => {
+  env.go = true;
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  const navigator = [...container.querySelectorAll("div")].find(
+    (element) => element.textContent === "Workspace routes",
+  );
+  const action = container.querySelector("button");
+  expect(action?.textContent).toBe("Get Started");
+  expect(navigator).toBeDefined();
+  await act(async () => action?.click());
+  expect(container.contains(action)).toBe(false);
+  await act(async () => {
+    env.appStateChange?.("inactive");
+    env.appStateChange?.("active");
+  });
+  expect(container.querySelector("button")).toBeNull();
+  await act(async () => {
+    env.appStateChange?.("background");
+    env.appStateChange?.("inactive");
+    env.appStateChange?.("active");
+  });
+  expect(container.querySelector("button")?.textContent).toBe("Get Started");
+  expect(container.contains(navigator ?? null)).toBe(true);
 });
 
 it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {
