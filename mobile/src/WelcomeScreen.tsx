@@ -14,9 +14,35 @@ const illustrationEntrance = FadeInUp.duration(420)
 const copyEntrance = FadeIn.duration(280).delay(90).reduceMotion(ReduceMotion.System);
 const actionEntrance = FadeIn.duration(240).delay(140).reduceMotion(ReduceMotion.System);
 
-export default function WelcomeScreen({ onContinue, saving }: { onContinue: () => void; saving: boolean }) {
+function WorkspaceIllustration({ testID, onDisplay }: { testID: string; onDisplay?: () => void }) {
   const { height } = useWindowDimensions();
 
+  return (
+    <Image
+      source={illustration}
+      style={[styles.illustration, { maxWidth: Math.min(520, height * 0.62) }]}
+      contentFit="contain"
+      accessible
+      accessibilityLabel="Engineering, construction and manufacturing teams around a digital work report"
+      testID={testID}
+      onDisplay={onDisplay}
+    />
+  );
+}
+
+export function StartupIllustration({ onDisplay }: { onDisplay: () => void }) {
+  return (
+    <SafeAreaView style={[StyleSheet.absoluteFill, styles.screen, styles.startup]} accessibilityViewIsModal>
+      <WorkspaceIllustration testID="workspace-startup-illustration" onDisplay={onDisplay} />
+      <View style={styles.copy}>
+        <Text accessibilityRole="header" style={styles.headline}>Schach Workplace</Text>
+        <Text style={styles.support}>Build better, every day.</Text>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+export default function WelcomeScreen({ onContinue, saving }: { onContinue: () => void; saving: boolean }) {
   useEffect(() => {
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
       if (!saving) BackHandler.exitApp();
@@ -43,14 +69,7 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
           </View>
 
           <Animated.View entering={illustrationEntrance} style={styles.artwork}>
-            <Image
-              source={illustration}
-              style={[styles.illustration, { maxWidth: Math.min(520, height * 0.62) }]}
-              contentFit="contain"
-              accessible
-              accessibilityLabel="Engineering, construction and manufacturing teams around a digital work report"
-              testID="workspace-welcome-illustration"
-            />
+            <WorkspaceIllustration testID="workspace-welcome-illustration" />
           </Animated.View>
 
           <Animated.View entering={copyEntrance} style={styles.copy}>
@@ -81,6 +100,7 @@ export default function WelcomeScreen({ onContinue, saving }: { onContinue: () =
 
 const styles = StyleSheet.create({
   screen: { backgroundColor: colors.canvas },
+  startup: { alignItems: "center", justifyContent: "center", padding: metrics.gutter, gap: space.lg },
   body: { flexGrow: 1, justifyContent: "center", padding: metrics.gutter },
   content: {
     width: "100%",

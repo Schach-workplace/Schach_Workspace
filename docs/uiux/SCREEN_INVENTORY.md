@@ -59,6 +59,8 @@ All implementation names in this table refer to `mobile/src`.
 
 [Welcome](../../mobile/src/WelcomeScreen.tsx) presents the official Schach Engineers logo, the local engineering illustration, a headline, supporting text and **Get Started**. The artwork and controls honor reduced motion. Session restoration and link routing continue while Welcome is visible.
 
+After Welcome is completed, a cold launch with a restored session shows the illustration, **Schach Workplace** and **Build better, every day.** The startup screen reveals the resolved route 4.5 seconds after the illustration renders. A signed-out launch or a return from the background continues directly to its usual screen.
+
 The baseline has **56 `Sheet` call sites**, one app-owned `Modal` primitive and five direct `Alert.alert` call sites, including the shared coordinator. These are definition counts. A parameterized purpose or multiple repeated invocations can appear as more than one presentation at runtime.
 
 | Area | Embedded surfaces and source dependencies |

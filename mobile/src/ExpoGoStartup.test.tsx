@@ -7,9 +7,11 @@ const env = vi.hoisted(() => ({
   go: true,
   platform: "android",
   active: false,
+  signedIn: true,
   missingNativeCall: false,
   events: [] as string[],
   stored: new Map<string, string>(),
+  onStartupImageDisplay: undefined as (() => void) | undefined,
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => env.go }));
 vi.mock("expo-secure-store", () => ({
@@ -41,12 +43,20 @@ vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
 vi.mock("./WelcomeScreen", () => ({
   default: ({ onContinue }: { onContinue: () => void }) =>
     createElement("button", { onClick: onContinue }, "Get Started"),
+  StartupIllustration: ({ onDisplay }: { onDisplay: () => void }) => {
+    useEffect(() => {
+      env.onStartupImageDisplay = onDisplay;
+      return () => { env.onStartupImageDisplay = undefined; };
+    }, [onDisplay]);
+    return createElement("div", { "data-testid": "startup-illustration" });
+  },
 }));
 vi.mock("./client", () => ({ client: {} }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     call: env.active ? { id: "call" } : null,
-    session: { user: { id: "person" }, companies: [{ id: "company" }] },
+    session: env.signedIn ? { user: { id: "person" }, companies: [{ id: "company" }] } : null,
+    restoring: false,
   }),
   WorkspaceProvider: ({ children }: { children: ReactNode }) => children,
   Page: ({ children }: { children: ReactNode }) =>
@@ -75,9 +85,11 @@ vi.mock("react-native", () => ({
 let cleanup = async () => {};
 afterEach(async () => {
   await cleanup();
+  vi.useRealTimers();
   vi.resetModules();
   env.events = [];
   env.active = false;
+  env.signedIn = true;
   env.platform = "android";
   env.missingNativeCall = false;
   env.stored.clear();
@@ -92,7 +104,7 @@ async function render(Component: React.ComponentType) {
   };
   await act(async () => {
     root.render(createElement(Component));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    if (!vi.isFakeTimers()) await new Promise((resolve) => setTimeout(resolve, 20));
   });
   return container;
 }
@@ -106,8 +118,9 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
   expect(env.events).toEqual([]);
 });
 
-it("preserves the navigator and remembers Welcome completion after relaunch", async () => {
+it("preserves the navigator and remembers Welcome after a signed-out relaunch", async () => {
   env.go = true;
+  env.signedIn = false;
   const { default: Layout } = await import("./app/_layout");
   const container = await render(Layout);
   const navigator = [...container.querySelectorAll("div")].find(
@@ -124,7 +137,44 @@ it("preserves the navigator and remembers Welcome completion after relaunch", as
   await cleanup();
   const relaunched = await render(Layout);
   expect(relaunched.querySelector("button")).toBeNull();
+  expect(relaunched.querySelector('[data-testid="startup-illustration"]')).toBeNull();
   expect(relaunched.textContent).toContain("Workspace routes");
+});
+
+it("holds the signed-in startup illustration for 4.5 seconds after it renders", async () => {
+  vi.useFakeTimers();
+  env.go = true;
+  env.stored.set("schach.welcome.completed", "1");
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  const illustration = container.querySelector('[data-testid="startup-illustration"]');
+  const navigator = [...container.querySelectorAll("div")].find(
+    (element) => element.textContent === "Workspace routes",
+  );
+  expect(illustration).not.toBeNull();
+  expect(container.querySelector("button")).toBeNull();
+  expect(navigator).toBeDefined();
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(container.contains(illustration)).toBe(true);
+  await act(async () => { env.onStartupImageDisplay?.(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(4499); });
+  expect(container.contains(illustration)).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(container.contains(illustration)).toBe(false);
+  expect(container.contains(navigator ?? null)).toBe(true);
+});
+
+it("continues to Workspace if the startup image never reports that it was displayed", async () => {
+  vi.useFakeTimers();
+  env.go = true;
+  env.stored.set("schach.welcome.completed", "1");
+  const { default: Layout } = await import("./app/_layout");
+  const container = await render(Layout);
+  expect(container.querySelector('[data-testid="startup-illustration"]')).not.toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+  expect(container.querySelector('[data-testid="startup-illustration"]')).toBeNull();
+  expect(container.textContent).toContain("Workspace routes");
 });
 
 it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {

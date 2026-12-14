@@ -1,5 +1,5 @@
 appId: com.schachengineers.workspace
-name: Welcome stays dismissed after Get Started
+name: A restored session continues to Home after the startup illustration
 tags: [smoke, welcome]
 ---
 - runFlow: subflows/sign-in.yaml
@@ -11,3 +11,5 @@ tags: [smoke, welcome]
     timeout: 20000
 - assertNotVisible:
     id: workspace-get-started
+- assertNotVisible:
+    id: workspace-startup-illustration

@@ -8,11 +8,13 @@ import { WorkspaceProvider, useWorkspace } from "../Workspace";
 import { FeedbackProvider } from "../FeedbackBanner";
 import { ActiveCall } from "../CallRuntime";
 import IncomingCall from "../IncomingCall";
-import WelcomeScreen from "../WelcomeScreen";
+import WelcomeScreen, { StartupIllustration } from "../WelcomeScreen";
 import { colors } from "../mobileTheme";
 
 export const unstable_settings = { anchor: "index" };
 const welcomeKey = "schach.welcome.completed";
+const startupIllustrationMs = 4500;
+const startupImageWaitMs = 2500;
 
 async function readWelcomeCompletion() {
   return Platform.OS === "web"
@@ -37,15 +39,21 @@ export default function Layout() {
 }
 
 function WorkspaceRoutes() {
-  const { session, foreground, company, policyEpoch } = useWorkspace();
+  const { session, restoring, foreground, company, policyEpoch } = useWorkspace();
   const [welcome, setWelcome] = useState<"checking" | "show" | "saving" | "complete">("checking");
+  const [startupFinished, setStartupFinished] = useState(false);
+  const [startupImageDisplayed, setStartupImageDisplayed] = useState(false);
+  const onStartupImageDisplay = useCallback(() => setStartupImageDisplayed(true), []);
   const continueToWorkspace = useCallback(() => {
+    setStartupFinished(true);
     setWelcome("saving");
     // Save before revealing Workspace. Unavailable device storage must not block entry.
     void saveWelcomeCompletion().catch(() => {}).finally(() => setWelcome("complete"));
   }, []);
+  const hasSession = !!session;
   const showWelcome = welcome === "show" || welcome === "saving";
-  const hideWorkspace = welcome !== "complete";
+  const showStartupIllustration = welcome === "complete" && !startupFinished && !restoring && hasSession;
+  const hideWorkspace = welcome !== "complete" || showStartupIllustration || (!startupFinished && restoring);
   const scope = session ? JSON.stringify([session.user.id, company, policyEpoch]) : null;
 
   useEffect(() => {
@@ -56,6 +64,14 @@ function WorkspaceRoutes() {
     );
     return () => { mounted = false; };
   }, []);
+
+  useEffect(() => {
+    if (welcome !== "complete" || restoring || startupFinished) return;
+    // Wait for the image to render, with a fallback if the display event never arrives.
+    const delay = startupImageDisplayed ? startupIllustrationMs : startupImageWaitMs;
+    const timer = setTimeout(() => setStartupFinished(true), hasSession ? delay : 0);
+    return () => clearTimeout(timer);
+  }, [welcome, restoring, startupFinished, hasSession, startupImageDisplayed]);
 
   return (
     <FeedbackProvider scope={scope} enabled={foreground}>
@@ -73,6 +89,7 @@ function WorkspaceRoutes() {
           </Stack>
         </View>
         {showWelcome && <WelcomeScreen onContinue={continueToWorkspace} saving={welcome === "saving"} />}
+        {showStartupIllustration && <StartupIllustration onDisplay={onStartupImageDisplay} />}
       </View>
       <ActiveCall />
       <IncomingCall />
