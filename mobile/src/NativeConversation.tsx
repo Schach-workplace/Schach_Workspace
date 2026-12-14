@@ -4,13 +4,10 @@ import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
-import { scrollingTowardOlderMessages } from "../../shared/communication/history";
 import { chatMediaBody, type AttachmentTransfer } from "../../shared/communication/media";
 import { IntelligenceSheet } from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
-  createContext,
-  useContext,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -20,8 +17,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { CellRendererProps } from "@react-native/virtualized-lists";
-import { ConversationViewport } from "./conversationViewport";
 import { Platform, Pressable, FlatList, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { client, NativeApiError } from "./client";
@@ -53,36 +48,6 @@ import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import { copy as copyStyle } from "./copy";
-const ViewportContext = createContext<{
-  model: ConversationViewport;
-  measured: () => void;
-} | null>(null);
-function MeasuredCell({
-  item,
-  children,
-  onLayout,
-  style,
-  onFocusCapture,
-}: CellRendererProps<ChatEntry>) {
-  const viewport = useContext(ViewportContext);
-  return (
-    <View
-      style={style}
-      {...{ onFocusCapture }}
-      onLayout={(e) => {
-        onLayout?.(e);
-        viewport?.model.measure(
-          item.id,
-          e.nativeEvent.layout.y,
-          e.nativeEvent.layout.height,
-        );
-        viewport?.measured();
-      }}
-    >
-      {children}
-    </View>
-  );
-}
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
 }
@@ -137,7 +102,7 @@ function ConversationContent() {
   const historyView = useRef<FlatList<ChatEntry>>(null);
   const callHistoryKey = `${root}:${w.session?.user.id}:${w.policyEpoch}`;
   const entries = useMemo(
-    () => chatEntries(messages, w.foreground && callHistory?.root === callHistoryKey ? callHistory.calls : [], hasMore),
+    () => chatEntries(messages, w.foreground && callHistory?.root === callHistoryKey ? callHistory.calls : [], hasMore).reverse(),
     [messages, callHistory, callHistoryKey, hasMore, w.foreground],
   );
   const [newCount, setNewCount] = useState(0);
@@ -180,42 +145,18 @@ function ConversationContent() {
   const historyLane = useRef<Promise<void> | null>(null);
   const [olderBusy, setOlderBusy] = useState(false);
   const atBottom = useRef(false);
+  const followLatest = useRef(!target);
+  const dragged = useRef(false);
+  const movingOlder = useRef(false);
   const historySize = useRef({ content: 0, viewport: 0 });
-  const first = useRef(true);
-  const restorePosition = useRef(true);
-  const [viewport] = useState(() => new ConversationViewport());
-  const viewportCallbacks = useRef({ measured: () => {} });
-  const viewportContext = useMemo(
-    () => ({
-      model: viewport,
-      measured: () => viewportCallbacks.current.measured(),
-    }),
-    [viewport],
-  );
   useLayoutEffect(() => {
-    viewport.reset();
-    restorePosition.current = true;
-    first.current = true;
+    followLatest.current = !target;
+    dragged.current = false;
+    movingOlder.current = false;
     atBottom.current = false;
     viewed.current = 0;
     historySize.current.content = 0;
-  }, [root, w.foreground, viewport]);
-  function restoreAnchor() {
-    const p = readHistoryPosition(draftScope);
-    if (!restorePosition.current || !p?.anchorId || p.atBottom !== false)
-      return false;
-    const offset = viewport.restore(p);
-    if (offset === null) return false;
-    restorePosition.current = false;
-    first.current = false;
-    atBottom.current = false;
-    historyView.current?.scrollToOffset({ offset, animated: false });
-    viewport.scroll(offset);
-    return true;
-  }
-  useLayoutEffect(() => {
-    viewportCallbacks.current.measured = restoreAnchor;
-  });
+  }, [root, w.foreground, target]);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -401,16 +342,13 @@ function ConversationContent() {
           const latest = h!.messages.at(-1)?.sequence ?? 0;
           if (
             lastSequence.current > 0 &&
-            !atBottom.current &&
+            !followLatest.current &&
             latest > lastSequence.current
           )
             setNewCount((n) => n + latest - lastSequence.current);
           lastSequence.current = latest;
           setMessages([...h!.messages]);
           setHasMore(h!.hasMore);
-          writeHistoryPosition(draftScope, {
-            oldestSequence: h!.messages[0]?.sequence ?? Infinity,
-          });
           const replyId = readDraft(draftScope).replyToId;
           const restored = h!.messages.find(
             (m) => m.id === replyId && !m.removed,
@@ -418,11 +356,8 @@ function ConversationContent() {
           if (restored) setReply(restored);
         },
       );
-      const restoreOldest = readHistoryPosition(draftScope)?.oldestSequence;
       engine.current = h;
       await h.bootstrap();
-      if (restoreOldest && restoreOldest < (h.messages[0]?.sequence ?? 0))
-        await h.reconcileLoadedRange(restoreOldest);
     } else await h.sync();
     if (!valid()) return;
     setConversation(meta.conversation);
@@ -536,10 +471,6 @@ function ConversationContent() {
       clearInterval(timer);
       if (retry) clearTimeout(retry);
       socket?.close();
-      if (engine.current?.messages.length)
-        writeHistoryPosition(draftScope, {
-          oldestSequence: engine.current.messages[0].sequence,
-        });
       engine.current?.dispose();
       engine.current = null;
       historyLane.current = null;
@@ -548,6 +479,8 @@ function ConversationContent() {
   }, [root, w.foreground, w.selected, draftScope]);
   async function older() {
     if (olderBusy) return;
+    followLatest.current = false;
+    movingOlder.current = false;
     setOlderBusy(true);
     try {
       await engine.current?.older();
@@ -572,10 +505,13 @@ function ConversationContent() {
       clear(e as Error);
     }
   }
-  function acknowledgeIfHistoryFits() {
-    const { content, viewport: height } = historySize.current;
-    if (!target && !restorePosition.current && content > 0 && content <= height) {
-      // A short history is already at the end and may never emit onScroll.
+  function followLatestLayout() {
+    const { content, viewport } = historySize.current;
+    if (!entries.length || !followLatest.current || content <= 0 || viewport <= 0)
+      return;
+    // The newest row is measured in the first window at native offset zero.
+    historyView.current?.scrollToOffset({ offset: 0, animated: false });
+    if (previousScrollTop.current < 70) {
       atBottom.current = true;
       void acknowledge();
     }
@@ -586,20 +522,18 @@ function ConversationContent() {
         0,
         ...viewableItems.map(({ item }) => isChatCall(item) ? 0 : item.sequence),
       );
-      const anchor = viewport.capture();
-      if (anchor && !restorePosition.current)
-        writeHistoryPosition(draftScope, anchor);
       void callbacks.current.acknowledge();
     },
-    [draftScope, viewport],
+    [],
   );
   const openTarget = useEffectEvent(() => {
     const valid = beginSource(target ?? "");
     if (!target || !conversation) return;
     const index = entries.findIndex((m) => m.id === target && !isChatCall(m));
     if (index >= 0) {
-      historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
+      followLatest.current = false;
       atBottom.current = false;
+      historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
     } else
       void client
         .requestThread<{ root: Message; messages: Message[] }>(
@@ -789,15 +723,14 @@ function ConversationContent() {
             {error}
           </Text>
         )}
-        <ViewportContext.Provider value={viewportContext}>
           <FlatList<ChatEntry>
-            CellRendererComponent={MeasuredCell}
             ref={historyView}
             data={entries}
+            inverted={entries.length > 0}
             keyExtractor={(m) => m.id}
             style={ui.history}
             contentContainerStyle={[ui.historyBody, connectStyle.history]}
-            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 70 }}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
             showsVerticalScrollIndicator={false}
@@ -806,80 +739,54 @@ function ConversationContent() {
             onViewableItemsChanged={onViewableItemsChanged}
             onLayout={(e) => {
               historySize.current.viewport = e.nativeEvent.layout.height;
-              acknowledgeIfHistoryFits();
+              followLatestLayout();
+            }}
+            onScrollBeginDrag={() => {
+              dragged.current = true;
+              followLatest.current = false;
             }}
             onScroll={(e) => {
               const s = e.nativeEvent;
               const offset = Math.max(0, s.contentOffset.y);
-              const movingUp = scrollingTowardOlderMessages(previousScrollTop.current, offset);
+              if (dragged.current && offset !== previousScrollTop.current)
+                movingOlder.current = offset > previousScrollTop.current;
               previousScrollTop.current = offset;
-              atBottom.current =
-                s.contentSize.height -
-                  s.contentOffset.y -
-                  s.layoutMeasurement.height <
-                70;
-              viewport.scroll(s.contentOffset.y);
-              const anchor = viewport.capture();
-              if (!restorePosition.current && anchor)
-                writeHistoryPosition(draftScope, {
-                  atBottom: atBottom.current,
-                  ...anchor,
-                });
-              const oldest = messages[0]?.id;
-              if (movingUp && !first.current && !restorePosition.current && !atBottom.current &&
-                  hasMore && !olderBusy && oldest && requestedOlderFrom.current !== oldest) {
-                requestedOlderFrom.current = oldest;
-                void older().catch((error) => setError(error.message));
-              }
+              atBottom.current = offset < 70;
+              if (dragged.current) followLatest.current = atBottom.current;
               if (atBottom.current) {
                 setNewCount(0);
                 void acknowledge();
               }
             }}
+            onEndReachedThreshold={0.2}
+            onEndReached={() => {
+              const oldest = messages[0]?.id;
+              if (movingOlder.current && !atBottom.current && hasMore &&
+                  !olderBusy && oldest && requestedOlderFrom.current !== oldest) {
+                requestedOlderFrom.current = oldest;
+                void older().catch((error) => setError(error.message));
+              }
+            }}
             scrollEventThrottle={16}
             onContentSizeChange={(_width, height) => {
               historySize.current.content = height;
-              const p = readHistoryPosition(draftScope);
-              if (
-                restorePosition.current &&
-                p?.anchorId &&
-                p.atBottom === false
-              ) {
-                const index = entries.findIndex((m) => m.id === p.anchorId);
-                if (index < 0) return;
-                if (!restoreAnchor())
-                  historyView.current?.scrollToIndex({
-                    index,
-                    viewPosition: 0,
-                    viewOffset: p.offset ?? 0,
-                    animated: false,
-                  });
-                return;
-              }
-              restorePosition.current = false;
-              if (first.current || atBottom.current) {
-                historyView.current?.scrollToEnd({ animated: false });
-                first.current = false;
-              }
-              acknowledgeIfHistoryFits();
+              followLatestLayout();
             }}
             onScrollToIndexFailed={(info) => {
+              const request = sourceRequest.current;
               historyView.current?.scrollToOffset({
                 offset: info.averageItemLength * info.index,
                 animated: false,
               });
               setTimeout(() => {
-                if (alive.current)
+                if (current() && request === sourceRequest.current)
                   historyView.current?.scrollToIndex({
                     index: info.index,
-                    viewPosition: restorePosition.current ? 0 : 0.5,
-                    viewOffset: restorePosition.current
-                      ? (readHistoryPosition(draftScope)?.offset ?? 0)
-                      : 0,
+                    viewPosition: 0.5,
                   });
               }, 200);
             }}
-            ListHeaderComponent={
+            ListFooterComponent={
               <View style={copyStyle.stack}>
                 {hasMore && (
                   <Action
@@ -909,7 +816,7 @@ function ConversationContent() {
               </View>
             }
             renderItem={({ item: m, index }) => {
-              const previous = entries[index - 1];
+              const previous = entries[index + 1];
               const day = (!previous ||
                 new Date(previous.createdAt).toDateString() !== new Date(m.createdAt).toDateString()) && (
                 <Text style={ui.day}>
@@ -996,14 +903,16 @@ function ConversationContent() {
               );
             }}
           />
-        </ViewportContext.Provider>
         {!!newCount && (
           <Action
             title={newCount + " new messages"}
             onPress={() => {
+              followLatest.current = true;
+              dragged.current = false;
+              movingOlder.current = false;
               atBottom.current = true;
               setNewCount(0);
-              historyView.current?.scrollToEnd({ animated: false });
+              followLatestLayout();
             }}
           />
         )}

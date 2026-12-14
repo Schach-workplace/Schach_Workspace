@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../data/api';
 import { useCommunication } from './store';
-import { clearAllDrafts } from './drafts';
+import { clearAllDrafts, writeHistoryPosition } from './drafts';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ communicationRequest: request, streamURL: () => '' }));
@@ -11,6 +11,39 @@ afterEach(() => {
   cleanup();
   clearAllDrafts();
   vi.unstubAllGlobals();
+});
+
+it('loads the latest page on open and fetches the earlier page only when asked', async () => {
+  vi.stubGlobal('WebSocket', undefined);
+  writeHistoryPosition({
+    serverOrigin: window.location.origin,
+    companyId: 'c',
+    userId: 'u',
+    conversationId: 'a',
+  }, { anchorId: 'old', oldestSequence: 1, atBottom: false });
+  const conversation = { id: 'a', title: 'Project chat', version: 1 };
+  let earlierReads = 0;
+  request.mockImplementation(async (_company, path) => {
+    if (path === '/conversations')
+      return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') return { conversation, members: [] };
+    if (path.endsWith('/messages'))
+      return { messages: [{ id: 'latest', sequence: 2 }], cursor: 'older', hasMore: true };
+    if (path.endsWith('/messages?cursor=older')) {
+      earlierReads++;
+      return { messages: [{ id: 'old', sequence: 1 }], cursor: '', hasMore: false };
+    }
+    return { events: [], cursor: '', hasMore: false };
+  });
+  const { result } = renderHook(() => useCommunication('c', 'u'));
+  await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.conversation?.id).toBe('a'));
+  expect(result.current.messages.map((message) => message.id)).toEqual(['latest']);
+  expect(earlierReads).toBe(0);
+  await act(async () => result.current.loadMore());
+  expect(result.current.messages.map((message) => message.id)).toEqual(['old', 'latest']);
+  expect(earlierReads).toBe(1);
 });
 
 it.each(['metadata', 'command'])(

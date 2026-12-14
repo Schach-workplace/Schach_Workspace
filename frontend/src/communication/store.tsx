@@ -47,11 +47,6 @@ export function useCommunication(company: string, user: string, enabled = true) 
   useEffect(() => {
     const visibility = () => {
       if (document.visibilityState === 'hidden') {
-        if (selected && engine.current?.messages.length)
-          writeHistoryPosition(
-            { ...navigationScope, conversationId: selected },
-            { oldestSequence: engine.current.messages[0].sequence },
-          );
         generation.current++;
         listGeneration.current++;
         for (const request of commands.current) request.abort();
@@ -67,7 +62,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     };
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
-  }, [key, selected]);
+  }, [key]);
   const syncRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => syncRef.current(), []);
   useEffect(() => {
@@ -140,10 +135,6 @@ export function useCommunication(company: string, user: string, enabled = true) 
       companyId: company,
       userId: user,
       conversationId: selected,
-    };
-    const savePosition = () => {
-      if (engine.current?.messages.length)
-        writeHistoryPosition(draftScope, { oldestSequence: engine.current.messages[0].sequence });
     };
     const hide = () => {
       if (!active()) return;
@@ -225,9 +216,6 @@ export function useCommunication(company: string, user: string, enabled = true) 
         if (!h) {
           h = create();
           await h.bootstrap();
-          const saved = readHistoryPosition(draftScope);
-          if (saved && saved.oldestSequence < (h.messages[0]?.sequence ?? 0))
-            await h.reconcileLoadedRange(saved.oldestSequence);
         } else {
           if (overflow) {
             await h.reconcileLoadedRange();
@@ -324,7 +312,6 @@ export function useCommunication(company: string, user: string, enabled = true) 
     if (typeof WebSocket !== 'undefined') connect();
     const poll = setInterval(() => void schedule(), 15000);
     return () => {
-      savePosition();
       disposed = true;
       abort.abort();
       clearInterval(poll);

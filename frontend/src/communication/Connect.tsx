@@ -48,7 +48,7 @@ import { useWorkspace } from '../store';
 import { useCommunication } from './store';
 import type { Message, Conversation } from './types';
 import Composer from './Composer';
-import { readDraft, writeDraft, readHistoryPosition, writeHistoryPosition } from './drafts';
+import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
 import ConversationSettings from './ConversationSettings';
@@ -166,11 +166,8 @@ function ConnectView({
   useLayoutEffect(() => {
     previousScrollTop.current = 0;
     requestedOlderFrom.current = '';
-    const p = readHistoryPosition(draftScope);
-    if (p) {
-      atBottom.current = p.atBottom ?? true;
-      anchor.current = p.anchorId ? { id: p.anchorId, offset: p.offset ?? 0 } : null;
-    }
+    atBottom.current = true;
+    anchor.current = null;
   }, [chat.selected]);
   function chooseReply(message: Message | null) {
     writeDraft(draftScope, { replyToId: message?.id ?? '' });
@@ -193,12 +190,6 @@ function ConnectView({
     anchor.current = row
       ? { id: row.dataset.messageId!, offset: row.getBoundingClientRect().top - top }
       : null;
-    if (row)
-      writeHistoryPosition(draftScope, {
-        anchorId: anchor.current!.id,
-        offset: anchor.current!.offset,
-        atBottom: atBottom.current,
-      });
   }
   useLayoutEffect(() => {
     const el = historyRef.current;

@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Connect from './Connect';
+import { clearAllDrafts, writeHistoryPosition } from './drafts';
 const fixture = vi.hoisted(() => ({ chat: {} as any }));
 vi.mock('../store', () => ({
   useWorkspace: () => ({
@@ -58,8 +59,32 @@ beforeEach(() => {
     command: vi.fn(async () => ({ conversations: [] })),
   };
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  clearAllDrafts();
+  vi.restoreAllMocks();
+});
 describe('Connect everyday flows', () => {
+  it('shows the newest messages when reopening a conversation with an old saved scroll position', () => {
+    writeHistoryPosition({
+      serverOrigin: window.location.origin,
+      companyId: 'company',
+      userId: 'me',
+      conversationId: 'chat',
+    }, { anchorId: 'msg', offset: -20, atBottom: false });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const { rerender, container } = render(<Connect />);
+    const conversation = { id: 'chat', title: 'Site', kind: 'group' };
+    fixture.chat = {
+      ...fixture.chat,
+      selected: conversation.id,
+      conversation,
+      messages: [message, { ...message, id: 'latest', sequence: 2, body: 'Latest site update' }],
+    };
+    rerender(<Connect />);
+    expect(container.querySelector('.connect-history')?.scrollTop).toBe(1000);
+    expect(screen.getByText('Latest site update')).toBeTruthy();
+  });
   it('names a private peer outside the People projection in the list, header, and incoming message', () => {
     const conversation = {
       id: 'chat',

@@ -1,10 +1,10 @@
 # Native screen inventory
 
-The Expo Router tree contains **39 TSX files**, comprising **36 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Device coverage is tracked in the [test report](TEST_REPORT.md).
+The Expo Router tree contains **43 TSX files**, comprising **40 screen routes**, **two navigator layouts** and **one redirect**. Ten screen routes contain `[id]`. The count treats the sign-in steps and the shared local-assistance route as one route each. Embedded screens, sheets and native dialogs are listed separately. Device coverage is tracked in the [test report](TEST_REPORT.md).
 
 ## Navigation and scope
 
-- The root [Stack](../../mobile/src/app/_layout.tsx) hosts `WorkspaceProvider` and the active call overlay. The [index route](../../mobile/src/app/index.tsx) redirects to Home. The [tab layout](../../mobile/src/app/(tabs)/_layout.tsx) handles session restoration, the signed-out redirect and the invitation-only state. It keys tabs by user, company and policy epoch. The five tabs follow the mobile website’s order of Home, Tasks, Projects, Connect and More.
+- The root [Stack](../../mobile/src/app/_layout.tsx) hosts `WorkspaceProvider`, Welcome and the active call overlay. Welcome appears at startup and on return from the background. **Get Started** reveals the route already resolved by the navigator. The [index route](../../mobile/src/app/index.tsx) redirects to Home. The [tab layout](../../mobile/src/app/(tabs)/_layout.tsx) handles session restoration, the signed-out redirect and the invitation-only state. It keys tabs by user, company and policy epoch. The five tabs follow the mobile website’s order of Home, Tasks, Projects, Connect and More.
 - Authenticated screens reuse [Page and WorkspaceProvider](../../mobile/src/Workspace.tsx) and the company and session chrome in [WorkspaceFrame](../../mobile/src/WorkspaceFrame.tsx). The header shows the company, role, AI Chat and the Inbox bell with its unread count. Resource routes generally validate their company parameter and gate their content on focus, foreground and current permission. The route wrappers own the navigation and mount policy for their screens.
 - [More](../../mobile/src/ModuleDirectory.tsx) combines search with Workspace, Organisation, Tools and Personal categories. Connect and My work are in Workspace, Calls is in Tools, and Account and Local assistance history are in Personal. Person, project, task, chat, report and linked record routes are also reachable through lists, notification targets, cross-links and scoped searches. [Notification routing](../../mobile/src/notificationTarget.ts) translates supported targets while [Workspace](../../mobile/src/Workspace.tsx) rechecks the active scope.
 
@@ -56,6 +56,8 @@ All implementation names in this table refer to `mobile/src`.
 | [`/intelligence/[id]`](../../mobile/src/app/intelligence/%5Bid%5D.tsx) | `IntelligenceHistory`, `IntelligenceScreen`, `IntelligenceSelection`, `IntelligenceResult`, `IntelligenceDraftReview` | `history` opens the authorized request list. A job ID opens the current result first. `new` opens source selection. Job actions recheck feature and source access. |
 
 ## Embedded screens, sheets and dialogs
+
+[Welcome](../../mobile/src/WelcomeScreen.tsx) presents the official Schach Engineers logo, the local engineering illustration, a headline, supporting text and **Get Started**. The artwork and controls honor reduced motion. Session restoration and link routing continue while Welcome is visible.
 
 The baseline has **56 `Sheet` call sites**, one app-owned `Modal` primitive and five direct `Alert.alert` call sites, including the shared coordinator. These are definition counts. A parameterized purpose or multiple repeated invocations can appear as more than one presentation at runtime.
 
@@ -140,3 +142,9 @@ On 14 December 2026, the Moto Edge 70 Fusion running Android 17 started both cal
 The direct-call retest started both call types with a single tap and reached the full-screen call. The Moto presented an incoming video call with the caller's name and connected after answering. A separate incoming voice call was declined on the Moto, and the caller's history recorded the decision. The Moto also showed completed outgoing calls in the conversation. Edge continued decoding video after the Moto switched to its rear lens and back to its front lens. Both clients displayed and cleared the camera-off message when the other participant toggled video.
 
 The browser rendered legacy image and audio attachments without their generated filename bubbles. The image still opened in the viewer and audio played inline.
+
+The Moto test install granted the Android notification permission but registered no Firebase token. Foreground incoming calls were exercised on the device. Background delivery was covered by the backend notification tests and remains unverified on the phone.
+
+## Latest message on chat entry
+
+On 14 December 2026, the 10,000-message fixture reopened at message 10,000 in Edge and on the Moto Edge 70 Fusion running Android 17 after the reader scrolled into older messages. Edge also passed after a page reload. The Moto check used an isolated checkout with the chat changes and the existing native development build. Focused tests cover the inverted native list, older-page loading, and links that deliberately open an earlier message.

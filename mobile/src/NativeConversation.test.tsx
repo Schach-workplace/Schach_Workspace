@@ -10,7 +10,6 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  readHistoryPosition,
   writeHistoryPosition,
   clearAllDrafts,
   readDraft,
@@ -36,7 +35,7 @@ const state = vi.hoisted(() => ({
   reads: [] as number[],
   list: null as any,
   scrolls: [] as number[],
-  layouts: [] as ((e: any) => void)[],
+  jumps: [] as number[],
   posts: [] as unknown[],
   loseFirstPost: true,
   metadataGate: null as Promise<void> | null,
@@ -137,13 +136,14 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 320, height: 640 }),
   Keyboard: { metrics: () => undefined, addListener: () => ({ remove() {} }) },
   FlatList: forwardRef(function List(props: any, ref) {
-    const { data, renderItem, ListHeaderComponent } = props;
+    const { data, renderItem, ListFooterComponent } = props;
     useLayoutEffect(() => {
       state.list = props;
     });
     useImperativeHandle(ref, () => ({
-      scrollToEnd() {},
-      scrollToIndex() {},
+      scrollToIndex(v: { index: number }) {
+        state.jumps.push(v.index);
+      },
       scrollToOffset(v: { offset: number }) {
         state.scrolls.push(v.offset);
       },
@@ -151,7 +151,6 @@ vi.mock("react-native", () => ({
     return createElement(
       "div",
       {},
-      ListHeaderComponent,
       ...data.map((item: any, index: number) =>
         props.CellRendererComponent
           ? createElement(
@@ -167,20 +166,16 @@ vi.mock("react-native", () => ({
             )
           : renderItem({ item, index }),
       ),
+      ListFooterComponent,
     );
   }),
   View: ({
     children,
-    onLayout,
     style,
   }: {
     children: ReactNode;
-    onLayout?: (e: any) => void;
     style?: { alignSelf?: string } | { alignSelf?: string }[];
   }) => {
-    useLayoutEffect(() => {
-      if (onLayout) state.layouts.push(onLayout);
-    }, [onLayout]);
     const geometry = Array.isArray(style) ? Object.assign({}, ...style) : style;
     return createElement("div", { "data-align-self": geometry?.alignSelf }, children);
   },
@@ -245,7 +240,7 @@ beforeEach(() => {
   state.reads = [];
   state.list = null;
   state.scrolls = [];
-  state.layouts = [];
+  state.jumps = [];
   state.w = {
     company: "company",
     selected: "chat",
@@ -361,13 +356,19 @@ it("requests one older page when the reader scrolls up near the beginning", asyn
     contentOffset: { y }, contentSize: { height: 600 }, layoutMeasurement: { height: 200 },
   } });
   await act(async () => {
+    state.list.onLayout({ nativeEvent: { layout: { height: 200 } } });
     state.list.onContentSizeChange(300, 600);
+    state.list.onEndReached({ distanceFromEnd: 0 });
+    state.list.onScrollBeginDrag();
     scroll(250);
-    scroll(100);
-    scroll(90);
+    scroll(350);
+    state.list.onEndReached({ distanceFromEnd: 50 });
+    state.list.onEndReached({ distanceFromEnd: 50 });
   });
   expect(state.olderReads).toBe(1);
-  expect(state.list.data.map((message: { sequence: number }) => message.sequence)).toEqual([9, 10]);
+  expect(state.list.data.map((message: { sequence: number }) => message.sequence)).toEqual([10, 9]);
+  await act(async () => state.list.onContentSizeChange(300, 800));
+  expect(state.scrolls).toEqual([0]);
 });
 
 it("uses stable virtual list IDs and acknowledges the highest viewed sequence only at foreground bottom", async () => {
@@ -387,24 +388,20 @@ it("uses stable virtual list IDs and acknowledges the highest viewed sequence on
   expect(state.list.keyExtractor(state.rows[39])).toBe("m40");
   expect(state.list.maintainVisibleContentPosition).toEqual({
     minIndexForVisible: 0,
+    autoscrollToTopThreshold: 70,
   });
   expect(state.reads).toEqual([]);
-  await act(async () => state.list.onContentSizeChange());
+  const scroll = (y: number) => state.list.onScroll({
+    nativeEvent: { contentOffset: { y } },
+  });
+  await act(async () => scroll(900));
   await act(async () =>
     state.list.onViewableItemsChanged({
       viewableItems: [{ item: state.rows[39] }],
     }),
   );
   expect(state.reads).toEqual([]);
-  await act(async () =>
-    state.list.onScroll({
-      nativeEvent: {
-        contentSize: { height: 1000 },
-        contentOffset: { y: 900 },
-        layoutMeasurement: { height: 100 },
-      },
-    }),
-  );
+  await act(async () => scroll(0));
   expect(state.reads).toEqual([40]);
   await act(async () =>
     state.list.onViewableItemsChanged({
@@ -436,7 +433,7 @@ it("acknowledges a visible first message in a short chat without a scroll event"
   expect(state.reads).toEqual([1]);
 });
 
-it("restores a relative native anchor after fresh wrapped row heights change", async () => {
+it("opens at the newest message without loading an old saved range", async () => {
   const scope = {
     serverOrigin: "https://fixture.test",
     companyId: "company",
@@ -444,8 +441,8 @@ it("restores a relative native anchor after fresh wrapped row heights change", a
     conversationId: "chat",
   };
   state.rows = Array.from({ length: 100 }, (_, i) => ({
-    id: "m" + (i + 1),
-    sequence: i + 1,
+    id: "m" + (i + 101),
+    sequence: i + 101,
     revision: 1,
     body: "Fresh " + (i + 1),
     senderId: "person",
@@ -454,6 +451,7 @@ it("restores a relative native anchor after fresh wrapped row heights change", a
     replyToId: "",
     mediaIds: [],
   }));
+  state.olderRows = [{ ...state.rows[0], id: "m80", sequence: 80 }];
   writeHistoryPosition(scope, {
     oldestSequence: 1,
     anchorId: "m80",
@@ -461,12 +459,57 @@ it("restores a relative native anchor after fresh wrapped row heights change", a
     atBottom: false,
   });
   await act(async () => root.render(<NativeConversation />));
-  await act(async () =>
-    state.layouts[79]({ nativeEvent: { layout: { y: 1200, height: 100 } } }),
-  );
-  await act(async () => state.list.onContentSizeChange());
-  expect(state.scrolls).toEqual([1215]);
-  expect(readHistoryPosition(scope)?.oldestSequence).toBe(1);
+  await act(async () => state.list.onContentSizeChange(320, 2000));
+  expect(state.scrolls).toEqual([]);
+  await act(async () => state.list.onLayout({ nativeEvent: { layout: { height: 400 } } }));
+  expect(state.list.inverted).toBe(true);
+  expect(state.list.data[0]?.id).toBe("m200");
+  expect(state.scrolls).toEqual([0]);
+  expect(state.jumps).toEqual([]);
+  expect(state.olderReads).toBe(0);
+});
+
+it("keeps the newest message at offset zero until the reader drags into history", async () => {
+  state.rows = [{
+    id: "latest", sequence: 10000, revision: 1, body: "Last message",
+    senderId: "peer", createdAt: "2026-10-10T12:00:00Z",
+    removed: false, replyToId: "", mediaIds: [],
+  }];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    state.list.onLayout({ nativeEvent: { layout: { height: 400 } } });
+    state.list.onContentSizeChange(320, 2000);
+    state.list.onContentSizeChange(320, 2200);
+  });
+  expect(state.scrolls).toEqual([0, 0]);
+  await act(async () => {
+    state.list.onScrollBeginDrag();
+    state.list.onScroll({ nativeEvent: { contentOffset: { y: 350 } } });
+    state.list.onContentSizeChange(320, 2400);
+  });
+  expect(state.scrolls).toEqual([0, 0]);
+});
+
+it("keeps an explicit message jump when the initial history lays out", async () => {
+  state.rows = [1, 2, 3].map((sequence) => ({
+    id: "m" + sequence,
+    sequence,
+    revision: 1,
+    body: "Message " + sequence,
+    senderId: "peer",
+    createdAt: "2026-10-10T12:00:00Z",
+    removed: false,
+    replyToId: "",
+    mediaIds: [],
+  }));
+  state.target = "m1";
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    state.list.onLayout({ nativeEvent: { layout: { height: 400 } } });
+    state.list.onContentSizeChange(320, 700);
+  });
+  expect(state.jumps).toEqual([2]);
+  expect(state.scrolls).toEqual([]);
 });
 
 it("rejects an old target result after target replacement on a mounted native route", async () => {
@@ -522,7 +565,7 @@ async function openReplyThread() {
   await act(async () =>
     [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")]
       .filter((button) => button.getAttribute("aria-label")?.startsWith("You: "))
-      .at(-1)!
+      .at(0)!
       .click(),
   );
   const menu = container.querySelector('[aria-label="Message actions"]')!;
