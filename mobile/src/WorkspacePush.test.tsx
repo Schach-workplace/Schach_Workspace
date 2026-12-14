@@ -38,7 +38,7 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-notifications", () => {
   env.notificationModuleLoads++;
   return {
-    AndroidImportance: { DEFAULT: 3 },
+    AndroidImportance: { DEFAULT: 3, HIGH: 4 },
     getLastNotificationResponseAsync: async () => null,
     addNotificationReceivedListener: () => {
       env.subscriptions++;
@@ -61,8 +61,8 @@ vi.mock("expo-notifications", () => {
       env.registrationSteps.push("permission");
       return env.permissionResult ?? { granted: env.granted };
     },
-    setNotificationChannelAsync: async () => {
-      env.registrationSteps.push("channel");
+    setNotificationChannelAsync: async (id: string) => {
+      if (id === "schach-updates") env.registrationSteps.push("channel");
       return null;
     },
     getDevicePushTokenAsync: async () => {

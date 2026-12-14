@@ -11,9 +11,11 @@ type CallScreenProps = { focused?: boolean; initialConversation?: string; initia
 type NativeCallRuntime = {
   default: ComponentType<CallScreenProps>;
   ActiveCall: ComponentType;
+  connectNativeCall?: typeof import("./Calls").connectNativeCall;
+  startNativeChatCall?: typeof import("./Calls").startNativeChatCall;
 };
 let nativeCalls: Promise<NativeCallRuntime> | undefined;
-function loadNativeCalls() {
+function loadNativeCalls(): Promise<NativeCallRuntime> {
   return (nativeCalls ??= (async () => {
     try {
       const { registerGlobals } = await import("@livekit/react-native");
@@ -39,6 +41,21 @@ function MissingNativeCalls() {
 
 function nativePlatform() {
   return Platform.OS === "android" || Platform.OS === "ios";
+}
+export function supportsNativeCalls() {
+  return nativePlatform() && !isRunningInExpoGo();
+}
+
+export async function answerNativeCall(company: string, device: string, id: string, kind: CallKind) {
+  const { connectNativeCall } = await loadNativeCalls();
+  if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
+  return connectNativeCall(company, device, id, kind);
+}
+
+export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
+  const { startNativeChatCall } = await loadNativeCalls();
+  if (!startNativeChatCall) throw new Error("This build could not start the call runtime.");
+  return startNativeChatCall(company, conversation, device, kind, retryKey, isCurrent);
 }
 const NativeCalls = lazy(loadNativeCalls);
 const NativeActiveCall = lazy(async () => ({

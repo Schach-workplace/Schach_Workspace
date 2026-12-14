@@ -5,6 +5,7 @@ import { StatusBar } from "expo-status-bar";
 import { WorkspaceProvider, useWorkspace } from "../Workspace";
 import { FeedbackProvider } from "../FeedbackBanner";
 import { ActiveCall } from "../CallRuntime";
+import IncomingCall from "../IncomingCall";
 
 export const unstable_settings = { anchor: "index" };
 
@@ -29,6 +30,7 @@ function WorkspaceRoutes() {
         <Stack.Screen name="ai-chat" options={{ presentation: "modal" }} />
       </Stack>
       <ActiveCall />
+      <IncomingCall />
     </FeedbackProvider>
   );
 }

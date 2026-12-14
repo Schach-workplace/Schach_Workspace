@@ -15,21 +15,32 @@ export default function IntelligenceLauncher({
   label?: string;
   sourceRead?: { ready: boolean; denied: boolean };
 }) {
-  const w = useWorkspace();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Action title={label} onPress={() => setOpen(true)} />
       {open && (
-        <Sheet title="Local assistance" onClose={() => setOpen(false)}>
-          <IntelligenceScreen
-            key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
-            choices={choices}
-            sourceRead={sourceRead}
-            initialOperation={operation}
-          />
-        </Sheet>
+        <IntelligenceSheet choices={choices} sourceRead={sourceRead} operation={operation} onClose={() => setOpen(false)} />
       )}
     </>
+  );
+}
+
+export function IntelligenceSheet({ choices, sourceRead, operation = "summary", onClose }: {
+  choices: IntelligenceChoice[];
+  sourceRead?: { ready: boolean; denied: boolean };
+  operation?: IntelligenceOperation;
+  onClose: () => void;
+}) {
+  const w = useWorkspace();
+  return (
+    <Sheet title="Local assistance" onClose={onClose}>
+      <IntelligenceScreen
+        key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
+        choices={choices}
+        sourceRead={sourceRead}
+        initialOperation={operation}
+      />
+    </Sheet>
   );
 }

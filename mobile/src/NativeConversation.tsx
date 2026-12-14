@@ -1,9 +1,12 @@
 import { ChatCallControls, ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import type { CallKind } from "./Calls";
+import { randomUUID } from "expo-crypto";
+import { startChatCall, supportsNativeCalls } from "./CallRuntime";
+import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { scrollingTowardOlderMessages } from "../../shared/communication/history";
-import { isGeneratedVoiceNote, type AttachmentTransfer } from "../../shared/communication/media";
-import IntelligenceLauncher from "./IntelligenceLauncher";
+import { chatMediaBody, type AttachmentTransfer } from "../../shared/communication/media";
+import { IntelligenceSheet } from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
   createContext,
@@ -60,7 +63,7 @@ function MeasuredCell({
   onLayout,
   style,
   onFocusCapture,
-}: CellRendererProps<Message>) {
+}: CellRendererProps<ChatEntry>) {
   const viewport = useContext(ViewportContext);
   return (
     <View
@@ -86,8 +89,7 @@ export default function NativeConversation() {
 
 function displayBody(message: Message) {
   if (message.removed) return "Message removed";
-  if (isGeneratedVoiceNote(message.body, message.recordings)) return "Voice note";
-  return message.body || "Attachment";
+  return chatMediaBody(message.body, message);
 }
 
 function ConversationContent() {
@@ -95,12 +97,17 @@ function ConversationContent() {
   const root = `/companies/${w.company}/conversations/${w.selected}`;
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
+  const [startingCall, setStartingCall] = useState(false);
+  const callAttempt = useRef<{ root: string; kind: CallKind; retryKey: string } | undefined>(undefined);
+  const starting = useRef(false);
   const [members, setMembers] = useState<Member[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
   const [actions, setActions] = useState<Message | null>(null);
   const [controls, setControls] = useState<Message | null>(null);
   const [settings, setSettings] = useState(false);
+  const [assistance, setAssistance] = useState(false);
   const [search, setSearch] = useState(false);
   const [publication, setPublication] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
@@ -127,7 +134,12 @@ function ConversationContent() {
     historyFromSequence: number;
     revisions: Map<string, number>;
   } | null>(null);
-  const historyView = useRef<FlatList<Message>>(null);
+  const historyView = useRef<FlatList<ChatEntry>>(null);
+  const callHistoryKey = `${root}:${w.session?.user.id}:${w.policyEpoch}`;
+  const entries = useMemo(
+    () => chatEntries(messages, w.foreground && callHistory?.root === callHistoryKey ? callHistory.calls : [], hasMore),
+    [messages, callHistory, callHistoryKey, hasMore, w.foreground],
+  );
   const [newCount, setNewCount] = useState(0);
   const lastSequence = useRef(0);
   const previousScrollTop = useRef(0);
@@ -416,6 +428,11 @@ function ConversationContent() {
     setConversation(meta.conversation);
     setMembers(meta.members);
     setError("");
+    await client.request<{ calls: ChatCall[] }>(root + "/calls?history=1")
+      .then(({ calls }) => {
+        if (valid()) setCallHistory({ root: callHistoryKey, calls: calls ?? [] });
+      })
+      .catch(() => {});
   }
   function history() {
     if (historyLane.current) return historyLane.current;
@@ -564,10 +581,10 @@ function ConversationContent() {
     }
   }
   const onViewableItemsChanged = useCallback(
-    ({ viewableItems }: { viewableItems: { item: Message }[] }) => {
+    ({ viewableItems }: { viewableItems: { item: ChatEntry }[] }) => {
       viewed.current = Math.max(
         0,
-        ...viewableItems.map((v) => v.item.sequence),
+        ...viewableItems.map(({ item }) => isChatCall(item) ? 0 : item.sequence),
       );
       const anchor = viewport.capture();
       if (anchor && !restorePosition.current)
@@ -579,7 +596,7 @@ function ConversationContent() {
   const openTarget = useEffectEvent(() => {
     const valid = beginSource(target ?? "");
     if (!target || !conversation) return;
-    const index = messages.findIndex((m) => m.id === target);
+    const index = entries.findIndex((m) => m.id === target && !isChatCall(m));
     if (index >= 0) {
       historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
       atBottom.current = false;
@@ -641,7 +658,7 @@ function ConversationContent() {
       <Pressable
         key={id}
         accessibilityRole="button"
-        accessibilityLabel={`Open image ${image.fileName}`}
+        accessibilityLabel="Open shared image"
         onPress={() => setPicture({ messageId: message.id, imageId: id })}
       >
         <ChatPicture company={w.company} conversation={w.selected} image={image} thumbnail />
@@ -670,6 +687,31 @@ function ConversationContent() {
       params: { company: w.company, conversation: w.selected, kind },
     });
   }
+  async function callChat(kind: CallKind) {
+    if (disabled || w.call || starting.current) return;
+    if (!supportsNativeCalls() || !w.device) {
+      openCalls(kind);
+      return;
+    }
+    starting.current = true;
+    setStartingCall(true);
+    const previous = callAttempt.current;
+    const attempt = previous?.root === callHistoryKey && previous.kind === kind
+      ? previous
+      : { root: callHistoryKey, kind, retryKey: randomUUID() };
+    callAttempt.current = attempt;
+    try {
+      const current = () => alive.current && owner.current.root === root;
+      const connection = await startChatCall(w.company, w.selected, w.device, kind, attempt.retryKey, current);
+      if (current()) w.setCall(connection);
+      callAttempt.current = undefined;
+    } catch (error) {
+      if (alive.current) w.setError(error instanceof Error ? error.message : "Could not start the call.");
+    } finally {
+      starting.current = false;
+      setStartingCall(false);
+    }
+  }
   return (
     <Page scroll={false} safeBottom showCompanyHeader={false} fill>
       <KeyboardFrame>
@@ -690,57 +732,54 @@ function ConversationContent() {
                 </Text>
               )}
             </View>
-            {!disabled && <ChatCallControls disabled={!!w.call} onCall={openCalls} />}
-          </View>
-          {conversation && (
+            {!disabled && <ChatCallControls disabled={!!w.call || startingCall} onCall={(kind) => void callChat(kind)} />}
+            {conversation && (
             <ConversationTools
-              trailing={
-                <>
-                  <Action title="Details" onPress={() => setSettings(true)} />
-                  <Action
-                    title="AI Chat"
-                    quiet
-                    testID="workspace-ai-chat"
-                    disabled={!w.foreground}
-                    onPress={() => router.push({
-                      pathname: "/ai-chat", params: { company: w.company },
-                    })}
-                  />
-                  <IntelligenceLauncher
-                    choices={messages.filter((m) => !m.removed).flatMap((m) => [
-                      {
-                        label: "Message: " + m.body.slice(0, 100),
-                        source: {
-                          kind: "message" as const,
-                          id: m.id,
-                          conversationId: w.selected,
-                          expectedRevision: m.revision,
-                          selectedFieldSet: "body",
-                        },
-                      },
-                      ...(m.mediaIds ?? []).map((id) => ({
-                        label: "Attached audio from selected message",
-                        source: {
-                          kind: "voice_media" as const,
-                          id,
-                          parentId: m.id,
-                          conversationId: w.selected,
-                          expectedRevision: m.revision,
-                          selectedFieldSet: "audio",
-                        },
-                      })),
-                    ])}
-                  />
-                </>
-              }
+              actions={[
+                { title: "Details", open: () => setSettings(true) },
+                { title: "AI Chat", testID: "workspace-ai-chat", disabled: !w.foreground, open: () => router.push({
+                  pathname: "/ai-chat", params: { company: w.company },
+                }) },
+                { title: "Local assistance", open: () => setAssistance(true) },
+              ]}
               disabled={disabled}
               onSearch={() => setSearch(true)}
               onRecords={() => setRecords(true)}
               onMentions={() => setShowMentions(true)}
               onCall={() => openCalls()}
             />
-          )}
+            )}
+          </View>
         </View>
+        {assistance && (
+          <IntelligenceSheet
+            onClose={() => setAssistance(false)}
+            choices={messages.filter((m) => !m.removed).flatMap((m) => [
+              {
+                label: "Message: " + m.body.slice(0, 100),
+                source: {
+                  kind: "message" as const,
+                  id: m.id,
+                  conversationId: w.selected,
+                  expectedRevision: m.revision,
+                  selectedFieldSet: "body",
+                },
+              },
+              ...(m.mediaIds ?? []).map((id) => ({
+                label: "Attached audio from selected message",
+                source: {
+                  kind: "voice_media" as const,
+                  id,
+                  parentId: m.id,
+                  conversationId: w.selected,
+                  expectedRevision: m.revision,
+                  selectedFieldSet: "audio",
+                },
+              })),
+            ])}
+          />
+        )}
+        {startingCall && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
         {!!error && (
           <Text
             accessibilityRole="alert"
@@ -751,10 +790,10 @@ function ConversationContent() {
           </Text>
         )}
         <ViewportContext.Provider value={viewportContext}>
-          <FlatList<Message>
+          <FlatList<ChatEntry>
             CellRendererComponent={MeasuredCell}
             ref={historyView}
-            data={messages}
+            data={entries}
             keyExtractor={(m) => m.id}
             style={ui.history}
             contentContainerStyle={[ui.historyBody, connectStyle.history]}
@@ -806,7 +845,7 @@ function ConversationContent() {
                 p?.anchorId &&
                 p.atBottom === false
               ) {
-                const index = messages.findIndex((m) => m.id === p.anchorId);
+                const index = entries.findIndex((m) => m.id === p.anchorId);
                 if (index < 0) return;
                 if (!restoreAnchor())
                   historyView.current?.scrollToIndex({
@@ -855,7 +894,7 @@ function ConversationContent() {
                     }
                   />
                 )}
-                {!messages.length && conversation && !error && (
+                {!entries.length && conversation && !error && (
                   <View style={ui.empty}>
                     <Text accessibilityRole="header" style={ui.title}>
                       {disabled ? "No messages yet" : "Start the conversation"}
@@ -870,21 +909,29 @@ function ConversationContent() {
               </View>
             }
             renderItem={({ item: m, index }) => {
+              const previous = entries[index - 1];
+              const day = (!previous ||
+                new Date(previous.createdAt).toDateString() !== new Date(m.createdAt).toDateString()) && (
+                <Text style={ui.day}>
+                  {new Date(m.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                </Text>
+              );
+              if (isChatCall(m)) return (
+                <View key={m.id}>
+                  {day}
+                  <ChatCallHistory
+                    call={m}
+                    user={w.session?.user.id}
+                    onCall={!disabled && !w.call && !startingCall && m.state !== "active" ? () => void callChat(m.kind) : undefined}
+                  />
+                </View>
+              );
               const name = names[m.senderId] ?? "Company member";
               const own = m.senderId === w.session?.user.id;
-              const previous = messages[index - 1];
+              const body = displayBody(m);
               return (
                 <View key={m.id}>
-                  {(!previous ||
-                    new Date(previous.createdAt).toDateString() !==
-                      new Date(m.createdAt).toDateString()) && (
-                    <Text style={ui.day}>
-                      {new Date(m.createdAt).toLocaleDateString(undefined, {
-                        day: "numeric",
-                        month: "short",
-                      })}
-                    </Text>
-                  )}
+                  {day}
                   <View
                     style={[
                       ui.message,
@@ -903,13 +950,18 @@ function ConversationContent() {
                           })}
                           {m.revision > 1 && !m.removed ? " · edited" : ""}
                         </Text>
+                        {!body && !m.removed && (
+                          <Pressable accessibilityRole="button" accessibilityLabel={`More actions for media from ${own ? "you" : name}`} style={connectStyle.mediaMenu} onPress={() => setActions(m)}>
+                            <Text accessible={false} style={ui.metadata}>⋯</Text>
+                          </Pressable>
+                        )}
                       </View>
-                      <Pressable
+                      {(body || m.replyToId) && <Pressable
                         accessibilityRole="button"
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${displayBody(m)}`
+                            : `${own ? "You" : name}: ${body || "Media"}`
                         }
                         accessibilityHint={
                           m.removed ? undefined : "Opens message actions."
@@ -930,13 +982,13 @@ function ConversationContent() {
                         )}
                         <View style={connectStyle.messageRow}>
                           <Text style={[ui.body, connectStyle.bubbleBody]}>
-                            {displayBody(m)}
+                            {body}
                           </Text>
                           {!m.removed && (
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
                           )}
                         </View>
-                      </Pressable>
+                      </Pressable>}
                       {attachments(m)}
                     </View>
                   </View>
@@ -1105,7 +1157,6 @@ function ConversationContent() {
           keyboard={false}
           scroll={false}
         >
-          <Text style={ui.subtitle}>{activePicture.fileName}</Text>
           <ChatPicture company={w.company} conversation={w.selected} image={activePicture} />
           <Action
             title="Download original"
@@ -1192,7 +1243,7 @@ function ConversationContent() {
             setThread(null);
           }}
         >
-          <Text style={ui.quote}>{displayBody(thread.root)}</Text>
+          {!!displayBody(thread.root) && <Text style={ui.quote}>{displayBody(thread.root)}</Text>}
           {attachments(thread.root, "thread")}
           <FlatList
             data={thread.messages}
@@ -1218,9 +1269,7 @@ function ConversationContent() {
                     <Text style={ui.name}>
                       {own ? "You" : names[m.senderId] ?? "Company member"}
                     </Text>
-                    <Text style={ui.body}>
-                      {displayBody(m)}
-                    </Text>
+                    {!!displayBody(m) && <Text style={ui.body}>{displayBody(m)}</Text>}
                     {attachments(m, "thread")}
                   </View>
                 </View>

@@ -1,7 +1,7 @@
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
 import ChatRecording from './ChatRecording';
-import { attachmentTransferLabel, chatMediaPath, isGeneratedVoiceNote, type AttachmentTransfer } from '../../../shared/communication/media';
+import { attachmentTransferLabel, chatMediaBody, chatMediaPath, type AttachmentTransfer } from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
   conversationDisplayName,
@@ -62,8 +62,7 @@ const Calls = lazy(() => import('./Calls'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
-  if (isGeneratedVoiceNote(message.body, message.recordings)) return '';
-  return message.body;
+  return chatMediaBody(message.body, message);
 }
 export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {
   const workspace = useWorkspace();
@@ -448,10 +447,10 @@ function ConnectView({
           className="connect-picture-button"
           key={id}
           type="button"
-          aria-label={`Open image ${image.fileName}`}
+          aria-label="Open shared image"
           onClick={() => setPicture({ messageId: message.id, imageId: id })}
         >
-          <ChatPicture url={mediaURL(id, 'preview')} name={image.fileName} thumbnail />
+          <ChatPicture url={mediaURL(id, 'preview')} name="Shared image" thumbnail />
         </button>
       ) : (
         <a className="connect-file" key={id} href={mediaURL(id, 'download')}>
@@ -1198,7 +1197,6 @@ function ConnectView({
         <Modal
           open
           title="Image preview"
-          description={activePicture.fileName}
           onClose={() => setPicture(null)}
           wide
         >
@@ -1206,7 +1204,7 @@ function ConnectView({
             <ChatPicture
               key={activePicture.id}
               url={mediaURL(activePicture.id, 'preview')}
-              name={activePicture.fileName}
+              name="Shared image"
             />
             <a className="connect-file" href={mediaURL(activePicture.id, 'download')}>
               <FileDown size={17} /> Download original

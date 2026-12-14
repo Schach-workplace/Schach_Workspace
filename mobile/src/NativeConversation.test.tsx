@@ -20,7 +20,11 @@ import NativeConversation from "./NativeConversation";
 vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => createElement("div", {}, children),
 }));
-vi.mock("./IntelligenceLauncher", () => ({ default: () => null }));
+vi.mock("./IntelligenceLauncher", () => ({ IntelligenceSheet: () => null }));
+vi.mock("./CallRuntime", () => ({ startChatCall: vi.fn(), supportsNativeCalls: () => true }));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
 const state = vi.hoisted(() => ({
   events: [] as any[],
   target: "",
@@ -129,6 +133,8 @@ vi.mock("./ConnectUI", () => ({
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
+  Modal: ({ children, visible }: any) => visible ? createElement("section", {}, children) : null,
+  useWindowDimensions: () => ({ width: 320, height: 640 }),
   Keyboard: { metrics: () => undefined, addListener: () => ({ remove() {} }) },
   FlatList: forwardRef(function List(props: any, ref) {
     const { data, renderItem, ListHeaderComponent } = props;
@@ -259,6 +265,8 @@ afterEach(() => {
 });
 it("keeps conversation tools available without an in-content Back button", async () => {
   await act(async () => root.render(<NativeConversation />));
+  expect(container.textContent).not.toContain("Details");
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Conversation menu"]')!.click());
   expect(container.textContent).toContain("Details");
   expect([...container.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
 });
@@ -330,13 +338,15 @@ it("places outgoing and incoming messages on opposite sides with their body in t
 it("opens a scanned picture using its accessible thumbnail action", async () => {
   state.rows = [{
     id: "image-message", conversationId: "chat", sequence: 1, revision: 1,
-    senderId: "other", body: "Picture", createdAt: "2026-10-10T12:00:00Z",
+    senderId: "other", body: "site.png", createdAt: "2026-10-10T12:00:00Z",
     removed: false, mediaIds: ["picture"],
     images: [{ id: "picture", fileName: "site.png" }],
   }];
   await act(async () => root.render(<NativeConversation />));
-  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open image site.png"]')!.click());
-  expect(container.querySelector('[aria-label="Image preview"]')?.textContent).toContain("site.png");
+  expect(container.textContent).not.toContain("site.png");
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Open shared image"]')!.click());
+  expect(container.querySelector('[aria-label="Image preview"]')).not.toBeNull();
+  expect(container.textContent).not.toContain("site.png");
 });
 
 it("requests one older page when the reader scrolls up near the beginning", async () => {

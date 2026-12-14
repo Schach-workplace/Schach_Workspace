@@ -586,14 +586,24 @@ function useController() {
       void import("expo-notifications")
         .then((Notifications) => {
           if (disposed) return;
+          if (Platform.OS === "android" && "setNotificationChannelAsync" in Notifications) {
+            void Notifications.setNotificationChannelAsync("schach-incoming-calls", {
+              name: "Incoming calls",
+              importance: Notifications.AndroidImportance.HIGH,
+              vibrationPattern: [0, 350, 250, 350],
+            }).catch(() => {});
+          }
           // Foreground hints contain fixed event categories and no record content.
           Notifications.setNotificationHandler({
-            handleNotification: async () => ({
-              shouldShowBanner: true,
-              shouldShowList: true,
-              shouldPlaySound: false,
-              shouldSetBadge: false,
-            }),
+            handleNotification: async (notification) => {
+              const incoming = typeof notification.request?.content.data?.callId === "string";
+              return {
+                shouldShowBanner: !incoming,
+                shouldShowList: !incoming,
+                shouldPlaySound: false,
+                shouldSetBadge: false,
+              };
+            },
           });
           const received = Notifications.addNotificationReceivedListener(() => {
             if (client.token) void restoreEvent();

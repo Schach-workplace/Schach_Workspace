@@ -1,9 +1,12 @@
 export type MessageImage = { id: string; fileName: string };
 export type MessageRecording = MessageImage & { kind: "audio" | "video"; size?: number };
 
-export function isGeneratedVoiceNote(body: string, recordings?: readonly MessageRecording[]) {
-  return /^Voice note\.(m4a|mp4|webm)$/i.test(body) &&
-    !!recordings?.some((file) => file.kind === "audio" && file.fileName === body);
+export function chatMediaBody(
+  body: string,
+  media: { images?: readonly MessageImage[]; recordings?: readonly MessageRecording[] },
+) {
+  const isFileReference = (attachment: MessageImage) => body === attachment.fileName || body === attachment.id;
+  return media.images?.some(isFileReference) || media.recordings?.some(isFileReference) ? "" : body;
 }
 
 export type AttachmentTransfer = {

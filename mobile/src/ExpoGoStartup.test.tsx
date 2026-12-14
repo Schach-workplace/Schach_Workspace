@@ -33,6 +33,7 @@ vi.mock("./Calls", () => {
   };
 });
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
+vi.mock("./client", () => ({ client: {} }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     call: env.active ? { id: "call" } : null,

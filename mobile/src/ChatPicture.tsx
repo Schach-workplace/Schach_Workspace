@@ -43,7 +43,7 @@ export default function ChatPicture({ company, conversation, image, thumbnail }:
     <View style={[styles.frame, thumbnail ? styles.thumbnail : styles.full]}>
       {uri && !failed ? (
         <Image
-          accessibilityLabel={image.fileName}
+          accessibilityLabel="Shared image"
           accessible
           source={{ uri }}
           style={StyleSheet.absoluteFill}

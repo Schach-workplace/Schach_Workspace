@@ -7,6 +7,11 @@ const platform = vi.hoisted(() => ({ OS: "android" }));
 vi.mock("react-native", () => ({
   Platform: platform,
   View: ({ children }: any) => createElement("div", {}, children),
+  ScrollView: ({ children }: any) => createElement("div", {}, children),
+  Modal: ({ children, visible, onDismiss }: any) =>
+    visible ? createElement("section", { "aria-label": "Conversation menu" }, children)
+      : platform.OS === "ios" ? createElement("button", { onClick: onDismiss }, "Native dismissal completed") : null,
+  useWindowDimensions: () => ({ width: 320, height: 720 }),
   Image: () => null,
   Text: ({ children }: any) => createElement("span", {}, children),
   Pressable: ({ children, onPress, accessibilityLabel, accessibilityState, disabled }: any) =>
@@ -15,6 +20,9 @@ vi.mock("react-native", () => ({
       { onClick: onPress, "aria-expanded": accessibilityState?.expanded, "aria-label": accessibilityLabel, disabled },
       children,
     ),
+}));
+vi.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 it("provides separately labeled audio and video call shortcuts", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -36,11 +44,6 @@ it("provides separately labeled audio and video call shortcuts", async () => {
   }
 });
 vi.mock("./ConnectUI", () => ({
-  Sheet: ({ children, title, onClose, visible, onDismiss }: any) =>
-    createElement("section", { "aria-label": title },
-      visible ? children : createElement("button", { onClick: onDismiss }, "Native dismissal completed"),
-      createElement("button", { onClick: onClose }, "Close"),
-    ),
   Action: ({ title, onPress, disabled, expanded }: any) =>
     createElement(
       "button",
@@ -60,6 +63,7 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
     root.render(
       <ConversationTools
         disabled
+        actions={[{ title: "Details", open: vi.fn() }, { title: "AI Chat", open: vi.fn() }, { title: "Local assistance", open: vi.fn() }]}
         onSearch={search}
         onRecords={records}
         onMentions={mentions}
@@ -72,7 +76,8 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
-  expect(host.querySelector('section[aria-label="Conversation tools"]')).not.toBeNull();
+  expect(host.querySelector('section[aria-label="Conversation menu"]')).not.toBeNull();
+  expect(host.querySelector("section")?.textContent).toContain("DetailsAI ChatLocal assistance");
   for (const [label, callback] of [
     ["Search & pins", search],
     ["Conversation records", records],
@@ -93,7 +98,7 @@ it("discloses secondary tools, preserves their handlers and disabled calls", asy
   expect(calls.disabled).toBe(true);
   await act(async () => calls.click());
   expect(call).not.toHaveBeenCalled();
-  await act(async () => [...host.querySelectorAll("button")].find((b) => b.textContent === "Close")!.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Close conversation menu"]')!.click());
   expect(host.textContent).not.toContain("Search & pins");
   await act(async () => root.unmount());
 });
@@ -104,13 +109,13 @@ it("waits for the iOS sheet to dismiss before opening its destination", async ()
   const onSearch = vi.fn();
   platform.OS = "ios";
   const press = (label: string) => act(async () => {
-    [...node.querySelectorAll("button")].find((button) => button.textContent === label)!.click();
+    [...node.querySelectorAll("button")].find((button) => button.textContent === label || button.getAttribute("aria-label") === label)!.click();
   });
   try {
     await act(async () => root.render(
       <ConversationTools disabled={false} onSearch={onSearch} onRecords={vi.fn()} onMentions={vi.fn()} onCall={vi.fn()} />,
     ));
-    await press("Tools");
+    await press("Conversation menu");
     await press("Search & pins");
     expect(onSearch).not.toHaveBeenCalled();
     await press("Native dismissal completed");

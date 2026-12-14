@@ -1,11 +1,13 @@
-import { useRef, useState, type ReactNode } from "react";
-import { Image, Platform, Pressable, View, type ImageSourcePropType, type ViewStyle, type TextStyle } from "react-native";
-import { Action, Sheet } from "./ConnectUI";
+import { useRef, useState, type ElementRef } from "react";
+import { Image, Modal, Platform, Pressable, ScrollView, View, useWindowDimensions, type ImageSourcePropType, type ViewStyle, type TextStyle } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Action } from "./ConnectUI";
 import { colors, leading, metrics, space, typeScale } from "./mobileTheme";
 import type { Conversation } from "./Workspace";
 import type { CallKind } from "./Calls";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
+import moreIcon from "../assets/tabs/ellipsis.png";
 
 export function conversationType(conversation: Conversation) {
   if (conversation.archived) return "Archived";
@@ -28,11 +30,11 @@ export function CallIconButton({ label, icon, disabled, testID, tone, onPress }:
   icon: ImageSourcePropType;
   disabled?: boolean;
   testID?: string;
-  tone?: "inCall" | "off" | "danger";
+  tone?: "inCall" | "off" | "danger" | "answer";
   onPress: () => void;
 }) {
   const [focused, setFocused] = useState(false);
-  const tintColor = tone === "danger" || tone === "inCall"
+  const tintColor = tone === "danger" || tone === "inCall" || tone === "answer"
     ? colors.onAccent
     : disabled ? colors.disabled : colors.accent;
   return (
@@ -50,6 +52,7 @@ export function CallIconButton({ label, icon, disabled, testID, tone, onPress }:
         tone && connectStyle.inCallButton,
         tone === "off" && connectStyle.callButtonOff,
         tone === "danger" && connectStyle.callButtonDanger,
+        tone === "answer" && connectStyle.callButtonAnswer,
         pressed && connectStyle.callButtonPressed,
         disabled && connectStyle.callButtonDisabled,
         focused && (tone ? connectStyle.inCallButtonFocused : connectStyle.callButtonFocused),
@@ -66,14 +69,14 @@ export function CallIconButton({ label, icon, disabled, testID, tone, onPress }:
 
 /** Keep secondary actions out of the conversation header until requested. */
 export function ConversationTools({
-  trailing,
+  actions = [],
   disabled,
   onSearch,
   onRecords,
   onMentions,
   onCall,
 }: {
-  trailing?: ReactNode;
+  actions?: { title: string; open: () => void; disabled?: boolean; testID?: string }[];
   disabled: boolean;
   onSearch: () => void;
   onRecords: () => void;
@@ -81,55 +84,68 @@ export function ConversationTools({
   onCall: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [dismissing, setDismissing] = useState(false);
+  const { height, width } = useWindowDimensions();
+  const safe = useSafeAreaInsets();
+  const [bottom, setBottom] = useState(safe.top + metrics.touch);
+  const anchor = useRef<ElementRef<typeof View>>(null);
   const destination = useRef<(() => void) | null>(null);
-  function prepareDestination(open: () => void) {
-    if (Platform.OS === "ios") {
-      destination.current = open;
-      setDismissing(true);
-    } else {
-      setExpanded(false);
-      open();
+  function showMenu() {
+    if (!anchor.current) {
+      setExpanded(true);
+      return;
     }
+    anchor.current.measureInWindow((_x, y, _width, height) => {
+      setBottom(y + height + space.xs);
+      setExpanded(true);
+    });
   }
+  function prepareDestination(open: () => void) {
+    setExpanded(false);
+    if (Platform.OS === "ios") destination.current = open;
+    else open();
+  }
+  const top = Math.min(bottom, height - safe.bottom - metrics.touch * 2);
   return (
-    <View style={connectStyle.chatUtilities}>
-      {trailing}
-      <Action
-        title="Tools"
-        accessibilityLabel="Conversation tools"
-        expanded={expanded}
-        quiet
-        onPress={() => setExpanded(true)}
-      />
-      {expanded && (
-        <Sheet
-          title="Conversation tools"
-          visible={!dismissing}
-          onClose={() => setExpanded(false)}
-          onDismiss={() => {
-            const open = destination.current;
-            destination.current = null;
-            setDismissing(false);
-            setExpanded(false);
-            open?.();
-          }}
-        >
-          {[
-            { title: "Search & pins", open: onSearch },
-            { title: "Mentions in loaded history", open: onMentions },
-            { title: "Conversation records", open: onRecords },
-            { title: "Calls in progress", open: onCall, disabled },
-          ].map(({ title, open, disabled }) => (
-            <Action
-              key={title}
-              title={title}
-              disabled={disabled}
-              onPress={() => prepareDestination(open)}
-            />
-          ))}
-        </Sheet>
-      )}
+    <View ref={anchor} collapsable={false}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Conversation menu"
+        accessibilityState={{ expanded }}
+        testID="chat-conversation-menu"
+        style={connectStyle.chatCallButton}
+        onPress={showMenu}
+      >
+        <Image accessible={false} source={moreIcon} style={{ width: 22, height: 22, tintColor: colors.text }} />
+      </Pressable>
+      <Modal
+        transparent
+        statusBarTranslucent
+        visible={expanded}
+        animationType="none"
+        onRequestClose={() => setExpanded(false)}
+        onDismiss={() => {
+          const open = destination.current;
+          destination.current = null;
+          open?.();
+        }}
+      >
+        <View style={connectStyle.menuOverlay} accessibilityViewIsModal>
+          <Pressable accessibilityLabel="Close conversation menu" onPress={() => setExpanded(false)} style={connectStyle.menuBackdrop} />
+          <View style={[connectStyle.menu, { top, width: Math.min(256, width - space.lg * 2), maxHeight: height - safe.bottom - top - space.sm }]}>
+            <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+              {[
+                ...actions,
+                { title: "Search & pins", open: onSearch },
+                { title: "Mentions in loaded history", open: onMentions },
+                { title: "Conversation records", open: onRecords },
+                { title: "Calls in progress", open: onCall, disabled },
+              ].map(({ title, open, disabled, testID }) => (
+                <Action key={title} title={title} testID={testID} quiet disabled={disabled} style={connectStyle.menuItem} onPress={() => prepareDestination(open)} />
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -211,15 +227,15 @@ export const connectStyle = {
   } as ViewStyle,
   callButtonOff: { backgroundColor: colors.accentSoft, borderColor: colors.accent } as ViewStyle,
   callButtonDanger: { backgroundColor: colors.error, borderColor: colors.error } as ViewStyle,
+  callButtonAnswer: { backgroundColor: colors.success, borderColor: "#87BC9A" } as ViewStyle,
   callButtonPressed: { opacity: 0.75 } as ViewStyle,
   callButtonDisabled: { opacity: 0.65 } as ViewStyle,
   callButtonFocused: { borderColor: colors.text, borderWidth: 2 } as ViewStyle,
-  chatUtilities: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: space.sm,
-  } as ViewStyle,
+  menuOverlay: { flex: 1 } as ViewStyle,
+  menuBackdrop: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0 } as ViewStyle,
+  menu: { position: "absolute", right: space.lg, padding: space.xs, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: metrics.radius, elevation: 8, shadowColor: colors.text, shadowOpacity: 0.16, shadowRadius: 12 } as ViewStyle,
+  menuItem: { alignItems: "flex-start" } as ViewStyle,
+  mediaMenu: { minWidth: metrics.touch, minHeight: metrics.touch, alignItems: "center", justifyContent: "center" } as ViewStyle,
   history: {
     paddingHorizontal: metrics.gutter,
     paddingBottom: space.lg,
