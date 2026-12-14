@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Download, Pause, Play } from 'lucide-react';
 import type { MessageRecording } from '../../../shared/communication/media';
-
-const waveformLimit = 1024 * 1024;
-const barCount = 36;
-
-function formatTime(seconds: number) {
-  const time = Math.floor(seconds);
-  return Math.floor(time / 60) + ':' + String(time % 60).padStart(2, '0');
-}
+import { recordingTime as formatTime, waveformBarCount, waveformLimit, waveformPeaks } from '../../../shared/communication/waveform';
 
 async function readWaveform(url: string, signal: AbortSignal) {
   const response = await fetch(url, { credentials: 'include', signal });
@@ -18,19 +11,7 @@ async function readWaveform(url: string, signal: AbortSignal) {
   const context = new OfflineAudioContext(1, 1, 16000);
   const audio = await context.decodeAudioData(bytes);
   const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) => audio.getChannelData(channel));
-  const bars = Array.from({ length: barCount }, (_, index) => {
-    const start = Math.floor((index * audio.length) / barCount);
-    const end = Math.floor(((index + 1) * audio.length) / barCount);
-    const stride = Math.max(1, Math.floor((end - start) / 128));
-    let peak = 0;
-    for (const samples of channels) {
-      for (let position = start; position < end; position += stride)
-        peak = Math.max(peak, Math.abs(samples[position]));
-    }
-    return peak;
-  });
-  const scale = Math.max(0.03, ...bars);
-  return { duration: audio.duration, bars: bars.map((peak) => Math.max(0.12, peak / scale)) };
+  return { duration: audio.duration, bars: waveformPeaks(channels, audio.length) };
 }
 
 export default function ChatVoiceNote({ recording, url, download, onPlay }: {
@@ -123,7 +104,7 @@ export default function ChatVoiceNote({ recording, url, download, onPlay }: {
             <div className="connect-voice-waveform" aria-hidden="true">
               {waveform.bars.map((level, index) => (
                 <span key={index}
-                  className={(index + 0.5) / barCount <= fraction ? 'played' : undefined}
+                  className={(index + 0.5) / waveformBarCount <= fraction ? 'played' : undefined}
                   style={{ height: `${level * 100}%` }} />
               ))}
             </div>

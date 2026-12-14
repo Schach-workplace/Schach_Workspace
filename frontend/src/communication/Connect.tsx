@@ -1,7 +1,7 @@
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
 import ChatRecording from './ChatRecording';
-import { attachmentTransferLabel, chatMediaPath, type AttachmentTransfer } from '../../../shared/communication/media';
+import { attachmentTransferLabel, chatMediaPath, isGeneratedVoiceNote, type AttachmentTransfer } from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
   conversationDisplayName,
@@ -62,9 +62,7 @@ const Calls = lazy(() => import('./Calls'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
-  if (/^Voice note\.(m4a|mp4|webm)$/i.test(message.body) &&
-      message.recordings?.some((file) => file.kind === 'audio' && file.fileName === message.body))
-    return '';
+  if (isGeneratedVoiceNote(message.body, message.recordings)) return '';
   return message.body;
 }
 export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {

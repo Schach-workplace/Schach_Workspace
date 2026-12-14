@@ -90,6 +90,9 @@ vi.mock("./capture", () => {
   return { captureOwner: () => owner, chatCaptureScope: vi.fn() };
 });
 vi.mock("./ChatRecording", () => ({ default: () => null }));
+vi.mock("./VoiceWaveforms", () => ({
+  default: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("./ChatPicture", () => ({ default: () => null }));
 vi.mock("./LinkedWork", () => ({ default: () => null }));
 vi.mock("./PublicationSheet", () => ({ default: () => null }));

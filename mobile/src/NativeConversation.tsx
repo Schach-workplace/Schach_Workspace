@@ -1,7 +1,7 @@
 import { ConversationTools, connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { scrollingTowardOlderMessages } from "../../shared/communication/history";
-import type { AttachmentTransfer } from "../../shared/communication/media";
+import { isGeneratedVoiceNote, type AttachmentTransfer } from "../../shared/communication/media";
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -31,6 +31,7 @@ import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { conversationName, SearchSheet } from "./ConnectList";
 import NativeComposer from "./NativeComposer";
 import ChatRecording from "./ChatRecording";
+import VoiceWaveforms from "./VoiceWaveforms";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
   clearConversationDrafts,
@@ -79,6 +80,16 @@ function MeasuredCell({
   );
 }
 export default function NativeConversation() {
+  return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
+}
+
+function displayBody(message: Message) {
+  if (message.removed) return "Message removed";
+  if (isGeneratedVoiceNote(message.body, message.recordings)) return "Voice note";
+  return message.body || "Attachment";
+}
+
+function ConversationContent() {
   const w = useWorkspace();
   const root = `/companies/${w.company}/conversations/${w.selected}`;
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -893,7 +904,7 @@ export default function NativeConversation() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${m.body || "Attachment"}`
+                            : `${own ? "You" : name}: ${displayBody(m)}`
                         }
                         accessibilityHint={
                           m.removed ? undefined : "Opens message actions."
@@ -914,7 +925,7 @@ export default function NativeConversation() {
                         )}
                         <View style={connectStyle.messageRow}>
                           <Text style={[ui.body, connectStyle.bubbleBody]}>
-                            {m.removed ? "Message removed" : m.body || "Attachment"}
+                            {displayBody(m)}
                           </Text>
                           {!m.removed && (
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
@@ -1176,7 +1187,7 @@ export default function NativeConversation() {
             setThread(null);
           }}
         >
-          <Text style={ui.quote}>{thread.root.body}</Text>
+          <Text style={ui.quote}>{displayBody(thread.root)}</Text>
           {attachments(thread.root, "thread")}
           <FlatList
             data={thread.messages}
@@ -1203,7 +1214,7 @@ export default function NativeConversation() {
                       {own ? "You" : names[m.senderId] ?? "Company member"}
                     </Text>
                     <Text style={ui.body}>
-                      {m.removed ? "Message removed" : m.body || "Attachment"}
+                      {displayBody(m)}
                     </Text>
                     {attachments(m, "thread")}
                   </View>

@@ -1,6 +1,11 @@
 export type MessageImage = { id: string; fileName: string };
 export type MessageRecording = MessageImage & { kind: "audio" | "video"; size?: number };
 
+export function isGeneratedVoiceNote(body: string, recordings?: readonly MessageRecording[]) {
+  return /^Voice note\.(m4a|mp4|webm)$/i.test(body) &&
+    !!recordings?.some((file) => file.kind === "audio" && file.fileName === body);
+}
+
 export type AttachmentTransfer = {
   fileName: string;
   kind: "audio" | "video" | "image" | "file";
