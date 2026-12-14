@@ -2,7 +2,11 @@
 import React from "react";
 import {render,screen,fireEvent,waitFor,cleanup} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
-vi.mock('@livekit/components-react',()=>({LiveKitRoom:({children}:{children:unknown})=>children,VideoConference:()=>null,RoomAudioRenderer:()=>null,ControlBar:()=>null}));
+vi.mock('@livekit/components-react',()=>({
+  LiveKitRoom: ({ children }: { children: unknown }) => children,
+  GridLayout: () => null, ParticipantTile: () => null, useTracks: () => [],
+  RoomAudioRenderer: () => null, ControlBar: () => null,
+}));
 vi.mock('../data/api',()=>({request:vi.fn().mockResolvedValue({id:'device'})}));
 import Calls from './Calls';
 afterEach(cleanup);
@@ -29,7 +33,7 @@ it('closes a joined room when the server reports the call ended', async () => {
   const call = { id: 'call', kind: 'audio', version: 1, state: 'active' };
   const command = vi.fn(async (path: string) =>
     path.endsWith('/token')
-      ? { token: 'test', url: 'ws://localhost', call }
+      ? { token: 'test', url: 'ws://localhost', call, canEnd: true }
       : { calls: [call] },
   );
   const { rerender } = render(<Calls conversation="private" command={command as never} />);
@@ -38,4 +42,22 @@ it('closes a joined room when the server reports the call ended', async () => {
   command.mockResolvedValueOnce({ calls: [{ ...call, state: 'ended' }] });
   rerender(<Calls conversation="private" revision={1} command={command as never} />);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull());
+});
+
+it('opens video on a dedicated screen and lets guests leave without ending the call', async () => {
+  const call = { id: 'call', kind: 'video', version: 1, state: 'active' };
+  const command = vi.fn(async (path: string) =>
+    path.endsWith('/token')
+      ? { token: 'test', url: 'ws://localhost', call, canEnd: false }
+      : { calls: [call] },
+  );
+  render(<Calls conversation="private" name="Site coordination" command={command as never} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join video call' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Video call' });
+  expect(dialog.classList.contains('connect-call-screen')).toBe(true);
+  expect(dialog.textContent).toContain('Site coordination');
+  expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  expect(screen.queryByRole('dialog', { name: 'Video call' })).toBeNull();
+  expect(command.mock.calls.some(([path]) => path.endsWith('/end'))).toBe(false);
 });

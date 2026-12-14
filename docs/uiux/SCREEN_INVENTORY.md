@@ -21,7 +21,7 @@ All implementation names in this table refer to `mobile/src`.
 | [`/my-work`](../../mobile/src/app/(tabs)/my-work.tsx) | `WorkScreen` | Tasks the signed-in person owns or is assigned to review, accessible from More. |
 | [`/project-list`](../../mobile/src/app/(tabs)/project-list.tsx) | `NativeProjects` | Projects tab with links to existing project detail and milestone controls. |
 | [`/inbox`](../../mobile/src/app/(tabs)/inbox.tsx) | `AttentionInbox` | Action queue and workspace updates, filters, unread/read state, next-action review and scoped target navigation. |
-| [`/calls`](../../mobile/src/app/(tabs)/calls.tsx) | `CallRuntime`, `Calls` | Start/join voice or video calls, conversation picker, active/recent calls, unavailable runtime and device permission states. |
+| [`/calls`](../../mobile/src/app/calls.tsx) | `CallRuntime`, `Calls` | Start or join audio and video calls, choose a conversation, view active calls, and open the full-screen call controls. |
 | [`/more`](../../mobile/src/app/(tabs)/more.tsx) | `ModuleDirectory` | Category filters and search by module title or activity. Company modules require current work scope. |
 | [`/account`](../../mobile/src/app/account.tsx) | `AccountScreen`, `AttentionPreferences`, `ChangePassword`, `MyInvitations` | Push, working hours and attention preferences, escalation, quiet hours, authorized devices, revocation, password change, MFA, recovery codes, invitations and confirmed sign-out. |
 | [`/company-settings`](../../mobile/src/app/company-settings.tsx) | `CompanySettingsScreen` | Company details, logo, timezone, currency, fiscal year, company switching and recurring work processing. Company and platform roles control writes. |
@@ -109,3 +109,16 @@ On 14 December 2026, a Moto Edge 70 Fusion running Android 17 opened Bulk import
 ## Direct message name check
 
 On 14 December 2026, a Founder sent a fictional private message through the website in an isolated PostgreSQL 18 workspace. The recipient was a Member whose People directory omitted the sender. The Member saw the sender's name in the conversation list, header, incoming message and participant details on the website and in Expo Go on a Moto Edge 70 Fusion running Android 17. The name persisted after reloading the website and reopening the Android app. Physical iOS remains unverified.
+
+## Connect and calls end-to-end checks
+
+On 14 December 2026, two fictional accounts used the website and a separate Workspace development build on a Moto Edge 70 Fusion running Android 17. The isolated stack used PostgreSQL 18, ClamAV and LiveKit.
+
+| Flow | Evidence |
+| --- | --- |
+| Messages and conversations | Two browser sessions verified live messages, direct replies, thread replies, reactions, private saves, edits and removals. A private group verified mentions, unread counts, pins and search. A public channel showed its post to another active member. A message sent on the Moto appeared once on the website. |
+| Privacy and media | The website showed blocked chat history with posting and calling disabled. The account that set the block could remove it and resume messaging. A scanned text file downloaded with identical bytes. Browser voice notes recorded, played in preview and downloaded. The Moto recorded, previewed and sent a short voice note. Both clients opened a scanned picture from the chat. The server denied anonymous and removed-message picture previews. |
+| Long history | The website opened 2,000- and 10,000-message chats with 100 messages and no replay of past events. Upward scrolling loaded two older pages and preserved the visible message position. A cursor walk covered all 12,000 messages once and stopped at the final page. |
+| Calls and navigation | Two browser sessions and the Moto with a browser exchanged real audio and video packets through LiveKit. The Moto opened Calls from the chat with the contact selected, then used Android Back to return to the same chat. |
+
+Physical iOS and production notification delivery remain unverified.

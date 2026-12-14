@@ -694,7 +694,10 @@ export default function NativeConversation() {
               onSearch={() => setSearch(true)}
               onRecords={() => setRecords(true)}
               onMentions={() => setShowMentions(true)}
-              onCall={() => router.push("/(tabs)/calls")}
+              onCall={() => router.push({
+                pathname: "/calls",
+                params: { company: w.company, conversation: w.selected },
+              })}
             />
           )}
         </View>

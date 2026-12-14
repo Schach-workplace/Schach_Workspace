@@ -26,7 +26,15 @@ func TestCallTokenRequiresCurrentParticipantAndDevice(t *testing.T) {
 	if st != 200 {
 		t.Fatalf("token %d %s", st, w.Body.String())
 	}
+	if b["canEnd"] != true {
+		t.Fatal("call creator cannot end the call")
+	}
 	token := b["token"].(string)
+	ownerCall := financeOK(t, s, "POST", "/api/companies/"+cid+"/conversations/"+id+"/calls", map[string]any{"kind": "video", "retryKey": "owner-video"}, c)["id"].(string)
+	guest := financeOK(t, s, "POST", "/api/companies/"+cid+"/calls/"+ownerCall+"/token", map[string]any{"deviceId": device}, mc)
+	if guest["canEnd"] != false {
+		t.Fatal("guest can end another participant's call")
+	}
 	st, _, _ = req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+id+"/members", map[string]any{"expectedVersion": 1, "userId": uid, "role": "member", "active": false}, c)
 	if st != 200 {
 		t.Fatal(st)

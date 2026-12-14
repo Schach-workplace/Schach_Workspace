@@ -130,6 +130,8 @@ vi.mock("react-native", () => ({
   }),
   View: ({ children, accessibilityRole }: any) =>
     createElement("div", { role: accessibilityRole }, children),
+  Modal: ({ children, presentationStyle }: any) =>
+    createElement("section", { role: "dialog", "data-presentation": presentationStyle }, children),
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
   Button: ({ title, onPress, disabled, accessibilityState }: any) =>
@@ -145,7 +147,7 @@ vi.mock("react-native", () => ({
 }));
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children, style }: any) =>
-    createElement("div", { style: Object.assign({}, ...style) }, children),
+    createElement("div", { style: Array.isArray(style) ? Object.assign({}, ...style) : style }, children),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -369,7 +371,8 @@ it("offers a conversation picker, explains a missing device and refreshes active
   expect(container.textContent).not.toContain("Old");
   expect(button("Alpha, Group").getAttribute("aria-pressed")).toBe("false");
   await press("Alpha, Group");
-  expect(env.w.select).toHaveBeenCalledWith("a");
+  expect(container.textContent).toContain("Alpha");
+  expect(env.w.select).not.toHaveBeenCalled();
   expect(container.textContent).toContain("not registered for calls");
   await press("Open Account");
   expect(env.pushed).toEqual(["/account"]);
@@ -382,6 +385,7 @@ it("offers a conversation picker, explains a missing device and refreshes active
   await press("Change conversation");
   expect(button("Alpha, Group").getAttribute("aria-pressed")).toBe("true");
   await press("Close");
+  await press("Refresh");
   expect(button("Join video call")).toBeTruthy();
   active = [];
   await act(async () => {
@@ -400,20 +404,22 @@ it("shows camera controls only in video calls and reflects the actual local trac
   const call = {
     token: "t",
     url: "u",
+    canEnd: true,
     call: { id: "1", kind: "audio", version: 1 },
   };
   workspace({ call });
   await render(createElement(ActiveCall));
   const scroll = container.querySelector('[aria-label="Active call controls"]');
-  expect(scroll?.contains(button("End call for everyone"))).toBe(true);
+  expect(scroll?.contains(button("End call for everyone"))).toBe(false);
   expect(scroll?.contains(button("Leave call"))).toBe(false);
-  expect(scroll?.parentElement?.style.maxHeight).toBe("416px");
+  expect(container.querySelector('[role="dialog"]')?.getAttribute("data-presentation")).toBe("fullScreen");
   expect(container.textContent).toContain("Mute microphone");
   expect(container.textContent).not.toContain("camera");
-  workspace({ call: { ...call, call: { ...call.call, kind: "video" } } });
+  workspace({ call: { ...call, canEnd: false, call: { ...call.call, kind: "video" } } });
   env.participant.isCameraEnabled = false;
   await render(createElement(ActiveCall));
   expect(container.textContent).toContain("Start camera");
+  expect(container.textContent).not.toContain("End call for everyone");
   env.participant.localParticipant.setCameraEnabled.mockRejectedValueOnce(
     Error("Camera busy"),
   );
@@ -473,7 +479,8 @@ it("searches the picker without starting a call and keeps archived conversations
   });
   expect(container.textContent).not.toContain("Alpha");
   await press("Beta, Group");
-  expect(env.w.select).toHaveBeenCalledWith("b");
+  expect(container.textContent).toContain("Beta");
+  expect(env.w.select).not.toHaveBeenCalled();
   expect(
     container.querySelector('section[aria-label="Choose a conversation"]'),
   ).toBeNull();

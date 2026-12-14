@@ -4,7 +4,9 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('@livekit/components-react', () => ({
   LiveKitRoom: ({ children }: { children: unknown }) => children,
-  VideoConference: () => null,
+  GridLayout: () => null,
+  ParticipantTile: () => null,
+  useTracks: () => [],
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
 }));
@@ -28,7 +30,7 @@ afterEach(cleanup);
 async function joinOnce() {
   const view = render(<Calls conversation="c1" command={command() as never} />);
   fireEvent.click(await screen.findByRole('button', { name: 'Join audio call' }));
-  await screen.findByText(/Recording is off/);
+  await screen.findByRole('dialog', { name: 'Audio call' });
   view.unmount();
 }
 

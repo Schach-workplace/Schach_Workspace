@@ -138,7 +138,6 @@ export default function Layout() {
         );
       })}
       <Tabs.Screen name="inbox" options={directoryTabOptions} />
-      <Tabs.Screen name="calls" options={directoryTabOptions} />
       <Tabs.Screen name="my-work" options={directoryTabOptions} />
     </Tabs>
   );

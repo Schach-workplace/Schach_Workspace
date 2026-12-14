@@ -215,7 +215,8 @@ export interface NativeBudget {
 export interface CallConnection {
   token: string;
   url: string;
-  call: { id: string; kind: string; version: number };
+  canEnd?: boolean;
+  call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

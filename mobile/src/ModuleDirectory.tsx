@@ -11,7 +11,7 @@ export type ModulePath =
   | "/(tabs)/work"
   | "/(tabs)/project-list"
   | "/(tabs)/inbox"
-  | "/(tabs)/calls"
+  | "/calls"
   | "/overview"
   | "/calendar"
   | "/workload"
@@ -121,7 +121,7 @@ const workEntries: Entry[] = [
   {
     title: "Calls",
     description: "Start or join an audio or video call",
-    path: "/(tabs)/calls",
+    path: "/calls",
     group: "Tools",
   },
   {

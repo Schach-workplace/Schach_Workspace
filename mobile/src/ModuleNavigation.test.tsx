@@ -89,7 +89,7 @@ it("retains every existing destination and makes calendar/workload findable with
     ["All tasks", "/(tabs)/work"],
     ["Projects", "/(tabs)/project-list"],
     ["Inbox", "/(tabs)/inbox"],
-    ["Calls", "/(tabs)/calls"],
+    ["Calls", "/calls"],
     ["Settings", "/company-settings"],
     ["Reports", "/reports"],
     ["Requests", "/team-requests"],

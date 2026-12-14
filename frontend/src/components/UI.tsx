@@ -280,6 +280,7 @@ export function Modal({
   description,
   children,
   wide = false,
+  showClose = true,
   className = '',
 }: {
   open: boolean;
@@ -291,6 +292,7 @@ export function Modal({
   description?: string;
   children: ReactNode;
   wide?: boolean;
+  showClose?: boolean;
   className?: string;
 }) {
   useDialogBack(open, onClose);
@@ -319,9 +321,11 @@ export function Modal({
                 {description || 'Complete the details below.'}
               </Dialog.Description>
             </div>
-            <Dialog.Close className="icon-button" aria-label="Close dialog">
-              <X size={19} />
-            </Dialog.Close>
+            {showClose && (
+              <Dialog.Close className="icon-button" aria-label="Close dialog">
+                <X size={19} />
+              </Dialog.Close>
+            )}
           </div>
           {children}
         </Dialog.Content>

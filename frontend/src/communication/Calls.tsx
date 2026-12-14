@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   LiveKitRoom,
-  VideoConference,
+  GridLayout,
+  ParticipantTile,
   RoomAudioRenderer,
   ControlBar,
+  useTracks,
 } from '@livekit/components-react';
 import { Phone, Video, CircleDot } from 'lucide-react';
+import { Track } from 'livekit-client';
 import { businessKey } from '../data/businessAttempts';
+import { Modal } from '../components/UI';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
@@ -15,20 +19,38 @@ interface Call {
   kind: string;
   version: number;
   state: string;
+  createdBy?: string;
 }
+
+function VideoStage() {
+  const tracks = useTracks([
+    { source: Track.Source.Camera, withPlaceholder: true },
+    { source: Track.Source.ScreenShare, withPlaceholder: false },
+  ]);
+  return (
+    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
+      <ParticipantTile />
+    </GridLayout>
+  );
+}
+
 export default function Calls({
   conversation,
+  name = 'Conversation',
   revision = 0,
   command,
 }: {
   conversation: string;
+  name?: string;
   revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
 }) {
   const userId = useSignedInUserId();
-  const [connection, setConnection] = useState<{ token: string; url: string; call: Call } | null>(
+  const [connection, setConnection] = useState<{ token: string; url: string; call: Call; canEnd?: boolean } | null>(
     null,
   );
+  const [connected, setConnected] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,7 +91,10 @@ export default function Calls({
     const result = await command<NonNullable<typeof connection>>(`/calls/${id}/token`, {
       deviceId,
     });
-    if (alive.current) setConnection(result);
+    if (alive.current) {
+      setConnected(false);
+      setConnection(result);
+    }
   }
   async function start(kind: string) {
     setBusy(true);
@@ -92,48 +117,78 @@ export default function Calls({
       if (alive.current) setBusy(false);
     }
   }
+  async function endCall() {
+    if (!connection || ending) return;
+    setEnding(true);
+    setError('');
+    try {
+      await command(`/calls/${connection.call.id}/end`, { expectedVersion: connection.call.version });
+      setConnection((current) => current?.call.id === connection.call.id ? null : current);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEnding(false);
+    }
+  }
+  const video = connection?.call.kind === 'video';
+  const canEnd = connection?.canEnd ?? (!!userId && connection?.call.createdBy === userId);
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
-        <>
-          <button
-            className="button button-secondary connect-danger connect-end-call"
-            onClick={() =>
-              void command(`/calls/${connection.call.id}/end`, {
-                expectedVersion: connection.call.version,
-              })
-                .then(() => setConnection(null))
-                .catch((e) => setError(e.message))
-            }
-          >
-            End call for everyone
-          </button>
+        <Modal
+          open
+          title={video ? 'Video call' : 'Audio call'}
+          description={name}
+          onClose={() => setConnection(null)}
+          className="connect-call-screen"
+          showClose={false}
+        >
           <LiveKitRoom
             token={connection.token}
             serverUrl={connection.url}
             connect
             audio
-            video={connection.call.kind === 'video'}
+            video={video}
             data-lk-theme="default"
+            className="connect-call-room"
+            onConnected={() => setConnected(true)}
             onDisconnected={() => {
               setConnection((current) => current?.call.id === connection.call.id ? null : current);
               void load().catch((e) => setError(e.message));
             }}
             onError={(e) => setError(e.message)}
           >
-            {connection.call.kind === 'video' ? (
-              <VideoConference />
+            <RoomAudioRenderer />
+            {video ? (
+              <VideoStage />
             ) : (
-              <>
-                <RoomAudioRenderer />
-                <ControlBar variation="minimal" />
-              </>
+              <div className="connect-call-audio">
+                <span className="connect-call-avatar" aria-hidden="true"><Phone size={32} /></span>
+              </div>
             )}
+            <ControlBar
+              variation="minimal"
+              controls={{ microphone: true, camera: video, screenShare: video, chat: false, leave: false }}
+            />
           </LiveKitRoom>
-          <p className="connect-call-recording">
-            Recording is off. Recordings require a separate declared consent flow.
-          </p>
-        </>
+          <footer className="connect-call-footer">
+            <div className="connect-call-status">
+              <span role="status">{connected ? 'Connected' : 'Connecting…'}</span>
+              <span>Recording off</span>
+              {!!error && <p role="alert" className="connect-error">{error}</p>}
+            </div>
+            <div className="connect-call-exit">
+              <button className="button button-secondary" onClick={() => setConnection(null)}>
+                Leave call
+              </button>
+              {canEnd && (
+                <button className="button button-secondary connect-danger" disabled={ending} onClick={() => void endCall()}>
+                  {ending ? 'Ending call…' : 'End call for everyone'}
+                </button>
+              )}
+            </div>
+          </footer>
+        </Modal>
       ) : (
         <div className="connect-call-actions">
           {attempt.current ? (
@@ -179,7 +234,7 @@ export default function Calls({
             ))}
         </div>
       )}
-      {error && (
+      {error && !connection && (
         <p role="alert" className="connect-error">
           {error}
         </p>

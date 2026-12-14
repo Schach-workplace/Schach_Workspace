@@ -115,6 +115,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	hash := hashToken(raw)
 	var grant CommunicationCallGrant
 	token := ""
+	canEnd := false
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
@@ -122,6 +123,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
 			return missing()
 		}
+		canEnd = call.CreatedBy == a.UserID || a.canManage()
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
@@ -162,7 +164,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd})
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)

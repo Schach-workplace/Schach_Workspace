@@ -661,6 +661,7 @@ function ConnectView({
                     <Calls
                       key={chat.selected}
                       conversation={chat.selected}
+                      name={label(conversation)}
                       revision={chat.callRevision}
                       command={chat.command}
                     />

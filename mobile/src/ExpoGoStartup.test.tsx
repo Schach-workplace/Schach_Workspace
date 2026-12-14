@@ -34,7 +34,10 @@ vi.mock("./Calls", () => {
 });
 vi.mock("./reportClient", () => ({ initializeReportTemps: async () => {} }));
 vi.mock("./Workspace", () => ({
-  useWorkspace: () => ({ call: env.active ? { id: "call" } : null }),
+  useWorkspace: () => ({
+    call: env.active ? { id: "call" } : null,
+    session: { user: { id: "person" }, companies: [{ id: "company" }] },
+  }),
   WorkspaceProvider: ({ children }: { children: ReactNode }) => children,
   Page: ({ children }: { children: ReactNode }) =>
     createElement("main", {}, children),
@@ -44,6 +47,7 @@ vi.mock("expo-router", () => ({
     Screen: () => null,
   }),
   useFocusEffect: (fn: () => void) => useEffect(fn, [fn]),
+  useLocalSearchParams: () => ({}),
 }));
 vi.mock("react-native", () => ({
   StyleSheet: { create: (styles: unknown) => styles },
@@ -93,7 +97,7 @@ it("opens core routes in Expo Go without evaluating custom native call modules",
 
 it("opens the Calls destination in Expo Go with an honest unavailable state", async () => {
   env.go = true;
-  const { default: CallsRoute } = await import("./app/(tabs)/calls");
+  const { default: CallsRoute } = await import("./app/calls");
   const container = await render(CallsRoute);
   expect(container.textContent).toContain("Calls are unavailable in Expo Go");
   expect(env.events).toEqual([]);
@@ -122,7 +126,7 @@ it("does not load the call engine before opening Calls in a native build", async
 it("shows an unavailable state when the installed build lacks native calling modules", async () => {
   env.go = false;
   env.missingNativeCall = true;
-  const { default: CallsRoute } = await import("./app/(tabs)/calls");
+  const { default: CallsRoute } = await import("./app/calls");
   const container = await render(CallsRoute);
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 20));

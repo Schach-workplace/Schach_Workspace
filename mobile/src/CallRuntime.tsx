@@ -6,8 +6,9 @@ import { useWorkspace } from "./Workspace";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
 // either module there, including when the root active-call host is mounted.
+type CallScreenProps = { focused?: boolean; initialConversation?: string };
 type NativeCallRuntime = {
-  default: ComponentType<{ focused?: boolean }>;
+  default: ComponentType<CallScreenProps>;
   ActiveCall: ComponentType;
 };
 let nativeCalls: Promise<NativeCallRuntime> | undefined;
@@ -53,7 +54,7 @@ export function ActiveCall() {
   );
 }
 
-export default function Calls(props: { focused?: boolean }) {
+export default function Calls(props: CallScreenProps) {
   if (isRunningInExpoGo())
     return (
       <View>

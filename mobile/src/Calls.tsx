@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   FlatList,
+  Modal,
   NativeModules,
   Platform,
   Pressable,
@@ -8,7 +9,6 @@ import {
   Text,
   TextInput,
   View,
-  useWindowDimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Button } from "./ButtonCompat";
@@ -179,22 +179,28 @@ function Tracks({ kind }: { kind: string }) {
     (lastCameraError && `Camera: ${lastCameraError.message}`) ||
     "";
   const visibleTracks = tracks.filter(isTrackReference);
+  const primary = visibleTracks.find((entry) => !entry.participant.isLocal) ?? visibleTracks[0];
   return (
     <View style={copyStyle.stack}>
-      {visibleTracks.length > 0 && (
-        <ScrollView
-          horizontal
-          contentContainerStyle={{ gap: space.sm }}
-          accessibilityLabel="Call video feeds"
-        >
-          {visibleTracks.map((t) => (
-            <VideoTrack
-              key={t.publication.trackSid}
-              trackRef={t}
-              style={{ width: 168, aspectRatio: 4 / 3 }}
-            />
-          ))}
-        </ScrollView>
+      {kind === "video" && (
+        <View accessibilityLabel="Call video feeds" style={callStyles.videoFeeds}>
+          {primary ? (
+            <VideoTrack trackRef={primary} style={callStyles.primaryVideo} />
+          ) : (
+            <Text style={callStyles.videoPlaceholder}>Video is off</Text>
+          )}
+          {visibleTracks.length > 1 && (
+            <View style={callStyles.additionalFeeds}>
+              {visibleTracks.filter((track) => track !== primary).map((track) => (
+                <VideoTrack
+                  key={track.publication.trackSid}
+                  trackRef={track}
+                  style={callStyles.secondaryVideo}
+                />
+              ))}
+            </View>
+          )}
+        </View>
       )}
       <View style={ui.row}>
         <Button
@@ -244,61 +250,82 @@ function PrivacyCallState() {
 
 export function ActiveCall() {
   const w = useWorkspace();
-  const { height } = useWindowDimensions();
-  useEffect(() => () => stopNativeCall(), [w.call?.call.id]);
+  const [connected, setConnected] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [error, setError] = useState("");
+  const activeID = w.call?.call.id;
+  useEffect(() => {
+    if (activeID) return stopNativeCall;
+  }, [activeID]);
   if (!w.call) return null;
   const connection = w.call;
+  const video = connection.call.kind === "video";
+  const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
+  const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
+  const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
   const leave = () => {
     w.setCall(null);
-    stopNativeCall();
   };
+  async function end() {
+    if (ending) return;
+    setEnding(true);
+    setError("");
+    try {
+      await client.request(`/companies/${w.company}/calls/${connection.call.id}/end`, "POST", {
+        expectedVersion: connection.call.version,
+      });
+      leave();
+    } catch (e) {
+      setError(message(e));
+      setEnding(false);
+    }
+  }
   return (
-    <LiveKitRoom
-      token={connection.token}
-      serverUrl={connection.url}
-      connect
-      audio
-      video={connection.call.kind === "video"}
-      onDisconnected={leave}
-      onError={(e) => w.setError(e.message)}
-    >
-      <PrivacyCallState />
-      <SafeAreaView
-        edges={["left", "right", "bottom"]}
-        style={[callStyles.active, { maxHeight: Math.floor(height * 0.65) }]}
+    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={leave}>
+      <LiveKitRoom
+        token={connection.token}
+        serverUrl={connection.url}
+        connect
+        audio
+        video={video}
+        onConnected={() => setConnected(true)}
+        onDisconnected={leave}
+        onError={(e) => setError(e.message)}
       >
-        <View style={callStyles.activeHeader}>
-          <View style={callStyles.activeIdentity}>
+        <PrivacyCallState />
+        <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
+          <View style={callStyles.activeHeader}>
             <Text style={mobileUI.sectionTitle} accessibilityRole="header">
-              Active {connection.call.kind} call
+              {video ? "Video call" : "Audio call"}
             </Text>
-            <Text style={mobileUI.secondary}>Recording off</Text>
+            <Text style={mobileUI.secondary}>{name}</Text>
           </View>
-          <Button title="Leave call" onPress={leave} />
-        </View>
-        <ScrollView
-          accessibilityLabel="Active call controls"
-          keyboardShouldPersistTaps="handled"
-          style={callStyles.activeBody}
-          contentContainerStyle={copyStyle.stack}
-        >
-          {w.foreground && <Tracks kind={connection.call.kind} />}
-          <Button
-            title="End call for everyone"
-            onPress={() =>
-              void client
-                .request(
-                  `/companies/${w.company}/calls/${connection.call.id}/end`,
-                  "POST",
-                  { expectedVersion: connection.call.version },
-                )
-                .then(() => w.setCall(null))
-                .catch((e) => w.setError(e.message))
-            }
-          />
-        </ScrollView>
-      </SafeAreaView>
-    </LiveKitRoom>
+          <ScrollView
+            accessibilityLabel="Active call controls"
+            style={callStyles.activeBody}
+            contentContainerStyle={callStyles.activeContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {!video && (
+              <View style={callStyles.audioStage} accessible={false}>
+                <PersonAvatar name={name} />
+              </View>
+            )}
+            {w.foreground && <Tracks kind={connection.call.kind} />}
+            {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+          </ScrollView>
+          <View style={callStyles.activeFooter}>
+            <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+              {connected ? "Connected" : "Connecting…"} · Recording off
+            </Text>
+            <View style={ui.row}>
+              <Button title="Leave call" onPress={leave} />
+              {canEnd && <Action title={ending ? "Ending call…" : "End call for everyone"} busy={ending} onPress={() => void end()} />}
+            </View>
+          </View>
+        </SafeAreaView>
+      </LiveKitRoom>
+    </Modal>
   );
 }
 
@@ -311,9 +338,11 @@ function conversationType(conversation: Conversation) {
 
 function CallConversationPicker({
   selected,
+  onSelect,
   onClose,
 }: {
   selected?: string;
+  onSelect: (id: string) => void;
   onClose: () => void;
 }) {
   const w = useWorkspace();
@@ -364,7 +393,7 @@ function CallConversationPicker({
                 (isSelected || pressed) && callStyles.selectedChoice,
               ]}
               onPress={() => {
-                w.select(item.id);
+                onSelect(item.id);
                 onClose();
               }}
             >
@@ -411,7 +440,7 @@ function CallConversationPicker({
 /** How often active calls are re-read while the Calls screen is focused. */
 export const ACTIVE_CALL_REFRESH_MS = 10000;
 
-export default function Calls({ focused = true }: { focused?: boolean }) {
+export default function Calls({ focused = true, initialConversation }: { focused?: boolean; initialConversation?: string }) {
   const w = useWorkspace();
   // Active-call reads are keyed by company and conversation so a result from
   // a previous selection is never shown for the current one.
@@ -427,6 +456,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   } | null>(null);
   const [busy, setBusy] = useState(false);
   const [pickerScope, setPickerScope] = useState("");
+  const [pickedConversation, setPickedConversation] = useState<string>();
   const requesting = useRef(false);
   const loadSequence = useRef(0);
   const scope = callScope(
@@ -439,7 +469,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
   const pending = pendingInScope(pendingCall, scope);
   const visibleConflict = pending ? conflict : null;
   const selected = w.conversations.find(
-    (c) => c.id === w.selected && !c.archived,
+    (c) => c.id === (pickedConversation ?? initialConversation ?? w.selected) && !c.archived,
   );
   const title = (id: string) => {
     const conversation = w.conversations.find((c) => c.id === id);
@@ -741,6 +771,7 @@ export default function Calls({ focused = true }: { focused?: boolean }) {
       {focused && w.foreground && pickerScope === scope && (
         <CallConversationPicker
           selected={selected?.id}
+          onSelect={setPickedConversation}
           onClose={() => setPickerScope("")}
         />
       )}
@@ -774,19 +805,32 @@ const callStyles = {
     borderColor: colors.accent,
   },
   active: {
-    padding: space.md,
-    gap: space.sm,
-    backgroundColor: colors.successSurface,
+    flex: 1,
+    backgroundColor: colors.canvas,
   },
   activeHeader: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: space.sm,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    gap: space.xs,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
-  activeIdentity: { flexShrink: 1, minWidth: 0, gap: space.xs },
-  activeBody: { flexGrow: 0, flexShrink: 1 },
+  activeBody: { flex: 1 },
+  activeContent: { flexGrow: 1, padding: space.lg, gap: space.lg },
+  audioStage: { flex: 1, minHeight: 150, alignItems: "center", justifyContent: "center" },
+  videoFeeds: { gap: space.sm },
+  primaryVideo: { width: "100%", aspectRatio: 16 / 10, backgroundColor: colors.text, borderRadius: metrics.radius },
+  videoPlaceholder: { padding: space.xl, textAlign: "center", backgroundColor: colors.surfaceMuted },
+  additionalFeeds: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+  secondaryVideo: { width: "48%", aspectRatio: 4 / 3, backgroundColor: colors.text, borderRadius: metrics.radius },
+  activeFooter: {
+    padding: space.lg,
+    gap: space.sm,
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+  },
   recovery: {
     padding: space.md,
     gap: space.sm,
