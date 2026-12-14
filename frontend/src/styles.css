@@ -1,3 +1,33 @@
+@layer theme, base, components, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@import 'tw-animate-css';
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--foreground);
+  --color-muted: var(--subtle);
+  --color-muted-foreground: var(--muted);
+  --color-accent: var(--secondary);
+  --color-accent-foreground: var(--foreground);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--orange);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--card);
+  --color-popover-foreground: var(--foreground);
+  --color-destructive: var(--destructive);
+  --radius-sm: calc(var(--radius) - 3px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 3px);
+  --radius-xl: calc(var(--radius) + 6px);
+}
+
 @font-face {
   font-family: Chivo;
   src: url('/fonts/chivo-latin-variable.woff2') format('woff2');
@@ -24,6 +54,14 @@
   font-synthesis: none;
   --orange: #f97316;
   --orange-dark: #c65009;
+  --background: #f7f8fa;
+  --foreground: #22252b;
+  --primary: var(--orange-dark);
+  --primary-foreground: #fff;
+  --secondary: #f1f3f6;
+  --card: #fff;
+  --destructive: #ad332a;
+  --radius: 7px;
   --ink: #18181b;
   --muted: #7a808d;
   --line: #e9ebef;
@@ -61,6 +99,36 @@ button {
 button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+[data-slot='collapsible-trigger'] {
+  text-align: start;
+}
+[data-slot='collapsible-content'][data-state='open'] {
+  display: contents;
+}
+[data-slot='collapsible-content'][data-state='closed'] {
+  display: none;
+}
+.workspace-avatar-fallback {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+[data-slot='progress'][data-state='indeterminate'] {
+  height: 5px;
+  background: var(--line);
+}
+[data-slot='progress-indicator'][data-state='indeterminate'] {
+  flex: 0 0 30%;
+  animation: workspace-progress 1.4s ease-in-out infinite alternate;
+}
+@keyframes workspace-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(230%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot='progress-indicator'][data-state='indeterminate'] { animation: none; }
+  .progress-fill { transition: none; }
 }
 a {
   color: inherit;
@@ -151,7 +219,7 @@ select[multiple] option {
 }
 button:focus-visible,
 a:focus-visible,
-summary:focus-visible {
+[data-slot="collapsible-trigger"]:focus-visible {
   outline: 2px solid #f97316;
   outline-offset: 3px;
 }
@@ -501,7 +569,7 @@ small,
   display: block;
   height: 100%;
   border-radius: 4px;
-  transition: width 0.4s;
+  transition: transform 0.4s;
 }
 .fill-orange {
   background: #fa9951;
@@ -1649,57 +1717,17 @@ small,
 }
 .bar-chart {
   height: 155px;
-  display: flex;
-  align-items: flex-end;
-  gap: 15px;
   padding: 25px 23px 0;
 }
-.bar-column {
-  height: 100%;
-  display: flex;
-  flex: 1;
-  align-items: center;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
+.bar-chart,
+.report-chart {
+  margin: 0;
 }
-.bar-area {
-  height: 100%;
-  position: relative;
+.accepted-work-plot {
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  border-bottom: 1px solid #eaeef3;
-  background: repeating-linear-gradient(
-    to top,
-    transparent 0,
-    transparent 33px,
-    #f1f3f7 33px,
-    #f1f3f7 34px
-  );
-}
-.bar-count {
-  font-size: 9px;
-  line-height: 1;
-  color: #a3acb9;
-  margin-bottom: 6px;
-}
-.chart-bar {
-  width: 73%;
-  max-width: 24px;
-  min-height: 0;
-  background: #eedecf;
-  border-radius: 4px 4px 0 0;
-  position: relative;
-}
-.chart-bar.current {
-  background: #f49a57;
-}
-.bar-column > span {
-  font-size: 8px;
-  color: #a4acb8;
+  height: 100%;
+  min-width: 0;
+  aspect-ratio: auto;
 }
 .pulse-footer {
   display: flex;
@@ -2430,6 +2458,7 @@ small,
 .field {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 7px;
   min-width: 0;
   margin-bottom: 17px;
@@ -2684,14 +2713,14 @@ small,
   padding: 12px 14px;
   margin-top: 23px;
 }
-.advanced-fields summary {
+.advanced-fields [data-slot="collapsible-trigger"] {
   font-size: 11px;
   color: #93a4bb;
   cursor: pointer;
   padding: 2px 0;
   user-select: none;
 }
-.advanced-fields[open] summary {
+.advanced-fields[data-state="open"] [data-slot="collapsible-trigger"] {
   margin-bottom: 17px;
 }
 .advanced-fields .field:last-child {
@@ -3421,52 +3450,7 @@ small,
 }
 .report-chart {
   height: 202px;
-  display: flex;
-  gap: 14px;
   padding: 21px 25px 24px;
-  align-items: flex-end;
-}
-.report-chart-column {
-  height: 100%;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 13px;
-}
-.report-chart-bar-area {
-  height: 100%;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  border-bottom: 1px solid #eaf0f8;
-  background: repeating-linear-gradient(
-    to top,
-    transparent 0,
-    transparent 36px,
-    #f3f6fa 36px,
-    #f3f6fa 37px
-  );
-}
-.report-chart-bar-area > span {
-  font-size: 9px;
-  margin-bottom: 6px;
-  color: #acc0d9;
-}
-.report-chart-bar {
-  width: 64%;
-  min-height: 0;
-  max-width: 31px;
-  background: #b4c6df;
-  border-radius: 4px 4px 0 0;
-}
-.report-chart-column small {
-  font-size: 8px;
-  color: #aabed8;
-  white-space: nowrap;
 }
 .report-exceptions .section-header {
   padding-bottom: 12px;
@@ -4840,7 +4824,6 @@ small,
     font-size: 9px;
   }
   .bar-chart {
-    gap: 12px;
     padding-left: 20px;
     padding-right: 20px;
   }
@@ -4898,7 +4881,6 @@ small,
     font-size: 8px;
   }
   .report-chart {
-    gap: 10px;
   }
   .organization-tabs button {
     font-size: 11px;
@@ -6099,15 +6081,8 @@ small,
     font-size: 9px;
   }
   .report-chart {
-    gap: 10px;
     padding: 20px 18px;
     height: 184px;
-  }
-  .report-chart-column small {
-    font-size: 7px;
-  }
-  .report-chart-bar-area > span {
-    font-size: 8px;
   }
   .report-exceptions > div:not(.section-header) {
     margin: 0 18px;
@@ -6749,17 +6724,7 @@ small,
   }
   .bar-chart {
     height: 145px;
-    gap: 8px;
     padding: 23px 15px 18px 4px;
-  }
-  .bar-column {
-    gap: 10px;
-  }
-  .bar-count {
-    font-size: 8px;
-  }
-  .bar-column > span {
-    font-size: 7px;
   }
   .department-table th,
   .department-table td {
@@ -7092,20 +7057,7 @@ small,
   }
   .report-chart {
     padding: 18px 15px 21px;
-    gap: 7px;
     height: 176px;
-  }
-  .report-chart-column small {
-    font-size: 6px;
-  }
-  .report-chart-bar-area > span {
-    font-size: 7px;
-  }
-  .report-chart-column {
-    gap: 12px;
-  }
-  .report-chart-bar {
-    width: 70%;
   }
   .report-exceptions > div > span {
     font-size: 9px;
@@ -7435,7 +7387,7 @@ small,
   .advanced-fields {
     padding: 12px;
   }
-  .advanced-fields summary {
+  .advanced-fields [data-slot="collapsible-trigger"] {
     font-size: 10px;
   }
   .form-actions > span {
@@ -7733,7 +7685,7 @@ small,
 .field-help,
 .check-field,
 .detail-note,
-.advanced-fields summary {
+.advanced-fields [data-slot="collapsible-trigger"] {
   color: #667085;
 }
 .field input,

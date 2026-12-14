@@ -347,7 +347,7 @@
   background: #fff;
   min-width: 0;
 }
-.wk-tool > summary {
+.wk-tool > [data-slot="collapsible-trigger"] {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -358,13 +358,10 @@
   user-select: none;
   border-radius: 8px;
 }
-.wk-tool > summary::-webkit-details-marker {
-  display: none;
-}
-.wk-tool > summary:hover {
+.wk-tool > [data-slot="collapsible-trigger"]:hover {
   background: #fafbfc;
 }
-.wk-tool > summary:focus-visible {
+.wk-tool > [data-slot="collapsible-trigger"]:focus-visible {
   outline: 2px solid #f9a162;
   outline-offset: 2px;
 }
@@ -400,10 +397,10 @@
   transition: transform 0.15s;
   flex-shrink: 0;
 }
-.wk-tool[open] > summary .wk-tool-chevron {
+.wk-tool[data-state="open"] > [data-slot="collapsible-trigger"] .wk-tool-chevron {
   transform: rotate(180deg);
 }
-.wk-tool[open] > summary {
+.wk-tool[data-state="open"] > [data-slot="collapsible-trigger"] {
   border-bottom: 1px solid #f0f2f5;
   border-radius: 8px 8px 0 0;
 }

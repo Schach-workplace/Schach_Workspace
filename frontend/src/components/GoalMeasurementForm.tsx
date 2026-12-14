@@ -1,3 +1,8 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
 import { frozenGoalDraft } from '../../../shared/goals/recovery';
 import { useEffect, useRef, useState } from 'react';
@@ -98,7 +103,12 @@ export default function GoalMeasurementForm({
     }
   }
   return (
-    <form onSubmit={submit} className="execution-panel goal-form" aria-label="Measured goal update">
+    <FieldGroup
+      as="form"
+      onSubmit={submit}
+      className="execution-panel goal-form"
+      aria-label="Measured goal update"
+    >
       <h3 className="goal-subhead">
         {correction ? 'Correct recorded observation' : 'Record an independent measurement'}
       </h3>
@@ -113,7 +123,7 @@ export default function GoalMeasurementForm({
         Reason is shared with the goal audience. Evidence retains separate current access.
       </p>
       <Field label="Measured value">
-        <input
+        <Input
           type="number"
           step="any"
           required
@@ -129,7 +139,7 @@ export default function GoalMeasurementForm({
       ) : (
         <>
           <Field label={'Observation time in ' + zone}>
-            <input
+            <Input
               type="datetime-local"
               required
               value={draft.local}
@@ -147,14 +157,14 @@ export default function GoalMeasurementForm({
           )}
           {candidates.length > 1 && (
             <Field label="Repeated-time instant">
-              <select value={draft.instant} onChange={(e) => set('instant', e.target.value)}>
-                <option value="">Choose the observed occurrence</option>
+              <NativeSelect value={draft.instant} onChange={(e) => set('instant', e.target.value)}>
+                <NativeSelectOption value="">Choose the observed occurrence</NativeSelectOption>
                 {candidates.map((at) => (
-                  <option key={at} value={at}>
+                  <NativeSelectOption key={at} value={at}>
                     {at}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           )}
           <p className="field-help">
@@ -163,7 +173,7 @@ export default function GoalMeasurementForm({
         </>
       )}
       <Field label="Reason shared with goal audience">
-        <textarea
+        <Textarea
           required
           maxLength={4000}
           value={draft.reason}
@@ -196,7 +206,9 @@ export default function GoalMeasurementForm({
           setSaved('');
         }}
         footer={(evidenceReady) => (
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             ref={submitButton}
             className="button button-primary"
             disabled={
@@ -215,12 +227,14 @@ export default function GoalMeasurementForm({
               : correction
                 ? 'Record correction'
                 : 'Record measurement'}
-          </button>
+          </Button>
         )}
       />
 
       {!action.busy && ready && (
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           onClick={() => {
@@ -235,17 +249,19 @@ export default function GoalMeasurementForm({
           }}
         >
           Load latest value and version
-        </button>
+        </Button>
       )}
       {!!action.attempt && (
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           onClick={() => action.abandon?.()}
         >
           Abandon submitted intent
-        </button>
+        </Button>
       )}
-    </form>
+    </FieldGroup>
   );
 }

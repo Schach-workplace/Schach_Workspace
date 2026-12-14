@@ -1,3 +1,8 @@
+import {
+  NativeSelect,
+  NativeSelectOption,
+  NativeSelectOptGroup,
+} from '@/components/ui/native-select';
 const commonTimezones = [
   'UTC',
   'Asia/Kolkata',
@@ -29,21 +34,21 @@ export default function CommitmentTimezoneSelect({
   const other = browserTimezones.filter((timezone) => !primary.has(timezone));
 
   return (
-    <select required value={selected} onChange={(event) => onChange(event.target.value)}>
+    <NativeSelect required value={selected} onChange={(event) => onChange(event.target.value)}>
       {[...primary].map((timezone) => (
-        <option key={timezone} value={timezone}>
+        <NativeSelectOption key={timezone} value={timezone}>
           {timezone}
-        </option>
+        </NativeSelectOption>
       ))}
       {other.length > 0 && (
-        <optgroup label="Other timezones">
+        <NativeSelectOptGroup label="Other timezones">
           {other.map((timezone) => (
-            <option key={timezone} value={timezone}>
+            <NativeSelectOption key={timezone} value={timezone}>
               {timezone}
-            </option>
+            </NativeSelectOption>
           ))}
-        </optgroup>
+        </NativeSelectOptGroup>
       )}
-    </select>
+    </NativeSelect>
   );
 }

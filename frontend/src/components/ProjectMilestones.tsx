@@ -1,3 +1,11 @@
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
 import ExecutionRecovery from './ExecutionRecovery';
 import { useExecutionInput, useExecutionBasis, clearExecutionForm } from '../data/executionInput';
 import { deadlineCandidates, localDeadline } from '../data/deadlines';
@@ -43,7 +51,7 @@ export default function ProjectMilestones({
   const store = useWorkspace();
   const data = store.data!;
   return (
-    <section className="panel wk-panel" aria-label="Project milestones">
+    <Card as="section" className="panel wk-panel" aria-label="Project milestones">
       <div className="section-header">
         <div>
           <h2>Project milestones</h2>
@@ -53,30 +61,32 @@ export default function ProjectMilestones({
           </p>
         </div>
         {canEdit && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             aria-expanded={creating}
             onClick={() => setCreating(true)}
           >
             <Plus size={14} />
             New project milestone
-          </button>
+          </Button>
         )}
       </div>
       {q.data && q.data.milestones.length > 0 && (
         <ul className="wk-milestones">
           {q.data.milestones.map((m) => (
             <li key={m.id}>
-              <button
+              <Button
                 className="wk-milestone-row"
                 aria-label={`Open milestone: ${m.title}`}
                 aria-current={selected === m.id ? 'true' : undefined}
                 onClick={() => setSelected(m.id)}
               >
                 <strong>{m.title}</strong>
-                <span className={`pill ${milestoneTone[m.state] ?? 'pill-slate'}`}>
+                <Badge className={`pill ${milestoneTone[m.state] ?? 'pill-slate'}`}>
                   {milestoneState[m.state] ?? m.state.replaceAll('_', ' ')}
-                </span>
+                </Badge>
                 <span>
                   <CalendarDays size={13} />
                   {m.dueDate ? dateLabel(m.dueDate) : 'No deadline'}
@@ -85,7 +95,7 @@ export default function ProjectMilestones({
                   {m.criteria.length} criteria · {m.taskIds.length} tasks
                 </span>
                 <ChevronRight size={15} />
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -100,9 +110,9 @@ export default function ProjectMilestones({
         {q.error && (
           <div className="wk-error">
             <p role="alert">{q.error.message}</p>
-            <button className="button button-secondary button-small" onClick={() => void q.retry()}>
+            <Button className="button button-secondary button-small" onClick={() => void q.retry()}>
               Retry milestones
-            </button>
+            </Button>
           </div>
         )}
         {q.ready && !q.data?.milestones.length && (
@@ -137,7 +147,7 @@ export default function ProjectMilestones({
           />
         )}
       </div>
-    </section>
+    </Card>
   );
 }
 const milestoneState: Record<string, string> = {
@@ -303,40 +313,40 @@ function MilestoneForm({
   ].filter(Boolean);
   return (
     <section className="wk-card" aria-label="Milestone criteria form">
-      <fieldset className="plain-fieldset wk-steps" disabled={action.busy || !!action.attempt}>
-        <legend className="wk-sub-title">
+      <FieldSet className="plain-fieldset wk-steps" disabled={action.busy || !!action.attempt}>
+        <FieldLegend className="wk-sub-title">
           {milestone ? 'Edit draft milestone' : 'New milestone criteria'}
-        </legend>
+        </FieldLegend>
         <Field label="Milestone title">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+          <Input value={title} onChange={(e) => setTitle(e.target.value)} />
         </Field>
         <Field label="Milestone description">
-          <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         {!milestone && (
           <div className="form-grid">
             <Field label="Milestone owner">
-              <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+              <NativeSelect value={owner} onChange={(e) => setOwner(e.target.value)}>
                 {data.people
                   .filter((p) => p.active)
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Independent milestone reviewer">
-              <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                <option value="">Choose independent reviewer</option>
+              <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+                <NativeSelectOption value="">Choose independent reviewer</NativeSelectOption>
                 {data.people
                   .filter((p) => p.active && p.role !== 'viewer' && p.id !== owner)
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
         )}
@@ -346,22 +356,22 @@ function MilestoneForm({
           </p>
         )}
         <Field label="Acceptance criteria, one per line">
-          <textarea rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} />
+          <Textarea rows={3} value={criteria} onChange={(e) => setCriteria(e.target.value)} />
         </Field>
         <div className="form-grid">
           <Field label="Milestone all-day deadline">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Milestone deadline mode">
-            <select value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
-              <option value="all_day">All day</option>
-              <option value="timed">Timed with explicit offset</option>
-            </select>
+            <NativeSelect value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+              <NativeSelectOption value="all_day">All day</NativeSelectOption>
+              <NativeSelectOption value="timed">Timed with explicit offset</NativeSelectOption>
+            </NativeSelect>
           </Field>
           {mode === 'timed' && (
             <>
               <Field label="Milestone local time">
-                <input
+                <Input
                   type="time"
                   value={time}
                   onChange={(e) => {
@@ -382,14 +392,14 @@ function MilestoneForm({
               </Field>
               {candidates.length !== 1 && (
                 <Field label="Milestone repeated time instant">
-                  <select value={instant} onChange={(e) => setInstant(e.target.value)}>
-                    <option value="">Choose a valid instant</option>
+                  <NativeSelect value={instant} onChange={(e) => setInstant(e.target.value)}>
+                    <NativeSelectOption value="">Choose a valid instant</NativeSelectOption>
                     {candidates.map((at) => (
-                      <option key={at} value={at}>
+                      <NativeSelectOption key={at} value={at}>
                         {at}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
               )}
             </>
@@ -402,7 +412,7 @@ function MilestoneForm({
         )}
         {changedDeadline && (
           <Field label="Milestone deadline change reason">
-            <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+            <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         )}
         <div className="wk-pick-head">
@@ -413,8 +423,8 @@ function MilestoneForm({
         </div>
         <div className="wk-pick">
           {tasks.map((t) => (
-            <label key={t.id} className="wk-check wk-check-muted">
-              <input
+            <Label key={t.id} className="wk-check wk-check-muted">
+              <Input
                 type="checkbox"
                 checked={selected.includes(t.id)}
                 onChange={(e) =>
@@ -424,10 +434,10 @@ function MilestoneForm({
                 }
               />
               {t.code} · {t.title}
-            </label>
+            </Label>
           ))}
         </div>
-      </fieldset>
+      </FieldSet>
       <ExecutionRecovery
         action={action}
         onReconcile={() => {
@@ -440,16 +450,23 @@ function MilestoneForm({
         {saveBlocked && missing.length > 0 && (
           <span className="wk-hint">To save, add {missing.join(', ')}.</span>
         )}
-        <button className="button button-secondary" onClick={onDone}>
+        <Button
+          variant="secondary"
+          size="workspace"
+          className="button button-secondary"
+          onClick={onDone}
+        >
           Cancel milestone editing
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={action.busy || saveBlocked}
           onClick={save}
         >
           {action.attempt ? 'Retry same milestone save' : 'Save milestone criteria'}
-        </button>
+        </Button>
       </div>
     </section>
   );
@@ -565,9 +582,9 @@ function MilestoneDetail({
       {q.error && (
         <div className="wk-error">
           <ErrorMessage error={q.error.message} />
-          <button className="button button-secondary button-small" onClick={() => void q.retry()}>
+          <Button className="button button-secondary button-small" onClick={() => void q.retry()}>
             Retry milestone
-          </button>
+          </Button>
         </div>
       )}
       <header className="wk-head">
@@ -576,9 +593,9 @@ function MilestoneDetail({
             <>
               <h4>{m.title}</h4>
               <div className="wk-chips">
-                <span className={`pill ${milestoneTone[m.state] ?? 'pill-slate'}`}>
+                <Badge className={`pill ${milestoneTone[m.state] ?? 'pill-slate'}`}>
                   {milestoneState[m.state] ?? m.state.replaceAll('_', ' ')}
-                </span>
+                </Badge>
                 <span className="wk-chip">Criteria version {m.criteriaVersion}</span>
               </div>
               {m.description && <p>{m.description}</p>}
@@ -587,10 +604,10 @@ function MilestoneDetail({
             <h4>Milestone</h4>
           )}
         </div>
-        <button className="button button-secondary button-small" onClick={onClose}>
+        <Button className="button button-secondary button-small" onClick={onClose}>
           <X size={13} />
           Close milestone
-        </button>
+        </Button>
       </header>
       {m && (
         <>
@@ -628,7 +645,7 @@ function MilestoneDetail({
                   )}
                   {m.canSubmit && !action.attempt && (
                     <Field label={'Criterion assertion: ' + c.text}>
-                      <textarea
+                      <Textarea
                         rows={2}
                         value={assertions[c.id] ?? ''}
                         onChange={(e) => setAssertions((v) => ({ ...v, [c.id]: e.target.value }))}
@@ -663,7 +680,7 @@ function MilestoneDetail({
                   const t = data.tasks.find((v) => v.id === task);
                   return (
                     <li key={task}>
-                      <button
+                      <Button
                         className="wk-link"
                         aria-label={`Inspect selected task evidence${t ? `: ${t.code} ${t.title}` : ''}`}
                         onClick={() => onTask(task)}
@@ -676,7 +693,7 @@ function MilestoneDetail({
                         ) : (
                           'Inspect selected task evidence'
                         )}
-                      </button>
+                      </Button>
                     </li>
                   );
                 })}
@@ -703,10 +720,17 @@ function MilestoneDetail({
                       : 'Write an assertion for every criterion to submit.'}
                   </span>
                 )}
-                <button className="button button-secondary" onClick={inspectBasis}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={inspectBasis}
+                >
                   Inspect current submission basis
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={action.busy || !basis || missingAssertions}
                   onClick={() => void transition('submit')}
@@ -714,7 +738,7 @@ function MilestoneDetail({
                   {action.attempt
                     ? 'Retry same milestone submission'
                     : 'Submit milestone for independent review'}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -741,7 +765,7 @@ function MilestoneDetail({
                 {m.submittedTasks.map((t) => t.version).join(', ')}.
               </p>
               <Field label="Independent milestone review note">
-                <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+                <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
               </Field>
               <div className="wk-actions">
                 {!m.basisCurrent && (
@@ -749,7 +773,7 @@ function MilestoneDetail({
                     Acceptance is unavailable while the submitted task basis is out of date.
                   </span>
                 )}
-                <button
+                <Button
                   className="button button-dark"
                   disabled={action.busy || !m.basisCurrent}
                   onClick={() => void transition('approve')}
@@ -758,47 +782,56 @@ function MilestoneDetail({
                   {action.attempt
                     ? 'Retry same milestone decision'
                     : 'Accept milestone independently'}
-                </button>
+                </Button>
               </div>
               <Field label="Milestone change request reason">
-                <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
               </Field>
               <div className="wk-actions">
                 {!reason.trim() && (
                   <span className="wk-hint">A reason is required to request changes.</span>
                 )}
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={action.busy || !reason.trim()}
                   onClick={() => void transition('request_changes')}
                 >
                   Request milestone changes
-                </button>
+                </Button>
               </div>
             </div>
           )}
           {m.canReopen && !action.attempt && (
             <div className="wk-sub">
               <Field label="Milestone reopen reason">
-                <textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+                <Textarea rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
               </Field>
               <div className="wk-actions">
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={action.busy || !reason.trim()}
                   onClick={() => void transition('reopen')}
                 >
                   Reopen milestone for fresh review
-                </button>
+                </Button>
               </div>
             </div>
           )}
           {m.canEdit && !editing && (
             <div className="wk-actions">
-              <button className="button button-secondary" onClick={() => setEditing(true)}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => setEditing(true)}
+              >
                 <Pencil size={13} />
                 Edit milestone criteria
-              </button>
+              </Button>
             </div>
           )}
           {editing && (
@@ -813,7 +846,9 @@ function MilestoneDetail({
           )}
           {!!action.attempt && (
             <div className="wk-actions">
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={action.busy}
                 onClick={() =>
@@ -824,7 +859,7 @@ function MilestoneDetail({
                 }
               >
                 Retry same milestone action
-              </button>
+              </Button>
             </div>
           )}
           <ExecutionRecovery

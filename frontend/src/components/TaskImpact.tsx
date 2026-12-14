@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { LoaderCircle } from 'lucide-react';
 import { commitmentLabel } from '../../../shared/business/types';
 import { useExecutionRead, type TaskImpactView } from '../data/execution';
@@ -31,9 +32,9 @@ export default function TaskImpact({
       {q.error && (
         <div className="wk-error">
           <p role="alert">{q.error.message}</p>
-          <button className="button button-secondary button-small" onClick={() => void q.retry()}>
+          <Button className="button button-secondary button-small" onClick={() => void q.retry()}>
             Retry impact
-          </button>
+          </Button>
         </div>
       )}
       {q.data && (
@@ -46,9 +47,9 @@ export default function TaskImpact({
                 const current = commitmentLabel(n.currentCommitment);
                 return (
                   <li key={n.id}>
-                    <button className="wk-link" onClick={() => onTask(n.id)}>
+                    <Button className="wk-link" onClick={() => onTask(n.id)}>
                       {n.code} · {n.title}
-                    </button>
+                    </Button>
                     <div className="wk-commit">
                       <p>Original: {original}</p>
                       <p className={original !== current ? 'wk-proposed' : undefined}>

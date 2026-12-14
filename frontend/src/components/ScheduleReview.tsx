@@ -1,3 +1,11 @@
+import { Card } from '@/components/ui/card';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import type { ScheduleContext } from '../../../shared/business/types';
 import ExecutionRecovery from './ExecutionRecovery';
 import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
@@ -235,7 +243,7 @@ export default function ScheduleReview({
         <>
           <div className="form-grid">
             <Field label="Schedule method">
-              <select
+              <NativeSelect
                 value={method}
                 onChange={(e) => {
                   freezeInspected();
@@ -243,13 +251,15 @@ export default function ScheduleReview({
                 }}
                 disabled={!!previewAction.attempt}
               >
-                <option value="manual">Manual reviewed dates</option>
-                <option value="calendar_day_shift">Company-calendar day shift</option>
-              </select>
+                <NativeSelectOption value="manual">Manual reviewed dates</NativeSelectOption>
+                <NativeSelectOption value="calendar_day_shift">
+                  Company-calendar day shift
+                </NativeSelectOption>
+              </NativeSelect>
             </Field>
             {method === 'calendar_day_shift' && (
               <Field label="Signed day offset" hint="Negative moves earlier, positive later.">
-                <input
+                <Input
                   type="number"
                   min={-366}
                   max={366}
@@ -280,14 +290,14 @@ export default function ScheduleReview({
                   : [];
               const isSelected = selected.includes(r.taskId);
               return (
-                <fieldset
+                <FieldSet
                   key={r.taskId}
                   className="wk-row-card"
                   disabled={!!previewAction.attempt || previewAction.busy}
                 >
-                  <legend>
-                    <label className="wk-check">
-                      <input
+                  <FieldLegend>
+                    <Label className="wk-check">
+                      <Input
                         type="checkbox"
                         checked={isSelected}
                         onChange={(e) => {
@@ -300,8 +310,8 @@ export default function ScheduleReview({
                         }}
                       />
                       {title}
-                    </label>
-                  </legend>
+                    </Label>
+                  </FieldLegend>
                   <div className="wk-commit">
                     <p>
                       Original:{' '}
@@ -318,32 +328,34 @@ export default function ScheduleReview({
                   {method === 'manual' && (
                     <div className="form-grid">
                       <RowField label="Start date" title={title}>
-                        <input
+                        <Input
                           type="date"
                           value={r.startDate}
                           onChange={(e) => update(r.taskId, 'startDate', e.target.value)}
                         />
                       </RowField>
                       <RowField label="Due date" title={title}>
-                        <input
+                        <Input
                           type="date"
                           value={r.dueDate}
                           onChange={(e) => update(r.taskId, 'dueDate', e.target.value)}
                         />
                       </RowField>
                       <RowField label="Deadline mode" title={title}>
-                        <select
+                        <NativeSelect
                           value={r.deadlineMode}
                           onChange={(e) => update(r.taskId, 'deadlineMode', e.target.value)}
                         >
-                          <option value="all_day">All day</option>
-                          <option value="timed">Timed with explicit offset</option>
-                        </select>
+                          <NativeSelectOption value="all_day">All day</NativeSelectOption>
+                          <NativeSelectOption value="timed">
+                            Timed with explicit offset
+                          </NativeSelectOption>
+                        </NativeSelect>
                       </RowField>
                       {r.deadlineMode === 'timed' && (
                         <>
                           <RowField label="Local deadline time" title={title}>
-                            <input
+                            <Input
                               type="time"
                               value={time}
                               onChange={(e) => {
@@ -364,20 +376,20 @@ export default function ScheduleReview({
                           </RowField>
                           {candidates.length > 1 && (
                             <RowField label="Repeated time offset" title={title}>
-                              <select
+                              <NativeSelect
                                 value={fold[r.taskId] ?? ''}
                                 onChange={(e) => {
                                   freezeInspected();
                                   setFold((v) => ({ ...v, [r.taskId]: e.target.value }));
                                 }}
                               >
-                                <option value="">Choose an instant</option>
+                                <NativeSelectOption value="">Choose an instant</NativeSelectOption>
                                 {candidates.map((c) => (
-                                  <option key={c} value={c}>
+                                  <NativeSelectOption key={c} value={c}>
                                     {c}
-                                  </option>
+                                  </NativeSelectOption>
                                 ))}
-                              </select>
+                              </NativeSelect>
                             </RowField>
                           )}
                         </>
@@ -390,13 +402,13 @@ export default function ScheduleReview({
                     </p>
                   )}
                   <RowField label="Reason" title={title}>
-                    <textarea
+                    <Textarea
                       rows={2}
                       value={r.reason}
                       onChange={(e) => update(r.taskId, 'reason', e.target.value)}
                     />
                   </RowField>
-                </fieldset>
+                </FieldSet>
               );
             })}
           </div>
@@ -410,12 +422,12 @@ export default function ScheduleReview({
       {view && (
         <>
           <div className="wk-chips">
-            <span className="pill pill-slate">{methodLabel[view.method] ?? view.method}</span>
+            <Badge className="pill pill-slate">{methodLabel[view.method] ?? view.method}</Badge>
             <span className="wk-chip">Expires {view.expiresAt}</span>
           </div>
           <div className="wk-rows">
             {view.rows.map((row) => (
-              <article className="wk-row-card" key={row.taskId}>
+              <Card as="article" className="wk-row-card" key={row.taskId}>
                 <h4>{row.title}</h4>
                 <div className="wk-commit">
                   <p>Original: {commitmentLabel(row.original)}</p>
@@ -424,7 +436,7 @@ export default function ScheduleReview({
                   <p className="wk-proposed">Proposed: {commitmentLabel(row.after)}</p>
                 </div>
                 <p className="wk-reason">Reason: {row.reason}</p>
-              </article>
+              </Card>
             ))}
           </div>
           {view.advisories.length > 0 && (
@@ -469,32 +481,40 @@ export default function ScheduleReview({
         {!proposalId && !applyAction.attempt && missingReason && (
           <span className="wk-hint">Add a reason for each selected task to preview.</span>
         )}
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           disabled={applyAction.busy || previewAction.busy}
           onClick={onDone}
         >
           Cancel schedule review
-        </button>
+        </Button>
         {!proposalId && !applyAction.attempt && (
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={!ready || previewAction.busy || !selected.length || missingReason}
             onClick={preview}
           >
             {previewAction.attempt ? 'Retry same schedule preview' : 'Preview schedule'}
-          </button>
+          </Button>
         )}
         {view && (
           <>
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={applyAction.busy || !!applyAction.attempt}
               onClick={() => setProposalId('')}
             >
               Edit and create a fresh preview
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={!ready || applyAction.busy || (view.expired && !applyAction.attempt)}
               onClick={() => confirm(view)}
@@ -502,7 +522,7 @@ export default function ScheduleReview({
               {applyAction.attempt
                 ? 'Retry same schedule confirmation'
                 : 'Confirm reviewed schedule'}
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -519,12 +539,12 @@ function RowField({
   children: ReactNode;
 }) {
   return (
-    <label className="field">
+    <Label className="field">
       <span className="field-label">
         {label}
         <span className="sr-only">: {title}</span>
       </span>
       {children}
-    </label>
+    </Label>
   );
 }

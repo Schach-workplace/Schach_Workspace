@@ -1,3 +1,9 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -108,7 +114,7 @@ export function WorkspaceChatLauncher({
   );
   return (
     <>
-      <button
+      <Button
         type="button"
         className="icon-button workspace-chat-launcher"
         aria-label="AI Chat"
@@ -122,7 +128,7 @@ export function WorkspaceChatLauncher({
       >
         <Sparkles size={18} aria-hidden="true" />
         <span>AI Chat</span>
-      </button>
+      </Button>
       {open &&
         (capabilities.data?.workspaceChat ? (
           <Conversation
@@ -166,7 +172,7 @@ export default function ProjectChat({ data }: { data: WorkspaceData }) {
   const selected = data.projects.find((item) => item.id === project);
   return (
     <div className="page-content">
-      <section className="panel project-chat" aria-label="Project chat">
+      <Card as="section" className="panel project-chat" aria-label="Project chat">
         <div className="project-chat-header">
           <div className="project-chat-title">
             <MessageCircle size={20} aria-hidden="true" />
@@ -188,7 +194,7 @@ export default function ProjectChat({ data }: { data: WorkspaceData }) {
               : 'You have no visible projects in this workspace.'}
           </p>
         )}
-      </section>
+      </Card>
     </div>
   );
 }
@@ -205,19 +211,21 @@ function ProjectSelector({
   workspace?: boolean;
 }) {
   return (
-    <label className="project-chat-scope">
+    <Label className="project-chat-scope">
       {workspace ? 'Scope' : 'Project'}
-      <select value={project} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{workspace ? 'All visible work' : 'Choose a project'}</option>
+      <NativeSelect value={project} onChange={(event) => onChange(event.target.value)}>
+        <NativeSelectOption value="">
+          {workspace ? 'All visible work' : 'Choose a project'}
+        </NativeSelectOption>
         {data.projects.map((item) => (
-          <option key={item.id} value={item.id}>
+          <NativeSelectOption key={item.id} value={item.id}>
             {data.projects.some((other) => other.id !== item.id && other.name === item.name)
               ? `${item.name} · ${data.departments.find((d) => d.id === item.departmentId)?.name ?? item.id}`
               : item.name}
-          </option>
+          </NativeSelectOption>
         ))}
-      </select>
-    </label>
+      </NativeSelect>
+    </Label>
   );
 }
 
@@ -414,7 +422,7 @@ function Conversation({
   }
 
   const newChat = (
-    <button
+    <Button
       className="button button-secondary button-small project-chat-reset"
       type="button"
       aria-label="New chat"
@@ -423,7 +431,7 @@ function Conversation({
       disabled={pending || (messages.length === 0 && !draft && !error)}
     >
       <SquarePen size={15} aria-hidden="true" /> <span>New chat</span>
-    </button>
+    </Button>
   );
   const body = (
     <div className="project-chat-conversation">
@@ -450,7 +458,9 @@ function Conversation({
             </p>
             <div className="project-chat-examples">
               {(projectId ? examples : workspaceExamples).map((question) => (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   key={question}
                   type="button"
                   className="button button-secondary"
@@ -458,7 +468,7 @@ function Conversation({
                 >
                   {question}
                   <ArrowUpRight size={14} aria-hidden="true" />
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -482,13 +492,13 @@ function Conversation({
                     <ul aria-label="Task sources">
                       {reply.sources.map((item) => (
                         <li key={item.taskId}>
-                          <button
+                          <Button
                             type="button"
                             className="text-button"
                             onClick={() => void openSource(item.taskId)}
                           >
                             {item.label}
-                          </button>
+                          </Button>
                           <span>{item.detail}</span>
                         </li>
                       ))}
@@ -497,14 +507,14 @@ function Conversation({
                   {!!reply.destinations?.length && onDestination && (
                     <div className="project-chat-destinations">
                       {reply.destinations.map((destination) => (
-                        <button
+                        <Button
                           type="button"
                           className="button button-secondary button-small"
                           key={`${destination.view}/${destination.projectId ?? destination.expenseId ?? destination.label}`}
                           onClick={() => onDestination(destination)}
                         >
                           {destination.label}
-                        </button>
+                        </Button>
                       ))}
                     </div>
                   )}
@@ -525,7 +535,8 @@ function Conversation({
           ))
         )}
       </div>
-      <form
+      <FieldGroup
+        as="form"
         className="project-chat-form"
         onSubmit={(event) => {
           event.preventDefault();
@@ -567,9 +578,9 @@ function Conversation({
                 No matching people.
               </p>
             ))}
-          <label>
+          <Label>
             <span className="sr-only">{prompt}</span>
-            <textarea
+            <Textarea
               ref={composer}
               placeholder="Write a question…"
               value={draft}
@@ -623,10 +634,10 @@ function Conversation({
                 void send(draft);
               }}
             />
-          </label>
+          </Label>
         </div>
         {pending ? (
-          <button
+          <Button
             key="stop"
             className="button button-secondary project-chat-send"
             type="button"
@@ -636,20 +647,20 @@ function Conversation({
             }}
           >
             <Square size={14} aria-hidden="true" /> Stop
-          </button>
+          </Button>
         ) : (
-          <button
+          <Button
             key="ask"
             className="button button-primary project-chat-send"
             type="submit"
             disabled={!draft.trim()}
           >
             <ArrowUp size={16} aria-hidden="true" /> Ask
-          </button>
+          </Button>
         )}
         {!header && !!messages.length && newChat}
         <ErrorMessage error={error} />
-      </form>
+      </FieldGroup>
     </div>
   );
   return (

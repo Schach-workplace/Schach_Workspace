@@ -1,3 +1,14 @@
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { executionRead, useExecutionRead } from '../data/execution';
@@ -11,13 +22,15 @@ export default function ExpenseExportButton({ expenses }: { expenses: Source[] }
   const scope = JSON.stringify([w.companyId, w.session?.user.id, w.data?.readBasis, expenses]);
   return (
     <>
-      <button
+      <Button
+        variant="secondary"
+        size="workspace"
         className="button button-secondary"
         disabled={w.mode === 'demo' || !expenses.length || w.authorizing}
         onClick={() => setOpen(true)}
       >
         Reviewed accounting CSV
-      </button>
+      </Button>
       {open && <Export key={scope} expenses={expenses} onClose={() => setOpen(false)} />}
     </>
   );
@@ -148,10 +161,10 @@ function Export({ expenses, onClose }: { expenses: Source[]; onClose: () => void
               </p>
             )}
             <p>{selected.length} selected</p>
-            <button onClick={() => setSelected([])}>Clear selection</button>
+            <Button onClick={() => setSelected([])}>Clear selection</Button>
             {expenses.slice(page * 100, (page + 1) * 100).map((e) => (
-              <label className="development-check" key={e.id}>
-                <input
+              <Label className="development-check" key={e.id}>
+                <Input
                   type="checkbox"
                   aria-label={`Select ${e.title}`}
                   checked={selected.includes(e.id)}
@@ -165,21 +178,21 @@ function Export({ expenses, onClose }: { expenses: Source[]; onClose: () => void
                   }
                 />
                 {e.title}
-              </label>
+              </Label>
             ))}
-            <button disabled={!page} onClick={() => setPage(page - 1)}>
+            <Button disabled={!page} onClick={() => setPage(page - 1)}>
               Previous expenses
-            </button>
+            </Button>
             <span>
               Page {page + 1} of {Math.ceil(expenses.length / 100)}
             </span>
-            <button
+            <Button
               disabled={(page + 1) * 100 >= expenses.length}
               onClick={() => setPage(page + 1)}
             >
               Next expenses
-            </button>
-            <button
+            </Button>
+            <Button
               disabled={!selected.length}
               onClick={() => {
                 setConsent('');
@@ -187,7 +200,7 @@ function Export({ expenses, onClose }: { expenses: Source[]; onClose: () => void
               }}
             >
               Preview accounting CSV
-            </button>
+            </Button>
           </>
         ) : !ready ? (
           <p role="status">
@@ -198,43 +211,43 @@ function Export({ expenses, onClose }: { expenses: Source[]; onClose: () => void
           </p>
         ) : (
           <>
-            <table>
-              <thead>
-                <tr>
+            <Table>
+              <TableHeader>
+                <TableRow>
                   {['Code', 'Title', 'Date', 'Currency', 'Amount (minor units)', 'Status'].map(
                     (x) => (
-                      <th key={x}>{x}</th>
+                      <TableHead key={x}>{x}</TableHead>
                     ),
                   )}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {q.data!.rows.map((r) => (
-                  <tr key={r.id}>
+                  <TableRow key={r.id}>
                     {[r.code, r.title, r.expenseDate, r.currency, r.amountMinor, r.status].map(
                       (v, i) => (
-                        <td key={i}>{v}</td>
+                        <TableCell key={i}>{v}</TableCell>
                       ),
                     )}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-            <label className="development-check">
-              <input
+              </TableBody>
+            </Table>
+            <Label className="development-check">
+              <Input
                 type="checkbox"
                 disabled={busy}
                 checked={consent === basis}
                 onChange={(e) => setConsent(e.target.checked ? basis : '')}
               />
               I reviewed these fields and accept the external copy
-            </label>
-            <button
+            </Label>
+            <Button
               disabled={busy || consent !== basis || !matches(q.data!.rows)}
               onClick={() => void download()}
             >
               Download accounting CSV
-            </button>
+            </Button>
           </>
         )}
         {error && <p role="alert">{error}</p>}

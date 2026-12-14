@@ -1,3 +1,15 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableCaption,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionRead, useExecutionMutation, downloadFinanceFile } from '../data/execution';
@@ -50,21 +62,21 @@ function RowReview({
       )}
       <div className="finance-assist-form">
         <Field label="Recorded paid expense">
-          <select
+          <NativeSelect
             value={selected}
             disabled={!!m.attempt || m.busy}
             onChange={(e) => setSelected(e.target.value)}
           >
-            <option value="">Choose deliberately</option>
+            <NativeSelectOption value="">Choose deliberately</NativeSelectOption>
             {expenses.map((e) => (
-              <option key={e.id} value={e.id}>
+              <NativeSelectOption key={e.id} value={e.id}>
                 {e.title} · {formatExactMoney(e.amountMinor, e.currency)}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field label="Accounting review reason">
-          <input
+          <Input
             value={reason}
             disabled={!!m.attempt || m.busy}
             onChange={(e) => setReason(e.target.value)}
@@ -72,7 +84,9 @@ function RowReview({
         </Field>
       </div>
       <div className="finance-assist-actions">
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           aria-busy={m.busy}
           disabled={
@@ -99,8 +113,10 @@ function RowReview({
           {m.attempt?.target?.path === '/finance/reconciliation/matches'
             ? 'Retry same full payment match'
             : 'Match full recorded payment'}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           disabled={
             m.busy ||
@@ -123,14 +139,16 @@ function RowReview({
           }
         >
           Record discrepancy / dismiss suggestion
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           aria-expanded={showHistory}
           onClick={() => setShowHistory(!showHistory)}
         >
           {showHistory ? 'Close complete history' : 'Review complete association history'}
-        </button>
+        </Button>
       </div>
       {showHistory && (
         <AssistListState
@@ -189,14 +207,16 @@ function Allocation({
         <>
           <div className="finance-assist-form">
             <Field label="Reversal reason">
-              <input
+              <Input
                 value={reason}
                 disabled={!!m.attempt || m.busy}
                 onChange={(e) => setReason(e.target.value)}
               />
             </Field>
           </div>
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             aria-busy={m.busy}
             disabled={m.busy || (!m.attempt && reason.trim().length < 12)}
@@ -211,7 +231,7 @@ function Allocation({
             }
           >
             {m.attempt ? 'Retry same association unmatch' : 'Unmatch reviewed association'}
-          </button>
+          </Button>
         </>
       )}
       {m.error && (
@@ -251,21 +271,25 @@ function ImportRows({ importId }: { importId: string }) {
   return (
     <div className="finance-assist-card" aria-label="Imported statement records">
       <div className="finance-assist-actions">
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
           {open ? 'Hide imported records' : 'View imported records'}
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           disabled={exporting}
           aria-busy={exporting}
           onClick={() => void exportCSV()}
         >
           Export imported records (CSV)
-        </button>
+        </Button>
       </div>
       {open && (
         <>
@@ -279,29 +303,29 @@ function ImportRows({ importId }: { importId: string }) {
           />
           {!!rows.data?.items.length && (
             <div className="table-scroll">
-              <table className="finance-assist-table">
-                <caption className="sr-only">Imported statement records</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Record</th>
-                    <th scope="col">Booked</th>
-                    <th scope="col">Amount</th>
-                    <th scope="col">Reference</th>
-                    <th scope="col">Description</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="finance-assist-table">
+                <TableCaption className="sr-only">Imported statement records</TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">Record</TableHead>
+                    <TableHead scope="col">Booked</TableHead>
+                    <TableHead scope="col">Amount</TableHead>
+                    <TableHead scope="col">Reference</TableHead>
+                    <TableHead scope="col">Description</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {rows.data.items.map((r) => (
-                    <tr key={r.id}>
-                      <td>{r.recordOrdinal}</td>
-                      <td>{r.bookedDate}</td>
-                      <td>{formatExactMoney(r.signedAmountMinor, r.currency)}</td>
-                      <td>{r.reference}</td>
-                      <td>{r.description}</td>
-                    </tr>
+                    <TableRow key={r.id}>
+                      <TableCell>{r.recordOrdinal}</TableCell>
+                      <TableCell>{r.bookedDate}</TableCell>
+                      <TableCell>{formatExactMoney(r.signedAmountMinor, r.currency)}</TableCell>
+                      <TableCell>{r.reference}</TableCell>
+                      <TableCell>{r.description}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
         </>
@@ -335,27 +359,27 @@ export default function FinanceReconciliation({ initialImport = '' }: { initialI
       </p>
       <div className="finance-assist-form">
         <Field label="Statement import">
-          <select value={importId} onChange={(e) => setImport(e.target.value)}>
-            <option value="">
+          <NativeSelect value={importId} onChange={(e) => setImport(e.target.value)}>
+            <NativeSelectOption value="">
               {list.loading
                 ? 'Checking statement imports…'
                 : list.ready && !list.data?.items.length
                   ? 'No statement imports yet'
                   : 'All authorized imports'}
-            </option>
+            </NativeSelectOption>
             {list.data?.items.map((i) => (
-              <option key={i.id} value={i.id}>
+              <NativeSelectOption key={i.id} value={i.id}>
                 {assistTime(i.createdAt)} · {i.rowCount} records
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field label="Queue state">
-          <select value={state} onChange={(e) => setState(e.target.value)}>
+          <NativeSelect value={state} onChange={(e) => setState(e.target.value)}>
             {['all', 'unmatched', 'matched', 'dismissed'].map((s) => (
-              <option key={s}>{s}</option>
+              <NativeSelectOption key={s}>{s}</NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
       {list.error && (

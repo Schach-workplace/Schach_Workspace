@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv, normalizePath } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { lanReload } from './scripts/lanReload.ts';
@@ -22,12 +23,14 @@ function excludeDemoData(keep: boolean): Plugin {
 export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
+    ...(mode === 'test' ? [] : [tailwindcss()]),
     ...(mode === 'lan' ? [lanReload()] : []),
     excludeDemoData(
       mode === 'demo' ||
         { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }.VITE_DATA_MODE === 'demo',
     ),
   ],
+  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   base: './',
   server: {
     port: 5173,

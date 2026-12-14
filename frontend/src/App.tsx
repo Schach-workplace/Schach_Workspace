@@ -1,3 +1,10 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Badge } from '@/components/ui/badge';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Kbd } from '@/components/ui/kbd';
 import IntelligenceLauncher from './components/IntelligenceLauncher';
 import { WorkspaceChatLauncher } from './components/ProjectChat';
 import PeopleTools from './components/PeopleTools';
@@ -10,7 +17,7 @@ import {
 const Connect = lazy(() => import('./communication/Connect'));
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import * as Dialog from '@radix-ui/react-dialog';
+import * as Dialog from '@/components/ui/dialog';
 import {
   ArrowRight,
   Bell,
@@ -316,7 +323,7 @@ function Login() {
         </div>
         <div className="login-form-wrap">
           {store.mode === 'demo' && (
-            <span className="pill pill-orange">Interactive demo · fictional sample data</span>
+            <Badge className="pill pill-orange">Interactive demo · fictional sample data</Badge>
           )}
           {screen === 'invite' ? (
             <InvitationLanding
@@ -337,13 +344,13 @@ function Login() {
                   ? 'Enter one of your single-use recovery codes.'
                   : 'Enter the six-digit code from your authenticator app.'}
               </p>
-              <form onSubmit={login}>
+              <FieldGroup as="form" onSubmit={login}>
                 <ErrorMessage error={error || store.error} />
-                <label className="field">
+                <Label className="field">
                   <span className="field-label">
                     {verification === 'recovery' ? 'Recovery code' : 'Authenticator code'}
                   </span>
-                  <input
+                  <Input
                     key={verification}
                     autoFocus
                     required
@@ -361,25 +368,29 @@ function Login() {
                       )
                     }
                   />
-                </label>
-                <button
+                </Label>
+                <Button
                   className="button button-primary login-submit login-submit-centered"
                   disabled={busy || store.loading || !verificationReady}
                   type="submit"
                 >
                   {busy ? 'Verifying…' : 'Verify and sign in'}
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
                   className="login-forgot"
                   disabled={busy}
                   onClick={() =>
-                    changeVerification(verification === 'authenticator' ? 'recovery' : 'authenticator')
+                    changeVerification(
+                      verification === 'authenticator' ? 'recovery' : 'authenticator',
+                    )
                   }
                 >
-                  {verification === 'authenticator' ? 'Use a recovery code' : 'Use an authenticator code'}
-                </button>
-                <button
+                  {verification === 'authenticator'
+                    ? 'Use a recovery code'
+                    : 'Use an authenticator code'}
+                </Button>
+                <Button
                   type="button"
                   className="button button-secondary login-back"
                   disabled={busy}
@@ -389,18 +400,18 @@ function Login() {
                   }}
                 >
                   Back to sign in
-                </button>
-              </form>
+                </Button>
+              </FieldGroup>
             </>
           ) : (
             <>
               <h2 className="login-intro-heading">Welcome back.</h2>
               <p>Sign in to see the work moving forward.</p>
-              <form onSubmit={login}>
+              <FieldGroup as="form" onSubmit={login}>
                 <ErrorMessage error={error || store.error} />
-                <label className="field">
+                <Label className="field">
                   <span className="field-label">Email address</span>
-                  <input
+                  <Input
                     type="email"
                     autoComplete="username"
                     disabled={busy}
@@ -410,13 +421,13 @@ function Login() {
                     onChange={(e) => changeEmail(e.target.value)}
                     placeholder="you@company.com"
                   />
-                </label>
+                </Label>
                 <div className="field">
-                  <label className="field-label" htmlFor="sign-in-password">
+                  <Label className="field-label" htmlFor="sign-in-password">
                     Password
-                  </label>
+                  </Label>
                   <div className="login-password-control">
-                    <input
+                    <Input
                       id="sign-in-password"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
@@ -428,7 +439,7 @@ function Login() {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                     />
-                    <button
+                    <Button
                       type="button"
                       className="icon-button login-password-toggle"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
@@ -436,11 +447,15 @@ function Login() {
                       disabled={busy}
                       onClick={() => setShowPassword((visible) => !visible)}
                     >
-                      {showPassword ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
-                    </button>
+                      {showPassword ? (
+                        <EyeOff size={18} aria-hidden />
+                      ) : (
+                        <Eye size={18} aria-hidden />
+                      )}
+                    </Button>
                   </div>
                 </div>
-                <button
+                <Button
                   className="button button-primary login-submit login-submit-centered"
                   disabled={busy || store.loading}
                   type="submit"
@@ -453,9 +468,9 @@ function Login() {
                       <ArrowRight size={17} className="login-sign-in-arrow" />
                     </>
                   )}
-                </button>
+                </Button>
                 {resetAvailable && (
-                  <button
+                  <Button
                     type="button"
                     className="login-forgot"
                     disabled={busy}
@@ -465,9 +480,9 @@ function Login() {
                     }}
                   >
                     Forgot password?
-                  </button>
+                  </Button>
                 )}
-              </form>
+              </FieldGroup>
               {DEMO_BUILD ? (
                 <div className="demo-accounts">
                   <h3>Explore a different perspective</h3>
@@ -478,7 +493,7 @@ function Login() {
                       { name: 'Department head', email: 'head@schach.demo' },
                       { name: 'Team member', email: 'member@schach.demo' },
                     ].map((account) => (
-                      <button
+                      <Button
                         className={email === account.email ? 'active' : ''}
                         key={account.email}
                         onClick={() => {
@@ -487,7 +502,7 @@ function Login() {
                         }}
                       >
                         {account.name}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                   <p>
@@ -681,9 +696,14 @@ function WorkspaceApp() {
           <>
             <h2>Couldn’t verify your session.</h2>
             <ErrorMessage error={store.sessionCheckError ?? ''} />
-            <button className="button button-primary" onClick={refresh}>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              onClick={refresh}
+            >
               Try again
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -709,12 +729,17 @@ function WorkspaceApp() {
           <>
             <h2>We couldn't open this workspace.</h2>
             <ErrorMessage error={localError || store.error} />
-            <button className="button button-primary" onClick={refresh}>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              onClick={refresh}
+            >
               Try again
-            </button>
-            <button className="text-button" onClick={() => void signOut()}>
+            </Button>
+            <Button className="text-button" onClick={() => void signOut()}>
               Sign out
-            </button>
+            </Button>
           </>
         )}
       </div>
@@ -739,7 +764,7 @@ function WorkspaceApp() {
         <span>Workspace</span>
       </div>
       <div className="workspace-switch">
-        <label>
+        <Label>
           <CompanyMark
             company={data.company}
             className="workspace-icon"
@@ -749,7 +774,7 @@ function WorkspaceApp() {
           </CompanyMark>
           <span className="workspace-select-wrap">
             <span className="workspace-switch-label">COMPANY WORKSPACE</span>
-            <select
+            <NativeSelect
               aria-label="Switch company"
               value={data.company.id}
               disabled={store.loading}
@@ -762,14 +787,14 @@ function WorkspaceApp() {
               }}
             >
               {session.companies.map((c) => (
-                <option key={c.id} value={c.id}>
+                <NativeSelectOption key={c.id} value={c.id}>
                   {c.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </span>
           <ChevronDown size={13} className="workspace-chevron" />
-        </label>
+        </Label>
       </div>
       <nav className="sidebar-nav" aria-label="Main navigation">
         {['workspace', 'management', 'tools'].map((group) => (
@@ -782,7 +807,7 @@ function WorkspaceApp() {
             {navItems
               .filter((n) => n.group === group)
               .map((n) => (
-                <button
+                <Button
                   key={n.id}
                   title={n.label}
                   className={cx('nav-item', view === n.id && 'active')}
@@ -808,10 +833,10 @@ function WorkspaceApp() {
                         }
                       </b>
                     )}
-                </button>
+                </Button>
               ))}
             {group === 'tools' && (
-              <button
+              <Button
                 type="button"
                 className="nav-item mobile-assistance"
                 onClick={() => {
@@ -821,7 +846,7 @@ function WorkspaceApp() {
               >
                 <History size={18} aria-hidden="true" />
                 <span>Local assistance history</span>
-              </button>
+              </Button>
             )}
           </div>
         ))}
@@ -837,21 +862,21 @@ function WorkspaceApp() {
           </div>
         )}
         <div className="sidebar-user">
-          <button className="user-profile-button" onClick={() => navigate('settings')}>
+          <Button className="user-profile-button" onClick={() => navigate('settings')}>
             <Avatar person={data.me} />
             <span>
               <strong>{data.me.name}</strong>
               <small>{roleNames[data.me.role]}</small>
             </span>
-          </button>
-          <button
+          </Button>
+          <Button
             className="icon-button signout-button"
             title="Sign out"
             aria-label="Sign out"
             onClick={() => void signOut()}
           >
             <LogOut size={16} />
-          </button>
+          </Button>
         </div>
       </div>
     </>
@@ -872,14 +897,14 @@ function WorkspaceApp() {
       <div className="app-main">
         <header className="topbar">
           <div className="topbar-left">
-            <button
+            <Button
               className="icon-button desktop-collapse"
               aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               onClick={() => setCollapsed(!collapsed)}
             >
               <PanelLeftClose size={18} />
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
               className="mobile-menu mobile-workspace"
               aria-label="Open navigation"
@@ -895,7 +920,7 @@ function WorkspaceApp() {
                 <strong>{data.company.name}</strong>
                 <small>{roleNames[role]}</small>
               </span>
-            </button>
+            </Button>
             <div className="breadcrumbs">
               <span>Workspace</span>
               <ChevronRight size={12} />
@@ -903,7 +928,7 @@ function WorkspaceApp() {
             </div>
           </div>
           <div className="topbar-actions">
-            <button
+            <Button
               type="button"
               className="icon-button mobile-search-toggle"
               aria-label={mobileSearch ? 'Close search' : 'Open search'}
@@ -921,12 +946,13 @@ function WorkspaceApp() {
               }}
             >
               {mobileSearch ? <X size={18} /> : <Search size={18} />}
-            </button>
+            </Button>
             <div
               id="global-search-wrap"
               className={cx('global-search-wrap', mobileSearch && 'search-open')}
             >
-              <form
+              <FieldGroup
+                as="form"
                 className="global-search"
                 onSubmit={(e) => {
                   e.preventDefault();
@@ -934,7 +960,7 @@ function WorkspaceApp() {
                 }}
               >
                 <Search size={15} />
-                <input
+                <Input
                   ref={searchRef}
                   aria-label="Search workspace"
                   placeholder="Search tasks…"
@@ -943,13 +969,13 @@ function WorkspaceApp() {
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
                 />
-                <kbd>⌘ K</kbd>
-              </form>
+                <Kbd>⌘ K</Kbd>
+              </FieldGroup>
               {searchFocused && search.trim() && (
                 <div className="global-search-results">
                   <span>Tasks in {data.company.name}</span>
                   {matches.map((t) => (
-                    <button
+                    <Button
                       key={t.id}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => openTask(t.id)}
@@ -960,17 +986,17 @@ function WorkspaceApp() {
                         <small>{t.code}</small>
                       </span>
                       <ArrowRight size={14} />
-                    </button>
+                    </Button>
                   ))}
                   {matches.length === 0 && <p>No matching tasks.</p>}
-                  <button
+                  <Button
                     className="all-search-results"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => navigate('tasks', { search })}
                   >
                     Search all task details
                     <ArrowRight size={14} />
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -984,12 +1010,14 @@ function WorkspaceApp() {
                 onDestination={(destination) => {
                   if (!navItems.some((item) => item.id === destination.view)) return;
                   navigate(destination.view, { projectId: destination.projectId });
-                  if (destination.view === 'finance' && destination.expenseId) setExpenseId(destination.expenseId);
-                  if (destination.view === 'tasks' && destination.create && role !== 'viewer') openTask('new');
+                  if (destination.view === 'finance' && destination.expenseId)
+                    setExpenseId(destination.expenseId);
+                  if (destination.view === 'tasks' && destination.create && role !== 'viewer')
+                    openTask('new');
                 }}
               />
             )}
-            <button
+            <Button
               type="button"
               className="icon-button assist-button"
               aria-label="Local assistance history"
@@ -998,11 +1026,11 @@ function WorkspaceApp() {
               onClick={() => setAssistOpen(true)}
             >
               <History size={17} />
-            </button>
+            </Button>
             {assistOpen && (
               <IntelligenceLauncher controlledOpen onClose={() => setAssistOpen(false)} />
             )}
-            <button
+            <Button
               className="icon-button refresh-button"
               disabled={store.loading}
               aria-label="Refresh workspace"
@@ -1010,8 +1038,8 @@ function WorkspaceApp() {
               onClick={refresh}
             >
               <RefreshCw size={17} className={store.loading ? 'spin' : ''} />
-            </button>
-            <button
+            </Button>
+            <Button
               className="icon-button notification-button"
               type="button"
               aria-label={inbox.label}
@@ -1021,16 +1049,18 @@ function WorkspaceApp() {
             >
               <Bell size={19} aria-hidden="true" />
               {inbox.badge !== undefined && (
-                <span className="notification-count" aria-hidden="true">{inbox.badge}</span>
+                <span className="notification-count" aria-hidden="true">
+                  {inbox.badge}
+                </span>
               )}
-            </button>
-            <button
+            </Button>
+            <Button
               className="topbar-avatar"
               aria-label="My account settings"
               onClick={() => navigate('settings')}
             >
               <Avatar person={data.me} />
-            </button>
+            </Button>
           </div>
         </header>
         <main id="main-content" className="main-content" tabIndex={-1}>
@@ -1046,19 +1076,19 @@ function WorkspaceApp() {
               <p>{headings[view].description}</p>
             </div>
             {['overview', 'calendar', 'my-work'].includes(view) && role !== 'viewer' && (
-              <button
+              <Button
                 className="button button-primary page-main-action"
                 onClick={() => openTask('new')}
               >
                 <Plus size={16} />
                 Create task
-              </button>
+              </Button>
             )}
           </div>
           {(store.error || localError) && (
             <div className="global-error" role="alert">
               <span>{localError || store.error}</span>
-              <button
+              <Button
                 className="icon-button"
                 aria-label="Dismiss error"
                 onClick={() => {
@@ -1067,7 +1097,7 @@ function WorkspaceApp() {
                 }}
               >
                 <X size={16} />
-              </button>
+              </Button>
             </div>
           )}
           {view === 'overview' && (
@@ -1136,37 +1166,37 @@ function WorkspaceApp() {
           const Icon = quickIcons[id];
           const destination = id === 'home' ? workspaceHomeView(role) : id;
           return (
-            <button
+            <Button
               key={id}
               className={view === destination ? 'active' : ''}
               aria-current={view === destination ? 'page' : undefined}
               aria-expanded={id === 'more' ? mobileNav : undefined}
-              onClick={() => destination === 'more' ? setMobileNav(true) : navigate(destination)}
+              onClick={() => (destination === 'more' ? setMobileNav(true) : navigate(destination))}
             >
               <Icon size={20} />
               <span>{label}</span>
-            </button>
+            </Button>
           );
         })}
       </nav>
-      <Dialog.Root open={mobileNav} onOpenChange={setMobileNav}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="dialog-overlay" />
-          <Dialog.Content className="mobile-sidebar">
-            <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title>
-            <Dialog.Description className="sr-only">
+      <Dialog.Dialog open={mobileNav} onOpenChange={setMobileNav}>
+        <Dialog.DialogPortal>
+          <Dialog.DialogOverlay className="dialog-overlay" />
+          <Dialog.DialogSurface className="mobile-sidebar">
+            <Dialog.DialogTitle className="sr-only">Workspace navigation</Dialog.DialogTitle>
+            <Dialog.DialogDescription className="sr-only">
               Switch company or open a workspace view.
-            </Dialog.Description>
-            <Dialog.Close
+            </Dialog.DialogDescription>
+            <Dialog.DialogClose
               className="icon-button mobile-sidebar-close"
               aria-label="Close navigation"
             >
               <X size={20} />
-            </Dialog.Close>
+            </Dialog.DialogClose>
             {sidebarContent}
-          </Dialog.Content>
-        </Dialog.Portal>
-      </Dialog.Root>
+          </Dialog.DialogSurface>
+        </Dialog.DialogPortal>
+      </Dialog.Dialog>
       {taskId && (
         <TaskDrawer
           key={`${data.company.id}-${taskId}`}

@@ -1,5 +1,18 @@
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 import type { ReactNode } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { Alert } from '@/components/ui/alert';
+import { Avatar as AvatarRoot, AvatarFallback } from '@/components/ui/avatar';
+import { Badge } from '@/components/ui/badge';
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty';
+import { Progress } from '@/components/ui/progress';
+import * as Dialog from '@/components/ui/dialog';
 import { useDialogBack } from './DialogHistory';
 import {
   ArrowDown,
@@ -153,14 +166,14 @@ export function Avatar({
   const colors = ['apricot', 'sage', 'blue', 'purple', 'sand'];
   const index = [...n].reduce((sum, c) => sum + c.charCodeAt(0), 0) % colors.length;
   return (
-    <span className={`avatar avatar-${size} ${colors[index]}`} title={n} aria-label={n}>
-      {initials(n)}
-    </span>
+    <AvatarRoot className={`avatar avatar-${size} ${colors[index]}`} title={n} aria-label={n}>
+      <AvatarFallback className="workspace-avatar-fallback">{initials(n)}</AvatarFallback>
+    </AvatarRoot>
   );
 }
 export function StatusBadge({ status }: { status: TaskStatus }) {
   return (
-    <span className={`status-badge status-${status}`}>
+    <Badge className={`status-badge status-${status}`}>
       {status === 'done' ? (
         <Check size={11} />
       ) : status === 'in_progress' || status === 'in_review' ? (
@@ -169,7 +182,7 @@ export function StatusBadge({ status }: { status: TaskStatus }) {
         <Circle size={9} fill="currentColor" />
       )}
       {statusLabel[status]}
-    </span>
+    </Badge>
   );
 }
 export function PriorityBadge({
@@ -181,10 +194,14 @@ export function PriorityBadge({
 }) {
   const Icon = priority === 'low' ? ArrowDown : priority === 'medium' ? Flag : ArrowUp;
   return (
-    <span className={`priority priority-${priority}`} title={`${priority} priority`}>
+    <Badge
+      variant="ghost"
+      className={`priority priority-${priority}`}
+      title={`${priority} priority`}
+    >
       <Icon size={13} />
       {!compact && <span>{priority}</span>}
-    </span>
+    </Badge>
   );
 }
 export function ProgressBar({
@@ -197,19 +214,12 @@ export function ProgressBar({
   label?: string;
 }) {
   return (
-    <div
+    <Progress
       className="progress-track"
-      role="progressbar"
-      aria-valuenow={Math.round(Math.min(100, Math.max(0, value)))}
-      aria-valuemin={0}
-      aria-valuemax={100}
+      value={Math.round(Math.min(100, Math.max(0, value)))}
+      indicatorClassName={`progress-fill fill-${color}`}
       aria-label={label || 'Progress'}
-    >
-      <span
-        className={`progress-fill fill-${color}`}
-        style={{ width: `${Math.min(100, Math.max(0, value))}%` }}
-      />
-    </div>
+    />
   );
 }
 export function EmptyState({
@@ -224,12 +234,14 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="empty-state">
-      <div className="empty-icon">{icon || <Check size={24} />}</div>
-      <h3>{title}</h3>
-      <p>{description}</p>
+    <Empty className="empty-state">
+      <EmptyHeader>
+        <EmptyMedia className="empty-icon">{icon || <Check size={24} />}</EmptyMedia>
+        <EmptyTitle>{title}</EmptyTitle>
+        <EmptyDescription>{description}</EmptyDescription>
+      </EmptyHeader>
       {action}
-    </div>
+    </Empty>
   );
 }
 export function SectionHeader({
@@ -263,11 +275,11 @@ export function Field({
   className?: string;
 }) {
   return (
-    <label className={`field ${className}`}>
+    <Label className={`field ${className}`}>
       <span className="field-label">{label}</span>
       {children}
       {hint && <small>{hint}</small>}
-    </label>
+    </Label>
   );
 }
 export function Modal({
@@ -297,10 +309,10 @@ export function Modal({
 }) {
   useDialogBack(open, onClose);
   return (
-    <Dialog.Root modal={modal} open={open} onOpenChange={(v) => !v && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" style={{ zIndex: layer }} />
-        <Dialog.Content
+    <Dialog.Dialog modal={modal} open={open} onOpenChange={(v) => !v && onClose()}>
+      <Dialog.DialogPortal>
+        <Dialog.DialogOverlay className="dialog-overlay" style={{ zIndex: layer }} />
+        <Dialog.DialogSurface
           style={{ zIndex: layer + 1 }}
           onEscapeKeyDown={onEscapeKeyDown}
           onInteractOutside={(event) => {
@@ -316,21 +328,21 @@ export function Modal({
         >
           <div className="dialog-header">
             <div>
-              <Dialog.Title>{title}</Dialog.Title>
-              <Dialog.Description>
+              <Dialog.DialogTitle>{title}</Dialog.DialogTitle>
+              <Dialog.DialogDescription>
                 {description || 'Complete the details below.'}
-              </Dialog.Description>
+              </Dialog.DialogDescription>
             </div>
             {showClose && (
-              <Dialog.Close className="icon-button" aria-label="Close dialog">
+              <Dialog.DialogClose className="icon-button" aria-label="Close dialog">
                 <X size={19} />
-              </Dialog.Close>
+              </Dialog.DialogClose>
             )}
           </div>
           {children}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </Dialog.DialogSurface>
+      </Dialog.DialogPortal>
+    </Dialog.Dialog>
   );
 }
 export function SaveButton({
@@ -341,25 +353,31 @@ export function SaveButton({
   children?: ReactNode;
 }) {
   return (
-    <button className="button button-primary" type="submit" disabled={saving}>
+    <Button
+      variant="default"
+      size="workspace"
+      className="button button-primary"
+      type="submit"
+      disabled={saving}
+    >
       {saving ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
       {saving ? 'Saving…' : children}
-    </button>
+    </Button>
   );
 }
 export function ErrorMessage({ error }: { error: string }) {
   return error ? (
-    <div className="inline-error" role="alert">
+    <Alert variant="destructive" className="inline-error">
       {error}
-    </div>
+    </Alert>
   ) : null;
 }
 export function LinkButton({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <button className="text-button" onClick={onClick}>
+    <Button className="text-button" onClick={onClick}>
       {children}
       <ChevronRight size={14} />
-    </button>
+    </Button>
   );
 }
 export function downloadText(name: string, content: string, type = 'text/csv;charset=utf-8') {

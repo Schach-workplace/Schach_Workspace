@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { useState } from 'react';
 import type { IntelligenceJob } from '../data/intelligence';
 import { intelligenceSourcePath } from '../../../shared/intelligence/resultLifecycle';
@@ -78,9 +79,9 @@ export default function IntelligenceResult({
   const citations = (keys: string[]) => (
     <div>
       {keys.map((key) => (
-        <button className="button" key={key} onClick={() => void cite(key)}>
+        <Button className="button" key={key} onClick={() => void cite(key)}>
           Open {job.sources?.find((s) => s.sourceKey === key)?.label || 'selected source'}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -100,18 +101,18 @@ export default function IntelligenceResult({
               </li>
             ))}
           </ol>
-          <button disabled={page === 0} onClick={() => setPage(page - 1)}>
+          <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
             Previous segments
-          </button>
-          <button
+          </Button>
+          <Button
             disabled={(page + 1) * 40 >= result.segments.length}
             onClick={() => setPage(page + 1)}
           >
             Next segments
-          </button>
-          <button className="button" onClick={onTranscript}>
+          </Button>
+          <Button className="button" onClick={onTranscript}>
             Select this transcript for a new summary
-          </button>
+          </Button>
         </>
       )}
       {result.operation === 'summary' &&
@@ -137,7 +138,7 @@ export default function IntelligenceResult({
             <p>{c.description}</p>
             <p>Resolve: {c.unresolved.join(', ')}</p>
             {citations(c.sourceKeys)}
-            <button
+            <Button
               className="button"
               disabled={
                 !job.publication?.allowed || (c.kind !== 'task' && !job.publication.conversationId)
@@ -145,7 +146,7 @@ export default function IntelligenceResult({
               onClick={() => onReview(i, c.kind)}
             >
               Review {c.kind} draft
-            </button>
+            </Button>
           </article>
         ))}
       {job.publication?.allowed === false && (

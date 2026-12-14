@@ -1,3 +1,6 @@
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useState } from 'react';
 import { useExecutionRead, useExecutionMutation } from '../data/execution';
 import { useExecutionInput } from '../data/executionInput';
@@ -27,7 +30,7 @@ function Candidate({ id }: { id: string }) {
       )}
       <div className="finance-assist-form">
         <Field label="Reason to dismiss">
-          <input
+          <Input
             value={reason}
             disabled={!!m.attempt || m.busy}
             onChange={(e) => setReason(e.target.value)}
@@ -37,7 +40,9 @@ function Candidate({ id }: { id: string }) {
       <p className="finance-assist-status">
         At least 12 characters. Dismissal never merges or pays.
       </p>
-      <button
+      <Button
+        variant="secondary"
+        size="workspace"
         className="button button-secondary"
         aria-busy={m.busy}
         disabled={!q.ready || m.busy || Array.from(reason.trim()).length < 12}
@@ -52,7 +57,7 @@ function Candidate({ id }: { id: string }) {
         }
       >
         Dismiss reviewed suggestion
-      </button>
+      </Button>
       {m.error && (
         <p className="finance-assist-error" role="alert">
           {m.error}
@@ -91,7 +96,7 @@ export default function FinanceDuplicateReview({
       </p>
       <div className="finance-assist-form">
         <Field label="Expense to compare">
-          <select
+          <NativeSelect
             disabled={!!m.attempt || m.busy}
             value={source}
             onChange={(e) => {
@@ -99,17 +104,19 @@ export default function FinanceDuplicateReview({
               setComparisonCursor('');
             }}
           >
-            <option value="">Choose an authorized expense</option>
+            <NativeSelectOption value="">Choose an authorized expense</NativeSelectOption>
             {w.data?.expenses.map((e) => (
-              <option key={e.id} value={e.id}>
+              <NativeSelectOption key={e.id} value={e.id}>
                 {e.code} · {e.title}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
       <div className="finance-assist-actions">
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           aria-busy={m.busy}
           disabled={!expense || m.busy}
@@ -130,9 +137,11 @@ export default function FinanceDuplicateReview({
           }
         >
           Review duplicate suggestions
-        </button>
+        </Button>
         {comparisonCursor && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             disabled={!expense || m.busy || !!m.attempt}
             onClick={() =>
@@ -153,7 +162,7 @@ export default function FinanceDuplicateReview({
             }
           >
             Compare next expenses
-          </button>
+          </Button>
         )}
       </div>
       <p role="alert" className="finance-assist-error">
@@ -172,7 +181,7 @@ export default function FinanceDuplicateReview({
         <ul className="finance-assist-list" aria-label="Open duplicate suggestions">
           {q.data.items.map((c) => (
             <li key={c.id}>
-              <button
+              <Button
                 type="button"
                 className={'finance-assist-item' + (selected === c.id ? ' active' : '')}
                 aria-pressed={selected === c.id}
@@ -181,7 +190,7 @@ export default function FinanceDuplicateReview({
                 {w.data?.expenses.find((e) => e.id === c.sourceId)?.title ?? 'Reviewed extraction'}{' '}
                 · {w.data?.expenses.find((e) => e.id === c.comparedExpenseId)?.title ?? 'Expense'} ·{' '}
                 {c.reason.replaceAll('_', ' ')}
-              </button>
+              </Button>
             </li>
           ))}
         </ul>

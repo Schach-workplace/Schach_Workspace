@@ -1,3 +1,17 @@
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import ExpenseExportButton from '../components/ExpenseExport';
 import FinanceAssistance from '../components/FinanceAssistance';
 import { useEffect, useRef, useState } from 'react';
@@ -352,13 +366,13 @@ export function FinancePage({
   if (data.financeScope === 'none')
     return (
       <div className="page-content finance-page">
-        <section className="panel">
+        <Card as="section" className="panel">
           <EmptyState
             icon={<ShieldCheck size={26} />}
             title="Finance access is restricted"
             description="Your current role does not include financial records. A company administrator can review your access."
           />
-        </section>
+        </Card>
       </div>
     );
 
@@ -370,19 +384,19 @@ export function FinancePage({
             <CalendarDays size={20} />
           </span>
           <div>
-            <label htmlFor="finance-year">FINANCIAL YEAR</label>
-            <select
+            <Label htmlFor="finance-year">FINANCIAL YEAR</Label>
+            <NativeSelect
               id="finance-year"
               aria-label="Financial year"
               value={year}
               onChange={(event) => setYear(Number(event.target.value))}
             >
               {years.map((value) => (
-                <option key={value} value={value}>
+                <NativeSelectOption key={value} value={value}>
                   {fiscalLabel(value, startMonth)}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <span className="finance-period-dates">
             <time dateTime={range.startDate}>
@@ -396,29 +410,38 @@ export function FinancePage({
         </div>
         <div className="finance-toolbar-actions">
           {manager && (
-            <button className="button button-secondary" onClick={() => setCategoriesOpen(true)}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setCategoriesOpen(true)}
+            >
               <Tags size={15} />
               <span>Manage categories</span>
-            </button>
+            </Button>
           )}
           {manager && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={!data.departments.length}
               onClick={() => setEditingBudget('new')}
             >
               <Wallet size={15} />
               Set budget
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={!canCreate}
             onClick={() => setEditingExpense('new')}
           >
             <Plus size={16} />
             New expense
-          </button>
+          </Button>
         </div>
       </div>
 
@@ -428,7 +451,7 @@ export function FinancePage({
           role="group"
           aria-label="Finance perspective"
         >
-          <button
+          <Button
             aria-pressed={!headPersonal}
             className={!headPersonal ? 'active' : ''}
             onClick={() => {
@@ -438,8 +461,8 @@ export function FinancePage({
           >
             <Building2 size={15} />
             Department finances
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={headPersonal}
             className={headPersonal ? 'active' : ''}
             onClick={() => {
@@ -449,7 +472,7 @@ export function FinancePage({
           >
             <ReceiptText size={15} />
             My expenses
-          </button>
+          </Button>
         </div>
       )}
 
@@ -520,10 +543,10 @@ export function FinancePage({
           )}
           {data.financeScope === 'company' && departmentId && (
             <div className="finance-department-context">
-              <button className="back-button" onClick={() => viewDepartment('')}>
+              <Button className="back-button" onClick={() => viewDepartment('')}>
                 <ArrowLeft size={15} />
                 All departments
-              </button>
+              </Button>
               <span className="finance-scope-caption">
                 <Building2 size={14} />
                 {selectedDepartment?.name} · {fiscalLabel(year, startMonth)}
@@ -574,7 +597,11 @@ export function FinancePage({
 
       <div className={cx('finance-planning-grid', personal && 'finance-planning-personal')}>
         {completeScope && (
-          <section className="panel finance-departments-panel" aria-label="Department budgets">
+          <Card
+            as="section"
+            className="panel finance-departments-panel"
+            aria-label="Department budgets"
+          >
             <div className="section-header">
               <div>
                 <h2>
@@ -593,7 +620,7 @@ export function FinancePage({
                 {periodBudgets.map((budget) => {
                   const usage = budgetUsage(budget, data.expenses);
                   return (
-                    <article className="finance-budget-card" key={budget.id}>
+                    <Card as="article" className="finance-budget-card" key={budget.id}>
                       <div className="finance-budget-card-heading">
                         <div>
                           <h3>{budget.name}</h3>
@@ -607,13 +634,13 @@ export function FinancePage({
                           {budget.status}
                         </span>
                         {manager && (
-                          <button
+                          <Button
                             className="icon-button bordered"
                             aria-label={`Edit ${budget.name} budget`}
                             onClick={() => setEditingBudget(budget)}
                           >
                             <Pencil size={15} />
-                          </button>
+                          </Button>
                         )}
                       </div>
                       <div className="finance-budget-values">
@@ -651,7 +678,7 @@ export function FinancePage({
                         </span>
                       </div>
                       {budget.notes && <p className="finance-budget-notes">{budget.notes}</p>}
-                    </article>
+                    </Card>
                   );
                 })}
                 {!periodBudgets.length && (
@@ -665,22 +692,24 @@ export function FinancePage({
                     }
                     action={
                       manager ? (
-                        <button
+                        <Button
+                          variant="secondary"
+                          size="workspace"
                           className="button button-secondary"
                           onClick={() => setEditingBudget('new')}
                         >
                           <Plus size={15} />
                           Create department budget
-                        </button>
+                        </Button>
                       ) : undefined
                     }
                   />
                 )}
                 {manager && periodBudgets.length > 0 && (
-                  <button className="finance-add-envelope" onClick={() => setEditingBudget('new')}>
+                  <Button className="finance-add-envelope" onClick={() => setEditingBudget('new')}>
                     <Plus size={15} />
                     Add a non-overlapping budget period
-                  </button>
+                  </Button>
                 )}
               </div>
             ) : (
@@ -699,7 +728,7 @@ export function FinancePage({
                   const allClosed =
                     nonDraft.length > 0 && nonDraft.every((budget) => budget.status === 'closed');
                   return (
-                    <button
+                    <Button
                       className="finance-department-row"
                       key={department.id}
                       aria-label={`View ${department.name} finances`}
@@ -755,7 +784,7 @@ export function FinancePage({
                         </span>
                       </div>
                       <ChevronRight size={16} />
-                    </button>
+                    </Button>
                   );
                 })}
                 {!departments.length && (
@@ -779,10 +808,10 @@ export function FinancePage({
                 )}
               </div>
             )}
-          </section>
+          </Card>
         )}
 
-        <section className="panel finance-categories-panel">
+        <Card as="section" className="panel finance-categories-panel">
           <div className="section-header">
             <div>
               <h2>{personal ? 'Your spending by category' : 'Spending by category'}</h2>
@@ -806,7 +835,7 @@ export function FinancePage({
               </div>
               <div className="finance-category-bars">
                 {categoryTotals.map(({ category, amount }) => (
-                  <button
+                  <Button
                     key={category.id}
                     aria-label={`Filter expenses by ${category.name}`}
                     className={categoryId === category.id ? 'active' : ''}
@@ -834,7 +863,7 @@ export function FinancePage({
                         }}
                       />
                     </div>
-                  </button>
+                  </Button>
                 ))}
               </div>
               <p className="finance-category-caption">
@@ -849,7 +878,7 @@ export function FinancePage({
               description="Category totals appear when an expense is approved or recorded paid in this financial year."
             />
           )}
-        </section>
+        </Card>
       </div>
 
       {pendingCount > 0 && (
@@ -861,7 +890,7 @@ export function FinancePage({
             </strong>
             <span>{formatMoney(summary.pendingMinor, currency)} requested</span>
           </span>
-          <button
+          <Button
             className="text-button"
             onClick={() => {
               clearLedgerFilters();
@@ -871,11 +900,16 @@ export function FinancePage({
           >
             {personal ? 'View requests' : 'Review requests'}
             <ArrowRight size={16} />
-          </button>
+          </Button>
         </div>
       )}
 
-      <section ref={ledgerRef} className="panel finance-ledger" aria-label="Expense ledger">
+      <Card
+        as="section"
+        ref={ledgerRef}
+        className="panel finance-ledger"
+        aria-label="Expense ledger"
+      >
         <div className="section-header">
           <div>
             <h2>Expense ledger</h2>
@@ -885,7 +919,9 @@ export function FinancePage({
               {selectedDepartment ? ` · ${selectedDepartment.name}` : ''}
             </p>
           </div>
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             disabled={!filtered.length}
             onClick={() => {
@@ -898,7 +934,7 @@ export function FinancePage({
           >
             <Download size={15} />
             Export expenses
-          </button>
+          </Button>
           <ExpenseExportButton
             expenses={filtered.map((expense) => ({
               id: expense.id,
@@ -910,7 +946,7 @@ export function FinancePage({
         <div className="finance-ledger-filters" role="group" aria-label="Expense filters">
           <div className="search-input">
             <Search size={16} />
-            <input
+            <Input
               aria-label="Search expenses"
               placeholder="Search title, vendor or invoice…"
               value={search}
@@ -918,110 +954,110 @@ export function FinancePage({
             />
           </div>
           {data.financeScope === 'company' && (
-            <select
+            <NativeSelect
               aria-label="Filter expenses by department"
               value={departmentId}
               onChange={(event) => viewDepartment(event.target.value)}
             >
-              <option value="">All departments</option>
+              <NativeSelectOption value="">All departments</NativeSelectOption>
               {departments.map((department) => (
-                <option key={department.id} value={department.id}>
+                <NativeSelectOption key={department.id} value={department.id}>
                   {department.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           )}
-          <select
+          <NativeSelect
             aria-label="Filter expenses by category"
             value={categoryId}
             onChange={(event) => setCategoryId(event.target.value)}
           >
-            <option value="">All categories</option>
+            <NativeSelectOption value="">All categories</NativeSelectOption>
             {data.expenseCategories.map((category) => (
-              <option key={category.id} value={category.id}>
+              <NativeSelectOption key={category.id} value={category.id}>
                 {category.name}
                 {category.active ? '' : ' (inactive)'}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="Filter expenses by status"
             value={status}
             onChange={(event) => setStatus(event.target.value)}
           >
-            <option value="">All statuses</option>
+            <NativeSelectOption value="">All statuses</NativeSelectOption>
             {Object.entries(expenseStatusLabels).map(([value, label]) => (
-              <option key={value} value={value}>
+              <NativeSelectOption key={value} value={value}>
                 {label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="Filter expenses by project"
             value={projectId}
             onChange={(event) => setProjectId(event.target.value)}
           >
-            <option value="">All projects</option>
+            <NativeSelectOption value="">All projects</NativeSelectOption>
             {data.projects
               .filter(
                 (project) => personal || !departmentId || project.departmentId === departmentId,
               )
               .map((project) => (
-                <option key={project.id} value={project.id}>
+                <NativeSelectOption key={project.id} value={project.id}>
                   {project.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
+          </NativeSelect>
           {!personal && (
-            <select
+            <NativeSelect
               aria-label="Filter expenses by creator"
               value={creatorId}
               onChange={(event) => setCreatorId(event.target.value)}
             >
-              <option value="">All creators</option>
+              <NativeSelectOption value="">All creators</NativeSelectOption>
               {data.people
                 .filter((person) =>
                   periodExpenses.some((expense) => expense.createdBy === person.id),
                 )
                 .map((person) => (
-                  <option key={person.id} value={person.id}>
+                  <NativeSelectOption key={person.id} value={person.id}>
                     {person.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-            </select>
+            </NativeSelect>
           )}
           {ledgerFiltered && (
-            <button className="text-button" onClick={clearLedgerFilters}>
+            <Button className="text-button" onClick={clearLedgerFilters}>
               Clear expense filters
-            </button>
+            </Button>
           )}
         </div>
         {displayed.length ? (
           <>
             <div className="table-scroll finance-ledger-scroll">
-              <table className="finance-ledger-table" aria-label="Expenses">
-                <thead>
-                  <tr>
-                    <th>Expense</th>
-                    <th>Department / category</th>
-                    <th>Expense date</th>
-                    <th className="finance-money-column">Amount</th>
-                    <th>Status</th>
-                    <th>Created by</th>
-                    <th>
+              <Table className="finance-ledger-table" aria-label="Expenses">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Expense</TableHead>
+                    <TableHead>Department / category</TableHead>
+                    <TableHead>Expense date</TableHead>
+                    <TableHead className="finance-money-column">Amount</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Created by</TableHead>
+                    <TableHead>
                       <span className="finance-visually-hidden">Details</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {displayed.map((expense) => {
                     const category = data.expenseCategories.find(
                       (entry) => entry.id === expense.categoryId,
                     );
                     return (
-                      <tr key={expense.id}>
-                        <td>
-                          <button
+                      <TableRow key={expense.id}>
+                        <TableCell>
+                          <Button
                             className="finance-expense-link"
                             onClick={() => setSelectedId(expense.id)}
                           >
@@ -1030,9 +1066,9 @@ export function FinancePage({
                               {expense.code} · {expense.vendor}
                             </span>
                             {expense.invoiceNumber && <small>{expense.invoiceNumber}</small>}
-                          </button>
-                        </td>
-                        <td>
+                          </Button>
+                        </TableCell>
+                        <TableCell>
                           <div className="finance-ledger-category">
                             <strong>{departmentName(data, expense.departmentId)}</strong>
                             <span>
@@ -1043,15 +1079,15 @@ export function FinancePage({
                               {category?.name || 'Unavailable category'}
                             </span>
                           </div>
-                        </td>
-                        <td className="finance-date-column">
+                        </TableCell>
+                        <TableCell className="finance-date-column">
                           {dateLabel(expense.expenseDate, {
                             day: 'numeric',
                             month: 'short',
                             year: 'numeric',
                           })}
-                        </td>
-                        <td className="finance-money-column">
+                        </TableCell>
+                        <TableCell className="finance-money-column">
                           <strong>{formatMoney(expense.amountMinor, expense.currency)}</strong>
                           {expense.receiptExceptionReason && !expense.receipts.length && (
                             <span className="finance-receipt-exception">
@@ -1059,25 +1095,25 @@ export function FinancePage({
                               Receipt exception
                             </span>
                           )}
-                        </td>
-                        <td>
+                        </TableCell>
+                        <TableCell>
                           <ExpenseStatus status={expense.status} />
-                        </td>
-                        <td>{personName(data, expense.createdBy)}</td>
-                        <td>
-                          <button
+                        </TableCell>
+                        <TableCell>{personName(data, expense.createdBy)}</TableCell>
+                        <TableCell>
+                          <Button
                             className="icon-button"
                             aria-label={`Open ${expense.code} expense`}
                             onClick={() => setSelectedId(expense.id)}
                           >
                             <ArrowUpRight size={17} />
-                          </button>
-                        </td>
-                      </tr>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
                     );
                   })}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
             <div className="finance-ledger-footer">
               <span>
@@ -1085,25 +1121,25 @@ export function FinancePage({
                 {filtered.length} expenses{ledgerFiltered ? ' matching filters' : ''}
               </span>
               <div>
-                <button
+                <Button
                   className="icon-button bordered"
                   aria-label="Previous expense page"
                   disabled={activePage === 0}
                   onClick={() => setPage(activePage - 1)}
                 >
                   <ChevronLeft size={16} />
-                </button>
+                </Button>
                 <span>
                   Page {activePage + 1} of {pageCount}
                 </span>
-                <button
+                <Button
                   className="icon-button bordered"
                   aria-label="Next expense page"
                   disabled={activePage >= pageCount - 1}
                   onClick={() => setPage(activePage + 1)}
                 >
                   <ChevronRight size={16} />
-                </button>
+                </Button>
               </div>
             </div>
           </>
@@ -1122,26 +1158,33 @@ export function FinancePage({
             }
             action={
               ledgerFiltered ? (
-                <button className="button button-secondary" onClick={clearLedgerFilters}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={clearLedgerFilters}
+                >
                   Clear expense filters
-                </button>
+                </Button>
               ) : canCreate ? (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   onClick={() => setEditingExpense('new')}
                 >
                   <Plus size={15} />
                   Record first expense
-                </button>
+                </Button>
               ) : undefined
             }
           />
         )}
-      </section>
+      </Card>
 
       {completeScope && (
-        <details className="panel finance-audit-panel">
-          <summary>
+        <Collapsible className="panel finance-audit-panel">
+          <CollapsibleTrigger>
             <History size={18} />
             <span>
               <strong>Recent finance history</strong>
@@ -1149,74 +1192,78 @@ export function FinancePage({
             </span>
             <span className="finance-audit-count">{history.length}</span>
             <ChevronRight size={17} />
-          </summary>
-          <div className="finance-audit-content">
-            <div className="finance-history">
-              {history.slice(0, historyLimit).map((event) => {
-                const relatedExpense = data.expenses.find(
-                  (expense) => expense.id === event.entityId,
-                );
-                const relatedBudget = data.budgets.find((budget) => budget.id === event.entityId);
-                const relatedCategory = data.expenseCategories.find(
-                  (category) => category.id === event.entityId,
-                );
-                return (
-                  <article key={event.id}>
-                    <span className="finance-history-icon">
-                      <Clock3 size={13} />
-                    </span>
-                    <div>
-                      <strong>
-                        {event.action
-                          .replace(/[_-]/g, ' ')
-                          .replace(/^./, (character) => character.toUpperCase())}
-                      </strong>
-                      <p>{event.detail}</p>
-                      <span>
-                        {personName(data, event.userId)} ·{' '}
-                        <time dateTime={event.createdAt} title={event.createdAt}>
-                          {relativeTime(event.createdAt)}
-                        </time>
-                        {relatedBudget
-                          ? ` · ${relatedBudget.name}`
-                          : relatedCategory
-                            ? ` · ${relatedCategory.name}`
-                            : ''}
+          </CollapsibleTrigger>
+          <CollapsibleContent forceMount>
+            <div className="finance-audit-content">
+              <div className="finance-history">
+                {history.slice(0, historyLimit).map((event) => {
+                  const relatedExpense = data.expenses.find(
+                    (expense) => expense.id === event.entityId,
+                  );
+                  const relatedBudget = data.budgets.find((budget) => budget.id === event.entityId);
+                  const relatedCategory = data.expenseCategories.find(
+                    (category) => category.id === event.entityId,
+                  );
+                  return (
+                    <article key={event.id}>
+                      <span className="finance-history-icon">
+                        <Clock3 size={13} />
                       </span>
-                      {relatedExpense && (
-                        <button
-                          className="text-button"
-                          onClick={() => setSelectedId(relatedExpense.id)}
-                        >
-                          Open {relatedExpense.code}
-                          <ArrowRight size={13} />
-                        </button>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-              {!history.length && (
-                <p className="finance-form-hint">
-                  Financial changes and their recorded reasons will appear here.
-                </p>
+                      <div>
+                        <strong>
+                          {event.action
+                            .replace(/[_-]/g, ' ')
+                            .replace(/^./, (character) => character.toUpperCase())}
+                        </strong>
+                        <p>{event.detail}</p>
+                        <span>
+                          {personName(data, event.userId)} ·{' '}
+                          <time dateTime={event.createdAt} title={event.createdAt}>
+                            {relativeTime(event.createdAt)}
+                          </time>
+                          {relatedBudget
+                            ? ` · ${relatedBudget.name}`
+                            : relatedCategory
+                              ? ` · ${relatedCategory.name}`
+                              : ''}
+                        </span>
+                        {relatedExpense && (
+                          <Button
+                            className="text-button"
+                            onClick={() => setSelectedId(relatedExpense.id)}
+                          >
+                            Open {relatedExpense.code}
+                            <ArrowRight size={13} />
+                          </Button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+                {!history.length && (
+                  <p className="finance-form-hint">
+                    Financial changes and their recorded reasons will appear here.
+                  </p>
+                )}
+              </div>
+              {history.length > historyLimit && (
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setHistoryLimit((limit) => limit + 50)}
+                >
+                  Show more history
+                </Button>
               )}
+              <p className="finance-history-limit">
+                This view uses the latest 1,000 finance events available in your access scope.
+                Earlier records remain in saved finance history. The department filter applies here;
+                the financial year and expense ledger filters do not.
+              </p>
             </div>
-            {history.length > historyLimit && (
-              <button
-                className="button button-secondary"
-                onClick={() => setHistoryLimit((limit) => limit + 50)}
-              >
-                Show more history
-              </button>
-            )}
-            <p className="finance-history-limit">
-              This view uses the latest 1,000 finance events available in your access scope. Earlier
-              records remain in saved finance history. The department filter applies here; the
-              financial year and expense ledger filters do not.
-            </p>
-          </div>
-        </details>
+          </CollapsibleContent>
+        </Collapsible>
       )}
 
       <div className="finance-method-note">

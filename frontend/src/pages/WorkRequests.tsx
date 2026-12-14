@@ -1,3 +1,10 @@
+import { Card } from '@/components/ui/card';
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { useConfirmation } from '../components/ConfirmationDialog';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { CalendarClock, Inbox, Send, TriangleAlert } from 'lucide-react';
@@ -98,12 +105,12 @@ function Timeline({ item, onTask }: { item: WorkRequest; onTask: (id: string) =>
       )}
       {!item.laterThanNeeded && item.commitNote && <p className="wr-note">{item.commitNote}</p>}
       {item.taskId && (
-        <button
+        <Button
           className="button button-secondary button-small"
           onClick={() => onTask(item.taskId)}
         >
           {taskStatusLabel[item.taskStatus] ?? 'Open task'} · Open task
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -123,7 +130,7 @@ function RequestCard({
   onWithdraw?: () => void;
 }) {
   return (
-    <article className="wr-card">
+    <Card as="article" className="wr-card">
       <header>
         <div>
           <h3>{item.title}</h3>
@@ -141,18 +148,18 @@ function RequestCard({
       {(onSchedule || onWithdraw) && (
         <div className="wr-actions">
           {onSchedule && (
-            <button className="button button-primary button-small" onClick={onSchedule}>
+            <Button className="button button-primary button-small" onClick={onSchedule}>
               Set timeline
-            </button>
+            </Button>
           )}
           {onWithdraw && (
-            <button className="button button-secondary button-small" onClick={onWithdraw}>
+            <Button className="button button-secondary button-small" onClick={onWithdraw}>
               Withdraw
-            </button>
+            </Button>
           )}
         </div>
       )}
-    </article>
+    </Card>
   );
 }
 
@@ -197,22 +204,22 @@ function NewRequestForm({
     }
   }
   return (
-    <form onSubmit={submit} className="entity-form form-grid wr-form">
+    <FieldGroup as="form" onSubmit={submit} className="entity-form form-grid wr-form">
       <ErrorMessage error={error} />
       <Field label="Team that should do it">
-        <select value={chosen} onChange={(e) => setDepartmentId(e.target.value)} required>
+        <NativeSelect value={chosen} onChange={(e) => setDepartmentId(e.target.value)} required>
           {targets.map((d) => (
-            <option key={d.id} value={d.id}>
+            <NativeSelectOption key={d.id} value={d.id}>
               {d.name}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <Field label="What do you need?">
-        <input value={title} maxLength={160} required onChange={(e) => setTitle(e.target.value)} />
+        <Input value={title} maxLength={160} required onChange={(e) => setTitle(e.target.value)} />
       </Field>
       <Field label="Details (optional)">
-        <textarea
+        <Textarea
           value={details}
           maxLength={4000}
           rows={4}
@@ -224,7 +231,7 @@ function NewRequestForm({
         hint="The team commits its own delivery date from its current workload."
       >
         <span className={cx('wr-date-control', !neededBy && 'wr-date-empty')}>
-          <input
+          <Input
             type="date"
             value={neededBy}
             min={today()}
@@ -241,11 +248,17 @@ function NewRequestForm({
         </span>
       </Field>
       <div className="form-actions">
-        <button className="button button-primary" type="submit" disabled={busy || !title.trim()}>
+        <Button
+          variant="default"
+          size="workspace"
+          className="button button-primary"
+          type="submit"
+          disabled={busy || !title.trim()}
+        >
           <Send size={16} /> Send request
-        </button>
+        </Button>
       </div>
-    </form>
+    </FieldGroup>
   );
 }
 
@@ -297,7 +310,8 @@ export function ScheduleForm({
   }
   if (declining)
     return (
-      <form
+      <FieldGroup
+        as="form"
         className="entity-form form-grid wr-form-single"
         onSubmit={(e) => {
           e.preventDefault();
@@ -306,7 +320,7 @@ export function ScheduleForm({
       >
         <ErrorMessage error={error} />
         <Field label="Why can the team not take this on?">
-          <textarea
+          <Textarea
             value={reason}
             rows={3}
             maxLength={1000}
@@ -315,25 +329,28 @@ export function ScheduleForm({
           />
         </Field>
         <div className="form-actions">
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             onClick={() => setDeclining(false)}
           >
             Back
-          </button>
-          <button
+          </Button>
+          <Button
             className="button button-secondary text-danger"
             type="submit"
             disabled={busy || !reason.trim()}
           >
             Decline request
-          </button>
+          </Button>
         </div>
-      </form>
+      </FieldGroup>
     );
   return (
-    <form
+    <FieldGroup
+      as="form"
       className="entity-form form-grid wr-form-single"
       onSubmit={(e) => {
         e.preventDefault();
@@ -373,7 +390,7 @@ export function ScheduleForm({
         {pipeline.map((p) => {
           const weeks = pipelineWeeks(p);
           return (
-            <button
+            <Button
               type="button"
               role="radio"
               aria-checked={p.id === assigneeId}
@@ -390,13 +407,13 @@ export function ScheduleForm({
                 {p.remainingHours} h{p.capacityHours > 0 && ` · ${weeks.toFixed(1)} wk`}
               </span>
               <span>{p.lastDue ? dateLabel(p.lastDue) : 'Free'}</span>
-            </button>
+            </Button>
           );
         })}
       </div>
       <div className="wr-dates">
         <Field label="Start date">
-          <input
+          <Input
             type="date"
             value={startDate}
             required
@@ -404,7 +421,7 @@ export function ScheduleForm({
           />
         </Field>
         <Field label="Delivery date">
-          <input
+          <Input
             type="date"
             value={dueDate}
             min={startDate}
@@ -413,7 +430,7 @@ export function ScheduleForm({
           />
         </Field>
         <Field label="Effort (hours)">
-          <input
+          <Input
             type="number"
             min={0}
             max={10000}
@@ -431,7 +448,7 @@ export function ScheduleForm({
             : undefined
         }
       >
-        <textarea
+        <Textarea
           value={reason}
           rows={2}
           maxLength={1000}
@@ -439,31 +456,35 @@ export function ScheduleForm({
           onChange={(e) => setReason(e.target.value)}
         />
       </Field>
-      <label className="wr-check">
-        <input
+      <Label className="wr-check">
+        <Input
           type="checkbox"
           checked={requesterReviews}
           onChange={(e) => setRequesterReviews(e.target.checked)}
         />
         {item.requestedByName} reviews the result before it is done
-      </label>
+      </Label>
       <div className="form-actions">
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           onClick={() => setDeclining(true)}
         >
           Decline
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           type="submit"
           disabled={busy || !assigneeId || (late && !reason.trim())}
         >
           Commit timeline
-        </button>
+        </Button>
       </div>
-    </form>
+    </FieldGroup>
   );
 }
 
@@ -543,9 +564,14 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
       )}
       <div className="wr-toolbar">
         {!viewer && !demo && (
-          <button className="button button-primary" onClick={() => setCreating(true)}>
+          <Button
+            variant="default"
+            size="workspace"
+            className="button button-primary"
+            onClick={() => setCreating(true)}
+          >
             <Send size={16} /> Request work
-          </button>
+          </Button>
         )}
       </div>
       {showTeam && (
@@ -619,7 +645,9 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
               ) : loadError ? (
                 <>
                   <ErrorMessage error="Couldn’t load receiving teams." />
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     onClick={() => {
                       setLoaded(false);
@@ -627,7 +655,7 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
                     }}
                   >
                     Retry
-                  </button>
+                  </Button>
                 </>
               ) : (
                 <div role="status">

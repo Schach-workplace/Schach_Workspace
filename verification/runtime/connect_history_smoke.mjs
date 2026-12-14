@@ -485,7 +485,7 @@ try {
       `document.querySelector('[data-message-id="${fixture.rows[19].id}"] .connect-message-actions button').click()`,
     );
     await evaluate(
-      'document.querySelector(".connect-mentions summary").click()',
+      'document.querySelector(".connect-mentions [data-slot=collapsible-trigger]").click()',
     );
     await evaluate(
       `[...document.querySelectorAll(".connect-mentions label")].find(l=>l.textContent.includes(${JSON.stringify("History reader " + f.run)})).querySelector("input").click()`,
@@ -619,7 +619,7 @@ try {
     );
     metric.sourceQuoteClearedDraftRetained = true;
     await evaluate(
-      `(()=>{const summary=[...document.querySelectorAll('summary')].find(s=>s.textContent==='Mentions in loaded history');summary?.click()})()`,
+      `(()=>{const summary=[...document.querySelectorAll('[data-slot=collapsible-trigger]')].find(s=>s.textContent==='Mentions in loaded history');summary?.click()})()`,
     );
     await click("Current precise target " + width);
     await stable();

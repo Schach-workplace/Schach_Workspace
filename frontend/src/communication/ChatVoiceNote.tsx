@@ -1,7 +1,14 @@
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Download, Pause, Play } from 'lucide-react';
 import type { MessageRecording } from '../../../shared/communication/media';
-import { recordingTime as formatTime, waveformBarCount, waveformLimit, waveformPeaks } from '../../../shared/communication/waveform';
+import {
+  recordingTime as formatTime,
+  waveformBarCount,
+  waveformLimit,
+  waveformPeaks,
+} from '../../../shared/communication/waveform';
 
 async function readWaveform(url: string, signal: AbortSignal) {
   const response = await fetch(url, { credentials: 'include', signal });
@@ -10,11 +17,18 @@ async function readWaveform(url: string, signal: AbortSignal) {
   if (bytes.byteLength > waveformLimit || signal.aborted) return;
   const context = new OfflineAudioContext(1, 1, 16000);
   const audio = await context.decodeAudioData(bytes);
-  const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) => audio.getChannelData(channel));
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, channel) =>
+    audio.getChannelData(channel),
+  );
   return { duration: audio.duration, bars: waveformPeaks(channels, audio.length) };
 }
 
-export default function ChatVoiceNote({ recording, url, download, onPlay }: {
+export default function ChatVoiceNote({
+  recording,
+  url,
+  download,
+  onPlay,
+}: {
   recording: MessageRecording;
   url: string;
   download: string;
@@ -36,15 +50,23 @@ export default function ChatVoiceNote({ recording, url, download, onPlay }: {
 
   useEffect(() => {
     const element = card.current;
-    if (!element || !recording.size || recording.size > waveformLimit ||
-        typeof OfflineAudioContext === 'undefined' || typeof IntersectionObserver === 'undefined') return;
+    if (
+      !element ||
+      !recording.size ||
+      recording.size > waveformLimit ||
+      typeof OfflineAudioContext === 'undefined' ||
+      typeof IntersectionObserver === 'undefined'
+    )
+      return;
     const request = new AbortController();
     const observer = new IntersectionObserver(([entry]) => {
       if (!entry.isIntersecting) return;
       observer.disconnect();
-      void readWaveform(url, request.signal).then((data) => {
-        if (!request.signal.aborted) setWaveform(data);
-      }).catch(() => {});
+      void readWaveform(url, request.signal)
+        .then((data) => {
+          if (!request.signal.aborted) setWaveform(data);
+        })
+        .catch(() => {});
     });
     observer.observe(element);
     return () => {
@@ -87,44 +109,84 @@ export default function ChatVoiceNote({ recording, url, download, onPlay }: {
         }}
         onPlaying={() => setLoading(false)}
         onWaiting={() => setLoading(true)}
-        onPause={() => { setPlaying(false); setLoading(false); }}
-        onEnded={() => { setPlaying(false); setLoading(false); }}
+        onPause={() => {
+          setPlaying(false);
+          setLoading(false);
+        }}
+        onEnded={() => {
+          setPlaying(false);
+          setLoading(false);
+        }}
         onTimeUpdate={(event) => updateTime(event.currentTarget)}
         onSeeked={() => setLoading(false)}
         onDurationChange={(event) => updateTime(event.currentTarget)}
-        onError={() => { setPlaying(false); setLoading(false); setFailed(true); }}
+        onError={() => {
+          setPlaying(false);
+          setLoading(false);
+          setFailed(true);
+        }}
       />
-      <button type="button" className="connect-voice-play"
-        aria-label={(playing ? 'Pause ' : 'Play ') + recording.fileName} onClick={toggle}>
+      <Button
+        type="button"
+        className="connect-voice-play"
+        aria-label={(playing ? 'Pause ' : 'Play ') + recording.fileName}
+        onClick={toggle}
+      >
         {playing ? <Pause size={18} aria-hidden="true" /> : <Play size={18} aria-hidden="true" />}
-      </button>
+      </Button>
       <div className="connect-voice-content">
-        <div className="connect-voice-seek" style={{ '--voice-progress': `${fraction * 100}%` } as CSSProperties}>
+        <div
+          className="connect-voice-seek"
+          style={{ '--voice-progress': `${fraction * 100}%` } as CSSProperties}
+        >
           {waveform ? (
             <div className="connect-voice-waveform" aria-hidden="true">
               {waveform.bars.map((level, index) => (
-                <span key={index}
+                <span
+                  key={index}
                   className={(index + 0.5) / waveformBarCount <= fraction ? 'played' : undefined}
-                  style={{ height: `${level * 100}%` }} />
+                  style={{ height: `${level * 100}%` }}
+                />
               ))}
             </div>
-          ) : <div className="connect-voice-track" aria-hidden="true" />}
-          <input type="range" aria-label={'Seek in ' + recording.fileName}
+          ) : (
+            <div className="connect-voice-track" aria-hidden="true" />
+          )}
+          <Input
+            type="range"
+            aria-label={'Seek in ' + recording.fileName}
             aria-valuetext={formatTime(position) + ' of ' + formatTime(duration)}
-            min={0} max={duration || 1} step={0.1} value={position} disabled={!duration}
+            min={0}
+            max={duration || 1}
+            step={0.1}
+            value={position}
+            disabled={!duration}
             onChange={(event) => {
               if (player.current) player.current.currentTime = event.currentTarget.valueAsNumber;
               setCurrent(event.currentTarget.valueAsNumber);
-            }} />
+            }}
+          />
         </div>
         <span className="connect-voice-time">
-          {loading ? 'Loading…' : (duration > 0 ? `${formatTime(position)} / ${formatTime(duration)}` : '0:00')}
+          {loading
+            ? 'Loading…'
+            : duration > 0
+              ? `${formatTime(position)} / ${formatTime(duration)}`
+              : '0:00'}
         </span>
       </div>
-      <a className="connect-voice-download" href={download} aria-label={'Download ' + recording.fileName}>
+      <a
+        className="connect-voice-download"
+        href={download}
+        aria-label={'Download ' + recording.fileName}
+      >
         <Download size={16} aria-hidden="true" />
       </a>
-      {failed && <span className="connect-voice-error" role="status">Unable to play this audio clip.</span>}
+      {failed && (
+        <span className="connect-voice-error" role="status">
+          Unable to play this audio clip.
+        </span>
+      )}
     </div>
   );
 }

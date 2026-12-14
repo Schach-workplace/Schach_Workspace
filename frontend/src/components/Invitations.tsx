@@ -1,3 +1,8 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, LoaderCircle, Mail, RotateCw, X } from 'lucide-react';
 import { request } from '../data/api';
@@ -129,22 +134,26 @@ function InvitationCards({
             </span>
           </div>
           <div className="invitation-actions">
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={!!busy}
               onClick={() => answer(i, false)}
             >
               <X size={15} />
               Decline
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={!!busy}
               onClick={() => answer(i, true)}
             >
               {busy === i.id ? <LoaderCircle size={15} className="spin" /> : <Check size={15} />}
               Accept and join
-            </button>
+            </Button>
           </div>
         </li>
       ))}
@@ -195,9 +204,9 @@ export function NoCompanyScreen({
       </p>
       <ErrorMessage error={signOutError || error} />
       <InvitationCards rows={rows} busy={busy} answer={answer} />
-      <button className="text-button" onClick={() => void onSignOut()}>
+      <Button className="text-button" onClick={() => void onSignOut()}>
         Sign out
-      </button>
+      </Button>
     </div>
   );
 }
@@ -267,9 +276,9 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
           {state.error || 'The link is incomplete.'} Ask the person who invited you to send a new
           one.
         </p>
-        <button type="button" className="button button-primary login-submit" onClick={back}>
+        <Button type="button" className="button button-primary login-submit" onClick={back}>
           Go to sign in
-        </button>
+        </Button>
       </>
     );
   const i = state.invitation;
@@ -285,24 +294,24 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
       <>
         <h2>Join {i.companyName}</h2>
         <p>{summary} You already have an account: sign in with this email to accept or decline.</p>
-        <button type="button" className="button button-primary login-submit" onClick={back}>
+        <Button type="button" className="button button-primary login-submit" onClick={back}>
           Sign in to answer
-        </button>
+        </Button>
       </>
     );
   return (
     <>
       <h2>Join {i.companyName}</h2>
       <p>{summary} Create your account to accept.</p>
-      <form onSubmit={join}>
+      <FieldGroup as="form" onSubmit={join}>
         <ErrorMessage error={error} />
-        <label className="field">
+        <Label className="field">
           <span className="field-label">Email address</span>
-          <input type="email" value={i.email} readOnly autoComplete="username" />
-        </label>
-        <label className="field">
+          <Input type="email" value={i.email} readOnly autoComplete="username" />
+        </Label>
+        <Label className="field">
           <span className="field-label">Your name</span>
-          <input
+          <Input
             required
             maxLength={120}
             autoComplete="name"
@@ -310,7 +319,7 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-        </label>
+        </Label>
         <PasswordField
           label="Choose a password"
           hint={passwordRequirement}
@@ -326,13 +335,13 @@ export function InvitationLanding({ onSignIn }: { onSignIn: (email: string) => v
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />
-        <button className="button button-primary login-submit" disabled={busy} type="submit">
+        <Button className="button button-primary login-submit" disabled={busy} type="submit">
           {busy ? <LoaderCircle size={17} className="spin" /> : 'Create account and join'}
-        </button>
-      </form>
-      <button type="button" className="button button-secondary login-back" onClick={back}>
+        </Button>
+      </FieldGroup>
+      <Button type="button" className="button button-secondary login-back" onClick={back}>
         I already have an account
-      </button>
+      </Button>
     </>
   );
 }
@@ -417,45 +426,45 @@ export function InvitePeoplePanel() {
         </p>
       )}
       <ErrorMessage error={error} />
-      <form onSubmit={invite} className="invite-form">
-        <label className="field">
+      <FieldGroup as="form" onSubmit={invite} className="invite-form">
+        <Label className="field">
           <span className="field-label">Email address</span>
-          <input
+          <Input
             type="email"
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="name@company.com"
           />
-        </label>
-        <label className="field">
+        </Label>
+        <Label className="field">
           <span className="field-label">Role</span>
-          <select value={role} onChange={(e) => setRole(e.target.value)}>
+          <NativeSelect value={role} onChange={(e) => setRole(e.target.value)}>
             {roles.map((r) => (
-              <option key={r} value={r}>
+              <NativeSelectOption key={r} value={r}>
                 {inviteRoleNames[r]}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <label className="field">
+          </NativeSelect>
+        </Label>
+        <Label className="field">
           <span className="field-label">Department</span>
-          <select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-            <option value="">No department</option>
+          <NativeSelect value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+            <NativeSelectOption value="">No department</NativeSelectOption>
             {data.departments.map((d) => (
-              <option key={d.id} value={d.id}>
+              <NativeSelectOption key={d.id} value={d.id}>
                 {d.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <label className="field">
+          </NativeSelect>
+        </Label>
+        <Label className="field">
           <span className="field-label">Title (optional)</span>
-          <input maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
-        </label>
-        <label className="field">
+          <Input maxLength={160} value={title} onChange={(e) => setTitle(e.target.value)} />
+        </Label>
+        <Label className="field">
           <span className="field-label">Weekly capacity (hours)</span>
-          <input
+          <Input
             type="number"
             min={0}
             max={168}
@@ -463,12 +472,18 @@ export function InvitePeoplePanel() {
             value={capacity}
             onChange={(e) => setCapacity(e.target.value)}
           />
-        </label>
-        <button className="button button-primary" disabled={!available || !!busy} type="submit">
+        </Label>
+        <Button
+          variant="default"
+          size="workspace"
+          className="button button-primary"
+          disabled={!available || !!busy}
+          type="submit"
+        >
           {busy === 'new' ? <LoaderCircle size={15} className="spin" /> : <Mail size={15} />}
           Send invitation
-        </button>
-      </form>
+        </Button>
+      </FieldGroup>
       <p className="invite-note">
         They join only after accepting. People who already have an account accept after signing in;
         others create their account from the email. Invitations expire after 14 days.
@@ -487,7 +502,9 @@ export function InvitePeoplePanel() {
                 </span>
               </div>
               <div className="invitation-actions">
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={!available || !!busy}
                   onClick={() =>
@@ -503,9 +520,11 @@ export function InvitePeoplePanel() {
                 >
                   <RotateCw size={15} />
                   Send again
-                </button>
+                </Button>
                 {i.status === 'pending' && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     disabled={!!busy}
                     onClick={async () => {
@@ -529,7 +548,7 @@ export function InvitePeoplePanel() {
                   >
                     <X size={15} />
                     Withdraw
-                  </button>
+                  </Button>
                 )}
               </div>
             </li>

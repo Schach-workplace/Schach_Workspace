@@ -1,3 +1,8 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
 import { frozenGoalDraft } from '../../../shared/goals/recovery';
 import { useEffect, useState } from 'react';
@@ -94,9 +99,9 @@ function ReminderEditor({
     setError('Preference saved. Reopen to inspect its current version.');
   }
   return (
-    <form className="execution-panel goal-form" onSubmit={submit}>
+    <FieldGroup as="form" className="execution-panel goal-form" onSubmit={submit}>
       <Field label="Enable my goal update reminder" className="goal-check">
-        <input
+        <Input
           type="checkbox"
           checked={(ready || draft.authored) && draft.enabled}
           onChange={(e) => set('enabled', e.target.checked)}
@@ -104,16 +109,16 @@ function ReminderEditor({
       </Field>
       <div className="form-grid">
         <Field label="Cadence">
-          <select
+          <NativeSelect
             value={ready || draft.authored ? draft.cadence : ''}
             onChange={(e) => set('cadence', e.target.value)}
           >
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-          </select>
+            <NativeSelectOption value="weekly">Weekly</NativeSelectOption>
+            <NativeSelectOption value="monthly">Monthly</NativeSelectOption>
+          </NativeSelect>
         </Field>
         <Field label="Weekday (Monday 1 – Sunday 7)">
-          <input
+          <Input
             type="number"
             min={1}
             max={7}
@@ -122,7 +127,7 @@ function ReminderEditor({
           />
         </Field>
         <Field label="Month day (1–28)">
-          <input
+          <Input
             type="number"
             min={1}
             max={28}
@@ -131,7 +136,7 @@ function ReminderEditor({
           />
         </Field>
         <Field label="Company local reminder time">
-          <input
+          <Input
             type="time"
             value={ready || draft.authored ? draft.localTime : ''}
             onChange={(e) => set('localTime', e.target.value)}
@@ -139,12 +144,14 @@ function ReminderEditor({
         </Field>
       </div>
       <Field label="Preference reason">
-        <textarea required value={draft.reason} onChange={(e) => set('reason', e.target.value)} />
+        <Textarea required value={draft.reason} onChange={(e) => set('reason', e.target.value)} />
       </Field>
       <ErrorMessage error={error} />
       <div className="goal-form-actions">
         {action.attempt && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             disabled={action.busy}
@@ -154,9 +161,11 @@ function ReminderEditor({
             }}
           >
             Discard submitted intent and edit
-          </button>
+          </Button>
         )}
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           disabled={action.busy || !ready}
@@ -172,14 +181,16 @@ function ReminderEditor({
           }}
         >
           Load latest preference and version
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={!ready || action.busy || !draft.reason.trim()}
         >
           {action.attempt ? 'Retry same preference' : 'Save my reminder preference'}
-        </button>
+        </Button>
       </div>
-    </form>
+    </FieldGroup>
   );
 }

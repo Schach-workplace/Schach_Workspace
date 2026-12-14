@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import type { FrozenBusinessAttempt } from '../data/businessAttempts';
 import { RotateCcw } from 'lucide-react';
 import '../styles/work.css';
@@ -15,7 +16,7 @@ export default function ExecutionRecovery({
         This submission may already have succeeded. Inspect the current result before abandoning it.
         Retrying uses the original submission.
       </p>
-      <button
+      <Button
         type="button"
         className="button button-secondary button-small"
         disabled={action.busy}
@@ -26,7 +27,7 @@ export default function ExecutionRecovery({
       >
         <RotateCcw size={13} />
         Abandon retry after inspection; prior result may exist
-      </button>
+      </Button>
     </div>
   );
 }

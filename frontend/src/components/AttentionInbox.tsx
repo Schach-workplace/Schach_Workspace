@@ -1,3 +1,9 @@
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 import { useAttentionInput, purgeAttentionInput } from '../data/attentionInput';
 import AttentionSource from './AttentionSource';
 import { useState, useRef, useEffect } from 'react';
@@ -142,7 +148,8 @@ export default function AttentionInbox({
   const active = decisionsOnly ? decisionFilter : state;
   const showFilter = decisionsOnly ? query.ready && query.items.length > 0 : !sourceTaskId;
   return (
-    <section
+    <Card
+      as="section"
       className={cx('panel decision-panel', decisionsOnly && 'decision-panel-overview')}
       aria-label={decisionsOnly ? 'Your pending business decisions' : 'Action required'}
     >
@@ -158,7 +165,7 @@ export default function AttentionInbox({
             aria-label={decisionsOnly ? 'Decision filter' : 'Attention filter'}
           >
             {segments.map((seg) => (
-              <button
+              <Button
                 key={seg.id}
                 type="button"
                 aria-pressed={active === seg.id}
@@ -167,7 +174,7 @@ export default function AttentionInbox({
               >
                 {seg.label}
                 {'count' in seg && <span className="count-badge">{seg.count}</span>}
-              </button>
+              </Button>
             ))}
           </div>
         )}
@@ -181,10 +188,15 @@ export default function AttentionInbox({
       {query.error && (
         <div className="decision-error">
           <ErrorMessage error={query.error.message} />
-          <button className="button button-secondary" onClick={() => void query.retry()}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={() => void query.retry()}
+          >
             <RefreshCw size={14} />
             Retry attention
-          </button>
+          </Button>
         </div>
       )}
       {query.ready && shown.length === 0 && (
@@ -216,7 +228,7 @@ export default function AttentionInbox({
             const kind = kindLabels[item.kind] ?? item.kind.replaceAll('_', ' ');
             return (
               <li className="decision-row" key={item.id}>
-                <span className={`pill pill-${kindTone(item.kind)} decision-kind`}>{kind}</span>
+                <Badge className={`pill pill-${kindTone(item.kind)} decision-kind`}>{kind}</Badge>
                 <div className="decision-main">
                   <h3>{item.title}</h3>
                   {item.summary && <p>{item.summary}</p>}
@@ -235,14 +247,14 @@ export default function AttentionInbox({
                       </span>
                     )}
                     {item.state !== 'open' && (
-                      <span className="pill pill-green">
+                      <Badge className="pill pill-green">
                         {item.state === 'routed' ? 'Routed in Inbox' : 'Resolved in Inbox'}
-                      </span>
+                      </Badge>
                     )}
                   </div>
                 </div>
                 <div className="decision-actions">
-                  <button
+                  <Button
                     className={cx(
                       'button button-small',
                       item.canDecide ? 'button-primary' : 'button-secondary',
@@ -257,17 +269,17 @@ export default function AttentionInbox({
                   >
                     {item.canDecide ? 'Open business decision' : 'Open source'}
                     <ArrowRight size={13} />
-                  </button>
+                  </Button>
                   {!decisionsOnly && item.state === 'open' && (
                     <>
-                      <button
+                      <Button
                         className="button button-secondary button-small"
                         onClick={() => setSelected({ id: item.id, action: 'resolve' })}
                       >
                         <Check size={13} />
                         Resolve Inbox item
-                      </button>
-                      <button
+                      </Button>
+                      <Button
                         className="button button-secondary button-small"
                         onClick={() =>
                           setSelected({
@@ -278,15 +290,15 @@ export default function AttentionInbox({
                       >
                         {item.snoozedUntil ? <Bell size={13} /> : <BellOff size={13} />}
                         {item.snoozedUntil ? 'Unsnooze' : 'Snooze'}
-                      </button>
+                      </Button>
                       {item.canRoute && (
-                        <button
+                        <Button
                           className="button button-secondary button-small"
                           onClick={() => setSelected({ id: item.id, action: 'route' })}
                         >
                           <Forward size={13} />
                           Route Inbox item
-                        </button>
+                        </Button>
                       )}
                     </>
                   )}
@@ -328,7 +340,7 @@ export default function AttentionInbox({
           />
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 function AttentionAction({
@@ -469,7 +481,7 @@ function AttentionAction({
             </div>
             {['resolve', 'route'].includes(action) && (
               <Field label={action === 'resolve' ? 'Resolution reason' : 'Routing reason'}>
-                <textarea
+                <Textarea
                   aria-label={action === 'resolve' ? 'Resolution reason' : 'Routing reason'}
                   value={reason}
                   maxLength={4000}
@@ -481,26 +493,26 @@ function AttentionAction({
             )}
             {action === 'route' && (
               <Field label="Route to">
-                <select
+                <NativeSelect
                   aria-label="Route to"
                   value={recipient}
                   disabled={reviewed || busy}
                   onChange={(e) => setRecipient(e.target.value)}
                 >
-                  <option value="">Choose a person</option>
+                  <NativeSelectOption value="">Choose a person</NativeSelectOption>
                   {source.routePeople.map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </Field>
             )}
             {action === 'snooze' && (
               <>
                 <div className="decision-snooze-row">
                   <Field label={`Snooze until (${zone})`}>
-                    <input
+                    <Input
                       aria-label="Snooze until"
                       type="datetime-local"
                       value={local}
@@ -511,7 +523,9 @@ function AttentionAction({
                       }}
                     />
                   </Field>
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     type="button"
                     className="button button-secondary"
                     disabled={reviewed || busy}
@@ -523,7 +537,7 @@ function AttentionAction({
                   >
                     <Clock3 size={14} />
                     In one hour
-                  </button>
+                  </Button>
                 </div>
                 {candidates.length === 0 && local && (
                   <p className="inline-error" role="alert">
@@ -532,19 +546,19 @@ function AttentionAction({
                 )}
                 {candidates.length > 1 && (
                   <Field label="Choose exact instant">
-                    <select
+                    <NativeSelect
                       aria-label="Choose exact instant"
                       value={instant}
                       disabled={reviewed || busy}
                       onChange={(e) => setInstant(e.target.value)}
                     >
-                      <option value="">Choose an offset</option>
+                      <NativeSelectOption value="">Choose an offset</NativeSelectOption>
                       {candidates.map((v) => (
-                        <option value={v} key={v}>
+                        <NativeSelectOption value={v} key={v}>
                           {v}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </Field>
                 )}
               </>
@@ -559,7 +573,9 @@ function AttentionAction({
             <div className="form-actions">
               {reviewed ? (
                 <>
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     disabled={busy}
                     onClick={() => {
@@ -569,23 +585,27 @@ function AttentionAction({
                     }}
                   >
                     Edit action
-                  </button>
-                  <button
+                  </Button>
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={busy}
                     onClick={() => void submit()}
                   >
                     {busy ? 'Saving…' : attempt && error ? 'Retry same action' : `Confirm ${label}`}
-                  </button>
+                  </Button>
                 </>
               ) : (
-                <button
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={!valid || busy}
                   onClick={() => setReviewed(true)}
                 >
                   Review {label}
-                </button>
+                </Button>
               )}
             </div>
           </>

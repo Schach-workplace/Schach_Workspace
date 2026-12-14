@@ -1,3 +1,4 @@
+import { Card } from '@/components/ui/card';
 import { useEffect, useState, useId } from 'react';
 import { AtSign } from 'lucide-react';
 import { communicationRequest } from '../communication/api';
@@ -23,10 +24,14 @@ export default function ChatMentions({ company }: { company: string }) {
       pending = true;
       try {
         const result = await communicationRequest<{ events: ChatUpdate[] }>(
-          company, '/communication/inbox', { signal: controller.signal },
+          company,
+          '/communication/inbox',
+          { signal: controller.signal },
         );
         if (!controller.signal.aborted)
-          setMentions(result.events.filter((event) => event.kind === 'message_mention' && event.messageId));
+          setMentions(
+            result.events.filter((event) => event.kind === 'message_mention' && event.messageId),
+          );
       } catch {
         if (!controller.signal.aborted) setMentions([]);
       } finally {
@@ -44,11 +49,15 @@ export default function ChatMentions({ company }: { company: string }) {
   }, [company]);
   if (!mentions.length) return null;
   return (
-    <section className="panel notifications-list" aria-labelledby={heading}>
-      <div className="section-header"><h2 id={heading}>Chat mentions</h2></div>
+    <Card as="section" className="panel notifications-list" aria-labelledby={heading}>
+      <div className="section-header">
+        <h2 id={heading}>Chat mentions</h2>
+      </div>
       {mentions.map((event) => (
         <article className={`notification ${event.read ? 'read' : 'unread'}`} key={event.eventId}>
-          <span className="notification-icon notification-orange"><AtSign size={19} aria-hidden="true" /></span>
+          <span className="notification-icon notification-orange">
+            <AtSign size={19} aria-hidden="true" />
+          </span>
           <div className="notification-content">
             <div className="notification-title">
               <strong>Mentioned you in chat</strong>
@@ -58,17 +67,24 @@ export default function ChatMentions({ company }: { company: string }) {
               <time dateTime={event.createdAt}>{relativeTime(event.createdAt)}</time>
             </div>
           </div>
-          <a className="notification-open" aria-label="Open chat mention"
-            href={'#connect?' + new URLSearchParams({ conversation: event.conversationId, message: event.messageId! })}
+          <a
+            className="notification-open"
+            aria-label="Open chat mention"
+            href={
+              '#connect?' +
+              new URLSearchParams({ conversation: event.conversationId, message: event.messageId! })
+            }
             onClick={() => {
               if (!event.read)
-                void communicationRequest(company, `/communication/inbox/${encodeURIComponent(event.eventId)}/ack`,
+                void communicationRequest(
+                  company,
+                  `/communication/inbox/${encodeURIComponent(event.eventId)}/ack`,
                   { method: 'POST', body: {} },
                 ).catch(() => {});
             }}
           />
         </article>
       ))}
-    </section>
+    </Card>
   );
 }

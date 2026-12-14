@@ -1,3 +1,9 @@
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { FieldSet } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionInput } from '../data/executionInput';
@@ -111,7 +117,7 @@ function Intake({
           {q.data.state === 'reserved' && (
             <div className="finance-assist-form">
               <Field label="Reselect this exact file to stage it">
-                <input type="file" disabled={busy} onChange={(e) => setFile(e.target.files?.[0])} />
+                <Input type="file" disabled={busy} onChange={(e) => setFile(e.target.files?.[0])} />
               </Field>
             </div>
           )}
@@ -121,29 +127,33 @@ function Intake({
             </p>
           )}
           {q.data.state === 'clean' && q.data.purpose === 'receipt' && (
-            <label className="check-field finance-assist-check">
-              <input
+            <Label className="check-field finance-assist-check">
+              <Input
                 type="checkbox"
                 checked={optIn}
                 disabled={!!extract.attempt || extract.busy}
                 onChange={(e) => setOptIn(e.target.checked)}
               />
               Use local receipt extraction; I will review all candidates
-            </label>
+            </Label>
           )}
           <div className="finance-assist-actions">
             {q.data.state === 'reserved' && (
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!file || busy}
                 aria-busy={busy}
                 onClick={() => void upload()}
               >
                 Stage exact reserved file
-              </button>
+              </Button>
             )}
             {(q.data.state === 'uploaded' || !!finalize.attempt) && (
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={finalize.busy}
                 aria-busy={finalize.busy}
@@ -158,15 +168,22 @@ function Intake({
                 }
               >
                 {finalize.attempt ? 'Retry same clean request' : 'Request clean assessment'}
-              </button>
+              </Button>
             )}
             {q.data.state === 'scanning' && !financeAssessmentMessage(q.data) && (
-              <button className="button button-secondary" onClick={() => void q.retry()}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => void q.retry()}
+              >
                 Check clean assessment
-              </button>
+              </Button>
             )}
             {(q.data.assessment?.retryable || assessmentRetry.attempt) && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={!q.ready || assessmentRetry.busy || !!finalize.attempt}
                 aria-busy={assessmentRetry.busy}
@@ -186,10 +203,12 @@ function Intake({
                 {assessmentRetry.attempt
                   ? 'Retry same clean assessment request'
                   : 'Retry unavailable clean assessment'}
-              </button>
+              </Button>
             )}
             {q.data.state === 'clean' && q.data.purpose === 'receipt' && (
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!optIn || extract.busy}
                 aria-busy={extract.busy}
@@ -209,19 +228,23 @@ function Intake({
                 }
               >
                 {extract.attempt ? 'Retry same extraction request' : 'Extract this receipt'}
-              </button>
+              </Button>
             )}
             {q.data.state === 'clean' && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={downloading}
                 aria-busy={downloading}
                 onClick={() => void download()}
               >
                 Download staged file
-              </button>
+              </Button>
             )}
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={cancel.busy}
               aria-busy={cancel.busy}
@@ -233,7 +256,7 @@ function Intake({
               }
             >
               Cancel private intake
-            </button>
+            </Button>
           </div>
           {q.data.state === 'clean' && q.data.purpose === 'statement' && (
             <StatementImportReview intakeId={id} intake={q.data} onImported={onImported} />
@@ -331,7 +354,7 @@ export default function FinanceAssistance({
       .join(' · ');
   if (demo)
     return (
-      <section className="panel finance-assist" aria-label="Finance assistance">
+      <Card as="section" className="panel finance-assist" aria-label="Finance assistance">
         <SectionHeader
           title="Finance assistance"
           subtitle="Receipt extraction, bank statement import, duplicate review and reconciliation."
@@ -341,10 +364,10 @@ export default function FinanceAssistance({
             <p>{demoUnavailableMessage('/finance/')}</p>
           </div>
         </div>
-      </section>
+      </Card>
     );
   return (
-    <section className="panel finance-assist" aria-label="Finance assistance">
+    <Card as="section" className="panel finance-assist" aria-label="Finance assistance">
       <SectionHeader
         title="Finance assistance"
         subtitle="Manual expense entry remains available. Receipt candidates and statement associations require your review."
@@ -352,7 +375,7 @@ export default function FinanceAssistance({
       <div className="finance-assist-body">
         <nav className="segmented finance-assist-tabs" aria-label="Finance assistance tools">
           {tools.map((t) => (
-            <button
+            <Button
               key={t}
               type="button"
               className={tab === t ? 'active' : ''}
@@ -367,7 +390,7 @@ export default function FinanceAssistance({
                   : t === 'duplicates'
                     ? 'Duplicate review'
                     : 'Reconciliation'}
-            </button>
+            </Button>
           ))}
         </nav>
         {!!m.attempt && (
@@ -386,14 +409,14 @@ export default function FinanceAssistance({
                     : 'The file stays private to you until you preview and import its rows.'}
                 </p>
               </div>
-              <fieldset
+              <FieldSet
                 className="plain-fieldset finance-assist-form"
                 disabled={!!m.attempt || m.busy}
               >
                 <Field
                   label={`Choose ${tab === 'receipt' ? 'JPEG, PNG or PDF receipt' : 'UTF-8 bank CSV'}`}
                 >
-                  <input
+                  <Input
                     type="file"
                     accept={tab === 'receipt' ? '.jpg,.jpeg,.png,.pdf' : '.csv'}
                     onChange={(e) => setFile(e.target.files?.[0])}
@@ -401,28 +424,33 @@ export default function FinanceAssistance({
                 </Field>
                 {tab === 'receipt' && (
                   <Field label="Reviewed destination department">
-                    <select value={department} onChange={(e) => setDepartment(e.target.value)}>
-                      <option value="">Choose department</option>
+                    <NativeSelect
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                    >
+                      <NativeSelectOption value="">Choose department</NativeSelectOption>
                       {w.data?.departments
                         .filter((d) => authority || d.id === w.data?.me.departmentId)
                         .map((d) => (
-                          <option key={d.id} value={d.id}>
+                          <NativeSelectOption key={d.id} value={d.id}>
                             {d.name}
-                          </option>
+                          </NativeSelectOption>
                         ))}
-                    </select>
+                    </NativeSelect>
                   </Field>
                 )}
-              </fieldset>
+              </FieldSet>
               <div className="finance-assist-actions">
-                <button
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={m.busy || (!m.attempt && (!file || (tab === 'receipt' && !department)))}
                   aria-busy={m.busy}
                   onClick={() => void reserve()}
                 >
                   {m.attempt ? 'Retry same file reservation' : 'Reserve private file'}
-                </button>
+                </Button>
               </div>
             </div>
             {m.attempt && (
@@ -447,7 +475,7 @@ export default function FinanceAssistance({
               <ul className="finance-assist-list" aria-label="Your current private sources">
                 {list.data.items.map((i) => (
                   <li key={i.id}>
-                    <button
+                    <Button
                       type="button"
                       className={'finance-assist-item' + (intake === i.id ? ' active' : '')}
                       aria-pressed={intake === i.id}
@@ -457,7 +485,7 @@ export default function FinanceAssistance({
                       }}
                     >
                       {i.fileName || 'Camera reservation'} · {i.state}
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -488,14 +516,14 @@ export default function FinanceAssistance({
                   <ul className="finance-assist-list" aria-label="Your extraction requests">
                     {jobs.data.items.map((j) => (
                       <li key={j.id}>
-                        <button
+                        <Button
                           type="button"
                           className={'finance-assist-item' + (job === j.id ? ' active' : '')}
                           aria-pressed={job === j.id}
                           onClick={() => setJob(j.id)}
                         >
                           {jobLabel(j)}
-                        </button>
+                        </Button>
                       </li>
                     ))}
                   </ul>
@@ -516,6 +544,6 @@ export default function FinanceAssistance({
           <FinanceReconciliation initialImport={importId} />
         )}
       </div>
-    </section>
+    </Card>
   );
 }

@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { Component, Suspense, type ReactNode } from 'react';
 class LoadRecovery extends Component<{ label: string; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -11,9 +12,9 @@ class LoadRecovery extends Component<{ label: string; children: ReactNode }, { f
           {this.props.label} could not be opened. Continue manually, or reload this page to try
           again. Unsaved edits on this page will be lost.
         </p>
-        <button className="button" onClick={() => window.location.reload()}>
+        <Button className="button" onClick={() => window.location.reload()}>
           Reload this page
-        </button>
+        </Button>
       </div>
     ) : (
       this.props.children

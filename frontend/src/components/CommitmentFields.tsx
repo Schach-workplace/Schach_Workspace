@@ -1,3 +1,7 @@
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 import { deadlineCandidates } from '../data/deadlines';
 import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 
@@ -37,71 +41,71 @@ export default function CommitmentFields({
   const set = (patch: Partial<CommitmentDraft>) => onChange({ ...value, ...patch, fold: '' });
 
   return (
-    <fieldset>
-      <legend>Commitment deadline</legend>
-      <label>
+    <FieldSet>
+      <FieldLegend>Commitment deadline</FieldLegend>
+      <Label>
         Deadline type
-        <select
+        <NativeSelect
           value={value.deadlineMode}
           onChange={(event) =>
             set({ deadlineMode: event.target.value as CommitmentDraft['deadlineMode'] })
           }
         >
-          <option value="all_day">All day</option>
-          <option value="timed">At a specific time</option>
-        </select>
-      </label>
-      <label>
+          <NativeSelectOption value="all_day">All day</NativeSelectOption>
+          <NativeSelectOption value="timed">At a specific time</NativeSelectOption>
+        </NativeSelect>
+      </Label>
+      <Label>
         Due date
-        <input
+        <Input
           type="date"
           required
           value={value.dueDate}
           onChange={(event) => set({ dueDate: event.target.value })}
         />
-      </label>
+      </Label>
       {value.deadlineMode === 'timed' && (
         <>
-          <label>
+          <Label>
             Due time
-            <input
+            <Input
               type="time"
               required
               value={value.wallTime}
               onChange={(event) => set({ wallTime: event.target.value })}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Commitment timezone
             <CommitmentTimezoneSelect
               value={value.dueTimezone}
               workspaceTimezone={workspaceTimezone}
               onChange={(dueTimezone) => set({ dueTimezone })}
             />
-          </label>
+          </Label>
           {candidates.length === 0 && value.dueDate && (
             <p role="alert">
               Choose a valid local time and timezone. This time may fall in a daylight-saving gap.
             </p>
           )}
           {candidates.length > 1 && (
-            <label>
+            <Label>
               Repeated time: choose offset
-              <select
+              <NativeSelect
                 value={value.fold}
                 onChange={(event) => onChange({ ...value, fold: event.target.value })}
               >
-                <option value="">Select an instant</option>
+                <NativeSelectOption value="">Select an instant</NativeSelectOption>
                 {candidates.map((candidate) => (
-                  <option key={candidate} value={candidate}>
+                  <NativeSelectOption key={candidate} value={candidate}>
                     {candidate}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           )}
         </>
       )}
-    </fieldset>
+    </FieldSet>
   );
 }

@@ -1,3 +1,9 @@
+import { FieldGroup } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 import GoalMetadataForm from './GoalMetadataForm';
 import { COMPANY_TIMEZONES, fiscalMonthLabel } from '../../../shared/companySettings';
 import { useConfirmation } from './ConfirmationDialog';
@@ -173,31 +179,38 @@ function GenericEntityForm({
   }
   const department = (
     <Field label="Department">
-      <select value={get('departmentId')} onChange={(e) => set('departmentId', e.target.value)}>
-        <option value="">No department</option>
+      <NativeSelect
+        value={get('departmentId')}
+        onChange={(e) => set('departmentId', e.target.value)}
+      >
+        <NativeSelectOption value="">No department</NativeSelectOption>
         {data.departments
           .filter(
             (d) => canAdmin(data) || d.id === data.me.departmentId || d.id === get('departmentId'),
           )
           .map((d) => (
-            <option key={d.id} value={d.id}>
+            <NativeSelectOption key={d.id} value={d.id}>
               {d.name}
-            </option>
+            </NativeSelectOption>
           ))}
-      </select>
+      </NativeSelect>
     </Field>
   );
   const owner = (
     <Field label="Owner">
-      <select required value={get('ownerId')} onChange={(e) => set('ownerId', e.target.value)}>
+      <NativeSelect
+        required
+        value={get('ownerId')}
+        onChange={(e) => set('ownerId', e.target.value)}
+      >
         {data.people
           .filter((p) => p.active && (ownsScope(data, p.id) || p.id === get('ownerId')))
           .map((p) => (
-            <option key={p.id} value={p.id}>
+            <NativeSelectOption key={p.id} value={p.id}>
               {p.name}
-            </option>
+            </NativeSelectOption>
           ))}
-      </select>
+      </NativeSelect>
     </Field>
   );
   return (
@@ -213,13 +226,14 @@ function GenericEntityForm({
             : `Keep ownership and expectations clear for this ${names[kind]}.`
       }
     >
-      <form
+      <FieldGroup
+        as="form"
         onSubmit={submit}
         className={kind === 'project' ? 'entity-form entity-form-project' : 'entity-form'}
       >
         <ErrorMessage error={error} />
         <Field label={kind === 'person' ? 'Full name' : 'Name'}>
-          <input
+          <Input
             required
             autoFocus
             maxLength={160}
@@ -241,7 +255,7 @@ function GenericEntityForm({
         </Field>
         {(kind === 'project' || kind === 'goal' || kind === 'department') && (
           <Field label="Description">
-            <textarea
+            <Textarea
               rows={3}
               value={get('description')}
               onChange={(e) => set('description', e.target.value)}
@@ -251,55 +265,55 @@ function GenericEntityForm({
         {kind === 'project' && (
           <>
             <Field label="Task owner default">
-              <select
+              <NativeSelect
                 value={get('taskOwnerPolicy')}
                 onChange={(e) => set('taskOwnerPolicy', e.target.value)}
               >
-                <option value="actor">Person creating the task</option>
-                <option value="project_owner">Project owner</option>
-                <option value="fixed">Selected person</option>
-              </select>
+                <NativeSelectOption value="actor">Person creating the task</NativeSelectOption>
+                <NativeSelectOption value="project_owner">Project owner</NativeSelectOption>
+                <NativeSelectOption value="fixed">Selected person</NativeSelectOption>
+              </NativeSelect>
             </Field>
             {get('taskOwnerPolicy') === 'fixed' && (
               <Field label="Default task owner">
-                <select
+                <NativeSelect
                   value={get('defaultTaskOwnerId')}
                   onChange={(e) => set('defaultTaskOwnerId', e.target.value)}
                 >
-                  <option value="">Choose a person</option>
+                  <NativeSelectOption value="">Choose a person</NativeSelectOption>
                   {data.people
                     .filter((p) => p.active && ownsScope(data, p.id))
                     .map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                </select>
+                </NativeSelect>
               </Field>
             )}
             <Field label="Default independent reviewer">
-              <select
+              <NativeSelect
                 value={get('defaultReviewerId')}
                 onChange={(e) => set('defaultReviewerId', e.target.value)}
               >
-                <option value="">No default reviewer</option>
+                <NativeSelectOption value="">No default reviewer</NativeSelectOption>
                 {data.people
                   .filter((p) => p.active && p.role !== 'viewer')
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
-            <label className="project-review-setting">
-              <input
+            <Label className="project-review-setting">
+              <Input
                 type="checkbox"
                 checked={!!values.defaultRequiresApproval}
                 onChange={(e) => set('defaultRequiresApproval', e.target.checked)}
               />{' '}
               Require independent task review
-            </label>
+            </Label>
           </>
         )}
         {(kind === 'project' || kind === 'goal') && (
@@ -307,7 +321,7 @@ function GenericEntityForm({
             {owner}
             {department}
             <Field label="Target date">
-              <input
+              <Input
                 type="date"
                 value={get('dueDate')}
                 onChange={(e) => set('dueDate', e.target.value)}
@@ -315,12 +329,12 @@ function GenericEntityForm({
             </Field>
             {kind === 'project' && (
               <Field label="Status">
-                <select value={get('status')} onChange={(e) => set('status', e.target.value)}>
-                  <option value="active">Active</option>
-                  <option value="on_hold">On hold</option>
-                  <option value="completed">Completed</option>
-                  <option value="archived">Archived</option>
-                </select>
+                <NativeSelect value={get('status')} onChange={(e) => set('status', e.target.value)}>
+                  <NativeSelectOption value="active">Active</NativeSelectOption>
+                  <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
+                  <NativeSelectOption value="completed">Completed</NativeSelectOption>
+                  <NativeSelectOption value="archived">Archived</NativeSelectOption>
+                </NativeSelect>
               </Field>
             )}
           </div>
@@ -329,7 +343,7 @@ function GenericEntityForm({
           <>
             <div className="form-grid">
               <Field label="Unit">
-                <input
+                <Input
                   required
                   value={get('unit')}
                   onChange={(e) => set('unit', e.target.value)}
@@ -337,7 +351,7 @@ function GenericEntityForm({
                 />
               </Field>
               <Field label="Baseline">
-                <input
+                <Input
                   required
                   type="number"
                   step="any"
@@ -346,7 +360,7 @@ function GenericEntityForm({
                 />
               </Field>
               <Field label="Target">
-                <input
+                <Input
                   required
                   type="number"
                   step="any"
@@ -355,7 +369,7 @@ function GenericEntityForm({
                 />
               </Field>
               <Field label="Current result">
-                <input
+                <Input
                   required
                   type="number"
                   step="any"
@@ -368,7 +382,7 @@ function GenericEntityForm({
               label="Contributing tasks"
               hint="Hold Ctrl / Cmd to select multiple tasks. Lower-is-better targets are supported."
             >
-              <select
+              <NativeSelect
                 multiple
                 size={4}
                 value={values.taskIds as string[]}
@@ -380,18 +394,18 @@ function GenericEntityForm({
                 }
               >
                 {data.tasks.map((t) => (
-                  <option key={t.id} value={t.id}>
+                  <NativeSelectOption key={t.id} value={t.id}>
                     {t.code} · {t.title}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           </>
         )}
         {kind === 'person' && (
           <>
             <Field label="Email">
-              <input
+              <Input
                 required
                 type="email"
                 disabled={!!item}
@@ -411,10 +425,10 @@ function GenericEntityForm({
             )}
             <div className="form-grid">
               <Field label="Job title">
-                <input value={get('title')} onChange={(e) => set('title', e.target.value)} />
+                <Input value={get('title')} onChange={(e) => set('title', e.target.value)} />
               </Field>
               <Field label="Role">
-                <select value={get('role')} onChange={(e) => set('role', e.target.value)}>
+                <NativeSelect value={get('role')} onChange={(e) => set('role', e.target.value)}>
                   {[
                     'founder',
                     'ceo',
@@ -425,7 +439,7 @@ function GenericEntityForm({
                     'member',
                     'viewer',
                   ].map((r) => (
-                    <option
+                    <NativeSelectOption
                       key={r}
                       value={r}
                       disabled={['founder', 'ceo'].includes(r) && data.me.role !== 'founder'}
@@ -444,28 +458,31 @@ function GenericEntityForm({
                           } as Record<string, string>
                         )[r]
                       }
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </Field>
               {department}
               <Field label="Reports to">
-                <select value={get('managerId')} onChange={(e) => set('managerId', e.target.value)}>
-                  <option value="">No reporting manager</option>
+                <NativeSelect
+                  value={get('managerId')}
+                  onChange={(e) => set('managerId', e.target.value)}
+                >
+                  <NativeSelectOption value="">No reporting manager</NativeSelectOption>
                   {data.people
                     .filter((p) => p.active && p.id !== item?.id)
                     .map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                </select>
+                </NativeSelect>
               </Field>
               <Field
                 label="Weekly capacity (hours)"
                 hint="Used for workload planning, not scoring."
               >
-                <input
+                <Input
                   required
                   type="number"
                   min={0}
@@ -477,36 +494,36 @@ function GenericEntityForm({
               </Field>
             </div>
             {item && (
-              <label className="check-field">
-                <input
+              <Label className="check-field">
+                <Input
                   type="checkbox"
                   checked={!!values.active}
                   onChange={(e) => set('active', e.target.checked)}
                 />
                 <span>Active company membership</span>
-              </label>
+              </Label>
             )}
           </>
         )}
         {kind === 'department' && (
           <Field label="Department head">
-            <select value={get('headId')} onChange={(e) => set('headId', e.target.value)}>
-              <option value="">Not assigned yet</option>
+            <NativeSelect value={get('headId')} onChange={(e) => set('headId', e.target.value)}>
+              <NativeSelectOption value="">Not assigned yet</NativeSelectOption>
               {data.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-            </select>
+            </NativeSelect>
           </Field>
         )}
         {kind === 'company' && (
           <>
             <div className="form-grid">
               <Field label="Company identifier" hint="Lowercase letters, numbers and hyphens.">
-                <input
+                <Input
                   required
                   pattern="[a-z0-9]+(?:-[a-z0-9]+)*"
                   value={get('slug')}
@@ -514,7 +531,7 @@ function GenericEntityForm({
                 />
               </Field>
               <Field label="Industry">
-                <input value={get('industry')} onChange={(e) => set('industry', e.target.value)} />
+                <Input value={get('industry')} onChange={(e) => set('industry', e.target.value)} />
               </Field>
             </div>
             <div className="form-grid">
@@ -526,51 +543,49 @@ function GenericEntityForm({
                     : 'All budgets and expenses use this currency.'
                 }
               >
-                <select
+                <NativeSelect
                   value={get('currency')}
                   disabled={!!item && (data.budgets.length > 0 || data.expenses.length > 0)}
                   onChange={(e) => set('currency', e.target.value)}
                 >
                   {SUPPORTED_CURRENCIES.map((currency) => (
-                    <option key={currency}>{currency}</option>
+                    <NativeSelectOption key={currency}>{currency}</NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </Field>
               <Field
                 label="Financial year starts"
                 hint="Set this before recording financial activity."
               >
-                <select
+                <NativeSelect
                   value={get('fiscalYearStartMonth')}
                   disabled={!!item && (data.budgets.length > 0 || data.expenses.length > 0)}
                   onChange={(e) => set('fiscalYearStartMonth', Number(e.target.value))}
                 >
                   {Array.from({ length: 12 }, (_, i) => (
-                    <option key={i} value={i + 1}>
+                    <NativeSelectOption key={i} value={i + 1}>
                       {fiscalMonthLabel(i + 1)}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
+                </NativeSelect>
               </Field>
             </div>
             <Field label="Timezone" hint="Calendar deadlines use this timezone.">
-              <select value={get('timezone')} onChange={(e) => set('timezone', e.target.value)}>
-                {Array.from(
-                  new Set([
-                    data.company.timezone,
-                    ...COMPANY_TIMEZONES,
-                  ]),
-                ).map((t) => (
-                  <option key={t}>{t}</option>
+              <NativeSelect
+                value={get('timezone')}
+                onChange={(e) => set('timezone', e.target.value)}
+              >
+                {Array.from(new Set([data.company.timezone, ...COMPANY_TIMEZONES])).map((t) => (
+                  <NativeSelectOption key={t}>{t}</NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           </>
         )}
         {['project', 'department', 'company'].includes(kind) && (
           <Field label="Colour">
             <div className="color-field">
-              <input
+              <Input
                 type="color"
                 value={get('color')}
                 onChange={(e) => set('color', e.target.value)}
@@ -580,12 +595,18 @@ function GenericEntityForm({
           </Field>
         )}
         <div className="form-actions">
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            type="button"
+            className="button button-secondary"
+            onClick={onClose}
+          >
             Cancel
-          </button>
+          </Button>
           <SaveButton saving={saving}>{item ? 'Save changes' : `Create ${names[kind]}`}</SaveButton>
         </div>
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }

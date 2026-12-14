@@ -1,3 +1,8 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { useEffect, useState, useEffectEvent } from 'react';
 import { Bookmark, Pin, Search, BarChart3 } from 'lucide-react';
 import type { Message } from './types';
@@ -76,30 +81,36 @@ export default function DailyTools({
   const unread = conversation ? (attention[conversation] ?? 0) : 0;
   return (
     <section className="connect-daily" aria-label="Find and save communication">
-      <form
+      <FieldGroup
+        as="form"
         className="connect-daily-search"
         onSubmit={(e) => {
           e.preventDefault();
           if (q.trim()) void load('search');
         }}
       >
-        <label>
+        <Label>
           Search authorized messages
           <span className="connect-search">
             <Search size={16} aria-hidden="true" />
-            <input
+            <Input
               value={q}
               placeholder="Words from a message…"
               onChange={(e) => setQ(e.target.value)}
             />
           </span>
-        </label>
-        <button className="button button-primary" disabled={!q.trim()}>
+        </Label>
+        <Button
+          variant="default"
+          size="workspace"
+          className="button button-primary"
+          disabled={!q.trim()}
+        >
           Search
-        </button>
-      </form>
+        </Button>
+      </FieldGroup>
       <div className="connect-daily-modes" role="group" aria-label="Message collections">
-        <button
+        <Button
           type="button"
           className="button button-secondary button-small"
           aria-pressed={mode === 'saved'}
@@ -107,8 +118,8 @@ export default function DailyTools({
         >
           <Bookmark size={14} aria-hidden="true" />
           Saved and reminders
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           className="button button-secondary button-small"
           aria-pressed={mode === 'pins'}
@@ -117,8 +128,8 @@ export default function DailyTools({
         >
           <Pin size={14} aria-hidden="true" />
           Pinned messages
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           className="button button-secondary button-small"
           onClick={() =>
@@ -129,11 +140,11 @@ export default function DailyTools({
         >
           <BarChart3 size={14} aria-hidden="true" />
           Published work briefing
-        </button>
+        </Button>
         {conversation && (
-          <span className={'pill ' + (unread ? 'pill-orange' : 'pill-slate')}>
+          <Badge className={'pill ' + (unread ? 'pill-orange' : 'pill-slate')}>
             {unread} unread here
-          </span>
+          </Badge>
         )}
       </div>
       {briefing && (
@@ -166,7 +177,7 @@ export default function DailyTools({
                   : 'Search results'}
               <span>{results.length}</span>
             </h3>
-            <button
+            <Button
               type="button"
               className="button button-small connect-text-button"
               onClick={() => {
@@ -175,7 +186,7 @@ export default function DailyTools({
               }}
             >
               Close results
-            </button>
+            </Button>
           </header>
           <ul>
             {results.map((m) => (
@@ -187,7 +198,7 @@ export default function DailyTools({
                     Revision {m.revision}
                   </span>
                   {reminders[m.id] && (
-                    <span
+                    <Badge
                       className={
                         'pill ' +
                         (Date.parse(reminders[m.id]) <= Date.now() ? 'pill-red' : 'pill-orange')
@@ -195,15 +206,15 @@ export default function DailyTools({
                     >
                       {Date.parse(reminders[m.id]) <= Date.now() ? 'Reminder due' : 'Remind at'}{' '}
                       {new Date(reminders[m.id]).toLocaleString()}
-                    </span>
+                    </Badge>
                   )}
-                  <button
+                  <Button
                     type="button"
                     className="button button-secondary button-small"
                     onClick={() => select(m.conversationId, m.id)}
                   >
                     Open conversation
-                  </button>
+                  </Button>
                 </div>
               </li>
             ))}

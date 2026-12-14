@@ -1,3 +1,9 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import ExpenseReceiptAssistance from './ExpenseReceiptAssistance';
 import { useConfirmation } from './ConfirmationDialog';
@@ -99,7 +105,7 @@ export default function FinanceDetail(props: {
     <>
       {/* The native picker can return a file while the expense dialog is reloading. */}
       {canUpload && (
-        <input
+        <Input
           key={scope}
           ref={fileRef}
           type="file"
@@ -147,9 +153,9 @@ export default function FinanceDetail(props: {
                 ? 'Receipt selected. Waiting for expense details to reload.'
                 : 'Loading expense details…')}
           </p>
-          <button className="button button-secondary button-small" onClick={props.onClose}>
+          <Button className="button button-secondary button-small" onClick={props.onClose}>
             Close
-          </button>
+          </Button>
         </div>
       ) : (
         <FinanceDetailBody
@@ -351,12 +357,12 @@ function FinanceDetailBody({
           </div>
           <div className="finance-detail-total-side">
             <ExpenseStatus status={expense.status} />
-            <button
+            <Button
               className="button button-secondary button-small finance-detail-assist"
               onClick={onAssist}
             >
               Local assistance
-            </button>
+            </Button>
           </div>
         </div>
         <dl className="finance-facts">
@@ -408,7 +414,7 @@ function FinanceDetailBody({
               </span>
             )}
             {task && (
-              <button
+              <Button
                 className="text-button"
                 onClick={() => {
                   onClose();
@@ -417,7 +423,7 @@ function FinanceDetailBody({
               >
                 Open {task.code}
                 <ArrowRight size={14} />
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -450,67 +456,83 @@ function FinanceDetailBody({
         {!action && (
           <div className="finance-detail-actions">
             {editable && (
-              <button className="button button-secondary" disabled={store.saving} onClick={onEdit}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                disabled={store.saving}
+                onClick={onEdit}
+              >
                 <Pencil size={15} />
                 Edit expense
-              </button>
+              </Button>
             )}
             {editable && (
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={store.saving || (missingReceipt && !exceptionRecorded)}
                 onClick={() => transition('submit')}
               >
                 <ShieldCheck size={15} />
                 Submit for approval
-              </button>
+              </Button>
             )}
             {own && expense.status === 'submitted' && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={store.saving}
                 onClick={() => transition('withdraw')}
               >
                 Withdraw to draft
-              </button>
+              </Button>
             )}
             {approver && expense.status === 'submitted' && (
               <>
-                <button
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={store.saving}
                   onClick={() => begin('approve')}
                 >
                   <ShieldCheck size={15} />
                   Review & approve
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={store.saving}
                   onClick={() => begin('reject')}
                 >
                   Request changes
-                </button>
+                </Button>
               </>
             )}
             {manager && !own && expense.status === 'approved' && (
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={store.saving}
                 onClick={() => begin('pay')}
               >
                 <CreditCard size={15} />
                 Record payment
-              </button>
+              </Button>
             )}
             {canVoid && (
-              <button
+              <Button
                 className="text-button finance-danger-button"
                 disabled={store.saving}
                 onClick={() => begin('void')}
               >
                 Void expense
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -535,7 +557,7 @@ function FinanceDetailBody({
         )}
 
         {action && (
-          <form className="finance-decision-form finance-form" onSubmit={decide}>
+          <FieldGroup as="form" className="finance-decision-form finance-form" onSubmit={decide}>
             <div className="finance-decision-heading">
               <div>
                 <span className="eyebrow">INDEPENDENT FINANCIAL CONTROL</span>
@@ -549,14 +571,14 @@ function FinanceDetailBody({
                         : 'Void this expense'}
                 </h3>
               </div>
-              <button
+              <Button
                 className="icon-button"
                 type="button"
                 aria-label="Cancel decision"
                 onClick={() => setAction(null)}
               >
                 <X size={17} />
-              </button>
+              </Button>
             </div>
             {changedDuringAction && (
               <div className="finance-notice finance-notice-warning">
@@ -564,9 +586,9 @@ function FinanceDetailBody({
                 <div>
                   <strong>This expense changed while you were reviewing it.</strong>
                   <p>Review the latest details, then start the decision again.</p>
-                  <button type="button" className="text-button" onClick={() => setAction(null)}>
+                  <Button type="button" className="text-button" onClick={() => setAction(null)}>
                     Review latest version
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -624,20 +646,20 @@ function FinanceDetailBody({
                 )}
                 {needsOverride && manager && (
                   <>
-                    <label className="check-field finance-check-field">
-                      <input
+                    <Label className="check-field finance-check-field">
+                      <Input
                         required
                         type="checkbox"
                         checked={authoriseOverride}
                         onChange={(event) => setAuthoriseOverride(event.target.checked)}
                       />
                       Authorise this budget override
-                    </label>
+                    </Label>
                     <Field
                       label="Budget override reason"
                       hint="At least 12 characters. The exception remains in the finance history."
                     >
-                      <textarea
+                      <Textarea
                         required
                         minLength={12}
                         rows={3}
@@ -669,7 +691,7 @@ function FinanceDetailBody({
                       : 'Optional context for the approval record.'
                   }
                 >
-                  <textarea
+                  <Textarea
                     rows={3}
                     required={acknowledgeException}
                     minLength={acknowledgeException ? 12 : undefined}
@@ -689,7 +711,7 @@ function FinanceDetailBody({
                 </p>
                 <div className="form-grid">
                   <Field label="Payment date">
-                    <input
+                    <Input
                       type="date"
                       required
                       min={expense.expenseDate}
@@ -699,23 +721,23 @@ function FinanceDetailBody({
                     />
                   </Field>
                   <Field label="Payment method">
-                    <select
+                    <NativeSelect
                       value={paymentMethod}
                       onChange={(event) => setPaymentMethod(event.target.value)}
                     >
                       {Object.entries(paymentNames).map(([value, name]) => (
-                        <option key={value} value={value}>
+                        <NativeSelectOption key={value} value={value}>
                           {name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </Field>
                 </div>
                 <Field
                   label="Payment reference"
                   hint="Use a transaction reference, bank reference or cash voucher number."
                 >
-                  <input
+                  <Input
                     required
                     maxLength={240 * 2}
                     value={paymentReference}
@@ -738,7 +760,7 @@ function FinanceDetailBody({
                   label={action === 'reject' ? 'Changes required' : 'Reason for voiding'}
                   hint="Explain the decision in at least 12 characters."
                 >
-                  <textarea
+                  <Textarea
                     required
                     minLength={12}
                     rows={3}
@@ -750,14 +772,16 @@ function FinanceDetailBody({
               </>
             )}
             <div className="form-actions">
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 type="button"
                 className="button button-secondary"
                 onClick={() => setAction(null)}
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 className={`button ${action === 'void' ? 'finance-button-danger' : 'button-primary'}`}
                 disabled={
                   store.saving ||
@@ -783,9 +807,9 @@ function FinanceDetailBody({
                     : action === 'reject'
                       ? 'Request changes'
                       : 'Confirm void'}
-              </button>
+              </Button>
             </div>
-          </form>
+          </FieldGroup>
         )}
 
         {expense.reviewedBy && ['approved', 'paid'].includes(expense.status) && (
@@ -849,14 +873,16 @@ function FinanceDetailBody({
             <h3>Receipts & evidence</h3>
             <span>{expense.receipts.length}</span>
             {onAttachReceipt && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={store.saving}
                 onClick={onAttachReceipt}
               >
                 <Upload size={14} />
                 Attach receipt
-              </button>
+              </Button>
             )}
           </div>
           <ErrorMessage error={receiptError} />
@@ -875,7 +901,7 @@ function FinanceDetailBody({
                         {personName(data, receipt.uploadedBy)} · {relativeTime(receipt.createdAt)}
                       </span>
                     </div>
-                    <button
+                    <Button
                       className="icon-button bordered"
                       aria-label={`Download ${receipt.fileName}`}
                       onClick={async () => {
@@ -890,9 +916,9 @@ function FinanceDetailBody({
                       }}
                     >
                       <Download size={16} />
-                    </button>
+                    </Button>
                     {onAttachReceipt && expense.status === 'draft' && (
-                      <button
+                      <Button
                         className="icon-button bordered finance-danger-button"
                         type="button"
                         aria-label={`Remove ${receipt.fileName}`}
@@ -918,7 +944,7 @@ function FinanceDetailBody({
                         }}
                       >
                         <Trash2 size={16} />
-                      </button>
+                      </Button>
                     )}
                   </div>
                   <ExpenseReceiptAssistance expense={expense} receiptId={receipt.id} />

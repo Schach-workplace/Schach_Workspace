@@ -1,3 +1,6 @@
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useState } from 'react';
 import { useConfirmation } from './ConfirmationDialog';
 import { useWorkspace } from '../store';
@@ -12,7 +15,7 @@ export default function OrphanReports() {
   );
   if (!leader) return null;
   return (
-    <section className="panel">
+    <Card as="section" className="panel">
       <div className="section-header">
         <div>
           <h3>Orphaned schedules</h3>
@@ -39,7 +42,7 @@ export default function OrphanReports() {
         q.data?.orphans.map((d) => (
           <OrphanRow key={d.id} definition={d} changed={() => void q.retry()} />
         ))}
-    </section>
+    </Card>
   );
 }
 function OrphanRow({
@@ -76,7 +79,8 @@ function OrphanRow({
   return (
     <div className="orphan-row">
       <p>
-        Definition {d.id} · version {d.version} · <span className="pill pill-slate">{d.state}</span>
+        Definition {d.id} · version {d.version} ·{' '}
+        <Badge className="pill pill-slate">{d.state}</Badge>
       </p>
       {error && (
         <div role="alert" className="inline-error">
@@ -85,29 +89,35 @@ function OrphanRow({
       )}
       <div>
         {action.attempt ? (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             disabled={action.busy}
             onClick={() => void apply(action.attempt!.payload.state as 'paused' | 'deleted')}
           >
             Retry original orphan action
-          </button>
+          </Button>
         ) : (
           <>
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={action.busy}
               onClick={() => void apply('paused')}
             >
               Pause orphan
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={action.busy}
               onClick={() => void apply('deleted')}
             >
               Delete orphan
-            </button>
+            </Button>
           </>
         )}
       </div>

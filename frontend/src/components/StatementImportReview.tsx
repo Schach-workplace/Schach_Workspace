@@ -1,3 +1,8 @@
+import { FieldSet } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { statementLabels } from '../../../shared/finance/labels';
 import { useWorkspace } from '../store';
@@ -84,7 +89,7 @@ export default function StatementImportReview({
         Choose every mapping explicitly. Debits/outflows are negative. This import records statement
         evidence and never initiates payment.
       </p>
-      <fieldset disabled={frozen} className="plain-fieldset finance-assist-form">
+      <FieldSet disabled={frozen} className="plain-fieldset finance-assist-form">
         {Object.entries({
           headerRow: ['yes', 'no'],
           delimiter: ['comma', 'semicolon', 'tab'],
@@ -94,15 +99,15 @@ export default function StatementImportReview({
           groupingSeparator: ['none', 'comma', 'dot', 'space'],
         }).map(([key, values]) => (
           <Field key={key} label={statementLabels[key]}>
-            <select
+            <NativeSelect
               value={choices[key as keyof typeof choices]}
               onChange={(e) => set(key as keyof typeof choices, e.target.value)}
             >
-              <option value="">Choose explicitly</option>
+              <NativeSelectOption value="">Choose explicitly</NativeSelectOption>
               {values.map((v) => (
-                <option key={v}>{v}</option>
+                <NativeSelectOption key={v}>{v}</NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
         ))}
         {(
@@ -120,7 +125,7 @@ export default function StatementImportReview({
             key={key}
             label={statementLabels[key] + ' (file column number, optional where noted)'}
           >
-            <input
+            <Input
               inputMode="numeric"
               min="1"
               max="32"
@@ -129,9 +134,11 @@ export default function StatementImportReview({
             />
           </Field>
         ))}
-      </fieldset>
+      </FieldSet>
       <div className="finance-assist-actions">
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           aria-busy={m.busy}
           disabled={
@@ -140,7 +147,7 @@ export default function StatementImportReview({
           onClick={() => void prepare()}
         >
           {m.attempt ? 'Retry same mapping preview' : 'Preview exact statement rows'}
-        </button>
+        </Button>
       </div>
       {preview && (
         <AssistListState
@@ -176,38 +183,47 @@ export default function StatementImportReview({
           )}
           <div className="finance-assist-actions">
             {p.data.hasMore && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={() => setPageCursor(p.data!.nextPageCursor)}
               >
                 Review next rows
-              </button>
+              </Button>
             )}
             {!!pageCursor && (
-              <button className="button button-secondary" onClick={() => setPageCursor('')}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => setPageCursor('')}
+              >
                 First rows
-              </button>
+              </Button>
             )}
           </div>
-          <label className="check-field finance-assist-check">
-            <input
+          <Label className="check-field finance-assist-check">
+            <Input
               type="checkbox"
               checked={confirmed}
               disabled={!!imported.attempt || imported.busy}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
             I reviewed the complete mapping and all normalized rows
-          </label>
+          </Label>
           <div className="finance-assist-form">
             <Field label="Reason for a deliberate repeated file import (if applicable)">
-              <input
+              <Input
                 value={reason}
                 disabled={!!imported.attempt || imported.busy}
                 onChange={(e) => setReason(e.target.value)}
               />
             </Field>
           </div>
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             aria-busy={imported.busy}
             disabled={
@@ -232,7 +248,7 @@ export default function StatementImportReview({
             }
           >
             {imported.attempt ? 'Retry same statement import' : 'Import reviewed statement'}
-          </button>
+          </Button>
         </>
       )}
       <p role="alert" className="finance-assist-error">

@@ -1,3 +1,6 @@
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { useId, useState, type ComponentPropsWithoutRef } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import './PasswordField.css';
@@ -19,11 +22,11 @@ export default function PasswordField({ label, hint, value, ...input }: Props) {
 
   return (
     <div className="field">
-      <label className="field-label" htmlFor={id}>
+      <Label className="field-label" htmlFor={id}>
         {label}
-      </label>
+      </Label>
       <div className="password-field-control">
-        <input
+        <Input
           {...input}
           id={id}
           value={value}
@@ -32,7 +35,7 @@ export default function PasswordField({ label, hint, value, ...input }: Props) {
           spellCheck={false}
           aria-describedby={hint ? `${id}-hint` : undefined}
         />
-        <button
+        <Button
           type="button"
           className="icon-button password-field-toggle"
           aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
@@ -41,7 +44,7 @@ export default function PasswordField({ label, hint, value, ...input }: Props) {
           onClick={() => setVisible(!visible)}
         >
           {visible ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
-        </button>
+        </Button>
       </div>
       {hint && <small id={`${id}-hint`}>{hint}</small>}
     </div>

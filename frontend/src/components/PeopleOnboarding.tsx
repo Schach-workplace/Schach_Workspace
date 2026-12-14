@@ -1,3 +1,8 @@
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
 import PeopleProjection from './PeopleProjection';
 import { onboardingTaskReview } from '../../../shared/people/taskReview';
 import { useState } from 'react';
@@ -150,20 +155,24 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
               this session.
             </p>
             <Field label="Submitted preview version">
-              <input
+              <Input
                 readOnly
                 value={String(action.attempt?.payload.expectedPreviewVersion ?? '')}
               />
             </Field>
             <div className="people-actions">
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!ready}
                 onClick={() => void apply()}
               >
                 Retry the same submission
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={!ready}
                 onClick={async () => {
@@ -182,7 +191,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                 }}
               >
                 Discard after inspecting current records
-              </button>
+              </Button>
             </div>
           </section>
         ) : stage === 4 ? (
@@ -193,9 +202,14 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                 <p>Company onboarding completed.</p>
                 <SessionEffect effect={result.sessionEffect} />
                 <div className="people-actions">
-                  <button className="button button-primary" onClick={onClose}>
+                  <Button
+                    variant="default"
+                    size="workspace"
+                    className="button button-primary"
+                    onClick={onClose}
+                  >
                     Open current People
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -204,7 +218,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
           <>
             <div hidden={stage !== 0}>
               <Field label="Name">
-                <input
+                <Input
                   value={draft.name}
                   maxLength={120}
                   onChange={(e) => {
@@ -214,7 +228,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                 />
               </Field>
               <Field label="Email">
-                <input
+                <Input
                   type="email"
                   value={draft.email}
                   maxLength={254}
@@ -225,20 +239,22 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                 />
               </Field>
               <div className="people-actions">
-                <button
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={!ready || !draft.name.trim() || !draft.email.includes('@')}
                   onClick={() => setStage(1)}
                 >
                   Continue to access
-                </button>
+                </Button>
               </div>
             </div>
             <div hidden={stage !== 1}>
               {
                 <>
                   <Field label="Onboarding preset">
-                    <select
+                    <NativeSelect
                       value={draft.presetId ?? ''}
                       onChange={(e) => {
                         change();
@@ -260,15 +276,15 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                         });
                       }}
                     >
-                      <option value="">Manual access choices</option>
+                      <NativeSelectOption value="">Manual access choices</NativeSelectOption>
                       {presets.data?.items
                         .filter((p) => !p.archived)
                         .map((p) => (
-                          <option key={p.id} value={p.id}>
+                          <NativeSelectOption key={p.id} value={p.id}>
                             {p.name}
-                          </option>
+                          </NativeSelectOption>
                         ))}
-                    </select>
+                    </NativeSelect>
                   </Field>
                   <MembershipFields
                     value={draft.membership}
@@ -283,10 +299,17 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
               }
               <p className="people-note">{privateInviteCopy}</p>
               <div className="people-actions">
-                <button className="button button-secondary" onClick={() => setStage(0)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setStage(0)}
+                >
                   Back
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={
                     !ready ||
@@ -297,7 +320,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   onClick={() => setStage(2)}
                 >
                   Continue to starting work
-                </button>
+                </Button>
               </div>
             </div>
             <div hidden={stage !== 2}>
@@ -310,8 +333,8 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   templates.data?.templates
                     .filter((t) => t.kind === 'task' && !t.archived)
                     .map((t) => (
-                      <label key={t.id} className="check-field people-check">
-                        <input
+                      <Label key={t.id} className="check-field people-check">
+                        <Input
                           type="checkbox"
                           checked={draft.tasks.some((x) => x.templateId === t.id)}
                           onChange={(e) => {
@@ -333,7 +356,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                           }}
                         />
                         {t.name}
-                      </label>
+                      </Label>
                     ))}
               </div>
               {draft.tasks.map((task, index) => {
@@ -346,35 +369,35 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   });
                 };
                 return (
-                  <fieldset key={task.templateId} className="people-item-card">
-                    <legend>
+                  <FieldSet key={task.templateId} className="people-item-card">
+                    <FieldLegend>
                       {templates.ready
                         ? (template?.name ?? 'Choose a current replacement')
                         : 'Checking template access…'}
-                    </legend>
+                    </FieldLegend>
                     <div className="form-grid">
                       <Field label={'Anchor date ' + (index + 1)}>
-                        <input
+                        <Input
                           type="date"
                           value={task.anchorDate}
                           onChange={(e) => update({ anchorDate: e.target.value })}
                         />
                       </Field>
                       <Field label={'Project ' + (index + 1)}>
-                        <select
+                        <NativeSelect
                           value={task.projectId ?? ''}
                           onChange={(e) => {
                             const p = projects.data?.projects.find((p) => p.id === e.target.value);
                             update({ projectId: p?.id, expectedProjectVersion: p?.version });
                           }}
                         >
-                          <option value="">No project</option>
+                          <NativeSelectOption value="">No project</NativeSelectOption>
                           {projects.data?.projects.map((p) => (
-                            <option key={p.id} value={p.id}>
+                            <NativeSelectOption key={p.id} value={p.id}>
                               {p.name}
-                            </option>
+                            </NativeSelectOption>
                           ))}
-                        </select>
+                        </NativeSelect>
                       </Field>
                       {(['ownerId', 'reviewerId'] as const).map((field) => (
                         <Field
@@ -383,42 +406,51 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                             (field === 'ownerId' ? 'Owner ' : 'Independent reviewer ') + (index + 1)
                           }
                         >
-                          <select
+                          <NativeSelect
                             value={String(task.fields[field] ?? '')}
                             onChange={(e) =>
                               update({ fields: { ...task.fields, [field]: e.target.value } })
                             }
                           >
-                            <option value="">Use reviewed template default</option>
+                            <NativeSelectOption value="">
+                              Use reviewed template default
+                            </NativeSelectOption>
                             {context.data?.people
                               .filter(
                                 (p) => p.active && (field !== 'reviewerId' || p.role !== 'viewer'),
                               )
                               .map((p) => (
-                                <option key={p.id} value={p.id}>
+                                <NativeSelectOption key={p.id} value={p.id}>
                                   {p.name}
-                                </option>
+                                </NativeSelectOption>
                               ))}
-                          </select>
+                          </NativeSelect>
                         </Field>
                       ))}
                     </div>
-                    <button
+                    <Button
                       className="button button-secondary button-small"
                       onClick={() =>
                         setDraft({ ...draft, tasks: draft.tasks.filter((_, i) => i !== index) })
                       }
                     >
                       Remove optional task
-                    </button>
-                  </fieldset>
+                    </Button>
+                  </FieldSet>
                 );
               })}
               <div className="people-actions">
-                <button className="button button-secondary" onClick={() => setStage(1)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setStage(1)}
+                >
                   Back
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="default"
+                  size="workspace"
                   className="button button-primary"
                   disabled={
                     !ready ||
@@ -428,7 +460,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   onClick={() => void inspect()}
                 >
                   Review onboarding
-                </button>
+                </Button>
               </div>
             </div>
             <div hidden={stage !== 3}>
@@ -479,7 +511,9 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                     </p>
                   )}
                   <div className="people-actions">
-                    <button
+                    <Button
+                      variant="default"
+                      size="workspace"
                       className="button button-primary"
                       disabled={
                         !ready ||
@@ -489,7 +523,7 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                       onClick={() => void apply()}
                     >
                       Confirm onboarding
-                    </button>
+                    </Button>
                   </div>
                 </>
               ) : (
@@ -498,7 +532,9 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                 </p>
               )}
               <div className="people-actions people-actions-start">
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={action.busy}
                   onClick={() => {
@@ -508,19 +544,21 @@ export default function PeopleOnboarding({ onClose }: { onClose: () => void }) {
                   }}
                 >
                   Edit reviewed choices
-                </button>
+                </Button>
                 {!identityReady && (
                   <p role="status">
                     Re-enter name and email, then review current access and starting work.
                   </p>
                 )}
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={!ready || !identityReady}
                   onClick={() => void inspect()}
                 >
                   Create fresh preview
-                </button>
+                </Button>
               </div>
             </div>
           </>

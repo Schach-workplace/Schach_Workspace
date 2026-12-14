@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { lazy, useState } from 'react';
 import { Lightbulb } from 'lucide-react';
 import { Modal } from './UI';
@@ -26,7 +27,7 @@ export default function IntelligenceLauncher({
   return (
     <>
       {controlledOpen === undefined && (
-        <button
+        <Button
           type="button"
           className="button button-secondary intelligence-launcher"
           aria-haspopup="dialog"
@@ -34,7 +35,7 @@ export default function IntelligenceLauncher({
         >
           <Lightbulb size={14} aria-hidden />
           <span>{label}</span>
-        </button>
+        </Button>
       )}
       {(controlledOpen ?? open) && (
         <Modal

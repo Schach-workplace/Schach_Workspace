@@ -285,9 +285,9 @@
   padding: 6px 11px;
   font-size: 11px;
 }
-.connect-call-strip summary,
-.connect-mention-list summary,
-.connect-mentions summary {
+.connect-call-strip [data-slot="collapsible-trigger"],
+.connect-mention-list [data-slot="collapsible-trigger"],
+.connect-mentions [data-slot="collapsible-trigger"] {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -296,14 +296,9 @@
   list-style: none;
   border-radius: 6px;
 }
-.connect-call-strip summary::-webkit-details-marker,
-.connect-mention-list summary::-webkit-details-marker,
-.connect-mentions summary::-webkit-details-marker {
-  display: none;
-}
-.connect-call-strip summary::after,
-.connect-mention-list summary::after,
-.connect-mentions summary::after {
+.connect-call-strip [data-slot="collapsible-trigger"]::after,
+.connect-mention-list [data-slot="collapsible-trigger"]::after,
+.connect-mentions [data-slot="collapsible-trigger"]::after {
   content: '';
   width: 5px;
   height: 5px;
@@ -313,26 +308,26 @@
   transform: rotate(-45deg);
   transition: transform 0.15s;
 }
-.connect-call-strip[open] summary::after,
-.connect-mention-list[open] summary::after,
-.connect-mentions[open] summary::after {
+.connect-call-strip[data-state="open"] [data-slot="collapsible-trigger"]::after,
+.connect-mention-list[data-state="open"] [data-slot="collapsible-trigger"]::after,
+.connect-mentions[data-state="open"] [data-slot="collapsible-trigger"]::after {
   transform: rotate(45deg);
 }
-.connect-call-strip summary:hover,
-.connect-mention-list summary:hover,
-.connect-mentions summary:hover {
+.connect-call-strip [data-slot="collapsible-trigger"]:hover,
+.connect-mention-list [data-slot="collapsible-trigger"]:hover,
+.connect-mentions [data-slot="collapsible-trigger"]:hover {
   color: #c65009;
 }
-.connect-call-strip summary:focus-visible,
-.connect-mention-list summary:focus-visible,
-.connect-mentions summary:focus-visible {
+.connect-call-strip [data-slot="collapsible-trigger"]:focus-visible,
+.connect-mention-list [data-slot="collapsible-trigger"]:focus-visible,
+.connect-mentions [data-slot="collapsible-trigger"]:focus-visible {
   outline: 2px solid #f97316;
   outline-offset: 2px;
 }
 .connect-call-strip section {
   padding: 6px 0 8px;
 }
-.connect-toolbar:has(.connect-call-strip[open]) {
+.connect-toolbar:has(.connect-call-strip[data-state="open"]) {
   max-height: clamp(120px, 38dvh, 320px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -688,7 +683,7 @@
   color: #8590a2;
   max-width: 75%;
 }
-.connect-mentions summary {
+.connect-mentions [data-slot="collapsible-trigger"] {
   cursor: pointer;
   padding: 5px 0;
 }
@@ -709,7 +704,7 @@
   color: #667085;
   margin: -4px 0 6px;
 }
-.connect-mention-list[open] {
+.connect-mention-list[data-state="open"] {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -718,7 +713,7 @@
   overflow: auto;
   padding-bottom: 6px;
 }
-.connect-mention-list[open] > summary {
+.connect-mention-list[data-state="open"] > [data-slot="collapsible-trigger"] {
   margin-bottom: 2px;
 }
 .connect-mention-list > button {
@@ -1044,17 +1039,17 @@
   white-space: pre-wrap;
   margin-top: 8px;
 }
-.connect-dialog-body details[open] {
+.connect-dialog-body [data-slot="collapsible"][data-state="open"] {
   display: flex;
   flex-direction: column;
   gap: 12px;
 }
-.connect-dialog-body details summary {
+.connect-dialog-body [data-slot="collapsible"] [data-slot="collapsible-trigger"] {
   font-weight: 600;
   color: #637188;
   cursor: pointer;
 }
-.connect-dialog-body details p {
+.connect-dialog-body [data-slot="collapsible"] p {
   line-height: 1.8;
 }
 @media (max-width: 1050px) {
@@ -1169,8 +1164,8 @@
     top: 6px;
     right: 10px;
   }
-  .connect-call-strip summary,
-  .connect-mention-list summary {
+  .connect-call-strip [data-slot="collapsible-trigger"],
+  .connect-mention-list [data-slot="collapsible-trigger"] {
     min-height: 40px;
   }
   .connect-dialog-body {
@@ -1210,7 +1205,7 @@
 }
 
 /* Mention picker: keep the search field full width and the panel bounded. */
-.connect-mentions[open] {
+.connect-mentions[data-state="open"] {
   max-height: 180px;
   overflow: auto;
 }

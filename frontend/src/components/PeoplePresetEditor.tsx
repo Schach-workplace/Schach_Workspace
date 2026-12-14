@@ -1,3 +1,8 @@
+import { Button } from '@/components/ui/button';
+import { FieldSet } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { useConfirmation } from './ConfirmationDialog';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
 import PeopleProjection from './PeopleProjection';
@@ -90,16 +95,16 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
         {
           <PeopleProjection current={ready}>
             <div className="people-preset-list" role="group" aria-label="Presets">
-              <button
+              <Button
                 className="button button-secondary button-small"
                 aria-pressed={!draft.id}
                 disabled={!!action.attempt}
                 onClick={() => load()}
               >
                 New preset
-              </button>
+              </Button>
               {list.data?.items.map((p) => (
-                <button
+                <Button
                   className="button button-secondary button-small"
                   aria-pressed={draft.id === p.id}
                   disabled={!!action.attempt}
@@ -108,7 +113,7 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
                 >
                   {p.name}
                   {p.archived ? ' · Archived' : ''}
-                </button>
+                </Button>
               ))}
             </div>
           </PeopleProjection>
@@ -116,15 +121,15 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
         {saved && ready && (
           <p role="status">Preset saved. Select it to inspect its current version.</p>
         )}
-        <fieldset className="plain-fieldset" disabled={!!action.attempt || action.busy}>
+        <FieldSet className="plain-fieldset" disabled={!!action.attempt || action.busy}>
           <Field label="Preset name">
-            <input
+            <Input
               value={draft.name}
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
           </Field>
           <Field label="Preset description">
-            <textarea
+            <Textarea
               value={draft.description}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             />
@@ -144,8 +149,8 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
               templates.data?.templates
                 .filter((t) => t.kind === 'task' && !t.archived)
                 .map((t) => (
-                  <label key={t.id} className="check-field people-check">
-                    <input
+                  <Label key={t.id} className="check-field people-check">
+                    <Input
                       type="checkbox"
                       checked={draft.templateIds.includes(t.id)}
                       onChange={(e) =>
@@ -158,7 +163,7 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
                       }
                     />
                     {t.name}
-                  </label>
+                  </Label>
                 ))}
           </div>
           {draft.templateIds.some(
@@ -169,19 +174,21 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
             </p>
           )}
           {draft.id && (
-            <label className="check-field people-check">
-              <input
+            <Label className="check-field people-check">
+              <Input
                 type="checkbox"
                 checked={draft.archived}
                 onChange={(e) => setDraft({ ...draft, archived: e.target.checked })}
               />
               Archive this preset
-            </label>
+            </Label>
           )}
-        </fieldset>
+        </FieldSet>
         <div className="people-actions">
           {action.attempt && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={async () => {
                 if (
@@ -196,15 +203,17 @@ export default function PeoplePresetEditor({ onClose }: { onClose: () => void })
               }}
             >
               Discard after inspection
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={!ready || action.busy || (!action.attempt && !draft.name.trim())}
             onClick={() => void save()}
           >
             {action.attempt ? 'Retry the same submission' : 'Save reviewed preset'}
-          </button>
+          </Button>
         </div>
       </div>
     </Modal>

@@ -1,3 +1,9 @@
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
 import { businessAttemptGeneration } from '../data/businessAttempts';
@@ -37,11 +43,13 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
         </p>
       )}
       <ErrorMessage error={error} />
-      <label className="check-field people-check">
-        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I
+      <Label className="check-field people-check">
+        <Input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I
         confirm revocation with responsibilities retained.
-      </label>
-      <button
+      </Label>
+      <Button
+        variant="destructive"
+        size="workspace"
         className="button button-danger"
         disabled={
           !context.ready || !person?.active || person.id === w.data?.me.id || !confirm || w.saving
@@ -65,7 +73,7 @@ export function DirectCompanyRevocation({ userId }: { userId: string }) {
         }}
       >
         Revoke company access
-      </button>
+      </Button>
     </section>
   );
 }
@@ -180,14 +188,18 @@ export default function DepartureHandover({
               request.
             </p>
             <div className="people-actions">
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!ready || action.busy}
                 onClick={() => void apply()}
               >
                 Retry the same submission
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={async () => {
                   if (
@@ -202,7 +214,7 @@ export default function DepartureHandover({
                 }}
               >
                 Discard after inspection
-              </button>
+              </Button>
             </div>
           </section>
         ) : done ? (
@@ -219,7 +231,7 @@ export default function DepartureHandover({
         ) : (
           <>
             <Field label="Departure reason">
-              <textarea
+              <Textarea
                 value={draft.reason}
                 onChange={(e) => {
                   setView(undefined);
@@ -228,13 +240,13 @@ export default function DepartureHandover({
               />
             </Field>
             <div className="people-actions people-actions-start">
-              <button
+              <Button
                 className={presented ? 'button button-secondary' : 'button button-primary'}
                 disabled={!ready || !draft.reason.trim() || previewAction.busy}
                 onClick={() => void preview(true)}
               >
                 Inspect current obligations
-              </button>
+              </Button>
             </div>
             {presented && (
               <>
@@ -243,19 +255,19 @@ export default function DepartureHandover({
                   <p className="people-muted">No live responsibilities need a replacement.</p>
                 )}
                 {presented.liveItems.map((item) => (
-                  <fieldset key={item.kind + item.sourceId} className="people-item-card">
-                    <legend>
+                  <FieldSet key={item.kind + item.sourceId} className="people-item-card">
+                    <FieldLegend>
                       <PeopleProjection current={ready}>
                         {item.title} · {replacementLabel(item.kind)}
                       </PeopleProjection>
-                    </legend>
+                    </FieldLegend>
                     <PeopleProjection current={ready}>
                       <p className="people-muted">
                         {item.state} · captured version {item.version}
                       </p>
                     </PeopleProjection>
                     <Field label={'Replacement for ' + replacementLabel(item.kind)}>
-                      <select
+                      <NativeSelect
                         aria-disabled={!ready}
                         value={
                           draft.replacements.find(
@@ -285,7 +297,7 @@ export default function DepartureHandover({
                         }}
                       >
                         {!ready && (
-                          <option
+                          <NativeSelectOption
                             value={
                               draft.replacements.find(
                                 (r) => r.kind === item.kind && r.sourceId === item.sourceId,
@@ -293,28 +305,30 @@ export default function DepartureHandover({
                             }
                           >
                             Checking selected replacement…
-                          </option>
+                          </NativeSelectOption>
                         )}
                         {ready && (
                           <>
-                            <option value="__choose" disabled>
+                            <NativeSelectOption value="__choose" disabled>
                               Choose eligible replacement
-                            </option>
+                            </NativeSelectOption>
                             {item.allowsNoManager && (
-                              <option value="">No manager — explicit reviewed choice</option>
+                              <NativeSelectOption value="">
+                                No manager — explicit reviewed choice
+                              </NativeSelectOption>
                             )}
                             {item.candidates.map((p) => (
-                              <option key={p.id} value={p.id}>
+                              <NativeSelectOption key={p.id} value={p.id}>
                                 {p.name} · {p.role}
-                              </option>
+                              </NativeSelectOption>
                             ))}
                           </>
                         )}
-                      </select>
+                      </NativeSelect>
                     </Field>
                     {item.kind === 'expense_review_route' && (
                       <Field label="Review routing">
-                        <select
+                        <NativeSelect
                           value={
                             draft.replacements.find(
                               (r) => r.kind === item.kind && r.sourceId === item.sourceId,
@@ -335,14 +349,16 @@ export default function DepartureHandover({
                             setStage(1);
                           }}
                         >
-                          <option value="transfer">Route to selected eligible reviewer</option>
-                          <option value="retain_current_reviewer">
+                          <NativeSelectOption value="transfer">
+                            Route to selected eligible reviewer
+                          </NativeSelectOption>
+                          <NativeSelectOption value="retain_current_reviewer">
                             Retain selected existing current reviewer
-                          </option>
-                        </select>
+                          </NativeSelectOption>
+                        </NativeSelect>
                       </Field>
                     )}
-                  </fieldset>
+                  </FieldSet>
                 ))}
                 <PeopleProjection current={ready}>
                   <div className="people-card">
@@ -360,12 +376,12 @@ export default function DepartureHandover({
                       <p key={i} role="note" className="people-alert">
                         {u.message}
                         {u.projectId && onProject && (
-                          <button
+                          <Button
                             className="button button-secondary button-small"
                             onClick={() => onProject(u.projectId!)}
                           >
                             Open project for authorized request changes
-                          </button>
+                          </Button>
                         )}
                       </p>
                     ))}
@@ -373,7 +389,7 @@ export default function DepartureHandover({
                   </div>
                 </PeopleProjection>
                 <div className="people-actions">
-                  <button
+                  <Button
                     className={
                       presented.readyToApply && stage >= 2
                         ? 'button button-secondary'
@@ -383,7 +399,7 @@ export default function DepartureHandover({
                     onClick={() => void preview()}
                   >
                     Review selected replacements
-                  </button>
+                  </Button>
                 </div>
                 {presented.readyToApply && stage >= 2 && (
                   <section className="people-card people-card-confirm">
@@ -391,8 +407,8 @@ export default function DepartureHandover({
                       Leave this company after transferring the reviewed responsibilities. Existing
                       account sessions will end; other company memberships remain.
                     </p>
-                    <label className="check-field people-check">
-                      <input
+                    <Label className="check-field people-check">
+                      <Input
                         type="checkbox"
                         checked={confirmed}
                         onChange={(e) => {
@@ -401,15 +417,17 @@ export default function DepartureHandover({
                         }}
                       />
                       I confirm the reviewed company departure.
-                    </label>
+                    </Label>
                     <div className="people-actions">
-                      <button
+                      <Button
+                        variant="default"
+                        size="workspace"
                         className="button button-primary"
                         disabled={!ready || !confirmed || action.busy}
                         onClick={() => void apply()}
                       >
                         Complete company departure
-                      </button>
+                      </Button>
                     </div>
                   </section>
                 )}

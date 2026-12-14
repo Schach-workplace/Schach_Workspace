@@ -1,3 +1,8 @@
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useExecutionRead, type ProjectDetail } from '../data/execution';
 import ProjectMilestones from '../components/ProjectMilestones';
 import ScheduleReview from '../components/ScheduleReview';
@@ -66,11 +71,11 @@ export default function Projects({
   if (selectedId && !project)
     return (
       <div className="page-content">
-        <button className="back-button" onClick={() => onSelect('')}>
+        <Button className="back-button" onClick={() => onSelect('')}>
           <ArrowLeft size={15} />
           All projects
-        </button>
-        <section className="panel wk-access-panel">
+        </Button>
+        <Card as="section" className="panel wk-access-panel">
           <div className="section-header wk-access">
             <p
               role={current.error ? 'alert' : 'status'}
@@ -79,24 +84,24 @@ export default function Projects({
               {!current.error && <LoaderCircle size={14} className="spin" />}
               {current.error?.message || 'Checking current project access…'}
             </p>
-            <button
+            <Button
               className="button button-secondary button-small"
               onClick={() => void current.retry()}
             >
               Retry project
-            </button>
+            </Button>
           </div>
-        </section>
+        </Card>
       </div>
     );
   return (
     <div className="page-content">
       {project ? (
         <>
-          <button className="back-button" onClick={() => onSelect('')}>
+          <Button className="back-button" onClick={() => onSelect('')}>
             <ArrowLeft size={15} />
             All projects
-          </button>
+          </Button>
           <section className="project-detail-banner">
             <div className="project-detail-heading">
               <span
@@ -111,10 +116,15 @@ export default function Projects({
                 <p>{project.description || 'No project description yet.'}</p>
               </div>
               {canManage(data) && (
-                <button className="button button-secondary" onClick={() => setEditing(project)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setEditing(project)}
+                >
                   <Pencil size={14} />
                   Edit
-                </button>
+                </Button>
               )}
             </div>
             <div className="project-detail-meta">
@@ -126,9 +136,11 @@ export default function Projects({
                 <CalendarDays size={14} />
                 Target {dateLabel(project.dueDate)}
               </span>
-              <span className={`pill ${project.status === 'active' ? 'pill-green' : 'pill-slate'}`}>
+              <Badge
+                className={`pill ${project.status === 'active' ? 'pill-green' : 'pill-slate'}`}
+              >
                 {project.status.replace('_', ' ')}
-              </span>
+              </Badge>
             </div>
             <div className="project-stats">
               <div>
@@ -164,33 +176,40 @@ export default function Projects({
               <p>Every commitment, owner and next step.</p>
             </div>
             <div className="toolbar-actions">
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 aria-expanded={schedule}
                 onClick={() => setSchedule(true)}
               >
                 <CalendarClock size={15} />
                 Review project task schedule
-              </button>
+              </Button>
               {data.me.role !== 'viewer' && (
-                <button className="button button-primary" onClick={() => onTask('new', project.id)}>
+                <Button
+                  variant="default"
+                  size="workspace"
+                  className="button button-primary"
+                  onClick={() => onTask('new', project.id)}
+                >
                   <Plus size={15} />
                   Add task
-                </button>
+                </Button>
               )}
             </div>
           </div>
           {schedule && <ScheduleReview tasks={tasks} onDone={() => setSchedule(false)} />}
-          <section className="panel">
+          <Card as="section" className="panel">
             <TaskTable data={data} tasks={tasks} onTask={onTask} />
-          </section>
+          </Card>
         </>
       ) : (
         <>
           <div className="task-toolbar">
             <div className="search-input">
               <Search size={16} />
-              <input
+              <Input
                 aria-label="Search projects"
                 placeholder="Find a project…"
                 value={search}
@@ -198,34 +217,39 @@ export default function Projects({
               />
             </div>
             <div className="toolbar-actions">
-              <select
+              <NativeSelect
                 aria-label="Filter projects by department"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
               >
-                <option value="">All departments</option>
+                <NativeSelectOption value="">All departments</NativeSelectOption>
                 {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 aria-label="Filter projects by status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
               >
-                <option value="">All statuses</option>
-                <option value="active">Active</option>
-                <option value="on_hold">On hold</option>
-                <option value="completed">Completed</option>
-                <option value="archived">Archived</option>
-              </select>
+                <NativeSelectOption value="">All statuses</NativeSelectOption>
+                <NativeSelectOption value="active">Active</NativeSelectOption>
+                <NativeSelectOption value="on_hold">On hold</NativeSelectOption>
+                <NativeSelectOption value="completed">Completed</NativeSelectOption>
+                <NativeSelectOption value="archived">Archived</NativeSelectOption>
+              </NativeSelect>
               {canManage(data) && (
-                <button className="button button-primary" onClick={() => setEditing('new')}>
+                <Button
+                  variant="default"
+                  size="workspace"
+                  className="button button-primary"
+                  onClick={() => setEditing('new')}
+                >
                   <Plus size={15} />
                   New project
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -239,7 +263,7 @@ export default function Projects({
               const blocked = work.filter((t) => t.status === 'blocked').length;
               const owners = [...new Set(work.map((t) => t.ownerId))];
               return (
-                <button className="project-card" key={p.id} onClick={() => onSelect(p.id)}>
+                <Button className="project-card" key={p.id} onClick={() => onSelect(p.id)}>
                   <div className="project-card-top">
                     <span
                       className="project-large-icon"
@@ -247,9 +271,11 @@ export default function Projects({
                     >
                       <Layers3 size={22} />
                     </span>
-                    <span className={`pill ${p.status === 'active' ? 'pill-green' : 'pill-slate'}`}>
+                    <Badge
+                      className={`pill ${p.status === 'active' ? 'pill-green' : 'pill-slate'}`}
+                    >
                       {p.status.replace('_', ' ')}
-                    </span>
+                    </Badge>
                     <ArrowUpRight size={17} />
                   </div>
                   <span className="eyebrow">{departmentName(data, p.departmentId)}</span>
@@ -286,7 +312,7 @@ export default function Projects({
                       {dateLabel(p.dueDate)}
                     </span>
                   </div>
-                </button>
+                </Button>
               );
             })}
           </div>
@@ -301,10 +327,15 @@ export default function Projects({
               }
               action={
                 canManage(data) ? (
-                  <button className="button button-primary" onClick={() => setEditing('new')}>
+                  <Button
+                    variant="default"
+                    size="workspace"
+                    className="button button-primary"
+                    onClick={() => setEditing('new')}
+                  >
                     <Plus size={15} />
                     Create project
-                  </button>
+                  </Button>
                 ) : undefined
               }
             />

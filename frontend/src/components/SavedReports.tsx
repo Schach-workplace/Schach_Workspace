@@ -1,3 +1,10 @@
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { FieldSet } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useConfirmation } from './ConfirmationDialog';
 import { useEffect, useState } from 'react';
 import OrphanReports from './OrphanReports';
@@ -24,18 +31,18 @@ export default function SavedReports({ onOpen }: { onOpen: (id: string) => void 
   );
   if (w.mode === 'demo')
     return (
-      <div className="panel">
+      <Card className="panel">
         <EmptyState
           icon={<Bookmark size={22} />}
           title="Connect a company server"
           description="Saved reports require a connected company server. Scheduled delivery uses each recipient’s current authorized scope."
         />
-      </div>
+      </Card>
     );
   return (
     <div className="saved-reports">
       <div className="saved-reports-side">
-        <section className="panel">
+        <Card as="section" className="panel">
           <div className="section-header">
             <div>
               <h2>Saved report definitions</h2>
@@ -45,7 +52,7 @@ export default function SavedReports({ onOpen }: { onOpen: (id: string) => void 
               </p>
             </div>
           </div>
-          <button
+          <Button
             className="button button-primary saved-new"
             onClick={() => {
               setCreated(null);
@@ -54,7 +61,7 @@ export default function SavedReports({ onOpen }: { onOpen: (id: string) => void 
           >
             <Plus size={15} aria-hidden="true" />
             New saved report
-          </button>
+          </Button>
           {list.loading && (
             <p role="status" className="saved-empty">
               Checking definitions…
@@ -72,7 +79,7 @@ export default function SavedReports({ onOpen }: { onOpen: (id: string) => void 
             <ul className="saved-definition-list">
               {list.data.definitions.map((d) => (
                 <li key={d.id}>
-                  <button
+                  <Button
                     aria-current={selected === d.id}
                     onClick={() => {
                       setCreated(null);
@@ -80,17 +87,17 @@ export default function SavedReports({ onOpen }: { onOpen: (id: string) => void 
                     }}
                   >
                     <span>{d.configuration.name}</span>
-                    <span
+                    <Badge
                       className={`pill pill-${d.state === 'active' ? 'green' : d.state === 'paused' ? 'orange' : 'slate'}`}
                     >
                       {d.state}
-                    </span>
-                  </button>
+                    </Badge>
+                  </Button>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </Card>
         <OrphanReports />
       </div>
       <DefinitionForm
@@ -272,7 +279,7 @@ function DefinitionForm({
       </p>
     );
   return (
-    <section className="panel">
+    <Card as="section" className="panel">
       <div className="section-header">
         <div>
           <h2>{id ? 'Manage saved report' : 'Create saved report'}</h2>
@@ -283,11 +290,11 @@ function DefinitionForm({
           </p>
         </div>
         {id && source.ready && source.data && (
-          <span
+          <Badge
             className={`pill pill-${source.data.definition.state === 'active' ? 'green' : source.data.definition.state === 'paused' ? 'orange' : 'slate'}`}
           >
             {source.data.definition.state}
-          </span>
+          </Badge>
         )}
       </div>
       {!ready && (
@@ -295,15 +302,15 @@ function DefinitionForm({
           Checking current definition and eligible people…
         </p>
       )}
-      <fieldset disabled={disabled}>
-        <label>
+      <FieldSet disabled={disabled}>
+        <Label>
           Report name
-          <input value={config.name} onChange={(e) => edit({ name: e.target.value })} />
-        </label>
+          <Input value={config.name} onChange={(e) => edit({ name: e.target.value })} />
+        </Label>
         <div className="form-grid">
-          <label>
+          <Label>
             Saved period
-            <select
+            <NativeSelect
               value={config.periodRule}
               onChange={(e) =>
                 edit({
@@ -313,14 +320,16 @@ function DefinitionForm({
                 })
               }
             >
-              <option value="fixed">Fixed dates</option>
-              <option value="previous_week">Previous completed week</option>
-              <option value="previous_month">Previous completed month</option>
-            </select>
-          </label>
-          <label>
+              <NativeSelectOption value="fixed">Fixed dates</NativeSelectOption>
+              <NativeSelectOption value="previous_week">Previous completed week</NativeSelectOption>
+              <NativeSelectOption value="previous_month">
+                Previous completed month
+              </NativeSelectOption>
+            </NativeSelect>
+          </Label>
+          <Label>
             Saved timezone policy
-            <select
+            <NativeSelect
               value={config.timezonePolicy}
               onChange={(e) =>
                 edit({
@@ -329,63 +338,65 @@ function DefinitionForm({
                 })
               }
             >
-              <option value="company_at_resolution">Company zone at resolution</option>
-              <option value="explicit">Explicit IANA zone</option>
-            </select>
-          </label>
+              <NativeSelectOption value="company_at_resolution">
+                Company zone at resolution
+              </NativeSelectOption>
+              <NativeSelectOption value="explicit">Explicit IANA zone</NativeSelectOption>
+            </NativeSelect>
+          </Label>
           {config.timezonePolicy === 'explicit' && (
-            <label>
+            <Label>
               Saved report timezone
-              <input
+              <Input
                 value={config.reportZone}
                 onChange={(e) => edit({ reportZone: e.target.value })}
               />
-            </label>
+            </Label>
           )}
         </div>
         {config.periodRule === 'fixed' && (
           <div className="form-grid">
-            <label>
+            <Label>
               Saved start date
-              <input
+              <Input
                 type="date"
                 value={config.from}
                 onChange={(e) => edit({ from: e.target.value })}
               />
-            </label>
-            <label>
+            </Label>
+            <Label>
               Saved end date
-              <input type="date" value={config.to} onChange={(e) => edit({ to: e.target.value })} />
-            </label>
+              <Input type="date" value={config.to} onChange={(e) => edit({ to: e.target.value })} />
+            </Label>
           </div>
         )}
         {ready && (
           <>
             <div className="form-grid">
               {(['ownerId', 'departmentId', 'projectId'] as const).map((field, index) => (
-                <label key={field}>
+                <Label key={field}>
                   Saved {['owner', 'department', 'project'][index]} filter
-                  <select
+                  <NativeSelect
                     value={config.filters[field]}
                     onChange={(e) =>
                       edit({ filters: { ...config.filters, [field]: e.target.value } })
                     }
                   >
-                    <option value="">
+                    <NativeSelectOption value="">
                       All authorized {['owners', 'departments', 'projects'][index]}
-                    </option>
+                    </NativeSelectOption>
                     {(index === 0
                       ? data.people.filter((p) => p.active)
                       : index === 1
                         ? data.departments
                         : data.projects
                     ).map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
-                </label>
+                  </NativeSelect>
+                </Label>
               ))}
             </div>
             <div className="saved-recipients">
@@ -397,7 +408,9 @@ function DefinitionForm({
                 {config.recipientIds.some(
                   (id) => !people.data?.recipients.some((p) => p.id === id),
                 ) && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     type="button"
                     onClick={() =>
@@ -409,13 +422,13 @@ function DefinitionForm({
                     }
                   >
                     Remove unavailable recipients
-                  </button>
+                  </Button>
                 )}
               </div>
               <div className="saved-recipient-grid">
                 {people.data?.recipients.map((p) => (
-                  <label key={p.id}>
-                    <input
+                  <Label key={p.id}>
+                    <Input
                       type="checkbox"
                       checked={config.recipientIds.includes(p.id)}
                       onChange={(e) =>
@@ -427,24 +440,31 @@ function DefinitionForm({
                       }
                     />
                     {p.name}
-                  </label>
+                  </Label>
                 ))}
               </div>
             </div>
           </>
         )}
         <div className="saved-actions">
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={!config.name || !config.recipientIds.length}
             onClick={() => setReview(true)}
           >
             Review definition
-          </button>
+          </Button>
           {save.attempt && (
-            <button className="button button-primary" onClick={() => void submit()}>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              onClick={() => void submit()}
+            >
               Retry same definition save
-            </button>
+            </Button>
           )}
         </div>
         {review && (
@@ -454,9 +474,14 @@ function DefinitionForm({
               {config.timezonePolicy.replaceAll('_', ' ')} · {config.recipientIds.length} recipients
               · expected version {basis.definitionVersion}
             </p>
-            <button className="button button-primary" onClick={() => void submit()}>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              onClick={() => void submit()}
+            >
               Confirm saved report
-            </button>
+            </Button>
           </div>
         )}
         {id && (
@@ -465,10 +490,17 @@ function DefinitionForm({
               <h3>Run and status</h3>
             </div>
             <div className="saved-actions">
-              <button className="button button-secondary" onClick={() => void generateNow()}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => void generateNow()}
+              >
                 {generate.attempt ? 'Retry same saved generation' : 'Generate saved report now'}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={() =>
                   void submit(source.data?.definition.state === 'paused' ? 'active' : 'paused')
@@ -477,10 +509,15 @@ function DefinitionForm({
                 {source.data?.definition.state === 'paused'
                   ? 'Resume definition'
                   : 'Pause definition'}
-              </button>
-              <button className="button button-danger" onClick={() => void submit('deleted')}>
+              </Button>
+              <Button
+                variant="destructive"
+                size="workspace"
+                className="button button-danger"
+                onClick={() => void submit('deleted')}
+              >
                 Delete definition
-              </button>
+              </Button>
             </div>
             <div className="form-section-heading">
               <h3>In-app delivery schedule</h3>
@@ -492,8 +529,8 @@ function DefinitionForm({
             <div className="saved-weekdays" role="group" aria-label="Delivery weekdays">
               {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map(
                 (day, index) => (
-                  <label key={day}>
-                    <input
+                  <Label key={day}>
+                    <Input
                       type="checkbox"
                       checked={schedule.weekdays.includes(index)}
                       onChange={(e) => {
@@ -507,14 +544,14 @@ function DefinitionForm({
                       }}
                     />
                     {day}
-                  </label>
+                  </Label>
                 ),
               )}
             </div>
             <div className="form-grid">
-              <label>
+              <Label>
                 Schedule local time
-                <input
+                <Input
                   type="time"
                   value={schedule.localMinute}
                   onChange={(e) => {
@@ -522,28 +559,35 @@ function DefinitionForm({
                     setSchedule({ ...schedule, localMinute: e.target.value });
                   }}
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Schedule timezone
-                <input
+                <Input
                   value={schedule.scheduleZone}
                   onChange={(e) => {
                     setBasis(basis);
                     setSchedule({ ...schedule, scheduleZone: e.target.value });
                   }}
                 />
-              </label>
+              </Label>
             </div>
             <div className="saved-actions">
-              <button className="button button-primary" onClick={() => void scheduleSave()}>
+              <Button
+                variant="default"
+                size="workspace"
+                className="button button-primary"
+                onClick={() => void scheduleSave()}
+              >
                 {scheduling.attempt ? 'Retry same schedule save' : 'Confirm delivery schedule'}
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={() => void scheduleSave('paused')}
               >
                 Pause schedule
-              </button>
+              </Button>
             </div>
             {source.ready && source.data?.schedule?.id && (
               <p className="field-help">
@@ -552,9 +596,11 @@ function DefinitionForm({
             )}
           </>
         )}
-      </fieldset>
+      </FieldSet>
       {(save.attempt || scheduling.attempt) && (
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           onClick={async () => {
             if (
@@ -572,7 +618,7 @@ function DefinitionForm({
           }}
         >
           Abandon save retry
-        </button>
+        </Button>
       )}
       {(error ||
         save.error ||
@@ -605,7 +651,9 @@ function DefinitionForm({
               Definition changed. Your authored input remains. Review the current version before
               reconciling.
             </p>
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={async () => {
                 if (
@@ -640,9 +688,9 @@ function DefinitionForm({
               }}
             >
               Reconcile current definition
-            </button>
+            </Button>
           </div>
         )}
-    </section>
+    </Card>
   );
 }

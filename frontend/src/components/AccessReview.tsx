@@ -1,3 +1,9 @@
+import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { Input } from '@/components/ui/input';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
 import { useConfirmation } from './ConfirmationDialog';
 import PeopleProjection from './PeopleProjection';
 import { useState } from 'react';
@@ -104,14 +110,18 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
           <section className="people-card people-card-warning">
             <p>Completion may already have succeeded. Retry the original captured review.</p>
             <div className="people-actions">
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!ready || action.busy}
                 onClick={() => void complete()}
               >
                 Retry the same submission
-              </button>
-              <button
+              </Button>
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={async () => {
                   if (
@@ -126,7 +136,7 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                 }}
               >
                 Discard after inspecting history
-              </button>
+              </Button>
             </div>
           </section>
         ) : done ? (
@@ -147,7 +157,9 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                 </ul>
                 <SessionEffect effect={done.sessionEffect} />
                 <div className="people-actions">
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     onClick={() => {
                       setDone(undefined);
@@ -155,7 +167,7 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                     }}
                   >
                     Start another review
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -168,7 +180,7 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                   ? `${draft.decisions.length} memberships captured for this review.`
                   : 'Start by capturing the current company memberships.'}
               </p>
-              <button
+              <Button
                 className="button button-secondary button-small"
                 disabled={!ready}
                 onClick={() => {
@@ -180,10 +192,10 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                 }}
               >
                 Capture current company memberships
-              </button>
+              </Button>
             </div>
             <Field label="Review reason">
-              <textarea
+              <Textarea
                 value={draft.reason}
                 onChange={(e) => {
                   setReview(undefined);
@@ -192,20 +204,20 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
               />
             </Field>
             <Field label="Filter reviewed members">
-              <input value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} />
             </Field>
             {draft.decisions.map((d) => {
               const p = context.data?.people.find((p) => p.id === d.userId);
               if (!visibleIDs.includes(d.userId)) return null;
               return (
-                <fieldset key={d.userId} className="people-item-card">
-                  <legend>
+                <FieldSet key={d.userId} className="people-item-card">
+                  <FieldLegend>
                     <PeopleProjection current={ready}>
                       {p?.name} · {p?.role}
                     </PeopleProjection>
-                  </legend>
+                  </FieldLegend>
                   <Field label="Access decision">
-                    <select
+                    <NativeSelect
                       aria-label={ready && p ? 'Access decision for ' + p.name : 'Access decision'}
                       disabled={!ready}
                       value={d.action}
@@ -225,11 +237,15 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                         })
                       }
                     >
-                      <option value="keep">Keep access</option>
-                      <option value="change">Change reviewed access</option>
-                      <option value="departure_required">Departure follow-up required</option>
-                      <option value="revoke_access">Revoke company access</option>
-                    </select>
+                      <NativeSelectOption value="keep">Keep access</NativeSelectOption>
+                      <NativeSelectOption value="change">Change reviewed access</NativeSelectOption>
+                      <NativeSelectOption value="departure_required">
+                        Departure follow-up required
+                      </NativeSelectOption>
+                      <NativeSelectOption value="revoke_access">
+                        Revoke company access
+                      </NativeSelectOption>
+                    </NativeSelect>
                   </Field>
                   {d.action === 'change' && (
                     <MembershipFields
@@ -246,25 +262,25 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                       onChange={(fields) => update(d.userId, { fields })}
                     />
                   )}
-                </fieldset>
+                </FieldSet>
               );
             })}
             <p className="people-muted">Filtered members remain in the complete captured review.</p>
             {draft.decisions.some((d) => d.action === 'revoke_access') && (
               <>
                 <p className="people-note people-note-danger">{directRevocationCopy}</p>
-                <label className="check-field people-check">
-                  <input
+                <Label className="check-field people-check">
+                  <Input
                     type="checkbox"
                     checked={confirmed}
                     onChange={(e) => setConfirmed(e.target.checked)}
                   />
                   I confirm the explicit company access revocations.
-                </label>
+                </Label>
               </>
             )}
             <div className="people-actions">
-              <button
+              <Button
                 className={current ? 'button button-secondary' : 'button button-primary'}
                 disabled={
                   !ready ||
@@ -275,7 +291,7 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                 onClick={() => void preview()}
               >
                 Preview access decisions
-              </button>
+              </Button>
             </div>
             {current && (
               <>
@@ -285,7 +301,9 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                 </p>
                 <SessionEffect effect={current.sessionEffect} />
                 <div className="people-actions">
-                  <button
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={
                       !ready ||
@@ -295,7 +313,7 @@ export default function AccessReview({ onClose }: { onClose: () => void }) {
                     onClick={() => void complete()}
                   >
                     Complete access attestation
-                  </button>
+                  </Button>
                 </div>
               </>
             )}

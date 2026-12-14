@@ -1,3 +1,7 @@
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Badge } from '@/components/ui/badge';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
@@ -52,10 +56,15 @@ export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void
           <p>Each goal tracks an independently recorded result against its baseline and target.</p>
         </div>
         {canCreate && (
-          <button className="button button-primary" onClick={() => setNewGoal(true)}>
+          <Button
+            variant="default"
+            size="workspace"
+            className="button button-primary"
+            onClick={() => setNewGoal(true)}
+          >
             <Plus size={15} aria-hidden="true" />
             New measured goal
-          </button>
+          </Button>
         )}
       </div>
       <p className="mg-control-note">
@@ -66,13 +75,13 @@ export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void
         </span>
       </p>
       {w.mode === 'demo' ? (
-        <div className="panel">
+        <Card className="panel">
           <EmptyState
             icon={<Target size={22} />}
             title="Connect a company server"
             description="Measurement history, evidence and reminders require a connected company server."
           />
-        </div>
+        </Card>
       ) : (
         <>
           {!q.ready ? (
@@ -86,11 +95,11 @@ export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void
                   Checking current goals…
                 </p>
                 {[0, 1].map((i) => (
-                  <div key={i} className="panel mg-card mg-skeleton" aria-hidden="true">
-                    <span />
-                    <span />
-                    <span />
-                  </div>
+                  <Card key={i} className="panel mg-card mg-skeleton" aria-hidden="true">
+                    <Skeleton />
+                    <Skeleton />
+                    <Skeleton />
+                  </Card>
                 ))}
               </div>
             )
@@ -101,21 +110,26 @@ export default function MeasuredGoals({ onTask }: { onTask: (id: string) => void
               ))}
             </div>
           ) : (
-            <div className="panel">
+            <Card className="panel">
               <EmptyState
                 icon={<Target size={22} />}
                 title="No goals in your current scope"
                 description="Measured goals you own, lead or can read appear here."
                 action={
                   canCreate ? (
-                    <button className="button button-primary" onClick={() => setNewGoal(true)}>
+                    <Button
+                      variant="default"
+                      size="workspace"
+                      className="button button-primary"
+                      onClick={() => setNewGoal(true)}
+                    >
                       <Plus size={15} aria-hidden="true" />
                       New measured goal
-                    </button>
+                    </Button>
                   ) : undefined
                 }
               />
-            </div>
+            </Card>
           )}
           {id && (
             <Modal
@@ -192,7 +206,7 @@ function GoalCard({ goal, onOpen }: { goal: MeasuredGoal; onOpen: () => void }) 
   const zone = data.company.timezone;
   const status = goalStatus(goal, zone);
   return (
-    <article className="panel mg-card">
+    <Card as="article" className="panel mg-card">
       <header className="mg-card-head">
         <div>
           <h3>{goal.name}</h3>
@@ -200,7 +214,7 @@ function GoalCard({ goal, onOpen }: { goal: MeasuredGoal; onOpen: () => void }) 
             {departmentName(data, goal.departmentId)} · {personName(data, goal.ownerId)}
           </p>
         </div>
-        <span className={`pill pill-${status.tone}`}>{status.label}</span>
+        <Badge className={`pill pill-${status.tone}`}>{status.label}</Badge>
       </header>
       <div className="mg-current">
         <strong>{goal.current}</strong>
@@ -215,16 +229,16 @@ function GoalCard({ goal, onOpen }: { goal: MeasuredGoal; onOpen: () => void }) 
             Due {dateLabel(goal.dueDate, { day: 'numeric', month: 'short', year: 'numeric' })}
           </span>
         )}
-        <button
+        <Button
           className="text-button mg-card-open"
           aria-label={`Open ${goal.name}`}
           onClick={onOpen}
         >
           Open goal
           <ArrowRight size={13} aria-hidden="true" />
-        </button>
+        </Button>
       </footer>
-    </article>
+    </Card>
   );
 }
 
@@ -266,11 +280,13 @@ function GoalPanel({ goalId, onTask }: { goalId: string; onTask: (id: string) =>
           <h2>{q.ready ? goal.name : 'Checking current goal…'}</h2>
           {q.ready && goal.description && <p>{goal.description}</p>}
         </div>
-        {status && <span className={`pill pill-${status.tone}`}>{status.label}</span>}
+        {status && <Badge className={`pill pill-${status.tone}`}>{status.label}</Badge>}
       </header>
       <div className="goal-detail-actions">
         {permitted && (
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             onClick={() => {
               setCorrection(undefined);
@@ -278,17 +294,27 @@ function GoalPanel({ goalId, onTask }: { goalId: string; onTask: (id: string) =>
             }}
           >
             Update measured result
-          </button>
+          </Button>
         )}
         {q.ready && q.data?.canEdit && (
-          <button className="button button-secondary" onClick={() => setEditing(true)}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={() => setEditing(true)}
+          >
             Edit metadata
-          </button>
+          </Button>
         )}
         {goal.ownerId === w.data?.me.id && permitted && (
-          <button className="button button-secondary" onClick={() => setReminders(true)}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={() => setReminders(true)}
+          >
             My reminder preference
-          </button>
+          </Button>
         )}
         <span className="goal-detail-assist">
           <IntelligenceLauncher
@@ -373,12 +399,12 @@ function GoalPanel({ goalId, onTask }: { goalId: string; onTask: (id: string) =>
                   return (
                     <li key={id}>
                       <span>{task?.title ?? 'Task'}</span>
-                      <button
+                      <Button
                         className="button button-secondary button-small"
                         onClick={() => onTask(id)}
                       >
                         Open contributing task
-                      </button>
+                      </Button>
                     </li>
                   );
                 })}

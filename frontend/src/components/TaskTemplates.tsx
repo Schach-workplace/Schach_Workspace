@@ -1,3 +1,9 @@
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import ExecutionRecovery from './ExecutionRecovery';
 import { useExecutionInput, clearExecutionForm } from '../data/executionInput';
 import { clearAttemptScope } from '../data/businessAttempts';
@@ -317,7 +323,7 @@ export default function TaskTemplates({
   const saveBlocked = !manage.attempt && (!name || (!task && !taskTitle));
   const templateButtons = data.me.role !== 'viewer' && (
     <div className="wk-actions">
-      <button
+      <Button
         className="button button-secondary button-small"
         onClick={() => {
           setEditingTemplate(false);
@@ -330,12 +336,12 @@ export default function TaskTemplates({
       >
         <Plus size={13} />
         New {kind} template
-      </button>
+      </Button>
       {source && (
-        <button className="button button-secondary button-small" onClick={loadManagement}>
+        <Button className="button button-secondary button-small" onClick={loadManagement}>
           <Pencil size={13} />
           Edit template
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -366,30 +372,30 @@ export default function TaskTemplates({
       {list.error && (
         <div className="wk-error">
           <ErrorMessage error={list.error.message} />
-          <button
+          <Button
             className="button button-secondary button-small"
             onClick={() => void list.retry()}
           >
             Retry templates
-          </button>
+          </Button>
         </div>
       )}
       <div className="wk-toolbar">
         <Field label="Template">
-          <select
+          <NativeSelect
             value={selected}
             disabled={managing || !!action.attempt || !!manage.attempt}
             onChange={(e) => setSelected(e.target.value)}
           >
-            <option value="">Choose an authorized template</option>
+            <NativeSelectOption value="">Choose an authorized template</NativeSelectOption>
             {list.data?.templates
               .filter((t) => !t.archived)
               .map((t) => (
-                <option key={t.id} value={t.id}>
+                <NativeSelectOption key={t.id} value={t.id}>
                   {t.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
+          </NativeSelect>
         </Field>
         {templateButtons}
       </div>
@@ -400,7 +406,7 @@ export default function TaskTemplates({
             <>
               <div className="form-grid">
                 <Field label="Template project">
-                  <select
+                  <NativeSelect
                     value={project}
                     onChange={(e) => {
                       setProject(e.target.value);
@@ -408,16 +414,16 @@ export default function TaskTemplates({
                     }}
                     disabled={!!action.attempt}
                   >
-                    <option value="">No project</option>
+                    <NativeSelectOption value="">No project</NativeSelectOption>
                     {data.projects.map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 <Field label="Company calendar anchor">
-                  <input
+                  <Input
                     type="date"
                     value={anchor}
                     onChange={(e) => {
@@ -433,13 +439,15 @@ export default function TaskTemplates({
                   {!!project && !projectVersion && (
                     <span className="wk-hint">Checking the selected project before preview…</span>
                   )}
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     disabled={action.busy || !!action.attempt || (!!project && !projectVersion)}
                     onClick={() => void inspect()}
                   >
                     Preview template
-                  </button>
+                  </Button>
                 </div>
               )}
             </>
@@ -463,7 +471,9 @@ export default function TaskTemplates({
                 <p className="notice">Use the task’s reopen workflow before appending checks.</p>
               ) : (
                 <div className="wk-actions">
-                  <button
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={action.busy}
                     onClick={() =>
@@ -481,51 +491,51 @@ export default function TaskTemplates({
                     }
                   >
                     {action.attempt ? 'Retry same checklist append' : 'Append checklist'}
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
           )}
           {fields && !task && (
-            <fieldset className="wk-sub" disabled={!!action.attempt || action.busy}>
-              <legend>Review resolved task</legend>
+            <FieldSet className="wk-sub" disabled={!!action.attempt || action.busy}>
+              <FieldLegend>Review resolved task</FieldLegend>
               <Field label="Reviewed task title">
-                <input
+                <Input
                   value={String(fields.title ?? '')}
                   onChange={(e) => change('title', e.target.value)}
                 />
               </Field>
               <div className="form-grid">
                 <Field label="Reviewed owner">
-                  <select
+                  <NativeSelect
                     value={String(fields.ownerId ?? '')}
                     onChange={(e) => change('ownerId', e.target.value)}
                   >
-                    <option value="">Choose an active owner</option>
+                    <NativeSelectOption value="">Choose an active owner</NativeSelectOption>
                     {persons.map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 <Field label="Reviewed independent reviewer">
-                  <select
+                  <NativeSelect
                     value={String(fields.reviewerId ?? '')}
                     onChange={(e) => change('reviewerId', e.target.value)}
                   >
-                    <option value="">No reviewer</option>
+                    <NativeSelectOption value="">No reviewer</NativeSelectOption>
                     {persons
                       .filter((p) => p.role !== 'viewer' && p.id !== fields.ownerId)
                       .map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <NativeSelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 <Field label="Reviewed due date">
-                  <input
+                  <Input
                     type="date"
                     value={String(fields.dueDate ?? '')}
                     onChange={(e) => change('dueDate', e.target.value)}
@@ -548,7 +558,7 @@ export default function TaskTemplates({
                   ))}
                 </ul>
               )}
-            </fieldset>
+            </FieldSet>
           )}
           {fields && !task && (
             <div className="wk-actions">
@@ -562,7 +572,9 @@ export default function TaskTemplates({
                   </span>
                 )
               )}
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={
                   action.busy ||
@@ -589,48 +601,51 @@ export default function TaskTemplates({
                 }
               >
                 {action.attempt ? 'Retry same template application' : 'Create reviewed task'}
-              </button>
+              </Button>
             </div>
           )}
         </>
       )}
       {managing && managementReady && (
-        <fieldset className="wk-sub" disabled={manage.busy || !!manage.attempt}>
-          <legend>Manage explicit template scope</legend>
+        <FieldSet className="wk-sub" disabled={manage.busy || !!manage.attempt}>
+          <FieldLegend>Manage explicit template scope</FieldLegend>
           <Field label="Template name">
-            <input value={name} onChange={(e) => setName(e.target.value)} />
+            <Input value={name} onChange={(e) => setName(e.target.value)} />
           </Field>
           <div className="form-grid">
             <Field label="Scope owner">
-              <select value={scopeOwner} onChange={(e) => setScopeOwner(e.target.value)}>
+              <NativeSelect value={scopeOwner} onChange={(e) => setScopeOwner(e.target.value)}>
                 {persons.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Scope department">
-              <select value={scopeDepartment} onChange={(e) => setScopeDepartment(e.target.value)}>
-                <option value="">No department</option>
+              <NativeSelect
+                value={scopeDepartment}
+                onChange={(e) => setScopeDepartment(e.target.value)}
+              >
+                <NativeSelectOption value="">No department</NativeSelectOption>
                 {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
           <Field label="Checklist entries, one per line">
-            <textarea rows={3} value={checklist} onChange={(e) => setChecklist(e.target.value)} />
+            <Textarea rows={3} value={checklist} onChange={(e) => setChecklist(e.target.value)} />
           </Field>
           {!task && (
             <>
               <Field label="Default task title">
-                <input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
+                <Input value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} />
               </Field>
               <Field label="Default task description">
-                <textarea
+                <Textarea
                   rows={2}
                   value={taskDescription}
                   onChange={(e) => setTaskDescription(e.target.value)}
@@ -638,22 +653,25 @@ export default function TaskTemplates({
               </Field>
               <div className="form-grid">
                 <Field label="Default task priority">
-                  <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+                  <NativeSelect value={priority} onChange={(e) => setPriority(e.target.value)}>
                     {['critical', 'high', 'medium', 'low'].map((v) => (
-                      <option key={v} value={v}>
+                      <NativeSelectOption key={v} value={v}>
                         {v[0].toUpperCase() + v.slice(1)}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 <Field label="Default task initial status">
-                  <select value={initialStatus} onChange={(e) => setInitialStatus(e.target.value)}>
-                    <option value="todo">To do</option>
-                    <option value="backlog">Backlog</option>
-                  </select>
+                  <NativeSelect
+                    value={initialStatus}
+                    onChange={(e) => setInitialStatus(e.target.value)}
+                  >
+                    <NativeSelectOption value="todo">To do</NativeSelectOption>
+                    <NativeSelectOption value="backlog">Backlog</NativeSelectOption>
+                  </NativeSelect>
                 </Field>
                 <Field label="Default task estimated hours">
-                  <input
+                  <Input
                     type="number"
                     min="0"
                     value={estimate}
@@ -661,7 +679,7 @@ export default function TaskTemplates({
                   />
                 </Field>
                 <Field label="Relative all-day deadline offset">
-                  <input
+                  <Input
                     type="number"
                     min={-366}
                     max={366}
@@ -671,54 +689,60 @@ export default function TaskTemplates({
                 </Field>
               </div>
               <Field label="Default task tags, comma separated">
-                <input value={tags} onChange={(e) => setTags(e.target.value)} />
+                <Input value={tags} onChange={(e) => setTags(e.target.value)} />
               </Field>
               <div className="form-grid">
                 <Field label="Template owner policy">
-                  <select value={ownerPolicy} onChange={(e) => setOwnerPolicy(e.target.value)}>
+                  <NativeSelect
+                    value={ownerPolicy}
+                    onChange={(e) => setOwnerPolicy(e.target.value)}
+                  >
                     {['actor', 'fixed', 'project_owner', 'project_default'].map((p) => (
-                      <option key={p} value={p}>
+                      <NativeSelectOption key={p} value={p}>
                         {policyLabel[p]}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
                 {ownerPolicy === 'fixed' && (
                   <Field label="Fixed task owner">
-                    <select value={fixedOwner} onChange={(e) => setFixedOwner(e.target.value)}>
-                      <option value="">Choose person</option>
+                    <NativeSelect
+                      value={fixedOwner}
+                      onChange={(e) => setFixedOwner(e.target.value)}
+                    >
+                      <NativeSelectOption value="">Choose person</NativeSelectOption>
                       {persons.map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <NativeSelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                    </select>
+                    </NativeSelect>
                   </Field>
                 )}
                 <Field label="Template reviewer">
-                  <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                    <option value="">No reviewer</option>
+                  <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+                    <NativeSelectOption value="">No reviewer</NativeSelectOption>
                     {persons
                       .filter((p) => p.role !== 'viewer')
                       .map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <NativeSelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
               </div>
-              <label className="wk-check wk-check-muted">
-                <input
+              <Label className="wk-check wk-check-muted">
+                <Input
                   type="checkbox"
                   checked={required}
                   onChange={(e) => setRequired(e.target.checked)}
                 />
                 Require independent review
-              </label>
+              </Label>
             </>
           )}
-        </fieldset>
+        </FieldSet>
       )}
       {managing && !managementReady && (
         <p role="status" className="wk-status">
@@ -735,20 +759,32 @@ export default function TaskTemplates({
             </span>
           )}
           {source && managementReady && !manage.attempt && (
-            <button className="button button-secondary" onClick={() => archiveTemplate(source)}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => archiveTemplate(source)}
+            >
               {source.archived ? 'Restore template' : 'Archive template'}
-            </button>
+            </Button>
           )}
-          <button className="button button-secondary" onClick={() => setManaging(false)}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={() => setManaging(false)}
+          >
             Cancel template editing
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={!managementReady || manage.busy || saveBlocked}
             onClick={saveTemplate}
           >
             {manage.attempt ? 'Retry same scoped template submission' : 'Save scoped template'}
-          </button>
+          </Button>
         </div>
       )}
       <ExecutionRecovery action={action} onReconcile={() => setPreview(undefined)} />

@@ -1,3 +1,8 @@
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
 import CalendarExportButton from '../components/CalendarExport';
 import { useExecutionRead } from '../data/execution';
 import type { CalendarTask, CalendarView } from '../data/planning';
@@ -112,26 +117,28 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
     <div className="page-content calendar-page">
       <div className="calendar-toolbar">
         <div className="calendar-month">
-          <button
+          <Button
             className="icon-button bordered"
             aria-label="Previous period"
             onClick={() => change(-1)}
           >
             <ChevronLeft size={17} />
-          </button>
+          </Button>
           <h2>
             {view === 'week'
               ? `${dateLabel(days[0])} – ${dateLabel(days[6])}`
               : dateLabel(anchor, { month: 'long', year: 'numeric' })}
           </h2>
-          <button
+          <Button
             className="icon-button bordered"
             aria-label="Next period"
             onClick={() => change(1)}
           >
             <ChevronRight size={17} />
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             onClick={() => {
               setAnchor(date);
@@ -139,10 +146,10 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             }}
           >
             Today
-          </button>
+          </Button>
         </div>
         <div className="segmented" role="group" aria-label="Calendar view">
-          <button
+          <Button
             aria-pressed={view === 'month'}
             className={view === 'month' ? 'active' : ''}
             onClick={() => {
@@ -151,8 +158,8 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             }}
           >
             Month
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={view === 'week'}
             className={view === 'week' ? 'active' : ''}
             onClick={() => {
@@ -161,42 +168,42 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
             }}
           >
             Week
-          </button>
+          </Button>
         </div>
       </div>
       <div className="calendar-filters">
-        <select
+        <NativeSelect
           aria-label="Calendar department"
           value={department}
           onChange={(e) => setDepartment(e.target.value)}
         >
-          <option value="">All departments</option>
+          <NativeSelectOption value="">All departments</NativeSelectOption>
           {data.departments.map((d) => (
-            <option key={d.id} value={d.id}>
+            <NativeSelectOption key={d.id} value={d.id}>
               {d.name}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-        <select
+        </NativeSelect>
+        <NativeSelect
           aria-label="Calendar owner"
           value={owner}
           onChange={(e) => setOwner(e.target.value)}
         >
-          <option value="">All owners</option>
+          <NativeSelectOption value="">All owners</NativeSelectOption>
           {data.people.map((p) => (
-            <option key={p.id} value={p.id}>
+            <NativeSelectOption key={p.id} value={p.id}>
               {p.name}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-        <label className="check-field">
-          <input
+        </NativeSelect>
+        <Label className="check-field">
+          <Input
             type="checkbox"
             checked={openOnly}
             onChange={(e) => setOpenOnly(e.target.checked)}
           />
           Open work only
-        </label>
+        </Label>
         <span className="timezone-note">Deadlines in {calendarZone}</span>
         <CalendarExportButton
           path={'/planning/calendar?' + calendarQuery}
@@ -233,17 +240,17 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                 )}
                 key={day}
               >
-                <button
+                <Button
                   className="calendar-day-number"
                   aria-label={`${dateLabel(day, { weekday: 'long', day: 'numeric', month: 'long' })}, ${complete ? work.length + ' tasks' : 'checking current calendar'}`}
                   onClick={() => setSelected(day)}
                 >
                   {Number(day.slice(-2))}
                   {work.length > 0 && <span className="mobile-task-count">{work.length}</span>}
-                </button>
+                </Button>
                 <div className="calendar-day-tasks">
                   {work.slice(0, view === 'week' ? 8 : 2).map((t) => (
-                    <button
+                    <Button
                       className={cx(
                         'calendar-task',
                         isOverdue(t, date) && 'late',
@@ -255,12 +262,12 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                     >
                       <span />
                       {t.title}
-                    </button>
+                    </Button>
                   ))}
                   {work.length > (view === 'week' ? 8 : 2) && (
-                    <button className="calendar-more" onClick={() => setSelected(day)}>
+                    <Button className="calendar-more" onClick={() => setSelected(day)}>
                       +{work.length - (view === 'week' ? 8 : 2)} more
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>
@@ -279,17 +286,17 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         </div>
         <CalendarDays size={18} />
       </div>
-      <div className="panel">
+      <Card className="panel">
         {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}
         {!complete && agenda.error && (
-          <button
+          <Button
             className="button button-secondary calendar-retry"
             onClick={() => void agenda.retry()}
           >
             Retry current calendar range
-          </button>
+          </Button>
         )}
-      </div>
+      </Card>
       <PlanningView key={first} from={first} to={days[days.length - 1]} onTask={onTask} compact />
     </div>
   );

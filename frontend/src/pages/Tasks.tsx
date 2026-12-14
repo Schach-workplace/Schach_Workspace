@@ -1,3 +1,16 @@
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { Card } from '@/components/ui/card';
 import ExecutionRecovery from '../components/ExecutionRecovery';
 import { emptyTaskFilters, filterTaskList } from '../../../shared/taskFilters';
 import CompletedTaskStatusDialog from '../components/CompletedTaskStatusDialog';
@@ -89,26 +102,26 @@ export function TaskTable({
     />
   ) : (
     <div className="table-scroll">
-      <table className={cx('task-table', compact && 'compact-table')}>
-        <thead>
-          <tr>
-            <th>Task</th>
-            <th>Status</th>
-            <th>Owner</th>
-            <th>Due date</th>
+      <Table className={cx('task-table', compact && 'compact-table')}>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Task</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Owner</TableHead>
+            <TableHead>Due date</TableHead>
             {!compact && (
               <>
-                <th>Priority</th>
-                <th>Progress</th>
+                <TableHead>Priority</TableHead>
+                <TableHead>Progress</TableHead>
               </>
             )}
-          </tr>
-        </thead>
-        <tbody>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {tasks.map((t) => (
-            <tr key={t.id}>
-              <td className="task-name-cell">
-                <button className="task-open" onClick={() => onTask(t.id)}>
+            <TableRow key={t.id}>
+              <TableCell className="task-name-cell">
+                <Button className="task-open" onClick={() => onTask(t.id)}>
                   <span className={cx('task-check', t.status === 'done' && 'completed')}>
                     {t.status === 'done' && <Check size={11} />}
                   </span>
@@ -122,29 +135,29 @@ export function TaskTable({
                         'Independent task'}
                     </span>
                   </span>
-                </button>
-              </td>
-              <td data-label="Status">
+                </Button>
+              </TableCell>
+              <TableCell data-label="Status">
                 <StatusBadge status={t.status} />
-              </td>
-              <td data-label="Owner">
+              </TableCell>
+              <TableCell data-label="Owner">
                 <span className="person-cell">
                   <Avatar person={data.people.find((p) => p.id === t.ownerId)} size="xs" />
                   <span>{personName(data, t.ownerId).split(' ')[0]}</span>
                 </span>
-              </td>
-              <td data-label="Due date">
+              </TableCell>
+              <TableCell data-label="Due date">
                 <span className={cx('due-date', isOverdue(t, date) && 'overdue')}>
                   <CalendarDays size={13} />
                   {t.dueDate === date ? 'Today' : dateLabel(t.dueDate)}
                 </span>
-              </td>
+              </TableCell>
               {!compact && (
                 <>
-                  <td data-label="Priority">
+                  <TableCell data-label="Priority">
                     <PriorityBadge priority={t.priority} />
-                  </td>
-                  <td data-label="Progress">
+                  </TableCell>
+                  <TableCell data-label="Progress">
                     <div className="table-progress">
                       <ProgressBar
                         value={t.progress}
@@ -152,13 +165,13 @@ export function TaskTable({
                       />
                       <span>{t.progress}%</span>
                     </div>
-                  </td>
+                  </TableCell>
                 </>
               )}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -258,46 +271,48 @@ export default function TasksPage({
             </p>
           </div>
           <div className="my-stats">
-            <button
+            <Button
               onClick={() => setFilters({ ...emptyFilters, ownerId: data.me.id, status: 'open' })}
             >
               <b>{own.filter(isOpen).length}</b>
               <span>Open tasks</span>
-            </button>
-            <button
+            </Button>
+            <Button
               onClick={() => setFilters({ ...emptyFilters, ownerId: data.me.id, due: 'today' })}
             >
               <b>{own.filter((t) => isOpen(t) && t.dueDate === date).length}</b>
               <span>Due today</span>
-            </button>
-            <button onClick={() => setFilters({ ...emptyFilters, status: 'in_review' })}>
+            </Button>
+            <Button onClick={() => setFilters({ ...emptyFilters, status: 'in_review' })}>
               <b>{source.filter((t) => t.status === 'in_review').length}</b>
               <span>In review</span>
-            </button>
+            </Button>
           </div>
         </div>
       )}
       <div className="task-toolbar">
         <div className="segmented" role="group" aria-label="Task view">
-          <button
+          <Button
             aria-pressed={layout === 'list'}
             onClick={() => setLayout('list')}
             className={layout === 'list' ? 'active' : ''}
           >
             <List size={16} />
             List
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={layout === 'board'}
             onClick={() => setLayout('board')}
             className={layout === 'board' ? 'active' : ''}
           >
             <LayoutGrid size={15} />
             Board
-          </button>
+          </Button>
         </div>
         <div className="toolbar-actions">
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             onClick={() => {
               downloadText(`schach-tasks-${date}.csv`, exportTasksCSV(shown, data));
@@ -306,10 +321,12 @@ export default function TasksPage({
           >
             <ArrowDownToLine size={15} />
             <span className="hide-small">Export</span>
-          </button>
+          </Button>
           {data.me.role !== 'viewer' && (
             <>
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={() => {
                   setImportError('');
@@ -319,11 +336,16 @@ export default function TasksPage({
               >
                 <ArrowUpFromLine size={15} />
                 <span className="hide-small">Import CSV</span>
-              </button>
-              <button className="button button-primary" onClick={() => onTask('new')}>
+              </Button>
+              <Button
+                variant="default"
+                size="workspace"
+                className="button button-primary"
+                onClick={() => onTask('new')}
+              >
                 <Plus size={15} />
                 New task
-              </button>
+              </Button>
             </>
           )}
         </div>
@@ -332,39 +354,39 @@ export default function TasksPage({
         <div className="filters-main">
           <div className="search-input">
             <Search size={16} />
-            <input
+            <Input
               aria-label="Search tasks"
               placeholder="Search tasks, tags or ID…"
               value={filters.search}
               onChange={(e) => set('search', e.target.value)}
             />
           </div>
-          <select
+          <NativeSelect
             aria-label="Filter status"
             value={filters.status}
             onChange={(e) => set('status', e.target.value)}
           >
-            <option value="">All statuses</option>
-            <option value="open">Open tasks</option>
+            <NativeSelectOption value="">All statuses</NativeSelectOption>
+            <NativeSelectOption value="open">Open tasks</NativeSelectOption>
             {statuses.map((s) => (
-              <option key={s} value={s}>
+              <NativeSelectOption key={s} value={s}>
                 {statusLabel[s]}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="Filter department"
             value={filters.departmentId}
             onChange={(e) => set('departmentId', e.target.value)}
           >
-            <option value="">All departments</option>
+            <NativeSelectOption value="">All departments</NativeSelectOption>
             {data.departments.map((d) => (
-              <option key={d.id} value={d.id}>
+              <NativeSelectOption key={d.id} value={d.id}>
                 {d.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <button
+          </NativeSelect>
+          <Button
             className={cx('button button-secondary', expanded && 'is-selected')}
             onClick={() => setExpanded(!expanded)}
             aria-expanded={expanded}
@@ -372,66 +394,66 @@ export default function TasksPage({
             <Filter size={14} />
             Filters{filterCount > 0 && <span className="count-badge">{filterCount}</span>}
             <ChevronDown size={13} />
-          </button>
+          </Button>
         </div>
         {expanded && (
           <div className="filters-extra">
-            <select
+            <NativeSelect
               aria-label="Filter owner"
               value={filters.ownerId}
               onChange={(e) => set('ownerId', e.target.value)}
             >
-              <option value="">All owners</option>
+              <NativeSelectOption value="">All owners</NativeSelectOption>
               {data.people.map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-            <select
+            </NativeSelect>
+            <NativeSelect
               aria-label="Filter project"
               value={filters.projectId}
               onChange={(e) => set('projectId', e.target.value)}
             >
-              <option value="">All projects</option>
+              <NativeSelectOption value="">All projects</NativeSelectOption>
               {data.projects.map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-            <select
+            </NativeSelect>
+            <NativeSelect
               aria-label="Filter priority"
               value={filters.priority}
               onChange={(e) => set('priority', e.target.value)}
             >
-              <option value="">All priorities</option>
+              <NativeSelectOption value="">All priorities</NativeSelectOption>
               {['critical', 'high', 'medium', 'low'].map((p) => (
-                <option key={p} value={p}>
+                <NativeSelectOption key={p} value={p}>
                   {p[0].toUpperCase() + p.slice(1)}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-            <select
+            </NativeSelect>
+            <NativeSelect
               aria-label="Filter deadline"
               value={filters.due}
               onChange={(e) => set('due', e.target.value)}
             >
-              <option value="">All deadlines</option>
-              <option value="overdue">Overdue</option>
-              <option value="today">Due today</option>
-              <option value="soon">Due within 7 days</option>
-              <option value="none">No deadline</option>
-            </select>
+              <NativeSelectOption value="">All deadlines</NativeSelectOption>
+              <NativeSelectOption value="overdue">Overdue</NativeSelectOption>
+              <NativeSelectOption value="today">Due today</NativeSelectOption>
+              <NativeSelectOption value="soon">Due within 7 days</NativeSelectOption>
+              <NativeSelectOption value="none">No deadline</NativeSelectOption>
+            </NativeSelect>
           </div>
         )}
         {filterCount > 0 && (
           <div className="active-filters">
             <span>{shown.length} matching tasks</span>
-            <button onClick={() => setFilters(emptyFilters)}>
+            <Button onClick={() => setFilters(emptyFilters)}>
               <X size={12} />
               Clear filters
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -439,21 +461,25 @@ export default function TasksPage({
         <span>
           <strong>{shown.length}</strong> {mine ? 'personal' : 'total'} tasks
         </span>
-        <label>
+        <Label>
           Sort by{' '}
-          <select aria-label="Sort tasks" value={sort} onChange={(e) => setSort(e.target.value)}>
-            <option value="deadline">Deadline</option>
-            <option value="priority">Priority</option>
-            <option value="newest">Newest first</option>
-            <option value="title">Title</option>
-          </select>
-        </label>
+          <NativeSelect
+            aria-label="Sort tasks"
+            value={sort}
+            onChange={(e) => setSort(e.target.value)}
+          >
+            <NativeSelectOption value="deadline">Deadline</NativeSelectOption>
+            <NativeSelectOption value="priority">Priority</NativeSelectOption>
+            <NativeSelectOption value="newest">Newest first</NativeSelectOption>
+            <NativeSelectOption value="title">Title</NativeSelectOption>
+          </NativeSelect>
+        </Label>
       </div>
       <ErrorMessage error={moveError} />
       {layout === 'list' ? (
-        <div className="panel">
+        <Card className="panel">
           <TaskTable tasks={shown} data={data} onTask={onTask} />
-        </div>
+        </Card>
       ) : (
         <div className="board" aria-label="Task board">
           {statuses
@@ -480,7 +506,8 @@ export default function TasksPage({
                   </div>
                   <div className="board-cards">
                     {cards.map((t) => (
-                      <article
+                      <Card
+                        as="article"
                         className={cx('board-card', moving === t.id && 'is-moving')}
                         key={t.id}
                         draggable={canEditTask(data, t)}
@@ -493,9 +520,9 @@ export default function TasksPage({
                             <GripVertical size={13} />
                           </div>
                         </div>
-                        <button className="board-card-title" onClick={() => onTask(t.id)}>
+                        <Button className="board-card-title" onClick={() => onTask(t.id)}>
                           {t.title}
-                        </button>
+                        </Button>
                         <p>
                           {data.projects.find((p) => p.id === t.projectId)?.name ||
                             'Independent task'}
@@ -511,7 +538,7 @@ export default function TasksPage({
                           <Avatar size="xs" person={data.people.find((p) => p.id === t.ownerId)} />
                         </div>
                         {canEditTask(data, t) && (
-                          <select
+                          <NativeSelect
                             aria-label={`Move ${t.title} to status`}
                             className="board-move"
                             disabled={!!moving || store.saving}
@@ -519,13 +546,13 @@ export default function TasksPage({
                             onChange={(e) => move(t, e.target.value as TaskStatus)}
                           >
                             {statuses.map((s) => (
-                              <option key={s} value={s}>
+                              <NativeSelectOption key={s} value={s}>
                                 Move: {statusLabel[s]}
-                              </option>
+                              </NativeSelectOption>
                             ))}
-                          </select>
+                          </NativeSelect>
                         )}
-                      </article>
+                      </Card>
                     ))}
                     {cards.length === 0 && <div className="board-empty">No tasks</div>}
                   </div>
@@ -555,7 +582,7 @@ export default function TasksPage({
             <div>
               <h3>Start with the template</h3>
               <p>Use exact department and project names, and existing owner emails.</p>
-              <button
+              <Button
                 className="text-button"
                 onClick={() =>
                   downloadText('schach-task-template.csv', createTaskCSVTemplate(data))
@@ -563,7 +590,7 @@ export default function TasksPage({
               >
                 <ArrowDownToLine size={14} />
                 Download CSV template
-              </button>
+              </Button>
             </div>
           </div>
           <div className="import-steps">
@@ -571,15 +598,17 @@ export default function TasksPage({
             <div>
               <h3>Choose your completed CSV</h3>
               <p>The whole import is validated together. Failed rows are never partially added.</p>
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 disabled={!!business.attempt || importBusy}
                 onClick={() => fileRef.current?.click()}
               >
                 <ArrowUpFromLine size={14} />
                 Choose CSV
-              </button>
-              <input
+              </Button>
+              <Input
                 type="file"
                 ref={fileRef}
                 hidden
@@ -634,10 +663,17 @@ export default function TasksPage({
             }}
           />
           <div className="form-actions">
-            <button className="button button-secondary" onClick={() => setImportOpen(false)}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setImportOpen(false)}
+            >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={(!rows.length && !business.attempt) || store.saving || importBusy}
               onClick={async () => {
@@ -676,7 +712,7 @@ export default function TasksPage({
             >
               <Plus size={15} />
               Import {rows.length || ''} tasks
-            </button>
+            </Button>
           </div>
         </div>
       </Modal>

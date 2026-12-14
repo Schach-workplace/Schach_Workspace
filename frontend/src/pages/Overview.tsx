@@ -1,3 +1,14 @@
+import AcceptedWorkChart from '../components/AcceptedWorkChart';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import AttentionInbox from '../components/AttentionInbox';
 import { describeActivity } from '../../../shared/taskActivity';
 import { useState } from 'react';
@@ -106,7 +117,6 @@ export default function Overview({
           todayOf(t.completedAt, data.company.timezone) === day,
       ).length,
   );
-  const dailyMax = Math.max(2, ...completedDays);
   const totalAccepted = completedDays.reduce((a, b) => a + b, 0);
   const attentionCount = data.tasks.filter(
     (t) => isOverdue(t, date) || ['blocked', 'in_review'].includes(t.status),
@@ -183,7 +193,7 @@ export default function Overview({
         </span>
       </div>
       {canAdmin(data) && setup.some((item) => !item.done) && (
-        <section className="panel workspace-setup" aria-label="Company setup">
+        <Card as="section" className="panel workspace-setup" aria-label="Company setup">
           <div>
             <span className="eyebrow">YOUR COMPANY ENVIRONMENT</span>
             <h2>Put the foundations in place.</h2>
@@ -194,7 +204,7 @@ export default function Overview({
           </div>
           <div className="setup-actions">
             {setup.map((item) => (
-              <button
+              <Button
                 key={item.label}
                 className={item.done ? 'setup-step completed' : 'setup-step'}
                 onClick={() => onNavigate(item.view)}
@@ -202,14 +212,14 @@ export default function Overview({
                 {item.done ? <Check size={17} /> : <Plus size={17} />}
                 <span>{item.label}</span>
                 <ArrowRight size={15} />
-              </button>
+              </Button>
             ))}
           </div>
-        </section>
+        </Card>
       )}
       <div className="metric-grid">
         {cards.map((c) => (
-          <button className={`metric-card metric-${c.className}`} key={c.title} onClick={c.action}>
+          <Button className={`metric-card metric-${c.className}`} key={c.title} onClick={c.action}>
             <div className="metric-card-label">
               <span>{c.title}</span>
               <c.icon size={17} />
@@ -219,11 +229,11 @@ export default function Overview({
               <ArrowUpRight size={20} />
             </div>
             <p>{c.detail}</p>
-          </button>
+          </Button>
         ))}
       </div>
       {['company', 'department'].includes(data.financeScope) && (
-        <section className="panel finance-overview-strip" aria-label="Financial overview">
+        <Card as="section" className="panel finance-overview-strip" aria-label="Financial overview">
           <div className="finance-overview-title">
             <Wallet size={20} />
             <div>
@@ -245,10 +255,10 @@ export default function Overview({
             <span>Awaiting approval</span>
             <strong>{formatMoney(finance.pendingMinor, data.company.currency)}</strong>
           </div>
-          <button className="text-button" onClick={() => onNavigate('finance')}>
+          <Button className="text-button" onClick={() => onNavigate('finance')}>
             Open finance <ArrowRight size={15} />
-          </button>
-        </section>
+          </Button>
+        </Card>
       )}
       <AttentionInbox
         key={data.company.id + ':' + data.me.id}
@@ -257,7 +267,7 @@ export default function Overview({
         onExpense={onExpense ?? (() => onNavigate('finance'))}
       />
       <div className="overview-main-grid">
-        <section className="panel attention-panel">
+        <Card as="section" className="panel attention-panel">
           <SectionHeader
             title="Needs your attention"
             subtitle={`${attentionCount} distinct tasks need a decision, support or a new plan.`}
@@ -285,7 +295,7 @@ export default function Overview({
               { id: 'review', name: 'To review', count: review.length },
               { id: 'soon', name: 'Due soon', count: soon.length },
             ].map((t) => (
-              <button
+              <Button
                 key={t.id}
                 aria-pressed={focus === t.id}
                 className={focus === t.id ? 'active' : ''}
@@ -293,12 +303,12 @@ export default function Overview({
               >
                 {t.name}
                 <span>{t.count}</span>
-              </button>
+              </Button>
             ))}
           </div>
           <TaskTable compact tasks={focusRows.slice(0, 5)} data={data} onTask={onTask} />
           {focusRows.length > 5 && (
-            <button
+            <Button
               className="panel-footer-link"
               onClick={() =>
                 onNavigate(
@@ -313,10 +323,10 @@ export default function Overview({
             >
               See {focusRows.length - 5} more tasks
               <ArrowRight size={14} />
-            </button>
+            </Button>
           )}
-        </section>
-        <section className="panel delivery-panel">
+        </Card>
+        <Card as="section" className="panel delivery-panel">
           <SectionHeader title="Delivery pulse" subtitle="Accepted work · last 7 days" />
           <div className="pulse-total">
             <strong>{totalAccepted}</strong>
@@ -330,58 +340,41 @@ export default function Overview({
           {totalAccepted === 0 && (
             <p className="chart-empty-note">No work was accepted in the last seven days.</p>
           )}
-          <div
+          <AcceptedWorkChart
+            data={days.map((date, index) => ({ date, count: completedDays[index] }))}
+            label={`Accepted tasks in the last seven days: ${totalAccepted} total`}
             className="bar-chart"
-            aria-label={`Accepted tasks in the last seven days: ${totalAccepted} total`}
-            role="img"
-          >
-            {days.map((day, i) => (
-              <div className="bar-column" key={day}>
-                <div className="bar-area">
-                  <span className="bar-count">{completedDays[i]}</span>
-                  <div
-                    className={i === 6 ? 'chart-bar current' : 'chart-bar'}
-                    style={{ height: `${(completedDays[i] / dailyMax) * 100}%` }}
-                  />
-                </div>
-                <span>
-                  {new Date(`${day}T12:00:00Z`)
-                    .toLocaleDateString('en', { weekday: 'short', timeZone: 'UTC' })
-                    .slice(0, 1)}
-                </span>
-              </div>
-            ))}
-          </div>
+          />
           <div className="pulse-footer">
             <span>
               <i className="legend-dot orange" />
               Accepted tasks
             </span>
-            <button className="text-button" onClick={() => onNavigate('reports')}>
+            <Button className="text-button" onClick={() => onNavigate('reports')}>
               Open reports
               <ArrowUpRight size={14} />
-            </button>
+            </Button>
           </div>
-        </section>
+        </Card>
       </div>
       <div className="overview-lower-grid">
-        <section className="panel departments-panel">
+        <Card as="section" className="panel departments-panel">
           <SectionHeader
             title="Across departments"
             subtitle="A shared picture of delivery, without individual scores."
             action={<LinkButton onClick={() => onNavigate('people')}>People</LinkButton>}
           />
           <div className="table-scroll">
-            <table className="department-table">
-              <thead>
-                <tr>
-                  <th>Department</th>
-                  <th>Open</th>
-                  <th>Overdue</th>
-                  <th>Completion</th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table className="department-table">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Department</TableHead>
+                  <TableHead>Open</TableHead>
+                  <TableHead>Overdue</TableHead>
+                  <TableHead>Completion</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {data.departments.map((d) => {
                   const tasks = data.tasks.filter(
                     (t) => t.departmentId === d.id && t.status !== 'cancelled',
@@ -389,9 +382,9 @@ export default function Overview({
                   const done = tasks.filter((t) => t.status === 'done').length;
                   const late = tasks.filter((t) => isOverdue(t, date)).length;
                   return (
-                    <tr key={d.id}>
-                      <td>
-                        <button
+                    <TableRow key={d.id}>
+                      <TableCell>
+                        <Button
                           className="department-link"
                           onClick={() => onNavigate('tasks', { departmentId: d.id })}
                         >
@@ -411,32 +404,32 @@ export default function Overview({
                               people
                             </span>
                           </div>
-                        </button>
-                      </td>
-                      <td>{tasks.filter(isOpen).length}</td>
-                      <td>
-                        <button
+                        </Button>
+                      </TableCell>
+                      <TableCell>{tasks.filter(isOpen).length}</TableCell>
+                      <TableCell>
+                        <Button
                           className={late ? 'number-alert' : 'number-muted'}
                           onClick={() =>
                             onNavigate('tasks', { departmentId: d.id, due: 'overdue' })
                           }
                         >
                           {late}
-                        </button>
-                      </td>
-                      <td>
+                        </Button>
+                      </TableCell>
+                      <TableCell>
                         <div className="department-progress">
                           <ProgressBar value={percent(done, tasks.length)} color="slate" />
                           <span>
                             {done}/{tasks.length}
                           </span>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           {data.departments.length === 0 && (
             <EmptyState
@@ -444,8 +437,8 @@ export default function Overview({
               description="Add departments in People to group work and ownership."
             />
           )}
-        </section>
-        <section className="panel project-health-panel">
+        </Card>
+        <Card as="section" className="panel project-health-panel">
           <SectionHeader
             title="Project health"
             subtitle={`${activeProjects.length} active initiatives`}
@@ -459,7 +452,7 @@ export default function Overview({
               const risk = tasks.filter((t) => t.status === 'blocked' || isOverdue(t, date)).length;
               const done = tasks.filter((t) => t.status === 'done').length;
               return (
-                <button className="health-project" key={p.id} onClick={() => onProject(p.id)}>
+                <Button className="health-project" key={p.id} onClick={() => onProject(p.id)}>
                   <div className="health-title">
                     <span
                       className="project-square"
@@ -486,7 +479,7 @@ export default function Overview({
                     </span>
                     <Avatar person={data.people.find((v) => v.id === p.ownerId)} size="xs" />
                   </div>
-                </button>
+                </Button>
               );
             })}
             {activeProjects.length === 0 && (
@@ -496,10 +489,10 @@ export default function Overview({
               />
             )}
           </div>
-        </section>
+        </Card>
       </div>
       <div className="overview-bottom-grid">
-        <section className="panel activity-panel">
+        <Card as="section" className="panel activity-panel">
           <SectionHeader title="Latest activity" subtitle="A record of the work moving forward." />
           <div className="activity-preview">
             {data.activities
@@ -528,20 +521,20 @@ export default function Overview({
                     </div>
                   );
                 return (
-                  <button
+                  <Button
                     key={a.id}
                     className="activity-preview-row"
                     onClick={() => (a.taskId ? onTask(a.taskId) : onNavigate(target!))}
                   >
                     {content}
-                  </button>
+                  </Button>
                 );
               })}
             {data.activities.length === 0 && (
               <p className="panel-empty-note">Your team's updates will appear here.</p>
             )}
           </div>
-        </section>
+        </Card>
         <section className="plan-callout">
           <div className="callout-icon">
             <Target size={22} />
@@ -551,10 +544,10 @@ export default function Overview({
           <p>
             {data.goals.length} company goals connect day-to-day work with the results that matter.
           </p>
-          <button className="button button-dark" onClick={() => onNavigate('goals')}>
+          <Button className="button button-dark" onClick={() => onNavigate('goals')}>
             Explore goals
             <ArrowRight size={15} />
-          </button>
+          </Button>
         </section>
       </div>
     </div>

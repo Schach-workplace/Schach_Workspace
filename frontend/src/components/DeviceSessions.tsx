@@ -1,3 +1,6 @@
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { useEffect, useState } from 'react';
 import { request } from '../data/api';
 import { MonitorSmartphone } from 'lucide-react';
@@ -64,7 +67,7 @@ export default function DeviceSessions() {
     }
   }
   return (
-    <section className="panel settings-section security-panel">
+    <Card as="section" className="panel settings-section security-panel">
       <div className="section-header">
         <div>
           <h2>Registered devices</h2>
@@ -79,9 +82,9 @@ export default function DeviceSessions() {
         {loadError ? (
           <div className="security-alert" role="alert">
             <p>Registered devices could not be loaded. {loadError}</p>
-            <button className="button button-secondary button-small" onClick={load}>
+            <Button className="button button-secondary button-small" onClick={load}>
               Retry
-            </button>
+            </Button>
           </div>
         ) : !devices ? (
           <p className="security-muted" role="status">
@@ -99,23 +102,25 @@ export default function DeviceSessions() {
                 <div className="device-main">
                   <strong>
                     {d.name} · {d.platform}
-                    {d.id === thisBrowser && <span className="pill pill-orange">This browser</span>}
+                    {d.id === thisBrowser && (
+                      <Badge className="pill pill-orange">This browser</Badge>
+                    )}
                   </strong>
                   <span>
-                    <span className={d.active ? 'pill pill-green' : 'pill pill-slate'}>
+                    <Badge className={d.active ? 'pill pill-green' : 'pill pill-slate'}>
                       {d.active ? 'Active' : 'Revoked'}
-                    </span>
+                    </Badge>
                     {d.lastSeenAt && <>Last seen {new Date(d.lastSeenAt).toLocaleString()}</>}
                   </span>
                 </div>
                 {d.active && (
-                  <button
+                  <Button
                     className="button button-secondary button-small"
                     disabled={!!busy}
                     onClick={() => void revoke(d)}
                   >
                     {busy === d.id ? 'Revoking…' : 'Revoke device session'}
-                  </button>
+                  </Button>
                 )}
               </li>
             ))}
@@ -127,6 +132,6 @@ export default function DeviceSessions() {
           </p>
         )}
       </div>
-    </section>
+    </Card>
   );
 }

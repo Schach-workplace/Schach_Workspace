@@ -1,4 +1,5 @@
-import * as Dialog from '@radix-ui/react-dialog';
+import { Button } from '@/components/ui/button';
+import * as Dialog from '@/components/ui/dialog';
 import {
   createContext,
   useCallback,
@@ -68,11 +69,11 @@ export function ConfirmationProvider({ children, scope }: { children: ReactNode;
   return (
     <ConfirmationContext.Provider value={confirm}>
       {children}
-      <Dialog.Root open={!!request} onOpenChange={(open) => !open && finish(false)}>
-        <Dialog.Portal>
-          <Dialog.Overlay className="dialog-overlay confirmation-overlay" />
+      <Dialog.Dialog open={!!request} onOpenChange={(open) => !open && finish(false)}>
+        <Dialog.DialogPortal>
+          <Dialog.DialogOverlay className="dialog-overlay confirmation-overlay" />
           {request && (
-            <Dialog.Content
+            <Dialog.DialogSurface
               role="alertdialog"
               className="dialog-content confirmation-dialog"
               onInteractOutside={(event) => event.preventDefault()}
@@ -87,27 +88,35 @@ export function ConfirmationProvider({ children, scope }: { children: ReactNode;
             >
               <div className="dialog-header">
                 <div>
-                  <Dialog.Title>{request.title}</Dialog.Title>
-                  <Dialog.Description>{request.description}</Dialog.Description>
+                  <Dialog.DialogTitle>{request.title}</Dialog.DialogTitle>
+                  <Dialog.DialogDescription>{request.description}</Dialog.DialogDescription>
                 </div>
               </div>
               <div className="confirmation-actions">
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   ref={cancelButton}
                   type="button"
                   className="button button-secondary"
                   onClick={() => finish(false)}
                 >
                   Cancel
-                </button>
-                <button type="button" className="button button-danger" onClick={() => finish(true)}>
+                </Button>
+                <Button
+                  variant="destructive"
+                  size="workspace"
+                  type="button"
+                  className="button button-danger"
+                  onClick={() => finish(true)}
+                >
                   {request.confirmLabel}
-                </button>
+                </Button>
               </div>
-            </Dialog.Content>
+            </Dialog.DialogSurface>
           )}
-        </Dialog.Portal>
-      </Dialog.Root>
+        </Dialog.DialogPortal>
+      </Dialog.Dialog>
     </ConfirmationContext.Provider>
   );
 }

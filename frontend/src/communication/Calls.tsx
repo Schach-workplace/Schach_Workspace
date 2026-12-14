@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
 import {
   LiveKitRoom,
@@ -40,8 +41,16 @@ function VideoStage() {
 function CallVideoTile() {
   const track = useTrackRefContext();
   const muted = useIsMuted(track);
-  if (!track.participant.isLocal && track.source === Track.Source.Camera && (muted || !isTrackReference(track))) {
-    return <div className="lk-participant-tile connect-call-camera-off"><span role="status">Their camera is off</span></div>;
+  if (
+    !track.participant.isLocal &&
+    track.source === Track.Source.Camera &&
+    (muted || !isTrackReference(track))
+  ) {
+    return (
+      <div className="lk-participant-tile connect-call-camera-off">
+        <span role="status">Their camera is off</span>
+      </div>
+    );
   }
   return <ParticipantTile />;
 }
@@ -58,9 +67,12 @@ export default function Calls({
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
 }) {
   const userId = useSignedInUserId();
-  const [connection, setConnection] = useState<{ token: string; url: string; call: Call; canEnd?: boolean } | null>(
-    null,
-  );
+  const [connection, setConnection] = useState<{
+    token: string;
+    url: string;
+    call: Call;
+    canEnd?: boolean;
+  } | null>(null);
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
   const [available, setAvailable] = useState<Call[]>([]);
@@ -134,8 +146,10 @@ export default function Calls({
     setEnding(true);
     setError('');
     try {
-      await command(`/calls/${connection.call.id}/end`, { expectedVersion: connection.call.version });
-      setConnection((current) => current?.call.id === connection.call.id ? null : current);
+      await command(`/calls/${connection.call.id}/end`, {
+        expectedVersion: connection.call.version,
+      });
+      setConnection((current) => (current?.call.id === connection.call.id ? null : current));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -165,7 +179,9 @@ export default function Calls({
             className="connect-call-room"
             onConnected={() => setConnected(true)}
             onDisconnected={() => {
-              setConnection((current) => current?.call.id === connection.call.id ? null : current);
+              setConnection((current) =>
+                current?.call.id === connection.call.id ? null : current,
+              );
               void load().catch((e) => setError(e.message));
             }}
             onError={(e) => setError(e.message)}
@@ -175,28 +191,49 @@ export default function Calls({
               <VideoStage />
             ) : (
               <div className="connect-call-audio">
-                <span className="connect-call-avatar" aria-hidden="true"><Phone size={32} /></span>
+                <span className="connect-call-avatar" aria-hidden="true">
+                  <Phone size={32} />
+                </span>
               </div>
             )}
             <ControlBar
               variation="minimal"
-              controls={{ microphone: true, camera: video, screenShare: video, chat: false, leave: false }}
+              controls={{
+                microphone: true,
+                camera: video,
+                screenShare: video,
+                chat: false,
+                leave: false,
+              }}
             />
           </LiveKitRoom>
           <footer className="connect-call-footer">
             <div className="connect-call-status">
               <span role="status">{connected ? 'Connected' : 'Connecting…'}</span>
               <span>Recording off</span>
-              {!!error && <p role="alert" className="connect-error">{error}</p>}
+              {!!error && (
+                <p role="alert" className="connect-error">
+                  {error}
+                </p>
+              )}
             </div>
             <div className="connect-call-exit">
-              <button className="button button-secondary" onClick={() => setConnection(null)}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => setConnection(null)}
+              >
                 Leave call
-              </button>
+              </Button>
               {canEnd && (
-                <button className="button button-secondary connect-danger" disabled={ending} onClick={() => void endCall()}>
+                <Button
+                  className="button button-secondary connect-danger"
+                  disabled={ending}
+                  onClick={() => void endCall()}
+                >
                   {ending ? 'Ending call…' : 'End call for everyone'}
-                </button>
+                </Button>
               )}
             </div>
           </footer>
@@ -204,37 +241,37 @@ export default function Calls({
       ) : (
         <div className="connect-call-actions">
           {attempt.current ? (
-            <button
+            <Button
               className="button button-secondary button-small"
               disabled={busy}
               onClick={() => void start(attempt.current!.kind)}
             >
               Retry same call
-            </button>
+            </Button>
           ) : (
             <>
-              <button
+              <Button
                 className="button button-secondary button-small"
                 disabled={busy}
                 onClick={() => void start('audio')}
               >
                 <Phone size={14} aria-hidden="true" />
                 Start audio call
-              </button>
-              <button
+              </Button>
+              <Button
                 className="button button-secondary button-small"
                 disabled={busy}
                 onClick={() => void start('video')}
               >
                 <Video size={14} aria-hidden="true" />
                 Start video call
-              </button>
+              </Button>
             </>
           )}
           {available
             .filter((c) => c.state === 'active')
             .map((c) => (
-              <button
+              <Button
                 className="button button-primary button-small"
                 disabled={busy}
                 key={c.id}
@@ -242,7 +279,7 @@ export default function Calls({
               >
                 <CircleDot size={14} aria-hidden="true" />
                 Join {c.kind} call
-              </button>
+              </Button>
             ))}
         </div>
       )}

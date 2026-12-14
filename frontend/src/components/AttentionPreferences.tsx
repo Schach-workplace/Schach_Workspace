@@ -1,3 +1,10 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useEffect, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { request } from '../data/api';
@@ -69,7 +76,7 @@ export default function AttentionPreferences() {
     }
   }
   return (
-    <section className="panel settings-section pref-panel">
+    <Card as="section" className="panel settings-section pref-panel">
       <div className="section-header">
         <div>
           <h2>Attention delivery preferences</h2>
@@ -86,7 +93,8 @@ export default function AttentionPreferences() {
           </p>
         )}
         {pref && (
-          <form
+          <FieldGroup
+            as="form"
             className="pref-form"
             onSubmit={(e) => {
               e.preventDefault();
@@ -99,19 +107,19 @@ export default function AttentionPreferences() {
                 <p>Reminders are delivered only on these days and hours.</p>
               </div>
               <div className="pref-group-controls">
-                <label className="pref-toggle">
-                  <input
+                <Label className="pref-toggle">
+                  <Input
                     type="checkbox"
                     checked={pref.workingHoursEnabled}
                     disabled={busy}
                     onChange={(e) => update({ workingHoursEnabled: e.target.checked })}
                   />
                   Enable working hours
-                </label>
+                </Label>
                 {pref.workingHoursEnabled && (
                   <>
-                    <fieldset className="pref-days">
-                      <legend>Working weekdays</legend>
+                    <FieldSet className="pref-days">
+                      <FieldLegend>Working weekdays</FieldLegend>
                       {[
                         'Monday',
                         'Tuesday',
@@ -121,8 +129,8 @@ export default function AttentionPreferences() {
                         'Saturday',
                         'Sunday',
                       ].map((day, i) => (
-                        <label key={day}>
-                          <input
+                        <Label key={day}>
+                          <Input
                             type="checkbox"
                             checked={pref.workingDays.includes(i + 1)}
                             disabled={busy}
@@ -135,12 +143,12 @@ export default function AttentionPreferences() {
                             }
                           />
                           {day}
-                        </label>
+                        </Label>
                       ))}
-                    </fieldset>
+                    </FieldSet>
                     <div className="pref-pair">
                       <Field label="Working hours start">
-                        <input
+                        <Input
                           aria-label="Working hours start"
                           type="time"
                           value={pref.workingStart}
@@ -149,7 +157,7 @@ export default function AttentionPreferences() {
                         />
                       </Field>
                       <Field label="Working hours end">
-                        <input
+                        <Input
                           aria-label="Working hours end"
                           type="time"
                           value={pref.workingEnd}
@@ -170,7 +178,7 @@ export default function AttentionPreferences() {
               <div className="pref-group-controls">
                 <div className="pref-pair">
                   <Field label="Quiet hours start">
-                    <input
+                    <Input
                       aria-label="Quiet hours start"
                       type="time"
                       value={pref.quietStart}
@@ -179,7 +187,7 @@ export default function AttentionPreferences() {
                     />
                   </Field>
                   <Field label="Quiet hours end">
-                    <input
+                    <Input
                       aria-label="Quiet hours end"
                       type="time"
                       value={pref.quietEnd}
@@ -188,14 +196,14 @@ export default function AttentionPreferences() {
                     />
                   </Field>
                 </div>
-                <button
+                <Button
                   type="button"
                   className="button button-secondary button-small pref-clear"
                   disabled={busy || (!pref.quietStart && !pref.quietEnd)}
                   onClick={() => update({ quietStart: '', quietEnd: '' })}
                 >
                   Disable quiet hours
-                </button>
+                </Button>
               </div>
             </div>
             <div className="pref-group">
@@ -204,20 +212,20 @@ export default function AttentionPreferences() {
                 <p>Send items still open after a delay to a colleague.</p>
               </div>
               <div className="pref-group-controls">
-                <label className="pref-toggle">
-                  <input
+                <Label className="pref-toggle">
+                  <Input
                     type="checkbox"
                     checked={pref.escalationEnabled}
                     disabled={busy}
                     onChange={(e) => update({ escalationEnabled: e.target.checked })}
                   />
                   Enable escalation
-                </label>
+                </Label>
                 {pref.escalationEnabled && (
                   <>
                     <div className="pref-pair">
                       <Field label="Escalation after minutes">
-                        <input
+                        <Input
                           aria-label="Escalation after minutes"
                           type="number"
                           min={1}
@@ -230,21 +238,21 @@ export default function AttentionPreferences() {
                         />
                       </Field>
                       <Field label="Escalation recipient">
-                        <select
+                        <NativeSelect
                           aria-label="Escalation recipient"
                           value={pref.escalationUserId}
                           disabled={busy}
                           onChange={(e) => update({ escalationUserId: e.target.value })}
                         >
-                          <option value="">Choose a person</option>
+                          <NativeSelectOption value="">Choose a person</NativeSelectOption>
                           {store.data?.people
                             .filter((p) => p.active && p.id !== user)
                             .map((p) => (
-                              <option key={p.id} value={p.id}>
+                              <NativeSelectOption key={p.id} value={p.id}>
                                 {p.name}
-                              </option>
+                              </NativeSelectOption>
                             ))}
-                        </select>
+                        </NativeSelect>
                       </Field>
                     </div>
                     <p className="pref-note">
@@ -255,13 +263,19 @@ export default function AttentionPreferences() {
               </div>
             </div>
             <div className="form-actions">
-              <button className="button button-primary" disabled={busy} type="submit">
+              <Button
+                variant="default"
+                size="workspace"
+                className="button button-primary"
+                disabled={busy}
+                type="submit"
+              >
                 {busy ? 'Saving…' : 'Save attention preferences'}
-              </button>
+              </Button>
             </div>
-          </form>
+          </FieldGroup>
         )}
       </div>
-    </section>
+    </Card>
   );
 }

@@ -1,3 +1,7 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionInput } from '../data/executionInput';
@@ -45,24 +49,26 @@ export default function ExpenseReceiptAssistance({
           </div>
           <div className="finance-assist-form">
             <Field label="Reviewed extraction destination">
-              <select
+              <NativeSelect
                 disabled={!!extract.attempt || extract.busy}
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
               >
-                <option value="">Choose department</option>
+                <NativeSelectOption value="">Choose department</NativeSelectOption>
                 {w.data?.departments
                   .filter((d) => authority || d.id === w.data?.me.departmentId)
                   .map((d) => (
-                    <option key={d.id} value={d.id}>
+                    <NativeSelectOption key={d.id} value={d.id}>
                       {d.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
           <div className="finance-assist-actions">
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               aria-busy={assess.busy}
               disabled={assess.busy}
@@ -81,24 +87,26 @@ export default function ExpenseReceiptAssistance({
               }
             >
               Request clean assessment for extraction
-            </button>
+            </Button>
           </div>
           {done && (
             <p className="finance-assist-status" role="status">
               {done}
             </p>
           )}
-          <label className="check-field finance-assist-check">
-            <input
+          <Label className="check-field finance-assist-check">
+            <Input
               type="checkbox"
               checked={optIn}
               disabled={!!extract.attempt || extract.busy}
               onChange={(e) => setOptIn(e.target.checked)}
             />
             Use local extraction and review all candidates
-          </label>
+          </Label>
           <div className="finance-assist-actions">
-            <button
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               aria-busy={extract.busy}
               disabled={!optIn || !department || extract.busy}
@@ -127,7 +135,7 @@ export default function ExpenseReceiptAssistance({
               }
             >
               {extract.attempt ? 'Retry same extraction' : 'Extract assessed receipt'}
-            </button>
+            </Button>
           </div>
         </>
       )}

@@ -1,3 +1,11 @@
+import { Card } from '@/components/ui/card';
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionRead, useExecutionMutation } from '../data/execution';
@@ -47,9 +55,14 @@ function Home() {
           <p>Clear objectives, deliberate practice and constructive mentor feedback.</p>
         </div>
         {catalog.ready && w.data?.me.role !== 'viewer' && (
-          <button className="button button-primary" onClick={() => setCreating(true)}>
+          <Button
+            variant="default"
+            size="workspace"
+            className="button button-primary"
+            onClick={() => setCreating(true)}
+          >
             New development plan
-          </button>
+          </Button>
         )}
       </header>
       <aside className="development-notice">
@@ -69,13 +82,13 @@ function Home() {
       ) : (
         <>
           {list.error && <p role="alert">{list.error.message}</p>}
-          <button className="text-button" onClick={() => list.retry()}>
+          <Button className="text-button" onClick={() => list.retry()}>
             Refresh development plans
-          </button>
+          </Button>
           <div className="development-grid">
             {list.ready &&
               list.data?.plans.map((p) => (
-                <button
+                <Button
                   key={p.id}
                   className="development-card development-link"
                   onClick={() => setSelected(p.id)}
@@ -88,7 +101,7 @@ function Home() {
                     {p.careerRole} · {p.careerLevel}
                   </p>
                   <span>Open development plan →</span>
-                </button>
+                </Button>
               ))}
           </div>
           {list.ready && !list.data?.plans.length && (
@@ -140,9 +153,9 @@ function Detail({
   const canEdit = d?.canEdit && pilots.length > 0;
   return (
     <section>
-      <button className="text-button" onClick={onBack}>
+      <Button className="text-button" onClick={onBack}>
         ← Development plans
-      </button>
+      </Button>
       {!d ? (
         <p role="status">{q.error?.message || 'Checking current plan access…'}</p>
       ) : (
@@ -156,14 +169,24 @@ function Detail({
             </div>
             <div className="development-actions">
               {canEdit && (
-                <button className="button button-secondary" onClick={() => setEditing(true)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setEditing(true)}
+                >
                   Edit development plan
-                </button>
+                </Button>
               )}
               {d.canReview && (
-                <button className="button button-primary" onClick={() => setReviewing(true)}>
+                <Button
+                  variant="default"
+                  size="workspace"
+                  className="button button-primary"
+                  onClick={() => setReviewing(true)}
+                >
                   Add mentor feedback
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -192,7 +215,7 @@ function Detail({
           <h3>Mentor feedback</h3>
           {!d.reviews.length && <p>No mentor feedback yet.</p>}
           {d.reviews.map((r) => (
-            <article key={r.id} className="development-card">
+            <Card as="article" key={r.id} className="development-card">
               <p className="development-prose">{r.feedback}</p>
               <p>
                 <strong>Next step:</strong> {r.nextStep}
@@ -200,7 +223,7 @@ function Detail({
               <small>
                 Recorded at plan version {r.planVersion} · {r.createdAt}
               </small>
-            </article>
+            </Card>
           ))}
           {editing && canEdit && (
             <Editor
@@ -307,7 +330,8 @@ function Editor({
       description="Review the plan and audience before saving."
       wide
     >
-      <form
+      <FieldGroup
+        as="form"
         className="entity-form development-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -315,9 +339,9 @@ function Editor({
         }}
       >
         {!plan && (
-          <label>
+          <Label>
             Development pilot
-            <select
+            <NativeSelect
               value={shown.pilot}
               disabled={locked}
               onChange={(e) => {
@@ -327,48 +351,48 @@ function Editor({
               }}
             >
               {pilots.map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.label}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
         )}
-        <label>
+        <Label>
           Plan title
-          <input
+          <Input
             value={shown.title}
             disabled={locked}
             onChange={(e) => set('title', e.target.value)}
             maxLength={160}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Career role (does not grant permissions)
-          <input
+          <Input
             value={shown.careerRole}
             disabled={locked}
             onChange={(e) => set('careerRole', e.target.value)}
             maxLength={120}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Career level
-          <select
+          <NativeSelect
             value={shown.careerLevel}
             disabled={locked}
             onChange={(e) => set('careerLevel', e.target.value)}
           >
             {pilot.levels.map((l) => (
-              <option key={l}>{l}</option>
+              <NativeSelectOption key={l}>{l}</NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <fieldset disabled={locked}>
-          <legend>Development competencies</legend>
+          </NativeSelect>
+        </Label>
+        <FieldSet disabled={locked}>
+          <FieldLegend>Development competencies</FieldLegend>
           {pilot.competencies.map((c) => (
-            <label className="development-check" key={c.id}>
-              <input
+            <Label className="development-check" key={c.id}>
+              <Input
                 type="checkbox"
                 checked={shown.competencyIds.includes(c.id)}
                 onChange={() =>
@@ -381,22 +405,22 @@ function Editor({
                 }
               />
               {c.label}
-            </label>
+            </Label>
           ))}
-        </fieldset>
-        <label>
+        </FieldSet>
+        <Label>
           Development objective
-          <textarea
+          <Textarea
             value={shown.objective}
             disabled={locked}
             onChange={(e) => set('objective', e.target.value)}
             maxLength={4000}
           />
-        </label>
+        </Label>
         <p>Suggested learning: {pilot.suggestedLearning.join(' · ')}</p>
-        <label>
+        <Label>
           Learning actions (one per line)
-          <textarea
+          <Textarea
             value={action.attempt ? shown.learningActions.join('\n') : learning}
             disabled={locked}
             onChange={(e) => {
@@ -404,45 +428,45 @@ function Editor({
               setLearning(e.target.value);
             }}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Evidence note shared with your mentor
-          <textarea
+          <Textarea
             value={shown.evidenceNote}
             disabled={locked}
             onChange={(e) => set('evidenceNote', e.target.value)}
             maxLength={8000}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Development mentor
-          <select
+          <NativeSelect
             value={shown.mentorId}
             disabled={locked}
             onChange={(e) => set('mentorId', e.target.value)}
           >
-            <option value="">Only you</option>
+            <NativeSelectOption value="">Only you</NativeSelectOption>
             {w.data?.people
               .filter((p) => p.active && p.role !== 'viewer' && p.id !== w.session?.user.id)
               .map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
-        </label>
+          </NativeSelect>
+        </Label>
         {plan && (
-          <label>
+          <Label>
             Plan state
-            <select
+            <NativeSelect
               value={shown.state}
               disabled={locked}
               onChange={(e) => set('state', e.target.value)}
             >
-              <option value="active">Active</option>
-              <option value="archived">Archived</option>
-            </select>
-          </label>
+              <NativeSelectOption value="active">Active</NativeSelectOption>
+              <NativeSelectOption value="archived">Archived</NativeSelectOption>
+            </NativeSelect>
+          </Label>
         )}
         <aside className="development-notice">
           <strong>Plan audience: {mentor}</strong>
@@ -453,15 +477,15 @@ function Editor({
           </p>
         </aside>
         {!action.attempt && !staleDraft && (
-          <label className="development-check">
-            <input
+          <Label className="development-check">
+            <Input
               type="checkbox"
               checked={confirmed}
               disabled={action.busy}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
             I reviewed this plan and audience
-          </label>
+          </Label>
         )}
         {action.attempt && (
           <p role="status">
@@ -472,14 +496,18 @@ function Editor({
           <p role="status">A newer plan version is available. Review it before saving.</p>
         )}
         {(error || action.error) && <p role="alert">{error || action.error}</p>}
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={action.busy || staleDraft || (!confirmed && !action.attempt)}
         >
           {action.attempt ? 'Retry original plan submission' : 'Save development plan'}
-        </button>
+        </Button>
         {(action.attempt || staleDraft) && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             disabled={action.busy}
@@ -493,9 +521,9 @@ function Editor({
             {action.attempt
               ? 'Discard attempt and review current plan'
               : 'Discard draft and review latest plan'}
-          </button>
+          </Button>
         )}
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }
@@ -545,7 +573,8 @@ function Review({
         if (!action.busy) onClose();
       }}
     >
-      <form
+      <FieldGroup
+        as="form"
         className="development-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -570,34 +599,38 @@ function Review({
           Share constructive observations and a next step with the employee. This does not approve
           tasks, measure a business goal or change career or permission roles.
         </p>
-        <label>
+        <Label>
           Mentor observations
-          <textarea
+          <Textarea
             value={shown.feedback}
             disabled={action.busy || !!action.attempt}
             onChange={(e) => setDraft((d) => ({ ...d, feedback: e.target.value }))}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Next development step
-          <textarea
+          <Textarea
             value={shown.nextStep}
             disabled={action.busy || !!action.attempt}
             onChange={(e) => setDraft((d) => ({ ...d, nextStep: e.target.value }))}
           />
-        </label>
+        </Label>
         {staleDraft && (
           <p role="status">A newer plan version is available. Review it before leaving feedback.</p>
         )}
         {action.error && <p role="alert">{action.error}</p>}
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={action.busy || staleDraft || !shown.feedback.trim() || !shown.nextStep.trim()}
         >
           {action.attempt ? 'Retry original mentor feedback' : 'Publish mentor feedback'}
-        </button>
+        </Button>
         {(action.attempt || staleDraft) && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             disabled={action.busy}
@@ -609,9 +642,9 @@ function Review({
             {action.attempt
               ? 'Discard feedback attempt and review latest'
               : 'Discard feedback draft and review latest plan'}
-          </button>
+          </Button>
         )}
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }

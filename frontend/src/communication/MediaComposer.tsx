@@ -1,8 +1,16 @@
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { Camera, FileUp, Image as ImageIcon, Mic, Square } from 'lucide-react';
 import { communicationRequest } from './api';
 import { businessKey } from '../data/businessAttempts';
-import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from '../../../shared/communication/media';
+import {
+  attachmentKind,
+  attachmentTransferLabel,
+  type AttachmentTransfer,
+} from '../../../shared/communication/media';
 interface Pending {
   file: File;
   clientMessageId: string;
@@ -60,7 +68,11 @@ export default function MediaComposer({
     if (inFlight.current) return;
     inFlight.current = true;
     function stage(value: AttachmentTransfer['stage']) {
-      const update = { fileName: file.name, kind: attachmentKind(file.name, file.type), stage: value };
+      const update = {
+        fileName: file.name,
+        kind: attachmentKind(file.name, file.type),
+        stage: value,
+      };
       setTransfer(update);
       onTransfer?.(update);
     }
@@ -179,38 +191,60 @@ export default function MediaComposer({
   return (
     <div className="connect-media">
       <div className="connect-attachment-options">
-        <label className="connect-attach connect-camera">
+        <Label className="connect-attach connect-camera">
           <Camera size={19} aria-hidden="true" /> Take photo
-          <input type="file" capture="environment" accept="image/jpeg,image/png,image/webp"
-            aria-label="Take photo" disabled={pickerDisabled} onChange={pick} />
-        </label>
-        <label className="connect-attach">
+          <Input
+            type="file"
+            capture="environment"
+            accept="image/jpeg,image/png,image/webp"
+            aria-label="Take photo"
+            disabled={pickerDisabled}
+            onChange={pick}
+          />
+        </Label>
+        <Label className="connect-attach">
           <ImageIcon size={19} aria-hidden="true" /> Choose photo or video
-          <input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-            aria-label="Choose photo or video" disabled={pickerDisabled} onChange={pick} />
-        </label>
-        <label className="connect-attach">
+          <Input
+            type="file"
+            accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
+            aria-label="Choose photo or video"
+            disabled={pickerDisabled}
+            onChange={pick}
+          />
+        </Label>
+        <Label className="connect-attach">
           <FileUp size={19} aria-hidden="true" /> Choose file
-          <input type="file" aria-label="Attach media" disabled={pickerDisabled}
-            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.webm,.mp4,.m4a,.wav,.ogg,.mp3" onChange={pick} />
-        </label>
-        <button type="button" className="connect-attach"
+          <Input
+            type="file"
+            aria-label="Attach media"
+            disabled={pickerDisabled}
+            accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.csv,.webm,.mp4,.m4a,.wav,.ogg,.mp3"
+            onChange={pick}
+          />
+        </Label>
+        <Button
+          type="button"
+          className="connect-attach"
           disabled={disabled || busy || retry || !!preview}
           onClick={() => (recording ? recorder.current?.stop() : void record())}
         >
-          {recording ? <Square size={19} aria-hidden="true" /> : <Mic size={19} aria-hidden="true" />}
+          {recording ? (
+            <Square size={19} aria-hidden="true" />
+          ) : (
+            <Mic size={19} aria-hidden="true" />
+          )}
           {recording ? 'Stop recording' : 'Record voice note'}
-        </button>
+        </Button>
       </div>
       {recording && (
-        <button
+        <Button
           onClick={() => {
             discard.current = true;
             recorder.current?.stop();
           }}
         >
           Discard recording
-        </button>
+        </Button>
       )}
       {preview && (
         <div className="connect-attachment-preview">
@@ -226,21 +260,19 @@ export default function MediaComposer({
           {previewKind === 'image' && previewURL && (
             <img alt="Selected photo preview" src={previewURL} />
           )}
-          <button disabled={busy || disabled} onClick={() => void upload(preview)}>
-            {retry
-                ? 'Retry same media message'
-                : 'Send selected media'}
-          </button>
-          <button disabled={busy || retry} onClick={() => setPreview(null)}>
+          <Button disabled={busy || disabled} onClick={() => void upload(preview)}>
+            {retry ? 'Retry same media message' : 'Send selected media'}
+          </Button>
+          <Button disabled={busy || retry} onClick={() => setPreview(null)}>
             Cancel
-          </button>
+          </Button>
         </div>
       )}
       {transfer && (
         <div className="connect-media-transfer" role="status">
           <strong>{attachmentTransferLabel(transfer)}</strong>
           <small>{transfer.fileName}</small>
-          <progress aria-label={attachmentTransferLabel(transfer)} />
+          <Progress aria-label={attachmentTransferLabel(transfer)} />
         </div>
       )}
       {error && <p role="alert">{error}</p>}

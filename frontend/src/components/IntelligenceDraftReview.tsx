@@ -1,3 +1,8 @@
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { IntelligenceJob } from '../data/intelligence';
 import { expenseLabels } from '../../../shared/finance/labels';
@@ -259,7 +264,7 @@ export default function IntelligenceDraftReview({
               : 'Created work successfully.'}
           </p>
           {success.outcome === 'existing' && (
-            <button
+            <Button
               className="button"
               onClick={() =>
                 window.dispatchEvent(
@@ -268,147 +273,147 @@ export default function IntelligenceDraftReview({
               }
             >
               Open existing work
-            </button>
+            </Button>
           )}
         </div>
       ) : (
         <>
-          <label>
+          <Label>
             Reviewed title
-            <input
+            <Input
               aria-label="Reviewed intelligence title"
               value={resolved.title}
               onChange={(e) => write('title', e.target.value)}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Reviewed description
-            <textarea
+            <Textarea
               aria-label="Reviewed intelligence description"
               value={resolved.description}
               onChange={(e) => write('description', e.target.value)}
             />
-          </label>
+          </Label>
           {privateReview && (
             <Fragment key={JSON.stringify([scope, inspected.binding, retirement, sourceDenied])}>
-              <label>
+              <Label>
                 Source anchor
-                <select
+                <NativeSelect
                   aria-label="Source anchor"
                   value={authored.anchorMessageId}
                   disabled={!job}
                   onChange={(e) => write('anchorMessageId', e.target.value)}
                 >
-                  <option value="">Choose selected message</option>
+                  <NativeSelectOption value="">Choose selected message</NativeSelectOption>
                   {job?.publication?.sources.map((s, i) => (
-                    <option key={s.messageId} value={s.messageId}>
+                    <NativeSelectOption key={s.messageId} value={s.messageId}>
                       Selected message {i + 1} (revision {s.revision})
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>
-              </label>
+                </NativeSelect>
+              </Label>
               {kind === 'task' && (
-                <label>
+                <Label>
                   Instruction action
-                  <select
+                  <NativeSelect
                     aria-label="Instruction action"
                     value={authored.actionId}
                     disabled={!job || !actions.ready}
                     onChange={(e) => write('actionId', e.target.value)}
                   >
-                    <option value="">Choose supported action</option>
+                    <NativeSelectOption value="">Choose supported action</NativeSelectOption>
                     {actionOptions.map((a) => (
-                      <option key={a.id} value={a.id}>
+                      <NativeSelectOption key={a.id} value={a.id}>
                         {a.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                  </select>
-                </label>
+                  </NativeSelect>
+                </Label>
               )}
             </Fragment>
           )}
           {(['ownerId', 'reviewerId'] as const).map((key) => (
-            <label key={key}>
+            <Label key={key}>
               {key === 'ownerId' ? 'Owner' : 'Independent reviewer'}
-              <select
+              <NativeSelect
                 aria-label={key === 'ownerId' ? 'Intelligence owner' : 'Intelligence reviewer'}
                 value={authored[key]}
                 onChange={(e) => write(key, e.target.value)}
               >
-                <option value="">Choose explicitly</option>
+                <NativeSelectOption value="">Choose explicitly</NativeSelectOption>
                 {job &&
                   w.data?.people
                     .filter((p) => p.active)
                     .map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <NativeSelectOption key={p.id} value={p.id}>
                         {p.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           ))}
-          <label>
+          <Label>
             Deadline
-            <input
+            <Input
               aria-label="Intelligence deadline"
               type="date"
               value={authored.dueDate}
               onChange={(e) => write('dueDate', e.target.value)}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Department
-            <select
+            <NativeSelect
               value={authored.departmentId}
               onChange={(e) => write('departmentId', e.target.value)}
             >
-              <option value="">Choose department</option>
+              <NativeSelectOption value="">Choose department</NativeSelectOption>
               {job &&
                 w.data?.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
           {kind === 'expense' && (
             <>
-              <label>
+              <Label>
                 Category
-                <select
+                <NativeSelect
                   value={authored.categoryId}
                   onChange={(e) => write('categoryId', e.target.value)}
                 >
-                  <option value="">Choose category</option>
+                  <NativeSelectOption value="">Choose category</NativeSelectOption>
                   {w.data?.expenseCategories
                     .filter((c) => c.active)
                     .map((c) => (
-                      <option key={c.id} value={c.id}>
+                      <NativeSelectOption key={c.id} value={c.id}>
                         {c.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                </select>
-              </label>
+                </NativeSelect>
+              </Label>
               {(['vendor', 'amount', 'currency', 'expenseDate'] as const).map((key) => (
-                <label key={key}>
+                <Label key={key}>
                   {expenseLabels[key]}
-                  <input
+                  <Input
                     value={authored[key]}
                     type={key === 'expenseDate' ? 'date' : 'text'}
                     inputMode={key === 'amount' ? 'decimal' : undefined}
                     onChange={(e) => write(key, e.target.value)}
                   />
-                </label>
+                </Label>
               ))}
             </>
           )}
-          <button
+          <Button
             className="button"
             disabled={pending || !actionsCurrent || mutation.busy || !!frozen.attempt}
             onClick={() => void review()}
           >
             Preview content and audience
-          </button>
+          </Button>
           {job && actionsCurrent && preview && (
             <>
               <p>{preview.notice}</p>
@@ -425,13 +430,13 @@ export default function IntelligenceDraftReview({
                   )
                   .join(', ')}
               </p>
-              <label>
-                <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I
+              <Label>
+                <Input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />I
                 reviewed these fields and this audience.
-              </label>
+              </Label>
             </>
           )}
-          <button
+          <Button
             className="button"
             disabled={
               mutation.busy || !canConfirm || (!frozen.attempt && (pending || !preview || !ack))
@@ -443,7 +448,7 @@ export default function IntelligenceDraftReview({
               : preview?.outcome === 'existing'
                 ? 'Confirm existing work'
                 : 'Confirm reviewed creation'}
-          </button>
+          </Button>
         </>
       )}
       {error && <p role="alert">{error}</p>}

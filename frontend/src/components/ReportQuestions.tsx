@@ -1,3 +1,17 @@
+import { FieldGroup } from '@/components/ui/field';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Card } from '@/components/ui/card';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { metricValue } from '../../../shared/reports/types';
 import type { WorkspaceData } from '../types';
@@ -58,37 +72,37 @@ function TaskReportTable({
 }) {
   return (
     <div className="table-scroll">
-      <table className="data-table" aria-label="Report tasks">
-        <thead>
-          <tr>
-            <th scope="col">Task</th>
-            <th scope="col">Status</th>
-            <th scope="col">Owner</th>
-            <th scope="col">Reviewer</th>
-            <th scope="col">Due</th>
-            <th scope="col">Suggested next step</th>
-          </tr>
-        </thead>
-        <tbody>
+      <Table className="data-table" aria-label="Report tasks">
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col">Task</TableHead>
+            <TableHead scope="col">Status</TableHead>
+            <TableHead scope="col">Owner</TableHead>
+            <TableHead scope="col">Reviewer</TableHead>
+            <TableHead scope="col">Due</TableHead>
+            <TableHead scope="col">Suggested next step</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {rows.map((task) => (
-            <tr key={task.id}>
-              <td>
-                <button className="text-button" type="button" onClick={() => onSource(task.id)}>
+            <TableRow key={task.id}>
+              <TableCell>
+                <Button className="text-button" type="button" onClick={() => onSource(task.id)}>
                   {task.code}
-                </button>
+                </Button>
                 <div>{task.title}</div>
-              </td>
-              <td>
+              </TableCell>
+              <TableCell>
                 <StatusBadge status={task.status} />
-              </td>
-              <td>{ownerText(task.owner)}</td>
-              <td>{task.reviewer ? ownerText(task.reviewer) : '—'}</td>
-              <td>{dueText(task)}</td>
-              <td>{task.advice ? reasons[task.advice.reason] : '—'}</td>
-            </tr>
+              </TableCell>
+              <TableCell>{ownerText(task.owner)}</TableCell>
+              <TableCell>{task.reviewer ? ownerText(task.reviewer) : '—'}</TableCell>
+              <TableCell>{dueText(task)}</TableCell>
+              <TableCell>{task.advice ? reasons[task.advice.reason] : '—'}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -144,9 +158,9 @@ function TaskReportDetail({
           <ul>
             {detail.dependencies.map((dep) => (
               <li key={dep.id}>
-                <button className="text-button" type="button" onClick={() => onSource(dep.id)}>
+                <Button className="text-button" type="button" onClick={() => onSource(dep.id)}>
                   {dep.code}
-                </button>{' '}
+                </Button>{' '}
                 {dep.title} · {dep.unresolved ? 'Unresolved' : 'Complete'} · {ownerText(dep.owner)}
               </li>
             ))}
@@ -283,28 +297,28 @@ function ReportQuestionSummary({ result }: { result: ReportQuestionResult }) {
             <p>{week.remainingHours} hours of weekly exposure</p>
             {week.people.length > 0 && (
               <div className="table-scroll">
-                <table className="data-table" aria-label={`Workload for week of ${week.from}`}>
-                  <thead>
-                    <tr>
-                      <th scope="col">Person</th>
-                      <th scope="col">Remaining hours</th>
-                      <th scope="col">Recorded capacity</th>
-                      <th scope="col">Utilization</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table className="data-table" aria-label={`Workload for week of ${week.from}`}>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead scope="col">Person</TableHead>
+                      <TableHead scope="col">Remaining hours</TableHead>
+                      <TableHead scope="col">Recorded capacity</TableHead>
+                      <TableHead scope="col">Utilization</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {week.people.map((p) => (
-                      <tr key={p.id}>
-                        <td>{p.name}</td>
-                        <td>{p.remainingHours}</td>
-                        <td>
+                      <TableRow key={p.id}>
+                        <TableCell>{p.name}</TableCell>
+                        <TableCell>{p.remainingHours}</TableCell>
+                        <TableCell>
                           {p.capacityState === 'recorded_positive' ? p.recordedCapacity : '—'}
-                        </td>
-                        <td>{p.utilization == null ? '—' : `${p.utilization}%`}</td>
-                      </tr>
+                        </TableCell>
+                        <TableCell>{p.utilization == null ? '—' : `${p.utilization}%`}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </section>
@@ -516,10 +530,18 @@ export default function ReportQuestions({
       to?: string;
     },
   ) {
-    const allowed = capabilities.intents.find((entry) => entry.intent === questionIntent(selected))
-      ?.filters ?? [];
-    const { departmentId, ownerId, projectId, taskRef, snapshotId, from = monday, to = currentDay } =
-      filters;
+    const allowed =
+      capabilities.intents.find((entry) => entry.intent === questionIntent(selected))?.filters ??
+      [];
+    const {
+      departmentId,
+      ownerId,
+      projectId,
+      taskRef,
+      snapshotId,
+      from = monday,
+      to = currentDay,
+    } = filters;
     const dimensions = {
       ...(departmentId && allowed.includes('departmentId') ? { departmentId } : {}),
       ...(ownerId && allowed.includes('ownerId') ? { ownerId } : {}),
@@ -586,11 +608,15 @@ export default function ReportQuestions({
   const print = () => window.print();
   return (
     <div className="page-content report-questions">
-      <form className="panel report-question-controls report-question-stack" onSubmit={submit}>
+      <FieldGroup
+        as="form"
+        className="panel report-question-controls report-question-stack"
+        onSubmit={submit}
+      >
         <div className="report-question-wording">
-          <label>
+          <Label>
             Type a question
-            <input
+            <Input
               value={wording}
               maxLength={260}
               placeholder="Which tasks are overdue?"
@@ -606,35 +632,37 @@ export default function ReportQuestions({
                 }
               }}
             />
-          </label>
-          <button
+          </Label>
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             type="button"
             onClick={() => void useWording()}
             disabled={busy || routing || !wording.trim()}
           >
             Ask
-          </button>
+          </Button>
         </div>
         {routing && <p role="status">Finding a matching report…</p>}
         <div className="report-question-filters">
-          <label>
+          <Label>
             Report
-            <select
+            <NativeSelect
               value={selection}
               onChange={(event) => choose(event.target.value as ReportQuestionSelection)}
             >
               {options.map((option) => (
-                <option key={option.value} value={option.value}>
+                <NativeSelectOption key={option.value} value={option.value}>
                   {option.label}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
           {selection === 'task_detail' && (
-            <label>
+            <Label>
               Task code or name
-              <input
+              <Input
                 value={taskRef}
                 maxLength={200}
                 required
@@ -643,12 +671,12 @@ export default function ReportQuestions({
                   setTaskRef(event.target.value);
                 }}
               />
-            </label>
+            </Label>
           )}
           {(selection === 'project_status' || (dims && fields.includes('projectId'))) && (
-            <label>
+            <Label>
               Project
-              <select
+              <NativeSelect
                 value={project}
                 required={selection === 'project_status'}
                 onChange={(event) => {
@@ -656,11 +684,11 @@ export default function ReportQuestions({
                   setProject(event.target.value);
                 }}
               >
-                <option value="">
+                <NativeSelectOption value="">
                   {selection === 'project_status' ? 'Choose a project' : 'All visible projects'}
-                </option>
+                </NativeSelectOption>
                 {data.projects.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <NativeSelectOption key={item.id} value={item.id}>
                     {data.projects.some(
                       (other) =>
                         other.id !== item.id &&
@@ -668,15 +696,15 @@ export default function ReportQuestions({
                     )
                       ? `${item.name} · ${data.departments.find((d) => d.id === item.departmentId)?.name ?? 'No department'} · ${item.id.slice(-8)}`
                       : item.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           )}
           {dims && fields.includes('departmentId') && (
-            <label>
+            <Label>
               Department
-              <select
+              <NativeSelect
                 value={department}
                 onChange={(event) => {
                   clear();
@@ -684,39 +712,39 @@ export default function ReportQuestions({
                   if (event.target.value && clarification === 'department') setClarification(null);
                 }}
               >
-                <option value="">All visible departments</option>
+                <NativeSelectOption value="">All visible departments</NativeSelectOption>
                 {data.departments.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <NativeSelectOption key={item.id} value={item.id}>
                     {item.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           )}
           {dims && fields.includes('ownerId') && (
-            <label>
+            <Label>
               Owner
-              <select
+              <NativeSelect
                 value={owner}
                 onChange={(event) => {
                   clear();
                   setOwner(event.target.value);
                 }}
               >
-                <option value="">All visible owners</option>
+                <NativeSelectOption value="">All visible owners</NativeSelectOption>
                 {data.people.map((item) => (
-                  <option key={item.id} value={item.id}>
+                  <NativeSelectOption key={item.id} value={item.id}>
                     {item.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           )}
           {showDates && (
             <>
-              <label>
+              <Label>
                 From
-                <input
+                <Input
                   type="date"
                   required
                   value={from}
@@ -725,10 +753,10 @@ export default function ReportQuestions({
                     setFrom(event.target.value);
                   }}
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Through
-                <input
+                <Input
                   type="date"
                   required
                   min={from}
@@ -738,13 +766,13 @@ export default function ReportQuestions({
                     setTo(event.target.value);
                   }}
                 />
-              </label>
+              </Label>
             </>
           )}
           {selection === 'historical' && (
-            <label>
+            <Label>
               Snapshot ID
-              <input
+              <Input
                 required
                 maxLength={80}
                 value={snapshotId}
@@ -753,19 +781,23 @@ export default function ReportQuestions({
                   setSnapshotId(event.target.value);
                 }}
               />
-            </label>
+            </Label>
           )}
         </div>
         <div className="report-question-actions">
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             type="submit"
             disabled={busy || routing || !!clarification}
           >
             Run report
-          </button>
+          </Button>
           {clarification && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               type="button"
               onClick={() => {
@@ -775,14 +807,15 @@ export default function ReportQuestions({
               }}
             >
               Clear question
-            </button>
+            </Button>
           )}
         </div>
         <ErrorMessage error={error} />
-      </form>
+      </FieldGroup>
       {busy && <p role="status">Loading report…</p>}
       {result && view && (
-        <section
+        <Card
+          as="section"
           className="panel report-question-results report-question-stack"
           aria-label="Report result"
         >
@@ -799,17 +832,25 @@ export default function ReportQuestions({
             {!result.choices?.length && (
               <div className="report-question-actions">
                 {result.tasks.length > 0 && result.intent !== 'task_detail' && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     type="button"
                     onClick={() => void read(view.query, true)}
                   >
                     Download page CSV
-                  </button>
+                  </Button>
                 )}
-                <button className="button button-secondary" type="button" onClick={print}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  type="button"
+                  onClick={print}
+                >
                   Print report
-                </button>
+                </Button>
               </div>
             )}
           </header>
@@ -819,7 +860,7 @@ export default function ReportQuestions({
               <ul>
                 {result.choices.map((item) => (
                   <li key={item.id}>
-                    <button
+                    <Button
                       className="text-button"
                       type="button"
                       onClick={() =>
@@ -827,7 +868,7 @@ export default function ReportQuestions({
                       }
                     >
                       {item.code} · {item.title}
-                    </button>
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -869,12 +910,10 @@ export default function ReportQuestions({
                 </p>
               )}
               {!!result.window?.unusableDeadlines && (
-                <p>
-                  Tasks without a usable deadline: {result.window.unusableDeadlines}.
-                </p>
+                <p>Tasks without a usable deadline: {result.window.unusableDeadlines}.</p>
               )}
               {view.query.intent === 'task_list' && result.pagination.nextCursor && (
-                <button
+                <Button
                   className="button button-secondary report-question-actions"
                   type="button"
                   onClick={() => {
@@ -886,10 +925,10 @@ export default function ReportQuestions({
                   }}
                 >
                   Next page
-                </button>
+                </Button>
               )}
               {result.sources.find((item) => item.kind === 'historical_report') && (
-                <button
+                <Button
                   className="button button-secondary report-question-actions"
                   type="button"
                   onClick={() => {
@@ -900,11 +939,11 @@ export default function ReportQuestions({
                   }}
                 >
                   Open historical report
-                </button>
+                </Button>
               )}
             </>
           )}
-        </section>
+        </Card>
       )}
       <TaskSourceDialog
         source={source}

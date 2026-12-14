@@ -1,3 +1,5 @@
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useGoalRead, type GoalEvidenceInput } from '../data/goals';
 import { Field } from './UI';
@@ -74,7 +76,7 @@ export default function GoalEvidencePicker({
         audience.
       </p>
       <Field label="Evidence kind">
-        <select
+        <NativeSelect
           disabled={!editable}
           value={kind}
           onChange={(e) => {
@@ -83,15 +85,15 @@ export default function GoalEvidencePicker({
             setSelected(undefined);
           }}
         >
-          <option value="task">Task</option>
-          <option value="task_comment">Task comment</option>
-          <option value="message">Message</option>
-          <option value="report_snapshot">My historical report</option>
-        </select>
+          <NativeSelectOption value="task">Task</NativeSelectOption>
+          <NativeSelectOption value="task_comment">Task comment</NativeSelectOption>
+          <NativeSelectOption value="message">Message</NativeSelectOption>
+          <NativeSelectOption value="report_snapshot">My historical report</NativeSelectOption>
+        </NativeSelect>
       </Field>
       {(kind === 'task_comment' || kind === 'message') && (
         <Field label={kind === 'message' ? 'Conversation' : 'Comment task'}>
-          <select
+          <NativeSelect
             disabled={!editable}
             value={parent}
             onChange={(e) => {
@@ -99,22 +101,22 @@ export default function GoalEvidencePicker({
               setSelected(undefined);
             }}
           >
-            <option value="">Choose a currently readable source</option>
+            <NativeSelectOption value="">Choose a currently readable source</NativeSelectOption>
             {kind === 'message' &&
               conversations.ready &&
               conversations.data?.conversations.map((c) => (
-                <option key={c.id} value={c.id}>
+                <NativeSelectOption key={c.id} value={c.id}>
                   {c.title}
-                </option>
+                </NativeSelectOption>
               ))}
             {kind === 'task_comment' &&
               tasks.ready &&
               tasks.data?.options.map((t) => (
-                <option key={t.sourceId} value={t.sourceId}>
+                <NativeSelectOption key={t.sourceId} value={t.sourceId}>
                   {t.label}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
+          </NativeSelect>
         </Field>
       )}
       {!editable || !options.ready ? (
@@ -124,14 +126,16 @@ export default function GoalEvidencePicker({
       ) : (
         <div className="goal-evidence-options" role="group" aria-label="Readable evidence sources">
           {options.data?.options.map((o) => (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               type="button"
               className="button button-secondary"
               key={o.sourceId}
               onClick={() => setSelected(o)}
             >
               {o.label}
-            </button>
+            </Button>
           ))}
           {!options.data?.options.length && (
             <p className="field-help">No currently readable options.</p>
@@ -145,7 +149,9 @@ export default function GoalEvidencePicker({
               <p>{preview.data.label}</p>
               <blockquote>{preview.data.excerpt}</blockquote>
               <small>Exact binding: {preview.data.contentHash}</small>
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 type="button"
                 className="button button-secondary"
                 disabled={!editable || value.length >= 50}
@@ -171,7 +177,7 @@ export default function GoalEvidencePicker({
                 }}
               >
                 Use selected evidence
-              </button>
+              </Button>
             </>
           ) : (
             <p role="status">Checking this exact source…</p>
@@ -179,14 +185,16 @@ export default function GoalEvidencePicker({
         </div>
       )}
       {value.length > 0 && (
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           disabled={!editable}
           onClick={() => onChange([])}
         >
           Clear selected evidence
-        </button>
+        </Button>
       )}
       {bound(ready)}
     </section>

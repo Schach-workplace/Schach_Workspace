@@ -1,3 +1,7 @@
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { useEffect, useState } from 'react';
 import CommitmentFields, { commitmentInstant, type CommitmentDraft } from './CommitmentFields';
 import type { Conversation, Message } from '../communication/types';
@@ -136,9 +140,9 @@ export default function MessageTaskConversion({
         <p>Publishing creates an independent work record.</p>
       </div>
       <div className="connect-conversion-grid">
-        <label className="connect-conversion-wide">
+        <Label className="connect-conversion-wide">
           Instruction action
-          <select
+          <NativeSelect
             value={actionId}
             onChange={(e) => {
               setActionId(e.target.value);
@@ -147,29 +151,29 @@ export default function MessageTaskConversion({
               changed();
             }}
           >
-            <option value="primary">Primary instruction</option>
+            <NativeSelectOption value="primary">Primary instruction</NativeSelectOption>
             {actions
               .filter((a) => a.sourceRevision === message.revision)
               .map((a) => (
-                <option key={a.id} value={a.id}>
+                <NativeSelectOption key={a.id} value={a.id}>
                   {a.title}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
-        </label>
-        <label className="connect-conversion-wide">
+          </NativeSelect>
+        </Label>
+        <Label className="connect-conversion-wide">
           Task title
-          <input
+          <Input
             value={title}
             onChange={(e) => {
               setTitle(e.target.value);
               changed();
             }}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Owner
-          <select
+          <NativeSelect
             value={owner}
             onChange={(e) => {
               setOwner(e.target.value);
@@ -179,31 +183,31 @@ export default function MessageTaskConversion({
             {data.people
               .filter((p) => p.active)
               .map((p) => (
-                <option value={p.id} key={p.id}>
+                <NativeSelectOption value={p.id} key={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
-        </label>
-        <label>
+          </NativeSelect>
+        </Label>
+        <Label>
           Independent reviewer
-          <select
+          <NativeSelect
             value={reviewer}
             onChange={(e) => {
               setReviewer(e.target.value);
               changed();
             }}
           >
-            <option value="">No review required</option>
+            <NativeSelectOption value="">No review required</NativeSelectOption>
             {data.people
               .filter((p) => p.active && p.id !== owner && p.role !== 'viewer')
               .map((p) => (
-                <option value={p.id} key={p.id}>
+                <NativeSelectOption value={p.id} key={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
-        </label>
+          </NativeSelect>
+        </Label>
         <div className="connect-conversion-wide connect-conversion-commitment">
           <CommitmentFields
             value={commitment}
@@ -214,8 +218,8 @@ export default function MessageTaskConversion({
             }}
           />
         </div>
-        <label className="connect-conversion-wide connect-conversion-check">
-          <input
+        <Label className="connect-conversion-wide connect-conversion-check">
+          <Input
             type="checkbox"
             checked={excerpt}
             onChange={(e) => {
@@ -224,7 +228,7 @@ export default function MessageTaskConversion({
             }}
           />
           Publish this exact excerpt into the task description
-        </label>
+        </Label>
       </div>
       {preview ? (
         <div
@@ -255,12 +259,12 @@ export default function MessageTaskConversion({
               applied.
             </p>
           )}
-          <label className="connect-disclosure-ack">
-            <input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
+          <Label className="connect-disclosure-ack">
+            <Input type="checkbox" checked={ack} onChange={(e) => setAck(e.target.checked)} />
             {existing
               ? 'I reviewed the existing task and its audience'
               : 'I reviewed the task audience and selected publication'}
-          </label>
+          </Label>
         </div>
       ) : (
         <p className="connect-conversion-step">
@@ -273,25 +277,33 @@ export default function MessageTaskConversion({
         </p>
       )}
       <div className="connect-dialog-footer">
-        <button type="button" className="button button-secondary" onClick={onClose}>
+        <Button
+          variant="secondary"
+          size="workspace"
+          type="button"
+          className="button button-secondary"
+          onClick={onClose}
+        >
           Cancel
-        </button>
-        <button
+        </Button>
+        <Button
           type="button"
           className={'button ' + (preview ? 'button-secondary' : 'button-primary')}
           disabled={busy || !commitment.dueDate || !title.trim()}
           onClick={() => void perform(false)}
         >
           Preview audience
-        </button>
-        <button
+        </Button>
+        <Button
+          variant="default"
+          size="workspace"
           type="button"
           className="button button-primary"
           disabled={busy || !preview || !ack}
           onClick={() => void perform(true)}
         >
           {existing ? 'Link to existing task' : 'Create task'}
-        </button>
+        </Button>
       </div>
     </section>
   );

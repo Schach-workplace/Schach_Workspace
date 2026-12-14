@@ -1,3 +1,6 @@
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Users, Hash, Search, Check } from 'lucide-react';
 import { Avatar, Modal } from '../components/UI';
@@ -67,7 +70,7 @@ export default function NewConversation({
               ['channel', 'Channel', Hash],
             ] as const
           ).map(([value, label, Icon]) => (
-            <button
+            <Button
               type="button"
               key={value}
               aria-pressed={kind === value}
@@ -80,7 +83,7 @@ export default function NewConversation({
             >
               <Icon size={19} />
               {label}
-            </button>
+            </Button>
           ))}
         </div>
         {kind === 'dm' ? (
@@ -89,41 +92,41 @@ export default function NewConversation({
             access it.
           </p>
         ) : (
-          <label>
+          <Label>
             Conversation name
-            <input
+            <Input
               maxLength={120}
               placeholder={kind === 'group' ? 'e.g. Site coordination' : 'e.g. Project updates'}
               value={title}
               disabled={busy}
               onChange={(e) => setTitle(e.target.value)}
             />
-          </label>
+          </Label>
         )}
         {kind === 'channel' && (
-          <label className="connect-check">
-            <input
+          <Label className="connect-check">
+            <Input
               type="checkbox"
               checked={publicChannel}
               disabled={busy}
               onChange={(e) => setPublic(e.target.checked)}
             />
             Company channel — every active company member can read retained history.
-          </label>
+          </Label>
         )}
-        <label className="connect-search">
+        <Label className="connect-search">
           <Search size={17} />
-          <input
+          <Input
             aria-label="Find a person"
             placeholder="Find a person…"
             value={query}
             disabled={busy}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </label>
+        </Label>
         <div className="connect-people">
           {people.map((p) => (
-            <button
+            <Button
               type="button"
               aria-label={p.name}
               aria-pressed={kind === 'dm' ? undefined : ids.includes(p.id)}
@@ -149,7 +152,7 @@ export default function NewConversation({
                 </small>
               </span>
               {ids.includes(p.id) && <Check size={18} aria-hidden="true" />}
-            </button>
+            </Button>
           ))}
           {people.length === 0 && (
             <p className="connect-hint">No active people match your search.</p>
@@ -170,7 +173,9 @@ export default function NewConversation({
             <span>
               {ids.length} {ids.length === 1 ? 'person' : 'people'} selected
             </span>
-            <button
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={busy || !title.trim() || (!publicChannel && ids.length === 0)}
               onClick={() => void create()}
@@ -180,7 +185,7 @@ export default function NewConversation({
                 : publicChannel && kind === 'channel'
                   ? 'Create company channel'
                   : 'Create conversation'}
-            </button>
+            </Button>
           </div>
         )}
       </div>

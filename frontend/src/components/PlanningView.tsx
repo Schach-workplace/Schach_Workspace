@@ -1,3 +1,18 @@
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import { useRef, useState, type ReactNode } from 'react';
 import {
@@ -129,7 +144,7 @@ export default function PlanningView({
     <>
       <CapacityMatrix weeks={view.weeks} onInspect={inspect} />
       <div className="planning-lower">
-        <section className="panel planning-coverage" ref={coverageRef}>
+        <Card as="section" className="panel planning-coverage" ref={coverageRef}>
           <div className="section-header">
             <div>
               <h3>Coverage gaps</h3>
@@ -152,7 +167,7 @@ export default function PlanningView({
             onInspect={inspect}
           />
           <CoverageRow label="Missing owners" count={cov.missingOwner} />
-        </section>
+        </Card>
         <Advisories
           ready={warnings.ready}
           error={warnings.error?.message}
@@ -205,60 +220,61 @@ export default function PlanningView({
         </p>
       ) : (
         <>
-          <section
+          <Card
+            as="section"
             className="report-controls panel planning-controls"
             aria-label="Planning filters"
           >
             <div className="report-dates">
-              <label>
+              <Label>
                 From
-                <input
+                <Input
                   type="date"
                   aria-label="Planning from"
                   value={period.from}
                   onChange={(e) => change('from', e.target.value)}
                 />
-              </label>
+              </Label>
               <span aria-hidden>—</span>
-              <label>
+              <Label>
                 Through
-                <input
+                <Input
                   type="date"
                   aria-label="Planning to"
                   value={period.to}
                   onChange={(e) => change('to', e.target.value)}
                 />
-              </label>
+              </Label>
             </div>
             <div className="report-filter-row">
-              <select
+              <NativeSelect
                 aria-label="Planning owner"
                 value={period.ownerId}
                 onChange={(e) => change('ownerId', e.target.value)}
               >
-                <option value="">All people</option>
+                <NativeSelectOption value="">All people</NativeSelectOption>
                 {data.people
                   .filter((p) => p.active)
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 aria-label="Planning department"
                 value={period.departmentId}
                 onChange={(e) => change('departmentId', e.target.value)}
               >
-                <option value="">All departments</option>
+                <NativeSelectOption value="">All departments</NativeSelectOption>
                 {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </div>
-          </section>
+          </Card>
           {!view || !cov ? (
             <p className="panel planning-status" role="status">
               {summary.error?.message ?? 'Checking current planning sources…'}
@@ -289,7 +305,7 @@ export default function PlanningView({
                   danger={!!peak && level(peak.person.utilization) === 'over'}
                   icon={<TriangleAlert size={16} />}
                 />
-                <button
+                <Button
                   type="button"
                   className={cx('metric-card planning-metric-button', gaps > 0 && 'metric-danger')}
                   onClick={() => {
@@ -304,15 +320,11 @@ export default function PlanningView({
                   </span>
                   <span className="metric-value">{gaps}</span>
                   <p>Undated, invalid, zero-estimate or unowned</p>
-                </button>
+                </Button>
               </div>
               {compact ? (
-                <details
-                  className="planning-more"
-                  open={moreOpen}
-                  onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}
-                >
-                  <summary>
+                <Collapsible className="planning-more" open={moreOpen} onOpenChange={setMoreOpen}>
+                  <CollapsibleTrigger>
                     <span>
                       Capacity by person, coverage gaps and advisories
                       {warningList.length > 0 && (
@@ -320,39 +332,43 @@ export default function PlanningView({
                       )}
                     </span>
                     <ChevronDown size={16} aria-hidden className="planning-chevron" />
-                  </summary>
-                  <div className="planning-more-body">{detail}</div>
-                </details>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent forceMount>
+                    <div className="planning-more-body">{detail}</div>
+                  </CollapsibleContent>
+                </Collapsible>
               ) : (
                 detail
               )}
-              <details className="planning-method">
-                <summary>
+              <Collapsible className="planning-method">
+                <CollapsibleTrigger>
                   <CircleHelp size={15} aria-hidden /> How this is calculated
-                </summary>
-                <div>
-                  <p>{view.methodDescription}</p>
-                  <ul>
-                    <li>
-                      Unique selected effort counts each visible task&apos;s remaining estimate
-                      once. Weekly exposure counts the full remaining estimate once in every week
-                      its interval overlaps, so it can be larger.
-                    </li>
-                    <li>
-                      Partial selected weeks are measured against the whole recorded weekly
-                      capacity.
-                    </li>
-                    <li>
-                      Bars mark {NEAR_CAPACITY}% and above as near capacity and above 100% as over
-                      capacity. A zero recorded capacity leaves utilization unavailable.
-                    </li>
-                    <li>Capacity is not attendance or free time.</li>
-                    <li>
-                      Overlap advisories do not prove simultaneous bookings or daily availability.
-                    </li>
-                  </ul>
-                </div>
-              </details>
+                </CollapsibleTrigger>
+                <CollapsibleContent forceMount>
+                  <div>
+                    <p>{view.methodDescription}</p>
+                    <ul>
+                      <li>
+                        Unique selected effort counts each visible task&apos;s remaining estimate
+                        once. Weekly exposure counts the full remaining estimate once in every week
+                        its interval overlaps, so it can be larger.
+                      </li>
+                      <li>
+                        Partial selected weeks are measured against the whole recorded weekly
+                        capacity.
+                      </li>
+                      <li>
+                        Bars mark {NEAR_CAPACITY}% and above as near capacity and above 100% as over
+                        capacity. A zero recorded capacity leaves utilization unavailable.
+                      </li>
+                      <li>Capacity is not attendance or free time.</li>
+                      <li>
+                        Overlap advisories do not prove simultaneous bookings or daily availability.
+                      </li>
+                    </ul>
+                  </div>
+                </CollapsibleContent>
+              </Collapsible>
             </>
           )}
           {view && drill && (
@@ -370,26 +386,26 @@ export default function PlanningView({
                     <p className="planning-empty">No authorized work matches this selection.</p>
                   ) : (
                     <div className="table-scroll">
-                      <table className="planning-drill-table">
-                        <thead>
-                          <tr>
-                            <th scope="col">
+                      <Table className="planning-drill-table">
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead scope="col">
                               <span className="sr-only">Select for explicit schedule review</span>
                               Review
-                            </th>
-                            <th scope="col">Task</th>
-                            <th scope="col" className="num">
+                            </TableHead>
+                            <TableHead scope="col">Task</TableHead>
+                            <TableHead scope="col" className="num">
                               Remaining
-                            </th>
-                            <th scope="col">Due</th>
-                          </tr>
-                        </thead>
-                        <tbody>
+                            </TableHead>
+                            <TableHead scope="col">Due</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
                           {tasks.data!.tasks.map((task) => (
-                            <tr key={task.id}>
-                              <td>
-                                <label className="planning-select">
-                                  <input
+                            <TableRow key={task.id}>
+                              <TableCell>
+                                <Label className="planning-select">
+                                  <Input
                                     type="checkbox"
                                     checked={selected.includes(task.id)}
                                     onChange={(e) => {
@@ -404,10 +420,10 @@ export default function PlanningView({
                                   <span className="sr-only">
                                     Select {task.title} for explicit schedule review
                                   </span>
-                                </label>
-                              </td>
-                              <td>
-                                <button
+                                </Label>
+                              </TableCell>
+                              <TableCell>
+                                <Button
                                   className="planning-task-link"
                                   onClick={() => {
                                     closeDrill();
@@ -415,22 +431,22 @@ export default function PlanningView({
                                   }}
                                 >
                                   {task.title}
-                                </button>
-                              </td>
-                              <td className="num">{hours(task.remainingHours)}</td>
-                              <td>
+                                </Button>
+                              </TableCell>
+                              <TableCell className="num">{hours(task.remainingHours)}</TableCell>
+                              <TableCell>
                                 {task.dueDate ? (
                                   dateLabel(task.dueDate)
                                 ) : (
-                                  <span className="pill pill-slate">
+                                  <Badge className="pill pill-slate">
                                     {task.state.replace(/_/g, ' ')}
-                                  </span>
+                                  </Badge>
                                 )}
-                              </td>
-                            </tr>
+                              </TableCell>
+                            </TableRow>
                           ))}
-                        </tbody>
-                      </table>
+                        </TableBody>
+                      </Table>
                     </div>
                   )
                 ) : (
@@ -444,13 +460,15 @@ export default function PlanningView({
                       ? `${selected.length} selected for explicit schedule review`
                       : 'Select work to review its schedule explicitly.'}
                   </span>
-                  <button
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={!tasks.ready || !selected.length}
                     onClick={() => setReview(true)}
                   >
                     Review selected schedule
-                  </button>
+                  </Button>
                 </div>
                 {review && (
                   <section className="planning-review">
@@ -541,13 +559,13 @@ function CoverageRow({
       </span>
       <strong>{count}</strong>
       {drill && onInspect ? (
-        <button
+        <Button
           className="text-button"
           aria-label={`Inspect ${drill.replace('_', ' ')}`}
           onClick={() => onInspect({ category: drill })}
         >
           Inspect
-        </button>
+        </Button>
       ) : (
         <span aria-hidden />
       )}
@@ -568,7 +586,7 @@ function CapacityMatrix({
       if (!people.some((x) => x.id === p.id)) people.push({ id: p.id, name: p.name });
   const anyPartial = weeks.some((w) => w.partial);
   return (
-    <section className="panel planning-capacity">
+    <Card as="section" className="panel planning-capacity">
       <div className="section-header">
         <div>
           <h3>Weekly capacity by person</h3>
@@ -592,60 +610,60 @@ function CapacityMatrix({
         <p className="planning-empty">No weeks in the selected range.</p>
       ) : (
         <div className="table-scroll planning-matrix-scroll">
-          <table className="planning-matrix">
-            <thead>
-              <tr>
-                <th scope="col" className="planning-person-col">
+          <Table className="planning-matrix">
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col" className="planning-person-col">
                   Person
-                </th>
+                </TableHead>
                 {weeks.map((week) => {
                   const label = weekLabel(week.from, week.to);
                   return (
-                    <th scope="col" key={week.from}>
+                    <TableHead scope="col" key={week.from}>
                       <div className="planning-week-head">
                         <span>
                           {label}
                           {week.partial && (
-                            <span
+                            <Badge
                               className="pill pill-slate planning-partial"
                               title="Partial selected week uses whole recorded weekly capacity."
                             >
                               Partial
-                            </span>
+                            </Badge>
                           )}
                         </span>
-                        <button
+                        <Button
                           className="icon-button"
                           aria-label={`Inspect week ${label}`}
                           title="Inspect week"
                           onClick={() => onInspect(week.drill)}
                         >
                           <ScanSearch size={14} />
-                        </button>
+                        </Button>
                       </div>
                       <small>{hours(week.remainingHours)} visible remaining</small>
-                    </th>
+                    </TableHead>
                   );
                 })}
-              </tr>
-            </thead>
-            <tbody>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {people.length === 0 && (
-                <tr>
-                  <td colSpan={weeks.length + 1} className="planning-empty">
+                <TableRow>
+                  <TableCell colSpan={weeks.length + 1} className="planning-empty">
                     No scheduled authorized work in this range.
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               )}
               {people.map((person) => (
-                <tr key={person.id}>
-                  <th scope="row" className="planning-person-col">
+                <TableRow key={person.id}>
+                  <TableHead scope="row" className="planning-person-col">
                     {person.name}
-                  </th>
+                  </TableHead>
                   {weeks.map((week) => {
                     const p = week.people.find((x) => x.id === person.id);
                     return (
-                      <td key={week.from}>
+                      <TableCell key={week.from}>
                         {p ? (
                           <CapacityCell
                             person={p}
@@ -658,13 +676,13 @@ function CapacityMatrix({
                             <span className="sr-only">Not listed this week</span>
                           </span>
                         )}
-                      </td>
+                      </TableCell>
                     );
                   })}
-                </tr>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
       )}
       {anyPartial && (
@@ -672,7 +690,7 @@ function CapacityMatrix({
           Partial selected weeks use the whole recorded weekly capacity.
         </p>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -692,7 +710,7 @@ function CapacityCell({
       ? `${unavailable}, utilization unavailable`
       : `${p.utilization}% utilization`;
   return (
-    <button
+    <Button
       className={cx('planning-cell', `lvl-${lvl}`)}
       onClick={onInspect}
       aria-label={`Inspect work for ${p.name}, week ${week}: ${hours(p.remainingHours)} visible remaining of ${hours(p.recordedCapacity)} recorded capacity, ${valueText}`}
@@ -716,7 +734,7 @@ function CapacityCell({
       <span className="planning-bar" aria-hidden>
         <span style={{ width: `${Math.min(100, Math.max(0, p.utilization ?? 0))}%` }} />
       </span>
-    </button>
+    </Button>
   );
 }
 
@@ -738,7 +756,7 @@ function Advisories({
     else groups.push({ description: warning.description, items: [warning] });
   }
   return (
-    <section className="panel planning-advisories">
+    <Card as="section" className="panel planning-advisories">
       <div className="section-header">
         <div>
           <h3>Planning advisories</h3>
@@ -757,8 +775,8 @@ function Advisories({
         <p className="planning-empty">No advisories for this selection.</p>
       ) : (
         groups.map((group) => (
-          <details className="planning-advisory" key={group.description}>
-            <summary>
+          <Collapsible className="planning-advisory" key={group.description}>
+            <CollapsibleTrigger>
               <TriangleAlert size={15} aria-hidden />
               <span className="planning-advisory-text">{group.description}</span>
               <span
@@ -768,31 +786,33 @@ function Advisories({
                 {group.items.length}
               </span>
               <ChevronDown size={15} aria-hidden className="planning-chevron" />
-            </summary>
-            <ul>
-              {group.items.map((warning, i) => {
-                const label =
-                  [warning.title, warning.week ? `week of ${dateLabel(warning.week)}` : '']
-                    .filter(Boolean)
-                    .join(' · ') || `Affected work ${i + 1}`;
-                return (
-                  <li key={i}>
-                    <span>{label}</span>
-                    <button
-                      className="text-button"
-                      aria-label={`Inspect warning work: ${label}`}
-                      onClick={() => onInspect(warning.drill)}
-                    >
-                      Inspect
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </details>
+            </CollapsibleTrigger>
+            <CollapsibleContent forceMount>
+              <ul>
+                {group.items.map((warning, i) => {
+                  const label =
+                    [warning.title, warning.week ? `week of ${dateLabel(warning.week)}` : '']
+                      .filter(Boolean)
+                      .join(' · ') || `Affected work ${i + 1}`;
+                  return (
+                    <li key={i}>
+                      <span>{label}</span>
+                      <Button
+                        className="text-button"
+                        aria-label={`Inspect warning work: ${label}`}
+                        onClick={() => onInspect(warning.drill)}
+                      >
+                        Inspect
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
         ))
       )}
-    </section>
+    </Card>
   );
 }
 

@@ -1,3 +1,7 @@
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { useState } from 'react';
 import { LockKeyhole, Globe2 } from 'lucide-react';
 import { conversationParticipantNames } from '../../../shared/communication/identity';
@@ -63,20 +67,20 @@ export default function ConversationSettings({
                 <Avatar name={name} size="sm" />
                 <span className="connect-member-name">
                   <strong>{name}</strong>
-                  <span className={'pill ' + (roleTone[m.role] ?? 'pill-slate')}>{m.role}</span>
+                  <Badge className={'pill ' + (roleTone[m.role] ?? 'pill-slate')}>{m.role}</Badge>
                 </span>
                 {canManage && conversation.kind !== 'dm' && m.role !== 'owner' && (
                   <span className="connect-member-actions">
                     {mine?.role === 'owner' && (
-                      <button
+                      <Button
                         className="button button-secondary button-small"
                         aria-label={`Transfer ownership to ${name}`}
                         onClick={() => void change(m.userId, true, 'owner')}
                       >
                         Transfer ownership
-                      </button>
+                      </Button>
                     )}
-                    <button
+                    <Button
                       className="button button-secondary button-small connect-danger"
                       aria-label={`Remove participant ${name}`}
                       onClick={async () => {
@@ -91,7 +95,7 @@ export default function ConversationSettings({
                       }}
                     >
                       Remove
-                    </button>
+                    </Button>
                   </span>
                 )}
               </li>
@@ -103,41 +107,45 @@ export default function ConversationSettings({
         <div className="connect-settings-block">
           <h3>Add participant</h3>
           <div className="connect-add-member">
-            <label>
+            <Label>
               Person
-              <select value={uid} onChange={(e) => setUid(e.target.value)}>
-                <option value="">Choose an active member</option>
+              <NativeSelect value={uid} onChange={(e) => setUid(e.target.value)}>
+                <NativeSelectOption value="">Choose an active member</NativeSelectOption>
                 {data.people
                   .filter((p) => p.active && !members.some((m) => m.userId === p.id))
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
-            </label>
-            <label>
+              </NativeSelect>
+            </Label>
+            <Label>
               Conversation role
-              <select value={role} onChange={(e) => setRole(e.target.value)}>
-                <option>member</option>
-                <option>viewer</option>
-                <option>moderator</option>
-              </select>
-            </label>
-            <button
+              <NativeSelect value={role} onChange={(e) => setRole(e.target.value)}>
+                <NativeSelectOption>member</NativeSelectOption>
+                <NativeSelectOption>viewer</NativeSelectOption>
+                <NativeSelectOption>moderator</NativeSelectOption>
+              </NativeSelect>
+            </Label>
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={!uid}
               onClick={() => void change(uid, true, role)}
             >
               Add participant
-            </button>
+            </Button>
           </div>
         </div>
       )}
       {(canManage || conversation.kind === 'dm') && (
         <div className="connect-settings-block connect-settings-manage">
           {canManage && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() =>
                 void command(
@@ -148,28 +156,35 @@ export default function ConversationSettings({
               }
             >
               {conversation.archived ? 'Reopen conversation' : 'Archive conversation'}
-            </button>
+            </Button>
           )}
           {conversation.kind === 'dm' && members.some((m) => m.userId !== data.me.id) && (
-            <button
+            <Button
               className="button button-secondary connect-danger"
               onClick={async () => {
                 const target = members.find((m) => m.userId !== data.me.id);
                 if (!target) return;
                 const blocked = !conversation.blockedByYou;
-                if (blocked && !(await confirm({
-                  title: 'Block direct messages and calls?',
-                  description: 'Neither of you can send new private messages or start private calls until the block is removed.',
-                  confirmLabel: 'Block',
-                }))) return;
+                if (
+                  blocked &&
+                  !(await confirm({
+                    title: 'Block direct messages and calls?',
+                    description:
+                      'Neither of you can send new private messages or start private calls until the block is removed.',
+                    confirmLabel: 'Block',
+                  }))
+                )
+                  return;
                 await command('/communication/blocks', {
                   userId: target.userId,
                   blocked,
                 }).catch((e) => setError(e.message));
               }}
             >
-              {conversation.blockedByYou ? 'Unblock direct messages and calls' : 'Block direct messages and calls'}
-            </button>
+              {conversation.blockedByYou
+                ? 'Unblock direct messages and calls'
+                : 'Block direct messages and calls'}
+            </Button>
           )}
         </div>
       )}

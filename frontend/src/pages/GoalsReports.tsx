@@ -1,3 +1,17 @@
+import AcceptedWorkChart from '../components/AcceptedWorkChart';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import KnowledgeHub from '../components/KnowledgeHub';
 import GrowthHub from '../components/GrowthHub';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
@@ -54,27 +68,27 @@ export function GoalsPage({ onTask }: { onTask: (id: string) => void }) {
   return (
     <div>
       <div className="segmented" role="group" aria-label="Goals and development">
-        <button
+        <Button
           className={tab === 'outcomes' ? 'active' : ''}
           aria-pressed={tab === 'outcomes'}
           onClick={() => setTab('outcomes')}
         >
           Measured outcomes
-        </button>
-        <button
+        </Button>
+        <Button
           className={tab === 'growth' ? 'active' : ''}
           aria-pressed={tab === 'growth'}
           onClick={() => setTab('growth')}
         >
           Development plans
-        </button>
-        <button
+        </Button>
+        <Button
           className={tab === 'knowledge' ? 'active' : ''}
           aria-pressed={tab === 'knowledge'}
           onClick={() => setTab('knowledge')}
         >
           Knowledge
-        </button>
+        </Button>
       </div>
       {tab === 'outcomes' ? (
         <MeasuredGoals onTask={onTask} />
@@ -138,7 +152,6 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
   const needsAttention = cohort.filter(
     (t) => overdueIDs.has(t.id) || t.status === 'blocked' || t.status === 'in_review',
   );
-  const max = Math.max(1, ...buckets.map((b) => b.count));
   const tableTasks =
     mode === 'api'
       ? input.tasks
@@ -183,36 +196,43 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
       {input.error && (
         <div className="inline-error" role="alert">
           {input.error}{' '}
-          <button className="button button-secondary" onClick={input.retry}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={input.retry}
+          >
             Retry report
-          </button>
+          </Button>
         </div>
       )}
-      <section className="report-controls panel" aria-busy={input.loading}>
+      <Card as="section" className="report-controls panel" aria-busy={input.loading}>
         <div className="report-dates">
-          <label>
+          <Label>
             From
-            <input
+            <Input
               type="date"
               aria-label="Report start date"
               value={from}
               max={to}
               onChange={(e) => setFrom(e.target.value)}
             />
-          </label>
+          </Label>
           <span>—</span>
-          <label>
+          <Label>
             Through
-            <input
+            <Input
               type="date"
               aria-label="Report end date"
               value={to}
               min={from}
               onChange={(e) => setTo(e.target.value)}
             />
-          </label>
+          </Label>
           <div className="report-presets" role="group" aria-label="Report date presets">
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() => {
                 setFrom(date.slice(0, 7) + '-01');
@@ -220,8 +240,10 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
               }}
             >
               This month
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() => {
                 setFrom(addDays(date, -6));
@@ -229,8 +251,10 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
               }}
             >
               Last 7 days
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() => {
                 setFrom(addDays(date, -29));
@@ -238,47 +262,47 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
               }}
             >
               Last 30 days
-            </button>
+            </Button>
           </div>
         </div>
         <div className="report-filter-row">
-          <select
+          <NativeSelect
             aria-label="Report department"
             value={department}
             onChange={(e) => setDepartment(e.target.value)}
           >
-            <option value="">All departments</option>
+            <NativeSelectOption value="">All departments</NativeSelectOption>
             {data.departments.map((d) => (
-              <option key={d.id} value={d.id}>
+              <NativeSelectOption key={d.id} value={d.id}>
                 {d.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="Report person"
             value={owner}
             onChange={(e) => setOwner(e.target.value)}
           >
-            <option value="">All people</option>
+            <NativeSelectOption value="">All people</NativeSelectOption>
             {data.people.map((p) => (
-              <option key={p.id} value={p.id}>
+              <NativeSelectOption key={p.id} value={p.id}>
                 {p.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <select
+          </NativeSelect>
+          <NativeSelect
             aria-label="Report project"
             value={project}
             onChange={(e) => setProject(e.target.value)}
           >
-            <option value="">All projects</option>
+            <NativeSelectOption value="">All projects</NativeSelectOption>
             {data.projects.map((p) => (
-              <option key={p.id} value={p.id}>
+              <NativeSelectOption key={p.id} value={p.id}>
                 {p.name}
-              </option>
+              </NativeSelectOption>
             ))}
-          </select>
-          <button
+          </NativeSelect>
+          <Button
             className="button button-dark"
             disabled={!valid || !input.available}
             onClick={() => {
@@ -306,28 +330,28 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
           >
             <ArrowDownToLine size={15} />
             Export report
-          </button>
+          </Button>
         </div>
         {!valid && (
           <div className="inline-error" role="alert">
             Choose a valid start and end date.
           </div>
         )}
-      </section>
+      </Card>
       <div className="report-metrics">
-        <div className="panel">
+        <Card className="panel">
           <span>Tasks accepted in period</span>
           <strong>{counts.accepted}</strong>
           <p>Completion date within range</p>
-        </div>
-        <div className="panel">
+        </Card>
+        <Card className="panel">
           <span>Original commitment met</span>
           <strong>{counts.originals ? `${percent(counts.ontime, counts.originals)}%` : '—'}</strong>
           <p>
             {counts.ontime} of {counts.originals} with an original deadline
           </p>
-        </div>
-        <div className="panel">
+        </Card>
+        <Card className="panel">
           <span>Current deadline met</span>
           <strong>
             {counts.currents ? `${percent(counts.currentOnTime, counts.currents)}%` : '—'}
@@ -335,17 +359,17 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
           <p>
             {counts.currentOnTime} of {counts.currents} with a current deadline
           </p>
-        </div>
-        <div className="panel">
+        </Card>
+        <Card className="panel">
           <span>Commitment completion</span>
           <strong>{counts.cohort ? `${percent(counts.done, counts.cohort)}%` : '—'}</strong>
           <p>
             {counts.done} accepted / {counts.cohort} tasks due in range
           </p>
-        </div>
+        </Card>
       </div>
       <div className="report-chart-grid">
-        <section className="panel">
+        <Card as="section" className="panel">
           <div className="section-header">
             <div>
               <h2>Accepted work over time</h2>
@@ -357,32 +381,19 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
             <p className="chart-empty-note">No work was accepted in this period.</p>
           )}
           {buckets.length > 0 ? (
-            <div
+            <AcceptedWorkChart
+              data={buckets.map(({ start, count }) => ({ date: start, count }))}
+              label={`${counts.accepted} tasks accepted from ${from} through ${to}`}
               className="report-chart"
-              role="img"
-              aria-label={`${counts.accepted} tasks accepted from ${from} through ${to}`}
-            >
-              {buckets.map((b) => (
-                <div className="report-chart-column" key={b.start}>
-                  <div className="report-chart-bar-area">
-                    <span>{b.count}</span>
-                    <div
-                      className="report-chart-bar"
-                      style={{ height: `${(b.count / max) * 100}%` }}
-                    />
-                  </div>
-                  <small>{dateLabel(b.start)}</small>
-                </div>
-              ))}
-            </div>
+            />
           ) : (
             <EmptyState
               title="Select a reporting period"
               description="The chart will show accepted work in that period."
             />
           )}
-        </section>
-        <section className="panel report-exceptions">
+        </Card>
+        <Card as="section" className="panel report-exceptions">
           <div className="section-header">
             <div>
               <h2>Commitments at a glance</h2>
@@ -407,9 +418,9 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
             Categories can overlap. Deadline changes retain the original commitment and recorded
             reason.
           </p>
-        </section>
+        </Card>
       </div>
-      <section className="panel report-departments">
+      <Card as="section" className="panel report-departments">
         <div className="section-header">
           <div>
             <h2>Department delivery</h2>
@@ -419,17 +430,17 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
           </div>
         </div>
         <div className="table-scroll">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Department</th>
-                <th>Due in period</th>
-                <th>Accepted in period</th>
-                <th>Original deadline met</th>
-                <th>Overdue now</th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table className="data-table">
+            <TableHeader>
+              <TableRow>
+                <TableHead>Department</TableHead>
+                <TableHead>Due in period</TableHead>
+                <TableHead>Accepted in period</TableHead>
+                <TableHead>Original deadline met</TableHead>
+                <TableHead>Overdue now</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {data.departments
                 .filter((d) => !department || d.id === department)
                 .map((d) => {
@@ -450,26 +461,26 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
                     overdue: due.filter((t) => overdueIDs.has(t.id)).length,
                   };
                   return (
-                    <tr key={d.id}>
-                      <td>
+                    <TableRow key={d.id}>
+                      <TableCell>
                         <strong>{d.name}</strong>
-                      </td>
-                      <td>{totals.cohort}</td>
-                      <td>{totals.accepted}</td>
-                      <td>
+                      </TableCell>
+                      <TableCell>{totals.cohort}</TableCell>
+                      <TableCell>{totals.accepted}</TableCell>
+                      <TableCell>
                         {totals.originals
                           ? `${percent(totals.ontime, totals.originals)}% (${totals.ontime}/${totals.originals})`
                           : 'No data'}
-                      </td>
-                      <td>{totals.overdue}</td>
-                    </tr>
+                      </TableCell>
+                      <TableCell>{totals.overdue}</TableCell>
+                    </TableRow>
                   );
                 })}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </div>
-      </section>
-      <section className="panel">
+      </Card>
+      <Card as="section" className="panel">
         <div className="attention-tabs" role="group" aria-label="Report task cohort">
           {[
             { id: 'commitments', name: 'Due in period', count: counts.cohort },
@@ -480,7 +491,7 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
               count: attentionCount,
             },
           ].map((t) => (
-            <button
+            <Button
               key={t.id}
               aria-pressed={tab === t.id}
               className={tab === t.id ? 'active' : ''}
@@ -488,21 +499,23 @@ function CurrentReportsPage({ onTask }: { onTask: (id: string) => void }) {
             >
               {t.name}
               <span>{t.count}</span>
-            </button>
+            </Button>
           ))}
         </div>
         {input.rowsLoading && <p role="status">Loading report rows…</p>}
         <TaskTable tasks={tableTasks} data={data} onTask={onTask} compact />
         {input.hasMore && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             disabled={input.loadingMore}
             onClick={input.loadMore}
           >
             Load more report rows
-          </button>
+          </Button>
         )}
-      </section>
+      </Card>
       <div className="method-note">
         <CircleHelp size={18} />
         <div>
@@ -544,12 +557,12 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
   }, [hash]);
   if (direct && params.get('company') !== store.companyId)
     return (
-      <div className="panel">
+      <Card className="panel">
         <EmptyState
           title="Different company"
           description="Switch to the report company before opening this report."
         />
-      </div>
+      </Card>
     );
   return (
     <div className="reports-page">
@@ -576,10 +589,16 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
               ]
             : []),
           ...(chatAvailable
-            ? [{ id: 'chat', name: 'Project chat', icon: <MessageCircle size={14} aria-hidden="true" /> }]
+            ? [
+                {
+                  id: 'chat',
+                  name: 'Project chat',
+                  icon: <MessageCircle size={14} aria-hidden="true" />,
+                },
+              ]
             : []),
         ].map((t) => (
-          <button
+          <Button
             key={t.id}
             className={visibleBasis === t.id ? 'active' : ''}
             aria-pressed={visibleBasis === t.id}
@@ -587,7 +606,7 @@ export function ReportsPage({ onTask }: { onTask: (id: string) => void }) {
           >
             {t.icon}
             {t.name}
-          </button>
+          </Button>
         ))}
       </div>
       {visibleBasis === 'questions' && capabilities && store.data ? (

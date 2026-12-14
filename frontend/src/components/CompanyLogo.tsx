@@ -1,3 +1,5 @@
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ImagePlus } from 'lucide-react';
 import { companyLogoURL, request } from '../data/api';
@@ -66,7 +68,7 @@ export function CompanyLogoControls({ company }: { company: Company }) {
 
   return (
     <div className="company-logo-controls">
-      <input
+      <Input
         ref={fileInput}
         type="file"
         accept="image/png,image/jpeg"
@@ -79,7 +81,9 @@ export function CompanyLogoControls({ company }: { company: Company }) {
         }}
       />
       <div className="company-logo-actions">
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           type="button"
           className="button button-secondary"
           disabled={busy}
@@ -87,22 +91,27 @@ export function CompanyLogoControls({ company }: { company: Company }) {
         >
           <ImagePlus size={15} />
           {company.logoId ? 'Replace logo' : 'Upload logo'}
-        </button>
+        </Button>
         {company.logoId && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             disabled={busy}
             onClick={async () => {
-              if (await confirm({
-                title: 'Remove company logo?',
-                description: 'Workspace will display the default company icon instead.',
-                confirmLabel: 'Remove logo',
-              })) await save();
+              if (
+                await confirm({
+                  title: 'Remove company logo?',
+                  description: 'Workspace will display the default company icon instead.',
+                  confirmLabel: 'Remove logo',
+                })
+              )
+                await save();
             }}
           >
             Remove logo
-          </button>
+          </Button>
         )}
       </div>
       <p className="field-help">PNG or JPEG, up to 2 MB and 2,048 × 2,048 pixels.</p>

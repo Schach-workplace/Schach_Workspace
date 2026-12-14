@@ -1,3 +1,17 @@
+import { Card } from '@/components/ui/card';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
 import { useConfirmation } from './ConfirmationDialog';
 import IntelligenceLauncher from './IntelligenceLauncher';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -127,13 +141,13 @@ export default function HistoricalReports({
   }, [result.denied, job.denied, queryClient, data.company.id, data.me.id, store.mode]);
   if (store.mode === 'demo')
     return (
-      <div className="panel">
+      <Card className="panel">
         <EmptyState
           icon={<History size={22} />}
           title="Connect a company server"
           description="Historical reports require a connected company server. Demo current tasks do not establish historical acceptance or effort."
         />
-      </div>
+      </Card>
     );
   const update = (key: 'from' | 'to' | 'reportZone', value: string) =>
     setInput((x) => ({ ...x, [key]: value }));
@@ -230,7 +244,7 @@ export default function HistoricalReports({
   const periodStillOpen = validRequest && input.to >= today(input.reportZone);
   return (
     <div className="historical-reports">
-      <section className="panel report-controls">
+      <Card as="section" className="panel report-controls">
         <div className="section-header">
           <div>
             <h2>Generate an immutable report</h2>
@@ -261,84 +275,86 @@ export default function HistoricalReports({
           </span>
         </div>
         <div className="report-dates">
-          <label>
+          <Label>
             Historical start date
-            <input
+            <Input
               type="date"
               value={input.from}
               onChange={(e) => update('from', e.target.value)}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Historical end date
-            <input type="date" value={input.to} onChange={(e) => update('to', e.target.value)} />
-          </label>
-          <label>
+            <Input type="date" value={input.to} onChange={(e) => update('to', e.target.value)} />
+          </Label>
+          <Label>
             Report timezone
-            <input
+            <Input
               value={input.reportZone}
               onChange={(e) => update('reportZone', e.target.value)}
             />
-          </label>
+          </Label>
         </div>
         <div className="report-filter-row">
-          <label>
+          <Label>
             Historical owner
-            <select
+            <NativeSelect
               value={input.filters.ownerId}
               onChange={(e) =>
                 setInput((x) => ({ ...x, filters: { ...x.filters, ownerId: e.target.value } }))
               }
             >
-              <option value="">All authorized owners</option>
+              <NativeSelectOption value="">All authorized owners</NativeSelectOption>
               {data.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-            </select>
-          </label>
-          <label>
+            </NativeSelect>
+          </Label>
+          <Label>
             Historical department
-            <select
+            <NativeSelect
               value={input.filters.departmentId}
               onChange={(e) =>
                 setInput((x) => ({ ...x, filters: { ...x.filters, departmentId: e.target.value } }))
               }
             >
-              <option value="">All authorized departments</option>
+              <NativeSelectOption value="">All authorized departments</NativeSelectOption>
               {data.departments.map((d) => (
-                <option key={d.id} value={d.id}>
+                <NativeSelectOption key={d.id} value={d.id}>
                   {d.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
-          <label>
+            </NativeSelect>
+          </Label>
+          <Label>
             Historical project
-            <select
+            <NativeSelect
               value={input.filters.projectId}
               onChange={(e) =>
                 setInput((x) => ({ ...x, filters: { ...x.filters, projectId: e.target.value } }))
               }
             >
-              <option value="">All authorized projects</option>
+              <NativeSelectOption value="">All authorized projects</NativeSelectOption>
               {data.projects.map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
         </div>
         <div className="report-actions">
           <p className="field-help">
             Each generation is a new immutable snapshot with labels captured at generation.
           </p>
           {capture.attempt && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={async () => {
                 if (
@@ -353,9 +369,11 @@ export default function HistoricalReports({
               }}
             >
               Abandon report retry
-            </button>
+            </Button>
           )}
-          <button
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={capture.busy || (!capture.attempt && (!validRequest || periodStillOpen))}
             aria-describedby={
@@ -364,7 +382,7 @@ export default function HistoricalReports({
             onClick={() => void generate()}
           >
             {capture.attempt ? 'Retry same report generation' : 'Generate historical report'}
-          </button>
+          </Button>
         </div>
         {periodStillOpen && !capture.attempt && (
           <p className="notice notice-warning" id="historical-period-open" role="status">
@@ -372,7 +390,7 @@ export default function HistoricalReports({
             today, use Current state → Accepted in period.
           </p>
         )}
-      </section>
+      </Card>
       {anyError && (
         <div className="inline-error" role="alert">
           {anyError}
@@ -391,7 +409,7 @@ export default function HistoricalReports({
       {result.ready && result.snapshot && (
         <>
           <p className="report-snapshot-meta">
-            <span className="pill pill-slate">Immutable snapshot</span>
+            <Badge className="pill pill-slate">Immutable snapshot</Badge>
             <span>
               {result.snapshot.request.reportZone} · labels captured at generation ·{' '}
               {result.snapshot.rowCount} drilldown rows
@@ -399,7 +417,7 @@ export default function HistoricalReports({
           </p>
           <div className="report-metrics">
             {Object.values(result.snapshot.summary.metrics).map((m) => (
-              <button
+              <Button
                 className={`panel metric-card${metric === m.code ? ' active' : ''}`}
                 aria-pressed={metric === m.code}
                 key={m.code}
@@ -411,7 +429,7 @@ export default function HistoricalReports({
                 <span>{metricLabels[m.code] ?? m.code}</span>
                 <strong>{metricValue(m)}</strong>
                 {m.coverage.length > 0 && <small>Incomplete commitment coverage</small>}
-              </button>
+              </Button>
             ))}
           </div>
           {result.snapshot.summary.coverage.length > 0 && (
@@ -420,29 +438,29 @@ export default function HistoricalReports({
               perfect performance.
             </p>
           )}
-          <section className="panel report-drilldown">
+          <Card as="section" className="panel report-drilldown">
             <div className="section-header">
               <div>
                 <h3>{metricLabels[metric]}</h3>
                 <p>Select a metric card above to inspect the facts behind it.</p>
               </div>
-              <label>
+              <Label>
                 Metric membership
-                <select value={membership} onChange={(e) => setMembership(e.target.value)}>
-                  <option value="contributing">Contributing facts</option>
-                  <option value="numerator">Numerator facts</option>
-                  <option value="denominator">Denominator facts</option>
-                </select>
-              </label>
+                <NativeSelect value={membership} onChange={(e) => setMembership(e.target.value)}>
+                  <NativeSelectOption value="contributing">Contributing facts</NativeSelectOption>
+                  <NativeSelectOption value="numerator">Numerator facts</NativeSelectOption>
+                  <NativeSelectOption value="denominator">Denominator facts</NativeSelectOption>
+                </NativeSelect>
+              </Label>
             </div>
             {result.rowsReady && result.rows && (
               <>
                 <ul className="report-fact-list">
                   {result.rows.rows.map((r) => (
                     <li key={r.rowId}>
-                      <button className="button button-ghost" onClick={() => onTask(r.taskId)}>
+                      <Button className="button button-ghost" onClick={() => onTask(r.taskId)}>
                         {r.state.code || 'Task'} · {r.state.title || 'Historical coverage'}
-                      </button>
+                      </Button>
                       <span>
                         {r.kind} · version {r.taskVersion} ·{' '}
                         {r.acceptanceKind?.replaceAll('_', ' ')} {r.reason?.replaceAll('_', ' ')}{' '}
@@ -461,28 +479,35 @@ export default function HistoricalReports({
             )}
             <div className="report-actions">
               {result.rowsReady && result.rows?.cursor && (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   onClick={() => setCursor(result.rows!.cursor)}
                 >
                   Load next 100 facts
-                </button>
+                </Button>
               )}
               {previous && (
-                <button className="button button-secondary" onClick={() => setCompare(true)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setCompare(true)}
+                >
                   Compare with previous snapshot
-                </button>
+                </Button>
               )}
-              <button
+              <Button
                 className="button button-dark"
                 disabled={exportAction.busy}
                 onClick={() => void queue()}
               >
                 <ArrowDownToLine size={15} aria-hidden="true" />
                 {exportAction.attempt ? 'Retry same export request' : 'Queue private CSV export'}
-              </button>
+              </Button>
             </div>
-          </section>
+          </Card>
           {compare && comparison.isFetching && (
             <p role="status" className="report-status">
               Checking both comparison source sets…
@@ -493,7 +518,7 @@ export default function HistoricalReports({
             !comparison.isFetching &&
             !comparison.error &&
             comparison.data && (
-              <section className="panel report-compare">
+              <Card as="section" className="panel report-compare">
                 <div className="section-header">
                   <div>
                     <h3>Period comparison</h3>
@@ -501,34 +526,34 @@ export default function HistoricalReports({
                   </div>
                 </div>
                 <div className="table-scroll">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Metric</th>
-                        <th>Previous</th>
-                        <th>This snapshot</th>
-                        <th>Change</th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                  <Table className="data-table">
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Metric</TableHead>
+                        <TableHead>Previous</TableHead>
+                        <TableHead>This snapshot</TableHead>
+                        <TableHead>Change</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
                       {Object.entries(comparison.data.comparisons).map(([code, c]) => (
-                        <tr key={code}>
-                          <td>
+                        <TableRow key={code}>
+                          <TableCell>
                             <strong>{metricLabels[code]}</strong>
-                          </td>
-                          <td>{metricValue(c.left)}</td>
-                          <td>{metricValue(c.right)}</td>
-                          <td>
+                          </TableCell>
+                          <TableCell>{metricValue(c.left)}</TableCell>
+                          <TableCell>{metricValue(c.right)}</TableCell>
+                          <TableCell>
                             {c.percentagePoints === null
                               ? 'Rate difference unavailable'
                               : `${c.percentagePoints.toFixed(1)} percentage points`}
-                          </td>
-                        </tr>
+                          </TableCell>
+                        </TableRow>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 </div>
-              </section>
+              </Card>
             )}
           {comparison.error && (
             <div className="inline-error" role="alert">
@@ -538,7 +563,7 @@ export default function HistoricalReports({
         </>
       )}
       {jobId && (
-        <section className="panel report-export">
+        <Card as="section" className="panel report-export">
           <div className="section-header">
             <div>
               <h3>Private export</h3>
@@ -553,7 +578,7 @@ export default function HistoricalReports({
           {job.ready && job.data && (
             <>
               <p className="report-export-state">
-                <span
+                <Badge
                   className={`pill pill-${
                     job.data.job.state === 'ready'
                       ? 'green'
@@ -565,7 +590,7 @@ export default function HistoricalReports({
                   }`}
                 >
                   {job.data.job.state}
-                </span>
+                </Badge>
                 {job.data.job.failureCode && (
                   <span>{job.data.job.failureCode.replaceAll('_', ' ')}</span>
                 )}
@@ -577,11 +602,18 @@ export default function HistoricalReports({
                 </p>
               )}
               <div className="report-actions">
-                <button className="button button-secondary" onClick={() => void job.retry()}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => void job.retry()}
+                >
                   Recheck export
-                </button>
+                </Button>
                 {['queued', 'running', 'ready'].includes(job.data.job.state) && (
-                  <button
+                  <Button
+                    variant="secondary"
+                    size="workspace"
                     className="button button-secondary"
                     disabled={cancel.busy}
                     onClick={() => {
@@ -599,22 +631,24 @@ export default function HistoricalReports({
                     }}
                   >
                     Cancel export and delivery
-                  </button>
+                  </Button>
                 )}
                 {job.data.artifact && result.ready && (
-                  <button
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={downloading}
                     onClick={() => void downloadCSV()}
                   >
                     <ArrowDownToLine size={15} aria-hidden="true" />
                     Download authorized CSV
-                  </button>
+                  </Button>
                 )}
               </div>
             </>
           )}
-        </section>
+        </Card>
       )}
     </div>
   );

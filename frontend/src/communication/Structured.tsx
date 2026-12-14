@@ -1,3 +1,11 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -208,7 +216,8 @@ export default function Structured({
         records; task and financial approvals remain separate.
       </p>
       {source && (
-        <form
+        <FieldGroup
+          as="form"
           className="connect-workflow-form"
           onSubmit={(e) => {
             e.preventDefault();
@@ -216,45 +225,45 @@ export default function Structured({
           }}
         >
           <p className="connect-conversion-eyebrow">Source revision {source.revision}</p>
-          <label>
+          <Label>
             Record type
-            <select
+            <NativeSelect
               disabled={locked}
               value={kind}
               onChange={(e) => setKind(e.target.value as typeof kind)}
             >
-              <option value="ack">Acknowledgement request</option>
-              <option value="poll">Poll</option>
-              <option value="event">Event / RSVP</option>
-              <option value="decision">Reviewed decision</option>
-            </select>
-          </label>
-          <label>
+              <NativeSelectOption value="ack">Acknowledgement request</NativeSelectOption>
+              <NativeSelectOption value="poll">Poll</NativeSelectOption>
+              <NativeSelectOption value="event">Event / RSVP</NativeSelectOption>
+              <NativeSelectOption value="decision">Reviewed decision</NativeSelectOption>
+            </NativeSelect>
+          </Label>
+          <Label>
             Title
-            <input
+            <Input
               required
               disabled={locked}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Selected content
-            <textarea disabled={locked} value={body} onChange={(e) => setBody(e.target.value)} />
-          </label>
+            <Textarea disabled={locked} value={body} onChange={(e) => setBody(e.target.value)} />
+          </Label>
           {kind === 'poll' && (
-            <label>
+            <Label>
               Options, one per line
-              <textarea
+              <Textarea
                 disabled={locked}
                 value={options}
                 onChange={(e) => setOptions(e.target.value)}
               />
-            </label>
+            </Label>
           )}
-          <label>
+          <Label>
             Response deadline ({data.company.timezone}, optional)
-            <input
+            <Input
               type="datetime-local"
               disabled={locked}
               value={due}
@@ -263,47 +272,51 @@ export default function Structured({
                 setFold('');
               }}
             />
-          </label>
+          </Label>
           {due && candidates.length > 1 && (
-            <label>
+            <Label>
               Repeated time offset
-              <select disabled={locked} value={fold} onChange={(e) => setFold(e.target.value)}>
-                <option value="">Choose offset</option>
+              <NativeSelect
+                disabled={locked}
+                value={fold}
+                onChange={(e) => setFold(e.target.value)}
+              >
+                <NativeSelectOption value="">Choose offset</NativeSelectOption>
                 {candidates.map((instant) => (
-                  <option key={instant} value={instant}>
+                  <NativeSelectOption key={instant} value={instant}>
                     {instant}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           )}
-          <label>
+          <Label>
             Search eligible people
-            <input value={search} onChange={(e) => setSearch(e.target.value)} />
-          </label>
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} />
+          </Label>
           {!sourceReady && <p role="status">Checking current source access…</p>}
           {kind === 'decision' ? (
-            <label>
+            <Label>
               Independent reviewer
-              <select
+              <NativeSelect
                 disabled={locked || !sourceReady}
                 value={reviewer}
                 onChange={(e) => setReviewer(e.target.value)}
               >
-                <option value="">Choose reviewer</option>
+                <NativeSelectOption value="">Choose reviewer</NativeSelectOption>
                 {matching.map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-            </label>
+              </NativeSelect>
+            </Label>
           ) : (
-            <fieldset className="connect-recipients">
-              <legend>Fixed recipients with source access</legend>
+            <FieldSet className="connect-recipients">
+              <FieldLegend>Fixed recipients with source access</FieldLegend>
               {matching.map((p) => (
-                <label key={p.id}>
-                  <input
+                <Label key={p.id}>
+                  <Input
                     type="checkbox"
                     disabled={locked || !sourceReady}
                     checked={audience.includes(p.id)}
@@ -314,9 +327,9 @@ export default function Structured({
                     }
                   />
                   {p.name}
-                </label>
+                </Label>
               ))}
-            </fieldset>
+            </FieldSet>
           )}
           {pending && (
             <p className="connect-disclosure-existing-note">
@@ -325,17 +338,25 @@ export default function Structured({
             </p>
           )}
           <div className="connect-dialog-footer">
-            <button type="button" className="button button-secondary" onClick={onClose}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              type="button"
+              className="button button-secondary"
+              onClick={onClose}
+            >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={busy || !sourceReady || !title.trim() || (!pending && !selectionReady)}
             >
               {pending ? 'Retry same structured record' : 'Create structured record'}
-            </button>
+            </Button>
           </div>
-        </form>
+        </FieldGroup>
       )}
       <IntelligenceLauncher
         choices={records.flatMap((record) =>
@@ -366,9 +387,9 @@ export default function Structured({
             </h4>
             <p>{record.body}</p>
             <p className="connect-record-state">
-              <span className={'pill ' + (record.state === 'open' ? 'pill-orange' : 'pill-slate')}>
+              <Badge className={'pill ' + (record.state === 'open' ? 'pill-orange' : 'pill-slate')}>
                 {record.state}
-              </span>
+              </Badge>
               {mine?.response ? ` · Your response: ${mine.response}` : ''}
             </p>
             {mine &&
@@ -382,16 +403,16 @@ export default function Structured({
                     ? ['attending', 'maybe', 'declined']
                     : ['confirmed', 'rejected']
               ).map((response) => (
-                <button
+                <Button
                   key={response}
                   className="button button-secondary button-small"
                   onClick={() => void respond(record, response)}
                 >
                   {response}
-                </button>
+                </Button>
               ))}
             {record.createdBy === data.me.id && (
-              <button
+              <Button
                 className="button button-secondary button-small"
                 onClick={() => {
                   setEditing(record);
@@ -400,13 +421,14 @@ export default function Structured({
                 }}
               >
                 Publish a new revision
-              </button>
+              </Button>
             )}
           </article>
         );
       })}
       {editing && (
-        <form
+        <FieldGroup
+          as="form"
           className="connect-workflow-form"
           onSubmit={(e) => {
             e.preventDefault();
@@ -414,37 +436,44 @@ export default function Structured({
           }}
         >
           <h4>Publish a new material revision</h4>
-          <label>
+          <Label>
             New revision content
-            <textarea
+            <Textarea
               value={nextBody}
               disabled={busy}
               onChange={(e) => setNextBody(e.target.value)}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Revision reason
-            <input
+            <Input
               required
               value={reason}
               disabled={busy}
               onChange={(e) => setReason(e.target.value)}
             />
-          </label>
+          </Label>
           <p className="connect-hint">Recipients must respond to the new revision.</p>
           <div className="connect-dialog-footer">
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               type="button"
               className="button button-secondary"
               onClick={() => setEditing(null)}
             >
               Cancel revision
-            </button>
-            <button className="button button-primary" disabled={busy || !reason.trim()}>
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              disabled={busy || !reason.trim()}
+            >
               Publish new revision
-            </button>
+            </Button>
           </div>
-        </form>
+        </FieldGroup>
       )}
       {error && (
         <p role="alert" className="connect-error">

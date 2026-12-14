@@ -1,3 +1,10 @@
+import { FieldGroup } from '@/components/ui/field';
+import { FieldSet } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { useExecutionMutation } from '../data/execution';
 import { useExecutionInput } from '../data/executionInput';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -173,7 +180,7 @@ export function ExpenseForm({
       title={item ? 'Edit expense' : 'New expense'}
       description={`Record the business purpose and exact amount in ${data.company.currency}. Save a draft before attaching receipts and submitting it.`}
     >
-      <form className="entity-form finance-form" onSubmit={submit}>
+      <FieldGroup as="form" className="entity-form finance-form" onSubmit={submit}>
         <ErrorMessage error={error} />
         {create.attempt && !item && (
           <p role="alert">
@@ -181,7 +188,7 @@ export function ExpenseForm({
             abandoning it. Prior work may already exist.
           </p>
         )}
-        <fieldset
+        <FieldSet
           disabled={(!item && !!create.attempt) || create.busy}
           style={{ border: 0, padding: 0, minWidth: 0 }}
         >
@@ -191,7 +198,7 @@ export function ExpenseForm({
               <div>
                 <strong>Review the latest version</strong>
                 <p>Loading it replaces the edits in this form.</p>
-                <button
+                <Button
                   className="text-button"
                   type="button"
                   onClick={async () => {
@@ -206,12 +213,12 @@ export function ExpenseForm({
                   }}
                 >
                   Load latest version
-                </button>
+                </Button>
               </div>
             </div>
           )}
           <Field label="Expense title">
-            <input
+            <Input
               required
               maxLength={240 * 2}
               value={draft.title}
@@ -222,7 +229,7 @@ export function ExpenseForm({
           </Field>
           <div className="form-grid">
             <Field label="Vendor / payee">
-              <input
+              <Input
                 required
                 maxLength={240 * 2}
                 value={draft.vendor}
@@ -234,7 +241,7 @@ export function ExpenseForm({
               label="Invoice / bill number"
               hint="Leave blank if no invoice number was issued."
             >
-              <input
+              <Input
                 maxLength={160 * 2}
                 value={draft.invoiceNumber}
                 onChange={(event) => set('invoiceNumber', event.target.value)}
@@ -245,7 +252,7 @@ export function ExpenseForm({
               label={`Amount (${data.company.currency})`}
               hint="Use up to two decimal places; include the full expense amount."
             >
-              <input
+              <Input
                 required
                 inputMode="decimal"
                 maxLength={24}
@@ -255,7 +262,7 @@ export function ExpenseForm({
               />
             </Field>
             <Field label="Expense date" hint="This date determines the budget period.">
-              <input
+              <Input
                 required
                 type="date"
                 max={today(data.company.timezone)}
@@ -264,7 +271,7 @@ export function ExpenseForm({
               />
             </Field>
             <Field label="Expense department">
-              <select
+              <NativeSelect
                 required
                 value={draft.departmentId}
                 onChange={(event) =>
@@ -276,36 +283,38 @@ export function ExpenseForm({
                   }))
                 }
               >
-                {!departments.length && <option value="">No eligible department</option>}
+                {!departments.length && (
+                  <NativeSelectOption value="">No eligible department</NativeSelectOption>
+                )}
                 {departments.map((department) => (
-                  <option key={department.id} value={department.id}>
+                  <NativeSelectOption key={department.id} value={department.id}>
                     {department.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Expense category">
-              <select
+              <NativeSelect
                 required
                 value={draft.categoryId}
                 onChange={(event) => set('categoryId', event.target.value)}
               >
                 {!data.expenseCategories.some((entry) => entry.active) && (
-                  <option value="">No active categories</option>
+                  <NativeSelectOption value="">No active categories</NativeSelectOption>
                 )}
                 {data.expenseCategories
                   .filter((entry) => entry.active || entry.id === draft.categoryId)
                   .map((entry) => (
-                    <option key={entry.id} value={entry.id} disabled={!entry.active}>
+                    <NativeSelectOption key={entry.id} value={entry.id} disabled={!entry.active}>
                       {entry.name}
                       {entry.active ? '' : ' (inactive)'}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
           <Field label="Business purpose / details">
-            <textarea
+            <Textarea
               rows={3}
               maxLength={8000 * 2}
               value={draft.description}
@@ -315,25 +324,25 @@ export function ExpenseForm({
           </Field>
           <div className="form-grid">
             <Field label="Related project (optional)">
-              <select
+              <NativeSelect
                 value={draft.projectId}
                 onChange={(event) =>
                   setDraft((current) => ({ ...current, projectId: event.target.value, taskId: '' }))
                 }
               >
-                <option value="">No project</option>
+                <NativeSelectOption value="">No project</NativeSelectOption>
                 {projects.map((project) => (
-                  <option key={project.id} value={project.id}>
+                  <NativeSelectOption key={project.id} value={project.id}>
                     {project.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field
               label="Related task (optional)"
               hint="Only accessible work in this department is listed."
             >
-              <select
+              <NativeSelect
                 value={draft.taskId}
                 onChange={(event) => {
                   const task = tasks.find((entry) => entry.id === event.target.value);
@@ -348,13 +357,13 @@ export function ExpenseForm({
                   }));
                 }}
               >
-                <option value="">No task</option>
+                <NativeSelectOption value="">No task</NativeSelectOption>
                 {tasks.map((task) => (
-                  <option key={task.id} value={task.id}>
+                  <NativeSelectOption key={task.id} value={task.id}>
                     {task.code} · {task.title}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
           {(category?.receiptRequired || draft.receiptExceptionReason) && (
@@ -373,7 +382,7 @@ export function ExpenseForm({
                 label="Receipt exception reason (optional)"
                 hint="Use only when a receipt cannot be supplied. Explain why in at least 12 characters."
               >
-                <textarea
+                <Textarea
                   rows={2}
                   maxLength={4000 * 2}
                   value={draft.receiptExceptionReason}
@@ -383,17 +392,23 @@ export function ExpenseForm({
               </Field>
             </div>
           )}
-        </fieldset>
+        </FieldSet>
         <div className="form-actions">
           <span>Drafts do not reserve budget.</span>
-          <button className="button button-secondary" type="button" onClick={onClose}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            type="button"
+            onClick={onClose}
+          >
             Cancel
-          </button>
+          </Button>
           <SaveButton saving={store.saving}>
             {item ? 'Save changes' : create.attempt ? 'Retry same draft' : 'Save draft'}
           </SaveButton>
         </div>
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }
@@ -490,7 +505,7 @@ export function BudgetForm({
       title={item ? 'Edit department budget' : 'Set department budget'}
       description="Give a department a clear spending envelope for a period within one financial year."
     >
-      <form onSubmit={submit} className="entity-form finance-form">
+      <FieldGroup as="form" onSubmit={submit} className="entity-form finance-form">
         <ErrorMessage
           error={
             error ||
@@ -498,7 +513,7 @@ export function BudgetForm({
           }
         />
         <Field label="Budget name">
-          <input
+          <Input
             required
             maxLength={160 * 2}
             autoFocus
@@ -512,25 +527,27 @@ export function BudgetForm({
             label="Budget department"
             hint={lockedPeriod ? 'Department is fixed after activation.' : undefined}
           >
-            <select
+            <NativeSelect
               required
               disabled={lockedPeriod}
               value={values.departmentId}
               onChange={(event) => set('departmentId', event.target.value)}
             >
-              {!data.departments.length && <option value="">Add a department first</option>}
+              {!data.departments.length && (
+                <NativeSelectOption value="">Add a department first</NativeSelectOption>
+              )}
               {data.departments.map((department) => (
-                <option key={department.id} value={department.id}>
+                <NativeSelectOption key={department.id} value={department.id}>
                   {department.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field
             label={`Budget amount (${data.company.currency})`}
             hint="Active and closed budgets contribute to the allocation total."
           >
-            <input
+            <Input
               required
               inputMode="decimal"
               maxLength={24}
@@ -540,7 +557,7 @@ export function BudgetForm({
             />
           </Field>
           <Field label="Budget starts">
-            <input
+            <Input
               required
               type="date"
               disabled={lockedPeriod}
@@ -549,7 +566,7 @@ export function BudgetForm({
             />
           </Field>
           <Field label="Budget ends">
-            <input
+            <Input
               required
               type="date"
               disabled={lockedPeriod}
@@ -559,20 +576,23 @@ export function BudgetForm({
           </Field>
         </div>
         <Field label="Budget status">
-          <select value={values.status} onChange={(event) => set('status', event.target.value)}>
+          <NativeSelect
+            value={values.status}
+            onChange={(event) => set('status', event.target.value)}
+          >
             {(!item || item.status === 'draft') && (
-              <option value="draft">Draft — not yet allocated</option>
+              <NativeSelectOption value="draft">Draft — not yet allocated</NativeSelectOption>
             )}
-            <option value="active">Active — available for approvals</option>
+            <NativeSelectOption value="active">Active — available for approvals</NativeSelectOption>
             {item && item.status !== 'draft' && (
-              <option value="closed">
+              <NativeSelectOption value="closed">
                 Closed — history retained; new approvals need an override
-              </option>
+              </NativeSelectOption>
             )}
-          </select>
+          </NativeSelect>
         </Field>
         <Field label="Budget notes">
-          <textarea
+          <Textarea
             rows={3}
             maxLength={4000 * 2}
             value={values.notes}
@@ -585,7 +605,7 @@ export function BudgetForm({
             label="Reason for budget change"
             hint="At least 12 characters. This explanation is preserved in finance history."
           >
-            <textarea
+            <Textarea
               required
               minLength={12}
               rows={3}
@@ -611,12 +631,18 @@ export function BudgetForm({
               ? `Current allocation: ${formatMoney(item.amountMinor, item.currency)}`
               : departmentName(data, values.departmentId)}
           </span>
-          <button type="button" className="button button-secondary" onClick={onClose}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            type="button"
+            className="button button-secondary"
+            onClick={onClose}
+          >
             Cancel
-          </button>
+          </Button>
           <SaveButton saving={store.saving}>{item ? 'Save budget' : 'Create budget'}</SaveButton>
         </div>
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }
@@ -672,8 +698,8 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
       <div className="entity-form finance-form">
         <ErrorMessage error={error} />
         {editing ? (
-          <form onSubmit={submit}>
-            <button
+          <FieldGroup as="form" onSubmit={submit}>
+            <Button
               type="button"
               className="back-button"
               onClick={() => {
@@ -683,9 +709,9 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
             >
               <ArrowLeft size={15} />
               All categories
-            </button>
+            </Button>
             <Field label="Category name">
-              <input
+              <Input
                 required
                 autoFocus
                 maxLength={120 * 2}
@@ -695,54 +721,61 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
               />
             </Field>
             <Field label="Category colour">
-              <input
+              <Input
                 type="color"
                 value={color}
                 onChange={(event) => setColor(event.target.value)}
                 className="finance-color-input"
               />
             </Field>
-            <label className="check-field finance-check-field">
-              <input
+            <Label className="check-field finance-check-field">
+              <Input
                 type="checkbox"
                 checked={receiptRequired}
                 onChange={(event) => setReceiptRequired(event.target.checked)}
               />
               Require a receipt or a recorded receipt exception
-            </label>
-            <label className="check-field finance-check-field">
-              <input
+            </Label>
+            <Label className="check-field finance-check-field">
+              <Input
                 type="checkbox"
                 checked={active}
                 onChange={(event) => setActive(event.target.checked)}
               />
               Available for new expenses
-            </label>
+            </Label>
             <p className="finance-form-hint">
               Inactive categories remain attached to historical expenses.
             </p>
             <div className="form-actions">
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 type="button"
                 className="button button-secondary"
                 onClick={() => setEditing(null)}
               >
                 Cancel
-              </button>
+              </Button>
               <SaveButton saving={store.saving}>
                 {editing === 'new' ? 'Create category' : 'Save category'}
               </SaveButton>
             </div>
-          </form>
+          </FieldGroup>
         ) : (
           <>
             <div className="finance-inline-heading finance-category-heading">
               <Tags size={18} />
               <h3>{data.expenseCategories.length} categories</h3>
-              <button className="button button-primary" onClick={() => edit('new')}>
+              <Button
+                variant="default"
+                size="workspace"
+                className="button button-primary"
+                onClick={() => edit('new')}
+              >
                 <Plus size={15} />
                 New category
-              </button>
+              </Button>
             </div>
             <div className="finance-category-manager">
               {data.expenseCategories
@@ -760,13 +793,13 @@ export function CategoryManager({ onClose }: { onClose: () => void }) {
                         · {category.active ? 'Active' : 'Inactive'}
                       </span>
                     </div>
-                    <button
+                    <Button
                       className="icon-button bordered"
                       aria-label={`Edit ${category.name} category`}
                       onClick={() => edit(category)}
                     >
                       <Pencil size={15} />
-                    </button>
+                    </Button>
                   </div>
                 ))}
               {!data.expenseCategories.length && (

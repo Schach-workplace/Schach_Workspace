@@ -1,3 +1,7 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, LoaderCircle } from 'lucide-react';
 import { request } from '../data/api';
@@ -63,11 +67,11 @@ export function RequestPasswordReset({ onBack }: { onBack: () => void }) {
           {sent}
         </p>
       ) : (
-        <form onSubmit={submit}>
+        <FieldGroup as="form" onSubmit={submit}>
           <ErrorMessage error={error} />
-          <label className="field">
+          <Label className="field">
             <span className="field-label">Email address</span>
-            <input
+            <Input
               type="email"
               autoComplete="username"
               required
@@ -76,20 +80,20 @@ export function RequestPasswordReset({ onBack }: { onBack: () => void }) {
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@company.com"
             />
-          </label>
-          <button
+          </Label>
+          <Button
             className="button button-primary login-submit login-submit-centered"
             disabled={busy}
             type="submit"
           >
             {busy ? <LoaderCircle size={17} className="spin" /> : 'Email me a reset link'}
-          </button>
-        </form>
+          </Button>
+        </FieldGroup>
       )}
-      <button type="button" className="button button-secondary login-back" onClick={onBack}>
+      <Button type="button" className="button button-secondary login-back" onClick={onBack}>
         <ArrowLeft size={16} />
         Back to sign in
-      </button>
+      </Button>
     </>
   );
 }
@@ -133,9 +137,9 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
         <p>
           Open the most recent link from your email, or request a new one from the sign-in page.
         </p>
-        <button type="button" className="button button-primary login-submit" onClick={onDone}>
+        <Button type="button" className="button button-primary login-submit" onClick={onDone}>
           Go to sign in
-        </button>
+        </Button>
       </>
     );
   if (done)
@@ -143,16 +147,16 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
       <>
         <h2>Password changed</h2>
         <p role="status">{done}</p>
-        <button type="button" className="button button-primary login-submit" onClick={onDone}>
+        <Button type="button" className="button button-primary login-submit" onClick={onDone}>
           Go to sign in
-        </button>
+        </Button>
       </>
     );
   return (
     <>
       <h2>Choose a new password</h2>
       <p>Changing it signs you out on every device.</p>
-      <form onSubmit={submit}>
+      <FieldGroup as="form" onSubmit={submit}>
         <ErrorMessage error={error} />
         <PasswordField
           label="New password"
@@ -170,10 +174,10 @@ export function ConfirmPasswordReset({ onDone }: { onDone: () => void }) {
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
         />
-        <button className="button button-primary login-submit" disabled={busy} type="submit">
+        <Button className="button button-primary login-submit" disabled={busy} type="submit">
           {busy ? <LoaderCircle size={17} className="spin" /> : 'Change password'}
-        </button>
-      </form>
+        </Button>
+      </FieldGroup>
     </>
   );
 }

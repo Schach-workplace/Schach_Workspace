@@ -1,3 +1,8 @@
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import DeviceSessions from './DeviceSessions';
 import { useEffect, useState } from 'react';
 import { request } from '../data/api';
@@ -71,7 +76,7 @@ export default function AuthenticatorSettings() {
   const validCode = /^\d{6}$/.test(code);
   return (
     <>
-      <section className="panel settings-section security-panel">
+      <Card as="section" className="panel settings-section security-panel">
         <div className="section-header">
           <div>
             <h2>Authenticator protection</h2>
@@ -90,18 +95,18 @@ export default function AuthenticatorSettings() {
             )}
           </div>
           {status && (
-            <span className={status.enabled ? 'pill pill-green' : 'pill pill-slate'}>
+            <Badge className={status.enabled ? 'pill pill-green' : 'pill pill-slate'}>
               {status.enabled ? 'On' : 'Off'}
-            </span>
+            </Badge>
           )}
         </div>
         <div className="security-body">
           {loadError && (
             <div className="security-alert" role="alert">
               <p>Authenticator status could not be loaded. {loadError}</p>
-              <button className="button button-secondary button-small" onClick={loadStatus}>
+              <Button className="button button-secondary button-small" onClick={loadStatus}>
                 Retry
-              </button>
+              </Button>
             </div>
           )}
           {status?.configured && (
@@ -115,13 +120,13 @@ export default function AuthenticatorSettings() {
                   {uri && (
                     <div className="security-code-row">
                       <code>{uri}</code>
-                      <button
+                      <Button
                         type="button"
                         className="button button-secondary button-small"
                         onClick={() => void copy()}
                       >
                         Copy setup link
-                      </button>
+                      </Button>
                       {copied && <span role="status"> {copied}</span>}
                     </div>
                   )}
@@ -140,36 +145,38 @@ export default function AuthenticatorSettings() {
                   />
                 )}
                 {(secret || status.enabled) && (
-                  <label className="field">
+                  <Label className="field">
                     <span className="field-label">Current authenticator code</span>
-                    <input
+                    <Input
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       maxLength={6}
                       value={code}
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                     />
-                  </label>
+                  </Label>
                 )}
               </div>
               <div className="security-actions">
                 {!status.enabled && !secret && (
-                  <button
+                  <Button
+                    variant="default"
+                    size="workspace"
                     className="button button-primary"
                     disabled={busy || !password}
                     onClick={() => void act('setup')}
                   >
                     Set up authenticator
-                  </button>
+                  </Button>
                 )}
                 {(secret || status.enabled) && (
-                  <button
+                  <Button
                     className={secret ? 'button button-primary' : 'button button-secondary'}
                     disabled={busy || !validCode || (!secret && !password)}
                     onClick={() => void act(secret ? 'confirm' : 'disable')}
                   >
                     {secret ? 'Confirm authenticator' : 'Disable with password and authenticator'}
-                  </button>
+                  </Button>
                 )}
               </div>
             </>
@@ -187,9 +194,14 @@ export default function AuthenticatorSettings() {
                   </div>
                 ))}
               </div>
-              <button className="button button-secondary" onClick={() => setRecovery([])}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => setRecovery([])}
+              >
                 I stored my recovery codes
-              </button>
+              </Button>
             </div>
           )}
           {error && (
@@ -198,7 +210,7 @@ export default function AuthenticatorSettings() {
             </p>
           )}
         </div>
-      </section>
+      </Card>
       <DeviceSessions />
     </>
   );

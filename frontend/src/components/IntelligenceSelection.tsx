@@ -1,3 +1,6 @@
+import { FieldSet, FieldLegend } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import type { IntelligenceSourceRequest } from '../data/intelligence';
 import {
   selectionIdentity,
@@ -19,17 +22,17 @@ export default function IntelligenceSelection({
   disabled?: boolean;
 }) {
   return (
-    <fieldset disabled={disabled}>
-      <legend>Explicit selected sources ({selected.length}/50)</legend>
+    <FieldSet disabled={disabled}>
+      <FieldLegend>Explicit selected sources ({selected.length}/50)</FieldLegend>
       {choices.length === 0 && (
         <p>Open a readable task, report or conversation to choose sources.</p>
       )}
       {choices.map(({ label, source }) => (
-        <label
+        <Label
           key={selectionIdentity(source)}
           style={{ display: 'flex', alignItems: 'center', minHeight: 44, gap: 8 }}
         >
-          <input
+          <Input
             type="checkbox"
             checked={selected.some((s) => selectionIdentity(s) === selectionIdentity(source))}
             onChange={() => onChange(toggleIntelligenceSource(selected, source))}
@@ -40,8 +43,8 @@ export default function IntelligenceSelection({
             : source.expectedVersion
               ? ` · version ${source.expectedVersion}`
               : ''}
-        </label>
+        </Label>
       ))}
-    </fieldset>
+    </FieldSet>
   );
 }

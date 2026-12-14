@@ -1,3 +1,9 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
 import { entityRecoveryError } from '../../../shared/business/recoveryCopy';
 import { frozenGoalDraft } from '../../../shared/goals/recovery';
 import { useState } from 'react';
@@ -158,59 +164,63 @@ export default function GoalMetadataForm({
           Measured goal editing is available on a connected company server.
         </p>
       ) : (
-        <form className="execution-panel goal-form goal-metadata-form" onSubmit={submit}>
+        <FieldGroup
+          as="form"
+          className="execution-panel goal-form goal-metadata-form"
+          onSubmit={submit}
+        >
           <Field label="Goal name">
-            <input
+            <Input
               required
               value={ready || draft.authored ? draft.name : ''}
               onChange={(e) => set('name', e.target.value)}
             />
           </Field>
           <Field label="Description">
-            <textarea
+            <Textarea
               value={ready || draft.authored ? draft.description : ''}
               onChange={(e) => set('description', e.target.value)}
             />
           </Field>
           <div className="form-grid">
             <Field label="Owner">
-              <select
+              <NativeSelect
                 value={ready || draft.authored ? draft.ownerId : ''}
                 onChange={(e) => set('ownerId', e.target.value)}
               >
                 {(ready ? data.people : [])
                   .filter((p) => p.active)
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Department">
-              <select
+              <NativeSelect
                 value={ready || draft.authored ? draft.departmentId : ''}
                 onChange={(e) => set('departmentId', e.target.value)}
               >
-                <option value="">Company</option>
+                <NativeSelectOption value="">Company</NativeSelectOption>
                 {(ready ? data.departments : []).map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
           </div>
           <div className="form-grid">
             <Field label="Unit">
-              <input
+              <Input
                 required
                 value={ready || draft.authored ? draft.unit : ''}
                 onChange={(e) => set('unit', e.target.value)}
               />
             </Field>
             <Field label="Due date">
-              <input
+              <Input
                 type="date"
                 value={ready || draft.authored ? draft.dueDate : ''}
                 onChange={(e) => set('dueDate', e.target.value)}
@@ -219,7 +229,7 @@ export default function GoalMetadataForm({
           </div>
           <div className="form-grid">
             <Field label="Baseline">
-              <input
+              <Input
                 type="number"
                 step="any"
                 required
@@ -228,7 +238,7 @@ export default function GoalMetadataForm({
               />
             </Field>
             <Field label="Target">
-              <input
+              <Input
                 type="number"
                 step="any"
                 required
@@ -238,7 +248,7 @@ export default function GoalMetadataForm({
             </Field>
           </div>
           <Field label="Contributing tasks" hint="Context only. Hold Ctrl or ⌘ to select several.">
-            <select
+            <NativeSelect
               multiple
               value={ready || draft.authored ? draft.taskIds : []}
               onChange={(e) =>
@@ -249,29 +259,29 @@ export default function GoalMetadataForm({
               }
             >
               {(ready ? data.tasks : []).map((t) => (
-                <option key={t.id} value={t.id}>
+                <NativeSelectOption key={t.id} value={t.id}>
                   {t.title}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           {item && (
             <>
               <Field label="Metadata reason">
-                <textarea
+                <Textarea
                   required
                   value={draft.reason}
                   onChange={(e) => set('reason', e.target.value)}
                 />
               </Field>
-              <label className="check-field goal-check-row">
-                <input
+              <Label className="check-field goal-check-row">
+                <Input
                   type="checkbox"
                   checked={draft.withMeasurement}
                   onChange={(e) => set('withMeasurement', e.target.checked)}
                 />
                 Record a new measured value with this edit
-              </label>
+              </Label>
             </>
           )}
           {needMeasurement && (
@@ -284,7 +294,7 @@ export default function GoalMetadataForm({
                 audience.
               </p>
               <Field label="Initial or new measured value">
-                <input
+                <Input
                   type="number"
                   step="any"
                   required
@@ -293,7 +303,7 @@ export default function GoalMetadataForm({
                 />
               </Field>
               <Field label={'Observation time in ' + data.company.timezone}>
-                <input
+                <Input
                   type="datetime-local"
                   required
                   value={draft.local}
@@ -305,16 +315,16 @@ export default function GoalMetadataForm({
               </Field>
               {candidates.length > 1 && (
                 <Field label="Repeated-time instant">
-                  <select value={instant} onChange={(e) => setInstant(e.target.value)}>
-                    <option value="">Choose occurrence</option>
+                  <NativeSelect value={instant} onChange={(e) => setInstant(e.target.value)}>
+                    <NativeSelectOption value="">Choose occurrence</NativeSelectOption>
                     {candidates.map((at) => (
-                      <option key={at}>{at}</option>
+                      <NativeSelectOption key={at}>{at}</NativeSelectOption>
                     ))}
-                  </select>
+                  </NativeSelect>
                 </Field>
               )}
               <Field label="Measurement reason shared with goal audience">
-                <textarea
+                <Textarea
                   required
                   value={draft.measurementReason}
                   onChange={(e) => set('measurementReason', e.target.value)}
@@ -325,7 +335,9 @@ export default function GoalMetadataForm({
           <ErrorMessage error={error} />
           <div className="form-actions">
             {action.attempt && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 type="button"
                 className="button button-secondary"
                 disabled={action.busy}
@@ -335,23 +347,30 @@ export default function GoalMetadataForm({
                 }}
               >
                 Discard submitted intent and edit
-              </button>
+              </Button>
             )}
             {!!item && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 type="button"
                 className="button button-secondary"
                 disabled={action.busy || !ready || !latest.ready || !latest.data?.canEdit}
                 onClick={loadLatest}
               >
                 Load latest goal and version
-              </button>
+              </Button>
             )}
-            <button className="button button-primary" disabled={!ready || action.busy}>
+            <Button
+              variant="default"
+              size="workspace"
+              className="button button-primary"
+              disabled={!ready || action.busy}
+            >
               {action.attempt ? 'Retry same goal intent' : 'Save reviewed goal'}
-            </button>
+            </Button>
           </div>
-        </form>
+        </FieldGroup>
       )}
     </Modal>
   );

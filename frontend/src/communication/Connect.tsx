@@ -1,7 +1,20 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
 import ChatRecording from './ChatRecording';
-import { attachmentTransferLabel, chatMediaBody, chatMediaPath, type AttachmentTransfer } from '../../../shared/communication/media';
+import {
+  attachmentTransferLabel,
+  chatMediaBody,
+  chatMediaPath,
+  type AttachmentTransfer,
+} from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
   conversationDisplayName,
@@ -303,9 +316,7 @@ function ConnectView({
       if (!shell) return;
       shell.style.setProperty('--connect-viewport-height', viewport.height + 'px');
       shell.style.setProperty('--connect-viewport-top', viewport.offsetTop + 'px');
-      shell.dataset.keyboard = String(
-        viewport.height < window.innerHeight * 0.8,
-      );
+      shell.dataset.keyboard = String(viewport.height < window.innerHeight * 0.8);
       requestAnimationFrame(() => {
         const nav = document.querySelector('.mobile-bottom-nav');
         const bottom = Math.min(
@@ -406,11 +417,12 @@ function ConnectView({
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
   const names = conversationParticipantNames(conversation, data.people, chat.members);
-  const picturedMessage = picture && (
-    chat.messages.find((m) => m.id === picture.messageId) ??
-    thread?.messages.find((m) => m.id === picture.messageId)
-  );
-  const activePicture = picturedMessage &&
+  const picturedMessage =
+    picture &&
+    (chat.messages.find((m) => m.id === picture.messageId) ??
+      thread?.messages.find((m) => m.id === picture.messageId));
+  const activePicture =
+    picturedMessage &&
     !picturedMessage.removed &&
     picturedMessage.conversationId === chat.selected &&
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
@@ -418,23 +430,25 @@ function ConnectView({
     `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api${chatMediaPath(workspace.companyId, chat.selected, id, action)}`;
   const playingRecording = useRef<HTMLMediaElement>(null);
   const attachments = (message: Message) =>
-    !message.removed && message.mediaIds?.map((id) => {
+    !message.removed &&
+    message.mediaIds?.map((id) => {
       const image = message.images?.find((file) => file.id === id);
       const recording = message.recordings?.find((file) => file.id === id);
-      if (recording) return (
-        <ChatRecording
-          key={id}
-          recording={recording}
-          url={mediaURL(id, 'preview')}
-          download={mediaURL(id, 'download')}
-          onPlay={(media) => {
-            if (media !== playingRecording.current) playingRecording.current?.pause();
-            playingRecording.current = media;
-          }}
-        />
-      );
+      if (recording)
+        return (
+          <ChatRecording
+            key={id}
+            recording={recording}
+            url={mediaURL(id, 'preview')}
+            download={mediaURL(id, 'download')}
+            onPlay={(media) => {
+              if (media !== playingRecording.current) playingRecording.current?.pause();
+              playingRecording.current = media;
+            }}
+          />
+        );
       return image ? (
-        <button
+        <Button
           className="connect-picture-button"
           key={id}
           type="button"
@@ -442,7 +456,7 @@ function ConnectView({
           onClick={() => setPicture({ messageId: message.id, imageId: id })}
         >
           <ChatPicture url={mediaURL(id, 'preview')} name="Shared image" thumbnail />
-        </button>
+        </Button>
       ) : (
         <a className="connect-file" key={id} href={mediaURL(id, 'download')}>
           <FileDown size={17} /> Download attachment
@@ -511,25 +525,25 @@ function ConnectView({
             <p>People, teams and company channels</p>
           </div>
           {data.me.role !== 'viewer' && (
-            <button
+            <Button
               className="connect-icon"
               aria-label="New conversation"
               title="New conversation"
               onClick={() => setCreating(true)}
             >
               <Plus size={21} />
-            </button>
+            </Button>
           )}
         </header>
-        <label className="connect-search">
+        <Label className="connect-search">
           <Search size={17} />
-          <input
+          <Input
             aria-label="Filter conversations"
             placeholder="Find a conversation…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-        </label>
+        </Label>
         <div className="connect-filter" aria-label="Conversation filters">
           {[
             ['all', 'All'],
@@ -537,14 +551,14 @@ function ConnectView({
             ['chats', 'Chats'],
             ['channels', 'Channels'],
           ].map(([value, text]) => (
-            <button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+            <Button key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
               {text}
-            </button>
+            </Button>
           ))}
         </div>
         <nav className="connect-conversations">
           {rows.map((c) => (
-            <button
+            <Button
               className="connect-conversation"
               aria-pressed={chat.selected === c.id}
               key={c.id}
@@ -570,7 +584,7 @@ function ConnectView({
                   {attention[c.id]}
                 </span>
               )}
-            </button>
+            </Button>
           ))}
           {rows.length === 0 && (
             <div className="connect-list-empty">
@@ -581,43 +595,43 @@ function ConnectView({
                   : 'Your conversations will appear here'}
               </p>
               {data.me.role !== 'viewer' && !query && filter === 'all' && (
-                <button onClick={() => setCreating(true)}>
+                <Button onClick={() => setCreating(true)}>
                   Message a person <ChevronRight size={15} />
-                </button>
+                </Button>
               )}
             </div>
           )}
           {chat.listHasMore && (
-            <button
+            <Button
               className="connect-load"
               onClick={() => void chat.loadMoreConversations().catch((e) => setError(e.message))}
             >
               Load more conversations
-            </button>
+            </Button>
           )}
         </nav>
         <footer className="connect-rail-tools">
-          <button onClick={() => setPanel('search')}>
+          <Button onClick={() => setPanel('search')}>
             <Search size={17} />
             Search messages
-          </button>
-          <button onClick={() => setPanel('saved')}>
+          </Button>
+          <Button onClick={() => setPanel('saved')}>
             <Bookmark size={17} />
             Saved and reminders
-          </button>
+          </Button>
         </footer>
       </aside>
       <section className="connect-chat" aria-label="Conversation history">
         {conversation ? (
           <>
             <header className="connect-chat-heading">
-              <button
+              <Button
                 className="connect-icon connect-back"
                 aria-label="Back to conversations"
                 onClick={() => chat.select('')}
               >
                 <ArrowLeft size={20} />
-              </button>
+              </Button>
               <span className={'connect-conversation-icon ' + conversation.kind}>
                 {icon(conversation)}
               </span>
@@ -635,30 +649,30 @@ function ConnectView({
                 </p>
               </div>
               <div className="connect-header-actions">
-                <button
+                <Button
                   className="connect-icon"
                   aria-label="Search messages"
                   title="Search messages"
                   onClick={() => setPanel('search')}
                 >
                   <Search size={19} />
-                </button>
-                <button
+                </Button>
+                <Button
                   className="connect-icon"
                   aria-label="Published work"
                   title="Published work"
                   onClick={() => setPanel('work')}
                 >
                   <Briefcase size={19} />
-                </button>
-                <button
+                </Button>
+                <Button
                   className="connect-icon"
                   aria-label="Conversation details"
                   title="Conversation details"
                   onClick={() => setPanel('details')}
                 >
                   <Info size={19} />
-                </button>
+                </Button>
               </div>
             </header>
             {(error || chat.error) && (
@@ -668,21 +682,23 @@ function ConnectView({
             )}
             <div className="connect-toolbar">
               {!disabled ? (
-                <details className="connect-call-strip">
-                  <summary>
+                <Collapsible className="connect-call-strip">
+                  <CollapsibleTrigger>
                     <Phone size={14} aria-hidden="true" />
                     Audio & video calls
-                  </summary>
-                  <Suspense fallback={<p className="connect-hint">Loading call controls…</p>}>
-                    <Calls
-                      key={chat.selected}
-                      conversation={chat.selected}
-                      name={label(conversation)}
-                      revision={chat.callRevision}
-                      command={chat.command}
-                    />
-                  </Suspense>
-                </details>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent forceMount>
+                    <Suspense fallback={<p className="connect-hint">Loading call controls…</p>}>
+                      <Calls
+                        key={chat.selected}
+                        conversation={chat.selected}
+                        name={label(conversation)}
+                        revision={chat.callRevision}
+                        command={chat.command}
+                      />
+                    </Suspense>
+                  </CollapsibleContent>
+                </Collapsible>
               ) : (
                 <span />
               )}
@@ -721,14 +737,21 @@ function ConnectView({
               ref={historyRef}
               onScroll={(e) => {
                 const el = e.currentTarget;
-                const movingUp = scrollingTowardOlderMessages(previousScrollTop.current, el.scrollTop);
+                const movingUp = scrollingTowardOlderMessages(
+                  previousScrollTop.current,
+                  el.scrollTop,
+                );
                 previousScrollTop.current = el.scrollTop;
                 atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 70;
                 captureAnchor();
                 const oldest = chat.messages[0]?.id;
                 if (
-                  movingUp && !atBottom.current && chat.hasMore && !chat.olderBusy &&
-                  oldest && requestedOlderFrom.current !== oldest
+                  movingUp &&
+                  !atBottom.current &&
+                  chat.hasMore &&
+                  !chat.olderBusy &&
+                  oldest &&
+                  requestedOlderFrom.current !== oldest
                 ) {
                   requestedOlderFrom.current = oldest;
                   void chat.loadMore().catch((error) => setError(error.message));
@@ -740,7 +763,7 @@ function ConnectView({
               }}
             >
               {chat.hasMore && (
-                <button
+                <Button
                   className="connect-load"
                   disabled={chat.olderBusy}
                   onClick={() => {
@@ -749,7 +772,7 @@ function ConnectView({
                   }}
                 >
                   {chat.olderBusy ? 'Loading older messages…' : 'Load older messages'}
-                </button>
+                </Button>
               )}
               {chat.messages.length === 0 ? (
                 <div className="connect-empty-chat">
@@ -808,27 +831,29 @@ function ConnectView({
                               {m.revision > 1 && !m.removed && <small>edited</small>}
                             </div>
                             {m.replyToId && (
-                              <button
+                              <Button
                                 className="connect-reply-anchor"
                                 onClick={() => void openThread(m)}
                               >
                                 ↳ In a thread
-                              </button>
+                              </Button>
                             )}
-                            {messageText(m) && <p className="connect-message-body">{messageText(m)}</p>}
+                            {messageText(m) && (
+                              <p className="connect-message-body">{messageText(m)}</p>
+                            )}
                             {attachments(m)}
                             {!m.removed && (
                               <div className="connect-message-actions">
-                                <button disabled={disabled} onClick={() => chooseReply(m)}>
+                                <Button disabled={disabled} onClick={() => chooseReply(m)}>
                                   Reply
-                                </button>
-                                <button onClick={() => void openThread(m)}>Open thread</button>
-                                <button
+                                </Button>
+                                <Button onClick={() => void openThread(m)}>Open thread</Button>
+                                <Button
                                   aria-label={`More actions for message from ${author}`}
                                   onClick={() => setActionSource(m)}
                                 >
                                   <MoreHorizontal size={18} />
-                                </button>
+                                </Button>
                               </div>
                             )}
                           </div>
@@ -844,11 +869,11 @@ function ConnectView({
                 <div className="connect-media-transfer" role="status">
                   <strong>{attachmentTransferLabel(attachmentTransfer)}</strong>
                   <small>{attachmentTransfer.fileName}</small>
-                  <progress aria-label={attachmentTransferLabel(attachmentTransfer)} />
+                  <Progress aria-label={attachmentTransferLabel(attachmentTransfer)} />
                 </div>
               )}
               {!!newCount && (
-                <button
+                <Button
                   onClick={() => {
                     const el = historyRef.current;
                     if (el) el.scrollTop = el.scrollHeight;
@@ -858,30 +883,34 @@ function ConnectView({
                   }}
                 >
                   {newCount} new messages
-                </button>
+                </Button>
               )}
-              <details className="connect-mention-list">
-                <summary>
+              <Collapsible className="connect-mention-list">
+                <CollapsibleTrigger>
                   <AtSign size={13} aria-hidden="true" />
                   Mentions in loaded history
-                </summary>
-                {chat.messages
-                  .filter((m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id)))
-                  .map((m) => (
-                    <button
-                      key={m.id}
-                      onClick={() => onTarget({ conversationId: chat.selected, messageId: m.id })}
-                    >
-                      {m.mentionAll ? '@all · ' : ''}
-                      {m.body.slice(0, 80)}
-                    </button>
-                  ))}
-                {chat.hasMore && (
-                  <button disabled={chat.olderBusy} onClick={() => void chat.loadMore()}>
-                    Load older mentions
-                  </button>
-                )}
-              </details>
+                </CollapsibleTrigger>
+                <CollapsibleContent forceMount>
+                  {chat.messages
+                    .filter(
+                      (m) => !m.removed && (m.mentionAll || m.mentionIds?.includes(data.me.id)),
+                    )
+                    .map((m) => (
+                      <Button
+                        key={m.id}
+                        onClick={() => onTarget({ conversationId: chat.selected, messageId: m.id })}
+                      >
+                        {m.mentionAll ? '@all · ' : ''}
+                        {m.body.slice(0, 80)}
+                      </Button>
+                    ))}
+                  {chat.hasMore && (
+                    <Button disabled={chat.olderBusy} onClick={() => void chat.loadMore()}>
+                      Load older mentions
+                    </Button>
+                  )}
+                </CollapsibleContent>
+              </Collapsible>
               {disabled ? (
                 <p className="connect-readonly">
                   <LockKeyhole size={16} />
@@ -930,15 +959,20 @@ function ConnectView({
               </p>
             )}
             {chat.selected && (
-              <button className="button" onClick={() => chat.select('')}>
+              <Button className="button" onClick={() => chat.select('')}>
                 Back to conversations
-              </button>
+              </Button>
             )}
             {!chat.selected && data.me.role !== 'viewer' && (
-              <button className="button button-primary" onClick={() => setCreating(true)}>
+              <Button
+                variant="default"
+                size="workspace"
+                className="button button-primary"
+                onClick={() => setCreating(true)}
+              >
                 <Plus size={17} />
                 Message a person
-              </button>
+              </Button>
             )}
             <small>
               <LockKeyhole size={13} />
@@ -1027,9 +1061,9 @@ function ConnectView({
               command={chat.command}
             />
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
-              <label className="connect-settings-block connect-policy">
+              <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>
-                <select
+                <NativeSelect
                   value={conversation.forwarding}
                   onChange={(e) =>
                     run(
@@ -1039,23 +1073,27 @@ function ConnectView({
                     )
                   }
                 >
-                  <option value="deny">Private — no work publication</option>
-                  <option value="selected">Explicit selected publication allowed</option>
-                </select>
+                  <NativeSelectOption value="deny">
+                    Private — no work publication
+                  </NativeSelectOption>
+                  <NativeSelectOption value="selected">
+                    Explicit selected publication allowed
+                  </NativeSelectOption>
+                </NativeSelect>
                 <small>
                   Task and finance audiences are previewed before any selected content is published.
                 </small>
-              </label>
+              </Label>
             )}
             <div className="connect-settings-block connect-settings-links">
               <h3>Records and exports</h3>
-              <button className="connect-settings-link" onClick={() => setPanel('records')}>
+              <Button className="connect-settings-link" onClick={() => setPanel('records')}>
                 <ClipboardCheck size={16} aria-hidden="true" />
                 <span>Acknowledgements, polls, events and decisions</span>
                 <ChevronRight size={16} aria-hidden="true" />
-              </button>
+              </Button>
               {me?.role === 'owner' && conversation.forwarding === 'selected' && (
-                <button
+                <Button
                   className="connect-settings-link"
                   disabled={disabled || !chat.messages.some((m) => !m.removed)}
                   onClick={() => {
@@ -1066,7 +1104,7 @@ function ConnectView({
                   <FileDown size={16} aria-hidden="true" />
                   <span>Export this authorized page with audit</span>
                   <ChevronRight size={16} aria-hidden="true" />
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -1152,9 +1190,7 @@ function ConnectView({
               const own = m.senderId === data.me.id;
               return (
                 <article key={m.id} className={own ? 'connect-thread-own' : undefined}>
-                  <strong>
-                    {own ? 'You' : (names[m.senderId] ?? 'Company member')}
-                  </strong>
+                  <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
                   {messageText(m) && <p>{messageText(m)}</p>}
                   {attachments(m)}
                 </article>
@@ -1185,12 +1221,7 @@ function ConnectView({
         </Modal>
       )}
       {activePicture && (
-        <Modal
-          open
-          title="Image preview"
-          onClose={() => setPicture(null)}
-          wide
-        >
+        <Modal open title="Image preview" onClose={() => setPicture(null)} wide>
           <div className="connect-dialog-body connect-picture-dialog">
             <ChatPicture
               key={activePicture.id}
@@ -1304,7 +1335,7 @@ function ConnectView({
               <div className="connect-action-group" key={group} role="group" aria-label={group}>
                 <h3>{group}</h3>
                 {items.map(([name, inactive, fn, Icon]) => (
-                  <button
+                  <Button
                     key={name}
                     className={name === 'Remove' ? 'connect-action-danger' : undefined}
                     disabled={Boolean(inactive)}
@@ -1316,7 +1347,7 @@ function ConnectView({
                     <Icon size={16} aria-hidden="true" />
                     <span>{name}</span>
                     <ChevronRight size={16} aria-hidden="true" />
-                  </button>
+                  </Button>
                 ))}
                 {group === 'Turn into work' && conversation.forwarding === 'deny' && (
                   <p>
@@ -1451,7 +1482,8 @@ function TextAction({
   const [busy, setBusy] = useState(false);
   return (
     <Modal open title={title} description={description} onClose={onClose}>
-      <form
+      <FieldGroup
+        as="form"
         className="connect-dialog-body"
         onSubmit={(e) => {
           e.preventDefault();
@@ -1462,29 +1494,34 @@ function TextAction({
             .finally(() => setBusy(false));
         }}
       >
-        <label>
+        <Label>
           {label}
           {type ? (
-            <input required type={type} value={value} onChange={(e) => setValue(e.target.value)} />
+            <Input required type={type} value={value} onChange={(e) => setValue(e.target.value)} />
           ) : (
-            <textarea
+            <Textarea
               required
               maxLength={20000}
               value={value}
               onChange={(e) => setValue(e.target.value)}
             />
           )}
-        </label>
+        </Label>
         {error && <p role="alert">{error}</p>}
         <div className="connect-dialog-footer">
-          <button type="button" className="button" onClick={onClose}>
+          <Button type="button" className="button" onClick={onClose}>
             Cancel
-          </button>
-          <button className="button button-primary" disabled={busy || !value.trim()}>
+          </Button>
+          <Button
+            variant="default"
+            size="workspace"
+            className="button button-primary"
+            disabled={busy || !value.trim()}
+          >
             {busy ? 'Saving…' : 'Confirm'}
-          </button>
+          </Button>
         </div>
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }

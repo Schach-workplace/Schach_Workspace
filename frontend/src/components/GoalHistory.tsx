@@ -1,3 +1,5 @@
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { useGoalRead, type GoalMeasurement } from '../data/goals';
 export default function GoalHistory({
   goalId,
@@ -35,9 +37,9 @@ export default function GoalHistory({
                 {m.value} {m.unit}
               </strong>
               {m.id === currentMeasurementId && (
-                <span className="pill pill-green">Current result</span>
+                <Badge className="pill pill-green">Current result</Badge>
               )}
-              {m.correctsId && <span className="pill pill-purple">Correction</span>}
+              {m.correctsId && <Badge className="pill pill-purple">Correction</Badge>}
             </div>
             <p className="goal-history-reason">{m.reason}</p>
             <dl className="goal-history-meta">
@@ -94,12 +96,12 @@ export default function GoalHistory({
               </p>
             ))}
             {canMeasure && !corrected.has(m.id) && (
-              <button
+              <Button
                 className="button button-secondary button-small"
                 onClick={() => onCorrect?.(m)}
               >
                 Correct {m.id === currentMeasurementId ? 'current' : 'older'} observation
-              </button>
+              </Button>
             )}
           </li>
         ))}

@@ -1,3 +1,7 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { useState, type FormEvent } from 'react';
 import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
@@ -75,39 +79,44 @@ export function InboxPage({
         onExpense={onExpense}
       />
       {store.mode === 'api' && store.companyId && (
-        <ChatMentions key={store.companyId + ':' + store.session?.user.id} company={store.companyId} />
+        <ChatMentions
+          key={store.companyId + ':' + store.session?.user.id}
+          company={store.companyId}
+        />
       )}
       <div className="task-toolbar">
         <div className="segmented" role="group" aria-label="Update filter">
-          <button
+          <Button
             aria-pressed={filter === 'all'}
             className={filter === 'all' ? 'active' : ''}
             onClick={() => setFilter('all')}
           >
             All updates<span className="count-badge">{data.notifications.length}</span>
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={filter === 'unread'}
             className={filter === 'unread' ? 'active' : ''}
             onClick={() => setFilter('unread')}
           >
             Unread<span className="count-badge">{unread.length}</span>
-          </button>
+          </Button>
         </div>
-        <button
+        <Button
+          variant="secondary"
+          size="workspace"
           className="button button-secondary"
           disabled={!unread.length || store.saving || bulkRead === 'pending'}
           onClick={() => void read([])}
         >
           <CheckCheck size={15} />
           {bulkRead === 'pending' ? 'Marking all as read…' : 'Mark all read'}
-        </button>
+        </Button>
       </div>
       <p className="inbox-read-status" role="status">
         {bulkRead === 'complete' && !unread.length ? 'All updates marked as read.' : ''}
       </p>
       <ErrorMessage error={error} />
-      <div className="panel notifications-list">
+      <Card className="panel notifications-list">
         {shown.map((n) => {
           const Icon = n.kind.includes('comment')
             ? MessageSquare
@@ -140,7 +149,7 @@ export function InboxPage({
                 </div>
               </div>
               {(n.expenseId || n.taskId || !n.read) && (
-                <button
+                <Button
                   type="button"
                   className="notification-open"
                   aria-label={openLabel}
@@ -159,7 +168,7 @@ export function InboxPage({
                 />
               )}
               {!n.read && (n.expenseId || n.taskId) && (
-                <button
+                <Button
                   type="button"
                   className="icon-button notification-mark-read"
                   disabled={store.saving}
@@ -167,7 +176,7 @@ export function InboxPage({
                   onClick={() => void read([n.id])}
                 >
                   <Check size={16} />
-                </button>
+                </Button>
               )}
             </article>
           );
@@ -183,7 +192,7 @@ export function InboxPage({
             }
           />
         )}
-      </div>
+      </Card>
     </div>
   );
 }
@@ -222,45 +231,50 @@ export function SettingsPage() {
   return (
     <div className="page-content settings-page">
       <div className="settings-tabs" role="group" aria-label="Settings sections">
-        <button
+        <Button
           aria-pressed={tab === 'company'}
           className={tab === 'company' ? 'active' : ''}
           onClick={() => setTab('company')}
         >
           <Building2 size={16} />
           Company
-        </button>
-        <button
+        </Button>
+        <Button
           aria-pressed={tab === 'account'}
           className={tab === 'account' ? 'active' : ''}
           onClick={() => setTab('account')}
         >
           <KeyRound size={16} />
           My account
-        </button>
-        <button
+        </Button>
+        <Button
           aria-pressed={tab === 'workflow'}
           className={tab === 'workflow' ? 'active' : ''}
           onClick={() => setTab('workflow')}
         >
           <Zap size={16} />
           Workflow
-        </button>
+        </Button>
       </div>
       <ErrorMessage error={error} />
       {tab === 'company' && (
         <>
-          <section className="panel settings-section">
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Company details</h2>
                 <p>Your current workspace identity, calendar and financial settings.</p>
               </div>
               {canAdmin(data) && (
-                <button className="button button-secondary" onClick={() => setEditing('current')}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setEditing('current')}
+                >
                   <Pencil size={14} />
                   Edit details
-                </button>
+                </Button>
               )}
             </div>
             <div className="company-settings-brand">
@@ -290,14 +304,12 @@ export function SettingsPage() {
               </div>
               <div>
                 <dt>Financial year starts</dt>
-                <dd>
-                  {fiscalMonthLabel(data.company.fiscalYearStartMonth)}
-                </dd>
+                <dd>{fiscalMonthLabel(data.company.fiscalYearStartMonth)}</dd>
               </div>
               <div>
                 <dt>Your role</dt>
                 <dd>
-                  <span className="pill pill-orange">{roleNames[data.me.role]}</span>
+                  <Badge className="pill pill-orange">{roleNames[data.me.role]}</Badge>
                 </dd>
               </div>
               <div>
@@ -305,23 +317,28 @@ export function SettingsPage() {
                 <dd>{data.people.filter((p) => p.active).length}</dd>
               </div>
             </dl>
-          </section>
-          <section className="panel settings-section">
+          </Card>
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Your companies</h2>
                 <p>Membership and permissions are separate in every company.</p>
               </div>
               {store.session?.user.isPlatformAdmin && (
-                <button className="button button-primary" onClick={() => setEditing('new')}>
+                <Button
+                  variant="default"
+                  size="workspace"
+                  className="button button-primary"
+                  onClick={() => setEditing('new')}
+                >
                   <Plus size={15} />
                   Add company
-                </button>
+                </Button>
               )}
             </div>
             <div className="settings-companies">
               {store.session?.companies.map((c) => (
-                <button
+                <Button
                   key={c.id}
                   className={c.id === data.company.id ? 'current' : ''}
                   onClick={() => {
@@ -345,15 +362,15 @@ export function SettingsPage() {
                     <span>{c.industry || c.slug}</span>
                   </div>
                   {c.id === data.company.id ? (
-                    <span className="pill pill-green">Current</span>
+                    <Badge className="pill pill-green">Current</Badge>
                   ) : (
                     <ChevronRight size={17} />
                   )}
-                </button>
+                </Button>
               ))}
             </div>
-          </section>
-          <section className="panel settings-section">
+          </Card>
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Clear access boundaries</h2>
@@ -388,12 +405,12 @@ export function SettingsPage() {
                 </p>
               </div>
             </div>
-          </section>
+          </Card>
         </>
       )}
       {tab === 'account' && (
         <>
-          <section className="panel settings-section">
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Your profile</h2>
@@ -405,12 +422,12 @@ export function SettingsPage() {
               <div>
                 <h2>{data.me.name}</h2>
                 <p>{data.me.email}</p>
-                <span className="pill pill-slate">{roleNames[data.me.role]}</span>
+                <Badge className="pill pill-slate">{roleNames[data.me.role]}</Badge>
               </div>
             </div>
-          </section>
+          </Card>
           <AttentionPreferences key={store.companyId + ':' + store.session?.user.id} />
-          <section className="panel settings-section">
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Change password</h2>
@@ -418,7 +435,7 @@ export function SettingsPage() {
               </div>
               <LockKeyhole size={19} />
             </div>
-            <form className="password-form" onSubmit={password}>
+            <FieldGroup as="form" className="password-form" onSubmit={password}>
               <PasswordField
                 label="Current password"
                 required
@@ -444,14 +461,14 @@ export function SettingsPage() {
               <div className="password-actions">
                 <SaveButton saving={store.saving}>Update password</SaveButton>
               </div>
-            </form>
-          </section>
+            </FieldGroup>
+          </Card>
           {store.mode === 'api' && <AuthenticatorSettings />}
         </>
       )}
       {tab === 'workflow' && (
         <>
-          <section className="panel settings-section">
+          <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>
                 <h2>Recurring work & reminders</h2>
@@ -466,7 +483,9 @@ export function SettingsPage() {
                 inbox.
               </p>
               {canAdmin(data) && (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   disabled={store.saving}
                   onClick={async () => {
@@ -485,30 +504,35 @@ export function SettingsPage() {
                 >
                   <RefreshCw size={15} />
                   Process now
-                </button>
+                </Button>
               )}
             </div>
-          </section>
+          </Card>
           {store.mode === 'demo' && (
-            <section className="panel settings-section demo-settings">
+            <Card as="section" className="panel settings-section demo-settings">
               <div className="section-header">
                 <div>
                   <h2>Demo workspace</h2>
                   <p>Fictional companies and people, ready for you to explore.</p>
                 </div>
-                <span className="pill pill-orange">Demo</span>
+                <Badge className="pill pill-orange">Demo</Badge>
               </div>
               <div className="workflow-description">
                 <p>
                   Your demo changes are saved in this browser. Reset to bring back the original
                   sample tasks, people and projects.
                 </p>
-                <button className="button button-secondary" onClick={() => setResetOpen(true)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setResetOpen(true)}
+                >
                   <RefreshCw size={14} />
                   Reset sample data
-                </button>
+                </Button>
               </div>
-            </section>
+            </Card>
           )}
         </>
       )}
@@ -530,10 +554,17 @@ export function SettingsPage() {
             Tasks, comments, projects and company changes made in this demo will be reset.
           </p>
           <div className="form-actions">
-            <button className="button button-secondary" onClick={() => setResetOpen(false)}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setResetOpen(false)}
+            >
               Keep my changes
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={store.saving}
               onClick={async () => {
@@ -546,7 +577,7 @@ export function SettingsPage() {
               }}
             >
               Reset demo
-            </button>
+            </Button>
           </div>
         </div>
       </Modal>

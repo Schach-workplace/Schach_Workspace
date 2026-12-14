@@ -46,7 +46,9 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     const inbox = document.querySelector('.topbar .notification-button') as HTMLButtonElement;
     const expectUnreadCount = (count: number) => {
       expect(inbox.getAttribute('aria-label')).toBe(
-        count ? `Inbox, ${count} unread ${count === 1 ? 'notification' : 'notifications'}` : 'Inbox',
+        count
+          ? `Inbox, ${count} unread ${count === 1 ? 'notification' : 'notifications'}`
+          : 'Inbox',
       );
       expect(inbox.querySelector('.notification-count')?.textContent).toBe(
         count ? String(count) : undefined,
@@ -108,8 +110,10 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     });
     const data = await current();
     const accepted = data.tasks.filter((t) => t.status === 'done').length;
-    const chart = screen.getByRole('img', { name: new RegExp(`^${accepted} tasks accepted from`) });
-    const displayed = Array.from(chart.querySelectorAll('.report-chart-bar-area > span')).reduce(
+    const chart = screen.getByRole('figure', {
+      name: new RegExp(`^${accepted} tasks accepted from`),
+    });
+    const displayed = Array.from(chart.querySelectorAll('li > span')).reduce(
       (sum, el) => sum + Number(el.textContent),
       0,
     );

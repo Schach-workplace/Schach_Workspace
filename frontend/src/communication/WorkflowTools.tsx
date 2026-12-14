@@ -1,3 +1,9 @@
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useState, useEffectEvent, useRef } from 'react';
 import type { Conversation, Message } from './types';
 import type { WorkspaceData, Task } from '../types';
@@ -281,21 +287,21 @@ export default function WorkflowTools({
           <p>
             {t.code} · {t.title} · {t.status} · {t.dueDate || 'No deadline'}
           </p>
-          <button className="button button-secondary button-small" onClick={() => onTask?.(t.id)}>
+          <Button className="button button-secondary button-small" onClick={() => onTask?.(t.id)}>
             Open task: {t.title}
-          </button>
+          </Button>
           {sources[t.id]?.map((source) => (
             <p key={source.messageId}>
               {source.outOfDate
                 ? 'Source changed; published excerpt remains its reviewed revision.'
                 : 'Published source is current.'}{' '}
               Revision {source.revision} · current {source.currentRevision}
-              <button
+              <Button
                 className="button button-secondary button-small"
                 onClick={() => onSource?.(source.messageId)}
               >
                 Open current source
-              </button>
+              </Button>
             </p>
           ))}
         </article>
@@ -307,100 +313,100 @@ export default function WorkflowTools({
       ))}
       {source && conversation?.forwarding === 'selected' && (
         <div className="connect-workflow-form">
-          <label>
+          <Label>
             Publish as
-            <select
+            <NativeSelect
               value={mode}
               onChange={(e) => {
                 setMode(e.target.value as typeof mode);
                 change();
               }}
             >
-              <option value="request">Operational intake request</option>
-              <option value="expense">Incurred-expense draft</option>
-            </select>
-          </label>
-          <label>
+              <NativeSelectOption value="request">Operational intake request</NativeSelectOption>
+              <NativeSelectOption value="expense">Incurred-expense draft</NativeSelectOption>
+            </NativeSelect>
+          </Label>
+          <Label>
             Published title
-            <input
+            <Input
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
                 change();
               }}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Selected summary / excerpt
-            <textarea
+            <Textarea
               value={summary}
               onChange={(e) => {
                 setSummary(e.target.value);
                 change();
               }}
             />
-          </label>
-          <label>
+          </Label>
+          <Label>
             Responsible department
-            <select
+            <NativeSelect
               value={department}
               onChange={(e) => {
                 setDepartment(e.target.value);
                 change();
               }}
             >
-              <option value="">Choose department</option>
+              <NativeSelectOption value="">Choose department</NativeSelectOption>
               {data.departments.map((d) => (
-                <option key={d.id} value={d.id}>
+                <NativeSelectOption key={d.id} value={d.id}>
                   {d.name}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
-          </label>
+            </NativeSelect>
+          </Label>
           {mode === 'expense' && (
             <>
-              <label>
+              <Label>
                 Category
-                <select
+                <NativeSelect
                   value={category}
                   onChange={(e) => {
                     setCategory(e.target.value);
                     change();
                   }}
                 >
-                  <option value="">Choose category</option>
+                  <NativeSelectOption value="">Choose category</NativeSelectOption>
                   {data.expenseCategories
                     .filter((c) => c.active)
                     .map((c) => (
-                      <option key={c.id} value={c.id}>
+                      <NativeSelectOption key={c.id} value={c.id}>
                         {c.name}
-                      </option>
+                      </NativeSelectOption>
                     ))}
-                </select>
-              </label>
-              <label>
+                </NativeSelect>
+              </Label>
+              <Label>
                 Vendor
-                <input
+                <Input
                   value={vendor}
                   onChange={(e) => {
                     setVendor(e.target.value);
                     change();
                   }}
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Invoice number
-                <input
+                <Input
                   value={invoice}
                   onChange={(e) => {
                     setInvoice(e.target.value);
                     change();
                   }}
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Incurred date
-                <input
+                <Input
                   type="date"
                   value={expenseDate}
                   onChange={(e) => {
@@ -408,10 +414,10 @@ export default function WorkflowTools({
                     change();
                   }}
                 />
-              </label>
-              <label>
+              </Label>
+              <Label>
                 Exact amount in minor units ({data.company.currency})
-                <input
+                <Input
                   inputMode="numeric"
                   value={amount}
                   onChange={(e) => {
@@ -419,7 +425,7 @@ export default function WorkflowTools({
                     change();
                   }}
                 />
-              </label>
+              </Label>
             </>
           )}
           {preview && (
@@ -432,62 +438,71 @@ export default function WorkflowTools({
                   .map((uid) => data.people.find((p) => p.id === uid)?.name ?? 'Company member')
                   .join(', ')}
               </p>
-              <label className="connect-disclosure-ack">
-                <input
+              <Label className="connect-disclosure-ack">
+                <Input
                   type="checkbox"
                   checked={confirmed}
                   onChange={(e) => setConfirmed(e.target.checked)}
                 />
                 I reviewed the selected publication and work audience
-              </label>
+              </Label>
             </div>
           )}
           <div className="connect-dialog-footer">
-            <button className="button button-secondary" onClick={onClose}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={onClose}
+            >
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               className={'button ' + (preview ? 'button-secondary' : 'button-primary')}
               disabled={busy || !title.trim() || !department}
               onClick={() => void publish(false)}
             >
               Preview publication
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               disabled={busy || !preview || !confirmed}
               onClick={() => void publish(true)}
             >
               Publish selected record
-            </button>
+            </Button>
           </div>
-          <details className="connect-workflow-split">
-            <summary>Split into separate work actions</summary>
-            <label>
-              Explicit split action titles, one per line
-              <textarea value={split} onChange={(e) => setSplit(e.target.value)} />
-            </label>
-            <button
-              className="button button-secondary button-small"
-              disabled={busy || split.split('\n').filter(Boolean).length < 2}
-              onClick={() =>
-                void command<{ actionIds: string[] }>(
-                  `/conversations/${conversation?.id}/work-actions`,
-                  {
-                    retryKey: key,
-                    anchorMessageId: source.id,
-                    sourceRevision: source.revision,
-                    expectedPolicyVersion: conversation?.version,
-                    titles: split.split('\n').filter(Boolean),
-                  },
-                )
-                  .then((v) => setActions(v.actionIds))
-                  .catch((e) => setError(e.message))
-              }
-            >
-              Declare separate work actions
-            </button>
-          </details>
+          <Collapsible className="connect-workflow-split">
+            <CollapsibleTrigger>Split into separate work actions</CollapsibleTrigger>
+            <CollapsibleContent forceMount>
+              <Label>
+                Explicit split action titles, one per line
+                <Textarea value={split} onChange={(e) => setSplit(e.target.value)} />
+              </Label>
+              <Button
+                className="button button-secondary button-small"
+                disabled={busy || split.split('\n').filter(Boolean).length < 2}
+                onClick={() =>
+                  void command<{ actionIds: string[] }>(
+                    `/conversations/${conversation?.id}/work-actions`,
+                    {
+                      retryKey: key,
+                      anchorMessageId: source.id,
+                      sourceRevision: source.revision,
+                      expectedPolicyVersion: conversation?.version,
+                      titles: split.split('\n').filter(Boolean),
+                    },
+                  )
+                    .then((v) => setActions(v.actionIds))
+                    .catch((e) => setError(e.message))
+                }
+              >
+                Declare separate work actions
+              </Button>
+            </CollapsibleContent>
+          </Collapsible>
           {actions.length > 0 && (
             <p>
               Declared {actions.length} separate actions. Their identifiers are retained by the
@@ -509,47 +524,47 @@ export default function WorkflowTools({
             (['founder', 'ceo', 'admin'].includes(data.me.role) ||
               (data.me.role === 'head' && item.departmentId === data.me.departmentId)) && (
               <div className="connect-workflow-assign">
-                <label>
+                <Label>
                   Task owner
-                  <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+                  <NativeSelect value={owner} onChange={(e) => setOwner(e.target.value)}>
                     {data.people
                       .filter((p) => p.active && p.role !== 'viewer')
                       .map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <NativeSelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                  </select>
-                </label>
-                <label>
+                  </NativeSelect>
+                </Label>
+                <Label>
                   Independent reviewer
-                  <select value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
-                    <option value="">No review</option>
+                  <NativeSelect value={reviewer} onChange={(e) => setReviewer(e.target.value)}>
+                    <NativeSelectOption value="">No review</NativeSelectOption>
                     {data.people
                       .filter((p) => p.active && p.role !== 'viewer' && p.id !== owner)
                       .map((p) => (
-                        <option key={p.id} value={p.id}>
+                        <NativeSelectOption key={p.id} value={p.id}>
                           {p.name}
-                        </option>
+                        </NativeSelectOption>
                       ))}
-                  </select>
-                </label>
-                <label>
+                  </NativeSelect>
+                </Label>
+                <Label>
                   Task due date
-                  <input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
-                </label>
-                <button
+                  <Input type="date" value={due} onChange={(e) => setDue(e.target.value)} />
+                </Label>
+                <Button
                   className="button button-primary button-small"
                   disabled={!due}
                   onClick={() => void assign(item)}
                 >
                   Assign through task workflow
-                </button>
+                </Button>
               </div>
             )}
           {!['resolved', 'cancelled'].includes(item.state) && data.me.role !== 'viewer' && (
             <>
-              <button
+              <Button
                 className="button button-secondary button-small"
                 onClick={() => {
                   setClosing({ item, state: 'resolved' });
@@ -557,8 +572,8 @@ export default function WorkflowTools({
                 }}
               >
                 Resolve after task acceptance
-              </button>
-              <button
+              </Button>
+              <Button
                 className="button button-secondary button-small"
                 onClick={() => {
                   setClosing({ item, state: 'cancelled' });
@@ -566,30 +581,32 @@ export default function WorkflowTools({
                 }}
               >
                 Cancel with reason
-              </button>
+              </Button>
             </>
           )}
         </article>
       ))}
       {closing && (
         <div className="connect-workflow-form">
-          <label>
+          <Label>
             Intake outcome reason
-            <textarea
+            <Textarea
               aria-label="Intake outcome reason"
               value={outcomeReason}
               maxLength={4000}
               disabled={busy}
               onChange={(e) => setOutcomeReason(e.target.value)}
             />
-          </label>
-          <button
+          </Label>
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={busy || !outcomeReason.trim()}
             onClick={() => void close(closing.item, closing.state, outcomeReason)}
           >
             Confirm intake {closing.state}
-          </button>
+          </Button>
         </div>
       )}
       {error && (

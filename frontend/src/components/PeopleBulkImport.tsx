@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useState } from 'react';
 import {
   peopleImportEmployeeActions as employeeActions,
@@ -101,9 +103,15 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
               invitations queued: {result.invitationsQueued}.
             </p>
             <div className="form-actions">
-              <button type="button" className="button button-primary" onClick={onClose}>
+              <Button
+                variant="default"
+                size="workspace"
+                type="button"
+                className="button button-primary"
+                onClick={onClose}
+              >
                 Done
-              </button>
+              </Button>
             </div>
           </>
         ) : (
@@ -117,7 +125,7 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                 <div className="people-import-files">
                   <div>
                     <Field label="Departments CSV">
-                      <input
+                      <Input
                         type="file"
                         accept=".csv,text/csv"
                         disabled={busy}
@@ -127,17 +135,19 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                         }}
                       />
                     </Field>
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="workspace"
                       type="button"
                       className="button button-secondary"
                       onClick={() => downloadText('departments.csv', templates.departments)}
                     >
                       Download departments template
-                    </button>
+                    </Button>
                   </div>
                   <div>
                     <Field label="Employees CSV">
-                      <input
+                      <Input
                         type="file"
                         accept=".csv,text/csv"
                         disabled={busy}
@@ -147,13 +157,15 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
                         }}
                       />
                     </Field>
-                    <button
+                    <Button
+                      variant="secondary"
+                      size="workspace"
                       type="button"
                       className="button button-secondary"
                       onClick={() => downloadText('employees.csv', templates.employees)}
                     >
                       Download employees template
-                    </button>
+                    </Button>
                   </div>
                 </div>
                 <p className="muted">
@@ -229,24 +241,28 @@ export default function PeopleBulkImport({ onClose }: { onClose: () => void }) {
             <ErrorMessage error={error} />
             <div className="form-actions">
               {!unknown && (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   type="button"
                   className="button button-secondary"
                   disabled={busy || workspace.authorizing || (!departments && !employees)}
                   onClick={() => void inspect()}
                 >
                   {reading ? 'Reviewing…' : 'Preview import'}
-                </button>
+                </Button>
               )}
               {(unknown || (preview?.previewKey && createCount + inviteCount > 0)) && (
-                <button
+                <Button
+                  variant="default"
+                  size="workspace"
                   type="button"
                   className="button button-primary"
                   disabled={busy || workspace.authorizing}
                   onClick={() => void apply()}
                 >
                   {action.busy ? 'Saving…' : unknown ? 'Retry import' : 'Confirm import'}
-                </button>
+                </Button>
               )}
             </div>
           </>

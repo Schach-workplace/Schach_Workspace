@@ -1,3 +1,6 @@
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
 import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useWorkspace } from '../store';
@@ -23,13 +26,15 @@ export default function CalendarExportButton({
   const scope = [w.companyId, w.session?.user.id, w.data?.readBasis, path].join(':');
   return (
     <>
-      <button
+      <Button
+        variant="secondary"
+        size="workspace"
         className="button button-secondary"
         disabled={w.mode === 'demo' || w.authorizing}
         onClick={() => setOpen(true)}
       >
         Export calendar
-      </button>
+      </Button>
       {open && (
         <Export key={scope} path={path} from={from} to={to} onClose={() => setOpen(false)} />
       )}
@@ -168,9 +173,14 @@ function Export({
           <div className="calendar-export-status">
             <p role="status">{q.error?.message || 'Checking complete current calendar…'}</p>
             {q.error && (
-              <button className="button button-secondary" onClick={() => void q.retry()}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => void q.retry()}
+              >
                 Retry preview
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -186,25 +196,25 @@ function Export({
               </div>
               {lastPage > 0 && (
                 <div className="calendar-export-pagination" role="group" aria-label="Preview pages">
-                  <button
+                  <Button
                     className="icon-button bordered"
                     aria-label="Previous deadlines"
                     disabled={page === 0}
                     onClick={() => setPreviewPage(page - 1)}
                   >
                     <ChevronLeft size={16} />
-                  </button>
+                  </Button>
                   <span aria-live="polite">
                     {first + 1}–{end} of {total}
                   </span>
-                  <button
+                  <Button
                     className="icon-button bordered"
                     aria-label="Next deadlines"
                     disabled={page === lastPage}
                     onClick={() => setPreviewPage(page + 1)}
                   >
                     <ChevronRight size={16} />
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -231,22 +241,24 @@ function Export({
       {total > 0 && (
         <div className="calendar-export-footer">
           <ErrorMessage error={error} />
-          <label className="check-field calendar-export-consent">
-            <input
+          <Label className="check-field calendar-export-consent">
+            <Input
               type="checkbox"
               checked={!!basis && reviewed === basis}
               disabled={busy}
               onChange={(e) => setReviewed(e.target.checked ? basis : '')}
             />
             <span>I reviewed the export fields and external audience</span>
-          </label>
-          <button
+          </Label>
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             disabled={busy || !basis || reviewed !== basis}
             onClick={() => void download()}
           >
             {busy ? 'Preparing calendar file…' : 'Download calendar file'}
-          </button>
+          </Button>
         </div>
       )}
     </Modal>

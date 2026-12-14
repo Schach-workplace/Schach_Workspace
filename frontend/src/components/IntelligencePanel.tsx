@@ -1,3 +1,8 @@
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 import { useExecutionInput } from '../data/executionInput';
 import {
   businessAttemptGeneration,
@@ -294,36 +299,38 @@ export default function IntelligencePanel({
         <div className="notice intelligence-availability">
           <p role="status">{availabilityMessage}</p>
           {w.mode === 'api' && !hasAvailableOperation && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               disabled={!current || capabilities.loading}
               onClick={() => void capabilities.retry()}
             >
               Check availability again
-            </button>
+            </Button>
           )}
         </div>
       ) : (
         capabilities.data?.notice && <p>{capabilities.data.notice}</p>
       )}
-      <label>
+      <Label>
         Operation
-        <select
+        <NativeSelect
           value={operation}
           disabled={!hasAvailableOperation}
           onChange={(e) => setOperation(e.target.value as IntelligenceOperation)}
         >
           {Object.entries(operationLabels).map(([value, label]) => (
-            <option
+            <NativeSelectOption
               key={value}
               value={value}
               disabled={availableOperations?.[value as IntelligenceOperation] !== true}
             >
               {label}
-            </option>
+            </NativeSelectOption>
           ))}
-        </select>
-      </label>
+        </NativeSelect>
+      </Label>
       <IntelligenceSelection
         choices={currentChoices}
         selected={selected}
@@ -337,46 +344,46 @@ export default function IntelligencePanel({
               ? 'Selected report facts are unavailable. Choose the latest facts and review again.'
               : 'Your selected report facts stay fixed until you choose the latest facts.'}
           </p>
-          <button
+          <Button
             className="button"
             disabled={!current || !sourceRead.ready || sourceRead.denied || !choices.length}
             onClick={chooseLatestReport}
           >
             Choose latest report facts
-          </button>
+          </Button>
         </>
       )}
-      <button
+      <Button
         className="button"
         disabled={!operationAvailable || !sourcesCurrent || busy || !selected.length}
         onClick={() => void inspect()}
       >
         Review selected sources
-      </button>
+      </Button>
       {previewCurrent && preview && (
         <section>
           <p>{preview.sources.map((s) => s.label).join(' · ')}</p>
-          <label style={{ minHeight: 44, display: 'flex', alignItems: 'center' }}>
-            <input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />I
+          <Label style={{ minHeight: 44, display: 'flex', alignItems: 'center' }}>
+            <Input type="checkbox" checked={optIn} onChange={(e) => setOptIn(e.target.checked)} />I
             agree to process these selected sources with local models.
-          </label>
-          <button
+          </Label>
+          <Button
             className="button"
             disabled={!optIn || enqueue.busy}
             onClick={() => void generate()}
           >
             Generate local result
-          </button>
+          </Button>
         </section>
       )}
       {frozen.attempt?.state === 'unknown' && (
-        <button
+        <Button
           className="button"
           disabled={!current || enqueue.busy}
           onClick={() => void generate()}
         >
           Retry original local request
-        </button>
+        </Button>
       )}
       {enqueue.error && <p role="alert">{enqueue.error}</p>}
       {jobId && (
@@ -386,12 +393,12 @@ export default function IntelligencePanel({
               ? 'Checking current source permissions…'
               : (result?.state ?? 'Result unavailable. Continue manually or retry.')}
           </p>
-          <button className="button" onClick={() => void job.retry()}>
+          <Button className="button" onClick={() => void job.retry()}>
             Recheck current result
-          </button>
-          <button className="button" disabled={!current} onClick={() => void cancel()}>
+          </Button>
+          <Button className="button" disabled={!current} onClick={() => void cancel()}>
             Cancel and clear this result
-          </button>
+          </Button>
           {result?.reasonCode && (
             <p>{result.reasonCode.replaceAll('_', ' ')}. Continue manually or reselect sources.</p>
           )}
@@ -431,21 +438,23 @@ export default function IntelligencePanel({
         </>
       )}
       {history.ready && history.data && (
-        <details>
-          <summary>Your local request history</summary>
-          {history.data.jobs.map((j, i) => (
-            <button
-              className="button"
-              key={j.jobId}
-              onClick={() => {
-                setJobId(j.jobId);
-                setDraft(null);
-              }}
-            >
-              {j.operation?.replaceAll('_', ' ') ?? 'Local'} request {i + 1} · {j.state}
-            </button>
-          ))}
-        </details>
+        <Collapsible>
+          <CollapsibleTrigger>Your local request history</CollapsibleTrigger>
+          <CollapsibleContent forceMount>
+            {history.data.jobs.map((j, i) => (
+              <Button
+                className="button"
+                key={j.jobId}
+                onClick={() => {
+                  setJobId(j.jobId);
+                  setDraft(null);
+                }}
+              >
+                {j.operation?.replaceAll('_', ' ') ?? 'Local'} request {i + 1} · {j.state}
+              </Button>
+            ))}
+          </CollapsibleContent>
+        </Collapsible>
       )}
       {error && <p role="alert">{error}</p>}
       <p>Continue manually using the existing conversation, task, finance or report tools.</p>

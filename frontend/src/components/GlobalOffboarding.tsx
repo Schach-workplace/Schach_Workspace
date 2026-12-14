@@ -1,3 +1,6 @@
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { useState } from 'react';
 import { request } from '../data/api';
 import { useWorkspace } from '../store';
@@ -52,17 +55,19 @@ export default function GlobalOffboarding({ userId }: { userId: string }) {
       <ErrorMessage error={error} />
       {!done && (
         <>
-          <label className="field">
+          <Label className="field">
             <span className="field-label">Type {phrase} to confirm</span>
-            <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-          </label>
-          <button
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          </Label>
+          <Button
+            variant="destructive"
+            size="workspace"
             className="button button-danger"
             disabled={busy || typed !== phrase}
             onClick={() => void offboard()}
           >
             Offboard from every company
-          </button>
+          </Button>
         </>
       )}
     </section>

@@ -1,3 +1,8 @@
+import { Button } from '@/components/ui/button';
+import { FieldSet } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Label } from '@/components/ui/label';
 import { useState } from 'react';
 import { useWorkspace } from '../store';
 import { useExecutionRead, useExecutionMutation } from '../data/execution';
@@ -30,9 +35,9 @@ export function AssistListState({
       <p className="finance-assist-status finance-assist-status-error" role="alert">
         {error.message}{' '}
         {onRetry && (
-          <button type="button" className="text-button" onClick={onRetry}>
+          <Button type="button" className="text-button" onClick={onRetry}>
             Check again
-          </button>
+          </Button>
         )}
       </p>
     );
@@ -169,9 +174,14 @@ export default function ReceiptExtractionReview({
             {q.data.job.status.replaceAll('_', ' ')}. Manual entry remains available.
           </p>
           <div className="finance-assist-actions">
-            <button className="button button-secondary" onClick={() => void q.retry()}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => void q.retry()}
+            >
               Check extraction progress
-            </button>
+            </Button>
           </div>
         </>
       )}
@@ -185,7 +195,7 @@ export default function ReceiptExtractionReview({
             <div key={field} className="finance-assist-candidates">
               <strong>{fieldName(field)}</strong>
               {values.map((value) => (
-                <button
+                <Button
                   key={value}
                   type="button"
                   className="button button-secondary button-small"
@@ -196,13 +206,13 @@ export default function ReceiptExtractionReview({
                   }}
                 >
                   {value}
-                </button>
+                </Button>
               ))}
             </div>
           ))}
         </>
       )}
-      <fieldset disabled={locked} className="plain-fieldset finance-assist-form">
+      <FieldSet disabled={locked} className="plain-fieldset finance-assist-form">
         {(
           [
             'title',
@@ -222,56 +232,59 @@ export default function ReceiptExtractionReview({
                 : 'Reviewed ' + fieldName(key)
             }
           >
-            <input value={draft[key]} onChange={(e) => change(key, e.target.value)} />
+            <Input value={draft[key]} onChange={(e) => change(key, e.target.value)} />
           </Field>
         ))}
         {ready && (
           <>
             <Field label="Reviewed destination department">
-              <select
+              <NativeSelect
                 value={draft.departmentId}
                 onChange={(e) => change('departmentId', e.target.value)}
               >
-                <option value="">Choose destination</option>
+                <NativeSelectOption value="">Choose destination</NativeSelectOption>
                 {w.data?.departments
                   .filter((d) => d.id === q.data!.job.destinationDepartmentId)
                   .map((d) => (
-                    <option key={d.id} value={d.id}>
+                    <NativeSelectOption key={d.id} value={d.id}>
                       {d.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Reviewed category">
-              <select
+              <NativeSelect
                 value={draft.categoryId}
                 onChange={(e) => change('categoryId', e.target.value)}
               >
-                <option value="">Choose category</option>
+                <NativeSelectOption value="">Choose category</NativeSelectOption>
                 {w.data?.expenseCategories
                   .filter((c) => c.active)
                   .map((c) => (
-                    <option key={c.id} value={c.id}>
+                    <NativeSelectOption key={c.id} value={c.id}>
                       {c.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Reviewed linked project">
-              <select value={draft.projectId} onChange={(e) => change('projectId', e.target.value)}>
-                <option value="">No project</option>
+              <NativeSelect
+                value={draft.projectId}
+                onChange={(e) => change('projectId', e.target.value)}
+              >
+                <NativeSelectOption value="">No project</NativeSelectOption>
                 {w.data?.projects
                   .filter((p) => p.departmentId === draft.departmentId)
                   .map((p) => (
-                    <option key={p.id} value={p.id}>
+                    <NativeSelectOption key={p.id} value={p.id}>
                       {p.name}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="Reviewed linked task">
-              <select value={draft.taskId} onChange={(e) => change('taskId', e.target.value)}>
-                <option value="">No task</option>
+              <NativeSelect value={draft.taskId} onChange={(e) => change('taskId', e.target.value)}>
+                <NativeSelectOption value="">No task</NativeSelectOption>
                 {w.data?.tasks
                   .filter(
                     (t) =>
@@ -279,15 +292,15 @@ export default function ReceiptExtractionReview({
                       (!draft.projectId || t.projectId === draft.projectId),
                   )
                   .map((t) => (
-                    <option key={t.id} value={t.id}>
+                    <NativeSelectOption key={t.id} value={t.id}>
                       {t.title}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-              </select>
+              </NativeSelect>
             </Field>
             {q.data!.result!.candidates.unresolved.map((token) => (
-              <label key={token} className="check-field finance-assist-check">
-                <input
+              <Label key={token} className="check-field finance-assist-check">
+                <Input
                   type="checkbox"
                   checked={confirmed.includes(token)}
                   onChange={(e) => {
@@ -300,10 +313,10 @@ export default function ReceiptExtractionReview({
                   }}
                 />
                 I resolved {fieldName(token)}
-              </label>
+              </Label>
             ))}
-            <label className="check-field finance-assist-check">
-              <input
+            <Label className="check-field finance-assist-check">
+              <Input
                 type="checkbox"
                 checked={copy}
                 onChange={(e) => {
@@ -312,23 +325,31 @@ export default function ReceiptExtractionReview({
                 }}
               />
               Publish a separately retained copy of this receipt to finance
-            </label>
+            </Label>
           </>
         )}
-      </fieldset>
+      </FieldSet>
       <div className="finance-assist-actions">
-        <button className="button button-secondary" disabled={!ready || locked} onClick={inspect}>
+        <Button
+          variant="secondary"
+          size="workspace"
+          className="button button-secondary"
+          disabled={!ready || locked}
+          onClick={inspect}
+        >
           Review exact draft and evidence audience
-        </button>
+        </Button>
         {!!review && !m.attempt && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             aria-pressed={checking}
             disabled={checking && d.loading}
             onClick={() => setDuplicateCheck({ review, cursor: '' })}
           >
             Preview possible duplicates
-          </button>
+          </Button>
         )}
       </div>
       {checking && (
@@ -354,12 +375,14 @@ export default function ReceiptExtractionReview({
             </ul>
           )}
           {d.data?.hasMoreComparisons && (
-            <button
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() => setDuplicateCheck({ review, cursor: d.data!.nextComparisonCursor })}
             >
               Compare next expenses
-            </button>
+            </Button>
           )}
           <p className="finance-assist-status">
             Equal evidence alone does not prove duplicate spending. Nothing is merged, rejected or
@@ -379,14 +402,14 @@ export default function ReceiptExtractionReview({
               )
               .join(', ')}
           </p>
-          <label className="check-field finance-assist-check">
-            <input
+          <Label className="check-field finance-assist-check">
+            <Input
               type="checkbox"
               checked={audienceConfirmed}
               onChange={(e) => setAudience(e.target.checked)}
             />
             I confirm this reviewed draft and evidence audience
-          </label>
+          </Label>
         </>
       )}
       {m.attempt && (
@@ -394,7 +417,9 @@ export default function ReceiptExtractionReview({
           Result unknown. Retry the same frozen review; prior work may already exist.
         </p>
       )}
-      <button
+      <Button
+        variant="default"
+        size="workspace"
         className="button button-primary"
         aria-busy={m.busy}
         disabled={!ready || (!m.attempt && (!p.ready || !audienceConfirmed)) || m.busy}
@@ -405,7 +430,7 @@ export default function ReceiptExtractionReview({
           : q.data?.job.targetExpenseId
             ? 'Update reviewed draft'
             : 'Create reviewed draft'}
-      </button>
+      </Button>
     </section>
   );
 }

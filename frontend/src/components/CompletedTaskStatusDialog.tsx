@@ -1,3 +1,5 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
 import { useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import type { Task, TaskStatus } from '../types';
@@ -52,7 +54,8 @@ export default function CompletedTaskStatusDialog({
       description={`${task.code} · ${task.title}`}
       onClose={close}
     >
-      <form
+      <FieldGroup
+        as="form"
         className="entity-form"
         onSubmit={(event) => {
           event.preventDefault();
@@ -69,23 +72,27 @@ export default function CompletedTaskStatusDialog({
           }
         />
         <div className="form-actions">
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             className="button button-secondary"
             type="button"
             disabled={saving}
             onClick={close}
           >
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
+            variant="default"
+            size="workspace"
             className="button button-primary"
             type="submit"
             disabled={saving || store.saving || changed}
           >
             {saving ? 'Saving…' : `Move to ${target}`}
-          </button>
+          </Button>
         </div>
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }

@@ -56,13 +56,15 @@ it('opens the reviewed schedule tool and flags it when a frozen schedule attempt
   );
   draw();
   const notice = await screen.findByText(/may already have succeeded/);
-  const panel = notice.closest('details')!;
-  expect(panel.open).toBe(true);
-  expect(panel.querySelector('summary')!.textContent).toMatch(/Needs attention/);
+  const panel = notice.closest('[data-slot="collapsible"]')!;
+  expect(panel.getAttribute('data-state')).toBe('open');
+  expect(panel.querySelector('[data-slot="collapsible-trigger"]')!.textContent).toMatch(
+    /Needs attention/,
+  );
 });
 it('keeps planning tools collapsed and unflagged without pending attempts', async () => {
   draw();
-  const summary = screen.getByText('Reviewed schedule').closest('summary')!;
-  expect((summary.parentElement as HTMLDetailsElement).open).toBe(false);
+  const summary = screen.getByRole('button', { name: /Reviewed schedule/ });
+  expect(summary.getAttribute('aria-expanded')).toBe('false');
   expect(summary.textContent).not.toMatch(/Needs attention/);
 });

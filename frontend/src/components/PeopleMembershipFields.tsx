@@ -1,3 +1,6 @@
+import { FieldSet } from '@/components/ui/field';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Input } from '@/components/ui/input';
 import type { MembershipDefaults, PeopleContext } from '../data/people';
 import { Field } from './UI';
 const roleLabels: Record<string, string> = {
@@ -24,71 +27,75 @@ export default function PeopleMembershipFields({
   const set = (key: keyof MembershipDefaults, v: string | number) =>
     onChange({ ...value, [key]: v });
   return (
-    <fieldset className="form-grid plain-fieldset people-membership">
+    <FieldSet className="form-grid plain-fieldset people-membership">
       <Field label="Company role">
-        <select
+        <NativeSelect
           disabled={disabled}
           value={value.role}
           onChange={(e) => set('role', e.target.value)}
         >
           {disabled || !context ? (
-            <option value={value.role}>Checking selected role…</option>
+            <NativeSelectOption value={value.role}>Checking selected role…</NativeSelectOption>
           ) : (
             context.roles.map((r) => (
-              <option key={r} value={r}>
+              <NativeSelectOption key={r} value={r}>
                 {roleLabels[r] ?? r}
-              </option>
+              </NativeSelectOption>
             ))
           )}
-        </select>
+        </NativeSelect>
       </Field>
       <Field label="Department">
-        <select
+        <NativeSelect
           disabled={disabled}
           value={value.departmentId}
           onChange={(e) => set('departmentId', e.target.value)}
         >
           {disabled || !context ? (
-            <option value={value.departmentId}>Checking selected department…</option>
+            <NativeSelectOption value={value.departmentId}>
+              Checking selected department…
+            </NativeSelectOption>
           ) : (
             <>
-              <option value="">No department</option>
+              <NativeSelectOption value="">No department</NativeSelectOption>
               {context?.departments.map((d) => (
-                <option key={d.id} value={d.id}>
+                <NativeSelectOption key={d.id} value={d.id}>
                   {d.name}
-                </option>
+                </NativeSelectOption>
               ))}
             </>
           )}
-        </select>
+        </NativeSelect>
       </Field>
       <Field label="Reporting manager">
-        <select
+        <NativeSelect
           disabled={disabled}
           value={value.managerId}
           onChange={(e) => set('managerId', e.target.value)}
         >
           {disabled || !context ? (
-            <option value={value.managerId}>Checking selected manager…</option>
+            <NativeSelectOption value={value.managerId}>
+              Checking selected manager…
+            </NativeSelectOption>
           ) : (
             <>
-              <option value="">No manager</option>
+              <NativeSelectOption value="">No manager</NativeSelectOption>
               {context?.people
                 .filter((p) => p.active)
                 .map((p) => (
-                  <option key={p.id} value={p.id}>
+                  <NativeSelectOption key={p.id} value={p.id}>
                     {p.name} · {p.role}
-                  </option>
+                  </NativeSelectOption>
                 ))}
             </>
           )}
-        </select>
+        </NativeSelect>
       </Field>
       <Field label="Title">
-        <input value={value.title} maxLength={160} onChange={(e) => set('title', e.target.value)} />
+        <Input value={value.title} maxLength={160} onChange={(e) => set('title', e.target.value)} />
       </Field>
       <Field label="Weekly capacity">
-        <input
+        <Input
           type="number"
           min={0}
           max={168}
@@ -96,6 +103,6 @@ export default function PeopleMembershipFields({
           onChange={(e) => set('capacityHours', Number(e.target.value))}
         />
       </Field>
-    </fieldset>
+    </FieldSet>
   );
 }

@@ -1,3 +1,11 @@
+import { Card } from '@/components/ui/card';
+import { FieldGroup } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Textarea } from '@/components/ui/textarea';
+import { FieldSet, FieldLegend } from '@/components/ui/field';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useWorkspace } from '../store';
 import { executionRead, useExecutionRead, useExecutionMutation } from '../data/execution';
@@ -58,9 +66,14 @@ function Home() {
           <p>Reviewed guidance for the moments that matter.</p>
         </div>
         {w.data?.me.role !== 'viewer' && list.ready && (
-          <button className="button button-primary" onClick={() => setCreating(true)}>
+          <Button
+            variant="default"
+            size="workspace"
+            className="button button-primary"
+            onClick={() => setCreating(true)}
+          >
             New guidance
-          </button>
+          </Button>
         )}
       </header>
       <aside className="knowledge-notice">
@@ -78,9 +91,9 @@ function Home() {
       ) : (
         <>
           <div className="knowledge-filters">
-            <label>
+            <Label>
               Search guidance
-              <input
+              <Input
                 type="search"
                 maxLength={160}
                 value={query}
@@ -89,10 +102,10 @@ function Home() {
                   change();
                 }}
               />
-            </label>
-            <label>
+            </Label>
+            <Label>
               Pilot
-              <select
+              <NativeSelect
                 value={pilot}
                 onChange={(e) => {
                   setPilot(e.target.value);
@@ -100,11 +113,13 @@ function Home() {
                 }}
               >
                 {['all', 'engineering', 'office', 'field'].map((p) => (
-                  <option key={p}>{p}</option>
+                  <NativeSelectOption key={p}>{p}</NativeSelectOption>
                 ))}
-              </select>
-            </label>
-            <button
+              </NativeSelect>
+            </Label>
+            <Button
+              variant="secondary"
+              size="workspace"
               className="button button-secondary"
               onClick={() => {
                 change();
@@ -112,29 +127,29 @@ function Home() {
               }}
             >
               Refresh library
-            </button>
+            </Button>
           </div>
           {list.error && <p role="alert">{list.error.message}</p>}
           {!list.ready && !list.error && <p role="status">Checking current guidance access…</p>}
           <div className="knowledge-grid">
             {list.ready &&
               list.data?.articles.map((a) => (
-                <article className="knowledge-card" key={a.id}>
+                <Card as="article" className="knowledge-card" key={a.id}>
                   <span className="eyebrow">
                     {a.pilot} · {a.state}
                   </span>
                   <h3>
-                    <button className="knowledge-title" onClick={() => setId(a.id)}>
+                    <Button className="knowledge-title" onClick={() => setId(a.id)}>
                       {a.title}
-                    </button>
+                    </Button>
                   </h3>
                   <p>{a.body.slice(0, 180)}</p>
                   <small>
                     Version {a.version} · Review due {a.reviewDueDate}
                   </small>
                   {a.state === 'published' && (
-                    <label className="knowledge-check">
-                      <input
+                    <Label className="knowledge-check">
+                      <Input
                         type="checkbox"
                         aria-label={'Use ' + a.title + ' as a source'}
                         checked={sources.includes(a.id)}
@@ -147,9 +162,9 @@ function Home() {
                         }}
                       />
                       Use as a source
-                    </label>
+                    </Label>
                   )}
-                </article>
+                </Card>
               ))}
           </div>
           {list.ready && !list.data?.articles.length && (
@@ -165,9 +180,9 @@ function Home() {
                 Choose up to 8 published sources. Deterministic text matching returns current
                 authorized passages, or abstains. This is not semantic AI advice.
               </p>
-              <label>
+              <Label>
                 Question
-                <textarea
+                <Textarea
                   value={question}
                   onChange={(e) => {
                     setQuestion(e.target.value);
@@ -175,14 +190,16 @@ function Home() {
                   }}
                   maxLength={1000}
                 />
-              </label>
-              <button
+              </Label>
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 disabled={!sources.length || !question.trim()}
                 onClick={() => setAsked({ articleIds: sources, question })}
               >
                 Find cited passages
-              </button>
+              </Button>
               {asked && answer.ready && answer.data && (
                 <div aria-live="polite">
                   <p>{answer.data.answer}</p>
@@ -233,9 +250,9 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
   const d = q.ready ? q.data : undefined;
   return (
     <section>
-      <button className="text-button" onClick={onBack}>
+      <Button className="text-button" onClick={onBack}>
         ← Knowledge library
-      </button>
+      </Button>
       {!d ? (
         <p role="status">{q.error?.message || 'Checking current guidance access…'}</p>
       ) : (
@@ -250,33 +267,50 @@ function Detail({ id, onBack }: { id: string; onBack: () => void }) {
             </div>
             <div className="knowledge-actions">
               {d.canEdit && (
-                <button className="button button-secondary" onClick={() => setEditing(true)}>
+                <Button
+                  variant="secondary"
+                  size="workspace"
+                  className="button button-secondary"
+                  onClick={() => setEditing(true)}
+                >
                   Edit guidance
-                </button>
+                </Button>
               )}
               {d.canReview && (
-                <button className="button button-primary" onClick={() => setReviewing(true)}>
+                <Button
+                  variant="default"
+                  size="workspace"
+                  className="button button-primary"
+                  onClick={() => setReviewing(true)}
+                >
                   Review publication
-                </button>
+                </Button>
               )}
-              <button className="button button-secondary" onClick={() => setExporting(true)}>
+              <Button
+                variant="secondary"
+                size="workspace"
+                className="button button-secondary"
+                onClick={() => setExporting(true)}
+              >
                 Download reviewed copy
-              </button>
+              </Button>
             </div>
           </header>
-          <article className="knowledge-card knowledge-prose">{d.article.body}</article>
+          <Card as="article" className="knowledge-card knowledge-prose">
+            {d.article.body}
+          </Card>
           <p>
             Publication audience:{' '}
             {d.article.audience === 'company' ? 'Company' : d.article.readerIds.join(', ')}. Draft
             access is limited to owner and reviewer.
           </p>
           {d.reviews.map((r) => (
-            <article className="knowledge-card" key={r.id}>
+            <Card as="article" className="knowledge-card" key={r.id}>
               <strong>
                 {r.decision} · version {r.articleVersion}
               </strong>
               <p className="knowledge-prose">{r.reason}</p>
-            </article>
+            </Card>
           ))}
           {editing && d.canEdit && (
             <Editor
@@ -371,80 +405,81 @@ function Editor({
       }}
       wide
     >
-      <form
+      <FieldGroup
+        as="form"
         className="entity-form knowledge-form"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <label>
+        <Label>
           Pilot
-          <select
+          <NativeSelect
             value={shown.pilot}
             disabled={locked}
             onChange={(e) => set('pilot', e.target.value as KnowledgeFields['pilot'])}
           >
             {['engineering', 'office', 'field', 'all'].map((p) => (
-              <option key={p}>{p}</option>
+              <NativeSelectOption key={p}>{p}</NativeSelectOption>
             ))}
-          </select>
-        </label>
-        <label>
+          </NativeSelect>
+        </Label>
+        <Label>
           Title
-          <input
+          <Input
             maxLength={160}
             value={shown.title}
             disabled={locked}
             onChange={(e) => set('title', e.target.value)}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Guidance
-          <textarea
+          <Textarea
             rows={9}
             maxLength={16000}
             value={shown.body}
             disabled={locked}
             onChange={(e) => set('body', e.target.value)}
           />
-        </label>
-        <label>
+        </Label>
+        <Label>
           Independent reviewer
-          <select
+          <NativeSelect
             value={shown.reviewerId}
             disabled={locked}
             onChange={(e) => set('reviewerId', e.target.value)}
           >
-            <option value="">Select reviewer</option>
+            <NativeSelectOption value="">Select reviewer</NativeSelectOption>
             {w.data?.people
               .filter((p) => p.active && p.role !== 'viewer' && p.id !== w.session?.user.id)
               .map((p) => (
-                <option key={p.id} value={p.id}>
+                <NativeSelectOption key={p.id} value={p.id}>
                   {p.name}
-                </option>
+                </NativeSelectOption>
               ))}
-          </select>
-        </label>
-        <label>
+          </NativeSelect>
+        </Label>
+        <Label>
           Publication audience
-          <select
+          <NativeSelect
             value={shown.audience}
             disabled={locked}
             onChange={(e) => set('audience', e.target.value as 'company' | 'selected')}
           >
-            <option value="selected">Selected readers</option>
-            <option value="company">Company</option>
-          </select>
-        </label>
+            <NativeSelectOption value="selected">Selected readers</NativeSelectOption>
+            <NativeSelectOption value="company">Company</NativeSelectOption>
+          </NativeSelect>
+        </Label>
         {shown.audience === 'selected' && (
-          <fieldset disabled={locked}>
-            <legend>Readers after publication</legend>
+          <FieldSet disabled={locked}>
+            <FieldLegend>Readers after publication</FieldLegend>
             {w.data?.people
               .filter((p) => p.active)
               .map((p) => (
-                <label className="knowledge-check" key={p.id}>
-                  <input
+                <Label className="knowledge-check" key={p.id}>
+                  <Input
                     type="checkbox"
                     checked={shown.readerIds.includes(p.id)}
                     onChange={() =>
@@ -457,31 +492,31 @@ function Editor({
                     }
                   />
                   {p.name}
-                </label>
+                </Label>
               ))}
-          </fieldset>
+          </FieldSet>
         )}
-        <label>
+        <Label>
           Review due date
-          <input
+          <Input
             type="date"
             value={shown.reviewDueDate}
             disabled={locked}
             onChange={(e) => set('reviewDueDate', e.target.value)}
           />
-        </label>
+        </Label>
         {article && (
-          <label>
+          <Label>
             Save state
-            <select
+            <NativeSelect
               disabled={locked}
               value={shown.state}
               onChange={(e) => set('state', e.target.value as 'draft' | 'archived')}
             >
-              <option value="draft">Draft</option>
-              <option value="archived">Archived</option>
-            </select>
-          </label>
+              <NativeSelectOption value="draft">Draft</NativeSelectOption>
+              <NativeSelectOption value="archived">Archived</NativeSelectOption>
+            </NativeSelect>
+          </Label>
         )}
         <aside className="knowledge-notice">
           Saving creates a draft visible only to you and your reviewer. Publication audience:{' '}
@@ -493,14 +528,14 @@ function Editor({
           . An independent reviewer must approve publication.
         </aside>
         {!action.attempt && (
-          <label className="knowledge-check">
-            <input
+          <Label className="knowledge-check">
+            <Input
               type="checkbox"
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
             I reviewed the guidance and publication audience
-          </label>
+          </Label>
         )}
         {action.attempt && (
           <p role="status">
@@ -508,14 +543,18 @@ function Editor({
           </p>
         )}
         {action.error && <p role="alert">{action.error}</p>}
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={action.busy || (!confirmed && !action.attempt)}
         >
           {action.attempt ? 'Retry original guidance' : 'Save draft'}
-        </button>
+        </Button>
         {action.attempt && (
-          <button
+          <Button
+            variant="secondary"
+            size="workspace"
             type="button"
             className="button button-secondary"
             disabled={action.busy}
@@ -526,9 +565,9 @@ function Editor({
             }}
           >
             Discard attempt and review latest
-          </button>
+          </Button>
         )}
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }
@@ -579,7 +618,8 @@ function Review({
         if (!action.busy) onClose();
       }}
     >
-      <form
+      <FieldGroup
+        as="form"
         className="knowledge-form"
         onSubmit={(e) => {
           e.preventDefault();
@@ -594,9 +634,9 @@ function Review({
           {article.audience === 'company' ? 'Company' : article.readerIds.join(', ')}
         </p>
         <p className="knowledge-prose">{article.body}</p>
-        <label>
+        <Label>
           Decision
-          <select
+          <NativeSelect
             disabled={locked}
             value={shown.decision}
             onChange={(e) => {
@@ -604,13 +644,13 @@ function Review({
               setDraft((d) => ({ ...d, decision: e.target.value }));
             }}
           >
-            <option value="return">Return to author</option>
-            <option value="publish">Publish to reviewed audience</option>
-          </select>
-        </label>
-        <label>
+            <NativeSelectOption value="return">Return to author</NativeSelectOption>
+            <NativeSelectOption value="publish">Publish to reviewed audience</NativeSelectOption>
+          </NativeSelect>
+        </Label>
+        <Label>
           Review reason
-          <textarea
+          <Textarea
             disabled={locked}
             value={shown.reason}
             onChange={(e) => {
@@ -618,29 +658,31 @@ function Review({
               setDraft((d) => ({ ...d, reason: e.target.value }));
             }}
           />
-        </label>
+        </Label>
         {!action.attempt && (
-          <label className="knowledge-check">
-            <input
+          <Label className="knowledge-check">
+            <Input
               type="checkbox"
               checked={confirmed}
               onChange={(e) => setConfirmed(e.target.checked)}
             />
             I reviewed the title, guidance and publication audience
-          </label>
+          </Label>
         )}
         {action.attempt && <p>Original review and audience are frozen for retry.</p>}
         {action.error && <p role="alert">{action.error}</p>}
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={
             action.busy || (!confirmed && !action.attempt) || shown.reason.trim().length < 10
           }
         >
           {action.attempt ? 'Retry original review' : 'Submit independent review'}
-        </button>
+        </Button>
         {action.attempt && (
-          <button
+          <Button
             type="button"
             onClick={() => {
               action.abandon();
@@ -649,9 +691,9 @@ function Review({
             }}
           >
             Discard attempt and review latest
-          </button>
+          </Button>
         )}
-      </form>
+      </FieldGroup>
     </Modal>
   );
 }
@@ -735,27 +777,34 @@ function Export({
           This download is an independent external copy. Workspace access changes and expiry cannot
           revoke it. Review who will receive this file before sharing.
         </aside>
-        <label className="knowledge-check">
-          <input
+        <Label className="knowledge-check">
+          <Input
             type="checkbox"
             checked={consent}
             disabled={busy || !!error}
             onChange={(e) => setConsent(e.target.checked)}
           />
           I reviewed this external copy and its audience
-        </label>
+        </Label>
         {error && <p role="alert">{error}</p>}
-        <button
+        <Button
+          variant="default"
+          size="workspace"
           className="button button-primary"
           disabled={!consent || busy || !!error}
           onClick={() => void download()}
         >
           Download Markdown
-        </button>
+        </Button>
         {error && (
-          <button className="button button-secondary" onClick={onRefresh}>
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={onRefresh}
+          >
             Refresh guidance
-          </button>
+          </Button>
         )}
       </div>
     </Modal>

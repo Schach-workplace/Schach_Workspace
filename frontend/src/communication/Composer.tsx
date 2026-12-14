@@ -1,3 +1,9 @@
+import { FieldGroup } from '@/components/ui/field';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useState, useId, useSyncExternalStore, useEffect, useRef } from 'react';
 import { businessKey } from '../data/businessAttempts';
 import { readDraft, writeDraft, subscribeDraft, type DraftScope } from './drafts';
@@ -57,8 +63,8 @@ export default function Composer({
   const [caret, setCaret] = useState(draft.length);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const mention = focused && !dismissed && !busy && !pending && !disabled
-    ? readMentionQuery(draft, caret) : null;
+  const mention =
+    focused && !dismissed && !busy && !pending && !disabled ? readMentionQuery(draft, caret) : null;
   const suggestions = suggestedMentions(mention, members, names, scope.userId, mentions);
   function chooseMention(id: string, name: string) {
     if (!mention) return;
@@ -113,7 +119,8 @@ export default function Composer({
     }
   }
   return (
-    <form
+    <FieldGroup
+      as="form"
       className="connect-composer"
       onSubmit={(e) => {
         e.preventDefault();
@@ -136,7 +143,7 @@ export default function Composer({
       {reply && (
         <div className="connect-composer-reply">
           Reply to {reply.body.slice(0, 80)}{' '}
-          <button
+          <Button
             type="button"
             disabled={busy || !!pending}
             onClick={() => {
@@ -145,51 +152,55 @@ export default function Composer({
             }}
           >
             Cancel reply
-          </button>
+          </Button>
         </div>
       )}
-      <details className="connect-mentions">
-        <summary>Mention participants</summary>
-        <p>Selected: {mentions.map((id) => names[id] ?? 'Company member').join(', ') || 'None'}</p>
-        <label>
-          Find participant
-          <input value={mentionQuery} onChange={(e) => setMentionQuery(e.target.value)} />
-        </label>
-        {members
-          .filter(
-            (m) =>
-              m.active &&
-              (names[m.userId] ?? 'Company member')
-                .toLocaleLowerCase()
-                .includes(mentionQuery.toLocaleLowerCase()),
-          )
-          .map((m) => (
-            <label key={m.userId}>
-              <input
+      <Collapsible className="connect-mentions">
+        <CollapsibleTrigger>Mention participants</CollapsibleTrigger>
+        <CollapsibleContent forceMount>
+          <p>
+            Selected: {mentions.map((id) => names[id] ?? 'Company member').join(', ') || 'None'}
+          </p>
+          <Label>
+            Find participant
+            <Input value={mentionQuery} onChange={(e) => setMentionQuery(e.target.value)} />
+          </Label>
+          {members
+            .filter(
+              (m) =>
+                m.active &&
+                (names[m.userId] ?? 'Company member')
+                  .toLocaleLowerCase()
+                  .includes(mentionQuery.toLocaleLowerCase()),
+            )
+            .map((m) => (
+              <Label key={m.userId}>
+                <Input
+                  type="checkbox"
+                  disabled={disabled || busy || !!pending}
+                  checked={mentions.includes(m.userId)}
+                  onChange={(e) =>
+                    setMentions((ids) =>
+                      e.target.checked ? [...ids, m.userId] : ids.filter((id) => id !== m.userId),
+                    )
+                  }
+                />
+                {names[m.userId] ?? 'Company member'}
+              </Label>
+            ))}
+          {canMentionAll && (
+            <Label>
+              <Input
                 type="checkbox"
                 disabled={disabled || busy || !!pending}
-                checked={mentions.includes(m.userId)}
-                onChange={(e) =>
-                  setMentions((ids) =>
-                    e.target.checked ? [...ids, m.userId] : ids.filter((id) => id !== m.userId),
-                  )
-                }
+                checked={all}
+                onChange={(e) => setAll(e.target.checked)}
               />
-              {names[m.userId] ?? 'Company member'}
-            </label>
-          ))}
-        {canMentionAll && (
-          <label>
-            <input
-              type="checkbox"
-              disabled={disabled || busy || !!pending}
-              checked={all}
-              onChange={(e) => setAll(e.target.checked)}
-            />
-            Mention everyone (limited to once per five minutes)
-          </label>
-        )}
-      </details>
+              Mention everyone (limited to once per five minutes)
+            </Label>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
       {error && (
         <p role="alert">
           {error}
@@ -207,21 +218,32 @@ export default function Composer({
           }}
         >
           {suggestions.map(({ id, name }) => (
-            <button type="button" key={id} onMouseDown={(e) => e.preventDefault()} aria-label={'Mention ' + name}
-              onClick={() => chooseMention(id, name)}>
+            <Button
+              type="button"
+              key={id}
+              onMouseDown={(e) => e.preventDefault()}
+              aria-label={'Mention ' + name}
+              onClick={() => chooseMention(id, name)}
+            >
               {name}
-            </button>
+            </Button>
           ))}
         </div>
       )}
-      <label htmlFor={composerId}>Message</label>
+      <Label htmlFor={composerId}>Message</Label>
       <div className="connect-send-row">
         {onAttach && (
-          <button type="button" className="button" aria-label="Attach media" disabled={disabled || busy || !!pending} onClick={onAttach}>
+          <Button
+            type="button"
+            className="button"
+            aria-label="Attach media"
+            disabled={disabled || busy || !!pending}
+            onClick={onAttach}
+          >
             <Paperclip size={18} aria-hidden="true" />
-          </button>
+          </Button>
         )}
-        <textarea
+        <Textarea
           ref={field}
           id={composerId}
           rows={1}
@@ -243,7 +265,10 @@ export default function Composer({
             const { value, selectionStart } = e.currentTarget;
             setDismissed(false);
             setCaret(selectionStart);
-            writeDraft(scope, { body: value, mentionIds: editedMentions(draft, value, mentions, names) });
+            writeDraft(scope, {
+              body: value,
+              mentionIds: editedMentions(draft, value, mentions, names),
+            });
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && suggestions.length) {
@@ -252,9 +277,16 @@ export default function Composer({
             }
             if (e.key === 'ArrowDown' && suggestions.length && !e.nativeEvent.isComposing) {
               e.preventDefault();
-              e.currentTarget.form?.querySelector<HTMLButtonElement>('.connect-mention-suggestions button')?.focus();
+              e.currentTarget.form
+                ?.querySelector<HTMLButtonElement>('.connect-mention-suggestions button')
+                ?.focus();
             }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229
+            ) {
               e.preventDefault();
               if (suggestions.length) chooseMention(suggestions[0].id, suggestions[0].name);
               else e.currentTarget.form?.requestSubmit();
@@ -262,21 +294,28 @@ export default function Composer({
           }}
           placeholder="Write a message…"
         />
-        <button className="button button-primary" disabled={disabled || busy || !draft.trim()}>
+        <Button
+          variant="default"
+          size="workspace"
+          className="button button-primary"
+          disabled={disabled || busy || !draft.trim()}
+        >
           <span aria-hidden="true">{pending && !busy ? 'Retry' : 'Send'}</span>
-          <span className="sr-only">{busy ? 'Sending…' : pending ? 'Retry same message' : 'Send'}</span>
-        </button>
+          <span className="sr-only">
+            {busy ? 'Sending…' : pending ? 'Retry same message' : 'Send'}
+          </span>
+        </Button>
       </div>
       {pending && !busy && (
-          <button
-            type="button"
-            onClick={() => {
-              writeDraft(scope, { pendingPayload: null, error: '' });
-            }}
-          >
-            Return to draft
-          </button>
+        <Button
+          type="button"
+          onClick={() => {
+            writeDraft(scope, { pendingPayload: null, error: '' });
+          }}
+        >
+          Return to draft
+        </Button>
       )}
-    </form>
+    </FieldGroup>
   );
 }

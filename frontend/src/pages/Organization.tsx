@@ -1,3 +1,16 @@
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { Card } from '@/components/ui/card';
+import {
+  Table,
+  TableHeader,
+  TableRow,
+  TableHead,
+  TableBody,
+  TableCell,
+} from '@/components/ui/table';
+import { Badge } from '@/components/ui/badge';
 import { usePeopleTools } from '../components/PeopleTools';
 import { workspaceRoleLabels as roleNames } from '../../../shared/workspaceNavigation';
 import { DirectCompanyRevocation } from '../components/DepartureHandover';
@@ -100,55 +113,74 @@ export default function Organization({
       </div>
       <div className="task-toolbar">
         <div className="segmented organization-tabs" role="group" aria-label="Organization views">
-          <button
+          <Button
             aria-pressed={tab === 'people'}
             className={tab === 'people' ? 'active' : ''}
             onClick={() => setTab('people')}
           >
             <UsersRound size={15} />
             People
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={tab === 'departments'}
             className={tab === 'departments' ? 'active' : ''}
             onClick={() => setTab('departments')}
           >
             <Building2 size={15} />
             Departments
-          </button>
-          <button
+          </Button>
+          <Button
             aria-pressed={tab === 'hierarchy'}
             className={tab === 'hierarchy' ? 'active' : ''}
             onClick={() => setTab('hierarchy')}
           >
             <GitBranch size={15} />
             Reporting lines
-          </button>
+          </Button>
         </div>
         {admin && (
           <div className="people-toolbar-actions">
             {canImport && (
-              <button
+              <Button
+                variant="secondary"
+                size="workspace"
                 className="button button-secondary"
                 onClick={() => setImportCompany(data.company.id)}
               >
                 <FileUp size={15} />
                 Bulk import
-              </button>
+              </Button>
             )}
-            <button className="button button-secondary" onClick={() => setInviting(true)}>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setInviting(true)}
+            >
               <Mail size={15} />
               Invite by email
-            </button>
-            <button className="button button-secondary" onClick={() => openPeople('presets')}>
+            </Button>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => openPeople('presets')}
+            >
               <ListChecks size={15} />
               Onboarding presets
-            </button>
-            <button className="button button-secondary" onClick={() => openPeople('reviews')}>
+            </Button>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => openPeople('reviews')}
+            >
               <ShieldCheck size={15} />
               Review access
-            </button>
-            <button
+            </Button>
+            <Button
+              variant="default"
+              size="workspace"
               className="button button-primary"
               onClick={() =>
                 tab === 'departments' ? setEditing({ kind: 'department' }) : openPeople('onboard')
@@ -156,7 +188,7 @@ export default function Organization({
             >
               <Plus size={15} />
               {tab === 'departments' ? 'Add department' : 'Add person'}
-            </button>
+            </Button>
           </div>
         )}
       </div>
@@ -166,54 +198,54 @@ export default function Organization({
             <div className="filters-main">
               <div className="search-input">
                 <Search size={16} />
-                <input
+                <Input
                   aria-label="Search people"
                   placeholder="Search people, roles or email…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <select
+              <NativeSelect
                 aria-label="People department"
                 value={department}
                 onChange={(e) => setDepartment(e.target.value)}
               >
-                <option value="">All departments</option>
+                <NativeSelectOption value="">All departments</NativeSelectOption>
                 {data.departments.map((d) => (
-                  <option key={d.id} value={d.id}>
+                  <NativeSelectOption key={d.id} value={d.id}>
                     {d.name}
-                  </option>
+                  </NativeSelectOption>
                 ))}
-              </select>
-              <select
+              </NativeSelect>
+              <NativeSelect
                 aria-label="Membership status"
                 value={active}
                 onChange={(e) => setActive(e.target.value)}
               >
-                <option value="active">Active members</option>
-                <option value="inactive">Inactive members</option>
-                <option value="all">All members</option>
-              </select>
+                <NativeSelectOption value="active">Active members</NativeSelectOption>
+                <NativeSelectOption value="inactive">Inactive members</NativeSelectOption>
+                <NativeSelectOption value="all">All members</NativeSelectOption>
+              </NativeSelect>
             </div>
           </div>
-          <section className="panel">
+          <Card as="section" className="panel">
             <div className="table-scroll">
-              <table className="data-table people-table">
-                <thead>
-                  <tr>
-                    <th>Person</th>
-                    <th>Department</th>
-                    <th>Role</th>
-                    <th>Reports to</th>
-                    <th>Weekly capacity</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
+              <Table className="data-table people-table">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Person</TableHead>
+                    <TableHead>Department</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Reports to</TableHead>
+                    <TableHead>Weekly capacity</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {people.map((p) => (
-                    <tr key={p.id}>
-                      <td>
-                        <button className="person-details-button" onClick={() => setSelected(p)}>
+                    <TableRow key={p.id}>
+                      <TableCell>
+                        <Button className="person-details-button" onClick={() => setSelected(p)}>
                           <Avatar person={p} size="md" />
                           <div>
                             <strong>
@@ -222,41 +254,41 @@ export default function Organization({
                             </strong>
                             <span>{p.title || p.email}</span>
                           </div>
-                        </button>
-                      </td>
-                      <td>{departmentName(data, p.departmentId)}</td>
-                      <td>
-                        <span
+                        </Button>
+                      </TableCell>
+                      <TableCell>{departmentName(data, p.departmentId)}</TableCell>
+                      <TableCell>
+                        <Badge
                           className={`pill ${['founder', 'ceo', 'admin'].includes(p.role) ? 'pill-orange' : 'pill-slate'}`}
                         >
                           {roleNames[p.role]}
-                        </span>
-                      </td>
-                      <td>{p.managerId ? personName(data, p.managerId) : '—'}</td>
-                      <td>{p.capacityHours}h / week</td>
-                      <td>
+                        </Badge>
+                      </TableCell>
+                      <TableCell>{p.managerId ? personName(data, p.managerId) : '—'}</TableCell>
+                      <TableCell>{p.capacityHours}h / week</TableCell>
+                      <TableCell>
                         {admin ? (
-                          <button
+                          <Button
                             className="icon-button"
                             aria-label={`Edit ${p.name}`}
                             onClick={() => setEditing({ kind: 'person', item: p })}
                           >
                             <Pencil size={15} />
-                          </button>
+                          </Button>
                         ) : (
-                          <button
+                          <Button
                             className="icon-button"
                             aria-label={`View ${p.name}`}
                             onClick={() => setSelected(p)}
                           >
                             <ArrowRight size={15} />
-                          </button>
+                          </Button>
                         )}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
             {people.length === 0 && (
               <EmptyState
@@ -264,7 +296,7 @@ export default function Organization({
                 description="Change your search or department filter."
               />
             )}
-          </section>
+          </Card>
         </>
       )}
       {tab === 'departments' && (
@@ -273,7 +305,7 @@ export default function Organization({
             const members = data.people.filter((p) => p.active && p.departmentId === d.id);
             const tasks = data.tasks.filter((t) => t.departmentId === d.id && isOpen(t));
             return (
-              <section className="panel department-card" key={d.id}>
+              <Card as="section" className="panel department-card" key={d.id}>
                 <div className="department-card-top">
                   <span
                     className="department-large-icon"
@@ -282,13 +314,13 @@ export default function Organization({
                     <Building2 size={24} />
                   </span>
                   {admin && (
-                    <button
+                    <Button
                       className="icon-button"
                       aria-label={`Edit ${d.name}`}
                       onClick={() => setEditing({ kind: 'department', item: d })}
                     >
                       <Pencil size={15} />
-                    </button>
+                    </Button>
                   )}
                 </div>
                 <h2>{d.name}</h2>
@@ -301,7 +333,7 @@ export default function Organization({
                   </div>
                 </div>
                 <div className="department-card-stats">
-                  <button
+                  <Button
                     onClick={() => {
                       setTab('people');
                       setDepartment(d.id);
@@ -312,8 +344,8 @@ export default function Organization({
                       People
                       <ArrowRight size={13} />
                     </span>
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     onClick={() => onNavigate('tasks', { departmentId: d.id, status: 'open' })}
                   >
                     <b>{tasks.length}</b>
@@ -321,9 +353,9 @@ export default function Organization({
                       Open tasks
                       <ArrowRight size={13} />
                     </span>
-                  </button>
+                  </Button>
                 </div>
-              </section>
+              </Card>
             );
           })}
           {data.departments.length === 0 && (
@@ -350,20 +382,20 @@ export default function Organization({
             {data.people
               .filter((p) => p.active && ['founder', 'ceo', 'admin'].includes(p.role))
               .map((p) => (
-                <button key={p.id} onClick={() => setSelected(p)}>
+                <Button key={p.id} onClick={() => setSelected(p)}>
                   <Avatar person={p} />
                   <div>
                     <strong>{p.name}</strong>
                     <span>{roleNames[p.role]}</span>
                   </div>
-                </button>
+                </Button>
               ))}
           </div>
           <div className="hierarchy-departments">
             {data.departments.map((d) => {
               const members = data.people.filter((p) => p.active && p.departmentId === d.id);
               return (
-                <section className="panel hierarchy-department" key={d.id}>
+                <Card as="section" className="panel hierarchy-department" key={d.id}>
                   <header style={{ borderTopColor: d.color }}>
                     <Building2 size={17} />
                     <h3>{d.name}</h3>
@@ -372,14 +404,14 @@ export default function Organization({
                   <div className="hierarchy-head">
                     <span>DEPARTMENT HEAD</span>
                     {d.headId ? (
-                      <button
+                      <Button
                         onClick={() =>
                           setSelected(data.people.find((p) => p.id === d.headId) || null)
                         }
                       >
                         <Avatar person={data.people.find((p) => p.id === d.headId)} />
                         <strong>{personName(data, d.headId)}</strong>
-                      </button>
+                      </Button>
                     ) : (
                       <p>Not assigned</p>
                     )}
@@ -388,7 +420,7 @@ export default function Organization({
                     {members
                       .filter((p) => p.id !== d.headId)
                       .map((p) => (
-                        <button key={p.id} onClick={() => setSelected(p)}>
+                        <Button key={p.id} onClick={() => setSelected(p)}>
                           <Avatar person={p} size="xs" />
                           <div>
                             <strong>{p.name}</strong>
@@ -398,11 +430,11 @@ export default function Organization({
                               {p.managerId ? personName(data, p.managerId) : 'company leadership'}
                             </small>
                           </div>
-                        </button>
+                        </Button>
                       ))}
                     {members.length === 0 && <p className="muted small">No members assigned.</p>}
                   </div>
-                </section>
+                </Card>
               );
             })}
           </div>
@@ -433,7 +465,7 @@ export default function Organization({
             <div className="person-profile-top">
               <Avatar person={selected} size="lg" />
               <div>
-                <span className="pill pill-slate">{roleNames[selected.role]}</span>
+                <Badge className="pill pill-slate">{roleNames[selected.role]}</Badge>
                 <p>
                   <Mail size={14} />
                   {selected.email}
@@ -473,7 +505,7 @@ export default function Organization({
                     <strong>Company departure</strong>
                     <span>Transfer live responsibilities before this person leaves.</span>
                   </div>
-                  <button
+                  <Button
                     className="button button-secondary button-small"
                     onClick={() => {
                       openPeople('departure', selected.id, (id) =>
@@ -483,14 +515,16 @@ export default function Organization({
                     }}
                   >
                     Review company departure
-                  </button>
+                  </Button>
                 </div>
                 <DirectCompanyRevocation userId={selected.id} />
               </div>
             )}
             <div className="form-actions">
               {admin && (
-                <button
+                <Button
+                  variant="secondary"
+                  size="workspace"
                   className="button button-secondary"
                   onClick={() => {
                     setEditing({ kind: 'person', item: selected });
@@ -499,9 +533,11 @@ export default function Organization({
                 >
                   <Pencil size={15} />
                   Edit person
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                variant="default"
+                size="workspace"
                 className="button button-primary"
                 onClick={() => {
                   onNavigate('tasks', { ownerId: selected.id });
@@ -510,7 +546,7 @@ export default function Organization({
               >
                 View assigned work
                 <ArrowRight size={15} />
-              </button>
+              </Button>
             </div>
           </div>
         </Modal>
