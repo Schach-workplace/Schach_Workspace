@@ -5,9 +5,11 @@ package platform
 // The generator writes only obviously fictional data (fixture-prefixed IDs,
 // "Fixture …" names, @example.test addresses) and refuses to run unless the
 // caller declares a development/test environment, the PostgreSQL database name
-// marks a test/dev/lab target and the database holds no non-synthetic accounts
+// carries a whole test/dev/lab/fixture/local token and no prod/production/live
+// token (never bypassable), and the database holds no non-synthetic accounts
 // (unless AllowExistingData is set for a disposable dev database that already
-// carries the fictional demo seed). Messages use the production event path
+// carries the fictional demo seed). The caller supplies the lab password; this
+// package exports no credential. Messages use the production event path
 // (appendCommunicationEvent) so sequences, events, audiences and outbox rows
 // satisfy the same invariants as messages sent through the API.
 
@@ -25,30 +27,34 @@ const (
 	connectFixturePrefix = "fx"
 	// ConnectFixtureEmailDomain is reserved for testing (RFC 2606/6761).
 	ConnectFixtureEmailDomain = "example.test"
-	// ConnectFixturePassword is a lab-only credential shared by every
-	// synthetic account. It must never be used for a real account.
-	ConnectFixturePassword    = "Fixture-only-2026!"
 	ConnectFixtureSharedEmail = "fixture-shared@" + ConnectFixtureEmailDomain
 	connectFixtureSharedID    = connectFixturePrefix + "usr_shared"
 )
 
 var (
-	connectFixtureAnchor        = time.Date(2026, time.January, 5, 9, 0, 0, 0, time.UTC)
-	connectFixtureDatabaseNames = regexp.MustCompile(`(?i)(test|dev|lab|fixture|local)`)
+	connectFixtureAnchor = time.Date(2026, time.January, 5, 9, 0, 0, 0, time.UTC)
+	// Database names are split into tokens on any non-alphanumeric character,
+	// so "latest_prod", "slab" or "devices" never match by substring.
+	connectFixtureNameSeparators = regexp.MustCompile(`[^a-z0-9]+`)
+	connectFixtureLabTokens      = map[string]bool{"test": true, "dev": true, "lab": true, "fixture": true, "local": true}
+	connectFixtureLiveTokens     = map[string]bool{"prod": true, "production": true, "live": true}
 )
 
 // ConnectFixtureOptions sizes the dataset. Environment must be "development"
-// or "test"; everything else is refused.
+// or "test"; everything else is refused. Password is the lab-only credential
+// for every synthetic account (at least 12 characters), supplied by the caller.
 type ConnectFixtureOptions struct {
 	Companies               int
 	UsersPerCompany         int
 	MessagesPerConversation int
 	Environment             string
 	AllowExistingData       bool
+	Password                string
 }
 
-// ConnectFixtureSummary reports what exists after the run. Counts describe the
-// whole fixture set for the requested sizes, whether newly created or found.
+// ConnectFixtureSummary reports what actually exists in the database for the
+// requested companies after the run (read back, not computed from the
+// requested sizes), plus how many companies this run created or found.
 type ConnectFixtureSummary struct {
 	CreatedCompanies  int
 	ExistingCompanies int
@@ -107,8 +113,35 @@ func connectFixtureRoleLabel(u int) string {
 	return fmt.Sprintf("member%02d", u)
 }
 
+// connectFixtureDatabaseNameAllowed requires a whole lab token and no
+// production token: "schach_test" and "connect-lab" pass; "latest_prod",
+// "slab", "devices" and "prod_local" do not.
 func connectFixtureDatabaseNameAllowed(name string) bool {
-	return name != "" && connectFixtureDatabaseNames.MatchString(name)
+	lab := false
+	for _, token := range connectFixtureNameSeparators.Split(strings.ToLower(name), -1) {
+		if connectFixtureLiveTokens[token] {
+			return false
+		}
+		lab = lab || connectFixtureLabTokens[token]
+	}
+	return lab
+}
+
+// checkConnectFixtureDatabase is the dialect/name decision. It deliberately
+// does not receive AllowExistingData, so that option can never bypass the
+// PostgreSQL name guard. SQLite files are local by construction (guarded by
+// the environment and foreign-account checks); any other dialect is refused.
+func checkConnectFixtureDatabase(dialect, name string) error {
+	switch dialect {
+	case "sqlite":
+		return nil
+	case "postgres":
+		if !connectFixtureDatabaseNameAllowed(name) {
+			return fmt.Errorf("refusing to generate synthetic fixtures: database %q is not named as a test/dev/lab target (needs a whole test, dev, lab, fixture or local token and no prod, production or live token)", name)
+		}
+		return nil
+	}
+	return fmt.Errorf("refusing to generate synthetic fixtures: unsupported database dialect %q", dialect)
 }
 
 func (o *ConnectFixtureOptions) validate() error {
@@ -121,6 +154,9 @@ func (o *ConnectFixtureOptions) validate() error {
 	if o.MessagesPerConversation < 2 || o.MessagesPerConversation > 500 {
 		return invalid("Choose 2–500 messages per conversation.")
 	}
+	if len(o.Password) < 12 {
+		return invalid("Supply a lab-only fixture password of at least 12 characters.")
+	}
 	return nil
 }
 
@@ -131,14 +167,15 @@ func CheckConnectFixtureTarget(db *gorm.DB, options ConnectFixtureOptions) error
 	if env != "development" && env != "test" {
 		return fmt.Errorf("refusing to generate synthetic fixtures: ENVIRONMENT must be development or test, got %q", options.Environment)
 	}
-	if db.Dialector.Name() == "postgres" {
-		var name string
+	dialect, name := db.Dialector.Name(), ""
+	if dialect == "postgres" {
 		if e := db.Raw("SELECT current_database()").Scan(&name).Error; e != nil {
 			return fmt.Errorf("refusing to generate synthetic fixtures: cannot read database name: %w", e)
 		}
-		if !connectFixtureDatabaseNameAllowed(name) {
-			return fmt.Errorf("refusing to generate synthetic fixtures: database %q is not named as a test/dev/lab target", name)
-		}
+	}
+	// Always applied; AllowExistingData only relaxes the foreign-account check below.
+	if e := checkConnectFixtureDatabase(dialect, name); e != nil {
+		return e
 	}
 	if !options.AllowExistingData {
 		var foreign int64
@@ -175,14 +212,13 @@ func GenerateConnectFixtures(db *gorm.DB, options ConnectFixtureOptions) (Connec
 				return summary, fmt.Errorf("company %s exists but is not a synthetic fixture", existing.ID)
 			}
 			summary.ExistingCompanies++
-			summary.add(options)
 			continue
 		}
 		if !errors.Is(e, gorm.ErrRecordNotFound) {
 			return summary, e
 		}
 		if hash == "" {
-			if hash, e = passwordHash(ConnectFixturePassword); e != nil {
+			if hash, e = passwordHash(options.Password); e != nil {
 				return summary, e
 			}
 		}
@@ -190,32 +226,31 @@ func GenerateConnectFixtures(db *gorm.DB, options ConnectFixtureOptions) (Connec
 			return summary, fmt.Errorf("synthetic company %d: %w", c, e)
 		}
 		summary.CreatedCompanies++
-		summary.add(options)
 	}
-	summary.Users++ // the cross-company shared user
-	return summary, nil
+	return summary, countConnectFixtures(db, options.Companies, &summary)
 }
 
 func connectFixtureSlug(c int) string { return fmt.Sprintf("fixture-company-%02d", c) }
 
-func (s *ConnectFixtureSummary) add(o ConnectFixtureOptions) {
-	s.Users += o.UsersPerCompany
-	s.Departments += 2
-	s.Conversations += 5
-	s.Messages += 5 * o.MessagesPerConversation
-	s.ThreadReplies += 3 * connectFixtureReplies(o.MessagesPerConversation)
-}
-
-// Messages 2..n with (sequence-1)%3 == 0 reply to the first message in group
-// and channel conversations; DMs stay flat.
-func connectFixtureReplies(n int) int {
-	count := 0
-	for seq := 2; seq <= n; seq++ {
-		if (seq-1)%3 == 0 {
-			count++
-		}
+// countConnectFixtures reads back what exists for fixture companies 1..n.
+func countConnectFixtures(db *gorm.DB, n int, s *ConnectFixtureSummary) error {
+	ids := make([]string, 0, n)
+	for c := 1; c <= n; c++ {
+		ids = append(ids, connectFixtureCompanyID(c))
 	}
-	return count
+	var users, departments, conversations, messages, replies int64
+	steps := []error{
+		db.Model(&Membership{}).Where("company_id IN ?", ids).Distinct("user_id").Count(&users).Error,
+		db.Model(&Department{}).Where("company_id IN ?", ids).Count(&departments).Error,
+		db.Model(&Conversation{}).Where("company_id IN ?", ids).Count(&conversations).Error,
+		db.Model(&Message{}).Where("company_id IN ?", ids).Count(&messages).Error,
+		db.Model(&Message{}).Where("company_id IN ? AND reply_to_id <> ''", ids).Count(&replies).Error,
+	}
+	if e := errors.Join(steps...); e != nil {
+		return e
+	}
+	s.Users, s.Departments, s.Conversations, s.Messages, s.ThreadReplies = int(users), int(departments), int(conversations), int(messages), int(replies)
+	return nil
 }
 
 func connectFixtureTime(c, conversation, seq int) string {

@@ -10,8 +10,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// connectFixtureTestPassword is a test-only credential; the production
+// package exports no fixture password.
+const connectFixtureTestPassword = "Test-fixture-only-2026!"
+
 func connectFixtureTestOptions() ConnectFixtureOptions {
-	return ConnectFixtureOptions{Companies: 2, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test"}
+	return ConnectFixtureOptions{Companies: 2, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test", Password: connectFixtureTestPassword}
 }
 
 // connectFixtureSnapshot is the canonical, deterministic projection of the
@@ -106,19 +110,47 @@ func TestConnectFixturesRefuseUnsafeTargets(t *testing.T) {
 		}
 	})
 	t.Run("database name", func(t *testing.T) {
-		for name, allowed := range map[string]bool{"schach_test": true, "connect_lab": true, "schach_dev": true, "fixture_db": true, "schach_workspace": false, "prod": false, "": false} {
+		for name, allowed := range map[string]bool{
+			// Lab names: a whole test/dev/lab/fixture/local token.
+			"schach_test": true, "connect-lab": true, "connect_lab": true, "schach_dev": true, "fixture_db": true, "local": true, "schach_connect_lab": true,
+			// Accidental substring matches and production markers are refused.
+			"latest_prod": false, "slab": false, "devices": false, "prod_local": false, "test_production": false, "live-lab": false, "contest": false,
+			"schach_workspace": false, "prod": false, "": false,
+		} {
 			if got := connectFixtureDatabaseNameAllowed(name); got != allowed {
 				t.Fatalf("database %q allowed=%t, want %t", name, got, allowed)
 			}
 		}
 	})
+	t.Run("postgres target decision", func(t *testing.T) {
+		// The name guard applies to PostgreSQL regardless of AllowExistingData:
+		// the decision function does not take that option at all.
+		for _, name := range []string{"latest_prod", "slab", "devices", "prod_local", "schach_workspace"} {
+			if e := checkConnectFixtureDatabase("postgres", name); e == nil || !strings.Contains(e.Error(), "refusing") {
+				t.Fatalf("postgres %q: expected refusal, got %v", name, e)
+			}
+		}
+		for _, name := range []string{"schach_test", "connect-lab", "fixture_db"} {
+			if e := checkConnectFixtureDatabase("postgres", name); e != nil {
+				t.Fatalf("postgres %q: expected acceptance, got %v", name, e)
+			}
+		}
+		// SQLite files are local by construction; the foreign-account check guards them.
+		if e := checkConnectFixtureDatabase("sqlite", ""); e != nil {
+			t.Fatalf("sqlite target refused: %v", e)
+		}
+		if e := checkConnectFixtureDatabase("mysql", "schach_test"); e == nil {
+			t.Fatal("unknown dialects must be refused")
+		}
+	})
 	t.Run("bounds", func(t *testing.T) {
 		db := testDatabase(t)
 		for _, options := range []ConnectFixtureOptions{
-			{Companies: 0, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test"},
-			{Companies: 2, UsersPerCompany: 3, MessagesPerConversation: 5, Environment: "test"},
-			{Companies: 2, UsersPerCompany: 7, MessagesPerConversation: 1, Environment: "test"},
-			{Companies: 51, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test"},
+			{Companies: 0, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test", Password: connectFixtureTestPassword},
+			{Companies: 2, UsersPerCompany: 3, MessagesPerConversation: 5, Environment: "test", Password: connectFixtureTestPassword},
+			{Companies: 2, UsersPerCompany: 7, MessagesPerConversation: 1, Environment: "test", Password: connectFixtureTestPassword},
+			{Companies: 51, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test", Password: connectFixtureTestPassword},
+			{Companies: 2, UsersPerCompany: 7, MessagesPerConversation: 5, Environment: "test", Password: "short"},
 		} {
 			if _, e := GenerateConnectFixtures(db, options); e == nil {
 				t.Fatalf("options %+v should be rejected", options)
@@ -145,6 +177,20 @@ func TestConnectFixturesDeterministicAndIdempotent(t *testing.T) {
 		if again.CreatedCompanies != 0 || again.ExistingCompanies != 2 {
 			t.Fatalf("second run must be a no-op, got %+v", again)
 		}
+		again.CreatedCompanies, again.ExistingCompanies = summary.CreatedCompanies, summary.ExistingCompanies
+		if again != summary {
+			t.Fatalf("summary for existing companies must report actual counts: first %+v, again %+v", summary, again)
+		}
+		// Different requested sizes against existing tenants still report what exists.
+		larger := connectFixtureTestOptions()
+		larger.UsersPerCompany, larger.MessagesPerConversation = 9, 12
+		actual, e := GenerateConnectFixtures(db, larger)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if actual.Users != summary.Users || actual.Messages != summary.Messages || actual.ThreadReplies != summary.ThreadReplies {
+			t.Fatalf("summary reported requested, not actual, counts: %+v vs %+v", actual, summary)
+		}
 		if after := connectFixtureSnapshot(t, db); !reflect.DeepEqual(first, after) {
 			t.Fatal("re-running the generator changed the dataset")
 		}
@@ -165,7 +211,7 @@ func TestConnectFixturesDeterministicAndIdempotent(t *testing.T) {
 		t.Fatalf("snapshots differ in length %d vs %d", len(first), len(second))
 	}
 	// 2 companies x (7 users + shared user), 5 conversations each, 5 messages each.
-	if summary.CreatedCompanies != 2 || summary.Users != 15 || summary.Conversations != 10 || summary.Messages != 50 || summary.ThreadReplies == 0 {
+	if summary.CreatedCompanies != 2 || summary.Users != 15 || summary.Departments != 4 || summary.Conversations != 10 || summary.Messages != 50 || summary.ThreadReplies != 6 {
 		t.Fatalf("unexpected summary %+v", summary)
 	}
 	for _, line := range first {
@@ -202,7 +248,7 @@ func TestConnectFixturesTenantIsolation(t *testing.T) {
 		t.Fatal(e)
 	}
 	signIn := func(email string) *http.Cookie {
-		status, _, w := req(t, s, "POST", "/api/auth/login", map[string]any{"email": email, "password": ConnectFixturePassword}, nil)
+		status, _, w := req(t, s, "POST", "/api/auth/login", map[string]any{"email": email, "password": connectFixtureTestPassword}, nil)
 		if status != 200 {
 			t.Fatalf("fixture login %s: %d %s", email, status, w.Body.String())
 		}
