@@ -7,6 +7,8 @@ import { Button } from "./ButtonCompat";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from "../../shared/communication/media";
+import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import { useCommunicationReadiness } from "./communicationReadiness";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import * as Sharing from "expo-sharing";
@@ -105,6 +107,9 @@ function Media({
       });
     else owner.clear();
   };
+  // Without a reachable scanner every upload stays quarantined, so explain it
+  // before the person picks, records or uploads anything.
+  const scanningUnavailable = featureUnavailableMessage(useCommunicationReadiness(company), "mediaScanning");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
@@ -261,24 +266,29 @@ function Media({
   }
   return (
     <Box style={copyStyle.stack}>
+      {!!scanningUnavailable && (
+        <Text style={copyStyle.text} accessibilityLiveRegion="polite" accessibilityLabel={`Attachments unavailable. ${scanningUnavailable}`}>
+          {scanningUnavailable}
+        </Text>
+      )}
       <Box style={styles.options}>
         <Box style={styles.row}>
           <Action title="Take photo" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file}
+            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
             onPress={() => void pick(() => captureImage(scope))}
           />
           <Action title="Choose photo or video" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file}
+            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
             onPress={() => void pick(() => chooseChatGallery(scope))}
           />
         </Box>
         <Box style={styles.row}>
           <Action title="Choose file" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file}
+            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
             onPress={() => void pick(() => chooseCapture(scope))}
           />
           <Action title={recording ? "Stop voice note" : "Record voice note"} style={styles.choice}
-            disabled={disabled || busy || retry || picking || !!file}
+            disabled={disabled || busy || retry || picking || !!file || (!recording && !!scanningUnavailable)}
             onPress={() => void voice().catch((e) => setError(e.message))}
           />
         </Box>
@@ -306,7 +316,7 @@ function Media({
           )}
           <Button
             title={retry ? "Retry same media message" : "Send selected media"}
-            disabled={disabled || busy}
+            disabled={disabled || busy || !!scanningUnavailable}
             onPress={() => void send()}
           />
           <Button

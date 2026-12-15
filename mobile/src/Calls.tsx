@@ -18,6 +18,8 @@ import {
 import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
+import { useCommunicationReadiness } from "./communicationReadiness";
+import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
   useWorkspace,
   type CallConnection,
@@ -706,7 +708,7 @@ export default function Calls({
   }
 
   async function joinAvailable(id: string, kind: string) {
-    if (requesting.current || w.call || !w.device) return;
+    if (requesting.current || w.call || !w.device || callsUnavailable) return;
     requesting.current = true;
     setBusy(true);
     try {
@@ -720,7 +722,7 @@ export default function Calls({
   }
 
   function start(kind: CallKind) {
-    if (!selected || callingBlocked || requesting.current || w.call || !w.device) return;
+    if (!selected || callingBlocked || callsUnavailable || requesting.current || w.call || !w.device) return;
     const plan = planCallStart(pendingCall, scope, selected.id, kind);
     if (plan.type === "conflict") {
       setConflict({ kind, conversationId: selected.id });
@@ -740,6 +742,8 @@ export default function Calls({
   }
 
   const selectedId = selected?.id ?? "";
+  const readiness = useCommunicationReadiness(w.company, focused && w.foreground && !!selectedId);
+  const callsUnavailable = featureUnavailableMessage(readiness, "calls");
   const readKey = scope + "|" + selectedId;
   const available = read.key === readKey ? read.calls : [];
   const loadError = read.key === readKey ? read.error : "";
@@ -779,7 +783,7 @@ export default function Calls({
     };
   }, [focused, w.foreground, readKey, selectedId, w.call?.call.id]);
 
-  const canStart = !busy && !w.call && !!w.device && !!selected && !callingBlocked;
+  const canStart = !busy && !w.call && !!w.device && !!selected && !callingBlocked && !callsUnavailable;
   const activeCalls = available.filter((call) => call.state === "active" && (!initialKind || call.kind === initialKind));
   const kinds = initialKind ? [initialKind] : (["audio", "video"] as const);
   return (
@@ -814,6 +818,7 @@ export default function Calls({
           You’re in a call. Use the active call controls to continue.
         </StatusNotice>
       )}
+      {!!callsUnavailable && selected && !callingBlocked && <StatusNotice>{callsUnavailable}</StatusNotice>}
       {busy && <StatusNotice>Connecting to your call…</StatusNotice>}
       {pending && !busy && (
         <Box style={callStyles.recovery}>
@@ -837,7 +842,7 @@ export default function Calls({
           <Box style={callStyles.controls}>
             <Action
               primary
-              disabled={!!w.call || !w.device}
+              disabled={!!w.call || !w.device || !!callsUnavailable}
               title={`Retry ${pending.kind} call`}
               onPress={() => void run(pending)}
             />
@@ -925,7 +930,7 @@ export default function Calls({
           {activeCalls.map((c) => (
             <Action
               key={c.id}
-              disabled={busy || !!w.call || !w.device}
+              disabled={busy || !!w.call || !w.device || !!callsUnavailable}
               title={`Join ${c.kind} call`}
               primary
               onPress={() => void joinAvailable(c.id, c.kind)}

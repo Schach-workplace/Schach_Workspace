@@ -618,3 +618,26 @@ it("shows progress without a failure message while creating a call", async () =>
   expect(env.w.setCall).toHaveBeenCalledOnce();
   expect(container.textContent).not.toContain("Connecting to your call");
 });
+
+it("explains server-reported calling unavailability and keeps start and join disabled", async () => {
+  env.respond = (path) =>
+    path.endsWith("/communication/readiness")
+      ? {
+          ready: false,
+          features: {
+            calls: { available: false, reason: "not_configured" },
+            mediaScanning: { available: true },
+            pushAlerts: { available: false, reason: "not_configured", android: false, ios: false },
+          },
+        }
+      : { calls: [{ id: "x", kind: "audio", state: "active" }] };
+  await render();
+  await act(async () => {});
+  expect(env.requests.some((r) => r.path === "/companies/c/communication/readiness")).toBe(true);
+  expect(container.textContent).toContain("Calling is not set up on this server yet.");
+  expect(button("Audio call").disabled).toBe(true);
+  expect(button("Video call").disabled).toBe(true);
+  expect(button("Join audio call").disabled).toBe(true);
+  await act(async () => button("Audio call").click());
+  expect(posts()).toHaveLength(0);
+});

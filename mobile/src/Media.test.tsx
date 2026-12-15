@@ -216,3 +216,23 @@ it.each([
   ]);
   expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(true);
 });
+it("explains that the server cannot scan files before any picker or upload starts", async () => {
+  env.request.mockImplementation(async (path: string) =>
+    path.endsWith("/communication/readiness")
+      ? {
+          ready: false,
+          features: {
+            calls: { available: true },
+            mediaScanning: { available: false, reason: "unreachable" },
+            pushAlerts: { available: true, android: true, ios: true },
+          },
+        }
+      : {},
+  );
+  await render();
+  await act(async () => {});
+  expect(env.request).toHaveBeenCalledWith("/companies/c/communication/readiness");
+  expect(container.textContent).toContain("The file scanner is not responding right now");
+  for (const title of ["Take photo", "Choose photo or video", "Choose file", "Record voice note"])
+    expect(button(title).disabled).toBe(true);
+});
