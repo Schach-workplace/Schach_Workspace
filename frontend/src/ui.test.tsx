@@ -190,9 +190,11 @@ describe('rendered workspace workflows (DOM simulation)', () => {
   });
 
   it('requires an explicit reopen before changing an accepted task', async () => {
-    await mount();
+    await mount(false, 'tasks');
     const actor = user();
-    await actor.click(screen.getByRole('button', { name: 'All tasks' }));
+    changeField(screen.getByLabelText('Search tasks'), {
+      target: { value: 'Finish first-article dimensional inspection' },
+    });
     await actor.click(
       screen.getByRole('button', { name: /Finish first-article dimensional inspection/ }),
     );
