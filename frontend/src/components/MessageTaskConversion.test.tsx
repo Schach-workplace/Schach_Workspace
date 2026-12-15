@@ -89,6 +89,40 @@ it('discloses the typed task title for a new task', async () => {
   await screen.findByText('New work');
   expect(screen.getByText('Task title: Deliver report')).toBeTruthy();
 });
+// QA-006-02: a timed-out preview must not look like a reviewed audience, and a
+// timed-out commit must retry with the same retry key so the server can return
+// the first task instead of creating a duplicate.
+it('keeps creation disabled after a preview timeout and sends nothing to create', async () => {
+  const calls = mountWith(() => {
+    throw new Error('Request timed out. Check your connection and try again.');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview audience' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Request timed out');
+  expect(screen.queryByRole('group', { name: 'Publication review' })).toBeNull();
+  expect((screen.getByRole('button', { name: 'Create task' }) as HTMLButtonElement).disabled).toBe(
+    true,
+  );
+  expect(calls).toHaveLength(1);
+});
+it('retries a timed-out commit with the same retry key and input', async () => {
+  let attempt = 0;
+  const calls = mountWith(() => {
+    attempt++;
+    if (attempt === 2) throw new Error('Request timed out. Check your connection and try again.');
+    return { outcome: 'created', audienceUserIds: ['u-founder'], notice: 'Reviewed audience' };
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview audience' }));
+  await screen.findByText('Reviewed audience');
+  fireEvent.click(screen.getByLabelText('I reviewed the task audience and selected publication'));
+  fireEvent.click(screen.getByRole('button', { name: 'Create task' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Request timed out');
+  const retry = screen.getByRole('button', { name: 'Create task' }) as HTMLButtonElement;
+  await waitFor(() => expect(retry.disabled).toBe(false));
+  fireEvent.click(retry);
+  await waitFor(() => expect(calls).toHaveLength(3));
+  expect(calls[2]).toEqual(calls[1]);
+  expect((calls[2] as { retryKey: string }).retryKey).toBeTruthy();
+});
 it('requires a fresh confirmation for every new preview result', async () => {
   let n = 0;
   mountWith(() => ({
