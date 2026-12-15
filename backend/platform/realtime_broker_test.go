@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -164,7 +166,7 @@ func TestRESPClientParsesReplies(t *testing.T) {
 			_, _ = conn.Write([]byte(reply))
 		}
 	}()
-	c, e := dialRESP(context.Background(), l.Addr().String(), "", 0, time.Second)
+	c, e := dialRESP(context.Background(), l.Addr().String(), "", "", 0, time.Second)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -205,6 +207,7 @@ func TestRealtimeRedisCrossReplicaFanoutAndBrokerKill(t *testing.T) {
 	stream := newID("t015-stream")
 	options := func(o *RealtimeOptions) {
 		o.Broker, o.RedisAddr, o.RedisStream, o.SafetyInterval = realtimeBrokerRedis, address, stream, 5*time.Second
+		o.ReprobeInterval = 300 * time.Millisecond
 	}
 	f := realtimeFixture(t, options)
 	replica, e := New(f.s.db, Options{AllowedOrigins: []string{"http://localhost:5173"}})
@@ -239,7 +242,7 @@ func TestRealtimeRedisCrossReplicaFanoutAndBrokerKill(t *testing.T) {
 		t.Fatalf("broker path not used: A %+v B %+v", a, b)
 	}
 	// Kill every broker client connection while sends continue.
-	admin, e := dialRESP(ctx, address, "", 0, time.Second)
+	admin, e := dialRESP(ctx, address, "", "", 0, time.Second)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -276,8 +279,19 @@ func TestRealtimeRedisCrossReplicaFanoutAndBrokerKill(t *testing.T) {
 		}
 	}
 	a, b = f.s.RealtimeStats(), replica.RealtimeStats()
-	if a.BrokerFallbacks < 1 || b.BrokerFallbacks < 1 || a.Broker != realtimeBrokerInProcess || b.Broker != realtimeBrokerInProcess {
+	if a.BrokerFallbacks < 1 || b.BrokerFallbacks < 1 {
 		t.Fatalf("broker kill did not fail safe: A %+v B %+v", a, b)
+	}
+	// Redis itself stayed healthy: both replicas re-probe and return to it.
+	waitUntil(t, 5*time.Second, func() bool {
+		return f.s.realtime.broker.currentMode() == realtimeBrokerRedis && replica.realtime.broker.consuming()
+	})
+	begin := time.Now()
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "redis-16", "After re-promotion")
+	hint := onB.waitFor(isHint(room, 16), time.Second)
+	t.Logf("cross-replica hint after re-promotion: %s", hint.at.Sub(begin))
+	if a, b = f.s.RealtimeStats(), replica.RealtimeStats(); a.BrokerRepromotions < 1 || b.BrokerRepromotions < 1 {
+		t.Fatalf("re-promotion not recorded: A %+v B %+v", a, b)
 	}
 }
 
@@ -304,5 +318,185 @@ func TestRealtimeFrameTypesMatchSharedRegistry(t *testing.T) {
 	sort.Strings(goTypes)
 	if strings.Join(shared, ",") != strings.Join(goTypes, ",") {
 		t.Fatalf("frame types drift\nshared: %v\ngo:     %v", shared, goTypes)
+	}
+}
+
+// T015 fix 1: a replica in fallback (automatic or pinned by an operator) keeps
+// publishing wake-ups to Redis on a best-effort basis, so a peer that still
+// consumes Redis sees its writes at broker speed, not after the 5 s sweep.
+func TestRealtimeFallbackReplicaKeepsWakingRedisPeers(t *testing.T) {
+	redis := startFakeRedis(t)
+	stream := newID("t015-mixed")
+	options := func(o *RealtimeOptions) {
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, redis.addr, stream
+		o.SafetyInterval, o.ReprobeInterval = 5*time.Second, time.Hour
+	}
+	f := realtimeFixture(t, options)
+	replica, e := New(f.s.db, Options{AllowedOrigins: []string{"http://localhost:5173"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	o := RealtimeOptions{PollInterval: 50 * time.Millisecond, RevalidateInterval: 100 * time.Millisecond}
+	options(&o)
+	replica.useRealtime(o)
+	second := httptest.NewServer(replica)
+	defer second.Close()
+	defer replica.DrainRealtime(context.Background())
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid, f.uid2}, "group")
+	onB := mustDialV2(t, ctx, second, f.cid, f.mc2.c)
+	onB.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+	onB.waitFor(isRoomType("ready", room), 3*time.Second)
+	waitUntil(t, 3*time.Second, replica.realtime.broker.consuming)
+
+	// Replica A falls back on its own (a transient error); B stays on Redis.
+	f.s.realtime.broker.fail("test", fmt.Errorf("injected"))
+	if a := f.s.RealtimeStats(); a.Broker != realtimeBrokerInProcess || a.BrokerPinned {
+		t.Fatalf("A not in automatic fallback: %+v", a)
+	}
+	begin := time.Now()
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "mixed-1", "From a fallback replica")
+	hint := onB.waitFor(isHint(room, 1), time.Second)
+	t.Logf("fallback replica to Redis peer: %s", hint.at.Sub(begin))
+
+	// An operator pins A to in-process: still published for Redis peers.
+	if st, body, _ := req(t, f.s, "PUT", "/api/platform/realtime-gateway", map[string]any{"broker": "inprocess"}, f.oc.c); st != 200 || body["broker"] != "inprocess" || body["brokerPinned"] != true {
+		t.Fatalf("pin %d %v", st, body)
+	}
+	begin = time.Now()
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "mixed-2", "From a pinned replica")
+	hint = onB.waitFor(isHint(room, 2), time.Second)
+	t.Logf("pinned replica to Redis peer: %s", hint.at.Sub(begin))
+	if a, b := f.s.RealtimeStats(), replica.RealtimeStats(); a.BrokerBestEffortPublished < 2 || b.Broker != realtimeBrokerRedis || b.BrokerConsumed < 2 {
+		t.Fatalf("best-effort path not used: A %+v B %+v", a, b)
+	}
+}
+
+// T015 fix 1: after a broker outage the replica re-probes Redis and returns
+// to it once healthy; an operator's pin to in-process is never undone.
+func TestRealtimeBrokerRepromotesAfterRecoveryUnlessPinned(t *testing.T) {
+	redis := startFakeRedis(t)
+	stream := newID("t015-repromote")
+	f := realtimeFixture(t, func(o *RealtimeOptions) {
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, redis.addr, stream
+		o.SafetyInterval, o.ReprobeInterval = 5*time.Second, 100*time.Millisecond
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid}, "group")
+	c := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	c.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+	c.waitFor(isRoomType("ready", room), 3*time.Second)
+	broker := f.s.realtime.broker
+	waitUntil(t, 3*time.Second, broker.consuming)
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "repromote-1", "Via Redis")
+	c.waitFor(isHint(room, 1), time.Second)
+
+	// Outage: fall back, keep delivering from PostgreSQL at the fast rate.
+	redis.down()
+	waitUntil(t, 5*time.Second, func() bool { return broker.currentMode() == realtimeBrokerInProcess })
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "repromote-2", "During outage")
+	c.waitFor(isHint(room, 2), time.Second)
+
+	// Recovery: re-promoted without an operator, and Redis carries hints again.
+	redis.up()
+	waitUntil(t, 5*time.Second, func() bool { return broker.currentMode() == realtimeBrokerRedis && broker.consuming() })
+	before := broker.consumed.Load()
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "repromote-3", "Via Redis again")
+	c.waitFor(isHint(room, 3), time.Second)
+	waitUntil(t, 2*time.Second, func() bool { return broker.consumed.Load() > before })
+	stats := f.s.RealtimeStats()
+	if stats.BrokerFallbacks < 1 || stats.BrokerRepromotions < 1 || stats.BrokerPinned {
+		t.Fatalf("re-promotion not recorded: %+v", stats)
+	}
+
+	// A pin survives the next outage and recovery.
+	if st, _, _ := req(t, f.s, "PUT", "/api/platform/realtime-gateway", map[string]any{"broker": "inprocess"}, f.oc.c); st != 200 {
+		t.Fatal(st)
+	}
+	redis.down()
+	redis.up()
+	time.Sleep(600 * time.Millisecond)
+	if stats := f.s.RealtimeStats(); stats.Broker != realtimeBrokerInProcess || !stats.BrokerPinned || stats.BrokerRepromotions != 1 {
+		t.Fatalf("pin undone: %+v", stats)
+	}
+	// An operator may select Redis again explicitly.
+	if st, body, _ := req(t, f.s, "PUT", "/api/platform/realtime-gateway", map[string]any{"broker": "redis"}, f.oc.c); st != 200 || body["broker"] != "redis" || body["brokerPinned"] != false {
+		t.Fatalf("unpin %d %v", st, body)
+	}
+}
+
+// T015 fix 3: the RESP reader bounds what a hostile or broken server can make
+// it read or allocate.
+func TestRESPReaderRejectsHostileReplies(t *testing.T) {
+	read := func(raw string) error {
+		_, e := readRESP(bufio.NewReader(strings.NewReader(raw)))
+		return e
+	}
+	if e := read("+" + strings.Repeat("a", respMaxLine+1) + "\r\n"); e == nil || !strings.Contains(e.Error(), "too long") {
+		t.Fatalf("oversized line: %v", e)
+	}
+	if e := read("+" + strings.Repeat("a", 100) + "\r\n"); e != nil {
+		t.Fatalf("normal line: %v", e)
+	}
+	if e := read(strings.Repeat("*1\r\n", respMaxDepth+1) + ":1\r\n"); e == nil || !strings.Contains(e.Error(), "nested") {
+		t.Fatalf("deep nesting: %v", e)
+	}
+	if e := read(strings.Repeat("*1\r\n", respMaxDepth) + ":1\r\n"); e != nil {
+		t.Fatalf("allowed nesting: %v", e)
+	}
+	if e := read("*" + strconv.Itoa(respMaxBulk+1) + "\r\n"); e == nil {
+		t.Fatal("array beyond the element bound accepted")
+	}
+	if e := read("$" + strconv.Itoa(respMaxBulk+1) + "\r\n"); e == nil {
+		t.Fatal("bulk beyond the size bound accepted")
+	}
+	// A huge declared array that never arrives must not be pre-allocated.
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if e := read("*" + strconv.Itoa(respMaxBulk) + "\r\n:1\r\n"); e == nil {
+		t.Fatal("truncated array accepted")
+	}
+	runtime.ReadMemStats(&after)
+	if grown := after.TotalAlloc - before.TotalAlloc; grown > 1<<20 {
+		t.Fatalf("declared array length allocated %d bytes", grown)
+	}
+}
+
+// T015 fix 3: a Redis ACL user in the URL is used (AUTH user password), and
+// a user without a password is a configuration error, never silently dropped.
+func TestRESPClientAuthenticatesACLUser(t *testing.T) {
+	redis := startFakeRedis(t)
+	c, e := dialRESP(context.Background(), redis.addr, "gateway", "s3cret", 0, time.Second)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.close()
+	redis.mu.Lock()
+	auth := strings.Join(redis.auth, " ")
+	redis.mu.Unlock()
+	if auth != "gateway s3cret" {
+		t.Fatalf("AUTH %q", auth)
+	}
+	for _, tc := range []struct {
+		url, user, password string
+		ok                  bool
+	}{
+		{"redis://gateway:s3cret@cache.internal:6380/1", "gateway", "s3cret", true},
+		{"redis://:s3cret@cache.internal:6380", "", "s3cret", true},
+		{"redis://gateway@cache.internal:6380", "", "", false},
+	} {
+		t.Setenv("CONNECT_REALTIME_BROKER", "redis")
+		t.Setenv("CONNECT_REDIS_URL", tc.url)
+		options := Options{}
+		e := ConfigureCommunication(&options)
+		if (e == nil) != tc.ok {
+			t.Fatalf("%s: %v", tc.url, e)
+		}
+		if tc.ok && (options.Realtime.RedisUsername != tc.user || options.Realtime.RedisPassword != tc.password) {
+			t.Fatalf("%s: %+v", tc.url, options.Realtime)
+		}
 	}
 }

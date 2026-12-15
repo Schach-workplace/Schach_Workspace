@@ -71,7 +71,10 @@ type RealtimeOptions struct {
 	// accelerator for cross-replica wake-ups; PostgreSQL stays authoritative.
 	Broker string
 	// RedisAddr (host:port) makes the broker available, also for a runtime switch.
-	RedisAddr     string
+	RedisAddr string
+	// RedisUsername is a Redis ACL user (AUTH username password); empty uses
+	// the legacy AUTH password form.
+	RedisUsername string
 	RedisPassword string
 	RedisDB       int
 	RedisStream   string
@@ -81,6 +84,10 @@ type RealtimeOptions struct {
 	// SafetyInterval is the detector period while the broker delivers
 	// wake-ups (default 5 s): it recovers anything the broker dropped.
 	SafetyInterval time.Duration
+	// ReprobeInterval is how often a replica that fell back to in-process on
+	// its own probes Redis to return to it (default 5 s, doubling up to 1 min
+	// while the probe fails). A replica pinned to in-process never re-probes.
+	ReprobeInterval time.Duration
 	// RevalidateInterval re-authorizes idle subscriptions (default 5 s).
 	RevalidateInterval time.Duration
 	// Heartbeat is the ping period; a client silent for two periods is closed.
@@ -107,7 +114,7 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	defaults := []struct {
 		value    *time.Duration
 		fallback time.Duration
-	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}}
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}}
 	for _, d := range defaults {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -153,6 +160,15 @@ type RealtimeStats struct {
 	BrokerFallbacks      int64  `json:"brokerFallbacks"`
 	BrokerLagMs          int64  `json:"brokerLagMs"`
 	BrokerLagMaxMs       int64  `json:"brokerLagMaxMs"`
+	// BrokerPinned: an operator (or CONNECT_REALTIME_BROKER=inprocess) chose
+	// in-process; the replica does not re-probe Redis on its own.
+	BrokerPinned bool `json:"brokerPinned"`
+	// BrokerRepromotions counts automatic returns to Redis after a fallback.
+	BrokerRepromotions int64 `json:"brokerRepromotions"`
+	// Best-effort wake-ups published for Redis peers while this replica is
+	// in-process (fallback or pinned); errors are only counted.
+	BrokerBestEffortPublished int64 `json:"brokerBestEffortPublished"`
+	BrokerBestEffortErrors    int64 `json:"brokerBestEffortErrors"`
 }
 
 type roomKey struct{ company, room string }
@@ -1111,6 +1127,8 @@ func (s *Server) RealtimeStats() RealtimeStats {
 	stats.BrokerPublished, stats.BrokerConsumed, stats.BrokerPublishDropped = b.published.Load(), b.consumed.Load(), b.publishDropped.Load()
 	stats.BrokerPending, stats.BrokerErrors, stats.BrokerFallbacks = len(b.pending), b.errors.Load(), b.fallbacks.Load()
 	stats.BrokerLagMs, stats.BrokerLagMaxMs = b.lagMs.Load(), b.lagMaxMs.Load()
+	stats.BrokerPinned, stats.BrokerRepromotions = b.isPinned(), b.repromotions.Load()
+	stats.BrokerBestEffortPublished, stats.BrokerBestEffortErrors = b.bestEffortPublished.Load(), b.bestEffortErrors.Load()
 	return stats
 }
 
@@ -1125,7 +1143,7 @@ func (s *Server) logRealtimeStats() {
 	if stats.Connections == 0 && stats.BrokerErrors == 0 && stats.BrokerPending == 0 {
 		return
 	}
-	slog.Info("realtime gateway", "broker", stats.Broker, "connections", stats.Connections, "subscriptions", stats.Subscriptions, "queueDepthMax", stats.QueueDepthMax, "overflows", stats.Overflows, "slowDisconnects", stats.SlowDisconnects, "revocations", stats.Revocations, "brokerLagMs", stats.BrokerLagMs, "brokerLagMaxMs", stats.BrokerLagMaxMs, "brokerPending", stats.BrokerPending, "brokerErrors", stats.BrokerErrors, "brokerFallbacks", stats.BrokerFallbacks)
+	slog.Info("realtime gateway", "broker", stats.Broker, "connections", stats.Connections, "subscriptions", stats.Subscriptions, "queueDepthMax", stats.QueueDepthMax, "overflows", stats.Overflows, "slowDisconnects", stats.SlowDisconnects, "revocations", stats.Revocations, "brokerLagMs", stats.BrokerLagMs, "brokerLagMaxMs", stats.BrokerLagMaxMs, "brokerPending", stats.BrokerPending, "brokerErrors", stats.BrokerErrors, "brokerFallbacks", stats.BrokerFallbacks, "brokerPinned", stats.BrokerPinned, "brokerRepromotions", stats.BrokerRepromotions, "brokerBestEffortErrors", stats.BrokerBestEffortErrors)
 }
 
 func setKeys(set map[string]bool) []string {

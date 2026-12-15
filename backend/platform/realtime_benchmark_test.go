@@ -82,12 +82,12 @@ func TestRealtimeGatewayBenchmark(t *testing.T) {
 		stream := newID("bench-stream")
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 		defer cancel()
-		pub, e := dialRESP(ctx, redis, "", 0, time.Second)
+		pub, e := dialRESP(ctx, redis, "", "", 0, time.Second)
 		if e != nil {
 			t.Fatal(e)
 		}
 		defer pub.close()
-		sub, e := dialRESP(ctx, redis, "", 0, time.Second)
+		sub, e := dialRESP(ctx, redis, "", "", 0, time.Second)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -294,7 +294,7 @@ func benchGatewayScenario(t *testing.T, broker string, cross, v1 bool, redis str
 	killed := false
 	for i := 0; i < 30; i++ {
 		if broker == realtimeBrokerRedis && i == 15 {
-			admin, e := dialRESP(ctx, redis, "", 0, time.Second)
+			admin, e := dialRESP(ctx, redis, "", "", 0, time.Second)
 			if e != nil {
 				t.Fatal(e)
 			}

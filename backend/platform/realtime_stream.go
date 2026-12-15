@@ -295,8 +295,11 @@ func (g *realtimeGateway) subscribeInbox(c *gatewayConn) bool {
 
 // realtimeGatewayAdmin (GET/PUT /api/platform/realtime-gateway) reports the
 // gateway and broker lag, and switches the broker at runtime (T015.04). Only
-// platform administrators may use it. Switching to Redis requires a
-// configured, reachable broker; otherwise the gateway stays in-process.
+// platform administrators may use it. It acts on the replica that serves the
+// request. "inprocess" pins the replica: it stops consuming Redis and is not
+// re-promoted automatically, but keeps publishing wake-ups best effort for
+// peers that still consume Redis. "redis" requires a configured, reachable
+// broker (it probes first) and clears the pin; otherwise nothing changes.
 func (s *Server) realtimeGatewayAdmin(w http.ResponseWriter, r *http.Request) error {
 	u, _, e := s.authenticate(r)
 	if e != nil {
@@ -321,6 +324,9 @@ func (s *Server) realtimeGatewayAdmin(w http.ResponseWriter, r *http.Request) er
 
 // configureRealtime reads CONNECT_GATEWAY_V2, CONNECT_REALTIME_BROKER,
 // CONNECT_REDIS_URL and CONNECT_REDIS_STREAM. The default needs no Redis.
+// CONNECT_REALTIME_BROKER chooses how this replica receives wake-ups; with
+// CONNECT_REDIS_URL set it always publishes them to Redis (best effort while
+// in-process), so replicas in different modes still wake each other.
 func configureRealtime(options *Options) error {
 	if raw := strings.TrimSpace(os.Getenv("CONNECT_GATEWAY_V2")); raw != "" {
 		enabled, e := strconv.ParseBool(raw)
@@ -332,11 +338,16 @@ func configureRealtime(options *Options) error {
 	if raw := strings.TrimSpace(os.Getenv("CONNECT_REDIS_URL")); raw != "" {
 		u, e := url.Parse(raw)
 		if e != nil || u.Scheme != "redis" || u.Hostname() == "" || u.Port() == "" || u.RawQuery != "" || u.Fragment != "" {
-			return invalid("CONNECT_REDIS_URL must be redis://[:password@]host:port[/db] on a private network (TLS is not supported)")
+			return invalid("CONNECT_REDIS_URL must be redis://[[user]:password@]host:port[/db] on a private network (TLS is not supported)")
 		}
 		options.Realtime.RedisAddr = u.Host
-		if password, ok := u.User.Password(); ok {
-			options.Realtime.RedisPassword = password
+		if u.User != nil {
+			password, ok := u.User.Password()
+			if !ok || password == "" {
+				// Never drop a configured user silently.
+				return invalid("CONNECT_REDIS_URL names a Redis user without a password; use redis://user:password@host:port")
+			}
+			options.Realtime.RedisUsername, options.Realtime.RedisPassword = u.User.Username(), password
 		}
 		if path := strings.Trim(u.Path, "/"); path != "" {
 			db, e := strconv.Atoi(path)
