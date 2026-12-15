@@ -1,0 +1,67 @@
+.connect-export {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.connect-export-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.connect-export-toolbar > p {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #344054;
+}
+.connect-export-changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #fff3f1;
+  color: #b42318;
+  font-size: 12px;
+}
+.connect-export-changed > p {
+  margin: 0;
+  flex: 1;
+}
+.connect-export-list {
+  max-height: min(48vh, 420px);
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.connect-export-list > legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.connect-export-list > label,
+.connect-export-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.connect-export-list > label + label {
+  border-top: 1px solid var(--line);
+}
+.connect-export-list input,
+.connect-export-confirm input {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.connect-export-list > label:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}

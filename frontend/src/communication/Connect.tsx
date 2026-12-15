@@ -48,11 +48,9 @@ import {
   MessagesSquare,
   MoreHorizontal,
   Pencil,
-  Pin,
   Plus,
   Reply,
   Search,
-  ThumbsUp,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -68,6 +66,8 @@ import ConversationSettings from './ConversationSettings';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
+import MessageInteractions from './MessageInteractions';
+import ConversationExport from './ConversationExport';
 import MessageTaskConversion from '../components/MessageTaskConversion';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
@@ -1100,7 +1100,7 @@ function ConnectView({
                   }}
                 >
                   <FileDown size={16} aria-hidden="true" />
-                  <span>Export this authorized page with audit</span>
+                  <span>Export selected messages with audit</span>
                   <ChevronRight size={16} aria-hidden="true" />
                 </Button>
               )}
@@ -1240,6 +1240,13 @@ function ConnectView({
           onClose={() => setActionSource(null)}
         >
           <div className="connect-action-menu">
+            <MessageInteractions
+              conversationId={chat.selected}
+              message={actionSource}
+              canReact={!disabled}
+              canPin={!disabled && ['owner', 'moderator'].includes(me?.role ?? '')}
+              command={chat.command}
+            />
             {(
               [
                 [
@@ -1247,36 +1254,6 @@ function ConnectView({
                   [
                     ['Reply', disabled, () => chooseReply(actionSource), Reply],
                     ['Open thread', false, () => void openThread(actionSource), MessageSquareText],
-                    [
-                      'React 👍',
-                      disabled,
-                      () =>
-                        run(
-                          `/conversations/${chat.selected}/messages/${actionSource.id}/reactions`,
-                          {
-                            emoji: '👍',
-                            active: true,
-                          },
-                        ),
-                      ThumbsUp,
-                    ],
-                    ...(['owner', 'moderator'].includes(me?.role ?? '')
-                      ? [
-                          [
-                            'Pin',
-                            disabled,
-                            () =>
-                              run(
-                                `/conversations/${chat.selected}/messages/${actionSource.id}/pin`,
-                                {
-                                  pinned: true,
-                                  expectedRevision: actionSource.revision,
-                                },
-                              ),
-                            Pin,
-                          ],
-                        ]
-                      : []),
                   ],
                 ],
                 [
@@ -1410,29 +1387,13 @@ function ConnectView({
         />
       )}
       {exporting && conversation && (
-        <TextAction
-          title="Export selected page"
-          label="Purpose"
-          initial=""
-          description={`${chat.messages.filter((m) => !m.removed).length} visible messages will be copied. Exported copies cannot be recalled. Continuing acknowledges this independent copy and records an audit event.`}
+        <ConversationExport
+          scope={`${data.company.id}:${conversation.id}`}
+          conversation={conversation}
+          messages={chat.messages}
+          names={names}
+          command={chat.command}
           onClose={() => setExporting(false)}
-          onSubmit={async (purpose) => {
-            const result = await chat.command(`/conversations/${chat.selected}/exports`, {
-              expectedPolicyVersion: conversation.version,
-              messageIds: chat.messages.filter((m) => !m.removed).map((m) => m.id),
-              purpose,
-              acknowledgedIndependentCopy: true,
-            });
-            const url = URL.createObjectURL(
-              new Blob([JSON.stringify(result, null, 2)], { type: 'application/json' }),
-            );
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = 'Schach-selected-messages.json';
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-            setExporting(false);
-          }}
         />
       )}
       {conversion && conversation && (
