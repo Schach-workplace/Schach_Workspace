@@ -60,8 +60,8 @@ vi.mock("react-native", () => ({
   ActivityIndicator: () => createElement("span"),
   View: ({ children }: { children: ReactNode }) =>
     createElement("div", {}, children),
-  Text: ({ children }: { children: ReactNode }) =>
-    createElement("span", {}, children),
+  Text: ({ children, accessibilityRole }: { children: ReactNode; accessibilityRole?: string }) =>
+    createElement("span", { role: accessibilityRole }, children),
   Image: ({ accessibilityLabel }: any) =>
     createElement("img", { alt: accessibilityLabel }),
   Button: ({ title, onPress, disabled }: any) =>
@@ -216,23 +216,43 @@ it.each([
   ]);
   expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(true);
 });
-it("explains that the server cannot scan files before any picker or upload starts", async () => {
+function readinessBody(mediaScanning: unknown) {
+  return {
+    ready: false,
+    features: {
+      calls: { available: true },
+      mediaScanning,
+      pushAlerts: { available: true, android: true, ios: true },
+    },
+  };
+}
+it("explains that the server cannot scan files and re-checks before blocking a picker", async () => {
+  let now = 7_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  let scanning: unknown = { available: false, reason: "unreachable" };
   env.request.mockImplementation(async (path: string) =>
-    path.endsWith("/communication/readiness")
-      ? {
-          ready: false,
-          features: {
-            calls: { available: true },
-            mediaScanning: { available: false, reason: "unreachable" },
-            pushAlerts: { available: true, android: true, ios: true },
-          },
-        }
-      : {},
+    path.endsWith("/communication/readiness") ? readinessBody(scanning) : {},
   );
   await render();
   await act(async () => {});
   expect(env.request).toHaveBeenCalledWith("/companies/c/communication/readiness");
-  expect(container.textContent).toContain("The file scanner is not responding right now");
-  for (const title of ["Take photo", "Choose photo or video", "Choose file", "Record voice note"])
-    expect(button(title).disabled).toBe(true);
+  const notice = container.querySelector('[role="alert"]');
+  expect(notice?.textContent).toBe(
+    "The file scanner is not responding right now, so attachments cannot be checked. Try again shortly.",
+  );
+  // Within the cache window a press keeps the picker closed without re-reading.
+  await act(async () => button("Choose file").click());
+  expect(env.document).not.toHaveBeenCalled();
+  const reads = () =>
+    env.request.mock.calls.filter(([path]) => path.endsWith("/communication/readiness")).length;
+  expect(reads()).toBe(1);
+  scanning = { available: true };
+  now += 5_000;
+  env.document.mockResolvedValue({ canceled: true, assets: null });
+  await act(async () => button("Choose file").click());
+  await act(async () => {});
+  expect(reads()).toBe(2);
+  expect(env.document).toHaveBeenCalledTimes(1);
+  expect(container.textContent).not.toContain("The file scanner is not responding");
+  vi.restoreAllMocks();
 });

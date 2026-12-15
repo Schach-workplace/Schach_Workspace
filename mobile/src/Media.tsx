@@ -108,8 +108,10 @@ function Media({
     else owner.clear();
   };
   // Without a reachable scanner every upload stays quarantined, so explain it
-  // before the person picks, records or uploads anything.
-  const scanningUnavailable = featureUnavailableMessage(useCommunicationReadiness(company), "mediaScanning");
+  // before the person picks, records or uploads anything. Controls stay
+  // pressable: each press re-reads readiness before staying blocked.
+  const { readiness, admit } = useCommunicationReadiness(company);
+  const scanningUnavailable = featureUnavailableMessage(readiness, "mediaScanning");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
@@ -143,6 +145,7 @@ function Media({
     setPicking(true);
     setError("");
     try {
+      if (!(await admit("mediaScanning"))) return;
       await action();
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -161,6 +164,7 @@ function Media({
       }
       return;
     }
+    if (!(await admit("mediaScanning"))) return;
     const permission = await AudioModule.requestRecordingPermissionsAsync();
     current();
     if (!permission.granted) throw new Error("Microphone access is disabled.");
@@ -172,7 +176,7 @@ function Media({
     setRecording(true);
   }
   async function send() {
-    if (!file || !owner.beginIntent()) return;
+    if (!file || !(await admit("mediaScanning")) || !owner.beginIntent()) return;
     function stage(value: AttachmentTransfer["stage"]) {
       const update = { fileName: name, kind, stage: value };
       setTransfer(update);
@@ -267,28 +271,28 @@ function Media({
   return (
     <Box style={copyStyle.stack}>
       {!!scanningUnavailable && (
-        <Text style={copyStyle.text} accessibilityLiveRegion="polite" accessibilityLabel={`Attachments unavailable. ${scanningUnavailable}`}>
+        <Text style={copyStyle.text} accessibilityRole="alert" accessibilityLiveRegion="polite">
           {scanningUnavailable}
         </Text>
       )}
       <Box style={styles.options}>
         <Box style={styles.row}>
           <Action title="Take photo" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
+            disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => captureImage(scope))}
           />
           <Action title="Choose photo or video" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
+            disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => chooseChatGallery(scope))}
           />
         </Box>
         <Box style={styles.row}>
           <Action title="Choose file" style={styles.choice}
-            disabled={disabled || busy || retry || recording || picking || !!file || !!scanningUnavailable}
+            disabled={disabled || busy || retry || recording || picking || !!file}
             onPress={() => void pick(() => chooseCapture(scope))}
           />
           <Action title={recording ? "Stop voice note" : "Record voice note"} style={styles.choice}
-            disabled={disabled || busy || retry || picking || !!file || (!recording && !!scanningUnavailable)}
+            disabled={disabled || busy || retry || picking || !!file}
             onPress={() => void voice().catch((e) => setError(e.message))}
           />
         </Box>
@@ -316,7 +320,7 @@ function Media({
           )}
           <Button
             title={retry ? "Retry same media message" : "Send selected media"}
-            disabled={disabled || busy || !!scanningUnavailable}
+            disabled={disabled || busy}
             onPress={() => void send()}
           />
           <Button

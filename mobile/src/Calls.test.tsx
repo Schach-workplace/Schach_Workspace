@@ -619,25 +619,56 @@ it("shows progress without a failure message while creating a call", async () =>
   expect(container.textContent).not.toContain("Connecting to your call");
 });
 
-it("explains server-reported calling unavailability and keeps start and join disabled", async () => {
+function readinessBody(calls: unknown, mediaScanning: unknown = { available: true }) {
+  return {
+    ready: false,
+    features: {
+      calls,
+      mediaScanning,
+      pushAlerts: { available: false, reason: "not_configured", android: false, ios: false },
+    },
+  };
+}
+
+it("explains server-reported calling unavailability and re-checks before blocking a call", async () => {
+  let now = 5_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
   env.respond = (path) =>
     path.endsWith("/communication/readiness")
-      ? {
-          ready: false,
-          features: {
-            calls: { available: false, reason: "not_configured" },
-            mediaScanning: { available: true },
-            pushAlerts: { available: false, reason: "not_configured", android: false, ios: false },
-          },
-        }
+      ? readinessBody({ available: false, reason: "not_configured" })
       : { calls: [{ id: "x", kind: "audio", state: "active" }] };
   await render();
   await act(async () => {});
-  expect(env.requests.some((r) => r.path === "/companies/c/communication/readiness")).toBe(true);
-  expect(container.textContent).toContain("Calling is not set up on this server yet.");
-  expect(button("Audio call").disabled).toBe(true);
-  expect(button("Video call").disabled).toBe(true);
-  expect(button("Join audio call").disabled).toBe(true);
+  const reads = () => env.requests.filter((r) => r.path === "/companies/c/communication/readiness").length;
+  expect(reads()).toBe(1);
+  const notice = container.querySelector('[role="alert"]');
+  expect(notice?.textContent).toContain("Calling is not set up on this server yet.");
+  now += 5_000;
   await act(async () => button("Audio call").click());
+  await act(async () => button("Join audio call").click());
+  // Each press re-read readiness (respecting the 5 s cache) and stayed blocked.
+  expect(reads()).toBe(2);
   expect(posts()).toHaveLength(0);
+  expect(env.requests.some((r) => r.path.endsWith("/token"))).toBe(false);
+  expect(container.textContent).toContain("Calling is not set up on this server yet.");
+  vi.restoreAllMocks();
+});
+
+it("starts the call once a press re-check finds calling available again", async () => {
+  let now = 6_000_000;
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  let calling: unknown = { available: false, reason: "unreachable" };
+  const base = env.respond;
+  env.respond = (path, method) =>
+    path.endsWith("/communication/readiness") ? readinessBody(calling) : base(path, method);
+  await render();
+  await act(async () => {});
+  expect(container.textContent).toContain("The calling service is not responding right now.");
+  calling = { available: true };
+  now += 5_000;
+  await act(async () => button("Audio call").click());
+  await act(async () => {});
+  expect(posts()).toHaveLength(1);
+  expect(container.textContent).not.toContain("The calling service is not responding right now.");
+  vi.restoreAllMocks();
 });
