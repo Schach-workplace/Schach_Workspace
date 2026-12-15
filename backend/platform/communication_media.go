@@ -464,6 +464,13 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 	}
 	scanErr := s.opts.MediaScanner.Scan(r.Context(), reader)
 	_ = reader.Close()
+	// Only a positive verdict is permanent. A scanner outage fails closed (the
+	// media never becomes clean) but leaves the state at "uploaded" so the same
+	// finalize request can be retried without re-uploading.
+	if scanErr != nil && !errors.Is(scanErr, ErrMediaScanRejected) {
+		slog.Warn("media scanner unavailable; finalize left retryable", "company", candidate.CompanyID, "conversation", candidate.ConversationID, "media", candidate.ID)
+		return &apiError{503, "media_scanner_unavailable", "The file scanner is temporarily unavailable. The file stays quarantined; try again in a moment.", nil}
+	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
@@ -492,7 +499,7 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	if scanErr != nil {
-		return invalid("Media scanning rejected the file or was unavailable. The file remains inaccessible.")
+		return invalid("Media scanning rejected the file. The file remains inaccessible.")
 	}
 	return ok(w, candidate.ID)
 }
