@@ -132,7 +132,7 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Emoji, "👍", "👎", "❤️", "🎉", "✅", "👀", "❓") {
+	if !in(input.Emoji, communicationReactionEmoji...) {
 		return invalid("Choose an available reaction.")
 	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
@@ -201,5 +201,6 @@ func (s *Server) dailyCommunicationRoutes() {
 	s.route("GET /api/companies/{cid}/communication/saved", s.listSavedCommunication)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/save", s.saveCommunicationMessage)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/reactions", s.reactCommunication)
+	s.route("GET /api/companies/{cid}/conversations/{id}/messages/{mid}/interactions", s.communicationMessageInteractions)
 	s.route("POST /api/companies/{cid}/conversations/{id}/read", s.readCommunication)
 }
