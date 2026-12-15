@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"gorm.io/gorm"
 	"net/http"
@@ -189,6 +190,17 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || metadata.GrantID == "" {
 		return denied()
 	}
+	// The per-second presence check (fn == nil) only reads: it uses one
+	// read-only snapshot without row locks so open calls never queue behind,
+	// or delay, room writers. A grant write keeps the full lock fence.
+	share, update := "SHARE", "UPDATE"
+	var options []*sql.TxOptions
+	if fn == nil {
+		share, update = "", ""
+		if s.db.Dialector.Name() == "postgres" {
+			options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+		}
+	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var grant CommunicationCallGrant
 		if e := tx.First(&grant, "id=? AND company_id=? AND call_id=? AND active=?", metadata.GrantID, cid, callID, true).Error; e != nil {
@@ -198,22 +210,22 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			return denied()
 		}
 		var session SessionRecord
-		if e := lockCommunicationRow(tx, "SHARE").First(&session, "token_hash=? AND user_id=? AND expires_at>?", grant.SessionHash, grant.UserID, time.Now().UTC()).Error; e != nil {
+		if e := lockCommunicationRow(tx, share).First(&session, "token_hash=? AND user_id=? AND expires_at>?", grant.SessionHash, grant.UserID, time.Now().UTC()).Error; e != nil {
 			return denied()
 		}
 		var member Membership
-		if e := lockCommunicationRow(tx, "SHARE").First(&member, "company_id=? AND user_id=? AND active=?", cid, grant.UserID, true).Error; e != nil {
+		if e := lockCommunicationRow(tx, share).First(&member, "company_id=? AND user_id=? AND active=?", cid, grant.UserID, true).Error; e != nil {
 			return missing()
 		}
-		if _, e := fenceSessionUser(tx, session, "SHARE"); e != nil {
+		if _, e := fenceSessionUser(tx, session, share); e != nil {
 			return e
 		}
 		var conversation Conversation
-		if e := lockCommunicationRow(tx, "UPDATE").First(&conversation, "company_id=? AND id=?", cid, grant.ConversationID).Error; e != nil {
+		if e := lockCommunicationRow(tx, update).First(&conversation, "company_id=? AND id=?", cid, grant.ConversationID).Error; e != nil {
 			return missing()
 		}
 		var call CommunicationCall
-		if e := lockCommunicationRow(tx, "SHARE").First(&call, "id=? AND company_id=? AND state=?", callID, cid, "active").Error; e != nil {
+		if e := lockCommunicationRow(tx, share).First(&call, "id=? AND company_id=? AND state=?", callID, cid, "active").Error; e != nil {
 			return missing()
 		}
 		if claims.Video["room"] != call.Room {
@@ -234,7 +246,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			return fn(tx, grant)
 		}
 		return nil
-	})
+	}, options...)
 }
 
 // The provider signaling port must be private. A cached or refreshed provider
@@ -363,7 +375,7 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 		Declined bool `json:"declined"`
 	}
 	rows := []historyEntry{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		query := tx.Table("communication_calls AS c").Select(`c.*,
 			EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=c.id AND g.user_id<>c.created_by AND g.joined_at IS NOT NULL) AS answered,
 			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined`, a.UserID, a.Conversation.Kind).

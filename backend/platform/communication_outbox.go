@@ -143,27 +143,66 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 					return e
 				}
 			}
+			// Reauthorize every recipient with set-based reads while the room
+			// lock is held (T013.02): the same predicate as conversationAccess
+			// per member, without O(members) queries inside the lock span.
+			var joined []ConversationMember
+			if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", row.CompanyID, row.ConversationID, true).Find(&joined).Error; e != nil {
+				return e
+			}
+			roomMembers := map[string]ConversationMember{}
+			for _, cm := range joined {
+				roomMembers[cm.UserID] = cm
+			}
+			blocked := false
+			if c.Kind == "dm" {
+				var blocks int64
+				if e := tx.Model(&CommunicationBlock{}).Where("company_id=? AND user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?) AND blocked_user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?)", row.CompanyID, row.CompanyID, c.ID, row.CompanyID, c.ID).Count(&blocks).Error; e != nil {
+					return e
+				}
+				blocked = blocks > 0
+			}
+			var captured []CommunicationAudience
+			if e := tx.Where("event_id=?", event.ID).Find(&captured).Error; e != nil {
+				return e
+			}
+			audience := map[string]CommunicationAudience{}
+			for _, a := range captured {
+				audience[a.UserID] = a
+			}
+			inbox := []CommunicationInbox{}
 			for _, m := range members {
 				if !eligible[m.UserID] {
 					continue
 				}
-				a, e := conversationAccess(tx, m.UserID, row.CompanyID, row.ConversationID)
-				if e != nil {
+				cm, member := roomMembers[m.UserID]
+				if !member && !c.Public {
 					continue
 				}
-				if call.ID != "" && (m.UserID == call.CreatedBy || !a.canPost() || a.Epoch == 0) {
+				role, from, epoch := "member", int64(1), int64(0)
+				if member {
+					role, from, epoch = cm.Role, cm.HistoryFromSequence, cm.Epoch
+				}
+				if c.Public {
+					from = 1
+				}
+				if m.Role == "viewer" {
+					role = "viewer"
+				}
+				canPost := role != "viewer" && !c.Archived && !blocked
+				if call.ID != "" && (m.UserID == call.CreatedBy || !canPost || epoch == 0) {
 					continue
 				}
-				var audience CommunicationAudience
-				if e := tx.First(&audience, "event_id=? AND user_id=? AND membership_epoch=? AND recipient_epoch=?", event.ID, m.UserID, m.AccessEpoch, a.Epoch).Error; e == gorm.ErrRecordNotFound {
-					continue
-				} else if e != nil {
-					return e
-				}
-				if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence {
+				if a, ok := audience[m.UserID]; !ok || a.MembershipEpoch != m.AccessEpoch || a.RecipientEpoch != epoch {
 					continue
 				}
-				if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: a.Epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID}).Error; e != nil {
+				if event.MessageSequence != 0 && event.MessageSequence < from {
+					continue
+				}
+				inbox = append(inbox, CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID})
+			}
+			if len(inbox) > 0 {
+				if e := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&inbox, 500).Error; e != nil {
 					return e
 				}
 			}
@@ -185,28 +224,55 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 
 // Capture recipient identity at the source event, so a delayed worker cannot
 // create a prior-membership or prior-private-interval episode after rejoin.
+//
+// The set is computed with three bounded reads instead of a per-member access
+// check (T013.02): it runs while the room row lock is held, so its cost is the
+// lock span of every message, edit and reaction. The predicate is the same as
+// conversationAccess per active company member: an active conversation member
+// row, or any active company member for a public room; history starts at the
+// member's window (1 for public rooms).
 func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent) error {
+	var c Conversation
+	if e := tx.Where("company_id = ? AND id = ?", event.CompanyID, event.ConversationID).First(&c).Error; e != nil {
+		if e == gorm.ErrRecordNotFound {
+			return nil
+		}
+		return e
+	}
 	var members []Membership
 	if e := tx.Where("company_id=? AND active=?", event.CompanyID, true).Order("user_id").Find(&members).Error; e != nil {
 		return e
 	}
+	var rows []ConversationMember
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", event.CompanyID, event.ConversationID, true).Find(&rows).Error; e != nil {
+		return e
+	}
+	joined := map[string]ConversationMember{}
+	for _, row := range rows {
+		joined[row.UserID] = row
+	}
+	audience := []CommunicationAudience{}
 	for _, m := range members {
-		scope, e := conversationAccess(tx, m.UserID, event.CompanyID, event.ConversationID)
-		if e != nil {
-			if _, ok := e.(*apiError); ok {
-				continue
-			}
-			return e
-		}
-		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
+		cm, member := joined[m.UserID]
+		if !member && !c.Public {
 			continue
 		}
-		audience := CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: scope.Epoch}
-		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&audience).Error; e != nil {
-			return e
+		from, epoch := int64(1), int64(0)
+		if member {
+			from, epoch = cm.HistoryFromSequence, cm.Epoch
 		}
+		if c.Public {
+			from = 1
+		}
+		if event.MessageSequence != 0 && event.MessageSequence < from {
+			continue
+		}
+		audience = append(audience, CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch})
 	}
-	return nil
+	if len(audience) == 0 {
+		return nil
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&audience, 500).Error
 }
 func migrateCommunicationAudience(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {

@@ -148,6 +148,84 @@ func eligibleCommunicationMedia(tx *gorm.DB, a *conversationScope, id string) (C
 	}
 	return m, nil
 }
+
+// evidenceRead is the outcome of reading one evidence file before the
+// conversion transaction: its bytes, or the classified failure.
+type evidenceRead struct {
+	data []byte
+	err  error
+}
+
+func mediaStoreUnavailable() error {
+	return &apiError{503, "media_store_unavailable", "Selected evidence could not be read right now. Retry the conversion.", nil}
+}
+
+func mediaChanged() error {
+	return &apiError{409, "media_changed", "A selected evidence file no longer matches its upload. Ask the sender to share it again.", nil}
+}
+
+// prefetchEvidenceMedia reads selected evidence bytes before a conversion
+// transaction opens, so storage IO never runs inside it (T013.04). Bytes are
+// read only for files the actor can currently see in a read snapshot; the
+// conversion transaction re-authorizes and binds a copy only if it still
+// matches the row's recorded size and SHA-256 (evidenceBytes). A missing
+// object is reported as gone (410); any other store failure is logged with
+// ids only and stays retryable (503).
+func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string]evidenceRead {
+	out := map[string]evidenceRead{}
+	if len(ids) == 0 || len(ids) > 10 || s.opts.MediaStore == nil {
+		return out
+	}
+	visible := []CommunicationMedia{}
+	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		for _, id := range ids {
+			// Refusals are reported precisely by the conversion transaction.
+			if m, e := eligibleCommunicationMedia(tx, a, id); e == nil && m.State == "clean" && m.Size <= maxUpload {
+				visible = append(visible, m)
+			}
+		}
+		return nil
+	}); e != nil {
+		return out
+	}
+	for _, m := range visible {
+		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+		if e == nil {
+			var data []byte
+			data, e = io.ReadAll(io.LimitReader(reader, maxUpload+1))
+			_ = reader.Close()
+			if e == nil {
+				out[m.ID] = evidenceRead{data: data}
+				continue
+			}
+		}
+		if errors.Is(e, fs.ErrNotExist) {
+			out[m.ID] = evidenceRead{err: mediaUnavailable()}
+			continue
+		}
+		slog.Error("conversion evidence read failed", "company", m.CompanyID, "conversation", m.ConversationID, "media", m.ID)
+		out[m.ID] = evidenceRead{err: mediaStoreUnavailable()}
+	}
+	return out
+}
+
+// evidenceBytes returns the prefetched copy of an authorized media row.
+func evidenceBytes(prefetched map[string]evidenceRead, media CommunicationMedia) ([]byte, error) {
+	read, ok := prefetched[media.ID]
+	if !ok {
+		// Visible to the transaction but not to the earlier snapshot (a
+		// concurrent change): nothing was read, so the request is retryable.
+		return nil, mediaStoreUnavailable()
+	}
+	if read.err != nil {
+		return nil, read.err
+	}
+	sum := sha256.Sum256(read.data)
+	if int64(len(read.data)) != media.Size || hex.EncodeToString(sum[:]) != media.SHA256 {
+		return nil, mediaChanged()
+	}
+	return read.data, nil
+}
 func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.MediaStore == nil {
 		return &apiError{503, "media_unconfigured", "Media storage is not configured.", nil}
@@ -219,6 +297,7 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, id)
 }
+
 // mediaUploadVerifier passes the request body through to storage while
 // counting, hashing and keeping the leading bytes needed for type sniffing.
 // At end of input it reports a mismatch instead of io.EOF, so the store
@@ -429,8 +508,13 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 	if s.opts.MediaStore == nil {
 		return missing()
 	}
-	return s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		m, e := s.media(tx, a, r.PathValue("mid"))
+	// Authorize in a read snapshot, then move bytes after it ends: storage IO
+	// and the client socket never hold a database transaction (T013.04).
+	var m CommunicationMedia
+	contentType := ""
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		var e error
+		m, e = s.media(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
 		}
@@ -440,8 +524,7 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 		if m.State != "clean" {
 			return missing()
 		}
-		disposition := "attachment"
-		contentType := m.MimeType
+		contentType = m.MimeType
 		if preview {
 			_, playbackType := m.recordingType()
 			if m.MessageID == "" || (playbackType == "" && !in(m.MimeType, communicationImageTypes...)) {
@@ -450,43 +533,50 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			if playbackType != "" {
 				contentType = playbackType
 			}
-			disposition = "inline"
 		}
-		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
-		if errors.Is(e, fs.ErrNotExist) {
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	disposition := "attachment"
+	if preview {
+		disposition = "inline"
+	}
+	reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+	if errors.Is(e, fs.ErrNotExist) {
+		return mediaUnavailable()
+	}
+	if e != nil {
+		return missing()
+	}
+	defer reader.Close()
+	// Refuse to start a response that cannot deliver the recorded size.
+	if stat, ok := reader.(interface{ Stat() (fs.FileInfo, error) }); ok {
+		if info, e := stat.Stat(); e != nil || info.Size() != m.Size {
 			return mediaUnavailable()
 		}
-		if e != nil {
-			return missing()
-		}
-		defer reader.Close()
-		// Refuse to start a response that cannot deliver the recorded size.
-		if stat, ok := reader.(interface{ Stat() (fs.FileInfo, error) }); ok {
-			if info, e := stat.Stat(); e != nil || info.Size() != m.Size {
-				return mediaUnavailable()
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.FileName}))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	if preview {
+		seeker, ok := reader.(io.ReaderAt)
+		if !ok {
+			content, err := io.ReadAll(io.LimitReader(reader, m.Size))
+			if err != nil || int64(len(content)) != m.Size {
+				return missing()
 			}
+			seeker = bytes.NewReader(content)
 		}
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.FileName}))
-		w.Header().Set("Cache-Control", "private, no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; sandbox")
-		if preview {
-			seeker, ok := reader.(io.ReaderAt)
-			if !ok {
-				content, err := io.ReadAll(io.LimitReader(reader, m.Size))
-				if err != nil || int64(len(content)) != m.Size {
-					return missing()
-				}
-				seeker = bytes.NewReader(content)
-			}
-			http.ServeContent(w, r, m.FileName, time.Time{}, io.NewSectionReader(seeker, 0, m.Size))
-			return nil
-		}
-		w.Header().Set("Content-Length", strconv.FormatInt(m.Size, 10))
-		_, e = io.Copy(w, io.LimitReader(reader, m.Size))
-		return e
-	})
+		http.ServeContent(w, r, m.FileName, time.Time{}, io.NewSectionReader(seeker, 0, m.Size))
+		return nil
+	}
+	w.Header().Set("Content-Length", strconv.FormatInt(m.Size, 10))
+	_, e = io.Copy(w, io.LimitReader(reader, m.Size))
+	return e
 }
 func (s *Server) mediaRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/media", s.reserveMedia)

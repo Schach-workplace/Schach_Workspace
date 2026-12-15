@@ -23,6 +23,7 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 	}
 	count := 0
 	for _, row := range rows {
+		purged := false
 		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var c Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
@@ -35,16 +36,23 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 			if current.State == "purged" || current.ExpiresAt >= nowString() {
 				return nil
 			}
-			if e := s.opts.MediaStore.Delete(ctx, row.ID); e != nil {
-				return e
-			}
+			// Commit the purge first so access is denied before bytes go; the
+			// store delete runs after commit (T013.04). A failed delete leaves
+			// purged bytes that the reconcile pass removes.
 			if e := tx.Model(&current).Update("state", "purged").Error; e != nil {
 				return e
 			}
-			count++
+			purged = true
 			return nil
 		})
 		if e != nil {
+			return count, e
+		}
+		if !purged {
+			continue
+		}
+		count++
+		if e := s.opts.MediaStore.Delete(ctx, row.ID); e != nil {
 			return count, e
 		}
 	}

@@ -118,7 +118,7 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 	rows := []Message{}
 	reactions := []CommunicationReaction{}
 	cursor, hasMore := "", false
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
@@ -204,7 +204,7 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	rows := []Attention{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Table("conversations c").
 			Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).
 			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (c.public=? OR m.sequence>=cm.history_from_sequence)", false, a.UserID, true).
