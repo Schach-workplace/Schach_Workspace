@@ -132,6 +132,14 @@ Either way no error is shown for the first rejection. If that snapshot is also r
 - The v1 stream (`communication_stream.go`) and the v2 gateway are unchanged. The gateway's `subscribe.after` stays an unsigned sequence: it only positions hints and never returns content.
 - No migration was needed.
 
+**Upgrade note for operators (not additive).** A production deploy (`ENVIRONMENT=production` or Encore production metadata) or any Redis-broker deploy now **refuses to start** unless `CONNECT_REPLAY_CURSOR_KEY` or `MFA_ENCRYPTION_KEY` is set. Before this change nothing required `MFA_ENCRYPTION_KEY` in production (`compose.yaml` defaults it to empty), so set one before upgrading:
+
+- Compose: put `CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>` (`openssl rand -hex 32`) in `/opt/schach/.env`; `compose.yaml` and `compose.production.yaml` pass it through with no committed value.
+- Encore: the adapter reads it from the process environment. Supply it as a runtime environment variable or secret (self-hosted image: `$env` from the secret store).
+- The same value on every replica. When only `MFA_ENCRYPTION_KEY` is set, rotating it also rotates the replay key; rotation only makes clients reload a snapshot once.
+
+Documented in `docs/deploy/SERVER_DEPLOYMENT.md` (step 3, the `.env` block and the step 11 upgrade note), `docs/COMMUNICATION_OPERATIONS.md` (Configuration and startup) and `docs/OPERATIONS.md` (Encore deployment).
+
 ## Tests and results
 
 ### Go (SQLite; Docker `golang:1.26`)

@@ -53,14 +53,23 @@ Run each command on the server and save the output in your password manager.
 ```bash
 openssl rand -base64 32 | tr -d '/+=' | cut -c1-32   # POSTGRES_PASSWORD
 openssl rand -hex 32                                  # MFA_ENCRYPTION_KEY
+openssl rand -hex 32                                  # CONNECT_REPLAY_CURSOR_KEY
 openssl rand -hex 32                                  # onboarding key (goes inside PEOPLE_CREDENTIAL_RETRY_KEYS_JSON)
 ```
 
 | Secret | If it is lost |
 |---|---|
 | `MFA_ENCRYPTION_KEY` | Everyone's authenticator setup becomes unusable. |
+| `CONNECT_REPLAY_CURSOR_KEY` | Nothing is lost: open chats reload their history once (unsent drafts stay). Set a new one. |
 | Onboarding key | In-progress onboarding retries cannot be recovered. If you ever rotate it, keep the old key ID listed alongside the new one. |
 | `POSTGRES_PASSWORD` | The app cannot reach its database. |
+
+**Chat replay key (required since T016).** The server signs chat sync positions with `CONNECT_REPLAY_CURSOR_KEY`. With `ENVIRONMENT=production`, or with a Redis broker (`CONNECT_REALTIME_BROKER=redis` or `CONNECT_REDIS_URL`), the server **refuses to start** unless `CONNECT_REPLAY_CURSOR_KEY` or `MFA_ENCRYPTION_KEY` is set. Without it, the startup error names `CONNECT_REPLAY_CURSOR_KEY`.
+
+- Format: at least 64 hexadecimal characters (32 bytes). Generate it with `openssl rand -hex 32`. A shorter or non-hex value, or a placeholder, also stops startup.
+- Every replica must use the same value; otherwise each replica rejects the others' sync positions and chats keep reloading.
+- If it is not set, the key is derived from `MFA_ENCRYPTION_KEY`. Rotating the MFA key then also rotates the replay key. Setting a dedicated `CONNECT_REPLAY_CURSOR_KEY` keeps the two independent.
+- Rotating either key is safe: outstanding positions are rejected once and clients reload a fresh snapshot without losing drafts.
 
 ---
 
@@ -70,7 +79,7 @@ openssl rand -hex 32                                  # onboarding key (goes ins
 nano /opt/schach/.env
 ```
 
-Paste the following, replacing the three `<…>` values with the secrets from step 3:
+Paste the following, replacing the `<…>` values with the secrets from step 3:
 
 ```bash
 # Database
@@ -93,6 +102,10 @@ TRUSTED_PROXY_CIDRS=172.16.0.0/12
 
 # Authenticator (MFA) encryption; also seals queued email bodies at rest
 MFA_ENCRYPTION_KEY=<64 hex characters>
+
+# Signs chat sync positions; the same value on every replica. Required in
+# production (or with Redis) unless MFA_ENCRYPTION_KEY is set (see step 3).
+CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>
 
 # Email for "Forgot password?" links (optional but recommended)
 PUBLIC_BASE_URL=https://work.example.com
@@ -306,6 +319,8 @@ scripts/deploy.sh           # deploy (asks you to type "deploy")
 ```
 
 Backups go to `/backups` (change with `BACKUP_DIR=...`), with a log of every deploy in `/backups/deploy.log`. The script never deletes old backups.
+
+**Upgrade note (Connect 2.0 T016, chat replay).** From this release the production server refuses to start without a chat replay key. Before deploying, make sure `/opt/schach/.env` has `CONNECT_REPLAY_CURSOR_KEY=<64 hex characters>` (generate with `openssl rand -hex 32`) or an existing `MFA_ENCRYPTION_KEY`. See step 3 for the rules.
 
 ### Automatic updates after passing CI
 
