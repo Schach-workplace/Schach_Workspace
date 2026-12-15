@@ -53,7 +53,7 @@ class FakeTimers {
 
 export function registerRealtimeCases(it: any, expect: any, implementation: typeof import("./realtime")) {
   const { RealtimeConnection, reconnectDelay } = implementation;
-  const setup = (inbox = true) => {
+  const setup = (inbox = true, extra: Record<string, unknown> = {}) => {
     const sockets: FakeSocket[] = [];
     const timers = new FakeTimers();
     const connection = new RealtimeConnection({
@@ -65,6 +65,7 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
       inbox,
       timers,
       random: () => 0.5,
+      ...extra,
     });
     const hello = (heartbeatMs = 25000) => sockets.at(-1)!.receive({ type: "hello", protocol: 2, heartbeatMs });
     return { sockets, timers, connection, hello, socket: () => sockets.at(-1)! };
@@ -156,15 +157,95 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     expect(sockets.length).toBe(4);
   });
 
-  it("reports v2 as unavailable when the first socket fails before hello", () => {
-    const { sockets, timers, connection, socket } = setup();
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  it("reports v2 as unavailable only when the probe says the server does not offer it", async () => {
+    let probes = 0;
+    const { sockets, timers, connection, socket } = setup(true, {
+      probe: async () => {
+        probes++;
+        return "unsupported";
+      },
+    });
     const statuses: string[] = [];
     connection.onStatus((status: string) => statuses.push(status));
     socket().drop(1006);
+    await flush();
+    expect(probes).toBe(1);
     expect(connection.status).toBe("unavailable");
     expect(statuses).toEqual(["unavailable"]);
     timers.advance(120000);
     expect(sockets.length).toBe(1);
+  });
+
+  it("retries v2 with backoff after a transient failure before hello", async () => {
+    const verdicts = ["retry", "error", "retry"];
+    const { sockets, timers, connection, hello, socket } = setup(true, {
+      probe: async () => {
+        const verdict = verdicts.shift();
+        if (verdict === "error") throw new Error("offline");
+        return verdict;
+      },
+    });
+    const statuses: string[] = [];
+    connection.onStatus((status: string) => statuses.push(status));
+    socket().drop(1006);
+    await flush();
+    expect(connection.status).toBe("connecting");
+    timers.advance(749);
+    expect(sockets.length).toBe(1);
+    timers.advance(1);
+    expect(sockets.length).toBe(2);
+    // A failed probe is transient too.
+    socket().drop(1006);
+    await flush();
+    timers.advance(1500);
+    expect(sockets.length).toBe(3);
+    socket().drop(1006);
+    await flush();
+    timers.advance(3000);
+    expect(sockets.length).toBe(4);
+    hello();
+    expect(connection.status).toBe("open");
+    expect(statuses).not.toContain("unavailable");
+  });
+
+  it("without a probe, gives up on v2 only after repeated failures before any hello", () => {
+    const { sockets, timers, connection, socket } = setup();
+    socket().drop(1006);
+    expect(connection.status).toBe("connecting");
+    timers.advance(750);
+    socket().drop(1006);
+    timers.advance(1500);
+    expect(sockets.length).toBe(3);
+    socket().drop(1006);
+    expect(connection.status).toBe("unavailable");
+    timers.advance(120000);
+    expect(sockets.length).toBe(3);
+  });
+
+  it("spreads reconnects over a few seconds after a server drain", () => {
+    for (const [random, delay] of [
+      [0, 500],
+      [0.5, 2750],
+      [1, 5000],
+    ]) {
+      const { sockets, timers, hello, socket } = setup(true, { random: () => random });
+      hello();
+      socket().drop(1001);
+      timers.advance(delay - 1);
+      expect(sockets.length).toBe(1);
+      timers.advance(1);
+      expect(sockets.length).toBe(2);
+      // The drain delay does not reset the backoff for a failing restart.
+      socket().drop(1006);
+      timers.advance(reconnectDelay(1, () => random) - 1);
+      expect(sockets.length).toBe(2);
+      timers.advance(1);
+      expect(sockets.length).toBe(3);
+    }
   });
 
   it("turns a connection-wide refetch, a revoked room and a policy close into per-room refetches", () => {

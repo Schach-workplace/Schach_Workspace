@@ -13,6 +13,18 @@ export function realtimeURL(company: string) {
   return base.href;
 }
 
+/**
+ * After a socket failed before hello: a plain GET of the stream URL answers
+ * 404 when this server does not offer v2 (disabled or older). Any other
+ * answer (426 upgrade required, 401, 503) or a network error is transient.
+ */
+export async function probeRealtime(company: string): Promise<'unsupported' | 'retry'> {
+  const url = new URL(realtimeURL(company));
+  url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
+  const response = await fetch(url.href, { credentials: 'include' });
+  return response.status === 404 ? 'unsupported' : 'retry';
+}
+
 interface Shared {
   connection: RealtimeConnection;
   refs: number;
@@ -34,11 +46,12 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
   if (typeof WebSocket === 'undefined' || !company || !user) return null;
   const key = company + ':' + user;
   let entry = shared.get(key);
-  if (!entry || entry.connection.status === 'closed') {
+  if (!entry || entry.connection.ended) {
     entry = {
       connection: new RealtimeConnection({
         open: () => new WebSocket(realtimeURL(company)) as unknown as RealtimeSocket,
         inbox: true,
+        probe: () => probeRealtime(company),
       }),
       refs: 0,
     };

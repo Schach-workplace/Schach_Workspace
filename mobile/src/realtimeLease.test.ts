@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
 vi.mock("react-native", () => ({ Platform: { get OS() { return state.os; } } }));
 vi.mock("./client", () => ({ client: state.client }));
 
-import { acquireRealtime, realtimeURL, resetRealtime } from "./realtime";
+import { acquireRealtime, probeRealtime, realtimeURL, resetRealtime } from "./realtime";
 
 const sockets: { url: string; protocols: unknown; options: unknown }[] = [];
 class FakeSocket {
@@ -66,4 +66,20 @@ it("uses a plain browser socket on react-native-web (cookie session) (T015)", ()
   acquireRealtime("c");
   expect(sockets[0].url).toBe("ws://localhost:8080/api/companies/c/connect/v2/stream");
   expect(sockets[0].options).toBeUndefined();
+});
+
+it("probes v2 over HTTP with the bearer header and treats only 404 as unsupported (T015 fix)", async () => {
+  const calls: [string, unknown][] = [];
+  let status = 404;
+  vi.stubGlobal("fetch", async (url: string, init: unknown) => {
+    calls.push([url, init]);
+    return { status };
+  });
+  expect(await probeRealtime("c", "secret-token")).toBe("unsupported");
+  for (status of [426, 401, 503]) expect(await probeRealtime("c", "secret-token")).toBe("retry");
+  expect(calls[0][0]).toBe("https://api.example.test/api/companies/c/connect/v2/stream");
+  expect(calls[0][1]).toEqual({ headers: { Authorization: "Bearer secret-token" } });
+  state.os = "web";
+  await probeRealtime("c", "secret-token");
+  expect(calls.at(-1)![1]).toEqual({ credentials: "include" });
 });

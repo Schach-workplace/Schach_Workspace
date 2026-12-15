@@ -16,6 +16,21 @@ export function realtimeURL(company: string) {
   return url.href;
 }
 
+/**
+ * After a socket failed before hello: a plain GET of the stream URL answers
+ * 404 when this server does not offer v2 (disabled or older). Any other
+ * answer or a network error is transient and v2 is retried with backoff.
+ */
+export async function probeRealtime(company: string, token: string): Promise<"unsupported" | "retry"> {
+  const url = new URL(realtimeURL(company));
+  url.protocol = url.protocol === "wss:" ? "https:" : "http:";
+  const response = await fetch(
+    url.href,
+    Platform.OS === "web" ? { credentials: "include" } : { headers: { Authorization: "Bearer " + token } },
+  );
+  return response.status === 404 ? "unsupported" : "retry";
+}
+
 type HeaderSocket = new (
   url: string,
   protocols?: string[],
@@ -43,7 +58,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
   // A new sign-in bumps the generation, so a socket never outlives its token.
   const key = `${client.generation}:${company}`;
   let entry = shared.get(key);
-  if (!entry || entry.connection.status === "closed") {
+  if (!entry || entry.connection.ended) {
     const url = realtimeURL(company);
     const token = client.token;
     entry = {
@@ -55,6 +70,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
                 headers: { Authorization: "Bearer " + token },
               }),
         inbox: true,
+        probe: () => probeRealtime(company, token),
       }),
       refs: 0,
     };

@@ -66,6 +66,12 @@ it.each(['call_missed', 'call_ended', 'call_started'])(
       close() {}
     }
     vi.stubGlobal('WebSocket', FakeSocket);
+    // The probe confirms it: the stream URL answers 404 over plain HTTP.
+    const probes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      probes.push(url);
+      return { status: url.includes('/connect/v2/') ? 404 : 200 };
+    });
     const conversation = { id: 'a', title: 'Project chat', version: 1 };
     request.mockImplementation(async (_company, path) => {
       if (path === '/conversations')
@@ -78,6 +84,7 @@ it.each(['call_missed', 'call_ended', 'call_started'])(
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     act(() => result.current.select('a'));
     await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    expect(probes.some((url) => url.includes('/api/companies/c/connect/v2/stream'))).toBe(true);
     const before = result.current.callRevision;
     const hint = (eventSequence: number, kind: string) =>
       act(() =>

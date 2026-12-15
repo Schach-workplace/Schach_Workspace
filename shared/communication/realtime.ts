@@ -9,10 +9,14 @@
 //
 // Resilience: application heartbeat (the server pings; silence for two
 // intervals closes the socket), reconnect with exponential backoff and
-// jitter, and resume from the last applied sequence per room. If the very
-// first attempt fails before the server's hello (404 when v2 is disabled, an
-// upgrade failure or an older server), the status becomes "unavailable" and
-// callers fall back to the v1 stream.
+// jitter, and resume from the last applied sequence per room. After a server
+// drain (close 1001/1012) the first reconnect is spread over a few seconds so
+// clients do not return together. v2 is reported "unavailable" (callers then
+// use the v1 stream) only on a definitive signal: the probe reports that the
+// server does not offer it (404 when disabled or on an older server). A
+// transient failure before hello (network, restart) is retried with backoff;
+// without a probe, three consecutive failures before any hello count as
+// definitive.
 import { REALTIME_PROTOCOL_VERSION } from "./events";
 
 export interface RealtimeSocket {
@@ -36,6 +40,9 @@ export interface RealtimeHint {
 
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
+/** A probe's answer after a socket failed before hello. */
+export type RealtimeProbeVerdict = "unsupported" | "retry";
+
 interface Timers {
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
@@ -50,7 +57,21 @@ export interface RealtimeOptions {
   random?: () => number;
   baseDelayMs?: number;
   maxDelayMs?: number;
+  /**
+   * Asks the server over plain HTTP whether it offers v2 at all, after a
+   * socket failed before hello (browsers do not expose the upgrade status).
+   * "unsupported" (HTTP 404) stops v2; anything else, including a rejected
+   * promise, retries with backoff.
+   */
+  probe?: () => Promise<RealtimeProbeVerdict | string | undefined>;
+  /** Upper bound of the first reconnect after a server drain (default 5 s). */
+  drainSpreadMs?: number;
 }
+
+/** Close codes a server sends when it restarts or drains. */
+const DRAIN_CLOSE_CODES = new Set([1001, 1012]);
+/** Failures before any hello that count as "unsupported" when there is no probe. */
+const UNPROBED_PREHELLO_LIMIT = 3;
 
 /** Status code the server uses when the socket lost access (session, membership). */
 export const REALTIME_POLICY_CLOSE = 1008;
@@ -86,6 +107,7 @@ export class RealtimeConnection {
   private retry?: unknown;
   private watchdog?: unknown;
   private closed = false;
+  private preHelloFailures = 0;
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
@@ -125,6 +147,11 @@ export class RealtimeConnection {
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
+  }
+
+  /** True once close() was called; a reconnecting connection is not ended. */
+  get ended(): boolean {
+    return this.closed;
   }
 
   close(): void {
@@ -209,6 +236,7 @@ export class RealtimeConnection {
       case "hello": {
         this.helloSeen = this.everOpen = true;
         this.attempt = 0;
+        this.preHelloFailures = 0;
         if (typeof frame.heartbeatMs === "number" && frame.heartbeatMs > 0) this.heartbeatMs = frame.heartbeatMs;
         this.arm();
         const rooms = [...this.rooms].map(([id, state]) => (state.after === undefined ? { id } : { id, after: state.after }));
@@ -273,13 +301,40 @@ export class RealtimeConnection {
     this.watchdog = undefined;
     if (this.closed) return;
     if (!this.everOpen) {
-      // v2 never answered: the server does not offer it here. Use v1.
-      this.setStatus("unavailable");
+      // v2 never answered. Only a definitive signal falls back to v1.
+      const attempt = this.attempt++;
+      const probe = this.options.probe;
+      if (!probe) {
+        if (++this.preHelloFailures >= UNPROBED_PREHELLO_LIMIT) this.setStatus("unavailable");
+        else this.schedule(reconnectDelay(attempt, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs));
+        return;
+      }
+      const retry = () => {
+        if (!this.closed && !this.socket && this.retry === undefined)
+          this.schedule(reconnectDelay(attempt, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs));
+      };
+      probe().then((verdict) => {
+        if (this.closed || this.socket) return;
+        if (verdict === "unsupported") this.setStatus("unavailable");
+        else retry();
+      }, retry);
       return;
     }
     this.setStatus("closed");
     if (code === REALTIME_POLICY_CLOSE) this.refetchAll();
-    const delay = reconnectDelay(this.attempt++, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs);
+    if (code !== undefined && DRAIN_CLOSE_CODES.has(code)) {
+      // The server is draining: everyone was just disconnected at once.
+      // Spread the first reconnect instead of the 0.5–1 s of a reset backoff.
+      const spread = this.options.drainSpreadMs ?? 5000;
+      const random = this.options.random ?? Math.random;
+      this.attempt = Math.max(this.attempt, 1);
+      this.schedule(Math.round(500 + random() * Math.max(0, spread - 500)));
+      return;
+    }
+    this.schedule(reconnectDelay(this.attempt++, this.options.random, this.options.baseDelayMs, this.options.maxDelayMs));
+  }
+
+  private schedule(delay: number) {
     this.retry = this.timers.setTimeout(() => {
       this.retry = undefined;
       this.connect();
