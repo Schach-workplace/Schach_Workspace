@@ -485,6 +485,17 @@ it("opens a scanned picture using its accessible thumbnail action", async () => 
   expect(container.textContent).not.toContain("site.png");
 });
 
+it("shows an attachment whose stored bytes are missing as unavailable instead of a download", async () => {
+  state.rows = [{
+    id: "lost-message", conversationId: "chat", sequence: 1, revision: 1,
+    senderId: "other", body: "report.pdf", createdAt: "2026-10-10T12:00:00Z",
+    removed: false, mediaIds: ["lost"], unavailableMediaIds: ["lost"],
+  }];
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.textContent).toContain("File unavailable");
+  expect(container.textContent).not.toContain("Download attachment");
+});
+
 it("requests one older page when the reader scrolls up near the beginning", async () => {
   const row = (sequence: number) => ({
     id: `history-${sequence}`, sequence, revision: 1, body: `Message ${sequence}`,

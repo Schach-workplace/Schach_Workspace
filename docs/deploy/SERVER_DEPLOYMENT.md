@@ -163,9 +163,14 @@ Replace the contents of `/etc/caddy/Caddyfile` with:
 ```
 work.schachengineers.com {
     encode zstd gzip
+    request_body {
+        max_size 30MB
+    }
     reverse_proxy 127.0.0.1:8080
 }
 ```
+
+`max_size 30MB` matches the nginx setting below: it admits the largest chat file (25 MiB = 26,214,400 bytes, the database ceiling) with headroom, while still bounding request bodies at the proxy. The app enforces the exact limits itself.
 
 Reload and check:
 

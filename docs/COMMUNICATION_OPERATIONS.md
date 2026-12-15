@@ -14,7 +14,7 @@ Both runtime adapters read `MEDIA_ROOT`, `CLAMAV_ADDRESS`, `MFA_ENCRYPTION_KEY`,
 
 | Setting | Default policy |
 | --- | --- |
-| `COMMUNICATION_MEDIA_LIMIT_BYTES` | 25 MiB per file, positive configurable value, implementation maximum 100 MiB |
+| `COMMUNICATION_MEDIA_LIMIT_BYTES` | 25 MiB (26214400 bytes) per file. May be lowered, never raised: the PostgreSQL `communication_media.size` CHECK is 26214400. A larger value is lowered to 26214400 at startup with a logged warning (see the upgrade note in [Operations](OPERATIONS.md#paired-database-and-media-backuprestore-rehearsal)). Web and mobile clients refuse files above 25 MiB before upload. Keep the reverse proxy body limit at or above 30 MB (see the deployment guide). |
 | `COMMUNICATION_USER_QUOTA_BYTES` | 500 MiB per uploader per company |
 | `COMMUNICATION_COMPANY_QUOTA_BYTES` | 25 GiB per company |
 | `COMMUNICATION_UNUSED_UPLOAD_HOURS` | 24 hours |
@@ -47,7 +47,7 @@ Push needs operator-owned credentials: `FCM_SERVICE_ACCOUNT_FILE` (the service-a
 
 Recommend RPO 15 minutes and RTO 4 hours, with 35 days of encrypted operational backups. These are proposed objectives, not measured service guarantees. Use PostgreSQL WAL/PITR and media snapshots with a coordinated manifest/point; replication alone is not a backup. Quiesce application/worker writes for a consistent SQL-plus-media snapshot if a storage-consistent PITR mechanism is unavailable. Back up MFA/provider identity secrets separately with tightly restricted access. Measure snapshot age, restoration time and missing-object count.
 
-Restore into isolated India-hosted infrastructure with all ingress/providers/push disabled. Restore SQL and the matching private media set; verify checksums, sessions, memberships/history epochs, retry claims, work/finance links and original commitments. Run retention and media cleanup against the restored data before enabling traffic, so old backup content does not regain visibility. Published task/receipt copies remain independent business records with their own existing retention; deleting private source text does not retract those records. Retained retry tombstones prevent a purged instruction from being recreated. Expired live media is denied before asynchronous cleanup.
+Restore into isolated India-hosted infrastructure with all ingress/providers/push disabled. Restore SQL and the matching private media set; verify checksums with `/app/media-inventory` before the app starts (procedure: [paired backup/restore rehearsal](OPERATIONS.md#paired-database-and-media-backuprestore-rehearsal)), sessions, memberships/history epochs, retry claims, work/finance links and original commitments. Run retention and media cleanup against the restored data before enabling traffic, so old backup content does not regain visibility. Published task/receipt copies remain independent business records with their own existing retention; deleting private source text does not retract those records. Retained retry tombstones prevent a purged instruction from being recreated. Expired live media is denied before asynchronous cleanup.
 
 The local real pg_dump/restore test preserves messages, ACK IDs, retry identities, revoked membership and private file bytes. A separate retention test proves scrub/reapply after restoration. It does not measure production PITR or the proposed RPO/RTO. Keep a protected restore drill record; expire backups by policy rather than claiming live deletion erases all backups immediately. Exports/downloads are independent copies and cannot be remotely recalled.
 

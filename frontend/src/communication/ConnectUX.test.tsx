@@ -91,6 +91,19 @@ describe('Connect everyday flows', () => {
     expect(container.querySelector('.connect-history')?.scrollTop).toBe(1000);
     expect(screen.getByText('Latest site update')).toBeTruthy();
   });
+  it('shows an attachment whose stored bytes are missing as unavailable instead of a download link', () => {
+    const conversation = { id: 'chat', title: 'Site', kind: 'group' };
+    fixture.chat = {
+      ...fixture.chat,
+      selected: conversation.id,
+      conversation,
+      conversations: [conversation],
+      messages: [{ ...message, body: '', mediaIds: ['lost'], unavailableMediaIds: ['lost'] }],
+    };
+    render(<Connect />);
+    expect(screen.getByLabelText('Attachment unavailable on the server').textContent).toContain('File unavailable');
+    expect(screen.queryByText('Download attachment')).toBeNull();
+  });
   it('names a private peer outside the People projection in the list, header, and incoming message', () => {
     const conversation = {
       id: 'chat',

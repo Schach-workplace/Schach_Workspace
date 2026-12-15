@@ -74,6 +74,7 @@ type Server struct {
 	opts                Options
 	mux                 *http.ServeMux
 	reportMu            sync.Mutex
+	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
 
@@ -189,7 +190,8 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	if opts.MessageRetentionDays == 0 {
 		opts.MessageRetentionDays = 365
 	}
-	if opts.MediaLimitBytes < 1 || opts.MediaLimitBytes > 100<<20 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
+	opts.MediaLimitBytes = clampMediaLimit(opts.MediaLimitBytes)
+	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
 		return nil, errors.New("Invalid communication capacity or retention limits")
 	}
 	if opts.ReportArtifactTTL == 0 {

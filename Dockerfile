@@ -12,7 +12,7 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/ ./
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/workspace ./cmd/server && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/workspace ./cmd/server && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/migrate ./cmd/migrate && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/media-inventory ./cmd/media-inventory
 
 FROM alpine:3
 RUN apk add --no-cache ca-certificates tzdata && addgroup -S workspace && adduser -S -G workspace workspace
@@ -20,6 +20,7 @@ RUN mkdir -p /app/media /app/intakes /app/reports && chown -R workspace:workspac
 WORKDIR /app
 COPY --from=api /out/workspace /app/workspace
 COPY --from=api /out/migrate /app/migrate
+COPY --from=api /out/media-inventory /app/media-inventory
 COPY --from=web /src/frontend/dist /app/web
 USER workspace
 EXPOSE 8080

@@ -1,3 +1,5 @@
+import { chatMediaMaxBytes } from "../../shared/communication/media";
+
 export interface CaptureScope {
   serverOrigin: string;
   companyId: string;
@@ -52,7 +54,7 @@ export class CaptureOwner {
     this.listeners.forEach((l) => l());
   }
   select(file: PreviewFile) {
-    const limit = (this.scope.targetKind === "chat" ? 25 : 10) * 1024 * 1024;
+    const limit = this.scope.targetKind === "chat" ? chatMediaMaxBytes : 10 * 1024 * 1024;
     if (!file.size || file.size > limit)
       throw Error(`Choose a nonempty file up to ${limit / 1024 / 1024} MiB.`);
     const chatRecording = this.scope.targetKind === "chat" &&

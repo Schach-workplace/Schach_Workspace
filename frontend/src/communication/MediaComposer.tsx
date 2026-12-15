@@ -9,6 +9,7 @@ import { businessKey } from '../data/businessAttempts';
 import {
   attachmentKind,
   attachmentTransferLabel,
+  chatMediaSizeError,
   type AttachmentTransfer,
 } from '../../../shared/communication/media';
 import {
@@ -129,8 +130,8 @@ export default function MediaComposer({
     setError('');
     stage('preparing');
     try {
-      if (file.size < 1 || file.size > 25 * 1024 * 1024)
-        throw new Error('Choose media up to 25 MiB.');
+      const sizeError = chatMediaSizeError(file.size);
+      if (sizeError) throw new Error(sizeError);
       const attempt = pending.current ?? {
         file,
         clientMessageId: businessKey(),
@@ -236,8 +237,9 @@ export default function MediaComposer({
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
-    if (file.size === 0 || file.size > 25 * 1024 * 1024) {
-      setError('Choose media up to 25 MiB.');
+    const sizeError = chatMediaSizeError(file.size);
+    if (sizeError) {
+      setError(sizeError);
       return;
     }
     setError('');

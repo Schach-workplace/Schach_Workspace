@@ -18,6 +18,8 @@ type Message struct {
 	MediaIDs        []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
 	Images          []MessageImage     `json:"images,omitempty" gorm:"-"`
 	Recordings      []MessageRecording `json:"recordings,omitempty" gorm:"-"`
+	// Attachments whose stored bytes are missing; clients show them as unavailable.
+	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
 	ID              string             `json:"id" gorm:"primaryKey;size:80"`
 	CompanyID       string             `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
 	ConversationID  string             `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
@@ -87,11 +89,15 @@ func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {
 	}
 	if len(m.MediaIDs) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "file_name", "mime_type", "size", "expires_at").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state=?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, "clean").Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, []string{"clean", "unavailable"}).Find(&attachments).Error; e == nil {
 			now := time.Now()
 			for _, attachment := range attachments {
 				if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
-					m.addInlineMedia(attachment)
+					if attachment.State == "unavailable" {
+						m.UnavailableMediaIDs = append(m.UnavailableMediaIDs, attachment.ID)
+					} else {
+						m.addInlineMedia(attachment)
+					}
 				}
 			}
 		}

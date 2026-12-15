@@ -4,17 +4,43 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"gorm.io/gorm"
+	"hash"
 	"io"
+	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const maxCommunicationMedia = 25 << 20
+// communicationMediaSQLCeiling mirrors the PostgreSQL CHECK on
+// communication_media.size (migration 8). Configured limits may be lower, never higher.
+const communicationMediaSQLCeiling int64 = 25 << 20
 const communicationUserQuota = 500 << 20
+
+// clampMediaLimit keeps the effective limit at or below the SQL ceiling. Older
+// releases accepted up to 100 MiB, so an existing larger setting is lowered
+// with a warning instead of failing startup after an upgrade.
+func clampMediaLimit(configured int64) int64 {
+	if configured <= communicationMediaSQLCeiling {
+		return configured
+	}
+	slog.Warn("communication media limit lowered to the database ceiling", "setting", "COMMUNICATION_MEDIA_LIMIT_BYTES", "configured", configured, "effective", communicationMediaSQLCeiling)
+	return communicationMediaSQLCeiling
+}
+
+// mediaLimitLabel renders a byte limit the way clients describe it.
+func mediaLimitLabel(limit int64) string {
+	if limit%(1<<20) == 0 {
+		return strconv.FormatInt(limit>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(limit, 10) + " bytes"
+}
 
 var communicationImageTypes = []string{"image/jpeg", "image/png", "image/webp"}
 
@@ -136,8 +162,11 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	hash, e := hex.DecodeString(input.SHA256)
-	if e != nil || len(hash) != 32 || input.Size < 1 || input.Size > s.opts.MediaLimitBytes || safeFileName(input.FileName) == "" {
-		return invalid("Choose a safe filename, SHA-256 hash and 1-byte to 25-MiB file.")
+	if input.Size < 1 || input.Size > s.opts.MediaLimitBytes {
+		return invalid("Choose a file from 1 byte up to " + mediaLimitLabel(s.opts.MediaLimitBytes) + ".")
+	}
+	if e != nil || len(hash) != 32 || safeFileName(input.FileName) == "" {
+		return invalid("Choose a safe filename and SHA-256 hash.")
 	}
 	id := newID("med")
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
@@ -190,16 +219,65 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 	}
 	return ok(w, id)
 }
+// mediaUploadVerifier passes the request body through to storage while
+// counting, hashing and keeping the leading bytes needed for type sniffing.
+// At end of input it reports a mismatch instead of io.EOF, so the store
+// discards its quarantine file and never commits unverified bytes.
+type mediaUploadVerifier struct {
+	source    io.Reader
+	hash      hash.Hash
+	sniff     []byte
+	read      int64
+	expected  CommunicationMedia
+	kind      string
+	sourceErr error
+}
+
+func mediaMismatch() error { return invalid("File size/hash differs from its reservation.") }
+
+func (v *mediaUploadVerifier) Read(p []byte) (int, error) {
+	n, err := v.source.Read(p)
+	if n > 0 {
+		v.read += int64(n)
+		if v.read > v.expected.Size {
+			return 0, mediaMismatch()
+		}
+		v.hash.Write(p[:n])
+		if room := 512 - len(v.sniff); room > 0 {
+			v.sniff = append(v.sniff, p[:min(n, room)]...)
+		}
+	}
+	if err == nil {
+		return n, nil
+	}
+	if err != io.EOF {
+		v.sourceErr = err
+		return n, err
+	}
+	if v.read != v.expected.Size || hex.EncodeToString(v.hash.Sum(nil)) != v.expected.SHA256 {
+		return n, mediaMismatch()
+	}
+	kind, e := mediaType(v.expected.FileName, v.sniff)
+	if e != nil {
+		return n, e
+	}
+	v.kind = kind
+	return n, io.EOF
+}
+
+func mediaUnavailable() error {
+	return &apiError{410, "media_unavailable", "This file is no longer available on the server. Ask the sender to share it again.", nil}
+}
+
 func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.MediaStore == nil {
 		return &apiError{503, "media_unconfigured", "Media storage is not configured.", nil}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, s.opts.MediaLimitBytes)
-	bytes, e := io.ReadAll(r.Body)
-	if e != nil {
-		return &apiError{413, "media_size", "Media exceeds the upload limit.", nil}
-	}
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	// Check access and the reservation first, without holding the transaction
+	// while the body arrives. Bytes then stream straight into a quarantine file
+	// that the store only commits after size, SHA-256 and type verify.
+	var reserved CommunicationMedia
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {
 			return denied()
 		}
@@ -216,19 +294,50 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 		if m.ExpiresAt < nowString() {
 			return missing()
 		}
-		hash := sha256.Sum256(bytes)
-		if int64(len(bytes)) != m.Size || hex.EncodeToString(hash[:]) != m.SHA256 {
-			return invalid("File size/hash differs from its reservation.")
+		reserved = m
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	verifier := &mediaUploadVerifier{source: http.MaxBytesReader(w, r.Body, s.opts.MediaLimitBytes), hash: sha256.New(), expected: reserved}
+	if e = s.opts.MediaStore.Put(r.Context(), reserved.ID, verifier); e != nil {
+		var tooLarge *http.MaxBytesError
+		var rejected *apiError
+		switch {
+		case errors.As(e, &tooLarge):
+			return &apiError{413, "media_size", "Media exceeds the " + mediaLimitLabel(s.opts.MediaLimitBytes) + " upload limit.", nil}
+		case errors.As(e, &rejected):
+			return rejected
+		case verifier.sourceErr != nil:
+			return &apiError{400, "media_upload_incomplete", "The upload was interrupted. Send the file again.", nil}
 		}
-		kind, e := mediaType(m.FileName, bytes)
+		return e
+	}
+	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		if !a.canPost() {
+			return denied()
+		}
+		m, e := s.media(tx, a, reserved.ID)
 		if e != nil {
 			return e
 		}
-		if e = s.opts.MediaStore.Put(r.Context(), m.ID, strings.NewReader(string(bytes))); e != nil {
-			return e
+		if m.UserID != a.UserID {
+			return denied()
+		}
+		// The stored bytes match the immutable reservation hash, so a concurrent
+		// retry or finalize cannot have observed different content.
+		if m.SHA256 != reserved.SHA256 || m.Size != reserved.Size {
+			return conflict()
+		}
+		if m.State == "clean" {
+			return nil
+		}
+		if m.State != "reserved" && m.State != "uploaded" {
+			return conflict()
 		}
 		m.State = "uploaded"
-		m.MimeType = kind
+		m.MimeType = verifier.kind
 		return tx.Save(&m).Error
 	})
 	if e != nil {
@@ -268,6 +377,9 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 		return ok(w, candidate.ID)
 	}
 	reader, e := s.opts.MediaStore.Open(r.Context(), candidate.ID)
+	if errors.Is(e, fs.ErrNotExist) {
+		return &apiError{409, "media_upload_missing", "The uploaded file is no longer on the server. Send the file again.", nil}
+	}
 	if e != nil {
 		return e
 	}
@@ -322,6 +434,9 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 		if e != nil {
 			return e
 		}
+		if m.State == "unavailable" {
+			return mediaUnavailable()
+		}
 		if m.State != "clean" {
 			return missing()
 		}
@@ -338,10 +453,19 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			disposition = "inline"
 		}
 		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+		if errors.Is(e, fs.ErrNotExist) {
+			return mediaUnavailable()
+		}
 		if e != nil {
 			return missing()
 		}
 		defer reader.Close()
+		// Refuse to start a response that cannot deliver the recorded size.
+		if stat, ok := reader.(interface{ Stat() (fs.FileInfo, error) }); ok {
+			if info, e := stat.Stat(); e != nil || info.Size() != m.Size {
+				return mediaUnavailable()
+			}
+		}
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": m.FileName}))
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -359,6 +483,7 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			http.ServeContent(w, r, m.FileName, time.Time{}, io.NewSectionReader(seeker, 0, m.Size))
 			return nil
 		}
+		w.Header().Set("Content-Length", strconv.FormatInt(m.Size, 10))
 		_, e = io.Copy(w, io.LimitReader(reader, m.Size))
 		return e
 	})

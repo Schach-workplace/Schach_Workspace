@@ -11,8 +11,11 @@ import ChatPicture from './ChatPicture';
 import ChatRecording from './ChatRecording';
 import {
   attachmentTransferLabel,
+  attachmentUnavailable,
   chatMediaBody,
   chatMediaPath,
+  unavailableAttachmentLabel,
+  unavailableAttachmentText,
   type AttachmentTransfer,
 } from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
@@ -48,6 +51,7 @@ import {
   Briefcase,
   ChevronRight,
   FileDown,
+  FileX,
   AtSign,
   BellRing,
   ClipboardCheck,
@@ -478,6 +482,17 @@ function ConnectView({
   const attachments = (message: Message) =>
     !message.removed &&
     message.mediaIds?.map((id) => {
+      if (attachmentUnavailable(message, id))
+        return (
+          <span
+            className="connect-file connect-file-unavailable"
+            key={id}
+            role="img"
+            aria-label={unavailableAttachmentLabel}
+          >
+            <FileX size={17} aria-hidden="true" /> {unavailableAttachmentText}
+          </span>
+        );
       const image = message.images?.find((file) => file.id === id);
       const recording = message.recordings?.find((file) => file.id === id);
       if (recording)
