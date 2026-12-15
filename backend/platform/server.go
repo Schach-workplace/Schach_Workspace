@@ -89,6 +89,11 @@ type Server struct {
 	inviteActors     *attemptLimiter
 	inviteAddresses  *attemptLimiter
 	peopleImports    *attemptLimiter
+
+	readinessMu     sync.Mutex
+	readinessAt     time.Time
+	readinessCache  []readinessComponent
+	readinessFlight *readinessFlight
 }
 type apiError struct {
 	Status  int
@@ -267,6 +272,8 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	// Public liveness covers the process and database only. Calling, scanning
+	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
 		db, e := s.db.DB()
 		if e != nil {
@@ -275,7 +282,7 @@ func (s *Server) routes() {
 		if e = db.PingContext(r.Context()); e != nil {
 			return &apiError{503, "unavailable", "Database unavailable.", nil}
 		}
-		return respond(w, 200, map[string]any{"ok": true})
+		return respond(w, 200, map[string]any{"ok": true, "scope": "database", "checks": map[string]string{"database": readinessReachable}})
 	})
 	s.route("POST /api/auth/login", s.login)
 	s.route("GET /api/auth/session", s.session)

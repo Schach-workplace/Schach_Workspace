@@ -7,6 +7,8 @@ import { Button } from "./ButtonCompat";
 import { Action, ui } from "./ConnectUI";
 import { colors, metrics, space } from "./mobileTheme";
 import { attachmentKind, attachmentTransferLabel, type AttachmentTransfer } from "../../shared/communication/media";
+import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import { useCommunicationReadiness } from "./communicationReadiness";
 import { File, Paths } from "expo-file-system";
 import * as Crypto from "expo-crypto";
 import * as Sharing from "expo-sharing";
@@ -105,6 +107,11 @@ function Media({
       });
     else owner.clear();
   };
+  // Without a reachable scanner every upload stays quarantined, so explain it
+  // before the person picks, records or uploads anything. Controls stay
+  // pressable: each press re-reads readiness before staying blocked.
+  const { readiness, admit } = useCommunicationReadiness(company);
+  const scanningUnavailable = featureUnavailableMessage(readiness, "mediaScanning");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [transfer, setTransfer] = useState<AttachmentTransfer | null>(null);
@@ -138,6 +145,7 @@ function Media({
     setPicking(true);
     setError("");
     try {
+      if (!(await admit("mediaScanning"))) return;
       await action();
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -156,6 +164,7 @@ function Media({
       }
       return;
     }
+    if (!(await admit("mediaScanning"))) return;
     const permission = await AudioModule.requestRecordingPermissionsAsync();
     current();
     if (!permission.granted) throw new Error("Microphone access is disabled.");
@@ -167,7 +176,7 @@ function Media({
     setRecording(true);
   }
   async function send() {
-    if (!file || !owner.beginIntent()) return;
+    if (!file || !(await admit("mediaScanning")) || !owner.beginIntent()) return;
     function stage(value: AttachmentTransfer["stage"]) {
       const update = { fileName: name, kind, stage: value };
       setTransfer(update);
@@ -261,6 +270,11 @@ function Media({
   }
   return (
     <Box style={copyStyle.stack}>
+      {!!scanningUnavailable && (
+        <Text style={copyStyle.text} accessibilityRole="alert" accessibilityLiveRegion="polite">
+          {scanningUnavailable}
+        </Text>
+      )}
       <Box style={styles.options}>
         <Box style={styles.row}>
           <Action title="Take photo" style={styles.choice}

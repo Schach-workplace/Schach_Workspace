@@ -18,6 +18,8 @@ import {
 import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
+import { useCommunicationReadiness } from "./communicationReadiness";
+import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
   useWorkspace,
   type CallConnection,
@@ -707,6 +709,8 @@ export default function Calls({
 
   async function joinAvailable(id: string, kind: string) {
     if (requesting.current || w.call || !w.device) return;
+    // A press re-reads readiness before staying blocked (see useCommunicationReadiness).
+    if (!(await admit("calls")) || requesting.current) return;
     requesting.current = true;
     setBusy(true);
     try {
@@ -719,8 +723,9 @@ export default function Calls({
     }
   }
 
-  function start(kind: CallKind) {
+  async function start(kind: CallKind) {
     if (!selected || callingBlocked || requesting.current || w.call || !w.device) return;
+    if (!(await admit("calls")) || requesting.current) return;
     const plan = planCallStart(pendingCall, scope, selected.id, kind);
     if (plan.type === "conflict") {
       setConflict({ kind, conversationId: selected.id });
@@ -740,6 +745,10 @@ export default function Calls({
   }
 
   const selectedId = selected?.id ?? "";
+  const { readiness, admit } = useCommunicationReadiness(w.company, focused && w.foreground && !!selectedId);
+  // Shown while the server reports calling unavailable; controls stay pressable
+  // so a press can re-check once an operator fixes the dependency.
+  const callsUnavailable = featureUnavailableMessage(readiness, "calls");
   const readKey = scope + "|" + selectedId;
   const available = read.key === readKey ? read.calls : [];
   const loadError = read.key === readKey ? read.error : "";
@@ -814,6 +823,7 @@ export default function Calls({
           You’re in a call. Use the active call controls to continue.
         </StatusNotice>
       )}
+      {!!callsUnavailable && selected && !callingBlocked && <StatusNotice tone="error">{callsUnavailable}</StatusNotice>}
       {busy && <StatusNotice>Connecting to your call…</StatusNotice>}
       {pending && !busy && (
         <Box style={callStyles.recovery}>
@@ -839,7 +849,11 @@ export default function Calls({
               primary
               disabled={!!w.call || !w.device}
               title={`Retry ${pending.kind} call`}
-              onPress={() => void run(pending)}
+              onPress={() =>
+                void admit("calls").then((ok) => {
+                  if (ok) return run(pending);
+                })
+              }
             />
             <Action
               title="Discard pending call"
@@ -895,7 +909,7 @@ export default function Calls({
                 title={initialKind ? `Start ${kind} call` : kind === "audio" ? "Audio call" : "Video call"}
                 primary={!!initialKind || kind === "audio"}
                 style={callStyles.callButton}
-                onPress={() => start(kind)}
+                onPress={() => void start(kind)}
               />
             ))}
           </Box>

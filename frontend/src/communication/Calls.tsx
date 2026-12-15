@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -16,6 +16,13 @@ import { Track } from 'livekit-client';
 import { businessKey } from '../data/businessAttempts';
 import { Modal } from '../components/UI';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
+import {
+  browserCapabilities,
+  browserPreflightMessage,
+  featureUnavailableMessage,
+  type BrowserCapabilities,
+  type CommunicationReadiness,
+} from '../../../shared/communication/readiness';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 interface Call {
@@ -60,13 +67,37 @@ export default function Calls({
   name = 'Conversation',
   revision = 0,
   command,
+  readiness,
+  onRecheck,
+  capabilities,
 }: {
   conversation: string;
   name?: string;
   revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
+  readiness?: CommunicationReadiness | null;
+  onRecheck?: () => Promise<CommunicationReadiness | null>;
+  capabilities?: BrowserCapabilities;
 }) {
   const userId = useSignedInUserId();
+  const noticeId = useId();
+  // Checked before any capture or token request so an insecure origin or a
+  // server without calling explains itself instead of failing obscurely.
+  // A browser block cannot change without reopening the page, so those
+  // controls are disabled. A server block stays pressable: a press re-reads
+  // readiness and proceeds if an operator has since fixed the dependency.
+  const browserBlocked = browserPreflightMessage(capabilities ?? browserCapabilities(), 'call');
+  const serverBlocked = featureUnavailableMessage(readiness, 'calls');
+  const unavailable = browserBlocked || serverBlocked;
+  const describedBy = unavailable ? noticeId : undefined;
+  const gated = !browserBlocked && serverBlocked ? true : undefined;
+  async function admitted() {
+    if (browserBlocked) return false;
+    if (!serverBlocked) return true;
+    if (!onRecheck) return false;
+    // Unknown readiness never blocks; the server endpoints stay fail-closed.
+    return !featureUnavailableMessage(await onRecheck(), 'calls');
+  }
   const [connection, setConnection] = useState<{
     token: string;
     url: string;
@@ -109,6 +140,7 @@ export default function Calls({
     });
   }, [conversation, revision]);
   async function join(id: string) {
+    if (browserBlocked) throw new Error(browserBlocked);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
@@ -120,10 +152,15 @@ export default function Calls({
       setConnection(result);
     }
   }
+  async function joinAdmitted(id: string) {
+    if (await admitted()) await join(id);
+  }
   async function start(kind: string) {
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
+      if (!(await admitted())) return;
       const pending = attempt.current ?? { kind, retryKey: businessKey() };
       attempt.current = pending;
       if (!pending.id) {
@@ -240,10 +277,17 @@ export default function Calls({
         </Modal>
       ) : (
         <div className="connect-call-actions">
+          {!!unavailable && (
+            <p id={noticeId} role="status" aria-label="Calls unavailable" className="connect-hint">
+              {unavailable}
+            </p>
+          )}
           {attempt.current ? (
             <Button
               className="button button-secondary button-small"
-              disabled={busy}
+              disabled={busy || !!browserBlocked}
+              aria-disabled={gated}
+              aria-describedby={describedBy}
               onClick={() => void start(attempt.current!.kind)}
             >
               Retry same call
@@ -252,7 +296,9 @@ export default function Calls({
             <>
               <Button
                 className="button button-secondary button-small"
-                disabled={busy}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
+                aria-describedby={describedBy}
                 onClick={() => void start('audio')}
               >
                 <Phone size={14} aria-hidden="true" />
@@ -260,7 +306,9 @@ export default function Calls({
               </Button>
               <Button
                 className="button button-secondary button-small"
-                disabled={busy}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
+                aria-describedby={describedBy}
                 onClick={() => void start('video')}
               >
                 <Video size={14} aria-hidden="true" />
@@ -273,9 +321,11 @@ export default function Calls({
             .map((c) => (
               <Button
                 className="button button-primary button-small"
-                disabled={busy}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
+                aria-describedby={describedBy}
                 key={c.id}
-                onClick={() => void join(c.id).catch((e) => setError(e.message))}
+                onClick={() => void joinAdmitted(c.id).catch((e) => setError(e.message))}
               >
                 <CircleDot size={14} aria-hidden="true" />
                 Join {c.kind} call

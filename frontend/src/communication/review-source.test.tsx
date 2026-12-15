@@ -21,6 +21,9 @@ vi.mock('../store', () => ({
 }));
 vi.mock('./store', () => ({ useCommunication: () => env.chat }));
 vi.mock('./Calls', () => ({ default: () => null }));
+vi.mock('./readiness', () => ({
+  useCommunicationReadiness: () => ({ readiness: null, recheck: async () => null }),
+}));
 vi.mock('./MediaComposer', () => ({ default: () => null }));
 vi.mock('./DailyTools', () => ({
   default: ({ select }: any) => <button onClick={() => select('a', 'old')}>Open old result</button>,

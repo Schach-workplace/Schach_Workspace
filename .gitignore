@@ -32,6 +32,10 @@ mobile/.gradle/
 *.pem
 deploy/livekit.yaml
 deploy/secrets/
+# Connect 2.0 lab (docs/connect-2.0/lab): certificates, credentials and env copy
+deploy/lab.env
+deploy/lab-certs/
+deploy/lab-secrets/
 
 # Private local configuration and distribution artifacts
 .env.*

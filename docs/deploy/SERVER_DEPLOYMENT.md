@@ -171,7 +171,7 @@ Reload and check:
 
 ```bash
 sudo systemctl reload caddy
-curl -s https://work.schachengineers.com/api/health    # {"ok":true}
+curl -s https://work.schachengineers.com/api/health    # {"checks":{"database":"reachable"},"ok":true,"scope":"database"}
 ```
 
 Caddy obtains and renews the TLS certificate automatically, and handles WebSockets (needed for chat) without extra settings.
