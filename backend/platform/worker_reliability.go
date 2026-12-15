@@ -2,11 +2,14 @@ package platform
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,13 +23,25 @@ import (
 
 // Retry caps. A queue item that fails this many times is dead-lettered: it
 // keeps its row, leaves the candidate set and is listed by the inspection
-// endpoint. Call jobs carry provider cleanup (participant removal after a
-// revocation), so they keep retrying for hours before giving up.
+// endpoint. The outbox cap is sized so that inbox delivery is dropped only
+// after at least an hour of continuous failures (about 65 minutes with the
+// shortest jittered delays, about 2 hours with the longest).
 const (
-	communicationOutboxMaxAttempts  = 8
-	communicationCallJobMaxAttempts = 20
-	communicationJobMaxAttempts     = 10
+	communicationOutboxMaxAttempts = 20
+	communicationJobMaxAttempts    = 10
 )
+
+// Outbox retry backoff bounds.
+const (
+	communicationOutboxRetryBase  = 5 * time.Second
+	communicationOutboxRetryLimit = 10 * time.Minute
+)
+
+// Call provider jobs (room deletion, participant removal) are never
+// dead-lettered: giving up would leave revoked or ended participants
+// connected to media. After this many attempts (at least an hour of failures)
+// they are reported overdue.
+const communicationCallJobOverdueAttempts = 20
 
 // Per-item deadlines. One item can never hold its worker longer than this.
 const (
@@ -197,6 +212,7 @@ type workerBacklog struct {
 	Pending              int64
 	OldestPendingSeconds float64
 	DeadLettered         int64
+	Overdue              int64
 }
 
 // communicationBacklog measures queue depth and lag. There is no metrics
@@ -266,6 +282,9 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 	if e := db.Model(&CommunicationCallJob{}).Where("dead_lettered_at IS NOT NULL").Count(&b.DeadLettered).Error; e != nil {
 		return nil, e
 	}
+	if e := db.Model(&CommunicationCallJob{}).Where("done=? AND dead_lettered_at IS NULL AND attempts>=?", false, communicationCallJobOverdueAttempts).Count(&b.Overdue).Error; e != nil {
+		return nil, e
+	}
 	out = append(out, b)
 	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup} {
 		b = workerBacklog{Queue: job}
@@ -289,29 +308,97 @@ func (s *Server) logCommunicationBacklog(ctx context.Context) error {
 		if b.Pending == 0 && b.DeadLettered == 0 {
 			continue
 		}
+		if b.Overdue > 0 {
+			slog.Error("communication worker backlog", "queue", b.Queue, "pending", b.Pending, "oldestPendingSeconds", int64(b.OldestPendingSeconds), "deadLettered", b.DeadLettered, "overdue", b.Overdue)
+			continue
+		}
 		slog.Info("communication worker backlog", "queue", b.Queue, "pending", b.Pending, "oldestPendingSeconds", int64(b.OldestPendingSeconds), "deadLettered", b.DeadLettered)
 	}
 	return nil
 }
 
-// deadLetterView is one dead-lettered item. It carries identifiers, counts and
-// a fixed error class only: no message, email or provider content.
+// deadLetterView is one dead-lettered (or, for call provider jobs, overdue)
+// item. It carries identifiers, counts and a fixed error class only: no
+// message, email or provider content.
 type deadLetterView struct {
-	Queue          string    `json:"queue"`
-	ID             string    `json:"id"`
-	DeviceID       string    `json:"deviceId,omitempty"`
-	Operation      string    `json:"operation,omitempty"`
-	CompanyID      string    `json:"companyId,omitempty"`
-	Attempts       int       `json:"attempts"`
-	ErrorClass     string    `json:"errorClass"`
-	DeadLetteredAt time.Time `json:"deadLetteredAt"`
+	Queue          string     `json:"queue"`
+	ID             string     `json:"id"`
+	DeviceID       string     `json:"deviceId,omitempty"`
+	Operation      string     `json:"operation,omitempty"`
+	CompanyID      string     `json:"companyId,omitempty"`
+	Attempts       int        `json:"attempts"`
+	ErrorClass     string     `json:"errorClass"`
+	DeadLetteredAt *time.Time `json:"deadLetteredAt,omitempty"`
+	Overdue        bool       `json:"overdue,omitempty"`
 }
 
-var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", jobMissedCalls, jobCallOccupancy, jobMediaCleanup}
+// call_jobs_overdue lists call provider jobs that still retry past the
+// overdue threshold; they are never dead-lettered.
+var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", "call_jobs_overdue", jobMissedCalls, jobCallOccupancy, jobMediaCleanup}
+
+// keysetAfter builds "(c1 > ?) OR (c1 = ? AND c2 > ?) ..." for keyset paging.
+func keysetAfter(cols, after []string) (string, []any) {
+	parts, args := []string{}, []any{}
+	for i := range cols {
+		conds := []string{}
+		for j := 0; j < i; j++ {
+			conds = append(conds, cols[j]+" = ?")
+			args = append(args, after[j])
+		}
+		conds = append(conds, cols[i]+" > ?")
+		args = append(args, after[i])
+		parts = append(parts, "("+strings.Join(conds, " AND ")+")")
+	}
+	return "(" + strings.Join(parts, " OR ") + ")", args
+}
+
+// pageDeadLetters reads one page of a queue ordered by its key columns. next
+// is the key of the last item when more rows follow.
+func pageDeadLetters[T any](scope *gorm.DB, cols, after []string, limit int, view func(T) (deadLetterView, []string)) ([]deadLetterView, []string, error) {
+	q := scope
+	if len(after) > 0 {
+		where, args := keysetAfter(cols, after)
+		q = q.Where(where, args...)
+	}
+	var rows []T
+	if e := q.Order(strings.Join(cols, ",")).Limit(limit + 1).Find(&rows).Error; e != nil {
+		return nil, nil, e
+	}
+	items := []deadLetterView{}
+	var last []string
+	for i, row := range rows {
+		if i == limit {
+			return items, last, nil
+		}
+		item, key := view(row)
+		items, last = append(items, item), key
+	}
+	return items, nil, nil
+}
+
+func encodeDeadLetterCursor(key []string) string {
+	if key == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(key)
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeDeadLetterCursor(cursor string, n int) ([]string, error) {
+	raw, e := base64.RawURLEncoding.DecodeString(cursor)
+	var key []string
+	if e != nil || json.Unmarshal(raw, &key) != nil || len(key) != n {
+		return nil, invalid("cursor is not valid for this queue")
+	}
+	return key, nil
+}
 
 // listWorkerDeadLetters (GET /api/platform/worker-dead-letters) lets the
-// platform operator inspect dead-lettered work across tenants. It is limited
-// to platform administrators and shows identifiers only (T014.03).
+// platform operator inspect dead-lettered work, and overdue call provider
+// jobs, across tenants. It is limited to platform administrators and shows
+// identifiers only (T014.03). With ?queue= it pages that queue with an opaque
+// ?cursor= (response nextCursor); without it, it returns the first page of
+// every queue and a cursor per queue that has more.
 func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	u, _, e := s.authenticate(r)
@@ -321,12 +408,16 @@ func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) e
 	if !u.IsPlatformAdmin {
 		return denied()
 	}
-	queue := r.URL.Query().Get("queue")
+	query := r.URL.Query()
+	queue, cursor := query.Get("queue"), query.Get("cursor")
 	if queue != "" && !in(queue, deadLetterQueues...) {
 		return invalid("Choose a known worker queue.")
 	}
+	if cursor != "" && queue == "" {
+		return invalid("A cursor needs its queue.")
+	}
 	limit := 100
-	if raw := r.URL.Query().Get("limit"); raw != "" {
+	if raw := query.Get("limit"); raw != "" {
 		n, e := strconv.Atoi(raw)
 		if e != nil || n < 1 || n > 500 {
 			return invalid("limit must be between 1 and 500")
@@ -334,65 +425,87 @@ func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) e
 		limit = n
 	}
 	db := s.db.WithContext(r.Context())
-	items := []deadLetterView{}
-	counts := map[string]int64{}
-	want := func(name string) bool { return queue == "" || queue == name }
-	if want("communication_outbox") {
-		var rows []CommunicationOutbox
-		if e := db.Where("dead_lettered_at IS NOT NULL").Order("dead_lettered_at DESC,event_id").Limit(limit).Find(&rows).Error; e != nil {
-			return e
+	at := func(t *time.Time) *time.Time {
+		if t == nil {
+			return nil
 		}
-		for _, row := range rows {
-			items = append(items, deadLetterView{Queue: "communication_outbox", ID: row.EventID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: row.DeadLetteredAt.UTC()})
+		v := t.UTC()
+		return &v
+	}
+	type source struct {
+		cols []string
+		page func(after []string) ([]deadLetterView, []string, error)
+	}
+	callJobView := func(name string, overdue bool) func(CommunicationCallJob) (deadLetterView, []string) {
+		return func(row CommunicationCallJob) (deadLetterView, []string) {
+			return deadLetterView{Queue: name, ID: row.CallID, Operation: row.Operation, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt), Overdue: overdue}, []string{row.CallID, row.Operation, row.Identity}
 		}
 	}
-	if want("communication_push") {
-		var rows []CommunicationPush
-		if e := db.Where("dead_lettered_at IS NOT NULL").Order("dead_lettered_at DESC,event_id,device_id").Limit(limit).Find(&rows).Error; e != nil {
-			return e
-		}
-		for _, row := range rows {
-			items = append(items, deadLetterView{Queue: "communication_push", ID: row.EventID, DeviceID: row.DeviceID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: row.DeadLetteredAt.UTC()})
-		}
-	}
-	if want("email_outbox") {
-		var rows []EmailOutbox
-		if e := db.Select("id", "attempts", "dead_lettered_at").Where("dead_lettered_at IS NOT NULL").Order("dead_lettered_at DESC,id").Limit(limit).Find(&rows).Error; e != nil {
-			return e
-		}
-		for _, row := range rows {
-			items = append(items, deadLetterView{Queue: "email_outbox", ID: row.ID, Attempts: row.Attempts, ErrorClass: "delivery", DeadLetteredAt: row.DeadLetteredAt.UTC()})
-		}
-	}
-	if want("call_jobs") {
-		var rows []CommunicationCallJob
-		if e := db.Where("dead_lettered_at IS NOT NULL").Order("dead_lettered_at DESC,call_id,operation").Limit(limit).Find(&rows).Error; e != nil {
-			return e
-		}
-		for _, row := range rows {
-			items = append(items, deadLetterView{Queue: "call_jobs", ID: row.CallID, Operation: row.Operation, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: row.DeadLetteredAt.UTC()})
-		}
+	callCols := []string{"call_id", "operation", "identity"}
+	sources := map[string]source{
+		"communication_outbox": {[]string{"event_id"}, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&CommunicationOutbox{}).Where("dead_lettered_at IS NOT NULL"), []string{"event_id"}, after, limit, func(row CommunicationOutbox) (deadLetterView, []string) {
+				return deadLetterView{Queue: "communication_outbox", ID: row.EventID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.EventID}
+			})
+		}},
+		"communication_push": {[]string{"event_id", "device_id"}, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&CommunicationPush{}).Where("dead_lettered_at IS NOT NULL"), []string{"event_id", "device_id"}, after, limit, func(row CommunicationPush) (deadLetterView, []string) {
+				return deadLetterView{Queue: "communication_push", ID: row.EventID, DeviceID: row.DeviceID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.EventID, row.DeviceID}
+			})
+		}},
+		"email_outbox": {[]string{"id"}, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&EmailOutbox{}).Select("id", "attempts", "dead_lettered_at").Where("dead_lettered_at IS NOT NULL"), []string{"id"}, after, limit, func(row EmailOutbox) (deadLetterView, []string) {
+				return deadLetterView{Queue: "email_outbox", ID: row.ID, Attempts: row.Attempts, ErrorClass: "delivery", DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.ID}
+			})
+		}},
+		"call_jobs": {callCols, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("dead_lettered_at IS NOT NULL"), callCols, after, limit, callJobView("call_jobs", false))
+		}},
+		"call_jobs_overdue": {callCols, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("done=? AND dead_lettered_at IS NULL AND attempts>=?", false, communicationCallJobOverdueAttempts), callCols, after, limit, callJobView("call_jobs_overdue", true))
+		}},
 	}
 	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup} {
-		if !want(job) {
+		sources[job] = source{[]string{"item_id"}, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NOT NULL", job), []string{"item_id"}, after, limit, func(row CommunicationJobFailure) (deadLetterView, []string) {
+				return deadLetterView{Queue: job, ID: row.ItemID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.ItemID}
+			})
+		}}
+	}
+	items := []deadLetterView{}
+	cursors := map[string]string{}
+	for _, name := range deadLetterQueues {
+		if queue != "" && name != queue {
 			continue
 		}
-		var rows []CommunicationJobFailure
-		if e := db.Where("job=? AND dead_lettered_at IS NOT NULL", job).Order("dead_lettered_at DESC,item_id").Limit(limit).Find(&rows).Error; e != nil {
+		var after []string
+		if cursor != "" {
+			if after, e = decodeDeadLetterCursor(cursor, len(sources[name].cols)); e != nil {
+				return e
+			}
+		}
+		page, next, e := sources[name].page(after)
+		if e != nil {
 			return e
 		}
-		for _, row := range rows {
-			items = append(items, deadLetterView{Queue: job, ID: row.ItemID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: row.DeadLetteredAt.UTC()})
+		items = append(items, page...)
+		if next != nil {
+			cursors[name] = encodeDeadLetterCursor(next)
 		}
 	}
 	backlog, e := s.communicationBacklog(r.Context(), time.Now().UTC())
 	if e != nil {
 		return e
 	}
+	counts := map[string]int64{}
 	for _, b := range backlog {
-		if want(b.Queue) {
-			counts[b.Queue] = b.DeadLettered
+		counts[b.Queue] = b.DeadLettered
+		if b.Queue == "call_jobs" {
+			counts["call_jobs_overdue"] = b.Overdue
 		}
 	}
-	return respond(w, 200, map[string]any{"items": items, "counts": counts})
+	if queue != "" {
+		return respond(w, 200, map[string]any{"items": items, "nextCursor": cursors[queue], "counts": map[string]int64{queue: counts[queue]}})
+	}
+	return respond(w, 200, map[string]any{"items": items, "cursors": cursors, "counts": counts})
 }
