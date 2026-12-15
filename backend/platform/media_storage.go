@@ -114,6 +114,29 @@ func (s *FileMediaStore) Delete(ctx context.Context, key string) error {
 // ClamAV INSTREAM scans bytes, so the scanner never needs filesystem privileges.
 type ClamAVScanner struct{ Address string }
 
+// Ping checks that clamd answers without submitting any content.
+func (s ClamAVScanner) Ping(ctx context.Context) error {
+	conn, e := (&net.Dialer{}).DialContext(ctx, "tcp", s.Address)
+	if e != nil {
+		return e
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if _, e = conn.Write([]byte("zPING\x00")); e != nil {
+		return e
+	}
+	reply, e := io.ReadAll(io.LimitReader(conn, 64))
+	if e != nil {
+		return e
+	}
+	if strings.TrimRight(string(reply), "\x00\n") != "PONG" {
+		return errors.New("media scanner did not answer")
+	}
+	return nil
+}
+
 func (s ClamAVScanner) Scan(ctx context.Context, reader io.Reader) error {
 	bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

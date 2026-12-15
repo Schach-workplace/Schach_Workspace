@@ -365,6 +365,7 @@ func (s *Server) changeConversationMember(w http.ResponseWriter, r *http.Request
 func (s *Server) communicationRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/exports", s.exportSelectedCommunication)
 	s.route("GET /api/companies/{cid}/communication/briefing", s.publishedWorkBriefing)
+	s.route("GET /api/companies/{cid}/communication/readiness", s.communicationReadiness)
 	s.route("GET /api/companies/{cid}/conversations/{id}/work-actions", s.listCommunicationActions)
 	s.messageRoutes()
 	s.dailyCommunicationRoutes()
