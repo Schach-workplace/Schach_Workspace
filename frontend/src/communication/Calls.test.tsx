@@ -5,7 +5,7 @@ import {afterEach,expect,it,vi} from 'vitest';
 vi.mock('@livekit/components-react',()=>({
   LiveKitRoom: ({ children }: { children: unknown }) => children,
   GridLayout: () => null, ParticipantTile: () => null, useTracks: () => [],
-  RoomAudioRenderer: () => null, ControlBar: () => null,
+  RoomAudioRenderer: () => null, ControlBar: () => null, useRemoteParticipants: () => [],
 }));
 vi.mock('../data/api',()=>({request:vi.fn().mockResolvedValue({id:'device'})}));
 import Calls from './Calls';

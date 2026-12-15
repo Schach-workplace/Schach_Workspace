@@ -1,58 +1,74 @@
 import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
-import {
-  LiveKitRoom,
-  GridLayout,
-  ParticipantTile,
-  RoomAudioRenderer,
-  ControlBar,
-  isTrackReference,
-  useIsMuted,
-  useTrackRefContext,
-  useTracks,
-} from '@livekit/components-react';
-import { Phone, Video, CircleDot } from 'lucide-react';
-import { Track } from 'livekit-client';
+import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
-import { Modal } from '../components/UI';
+import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
+import CallRoom, { type CallConnection, type CallSummary } from './CallRoom';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
-import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
-interface Call {
-  id: string;
-  kind: string;
-  version: number;
-  state: string;
-  createdBy?: string;
+
+interface Call extends CallSummary {
+  createdAt?: string;
+  answered?: boolean;
+  declined?: boolean;
 }
 
-function VideoStage() {
-  const tracks = useTracks([
-    { source: Track.Source.Camera, withPlaceholder: true },
-    { source: Track.Source.ScreenShare, withPlaceholder: false },
-  ]);
+// Newest first, as the server orders them; enough to call someone back.
+const HISTORY_ROWS = 10;
+
+function CallHistory({
+  calls,
+  userId,
+  disabled,
+  onRedial,
+}: {
+  calls: Call[];
+  userId: string;
+  disabled: boolean;
+  onRedial?: (kind: string) => void;
+}) {
+  if (!calls.length) return null;
   return (
-    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
-      <CallVideoTile />
-    </GridLayout>
+    <ul className="connect-call-history" aria-label="Recent calls">
+      {calls.slice(0, HISTORY_ROWS).map((call) => {
+        const kind = callKindLabel(call.kind);
+        const status = callHistoryStatus(call, userId);
+        const direction = userId && call.createdBy === userId ? 'Outgoing' : 'Incoming';
+        const created = call.createdAt ? new Date(call.createdAt) : undefined;
+        const time =
+          created && !Number.isNaN(created.getTime())
+            ? created.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+            : '';
+        const details = [kind, status, direction, time].filter(Boolean).join(', ');
+        return (
+          <li
+            key={call.id}
+            className={status === 'Missed' || status === 'Declined' ? 'connect-call-history-missed' : ''}
+          >
+            <span>
+              {kind} · {status}
+              <span className="connect-hint">
+                {' '}
+                · {direction}
+                {time ? ` · ${time}` : ''}
+              </span>
+            </span>
+            {status !== 'In progress' && onRedial && (
+              <Button
+                className="button button-secondary button-small"
+                disabled={disabled}
+                aria-label={`Call again: ${details}`}
+                onClick={() => onRedial(call.kind)}
+              >
+                <PhoneCall size={14} aria-hidden="true" />
+                Call again
+              </Button>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
-}
-
-function CallVideoTile() {
-  const track = useTrackRefContext();
-  const muted = useIsMuted(track);
-  if (
-    !track.participant.isLocal &&
-    track.source === Track.Source.Camera &&
-    (muted || !isTrackReference(track))
-  ) {
-    return (
-      <div className="lk-participant-tile connect-call-camera-off">
-        <span role="status">Their camera is off</span>
-      </div>
-    );
-  }
-  return <ParticipantTile />;
 }
 
 export default function Calls({
@@ -67,14 +83,7 @@ export default function Calls({
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
 }) {
   const userId = useSignedInUserId();
-  const [connection, setConnection] = useState<{
-    token: string;
-    url: string;
-    call: Call;
-    canEnd?: boolean;
-  } | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [ending, setEnding] = useState(false);
+  const [connection, setConnection] = useState<CallConnection | null>(null);
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,6 +92,9 @@ export default function Calls({
   const loadSequence = useRef(0);
   async function load() {
     const sequence = ++loadSequence.current;
+    // Rows carry answered/declined, so this one read feeds both the join
+    // actions and the history; ended rows are limited to the member's
+    // current interval exactly as with ?history=1 (A09).
     const v = await command<{ calls: Call[] }>(
       `/conversations/${conversation}/calls`,
       undefined,
@@ -112,13 +124,10 @@ export default function Calls({
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
-    const result = await command<NonNullable<typeof connection>>(`/calls/${id}/token`, {
+    const result = await command<CallConnection>(`/calls/${id}/token`, {
       deviceId,
     });
-    if (alive.current) {
-      setConnected(false);
-      setConnection(result);
-    }
+    if (alive.current) setConnection(result);
   }
   async function start(kind: string) {
     setBusy(true);
@@ -141,147 +150,72 @@ export default function Calls({
       if (alive.current) setBusy(false);
     }
   }
-  async function endCall() {
-    if (!connection || ending) return;
-    setEnding(true);
-    setError('');
-    try {
-      await command(`/calls/${connection.call.id}/end`, {
-        expectedVersion: connection.call.version,
-      });
-      setConnection((current) => (current?.call.id === connection.call.id ? null : current));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setEnding(false);
-    }
-  }
-  const video = connection?.call.kind === 'video';
-  const canEnd = connection?.canEnd ?? (!!userId && connection?.call.createdBy === userId);
+  const leave = (id: string) =>
+    setConnection((current) => (current?.call.id === id ? null : current));
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
-        <Modal
-          open
-          title={video ? 'Video call' : 'Audio call'}
-          description={name}
-          onClose={() => setConnection(null)}
-          className="connect-call-screen"
-          showClose={false}
-        >
-          <LiveKitRoom
-            token={connection.token}
-            serverUrl={connection.url}
-            connect
-            audio
-            video={video}
-            data-lk-theme="default"
-            className="connect-call-room"
-            onConnected={() => setConnected(true)}
-            onDisconnected={() => {
-              setConnection((current) =>
-                current?.call.id === connection.call.id ? null : current,
-              );
-              void load().catch((e) => setError(e.message));
-            }}
-            onError={(e) => setError(e.message)}
-          >
-            <RoomAudioRenderer />
-            {video ? (
-              <VideoStage />
-            ) : (
-              <div className="connect-call-audio">
-                <span className="connect-call-avatar" aria-hidden="true">
-                  <Phone size={32} />
-                </span>
-              </div>
-            )}
-            <ControlBar
-              variation="minimal"
-              controls={{
-                microphone: true,
-                camera: video,
-                screenShare: video,
-                chat: false,
-                leave: false,
-              }}
-            />
-          </LiveKitRoom>
-          <footer className="connect-call-footer">
-            <div className="connect-call-status">
-              <span role="status">{connected ? 'Connected' : 'Connecting…'}</span>
-              <span>Recording off</span>
-              {!!error && (
-                <p role="alert" className="connect-error">
-                  {error}
-                </p>
-              )}
-            </div>
-            <div className="connect-call-exit">
-              <Button
-                variant="secondary"
-                size="workspace"
-                className="button button-secondary"
-                onClick={() => setConnection(null)}
-              >
-                Leave call
-              </Button>
-              {canEnd && (
-                <Button
-                  className="button button-secondary connect-danger"
-                  disabled={ending}
-                  onClick={() => void endCall()}
-                >
-                  {ending ? 'Ending call…' : 'End call for everyone'}
-                </Button>
-              )}
-            </div>
-          </footer>
-        </Modal>
+        <CallRoom
+          key={connection.call.id}
+          connection={connection}
+          name={name}
+          userId={userId}
+          onClose={() => leave(connection.call.id)}
+          onDisconnected={() => void load().catch((e) => setError(e.message))}
+          endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
+        />
       ) : (
-        <div className="connect-call-actions">
-          {attempt.current ? (
-            <Button
-              className="button button-secondary button-small"
-              disabled={busy}
-              onClick={() => void start(attempt.current!.kind)}
-            >
-              Retry same call
-            </Button>
-          ) : (
-            <>
+        <>
+          <div className="connect-call-actions">
+            {attempt.current ? (
               <Button
                 className="button button-secondary button-small"
                 disabled={busy}
-                onClick={() => void start('audio')}
+                onClick={() => void start(attempt.current!.kind)}
               >
-                <Phone size={14} aria-hidden="true" />
-                Start audio call
+                Retry same call
               </Button>
-              <Button
-                className="button button-secondary button-small"
-                disabled={busy}
-                onClick={() => void start('video')}
-              >
-                <Video size={14} aria-hidden="true" />
-                Start video call
-              </Button>
-            </>
-          )}
-          {available
-            .filter((c) => c.state === 'active')
-            .map((c) => (
-              <Button
-                className="button button-primary button-small"
-                disabled={busy}
-                key={c.id}
-                onClick={() => void join(c.id).catch((e) => setError(e.message))}
-              >
-                <CircleDot size={14} aria-hidden="true" />
-                Join {c.kind} call
-              </Button>
-            ))}
-        </div>
+            ) : (
+              <>
+                <Button
+                  className="button button-secondary button-small"
+                  disabled={busy}
+                  onClick={() => void start('audio')}
+                >
+                  <Phone size={14} aria-hidden="true" />
+                  Start audio call
+                </Button>
+                <Button
+                  className="button button-secondary button-small"
+                  disabled={busy}
+                  onClick={() => void start('video')}
+                >
+                  <Video size={14} aria-hidden="true" />
+                  Start video call
+                </Button>
+              </>
+            )}
+            {available
+              .filter((c) => c.state === 'active')
+              .map((c) => (
+                <Button
+                  className="button button-primary button-small"
+                  disabled={busy}
+                  key={c.id}
+                  onClick={() => void join(c.id).catch((e) => setError(e.message))}
+                >
+                  <CircleDot size={14} aria-hidden="true" />
+                  Join {c.kind} call
+                </Button>
+              ))}
+          </div>
+          <CallHistory
+            calls={available}
+            userId={userId}
+            disabled={busy}
+            onRedial={attempt.current ? undefined : (kind) => void start(kind)}
+          />
+        </>
       )}
       {error && !connection && (
         <p role="alert" className="connect-error">
