@@ -5,6 +5,9 @@ import { FlatList, RefreshControl } from "react-native";
 import { Text, TextInput, Box, Pressable } from "./GluestackUI";
 import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
+import { acquireRealtime } from "./realtime";
+import { syncChanges } from "../../shared/communication/receipts";
+import type { RealtimeSync } from "../../shared/communication/realtime";
 import { Page, useWorkspace } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
@@ -54,6 +57,9 @@ function List() {
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState(false);
   const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
+  // Until the first summary request answers, a missing count is "loading",
+  // not "unavailable", and is not announced (T009 minor).
+  const [attempted, setAttempted] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const canStartConversation = !!w.work && w.work.me.role !== "viewer";
   const alive = useRef(true);
@@ -71,9 +77,16 @@ function List() {
       if (!company || !foreground || !conversationIds) return;
       let disposed = false;
       let loading = false;
+      let again = false;
       const ids = conversationIds.split(",");
       async function checkAttention() {
-        if (disposed || loading) return;
+        if (disposed) return;
+        // A sync frame during a load asks again once the load ends, so a
+        // read on another device is never lost to an in-flight older answer.
+        if (loading) {
+          again = true;
+          return;
+        }
         loading = true;
         try {
           const result = await loadAttention(
@@ -88,18 +101,37 @@ function List() {
           // Rooms in unanswered batches become unknown (not zero); their old
           // previews are dropped rather than kept past a failed read.
           setSummaries(applyAttention(ids, result));
+          setAttempted(true);
           if (result.error) setError((result.error as Error).message);
         } finally {
           loading = false;
+          if (again && !disposed) {
+            again = false;
+            void checkAttention();
+          }
         }
       }
       refreshSummaries.current = checkAttention;
       void checkAttention();
       const timer = setInterval(() => void checkAttention(), 15000);
+      // T017.04: a read on another device of this user (phone or web) moves
+      // the read revision; refetch the counts at once instead of waiting
+      // for the poll. A shared socket may already have seen frames (it
+      // lingers after release), so the baseline is its last frame. Without
+      // one, the first frame refetches: it may be the first read ever.
+      const lease = acquireRealtime(company);
+      let last: RealtimeSync | null = lease?.connection.sync ?? null;
+      const stopSync = lease?.connection.onSync((sync) => {
+        const changed = syncChanges(last, sync);
+        last = sync;
+        if (changed.read) void checkAttention();
+      });
       return () => {
         disposed = true;
         refreshSummaries.current = null;
         clearInterval(timer);
+        stopSync?.();
+        lease?.release();
       };
     }, [company, foreground, conversationIds, setError]),
   );
@@ -221,7 +253,9 @@ function List() {
               accessibilityLabel={
                 name +
                 (known === undefined
-                  ? ", unread count unavailable"
+                  ? attempted
+                    ? ", unread count unavailable"
+                    : ""
                   : count > 0
                     ? `, ${count} unread ${count === 1 ? "message" : "messages"}`
                     : "") +

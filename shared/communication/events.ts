@@ -55,6 +55,8 @@ export const REALTIME_V2_FRAME_TYPES = [
   "ping",
   "pong",
   "error",
+  // T017.04: per-user read and receipt revisions (IDs never included).
+  "sync",
 ] as const;
 
 /** Inbox projections derived from a registered event (message_created + mention). */

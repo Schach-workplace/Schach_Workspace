@@ -7,6 +7,8 @@ import { clearAllDrafts, readDraft, writeDraft, writeHistoryPosition } from './d
 import { resetRealtime } from './realtime';
 
 const request = vi.hoisted(() => vi.fn());
+// T017: the delivery reporter registers a device; keep tests off the network.
+vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'device-test' }));
 vi.mock('./api', () => ({ communicationRequest: request, streamURL: () => '' }));
 afterEach(() => {
   cleanup();

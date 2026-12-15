@@ -5,7 +5,12 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { useCommunication } from './store';
 import Composer from './Composer';
 const request = vi.hoisted(() => vi.fn());
+// T017: the delivery reporter registers a device; keep tests off the network.
+vi.mock('./webDevice', () => ({ registerWebDevice: async () => 'device-test' }));
 vi.mock('./api', () => ({ communicationRequest: request, streamURL: () => 'ws://localhost/' }));
+// The T017 read-sync listener follows the company socket; these boundary
+// tests run without one.
+vi.stubGlobal('WebSocket', undefined);
 afterEach(() => {
   cleanup();
   request.mockReset();

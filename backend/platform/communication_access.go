@@ -115,6 +115,13 @@ func (s *Server) withCommunicationRead(r *http.Request, fn func(*gorm.DB, *conve
 }
 
 func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, readOnly bool, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.communicationTransactionLocked(r, extraUsers, readOnly, "UPDATE", fn)
+}
+
+// communicationTransactionLocked is communicationTransaction with the room
+// row lock strength of a write ("UPDATE" for allocation and membership
+// changes, "SHARE" for receipts, T017).
+func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
 	u, hash, e := s.authenticate(r)
 	if e != nil {
 		return e
@@ -180,7 +187,7 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 		}
 		if !readOnly {
 			var c Conversation
-			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND id = ?", cid, id).First(&c).Error; e != nil {
+			if e := lockCommunicationRow(tx, roomLock).Where("company_id = ? AND id = ?", cid, id).First(&c).Error; e != nil {
 				if e == gorm.ErrRecordNotFound {
 					return missing()
 				}

@@ -51,6 +51,11 @@ const state = vi.hoisted(() => ({
   w: {} as any,
   syncFailures: [] as unknown[],
   snapshotCursor: undefined as string | undefined,
+  kind: "group",
+  metadataReads: 0,
+  receiptCalls: [] as { path: string; method: string; body?: unknown }[],
+  receiptView: { available: true, members: [] } as unknown,
+  share_receipts: true,
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
 vi.mock("./client", () => ({
@@ -58,6 +63,16 @@ vi.mock("./client", () => ({
   client: {
     endpoint: "https://fixture.test",
     requestThread: vi.fn((path: string) => state.thread(path)),
+    requestReceipt: vi.fn(async (path: string, method = "GET", body?: unknown) => {
+      state.receiptCalls.push({ path, method, body });
+      if (path.endsWith("/receipts/preference")) {
+        if (method === "PATCH") state.share_receipts = (body as any).shareReceipts;
+        return { shareReceipts: state.share_receipts };
+      }
+      if (path.endsWith("/connect/v2/receipts"))
+        return { conversationId: "chat", applied: (body as any).applied, read: 0 };
+      return state.receiptView;
+    }),
     request: vi.fn(async (_path: string, method = "GET", body?: unknown) => {
       if (method === "POST" && _path.endsWith("/exports")) {
         state.exportRequests.push(body);
@@ -95,11 +110,12 @@ vi.mock("./client", () => ({
         return {};
       }
       if (state.metadataGate) await state.metadataGate;
+      if (_path.endsWith("/conversations/chat")) state.metadataReads++;
       return {
         conversation: {
           id: "chat",
           title: "Site",
-          kind: "group",
+          kind: state.kind,
           public: false,
           archived: false,
           version: 1,
@@ -134,8 +150,13 @@ vi.mock("./realtime", () => ({ acquireRealtime: () => realtime.lease }));
 function fakeLease(status: string) {
   const rooms = new Map<string, (hint: unknown) => void>();
   const statuses = new Set<(status: string) => void>();
+  const syncs = new Set<(sync: unknown) => void>();
   const connection = {
     status,
+    onSync: (listener: (sync: unknown) => void) => {
+      syncs.add(listener);
+      return () => syncs.delete(listener);
+    },
     subscribe: (id: string, listener: (hint: unknown) => void) => {
       rooms.set(id, listener);
       return () => rooms.delete(id);
@@ -146,7 +167,7 @@ function fakeLease(status: string) {
     },
     onHint: () => () => {},
   };
-  return { connection, rooms, statuses, release: vi.fn() };
+  return { connection, rooms, statuses, syncs, release: vi.fn() };
 }
 vi.mock("./Workspace", () => ({
   useWorkspace: () => state.w,
@@ -295,6 +316,11 @@ beforeEach(() => {
   state.share.mockReset();
   state.syncFailures = [];
   state.snapshotCursor = undefined;
+  state.kind = "group";
+  state.metadataReads = 0;
+  state.receiptCalls = [];
+  state.receiptView = { available: true, members: [] };
+  state.share_receipts = true;
   state.rows = [];
   state.olderRows = [];
   state.olderReads = 0;
@@ -1218,4 +1244,139 @@ it("gives each room its own immediate re-snapshot after a replay rejection", asy
   expect(state.syncFailures).toHaveLength(0);
   expect(container.textContent).not.toContain("Third rejection");
   expect(container.textContent).toContain("Second room");
+});
+
+// T017: delivery receipts, read sync and seen-by.
+const ownRow = (id: string, sequence: number, senderId = "person") => ({
+  id, sequence, body: "Receipt " + id, revision: 1, senderId, createdAt: "2026-12-15T08:00:00Z",
+  removed: false, replyToId: "", mediaIds: [],
+});
+const receiptPosts = () =>
+  state.receiptCalls.filter((c) => c.method === "POST" && c.path === "/companies/company/connect/v2/receipts");
+const seenByReads = () => state.receiptCalls.filter((c) => c.path === "/companies/company/conversations/chat/receipts");
+
+it("reports applied messages as delivered for this device without marking them read (T017.01/.02)", async () => {
+  state.w = { ...state.w, device: "phone-1" };
+  state.rows = [ownRow("a", 1, "other"), ownRow("b", 2, "other")];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1100);
+  });
+  expect(receiptPosts().map((c) => c.body)).toEqual([
+    { deviceId: "phone-1", conversationId: "chat", applied: 2 },
+  ]);
+  // Delivered is not read: nothing was viewed at the latest position.
+  expect(state.reads).toEqual([]);
+  // A repeated poll with nothing new sends no second receipt.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  expect(receiptPosts()).toHaveLength(1);
+});
+
+it("sends no delivery receipt without a registered device", async () => {
+  state.rows = [ownRow("a", 1, "other")];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(receiptPosts()).toEqual([]);
+});
+
+it("refetches the room when another device of this user reads, and seen-by when receipts change (T017.04)", async () => {
+  state.kind = "dm";
+  state.rows = [ownRow("mine", 3)];
+  state.receiptView = { available: true, members: [{ userId: "peer", read: 0, delivered: 3 }] };
+  const lease = fakeLease("open");
+  // A reused shared socket: its last frame is the baseline.
+  (lease.connection as any).sync = { readRevision: 1, receiptRevision: 1 };
+  realtime.lease = lease;
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(container.textContent).toContain("Delivered");
+  const emit = (sync: unknown) => act(async () => {
+    for (const listener of lease.syncs) listener(sync);
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  // Read on another device: the first frame after reusing the socket is a
+  // real change against the socket's last frame, and this device refetches.
+  const meta = state.metadataReads;
+  await emit({ readRevision: 2, receiptRevision: 1 });
+  expect(state.metadataReads).toBe(meta + 1);
+  // The same revisions again are no change.
+  await emit({ readRevision: 2, receiptRevision: 1 });
+  expect(state.metadataReads).toBe(meta + 1);
+  // The peer read the message: seen-by is refetched and shown.
+  state.receiptView = { available: true, members: [{ userId: "peer", read: 3, delivered: 3 }] };
+  const before = seenByReads().length;
+  await emit({ readRevision: 2, receiptRevision: 2 });
+  expect(seenByReads()).toHaveLength(before + 1);
+  expect(container.textContent).toContain("Seen");
+  expect(container.textContent).not.toContain("Delivered");
+  await act(async () => root.render(createElement("div")));
+  expect(lease.syncs.size).toBe(0);
+});
+
+it("never asks for seen-by in channels or public rooms (T017.03)", async () => {
+  state.kind = "channel";
+  state.rows = [ownRow("mine", 1)];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(seenByReads()).toEqual([]);
+  expect(container.textContent).not.toContain("Delivered");
+  expect(container.textContent).not.toContain("Seen");
+});
+
+it("shows nothing when the server says receipts are unavailable (opt-out or blocked)", async () => {
+  state.kind = "dm";
+  state.rows = [ownRow("mine", 1)];
+  state.receiptView = { available: false, reason: "opted_out", members: [] };
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(seenByReads()).toHaveLength(1);
+  expect(container.textContent).not.toContain("Delivered");
+  expect(container.textContent).not.toContain("Sent");
+});
+
+it("lets the user stop sharing read receipts from conversation details (T017.03)", async () => {
+  state.kind = "dm";
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Conversation menu"]')!.click());
+  const details = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Details"))!;
+  await act(async () => details.click());
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const toggle = [...container.querySelectorAll("button")].find((b) => b.textContent === "Stop sharing read receipts");
+  expect(toggle).toBeDefined();
+  await act(async () => toggle!.click());
+  expect(state.receiptCalls.at(-1)).toMatchObject({
+    path: "/companies/company/connect/v2/receipts/preference",
+    method: "PATCH",
+    body: { shareReceipts: false },
+  });
+  expect(container.textContent).toContain("you do not see their read receipts");
+  expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Share read receipts")).toBe(true);
+});
+
+it("reloads on the first read frame when the socket has no baseline yet (T017.04)", async () => {
+  state.rows = [ownRow("a", 1, "other")];
+  const lease = fakeLease("open");
+  realtime.lease = lease;
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const meta = state.metadataReads;
+  await act(async () => {
+    for (const listener of lease.syncs) listener({ readRevision: 1, receiptRevision: 0 });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(state.metadataReads).toBe(meta + 1);
 });

@@ -38,6 +38,16 @@ export interface RealtimeHint {
   inbox?: boolean;
 }
 
+/**
+ * T017.04: the user's read state (readRevision) or the receipts they may see
+ * (receiptRevision) changed on some device. No room or position is named;
+ * clients re-read unread summaries and seen-by over HTTP.
+ */
+export interface RealtimeSync {
+  readRevision: number;
+  receiptRevision: number;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -110,6 +120,8 @@ export class RealtimeConnection {
   private preHelloFailures = 0;
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
+  private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
+  private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
 
@@ -142,6 +154,17 @@ export class RealtimeConnection {
   onHint(listener: (hint: RealtimeHint) => void): () => void {
     this.hintListeners.add(listener);
     return () => this.hintListeners.delete(listener);
+  }
+
+  /** Read-state and receipt changes of this user (T017.04). */
+  onSync(listener: (sync: RealtimeSync) => void): () => void {
+    this.syncListeners.add(listener);
+    return () => this.syncListeners.delete(listener);
+  }
+
+  /** The latest sync revisions seen on this connection, if any. */
+  get sync(): RealtimeSync | undefined {
+    return this.lastSync;
   }
 
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
@@ -269,6 +292,15 @@ export class RealtimeConnection {
           eventSequence: sequence,
           eventKind: String(frame.eventKind ?? ""),
         });
+        return;
+      }
+      case "sync": {
+        const readRevision = Number(frame.readRevision);
+        const receiptRevision = Number(frame.receiptRevision);
+        if (!Number.isSafeInteger(readRevision) || !Number.isSafeInteger(receiptRevision)) return;
+        const sync = { readRevision, receiptRevision };
+        this.lastSync = sync;
+        for (const listener of [...this.syncListeners]) listener(sync);
         return;
       }
       case "refetch_required":

@@ -41,6 +41,18 @@ This is a design draft, not executable migrations or verified endpoints. Prefix 
 ```
 Do not add message contents, caller secrets or token to hints. `hello` supplies heartbeat interval and protocol; `subscribe` validates resource IDs/epoch; `ready` includes authorized high-water marks; `ping/pong` detect half-open connection; `hint` at-least-once; `ack` for applied cursor (not seen); `resync_required` forces fresh scope; `revoked` clears cache/queue and closes scope. No client-supplied arbitrary user subscription. Bounded queue, monotonic per-room sequence; separate user-inbox sequence if adopted; cursor is opaque signed server-generated token bound to authorization. New durable kinds include membership_changed, policy_changed (retain), receipt_changed (small groups or aggregate only), thread_follow_changed, call_state_changed, call_invitation_changed, meeting_updated, meeting_admission_changed, recording_state_changed, scheduled_message_state_changed. Maintain all 19 existing kinds (diagnostic §18) and canonical `record_revised`, `call_missed`; generated shared enum + unknown kind fallback. Presence/typing/hand raise/reactions in meetings may expire and use control channel; authorization still required. Cross-module invalidation consumes canonical event names, not guessed names.
 
+### Implementation note (2026-12-16, T017): receipts
+
+- **No durable `receipt_changed` kind.** Per-user `read_revision` and `receipt_revision` (`communication_read_syncs`) replace it, together with the v2 `sync` frame `{"v":2,"type":"sync","readRevision":n,"receiptRevision":m}`. The frame carries no room, message or user IDs. See [ADR-002](adr/ADR-002-realtime-transport-and-event-versioning.md) for the reasons.
+- **Endpoints:**
+  - `POST /api/companies/{cid}/connect/v2/receipts` takes `{deviceId, conversationId, applied?, read?}`. The device must be the caller's own active device on the current session; otherwise the answer is 404.
+  - `GET /api/companies/{cid}/conversations/{id}/receipts` returns `{available, reason?, hidden?, members:[{userId, read, delivered}]}`.
+  - `GET|PATCH /api/companies/{cid}/connect/v2/receipts/preference` takes `{shareReceipts}` and only ever acts on the caller's own preference.
+  - The legacy `POST …/conversations/{id}/read` is unchanged.
+- **Out of range is rejected, not capped.** A value below the caller's history window or above the room head returns 422 `receipt_out_of_range`, and nothing changes (QA-017-02).
+- **Seen-by** is shown only in DMs and in groups with 8 or fewer active members, never in channels or public rooms. It is hidden for blocked DMs and for viewers who opted out. Positions before the viewer's history window read as 0. `hidden` counts participants left out by their opt-out, so clients never claim "everyone" while anyone is hidden.
+- **Data model.** `device_room_receipts` is keyed by company, room, user and device, and also holds the room epoch. Its applied value only moves forward within an epoch.
+
 ## Additive data model (logical keys)
 | Entity | Key / constraints | Purpose |
 |---|---|---|

@@ -174,6 +174,20 @@ export class NativeClient {
   async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     return this.send<T>(path, method, body, false, signal);
   }
+  /**
+   * T017 receipts are best effort: a 404 (an older server without the
+   * endpoint, a retired device, a room left meanwhile) is answered in place
+   * and is not treated as a change of company access.
+   */
+  async requestReceipt<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (
+      !/^\/companies\/[^/]+\/(connect\/v2\/receipts(\/preference)?|conversations\/[^/]+\/receipts)$/.test(
+        path,
+      )
+    )
+      throw Error("Choose a receipt path.");
+    return this.send<T>(path, method, body, true);
+  }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
     return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {

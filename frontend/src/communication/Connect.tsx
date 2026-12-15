@@ -33,6 +33,15 @@ import {
 } from '../../../shared/communication/pagination';
 import ThreadReplies from './ThreadReplies';
 import {
+  messageReceipt,
+  parseReceipts,
+  readEligible,
+  receiptLabel,
+  seenByEligible,
+  type ReceiptsView,
+} from '../../../shared/communication/receipts';
+import ReceiptSettings from './ReceiptSettings';
+import {
   conversationDisplayName,
   conversationParticipantNames,
 } from '../../../shared/communication/identity';
@@ -435,11 +444,16 @@ function ConnectView({
   const readSent = useRef(0);
   function acknowledgeRead() {
     const last = chat.messages.at(-1);
+    // T017.02: read only when the room is actually viewed: tab visible,
+    // window focused and the newest message in view. Delivery is not read.
     if (
       !conversation ||
       !last ||
-      !atBottom.current ||
-      document.visibilityState === 'hidden' ||
+      !readEligible({
+        visible: document.visibilityState === 'visible',
+        focused: document.hasFocus(),
+        atLatest: atBottom.current,
+      }) ||
       !alive.current ||
       last.sequence <= Math.max(readSent.current, me?.readSequence ?? 0)
     )
@@ -457,16 +471,53 @@ function ConnectView({
     acknowledgeEvent();
     const handler = () => acknowledgeEvent();
     document.addEventListener('visibilitychange', handler);
+    window.addEventListener('focus', handler);
     const timer = setInterval(handler, 15000);
     return () => {
       document.removeEventListener('visibilitychange', handler);
+      window.removeEventListener('focus', handler);
       clearInterval(timer);
     };
   }, [chat.messages.at(-1)?.sequence]);
+  // T017.04: another device of this user read something: both unread
+  // counts (per room and the unread filter) are re-read together.
+  const lastReadSync = useRef(chat.readSync ?? 0);
+  useEffect(() => {
+    if ((chat.readSync ?? 0) === lastReadSync.current) return;
+    lastReadSync.current = chat.readSync ?? 0;
+    if (workspace.mode === 'api') refreshAttention();
+  }, [chat.readSync]);
+  // T017.03: seen-by and delivery for the viewer's own messages, only in DMs
+  // and small groups; the server applies the opt-out and the size limit.
+  const [receipts, setReceipts] = useState<ReceiptsView | null>(null);
+  const lastOwnSequence = chat.messages.reduce(
+    (top, m) => (m.senderId === data.me.id && !m.removed ? Math.max(top, m.sequence) : top),
+    0,
+  );
+  const seenByRoom = seenByEligible(conversation, chat.members.length);
+  useEffect(() => {
+    setReceipts(null);
+    if (!seenByRoom || !chat.selected || !lastOwnSequence || workspace.mode !== 'api') return;
+    let current = true;
+    void chat
+      .command<unknown>(`/conversations/${chat.selected}/receipts`, undefined, 'GET')
+      .then((v) => {
+        if (current && alive.current) setReceipts(parseReceipts(v));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [chat.selected, seenByRoom, lastOwnSequence, chat.receiptSync]);
   const selectedPeerId = chat.members.find((m) => m.userId !== data.me.id)?.userId;
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
   const names = conversationParticipantNames(conversation, data.people, chat.members);
+  const ownReceipt = receiptLabel(
+    messageReceipt(receipts, lastOwnSequence),
+    conversation?.kind,
+    (id) => names[id] ?? 'Participant',
+  );
   const picturedMessage =
     picture &&
     (chat.messages.find((m) => m.id === picture.messageId) ??
@@ -937,6 +988,11 @@ function ConnectView({
                               <p className="connect-message-body">{messageText(m)}</p>
                             )}
                             {attachments(m)}
+                            {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
+                              <p className="connect-receipt" aria-live="polite">
+                                {ownReceipt}
+                              </p>
+                            )}
                             {!m.removed && (
                               <div className="connect-message-actions">
                                 <Button disabled={disabled} onClick={() => chooseReply(m)}>
@@ -1157,6 +1213,12 @@ function ConnectView({
               data={data}
               command={chat.command}
             />
+            {conversation.kind !== 'channel' && !conversation.public && (
+              <ReceiptSettings
+                command={chat.command}
+                limited={!seenByEligible(conversation, chat.members.length)}
+              />
+            )}
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>

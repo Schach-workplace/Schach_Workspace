@@ -218,6 +218,11 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 		}
 		for i := range members {
 			id := members[i].UserID
+			if id != a.UserID {
+				// T017.03: another member's read position is a receipt. It is
+				// shown only through the gated receipts endpoint.
+				members[i].ReadSequence = 0
+			}
 			if user := a.companyUsers[id]; a.activeCompanyUsers[id] && !user.Suspended {
 				members[i].DisplayName = user.Name
 			}
@@ -380,6 +385,7 @@ func (s *Server) communicationRoutes() {
 	s.route("GET /api/companies/{cid}/conversations/{id}/work-actions", s.listCommunicationActions)
 	s.messageRoutes()
 	s.dailyCommunicationRoutes()
+	s.receiptRoutes()
 	s.communicationControlRoutes()
 	s.mediaRoutes()
 	s.deviceRoutes()
