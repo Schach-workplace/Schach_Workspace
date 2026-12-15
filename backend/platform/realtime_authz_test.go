@@ -164,7 +164,12 @@ func TestRealtimePublicRoomNonMemberFollowsCompanyAccess(t *testing.T) {
 	f := realtimeFixture(t, slowRevalidation)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid}, "group")
+	// Public rooms are channels (a schema constraint on PostgreSQL).
+	st, created, w := req(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations", map[string]any{"title": "Company news", "kind": "channel", "public": true, "participantIds": []string{f.owner, f.uid}}, f.oc.c)
+	if st != 200 {
+		t.Fatalf("channel %d %s", st, w.Body.String())
+	}
+	room := created["id"].(string)
 	setPublic := func(public bool) {
 		t.Helper()
 		if e := f.s.db.Model(&Conversation{}).Where("id = ?", room).Update("public", public).Error; e != nil {
