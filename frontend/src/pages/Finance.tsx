@@ -64,6 +64,7 @@ import {
   financeManager,
 } from '../components/FinanceForms';
 import FinanceDetail from '../components/FinanceDetail';
+import { detailedLedgerCsv } from '../../../shared/finance/ledgerCsv';
 import './Finance.css';
 
 function fiscalLabel(year: number, startMonth: number) {
@@ -92,62 +93,6 @@ function AmountBar({
       />
     </div>
   );
-}
-
-function exportExpenses(expenses: Expense[], data: WorkspaceData) {
-  const cell = (value: unknown) => {
-    let text = String(value ?? '');
-    if (/^[\s\u0000-\u001f]*[=+@-]/.test(text) || /^[\t\r]/.test(text)) text = `'${text}`;
-    return `"${text.replace(/"/g, '""')}"`;
-  };
-  return [
-    [
-      'Expense code',
-      'Title',
-      'Vendor / payee',
-      'Invoice / bill number',
-      'Department',
-      'Category',
-      'Expense date',
-      'Currency',
-      'Amount',
-      'Status',
-      'Created by',
-      'Project',
-      'Task',
-      'Payment date',
-      'Payment method',
-      'Payment reference',
-      'Business purpose',
-      'Receipt exception',
-      'Approval note',
-      'Budget override reason',
-    ],
-    ...expenses.map((expense) => [
-      expense.code,
-      expense.title,
-      expense.vendor,
-      expense.invoiceNumber,
-      departmentName(data, expense.departmentId),
-      data.expenseCategories.find((category) => category.id === expense.categoryId)?.name || '',
-      expense.expenseDate,
-      expense.currency,
-      (expense.amountMinor / 100).toFixed(2),
-      expenseStatusLabels[expense.status],
-      personName(data, expense.createdBy),
-      data.projects.find((project) => project.id === expense.projectId)?.name || '',
-      data.tasks.find((task) => task.id === expense.taskId)?.code || '',
-      expense.paidDate,
-      expense.paymentMethod,
-      expense.paymentReference,
-      expense.description,
-      expense.receiptExceptionReason,
-      expense.reviewNote,
-      expense.budgetOverrideReason,
-    ]),
-  ]
-    .map((row) => row.map(cell).join(','))
-    .join('\r\n');
 }
 
 export function FinancePage({
@@ -927,7 +872,7 @@ export function FinancePage({
             onClick={() => {
               downloadText(
                 `schach-expenses-${range.startDate}-to-${range.endDate}.csv`,
-                exportExpenses(filtered, data),
+                detailedLedgerCsv(filtered, data),
               );
               store.notify(`Exported ${filtered.length} expenses matching the current filters.`);
             }}

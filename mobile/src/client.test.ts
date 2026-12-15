@@ -19,6 +19,28 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 describe("native authorization boundary", () => {
+  it("exports exact statement CSV bytes and rejects incomplete or unauthorized copies", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    const csv = "recordOrdinal,reference\n1,particulars\n";
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(csv, {
+        headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Length": String(csv.length) },
+      }))
+      .mockResolvedValueOnce(new Response(csv, {
+        headers: { "Content-Type": "text/csv", "Content-Length": String(csv.length + 1) },
+      }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(new TextDecoder().decode(await c.requestStatementCsv("co", "stmt"))).toBe(csv);
+    expect(fetch.mock.calls[0][0]).toBe("https://workspace.example.in/api/companies/co/finance/statement-imports/stmt/export");
+    expect(fetch.mock.calls[0][1].headers).toMatchObject({ Accept: "text/csv", Authorization: "Bearer test-bearer" });
+    await expect(c.requestStatementCsv("co", "stmt")).rejects.toThrow("incomplete");
+    await expect(c.requestStatementCsv("co", "stmt")).rejects.toMatchObject({ status: 403 });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(403);
+  });
   it("keeps Expo Go on the chosen test server even when a production session was saved", async () => {
     const local = "http://192.168.1.9:8080";
     const previous = "https://workspace.example.in";

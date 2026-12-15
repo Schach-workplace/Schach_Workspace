@@ -1,4 +1,6 @@
 import FinanceExport from "./FinanceExport";
+import FilteredLedgerExport from "./FilteredLedgerExport";
+import { filterLedger } from "./ledgerFilters";
 import { useState, type ReactNode } from "react";
 import { FlatList } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
@@ -41,6 +43,7 @@ export default function FinanceScreen({ headerSupplement }: { headerSupplement?:
 function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
   const w = useWorkspace();
   const [exporting, setExporting] = useState(false);
+  const [exportingLedger, setExportingLedger] = useState(false);
   const [create, setCreate] = useState(false);
   const [status, setStatus] = useState("all");
   const [manage, setManage] = useState(false);
@@ -77,20 +80,11 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
   )
     .sort()
     .reverse();
-  const term = search.trim().toLowerCase();
-  const rows = viewExpenses.filter(
-    (e) =>
-      (status === "all" || e.status === status) &&
-      (!year || fiscalYear(e.expenseDate) === year) &&
-      (!effectiveDepartment || e.departmentId === effectiveDepartment) &&
-      (!category || e.categoryId === category) &&
-      (!project || e.projectId === project) &&
-      (!creator || e.createdBy === creator) &&
-      (!term ||
-        [e.title, e.code, e.description, e.vendor, e.invoiceNumber].some((value) =>
-          value?.toLowerCase().includes(term),
-        )),
-  );
+  const userId = w.session?.user.id ?? "";
+  const ledgerFilters = {
+    personal, status, year, department: effectiveDepartment, category, project, creator, search,
+  };
+  const rows = filterLedger(expenses, ledgerFilters, userId, fiscalMonth);
   const manageAllowed = !!allowed && canManageFinance(w.work?.me.role ?? "");
   const activeFilters = [year, department, category, project, creator].filter(Boolean).length;
   const projects = (w.work?.projects ?? [])
@@ -281,6 +275,11 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
                       disabled={!rows.length}
                       onPress={() => setExporting(true)}
                     />
+                    <Action
+                      title="Export detailed ledger CSV"
+                      disabled={!rows.length}
+                      onPress={() => setExportingLedger(true)}
+                    />
                   </Box>
                 </Surface>
                 <SectionHeading title="Expenses" />
@@ -327,6 +326,16 @@ function FinanceView({ headerSupplement }: { headerSupplement?: ReactNode }) {
           key={w.company + ":" + w.session?.user.id + ":" + w.policyEpoch}
           expenses={rows}
           onClose={() => setExporting(false)}
+        />
+      )}
+      {exportingLedger && allowed && w.work && (
+        <FilteredLedgerExport
+          key={JSON.stringify(ledgerFilters)}
+          work={w.work}
+          rows={rows}
+          filters={ledgerFilters}
+          userId={userId}
+          onClose={() => setExportingLedger(false)}
         />
       )}
       {history && allowed && (

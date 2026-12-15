@@ -12,6 +12,7 @@ import type {
 } from "../../shared/finance/assistanceIntent";
 import { formatExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
+import StatementFileExport from "./StatementFileExport";
 function RowDecision({
   item,
   expenses,
@@ -232,6 +233,9 @@ export default function FinanceReconciliation({
   );
   const chosen = q.data?.items.find((i) => i.row.id === selected);
   const active = q.data?.allocations.find((a) => a.id === allocation);
+  const statement = list.ready && q.ready && w.foreground
+    ? list.data?.items.find((item) => item.id === importId)
+    : undefined;
   return (
     <Sheet title="Statement reconciliation" onClose={onClose} scroll={false}>
       <FlatList
@@ -264,6 +268,13 @@ export default function FinanceReconciliation({
                 onPress={() => setImport(i.id)}
               />
             ))}
+            {statement && (
+              <StatementFileExport
+                key={JSON.stringify([w.company, w.policyEpoch, statement.id, statement.version])}
+                company={w.company}
+                statement={statement}
+              />
+            )}
             {["all", "unmatched", "matched", "dismissed"].map((s) => (
               <Action
                 key={s}

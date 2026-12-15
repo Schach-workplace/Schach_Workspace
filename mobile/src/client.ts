@@ -172,6 +172,18 @@ export class NativeClient {
   async request<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     return this.send<T>(path, method, body, false, signal);
   }
+  async requestStatementCsv(company: string, importId: string) {
+    const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
+    return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      const size = Number(response.headers.get("Content-Length"));
+      if (type !== "text/csv" || !Number.isInteger(size) || size < 1 || size > 16 * 1024 * 1024)
+        throw Error("The server returned an invalid or oversized statement file.");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length !== size) throw Error("The statement download was incomplete.");
+      return bytes;
+    });
+  }
   async requestReportQuestion<T>(
     companyId: string,
     endpoint:
@@ -258,6 +270,7 @@ export class NativeClient {
     body?: unknown,
     contextual = false,
     signal?: AbortSignal,
+    readCsv?: (response: Response) => Promise<T>,
   ): Promise<T> {
     const current = this.generation;
     const abort = new AbortController();
@@ -272,7 +285,7 @@ export class NativeClient {
           method,
           signal: abort.signal,
           headers: {
-            Accept: "application/json",
+            Accept: readCsv ? "text/csv" : "application/json",
             ...(this.token ? { Authorization: "Bearer " + this.token } : {}),
             ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
           },
@@ -282,7 +295,9 @@ export class NativeClient {
         if (abort.signal.aborted) throw error;
         throw new NativeApiError(0, "network", companyNetworkMessage);
       }
-      const value = await response.json().catch(() => ({}));
+      const value = response.ok && readCsv
+        ? await readCsv(response)
+        : await response.json().catch(() => ({}));
       if (current !== this.generation)
         throw new Error("Account or company changed. Refresh current access.");
       if (abort.signal.aborted) throw Error("Request was cancelled.");
