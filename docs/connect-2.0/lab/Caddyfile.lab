@@ -1,0 +1,19 @@
+# Connect 2.0 lab reverse proxy (T005.01). Lab only — not production.
+# Certificates come from a locally trusted CA (mkcert); Caddy does no ACME
+# for these sites because each one names its certificate files explicitly.
+# The certificate must list both LAB_HOST_NAME and LAB_HOST_IP as SANs.
+#
+# Mounted by docs/connect-2.0/lab/compose.lab.yaml at /etc/caddy/Caddyfile.
+# Caddy keeps Host and Origin, adds X-Forwarded-For, upgrades WebSockets
+# (chat stream and the call transport at /api/companies/*/calls/*/transport)
+# and redirects plain HTTP to HTTPS automatically.
+
+{$LAB_HOST_NAME}, {$LAB_HOST_IP} {
+	tls /certs/lab.pem /certs/lab-key.pem
+	encode zstd gzip
+	# The app accepts media up to COMMUNICATION_MEDIA_LIMIT_BYTES (25 MiB by default).
+	request_body {
+		max_size 30MB
+	}
+	reverse_proxy app:8080
+}

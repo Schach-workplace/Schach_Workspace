@@ -1,0 +1,45 @@
+# Connect 2.0 lab overlay (T005.01/.02): trusted HTTPS in front of the app and
+# provider credentials mounted read-only. Lab only — use compose.production.yaml
+# and docs/deploy/SERVER_DEPLOYMENT.md for a real deployment.
+#
+# Run from the repository root (paths below are relative to the first -f file):
+#   docker compose --env-file deploy/lab.env \
+#     -f compose.yaml -f deploy/compose.livekit.yaml \
+#     -f docs/connect-2.0/lab/compose.lab.yaml up -d --build
+#
+# Ignored, never committed: deploy/lab.env, deploy/lab-certs/, deploy/lab-secrets/,
+# deploy/livekit.yaml. See docs/connect-2.0/lab/README.md.
+services:
+  app:
+    environment:
+      SECURE_COOKIES: "true"
+      ALLOWED_ORIGINS: https://${LAB_HOST_NAME:?Set LAB_HOST_NAME},https://${LAB_HOST_IP:?Set LAB_HOST_IP}
+      PUBLIC_BASE_URL: https://${LAB_HOST_NAME:?Set LAB_HOST_NAME}
+      # Caddy reaches the app over the Compose bridge network.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+      # Paths are inside the container; files live in deploy/lab-secrets/.
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
+      APNS_AUTH_KEY_FILE: ${APNS_AUTH_KEY_FILE:-}
+      APNS_KEY_ID: ${APNS_KEY_ID:-}
+      APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APNS_BUNDLE_ID: ${APNS_BUNDLE_ID:-}
+      APNS_SANDBOX: ${APNS_SANDBOX:-true}
+    volumes:
+      - ./deploy/lab-secrets:/run/lab-secrets:ro
+  caddy:
+    image: caddy:2-alpine
+    depends_on:
+      - app
+    environment:
+      LAB_HOST_NAME: ${LAB_HOST_NAME:?Set LAB_HOST_NAME}
+      LAB_HOST_IP: ${LAB_HOST_IP:?Set LAB_HOST_IP}
+    volumes:
+      - ./docs/connect-2.0/lab/Caddyfile.lab:/etc/caddy/Caddyfile:ro
+      - ./deploy/lab-certs:/certs:ro
+      - caddy_data:/data
+    ports:
+      - "443:443/tcp"
+      - "80:80/tcp"
+    restart: unless-stopped
+volumes:
+  caddy_data:
