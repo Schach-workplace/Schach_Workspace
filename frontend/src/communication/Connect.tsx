@@ -17,6 +17,18 @@ import {
 } from '../../../shared/communication/media';
 import { scrollingTowardOlderMessages } from '../../../shared/communication/history';
 import {
+  applyAttention,
+  includeInUnreadFilter,
+  loadAttention,
+  threadFromPage,
+  threadPath,
+  withOlderReplies,
+  type AttentionSummary,
+  type ThreadPage,
+  type ThreadView,
+} from '../../../shared/communication/pagination';
+import ThreadReplies from './ThreadReplies';
+import {
   conversationDisplayName,
   conversationParticipantNames,
 } from '../../../shared/communication/identity';
@@ -151,7 +163,7 @@ function ConnectView({
   const [conversion, setConversion] = useState<Message | null>(null);
   const [workSource, setWorkSource] = useState<Message | null>(null);
   const [structured, setStructured] = useState<Message | null>(null);
-  const [thread, setThread] = useState<{ root: Message; messages: Message[] } | null>(null);
+  const [thread, setThread] = useState<ThreadView<Message> | null>(null);
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [attachmentConversation, setAttachmentConversation] = useState('');
   const [attachmentTransfer, setAttachmentTransfer] = useState<AttachmentTransfer | null>(null);
@@ -160,7 +172,8 @@ function ConnectView({
   const [remind, setRemind] = useState<Message | null>(null);
   const [remove, setRemove] = useState<Message | null>(null);
   const [exporting, setExporting] = useState(false);
-  const [attention, setAttention] = useState<Record<string, number>>({});
+  // A missing key means the unread count is unknown, never zero.
+  const [attention, setAttention] = useState<Record<string, AttentionSummary>>({});
   const historyRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const anchor = useRef<{ id: string; offset: number } | null>(null);
@@ -278,14 +291,14 @@ function ConnectView({
       return;
     }
     void chat
-      .command<{ root: Message; messages: Message[] }>(
+      .command<ThreadPage<Message>>(
         `/conversations/${chat.selected}/messages/${target.messageId}/thread`,
         undefined,
         'GET',
       )
       .then((v) => {
         if (alive.current && request === targetRequest.current) {
-          setThread(v);
+          setThread(threadFromPage(v));
           onTarget(null);
         }
       })
@@ -337,37 +350,49 @@ function ConnectView({
       viewport.removeEventListener('scroll', resize);
     };
   }, []);
+  const attentionRun = useRef(0);
+  const attentionIds = chat.conversations.map((c) => c.id).join(',');
   const refreshAttention = useEffectEvent(() => {
-    void chat
-      .command<{ conversations: { conversationId: string; unread: number }[] }>(
-        '/communication/attention',
-        undefined,
-        'GET',
-      )
-      .then((v) => {
-        if (alive.current)
-          setAttention(
-            Object.fromEntries(v.conversations.map((c) => [c.conversationId, c.unread])),
-          );
-      })
-      .catch(() => {});
+    // Scoped batches cover every loaded room; the unscoped summary stops at 100.
+    const run = ++attentionRun.current;
+    const ids = chat.conversations.map((c) => c.id);
+    void loadAttention(
+      ids,
+      (conversationIds) =>
+        chat.command<{ conversations: AttentionSummary[] }>(
+          `/communication/attention?conversationIds=${conversationIds}`,
+          undefined,
+          'GET',
+        ),
+      () => !alive.current || run !== attentionRun.current,
+    ).then((result) => {
+      if (alive.current && run === attentionRun.current)
+        setAttention((previous) => applyAttention(previous, ids, result));
+    });
   });
   useEffect(() => {
     if (workspace.mode !== 'api') return;
     refreshAttention();
     const timer = setInterval(() => refreshAttention(), 15000);
     return () => clearInterval(timer);
-  }, []);
+  }, [attentionIds]);
   const refreshThread = useEffectEvent(() => {
     if (thread && conversation)
       void chat
-        .command<{ root: Message; messages: Message[] }>(
+        .command<ThreadPage<Message>>(
           `/conversations/${chat.selected}/messages/${thread.root.id}/thread`,
           undefined,
           'GET',
         )
         .then((v) => {
-          if (alive.current) setThread(v.root.removed ? null : v);
+          if (alive.current)
+            setThread((current) =>
+              current?.root.id !== v.root.id
+                ? current
+                : v.root.removed
+                  ? null
+                  : threadFromPage(v, current),
+            );
         })
         .catch(() => {
           if (alive.current) setThread(null);
@@ -475,7 +500,7 @@ function ConnectView({
     (c) =>
       label(c).toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
       (filter === 'all' ||
-        (filter === 'unread' && (attention[c.id] ?? 0) > 0) ||
+        (filter === 'unread' && includeInUnreadFilter(attention[c.id]?.unread)) ||
         (filter === 'channels' && c.kind === 'channel') ||
         (filter === 'chats' && c.kind !== 'channel')),
   );
@@ -492,15 +517,38 @@ function ConnectView({
     const request = ++targetRequest.current;
     pendingSource.current = m.replyToId || m.id;
     try {
-      const result = await chat.command<{ root: Message; messages: Message[] }>(
+      const result = await chat.command<ThreadPage<Message>>(
         `/conversations/${chat.selected}/messages/${m.replyToId || m.id}/thread`,
         undefined,
         'GET',
       );
       if (alive.current && request === targetRequest.current && !result.root.removed)
-        setThread(result);
+        setThread(threadFromPage(result));
     } catch (e) {
       if (alive.current && request === targetRequest.current) setError((e as Error).message);
+    }
+  }
+  async function loadOlderReplies() {
+    const view = thread;
+    if (!view?.hasOlder) return;
+    const same = (current: ThreadView<Message> | null) =>
+      current?.root.id === view.root.id && current.olderCursor === view.olderCursor;
+    try {
+      const page = await chat.command<ThreadPage<Message>>(
+        `/conversations/${chat.selected}${threadPath(view.root.id, view.olderCursor)}`,
+        undefined,
+        'GET',
+      );
+      if (alive.current)
+        setThread((current) =>
+          current && same(current) ? withOlderReplies(current, page) : current,
+        );
+    } catch (e) {
+      if (!alive.current) return;
+      setError((e as Error).message);
+      // A stale cursor or revoked room must not leave earlier rows on screen.
+      if ([403, 404, 409].includes((e as { status?: number }).status ?? 0))
+        setThread((current) => (same(current) ? null : current));
     }
   }
   if (workspace.mode === 'demo')
@@ -579,9 +627,12 @@ function ConnectView({
                           : 'Private group'}
                 </small>
               </span>
-              {(attention[c.id] ?? 0) > 0 && (
-                <span className="connect-unread" aria-label={`${attention[c.id]} unread messages`}>
-                  {attention[c.id]}
+              {(attention[c.id]?.unread ?? 0) > 0 && (
+                <span
+                  className="connect-unread"
+                  aria-label={`${attention[c.id]!.unread} unread messages`}
+                >
+                  {attention[c.id]!.unread}
                 </span>
               )}
             </Button>
@@ -1184,16 +1235,26 @@ function ConnectView({
           <div className="connect-dialog-body connect-thread">
             {messageText(thread.root) && <blockquote>{messageText(thread.root)}</blockquote>}
             {attachments(thread.root)}
-            {thread.messages.map((m) => {
-              const own = m.senderId === data.me.id;
-              return (
-                <article key={m.id} className={own ? 'connect-thread-own' : undefined}>
-                  <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
-                  {messageText(m) && <p>{messageText(m)}</p>}
-                  {attachments(m)}
-                </article>
-              );
-            })}
+            <ThreadReplies
+              messages={thread.messages}
+              hasOlder={thread.hasOlder}
+              loadOlder={loadOlderReplies}
+            >
+              {(m) => {
+                const own = m.senderId === data.me.id;
+                return (
+                  <article
+                    key={m.id}
+                    data-thread-reply-id={m.id}
+                    className={own ? 'connect-thread-own' : undefined}
+                  >
+                    <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
+                    {messageText(m) && <p>{messageText(m)}</p>}
+                    {attachments(m)}
+                  </article>
+                );
+              }}
+            </ThreadReplies>
             {!thread.messages.length && (
               <p className="connect-hint">
                 No replies yet. Keep this discussion together with a thread reply.

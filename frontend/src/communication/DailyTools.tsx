@@ -68,8 +68,10 @@ export default function DailyTools({
     return () => clearInterval(timer);
   }, [mode]);
   useEffect(() => {
+    if (!conversation) return;
+    // Scope the summary to this room; the unscoped list stops at 100 rooms.
     void command<{ conversations: { conversationId: string; unread: number }[] }>(
-      '/communication/attention',
+      `/communication/attention?conversationIds=${encodeURIComponent(conversation)}`,
       undefined,
       'GET',
     )
@@ -78,7 +80,8 @@ export default function DailyTools({
       )
       .catch(() => {});
   }, [conversation]);
-  const unread = conversation ? (attention[conversation] ?? 0) : 0;
+  // Undefined means unknown: show no count rather than a misleading zero.
+  const unread: number | undefined = conversation ? attention[conversation] : undefined;
   return (
     <section className="connect-daily" aria-label="Find and save communication">
       <FieldGroup
@@ -141,7 +144,7 @@ export default function DailyTools({
           <BarChart3 size={14} aria-hidden="true" />
           Published work briefing
         </Button>
-        {conversation && (
+        {conversation && unread !== undefined && (
           <Badge className={'pill ' + (unread ? 'pill-orange' : 'pill-slate')}>
             {unread} unread here
           </Badge>

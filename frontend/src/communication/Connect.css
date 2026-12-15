@@ -1022,6 +1022,9 @@
   font-size: 12px;
   line-height: 1.7;
 }
+.connect-thread-replies {
+  display: contents;
+}
 .connect-thread article {
   align-self: flex-start;
   max-width: 85%;
