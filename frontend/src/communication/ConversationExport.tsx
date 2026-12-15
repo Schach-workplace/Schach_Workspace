@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '../components/UI';
+import { businessKey } from '../data/businessAttempts';
 import { chatMediaBody } from '../../../shared/communication/media';
 import {
   EXPORT_SELECTION_LIMIT,
@@ -74,7 +75,7 @@ export default function ConversationExport({
   async function submit() {
     if (!ready || active.current) return;
     active.current = true;
-    const key = frozenExportRetryKey(frozen, fingerprint, () => crypto.randomUUID());
+    const key = frozenExportRetryKey(frozen, fingerprint, businessKey);
     setFrozen(key);
     setBusy(true);
     setError('');
