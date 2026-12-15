@@ -56,7 +56,7 @@ The gateway frame carries only counters: `{"v":2,"type":"sync","readRevision":n,
 | Member's read before the viewer's history window | Reported as 0, including `from − 1` ("everything before your window"). Values above the room head are capped at the head. Before review fix `c102fb9` the value `from − 1` was exposed. `TestReceiptSeenByClampsToTheViewersHistoryWindow` covers this. |
 | Delivered | `max(read, applied of any device in the member's current epoch)`. Devices from a previous epoch do not count. |
 | Revoked member (left or removed) | Not listed. After a rejoin, device rows from the old epoch do not count. |
-| Public room (non-channel) | Treated like a channel (`reason:"channel"`), and peers are not told. The API creates only public channels, so `TestReceiptSeenByDisabledInPublicNonChannelRoom` sets the flag directly. Web and mobile hide the receipt setting in public rooms. |
+| Public room (non-channel) | Treated like a channel (`reason:"channel"`), and peers are not told. Such a room cannot normally exist: the API refuses to create one, and on PostgreSQL migration 3's `CHECK (NOT public OR kind = 'channel')` rejects it. `TestReceiptSeenByDisabledInPublicNonChannelRoom` asserts the API refusal and, on PostgreSQL, the check violation. On SQLite, which has no check, it asserts the seen-by rule. Web and mobile hide the receipt setting in public rooms. |
 | Hidden by opt-out | `hidden` counts the other participants left out by their opt-out. Clients say "Seen by everyone" only when `hidden` is 0. A missing value counts as unknown, so clients list names instead. |
 | Admins | A company admin who is not in a private DM or group gets 404 when reading its receipts and when writing receipts for it (`TestReceiptsDenyNonMemberAdmin`). No endpoint reads another user's preference. |
 | Guests | Guests do not exist yet. Their exclusion moves forward to T037 and T052, recorded in the T002 addendum dated 2026-12-16. |
@@ -167,6 +167,12 @@ Runs:
   - The `hidden` count, with "everyone" claimed only when no one is hidden (shared case).
   - A rejected receipt drops only the values it carried (shared case).
   - Web hides the receipt setting in public rooms (`ConnectReceipts.test.tsx`).
+- `afab7f3`: dated notes in ADR-002, 03_CONTRACTS and the T002 addendum. The public-group test is now dialect-aware.
+- Results after the review fixes:
+  - Go full suite on SQLite (at `cf55acd`): `go vet` clean. The only failure is the known `TestIntelligenceVoiceBoundsAndCleanup` (`platform` 478.1 s).
+  - PostgreSQL 18: the new tests plus the two concurrency tests, run 3 times each, all pass (the public-group test after `afab7f3`).
+  - Broad PostgreSQL run: 197 passed, 0 failed, 7 skipped (`ok … platform 273.4 s`).
+  - Web: tsc clean, 122 files and 693 tests passed. Mobile: tsc clean, 105 files and 787 tests passed.
 - Deferred, not fixed: `detectUserChanges` scans every connected user on each pass, and web delivery uses the "Web call device" registration.
 
 ## Pending lab items (not run)
