@@ -149,7 +149,7 @@ In the isolated browser fixture, the Founder created and edited a company, confi
 
 ### Selected message export and mentor review
 
-Mobile now lets conversation owners select eligible loaded messages, enter a purpose and confirm the independent copy before opening the system share sheet. The server checks the reviewed revisions and reuses the audit on retry. The existing website export still downloaded its authorized page in the browser fixture. A separate three-role website check confirmed that a mentor could publish feedback, the employee could reopen it, and an unassigned executive could not see the plan. Keep both M05 packages in progress until the native and recovery cases pass. [Test evidence](workplace-mobile-audit/gates.md#message-export-and-mentor-review-follow-up)
+Mobile now lets conversation owners select eligible loaded messages, enter a purpose and confirm the independent copy before opening the system share sheet. The server checks the reviewed revisions and reuses the audit on retry. On the Moto, the Android share sheet displayed the expected filename and the audit matched the one selected message. The website downloaded its authorized page in the same fixture. A separate three-role website check confirmed that a mentor could publish feedback, the employee could reopen it, and an unassigned executive could not see the plan. Both M05 packages remain in progress pending the remaining native and recovery cases. [Test evidence](workplace-mobile-audit/gates.md#message-export-and-mentor-review-follow-up)
 
 ## Evidence and method
 
