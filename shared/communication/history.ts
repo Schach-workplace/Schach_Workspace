@@ -28,10 +28,69 @@ interface Event {
   kind: string;
   messageId: string;
 }
-interface Events {
+interface Events<M = HistoryMessage> {
   events: Event[];
   cursor: string;
   hasMore: boolean;
+  /** T016: current authorized rows of the messages this page changed (servers with ?include=messages). */
+  messages?: M[];
+}
+/** Message events whose source row a replay page resolves. */
+const SOURCE_KINDS = [
+  "message_created",
+  "message_edited",
+  "message_removed",
+  "content_expired",
+];
+/**
+ * T016.04: 409 refetch_required reasons that only invalidate the replay
+ * position (expiry, unknown gap, too far behind, key rotation). The engine
+ * answers them itself with a snapshot of the newest page and a reset. Any
+ * other refetch_required (another scope, session, access or membership epoch,
+ * room policy, or an older server without a reason) is an authorization
+ * boundary for the caller to handle.
+ */
+export const POSITION_SNAPSHOT_REASONS: readonly string[] = [
+  "cursor_invalid",
+  "cursor_expired",
+  "history_gap",
+  "replay_window_exceeded",
+  "cursor_missing",
+];
+interface ReplayErrorShape {
+  status?: number;
+  code?: string;
+  reason?: string;
+}
+/** A definitive "snapshot required" answer (409 refetch_required). */
+export function isSnapshotRequired(e: unknown): boolean {
+  const x = e as ReplayErrorShape | null;
+  return !!x && x.status === 409 && x.code === "refetch_required";
+}
+/** Snapshot required only because of the replay position, not authorization. */
+export function isPositionSnapshot(e: unknown): boolean {
+  return (
+    isSnapshotRequired(e) &&
+    POSITION_SNAPSHOT_REASONS.includes((e as ReplayErrorShape).reason ?? "")
+  );
+}
+/**
+ * T016.03: the applied checkpoint of a conversation: the canonical window the
+ * client merged and the cursors that resume it. Kept only in process memory,
+ * scoped by server, company, user and room, and cleared with drafts (logout,
+ * company switch, access boundary).
+ */
+export interface HistoryCheckpoint<M extends HistoryMessage = HistoryMessage> {
+  messages: M[];
+  eventsCursor: string;
+  olderCursor: string;
+  hasMore: boolean;
+}
+/** Checkpoints above this many rows are not kept (memory bound). */
+export const MAX_CHECKPOINT_MESSAGES = 1000;
+export interface HistoryOptions {
+  /** Ask the server to resolve changed messages with each replay page. */
+  resolveSources?: boolean;
 }
 export class MissingSourceError extends Error {
   readonly contextualSource = true;
@@ -50,6 +109,17 @@ export async function authorizedSource<T>(
     throw new MissingSourceError("Message is no longer available.");
   }
 }
+/**
+ * T016.02: merge by ID and revision. A higher revision wins; at an equal
+ * revision a tombstone wins and a live row refreshes its projection. A
+ * tombstone (removal or expiry, terminal on the server) is never resurrected
+ * by a live row, whatever its revision. Merging is idempotent and the result
+ * does not depend on the order in which pages arrive.
+ */
+export function supersedes<M extends HistoryMessage>(prior: M, next: M) {
+  if (prior.removed) return next.removed && next.revision >= prior.revision;
+  return next.revision >= prior.revision;
+}
 export function mergeMessages<M extends HistoryMessage>(
   old: M[],
   next: M[],
@@ -57,14 +127,24 @@ export function mergeMessages<M extends HistoryMessage>(
   const rows = new Map(old.map((m) => [m.id, m]));
   for (const m of next) {
     const prior = rows.get(m.id);
-    if (
-      !prior ||
-      m.revision > prior.revision ||
-      (m.revision === prior.revision && (!prior.removed || m.removed))
-    )
-      rows.set(m.id, m);
+    if (!prior || supersedes(prior, m)) rows.set(m.id, m);
   }
   return [...rows.values()].sort((a, b) => a.sequence - b.sequence);
+}
+/** A removed row: no content, never a reply source. */
+function tombstone<M extends HistoryMessage>(m: M, bump = 0): M {
+  return {
+    ...m,
+    revision: m.revision + bump,
+    removed: true,
+    body: "",
+    replyToId: "",
+    mediaIds: [],
+    images: [],
+    recordings: [],
+    mentionIds: [],
+    mentionAll: false,
+  };
 }
 export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
   messages: M[] = [];
@@ -78,6 +158,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
   constructor(
     private get: <T = any>(path: string) => Promise<T>,
     private changed: (ids: string[], created?: ReadonlySet<string>) => void,
+    private options: HistoryOptions = {},
   ) {}
   private run(action: () => Promise<void>) {
     const p = this.lane
@@ -134,6 +215,60 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
       await this.drain();
     });
   }
+  /** The applied checkpoint, or null when there is none worth keeping. */
+  checkpoint(): HistoryCheckpoint<M> | null {
+    if (
+      !this.alive ||
+      !this.eventsCursor ||
+      this.messages.length > MAX_CHECKPOINT_MESSAGES
+    )
+      return null;
+    return {
+      messages: this.messages,
+      eventsCursor: this.eventsCursor,
+      olderCursor: this.olderCursor,
+      hasMore: this.hasMore,
+    };
+  }
+  /**
+   * Resume from an applied checkpoint: show it, then replay from its cursor.
+   * The server re-authorizes and re-validates the cursor; a position-only
+   * rejection becomes a snapshot here, any other rejection reaches the caller.
+   */
+  resume(checkpoint: HistoryCheckpoint<M>) {
+    return this.run(async () => {
+      if (!checkpoint.eventsCursor) return;
+      this.olderCursor = checkpoint.olderCursor;
+      this.hasMore = checkpoint.hasMore;
+      this.eventsCursor = checkpoint.eventsCursor;
+      this.publish(mergeMessages([], checkpoint.messages));
+      await this.drain();
+    });
+  }
+  /**
+   * T016.04: snapshot and reset. Replace the window with the newest
+   * authorized page and its cursors; report every row that changed or left.
+   */
+  private async snapshot() {
+    const head = await this.get<Page<M>>("/messages");
+    if (!this.alive) return;
+    const fresh = new Map(head.messages.map((m) => [m.id, m]));
+    const ids = [
+      ...this.messages
+        .filter((old) => {
+          const m = fresh.get(old.id);
+          return !m || m.revision !== old.revision || m.removed !== old.removed;
+        })
+        .map((m) => m.id),
+      ...head.messages
+        .filter((m) => !this.messages.some((old) => old.id === m.id))
+        .map((m) => m.id),
+    ];
+    this.olderCursor = head.cursor;
+    this.hasMore = head.hasMore;
+    this.eventsCursor = head.eventsCursor ?? "";
+    this.publish(mergeMessages([], head.messages), ids);
+  }
   sync() {
     if (this.syncing) return this.syncing;
     const p = this.run(() => this.drain());
@@ -147,24 +282,29 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
   }
   private async drain() {
     if (!this.eventsCursor) return;
-    let page: Events;
+    let page: Events<M>;
+    let snapshots = 0;
     do {
-      page = await this.get<Events>(
-        "/sync?cursor=" + encodeURIComponent(this.eventsCursor),
-      );
+      try {
+        page = await this.get<Events<M>>(
+          "/sync?cursor=" +
+            encodeURIComponent(this.eventsCursor) +
+            (this.options.resolveSources ? "&include=messages" : ""),
+        );
+      } catch (e) {
+        // Expired or gapped position: never a partial page. Load the newest
+        // authorized snapshot once and continue from its cursor.
+        if (!isPositionSnapshot(e) || snapshots++ > 0) throw e;
+        await this.snapshot();
+        if (!this.alive || !this.eventsCursor) return;
+        page = { events: [], cursor: this.eventsCursor, hasMore: true };
+        continue;
+      }
       if (!this.alive) return;
       const changes = new Map<string, string>();
       let reconcile = false;
       for (const e of page.events) {
-        if (
-          e.messageId &&
-          [
-            "message_created",
-            "message_edited",
-            "message_removed",
-            "content_expired",
-          ].includes(e.kind)
-        ) {
+        if (e.messageId && SOURCE_KINDS.includes(e.kind)) {
           const prior = changes.get(e.messageId);
           if (
             !["message_removed", "content_expired"].includes(prior ?? "") &&
@@ -214,28 +354,34 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
         this.publish(
           this.messages.map((m) =>
             removed.has(m.id)
-              ? {
-                  ...m,
-                  revision:
-                    m.revision +
-                    (!m.removed && changes.get(m.id) === "message_removed"
-                      ? 1
-                      : 0),
-                  removed: true,
-                  body: "",
-                  replyToId: "",
-                  mediaIds: [],
-                  images: [],
-                  recordings: [],
-                  mentionIds: [],
-                  mentionAll: false,
-                }
+              ? tombstone(
+                  m,
+                  !m.removed && changes.get(m.id) === "message_removed" ? 1 : 0,
+                )
               : m,
           ),
           [...removed],
         );
       const roots: M[] = [];
-      for (const id of changes.keys()) {
+      // T016.01: a current server resolves every changed source in the page
+      // itself (one batch); older servers need one thread read per message.
+      const resolved = Array.isArray(page.messages)
+        ? new Map(page.messages.map((m) => [m.id, m]))
+        : null;
+      if (resolved)
+        for (const id of changes.keys()) {
+          const source = resolved.get(id);
+          if (source) roots.push(source);
+          else if (!removed.has(id)) {
+            // Changed but not visible to this caller any more.
+            this.publish(
+              this.messages.map((m) => (m.id === id ? tombstone(m) : m)),
+              [id],
+            );
+            reconcile = true;
+          }
+        }
+      for (const id of resolved ? [] : changes.keys()) {
         if (removed.has(id)) continue;
         try {
           const path = "/messages/" + encodeURIComponent(id) + "/thread";
@@ -249,21 +395,7 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
           if (!(e instanceof MissingSourceError)) throw e;
           if (!this.alive) return;
           this.publish(
-            this.messages.map((m) =>
-              m.id === id
-                ? {
-                    ...m,
-                    removed: true,
-                    body: "",
-                    replyToId: "",
-                    mediaIds: [],
-                    images: [],
-                    recordings: [],
-                    mentionIds: [],
-                    mentionAll: false,
-                  }
-                : m,
-            ),
+            this.messages.map((m) => (m.id === id ? tombstone(m) : m)),
             [id],
           );
           reconcile = true;
