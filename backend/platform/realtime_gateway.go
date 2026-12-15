@@ -227,6 +227,7 @@ type realtimeGateway struct {
 	stopRun  context.CancelFunc
 	draining bool
 	handlers sync.WaitGroup
+	runners  sync.WaitGroup
 	wake     chan struct{}
 }
 
@@ -301,7 +302,11 @@ func (g *realtimeGateway) register(c *gatewayConn) bool {
 	if !g.running {
 		ctx, cancel := context.WithCancel(context.Background())
 		g.running, g.stopRun = true, cancel
-		go g.run(ctx)
+		g.runners.Add(1)
+		go func() {
+			defer g.runners.Done()
+			g.run(ctx)
+		}()
 	}
 	return true
 }
@@ -1066,6 +1071,18 @@ func (g *realtimeGateway) drain(ctx context.Context) error {
 		g.running = false
 	}
 	g.mu.Unlock()
+	// Wait for an in-flight dispatcher pass, so nothing reads the database
+	// after drain returns.
+	stopped := make(chan struct{})
+	go func() {
+		g.runners.Wait()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
 	return err
 }
 
