@@ -208,6 +208,23 @@ func TestCommunicationHotPathProfile(t *testing.T) {
 		}
 		t.Logf("| %s | %d | %d | %s |", op, st, n, pg)
 	}
+	// Outbox delivery of one event (worker path holding the room lock).
+	if _, e := f.s.RunCommunicationOutbox(t.Context(), 1000); e != nil {
+		t.Fatal(e)
+	}
+	w.do("post")
+	if statements {
+		f.db.Exec("SELECT public.pg_stat_statements_reset()")
+	}
+	counter.Store(0)
+	if n, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil || n != 1 {
+		t.Fatal("outbox", n, e)
+	}
+	pg := "n/a"
+	if statements {
+		pg = fmt.Sprint(pgCalls())
+	}
+	t.Logf("| outbox delivery (1 event) | - | %d | %s |", counter.Load(), pg)
 	if !postgres {
 		t.Log("concurrent load section needs TEST_DATABASE_URL")
 		return
