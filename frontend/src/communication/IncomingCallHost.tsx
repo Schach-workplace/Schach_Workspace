@@ -21,6 +21,8 @@ interface Invitation extends CallSummary {
 }
 
 const POLL_MS = 3000;
+const MAX_POLL_MS = 30000;
+const AUTH_REFUSED = [401, 403];
 // Answer/decline refusals that mean the invitation is gone (caller cancelled,
 // call ended or missed, access changed): clear it instead of retrying.
 const GONE = [403, 404, 409, 410];
@@ -56,12 +58,19 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const declineButton = useRef<HTMLButtonElement>(null);
   const ring = foreground && !inCall && !connection ? invitations[0] : undefined;
   const shown = useRef<Invitation | undefined>(undefined);
-  shown.current = ring;
   const restoreFocus = useRef<HTMLElement | null>(null);
   const roomOpen = useRef(false);
-  roomOpen.current = !!connection;
+  // Session or membership refused: stop for this mount (the shell remounts
+  // the host on a new company, user or access epoch).
+  const denied = useRef(false);
   const microphone = canUseMicrophone();
 
+  useEffect(() => {
+    shown.current = ring;
+  }, [ring]);
+  useEffect(() => {
+    roomOpen.current = !!connection;
+  }, [connection]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -75,16 +84,37 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   }, []);
 
   useEffect(() => {
-    if (!foreground || inCall || connection) {
+    if (!foreground || inCall || connection || denied.current) {
       setInvitations([]);
       return;
     }
     let current = true;
     let pending = false;
     let again = false;
+    let delay = POLL_MS;
+    let timer: ReturnType<typeof setInterval> | undefined;
     const abort = new AbortController();
+    const arm = (next: number) => {
+      if (!current || (timer !== undefined && next === delay)) return;
+      delay = next;
+      clearInterval(timer);
+      timer = setInterval(() => void poll(), delay);
+    };
+    const hint = (event: Event) => {
+      const detail = (event as CustomEvent<{ company?: string; user?: string; kind?: string }>)
+        .detail;
+      if (detail?.company === company && detail.user === userId && isCallEventKind(detail.kind))
+        void poll();
+    };
+    const stop = () => {
+      current = false;
+      abort.abort();
+      clearInterval(timer);
+      timer = undefined;
+      window.removeEventListener('schach-work-event', hint);
+    };
     async function poll(): Promise<void> {
-      if (acting.current) return;
+      if (!current || acting.current) return;
       if (pending) {
         // A hint during an in-flight poll may postdate its snapshot.
         again = true;
@@ -109,28 +139,27 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           );
         }
         setInvitations(next);
+        arm(POLL_MS);
       } catch (e) {
-        if (current && (e as Error).name !== 'AbortError') setInvitations([]);
+        if (!current || (e as Error).name === 'AbortError') return;
+        if (e instanceof ApiError && AUTH_REFUSED.includes(e.status)) {
+          denied.current = true;
+          stop();
+          setInvitations([]);
+          setAnnouncement('Incoming call alerts stopped. Reload the workspace to resume them.');
+          return;
+        }
+        // Transient (network, 5xx, rate limit): keep a live ring, back off.
+        arm(Math.min(delay * 2, MAX_POLL_MS));
       } finally {
         pending = false;
       }
       if (again && current) await poll();
     }
-    const hint = (event: Event) => {
-      const detail = (event as CustomEvent<{ company?: string; user?: string; kind?: string }>)
-        .detail;
-      if (detail?.company === company && detail.user === userId && isCallEventKind(detail.kind))
-        void poll();
-    };
-    void poll();
-    const timer = setInterval(() => void poll(), POLL_MS);
     window.addEventListener('schach-work-event', hint);
-    return () => {
-      current = false;
-      abort.abort();
-      clearInterval(timer);
-      window.removeEventListener('schach-work-event', hint);
-    };
+    arm(POLL_MS);
+    void poll();
+    return stop;
   }, [company, userId, foreground, inCall, connection]);
 
   const ringingId = ring?.id;
@@ -229,8 +258,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
                 if (!roomOpen.current && previous?.isConnected) previous.focus();
               }}
               onEscapeKeyDown={(event) => {
+                // Declining (which ends a DM for both sides) needs the button.
                 event.preventDefault();
-                void respond(ring, false);
               }}
               onInteractOutside={(event) => event.preventDefault()}
             >
