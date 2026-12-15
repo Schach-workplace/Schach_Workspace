@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -179,5 +180,44 @@ func TestMediaDownloadDeclaresLengthAndReportsMissingBytes(t *testing.T) {
 	}
 	if status, _, _ := req(t, s, "GET", asset+"/download", nil, nil); status != 401 {
 		t.Fatal("anonymous caller learned availability", status)
+	}
+}
+
+// interruptedBody delivers a prefix and then fails like a dropped connection.
+type interruptedBody struct {
+	prefix []byte
+	sent   bool
+}
+
+func (b *interruptedBody) Read(p []byte) (int, error) {
+	if !b.sent {
+		b.sent = true
+		return copy(p, b.prefix), nil
+	}
+	return 0, errors.New("connection reset by peer")
+}
+
+// T012.02: a client that disconnects mid-upload gets an actionable 400 and
+// leaves nothing stored; the reservation stays retryable.
+func TestMediaUploadInterruptedByClientIsIncomplete(t *testing.T) {
+	s, owner, cid, ownerID, uid, _ := conversationFixture(t)
+	store, err := NewFileMediaStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.opts.MediaStore, s.opts.MediaScanner = store, cleanTestScanner{}
+	root := "/api/companies/" + cid + "/conversations/" + newConversation(t, s, owner, cid, []string{ownerID, uid}, "group")
+	content := []byte("interrupted text payload")
+	id := reserveMedia(t, s, owner, root, "cut.txt", len(content), content)
+	response := uploadMediaBytes(s, owner, root+"/media/"+id, &interruptedBody{prefix: content[:6]})
+	if response.Code != 400 || !strings.Contains(response.Body.String(), "media_upload_incomplete") {
+		t.Fatal("interrupted upload", response.Code, response.Body.String())
+	}
+	if reader, err := store.Open(t.Context(), id); err == nil {
+		reader.Close()
+		t.Fatal("partial bytes committed")
+	}
+	if response := uploadMediaBytes(s, owner, root+"/media/"+id, bytes.NewReader(content)); response.Code != 200 {
+		t.Fatal("retry after interruption", response.Code, response.Body.String())
 	}
 }

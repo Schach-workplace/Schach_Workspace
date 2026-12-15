@@ -184,6 +184,30 @@ func TestMediaReconcileUnavailableIsVisibleAndRecoversAfterRestore(t *testing.T)
 	}
 }
 
+// T012.03: one unreadable object (here a symlink where a file belongs) is
+// skipped and counted; it does not abort marking or the restore step.
+func TestMediaReconcileSkipsUnreadableObjectAndContinues(t *testing.T) {
+	f, add := newMediaFixture(t)
+	s, store := f.s, f.store
+	odd := add("clean", []byte("replaced by a symlink"), false)
+	if err := os.Symlink(filepath.Join(store.root, "elsewhere"), filepath.Join(store.root, odd)); err != nil {
+		t.Fatal(err)
+	}
+	lost := add("clean", []byte("lost bytes"), false)
+	content := []byte("restorable bytes")
+	restorable := add("unavailable", content, true)
+	result, err := s.RunMediaReconcile(t.Context(), time.Now())
+	if err != nil {
+		t.Fatal("pass aborted on one unreadable object", err)
+	}
+	if result.StatErrors != 1 || result.MarkedUnavailable != 1 || result.Restored != 1 {
+		t.Fatalf("result %+v", result)
+	}
+	if mediaState(t, s, odd) != "clean" || mediaState(t, s, lost) != "unavailable" || mediaState(t, s, restorable) != "clean" {
+		t.Fatal("states", mediaState(t, s, odd), mediaState(t, s, lost), mediaState(t, s, restorable))
+	}
+}
+
 // T012.03: each pass handles a bounded batch and resumes where it stopped.
 func TestMediaReconcileIsBoundedPerRun(t *testing.T) {
 	f, add := newMediaFixture(t)

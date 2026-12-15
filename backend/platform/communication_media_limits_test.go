@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"log/slog"
 	"net/http/httptest"
 	"os"
 	"regexp"
@@ -51,24 +53,76 @@ func TestMediaLimitMatchesSQLCeilingAcrossLayers(t *testing.T) {
 	}
 }
 
-func TestMediaLimitAboveSQLCeilingFailsAtStartup(t *testing.T) {
-	db := testDatabase(t)
-	if _, err := New(db, Options{MediaLimitBytes: communicationMediaSQLCeiling}); err != nil {
-		t.Fatal("limit at the SQL ceiling must be accepted", err)
+// captureLogs routes slog to a buffer for one test (platform tests are not parallel).
+func captureLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	return &buf
+}
+
+func clampWarning(t *testing.T, logs *bytes.Buffer, configured int64) {
+	t.Helper()
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var entry map[string]any
+		if json.Unmarshal([]byte(line), &entry) != nil || entry["level"] != "WARN" {
+			continue
+		}
+		if entry["setting"] == "COMMUNICATION_MEDIA_LIMIT_BYTES" && entry["configured"] == float64(configured) && entry["effective"] == float64(communicationMediaSQLCeiling) {
+			return
+		}
 	}
-	_, err := New(db, Options{MediaLimitBytes: communicationMediaSQLCeiling + 1})
-	if err == nil || !strings.Contains(err.Error(), "26214400") {
-		t.Fatal("limit above SQL ceiling must fail with the ceiling named", err)
-	}
-	t.Setenv("COMMUNICATION_MEDIA_LIMIT_BYTES", strconv.FormatInt(communicationMediaSQLCeiling+1, 10))
+	t.Fatal("missing structured clamp warning", logs.String())
+}
+
+// An existing deployment configured above the SQL ceiling (the old maximum was
+// 100 MiB) must keep starting after upgrade: the limit is clamped and logged.
+func TestMediaLimitAboveSQLCeilingIsClampedWithWarning(t *testing.T) {
+	const oldMaximum = int64(100 << 20)
+	logs := captureLogs(t)
+	t.Setenv("COMMUNICATION_MEDIA_LIMIT_BYTES", strconv.FormatInt(oldMaximum, 10))
 	var options Options
-	if err := ConfigureCommunication(&options); err == nil || !strings.Contains(err.Error(), "COMMUNICATION_MEDIA_LIMIT_BYTES") || !strings.Contains(err.Error(), "26214400") {
-		t.Fatal("environment above SQL ceiling must fail clearly", err)
+	if err := ConfigureCommunication(&options); err != nil || options.MediaLimitBytes != communicationMediaSQLCeiling {
+		t.Fatal("environment above SQL ceiling must clamp, not fail", err, options.MediaLimitBytes)
+	}
+	clampWarning(t, logs, oldMaximum)
+	for _, raw := range []string{"0", "-5", "lots"} {
+		t.Setenv("COMMUNICATION_MEDIA_LIMIT_BYTES", raw)
+		if err := ConfigureCommunication(&Options{}); err == nil {
+			t.Fatal("invalid limit accepted", raw)
+		}
 	}
 	t.Setenv("COMMUNICATION_MEDIA_LIMIT_BYTES", strconv.FormatInt(communicationMediaSQLCeiling, 10))
 	options = Options{}
 	if err := ConfigureCommunication(&options); err != nil || options.MediaLimitBytes != communicationMediaSQLCeiling {
 		t.Fatal("environment at SQL ceiling must be accepted", err, options.MediaLimitBytes)
+	}
+
+	base, owner, cid, ownerID, uid, _ := conversationFixture(t)
+	store, err := NewFileMediaStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs.Reset()
+	s, err := New(base.db, Options{AllowedOrigins: []string{"http://localhost:5173"}, MediaLimitBytes: oldMaximum, MediaStore: store, MediaScanner: cleanTestScanner{}})
+	if err != nil {
+		t.Fatal("server must start with a limit above the SQL ceiling", err)
+	}
+	if s.opts.MediaLimitBytes != communicationMediaSQLCeiling {
+		t.Fatal("effective limit", s.opts.MediaLimitBytes)
+	}
+	clampWarning(t, logs, oldMaximum)
+	root := "/api/companies/" + cid + "/conversations/" + newConversation(t, s, owner, cid, []string{ownerID, uid}, "group")
+	content := bytes.Repeat([]byte("a"), int(communicationMediaSQLCeiling))
+	if status, _, w := req(t, s, "POST", root+"/media", map[string]any{"fileName": "big.txt", "size": oldMaximum, "sha256": strings.Repeat("0", 64)}, owner); status != 422 {
+		t.Fatal("reservation above the effective limit", status, w.Body.String())
+	}
+	id := reserveMedia(t, s, owner, root, "exact.txt", len(content), content)
+	over := uploadMediaBytes(s, owner, root+"/media/"+id, bytes.NewReader(append(append([]byte{}, content...), 'a')))
+	if over.Code != 413 {
+		t.Fatal("25 MiB + 1 upload", over.Code, over.Body.String())
 	}
 }
 

@@ -150,21 +150,27 @@ Test the restored database with a separate app instance, its scheduler disabled,
 
 **Status: procedure defined; rehearsal needs lab evidence (Connect 2.0 T012.04, QA-012-01).** Communication media rows live in PostgreSQL and their bytes in the private `MEDIA_ROOT` volume (`communication_media` in Compose). No transaction spans both, so a backup is only usable when both halves are taken at the same point and verified as a pair.
 
-`scripts/deploy.sh` backs up **only the database** (step 4, `pg_dump` to `$BACKUP_DIR`, verified with `pg_restore --list`) and its manual-restore instructions restore only that dump. Restoring it alone leaves bytes for rows created after the dump (row-less "orphans") and rows whose bytes were purged after it (missing bytes). The worker's media reconcile pass contains this drift: it moves row-less bytes older than 24 hours into `MEDIA_ROOT/.orphaned/` (never deletes them), deletes bytes of purged rows, marks clean rows without bytes `unavailable` (clients show "File unavailable"; downloads return 410), and returns them to `clean` when matching bytes reappear and their SHA-256 verifies. It never mass-marks rows while the store is empty (an unmounted or not yet restored volume) and skips the orphan scan if `MEDIA_ROOT` and `FINANCE_INTAKE_ROOT` are the same directory. Review `.orphaned/` after a restore and remove it by policy.
+`scripts/deploy.sh` backs up **only the database** (step 4, `pg_dump` to `$BACKUP_DIR`, verified with `pg_restore --list`) and its manual-restore instructions restore only that dump. Restoring it alone leaves bytes for rows created after the dump (row-less "orphans") and rows whose bytes were purged after it (missing bytes). The worker's media reconcile pass contains this drift: it moves row-less bytes older than 24 hours into `MEDIA_ROOT/.orphaned/` (never deletes them), deletes bytes of purged rows, marks clean rows without bytes `unavailable` (clients show "File unavailable"; downloads return 410), and returns them to `clean` when matching bytes reappear and their SHA-256 verifies. It never mass-marks rows while the store is empty (an unmounted or not yet restored volume) and skips the orphan scan if `MEDIA_ROOT` and `FINANCE_INTAKE_ROOT` are the same directory. An object it cannot inspect (for example a symlink where a file belongs) is skipped and counted as `statErrors` in the `communication media reconciled` log line; the rest of the pass continues. Review `.orphaned/` and any `statErrors` after a restore and clean up by policy.
+
+Migration 68 adds the `unavailable` media state. Its down file maps every `unavailable` row back to `clean` before restoring the old CHECK. Those rows still have no bytes: after a later upgrade the reconcile pass marks them `unavailable` again (and until then their downloads return 410 `media_unavailable` because the bytes are missing).
+
+**Upgrade note (media size limit).** Earlier releases accepted `COMMUNICATION_MEDIA_LIMIT_BYTES` up to 100 MiB, but the database has always rejected files above 26,214,400 bytes (25 MiB). From this release a larger setting does not stop startup: the app uses 26214400 and logs a warning `communication media limit lowered to the database ceiling` with `setting`, `configured` and `effective` fields. Set the value to 26214400 or less to remove the warning. Zero, negative or non-numeric values are still rejected at startup, as before.
 
 Rehearse in an isolated lab copy, never on the live host:
 
-1. Take the pair. Quiesce uploads (`docker compose stop app`), then run the database half exactly as `scripts/deploy.sh` does and archive the media volume at the same point:
+1. Take the pair from the checkout directory. The app **must be stopped** for both halves, so no upload, cleanup or reconcile pass runs between the database dump and the media archive. Do not use a `scripts/deploy.sh` backup for this: deploy.sh keeps the old version running while it dumps the database, so its dump is not paired with any media snapshot. The database half below is the same `pg_dump` command deploy.sh runs:
    ```sh
-   dc() { docker compose -f compose.yaml -f compose.production.yaml "$@"; }   # same files deploy.sh uses
+   dc() { docker compose -f compose.yaml -f compose.production.yaml "$@"; }   # add -f deploy/compose.livekit.yaml if deploy.sh uses it
+   BACKUP_DIR=${BACKUP_DIR:-/backups}                                         # deploy.sh default
    stamp=$(date +%Y%m%d-%H%M%S)
+   dc stop app                                                                # quiesce: no writes to SQL or MEDIA_ROOT
    (umask 077; dc exec -T db pg_dump -U schach -d schach_workspace --format=custom > "$BACKUP_DIR/paired-$stamp.dump")
    dc exec -T db pg_restore --list < "$BACKUP_DIR/paired-$stamp.dump" > /dev/null
-   (umask 077; docker run --rm -v schach-workspace_communication_media:/media:ro -v "$BACKUP_DIR":/backup alpine \
-     tar -C /media -czf "/backup/paired-$stamp-media.tgz" --exclude='./.quarantine-*' .)
+   (umask 077; dc run --rm --no-deps -T --entrypoint tar app \
+     -C /app/media --exclude='./.quarantine-*' -czf - . > "$BACKUP_DIR/paired-$stamp-media.tgz")
    dc start app
    ```
-   Alternatively run `scripts/deploy.sh --yes` and archive the volume immediately after its "Backing up the database" step while the app is stopped. Record both file names, sizes and the stamp.
+   Record both file names, sizes and the stamp. Both files contain personal data; store them encrypted like other backups.
 2. Restore the pair into an empty lab stack (separate Compose project, no public ingress, providers and push disabled): restore the dump with the `pg_restore … --clean --if-exists` command `scripts/deploy.sh` prints, and extract the media archive into the lab's empty `communication_media` volume. Keep the lab `app` service stopped.
 3. Verify the pair before the app (and its reconcile worker) starts:
    ```sh

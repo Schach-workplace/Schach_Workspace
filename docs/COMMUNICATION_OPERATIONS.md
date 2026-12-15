@@ -14,7 +14,7 @@ Both runtime adapters read `MEDIA_ROOT`, `CLAMAV_ADDRESS`, `MFA_ENCRYPTION_KEY`,
 
 | Setting | Default policy |
 | --- | --- |
-| `COMMUNICATION_MEDIA_LIMIT_BYTES` | 25 MiB (26214400 bytes) per file. May be lowered, never raised: the PostgreSQL `communication_media.size` CHECK is 26214400, and startup fails for any larger value. Web and mobile clients refuse files above 25 MiB before upload. Keep the reverse proxy body limit at or above 30 MB (see the deployment guide). |
+| `COMMUNICATION_MEDIA_LIMIT_BYTES` | 25 MiB (26214400 bytes) per file. May be lowered, never raised: the PostgreSQL `communication_media.size` CHECK is 26214400. A larger value is lowered to 26214400 at startup with a logged warning (see the upgrade note in [Operations](OPERATIONS.md#paired-database-and-media-backuprestore-rehearsal)). Web and mobile clients refuse files above 25 MiB before upload. Keep the reverse proxy body limit at or above 30 MB (see the deployment guide). |
 | `COMMUNICATION_USER_QUOTA_BYTES` | 500 MiB per uploader per company |
 | `COMMUNICATION_COMPANY_QUOTA_BYTES` | 25 GiB per company |
 | `COMMUNICATION_UNUSED_UPLOAD_HOURS` | 24 hours |

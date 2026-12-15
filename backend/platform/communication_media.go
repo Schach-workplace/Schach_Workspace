@@ -9,6 +9,7 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"path/filepath"
@@ -21,6 +22,17 @@ import (
 // communication_media.size (migration 8). Configured limits may be lower, never higher.
 const communicationMediaSQLCeiling int64 = 25 << 20
 const communicationUserQuota = 500 << 20
+
+// clampMediaLimit keeps the effective limit at or below the SQL ceiling. Older
+// releases accepted up to 100 MiB, so an existing larger setting is lowered
+// with a warning instead of failing startup after an upgrade.
+func clampMediaLimit(configured int64) int64 {
+	if configured <= communicationMediaSQLCeiling {
+		return configured
+	}
+	slog.Warn("communication media limit lowered to the database ceiling", "setting", "COMMUNICATION_MEDIA_LIMIT_BYTES", "configured", configured, "effective", communicationMediaSQLCeiling)
+	return communicationMediaSQLCeiling
+}
 
 // mediaLimitLabel renders a byte limit the way clients describe it.
 func mediaLimitLabel(limit int64) string {

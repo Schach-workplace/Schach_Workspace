@@ -17,8 +17,8 @@ func ConfigureCommunication(options *Options) error {
 			if e != nil || n < 1 {
 				return invalid(name + " must be a positive integer")
 			}
-			if name == "COMMUNICATION_MEDIA_LIMIT_BYTES" && n > communicationMediaSQLCeiling {
-				return invalid(name + " must not exceed the database ceiling of " + strconv.FormatInt(communicationMediaSQLCeiling, 10) + " bytes (25 MiB)")
+			if name == "COMMUNICATION_MEDIA_LIMIT_BYTES" {
+				n = clampMediaLimit(n)
 			}
 			*target = n
 		}

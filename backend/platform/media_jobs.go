@@ -66,6 +66,7 @@ type MediaReconcileResult struct {
 	QuarantineRemoved  int `json:"quarantineRemoved"`
 	MarkedUnavailable  int `json:"markedUnavailable"`
 	Restored           int `json:"restored"`
+	StatErrors         int `json:"statErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.
@@ -108,7 +109,7 @@ func (s *Server) RunMediaReconcile(ctx context.Context, now time.Time) (MediaRec
 		e = s.restoreUnavailableMedia(ctx, inventory, &result)
 	}
 	if result != (MediaReconcileResult{}) {
-		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored)
+		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors)
 	}
 	return result, e
 }
@@ -152,7 +153,11 @@ func (s *Server) reconcileMediaObjects(ctx context.Context, inventory MediaInven
 				continue
 			}
 			if e != nil {
-				return e
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				result.StatErrors++
+				continue
 			}
 			if !info.ModTime.Before(cutoff) {
 				continue
@@ -198,7 +203,13 @@ func (s *Server) markMissingMedia(ctx context.Context, inventory MediaInventory,
 			continue
 		}
 		if e != nil && !errors.Is(e, fs.ErrNotExist) {
-			return e
+			// One unreadable object (e.g. not a regular file) must not stop
+			// the pass; it is counted and left for operator review.
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			result.StatErrors++
+			continue
 		}
 		update := s.db.WithContext(ctx).Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", row.CompanyID, row.ID, "clean").Update("state", "unavailable")
 		if update.Error != nil {
