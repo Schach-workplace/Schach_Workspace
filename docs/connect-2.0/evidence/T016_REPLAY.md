@@ -46,9 +46,9 @@ Clients treat the cursor as opaque.
 
 1. `CONNECT_REPLAY_CURSOR_KEY` (hex, at least 32 bytes, the same on every replica);
 2. a key derived from `MFA_ENCRYPTION_KEY` with domain separation;
-3. a random key for each process.
+3. a random key for each process, **only** for single-node development and tests.
 
-With a per-process key, cursors from another replica or from before a restart are answered with `cursor_invalid`, and clients reload a snapshot. That is safe but costs extra reads, so the server logs a warning at startup. No secret is in the repository. `.env.example`, `compose.yaml` and `lab.env.example` only name the variable. `CONNECT_REPLAY_CURSOR_TTL_MINUTES` (1–10080) sets the TTL.
+The server fails closed (review fix): with neither key configured it refuses to start when `ENVIRONMENT=production` or a Redis broker is configured (`CONNECT_REALTIME_BROKER=redis` or `CONNECT_REDIS_URL`). The error names `CONNECT_REPLAY_CURSOR_KEY` and says it must be at least 64 hexadecimal characters (32 bytes), the same on every replica. A short key, a non-hex value or the lab placeholder `replace-with-64-hex-characters` gives the same error. In single-node dev a per-process key is used with a startup warning; cursors from before a restart are answered with `cursor_invalid` and clients reload a snapshot without losing drafts. No secret is in the repository. `.env.example`, `compose.yaml` and `lab.env.example` only name the variable. `CONNECT_REPLAY_CURSOR_TTL_MINUTES` (1–10080) sets the TTL.
 
 **Authorization order.** Every request is authorized first through `withCommunicationRead`, the same fail-closed boundary as every room read. It checks the session, the company membership, the user, room membership or public access, and the history window. The cursor is checked only after that, against that scope. A cursor therefore never grants access, and a revoked or foreign caller gets 401 or 404 before the cursor is read.
 
@@ -73,7 +73,7 @@ With a per-process key, cursors from another replica or from before a restart ar
 ## T016.02: merge by ID and revision, and tombstones
 
 - `supersedes(prior, next)` in `shared/communication/history.ts`:
-  - **Live row:** a next row with an equal or higher revision replaces it.
+  - **Live row:** a tombstone always replaces it, whatever the revisions; a live row with an equal or higher revision replaces it.
   - **Tombstone:** only another tombstone with an equal or higher revision replaces it. A live row never resurrects a tombstone, whatever its revision.
   - This is safe because removal is terminal on the server: editing a removed message is refused, and retention sets `removed` without a revision bump.
 - `mergeMessages` is idempotent and gives the same result whatever order pages arrive in (tested).
@@ -118,7 +118,12 @@ Rejection matrix. Every rejection is HTTP 409 with `code: "refetch_required"` an
 | Removed from the room, or a room you never belonged to | 404 before the cursor is read | Boundary; the room is removed from the list |
 | Logged out or session expired | 401 | Sign in |
 
-The engine takes only one snapshot per drain, so a rejected snapshot cannot loop. Authorization reasons, and a `refetch_required` without a reason from an older server, go to the caller. Web (`store.tsx`) and mobile (`NativeConversation.tsx`) then clear drafts and the checkpoint and load a snapshot at once, without showing an error. If that snapshot is also rejected, the error is shown and the 15 s poll retries.
+The engine takes only one snapshot per drain, so a rejected snapshot cannot loop. Anything it does not absorb goes to the caller, which classifies it with the shared `replayRecovery` (`shared/communication/history.ts`):
+
+- **Position only** (`cursor_invalid`, `cursor_expired`, `history_gap`, `replay_window_exceeded`, `cursor_missing`; for example a replica that signs with another key): web (`store.tsx`) and mobile (`NativeConversation.tsx`) drop the engine and checkpoint and load a snapshot at once. Drafts and the visible room stay.
+- **Authorization boundary** (`cursor_scope`, `cursor_session`, `access_changed`, `membership_changed`, `policy_changed`, and a `refetch_required` without a reason from an older server): clear drafts and the checkpoint, then load a snapshot at once.
+
+Either way no error is shown for the first rejection. If that snapshot is also rejected, the error is shown and the 15 s poll retries. On mobile the one immediate re-snapshot is tracked per room and reset on room change and effect cleanup.
 
 ## Backward compatibility
 
