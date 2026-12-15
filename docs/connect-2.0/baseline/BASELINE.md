@@ -27,6 +27,17 @@ All three rows: **run by controller on 2026-12-15 at 813e1f1** (source SHA `813e
 | Go vet + full backend | `MSYS_NO_PATHCONV=1 docker run --rm -v "<worktree>:/src" -v schach-gomod:/go/pkg/mod -v schach-gocache:/root/.cache/go-build -w /src/backend golang:1.26 sh -c 'go vet ./... && go test -count=1 ./...'` | **Pass** for every package except the pre-existing environment failure `TestIntelligenceVoiceBoundsAndCleanup` (local whisper tooling absent in the container). Note: the `platform` package needs about 11 minutes in this container, so add `-timeout 30m` (CI uses `-timeout 25m`) |
 | Full web suite | `cd frontend && npx vitest run` with 6 workers while other suites ran in parallel on the same machine | **10 timeouts** (5 s default) in heavy DOM tests, none in `src/communication`. Load-sensitive; investigation tracked as [T006](../milestones/M1.md#t006) / C12 |
 
+**Re-run at `1b93309` (M1 integration) by T006 on 2026-12-15:** see [T006 regression evidence](../evidence/T006_REGRESSION_EVIDENCE.md). That run covers:
+
+- web Connect suites: 125/125 tests at 1/3/6 workers;
+- the full web suite: its timeouts traced to CPU load, and a 15 s budget applied;
+- mobile: 716 tests;
+- Go on SQLite and on PostgreSQL 18;
+- the C12 root cause and fix;
+- real ClamAV and LiveKit runs.
+
+The voice test failure noted above is the missing `ffmpeg` binary in `golang:1.26`, not whisper tooling.
+
 Historical results are a starting point, not current evidence ([gates](../04_DELIVERY_AND_GATES.md#release-and-test-gates)): each milestone re-runs from its own SHA.
 
 ## 2. How to rebuild the baseline
