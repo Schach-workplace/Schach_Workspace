@@ -446,17 +446,17 @@ Published work · P0 · L · **In Progress** · Depends on M04-T02,M05-T18,M05-T
 
 ### M05-T20 · Deliver accessible call controls and reliable return
 
-Calls · P0 · L · **Not Started** · Depends on M04-T02,M05-T18
+Calls · P0 · L · **In Progress** · Depends on M04-T02,M05-T18
 
 - Scope — [GAP-118](parity.md#gap-118), [GAP-119](parity.md#gap-119), [GAP-120](parity.md#gap-120), [GAP-121](parity.md#gap-121), [GAP-122](parity.md#gap-122)
-- Today — Mobile renders incoming shares and disables publishing. Plan Android projection and iOS broadcast consent or request an exception
+- Today — Android connected video calls expose start and stop controls and configure media projection consent. Both apps continue to render incoming shares. Signed Android publishing and iOS broadcast integration remain open. [Evidence](gates.md#finance-file-sharing-and-platform-offboarding)
 - Target and acceptance — All listed outcomes in Calls match their row expectations and the negative cases leave no unauthorized change.
 - Technical entry — [frontend/src/communication/Calls.tsx:29](../../frontend/src/communication/Calls.tsx#L29) · [mobile/src/Calls.tsx:102](../../mobile/src/Calls.tsx#L102) · [R010](routes.md#r010) [R011](routes.md#r011) [R014](routes.md#r014) · [backend/platform/communication_calls.go:13](../../backend/platform/communication_calls.go#L13). Follow row links for remaining sources.
 - Backend — Keep existing scoped contracts. Compare version and actor before applying. Follow API IDs on every linked row.
 - Android — Android Back, 48 dp and TalkBack on /calls. iOS — VoiceOver, adaptive sheets, safe areas and 48 pt on /calls.
 - Website — preserve #connect and repeat the corresponding role and stale-data path.
 - Risk — Incorrect CommunicationCall scope, state or audience after handoff. Done requires the common gate above and [cases](cases.md#m05-t20) TC-M05-T20-001 through TC-M05-T20-010.
-- M05-T20-ST01 · Not Started · Trace Voice and video setup through History and redial with eligible participant. Apply the listed gap actions in /calls and its children. Preserve working actions..
+- M05-T20-ST01 · In Progress · Trace Voice and video setup through History and redial with eligible participant. Apply the listed gap actions in /calls and its children. Preserve working actions.
 - M05-T20-ST02 · Not Started · Compare the CommunicationCall projection with #connect after a retry, scope change and return through the detail route. Record a native reader trace..
 
 ### M05-T21 · Preserve source authorization and human confirmation
@@ -700,7 +700,7 @@ Inbox · P0 · L · **Not Started** · Depends on M10-T01
 | M05-T17 | Unify conversations, search and moderation | P0 | M04-T02 | In Progress | TC-M05-T17-001…012 |
 | M05-T18 | Keep long chats and shared media usable | P0 | M04-T02,M05-T17 | In Progress | TC-M05-T18-001…020 |
 | M05-T19 | Show the audience before publishing private content | P0 | M04-T02,M05-T18,M05-T06,M05-T13 | In Progress | TC-M05-T19-001…014 |
-| M05-T20 | Deliver accessible call controls and reliable return | P0 | M04-T02,M05-T18 | Not Started | TC-M05-T20-001…010 |
+| M05-T20 | Deliver accessible call controls and reliable return | P0 | M04-T02,M05-T18 | In Progress | TC-M05-T20-001…010 |
 | M05-T21 | Preserve source authorization and human confirmation | P0 | M04-T02,M05-T06 | Not Started | TC-M05-T21-001…010 |
 | M05-T22 | Reconcile notification lists and device handoff | P0 | M04-T02,M05-T01 | In Progress | TC-M05-T22-001…012 |
 | M06-T01 | Bound device lifecycle and retries | P0 | M02-T01,M02-T02 | In Progress | TC-M06-T01-001…002 |
