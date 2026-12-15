@@ -411,9 +411,21 @@ export class ConversationHistory<M extends HistoryMessage = HistoryMessage> {
     if (this.loadingOlder) return this.loadingOlder;
     const p = this.run(async () => {
       if (!this.hasMore) return;
-      const page = await this.get<Page<M>>(
-        "/messages?cursor=" + encodeURIComponent(this.olderCursor),
-      );
+      const read = () =>
+        this.get<Page<M>>(
+          "/messages?cursor=" + encodeURIComponent(this.olderCursor),
+        );
+      let page: Page<M>;
+      try {
+        page = await read();
+      } catch (e) {
+        // An expired older-page cursor: re-read the loaded range under the
+        // current authorization for a fresh cursor, then continue once.
+        if (!isPositionSnapshot(e)) throw e;
+        await this.reconcileNow();
+        if (!this.alive || !this.hasMore) return;
+        page = await read();
+      }
       if (!this.alive) return;
       this.olderCursor = page.cursor;
       this.hasMore = page.hasMore;

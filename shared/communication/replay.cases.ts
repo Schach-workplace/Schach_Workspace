@@ -211,6 +211,28 @@ export function registerReplayCases(
     expect(reads).toBe(3);
   });
 
+  it("refreshes an expired older-page cursor from the loaded range and continues", async () => {
+    const requests: string[] = [];
+    let expired = false;
+    const h = new ConversationHistory(
+      async (path): Promise<any> => {
+        requests.push(path);
+        if (path === "/messages")
+          return { messages: [row(3), row(4)], cursor: expired ? "o-fresh" : "o-old", eventsCursor: "e", hasMore: true };
+        if (path === "/messages?cursor=o-old") throw rejection("cursor_expired");
+        if (path === "/messages?cursor=o-fresh") return { messages: [row(1), row(2)], cursor: "o-end", hasMore: false };
+        return { events: [], cursor: "e", hasMore: false };
+      },
+      () => {},
+    );
+    await h.bootstrap();
+    expired = true;
+    await h.older();
+    expect(h.messages.map((m) => m.sequence)).toEqual([1, 2, 3, 4]);
+    expect(h.olderCursor).toBe("o-end");
+    expect(requests.slice(-3)).toEqual(["/messages?cursor=o-old", "/messages", "/messages?cursor=o-fresh"]);
+  });
+
   // T016.03 — applied checkpoint, memory only, scoped and cleared.
   it("resumes from an applied checkpoint with one replay instead of a snapshot", async () => {
     const requests: string[] = [];
