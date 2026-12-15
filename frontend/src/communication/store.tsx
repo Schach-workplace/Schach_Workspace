@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
-import { ConversationHistory, authorizedSource, type HistoryCheckpoint } from './history';
+import {
+  ConversationHistory,
+  authorizedSource,
+  replayRecovery,
+  type HistoryCheckpoint,
+} from './history';
 import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
 import type { RealtimeHint } from '../../../shared/communication/realtime';
 import { acquireRealtime, type RealtimeLease } from './realtime';
@@ -246,19 +251,35 @@ export function useCommunication(company: string, user: string, enabled = true) 
         setError('');
       } catch (e) {
         if (!active() || (e as Error).name === 'AbortError') return;
+        const recovery = replayRecovery(e);
+        if (recovery === 'snapshot') {
+          // Position only (expired, gap, too far behind, signature or key
+          // mismatch): the read was authorized, so drafts and the view stay.
+          // Drop the engine and checkpoint and load a fresh snapshot once.
+          engine.current?.dispose();
+          engine.current = null;
+          writeReplayCheckpoint(draftScope, policy, null);
+          if (!resnapshot) {
+            resnapshot = true;
+            setTimeout(() => void schedule(), 0);
+            return;
+          }
+          setError((e as Error).message);
+          return;
+        }
+        if (recovery === null) resnapshot = false;
         if (
           e instanceof ApiError &&
-          ([401, 403, 404].includes(e.status) ||
-            (e.status === 409 && e.code === 'refetch_required'))
+          ([401, 403, 404].includes(e.status) || recovery === 'boundary')
         ) {
           boundary();
           if ([401, 403, 404].includes(e.status)) {
             listGeneration.current++;
             setConversations((old) => old.filter((c) => c.id !== selected));
           } else if (!resnapshot) {
-            // The replay position is out of scope (rejoin, access or policy
-            // change): drafts and checkpoint are cleared; load a full
-            // authorized snapshot now instead of waiting for the next poll.
+            // An authorization boundary (another user, session or company,
+            // rejoin, access or policy change): drafts and checkpoint are
+            // cleared; load a full authorized snapshot now.
             resnapshot = true;
             setTimeout(() => void schedule(), 0);
             return;

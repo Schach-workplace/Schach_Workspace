@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../data/api';
 import { useCommunication } from './store';
-import { clearAllDrafts, writeHistoryPosition } from './drafts';
+import { clearAllDrafts, readDraft, writeDraft, writeHistoryPosition } from './drafts';
 import { resetRealtime } from './realtime';
 
 const request = vi.hoisted(() => vi.fn());
@@ -253,9 +253,55 @@ it('answers a rejected replay position with an immediate authorized snapshot', a
   const { result } = renderHook(() => useCommunication('c', 'u'));
   act(() => result.current.select('a'));
   await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m1']));
+  writeDraft(roomScope, { body: 'unsent' });
   rejoined = true;
   await act(async () => result.current.refresh());
   await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m9']));
   expect(snapshots).toBe(2);
   expect(result.current.error).toBe('');
+  // An authorization boundary (rejoin) clears the room's drafts.
+  expect(readDraft(roomScope).body).toBe('');
+});
+
+const roomScope = {
+  serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
+  companyId: 'c',
+  userId: 'u',
+  conversationId: 'a',
+};
+
+// Review fix 1(b): a position-only rejection that reaches the store (for
+// example a replica signing with another key, which answers cursor_invalid
+// even to the engine's own snapshot cursor) re-snapshots but keeps drafts.
+it('re-snapshots after a position-only rejection without clearing drafts', async () => {
+  vi.stubGlobal('WebSocket', undefined);
+  const conversation = { id: 'a', title: 'Project chat', version: 1 };
+  let rejections = 0;
+  let snapshots = 0;
+  request.mockImplementation(async (_company, path) => {
+    if (path === '/conversations') return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') return { conversation, members: [{ userId: 'u', epoch: 1, role: 'member' }] };
+    if (path === '/conversations/a/messages') {
+      snapshots++;
+      return snapshots === 1
+        ? { messages: [{ id: 'm1', sequence: 1, revision: 1, body: 'before' }], cursor: 'o', eventsCursor: 'e', hasMore: false }
+        : { messages: [{ id: 'm2', sequence: 2, revision: 1, body: 'after' }], cursor: 'o', eventsCursor: 'e', hasMore: false };
+    }
+    if (rejections > 0) {
+      rejections--;
+      throw new ApiError('Replay position is no longer valid.', 409, 'refetch_required', 'cursor_invalid');
+    }
+    return { events: [], messages: [], cursor: 'e', hasMore: false };
+  });
+  const { result } = renderHook(() => useCommunication('c', 'u'));
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m1']));
+  writeDraft(roomScope, { body: 'keep me' });
+  rejections = 2;
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m2']));
+  expect(rejections).toBe(0);
+  expect(snapshots).toBeGreaterThanOrEqual(3);
+  expect(result.current.error).toBe('');
+  expect(readDraft(roomScope).body).toBe('keep me');
 });
