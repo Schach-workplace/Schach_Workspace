@@ -119,6 +119,57 @@ describe('Connect unread and thread pagination (T009)', () => {
     expect(screen.getByRole('button', { name: /^Room 130/ })).toBeTruthy();
     expect(screen.queryByLabelText(/^0 unread/)).toBeNull();
   });
+  it('drops a stale count when its batch fails, announces it unavailable, and offers retry', async () => {
+    let failing = false;
+    fixture.chat.command = vi.fn(async (path: string) => {
+      const ids = batchIds(path);
+      if (failing && ids.includes('room101')) throw Error('Summaries unavailable');
+      return {
+        conversations: ids.map((conversationId) => ({
+          conversationId,
+          unread: conversationId === 'room120' ? 3 : 0,
+        })),
+      };
+    });
+    const { rerender } = render(<Connect />);
+    await screen.findByLabelText('3 unread messages');
+    failing = true;
+    // Loading one more room triggers a fresh summary pass, whose second batch fails.
+    fixture.chat = { ...fixture.chat, conversations: [...rooms, room(131)] };
+    rerender(<Connect />);
+    const notice = await screen.findByRole('status');
+    expect(notice.textContent).toContain('Some unread counts are unavailable');
+    // The failed batch's rooms show no count and never 0: they are announced as unavailable.
+    expect(screen.queryByLabelText('3 unread messages')).toBeNull();
+    const room120 = screen.getByRole('button', { name: /^Room 120\b/ });
+    expect(room120.textContent).toContain('Unread count unavailable');
+    expect(room120.querySelector('.connect-unread')).toBeNull();
+    expect(screen.getByRole('button', { name: /^Room 1\b/ }).textContent).not.toContain(
+      'Unread count unavailable',
+    );
+    expect(screen.queryByLabelText(/^0 unread/)).toBeNull();
+    failing = false;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Retry unread counts' }));
+    expect(await screen.findByLabelText('3 unread messages')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+  it('does not treat a backgrounded page as a summary failure', async () => {
+    fixture.chat.command = vi.fn(async (path: string) => ({
+      conversations: batchIds(path).map((conversationId) => ({
+        conversationId,
+        unread: conversationId === 'room120' ? 3 : 0,
+      })),
+    }));
+    const { rerender } = render(<Connect />);
+    await screen.findByLabelText('3 unread messages');
+    const calls = fixture.chat.command.mock.calls.length;
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fixture.chat = { ...fixture.chat, conversations: [...rooms, room(131)] };
+    rerender(<Connect />);
+    expect(fixture.chat.command.mock.calls.length).toBe(calls);
+    expect(screen.getByLabelText('3 unread messages')).toBeTruthy();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
   it('loads older thread replies with the server cursor and shows them oldest first', async () => {
     const reply = (n: number) => ({
       ...message,

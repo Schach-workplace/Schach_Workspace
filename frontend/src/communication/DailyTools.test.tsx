@@ -27,4 +27,6 @@ it('does not show zero while the unread count is unknown', async () => {
   );
   await waitFor(() => expect(command).toHaveBeenCalled());
   expect(screen.queryByText(/unread here/)).toBeNull();
+  // Announced the same way as the conversation list and mobile.
+  expect(screen.getByText('Unread count unavailable')).toBeTruthy();
 });

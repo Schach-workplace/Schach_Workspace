@@ -144,6 +144,9 @@ export default function DailyTools({
           <BarChart3 size={14} aria-hidden="true" />
           Published work briefing
         </Button>
+        {conversation && unread === undefined && (
+          <Badge className="pill pill-slate">Unread count unavailable</Badge>
+        )}
         {conversation && unread !== undefined && (
           <Badge className={'pill ' + (unread ? 'pill-orange' : 'pill-slate')}>
             {unread} unread here

@@ -56,23 +56,20 @@ export async function loadAttention<S extends AttentionSummary>(
 
 /**
  * Next summary state for the loaded rooms. A missing key means "unknown", never
- * zero: rooms whose batch was not answered keep their last known summary. A
- * room the server answered without a row has nothing unread visible to you.
+ * zero. Rooms whose batch failed or was not requested become unknown: no stale
+ * count or preview is carried forward. A room the server answered without a
+ * row has nothing unread visible to you (zero).
  */
 export function applyAttention<S extends AttentionSummary>(
-  previous: Readonly<Record<string, S>>,
   loaded: readonly string[],
   result: AttentionResult<S>,
 ): Record<string, S> {
   const fresh = new Map(result.rows.map((row) => [row.conversationId, row]));
   const answered = new Set(result.answered);
   const next: Record<string, S> = {};
-  for (const id of loaded) {
-    const row = answered.has(id)
-      ? (fresh.get(id) ?? ({ conversationId: id, unread: 0 } as S))
-      : previous[id];
-    if (row) next[id] = row;
-  }
+  for (const id of loaded)
+    if (answered.has(id))
+      next[id] = fresh.get(id) ?? ({ conversationId: id, unread: 0 } as S);
   return next;
 }
 
@@ -107,8 +104,11 @@ export function threadPath(rootId: string, cursor = "") {
 }
 
 /**
- * View for a newest-replies page (open or refresh). When older replies were
- * already loaded for the same root they are kept with their cursor.
+ * View for a newest-replies page (open or refresh). Older replies already
+ * loaded for the same root are kept with their cursor only when they are
+ * contiguous with the fresh page: the loaded range must reach the fresh page's
+ * oldest reply. Otherwise (more new replies than one page) they are dropped and
+ * paging restarts from the fresh cursor, so no replies are skipped.
  */
 export function threadFromPage<M extends HistoryMessage>(
   page: ThreadPage<M>,
@@ -116,10 +116,11 @@ export function threadFromPage<M extends HistoryMessage>(
 ): ThreadView<M> {
   const fresh = mergeMessages([], page.messages);
   const hasMore = page.hasMore === true && !!page.cursor;
-  if (current && current.root.id === page.root.id && hasMore) {
-    const boundary = fresh[0]?.sequence ?? Infinity;
+  if (current && current.root.id === page.root.id && hasMore && fresh.length) {
+    const boundary = fresh[0].sequence;
     const older = current.messages.filter((m) => m.sequence < boundary);
-    if (older.length)
+    const contiguous = current.messages.some((m) => m.sequence >= boundary);
+    if (older.length && contiguous)
       return {
         root: page.root,
         messages: mergeMessages(older, fresh),

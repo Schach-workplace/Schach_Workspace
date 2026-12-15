@@ -87,7 +87,7 @@ function List() {
           if (disposed) return;
           // Rooms in unanswered batches become unknown (not zero); their old
           // previews are dropped rather than kept past a failed read.
-          setSummaries(applyAttention({}, ids, result));
+          setSummaries(applyAttention(ids, result));
           if (result.error) setError((result.error as Error).message);
         } finally {
           loading = false;

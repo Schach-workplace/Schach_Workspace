@@ -353,9 +353,15 @@ function ConnectView({
   }, []);
   const attentionRun = useRef(0);
   const attentionIds = chat.conversations.map((c) => c.id).join(',');
+  const [attentionFailed, setAttentionFailed] = useState(false);
+  const [attentionRetry, setAttentionRetry] = useState(0);
+  const latestSelected = useRef(chat.selected);
+  latestSelected.current = chat.selected;
   const refreshAttention = useEffectEvent(() => {
+    if (document.visibilityState === 'hidden') return;
     // Scoped batches cover every loaded room; the unscoped summary stops at 100.
     const run = ++attentionRun.current;
+    const selected = chat.selected;
     const ids = chat.conversations.map((c) => c.id);
     void loadAttention(
       ids,
@@ -367,8 +373,17 @@ function ConnectView({
         ),
       () => !alive.current || run !== attentionRun.current,
     ).then((result) => {
-      if (alive.current && run === attentionRun.current)
-        setAttention((previous) => applyAttention(previous, ids, result));
+      if (!alive.current || run !== attentionRun.current) return;
+      // A pass cut short by switching rooms or backgrounding is not a summary
+      // failure; the next pass replaces it.
+      if (
+        result.error &&
+        (document.visibilityState === 'hidden' || latestSelected.current !== selected)
+      )
+        return;
+      // Rooms in a failed batch become unknown: never a stale count or a zero.
+      setAttention(applyAttention(ids, result));
+      setAttentionFailed(!!result.error);
     });
   });
   useEffect(() => {
@@ -376,7 +391,7 @@ function ConnectView({
     refreshAttention();
     const timer = setInterval(() => refreshAttention(), 15000);
     return () => clearInterval(timer);
-  }, [attentionIds]);
+  }, [attentionIds, attentionRetry]);
   const refreshThread = useEffectEvent(() => {
     if (thread && conversation)
       void chat
@@ -604,6 +619,12 @@ function ConnectView({
             </Button>
           ))}
         </div>
+        {attentionFailed && (
+          <p className="connect-hint" role="status">
+            Some unread counts are unavailable.{' '}
+            <Button onClick={() => setAttentionRetry((n) => n + 1)}>Retry unread counts</Button>
+          </p>
+        )}
         <nav className="connect-conversations">
           {rows.map((c) => (
             <Button
@@ -635,6 +656,7 @@ function ConnectView({
                   {attention[c.id]!.unread}
                 </span>
               )}
+              {!attention[c.id] && <span className="sr-only">Unread count unavailable</span>}
             </Button>
           ))}
           {rows.length === 0 && (

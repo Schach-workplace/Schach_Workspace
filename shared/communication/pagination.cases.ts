@@ -45,7 +45,7 @@ export function registerPaginationCases(
     });
     expect(queries).toHaveLength(2);
     expect(result.error).toBeUndefined();
-    const state = applyAttention({}, ids(130), result);
+    const state = applyAttention(ids(130), result);
     expect(state.c125.unread).toBe(3);
     expect(state.c1.unread).toBe(0);
     expect(Object.keys(state)).toHaveLength(130);
@@ -58,14 +58,12 @@ export function registerPaginationCases(
       return { conversations: batch.map((conversationId) => ({ conversationId, unread: 1 })) };
     });
     expect(result.error).toBeInstanceOf(Error);
-    const previous = { c120: { conversationId: "c120", unread: 7 }, gone: { conversationId: "gone", unread: 2 } };
-    const state = applyAttention(previous, ids(130), result);
+    const state = applyAttention(ids(130), result);
     expect(state.c1.unread).toBe(1);
-    // A failed batch keeps the last known count and never invents zero.
-    expect(state.c120.unread).toBe(7);
-    expect(state.c121).toBeUndefined();
-    // Rooms no longer loaded are dropped.
-    expect(state.gone).toBeUndefined();
+    // Every room in the failed batch is unknown: no stale count, no invented zero.
+    for (const id of ids(130).slice(100)) expect(state[id]).toBeUndefined();
+    // Rooms no longer loaded are not carried.
+    expect(Object.keys(state)).toHaveLength(100);
     expect(includeInUnreadFilter(state.c121?.unread)).toBe(true);
     expect(includeInUnreadFilter(0)).toBe(false);
     expect(includeInUnreadFilter(2)).toBe(true);
@@ -93,14 +91,14 @@ export function registerPaginationCases(
         { conversationId: "other", unread: 9 },
       ],
     }));
-    expect(applyAttention({}, ["c1", "other"], result).other).toBeUndefined();
+    expect(applyAttention(["c1", "other"], result).other).toBeUndefined();
   });
 
   it("treats a room the server answered without a row as zero, not unknown", async () => {
     const result = await loadAttention(["c1", "c2"], async () => ({
       conversations: [{ conversationId: "c1", unread: 1 }],
     }));
-    const state = applyAttention({ c2: { conversationId: "c2", unread: 5 } }, ["c1", "c2"], result);
+    const state = applyAttention(["c1", "c2"], result);
     expect(state.c2).toEqual({ conversationId: "c2", unread: 0 });
   });
 
@@ -133,6 +131,20 @@ export function registerPaginationCases(
     expect(view.messages).toHaveLength(150);
     expect(view.messages[0].sequence).toBe(2);
     expect(view.hasOlder).toBe(false);
+  });
+
+  it("drops loaded older pages when a refresh leaves a gap after many new replies", () => {
+    // Loaded: replies 2..5 with cursor k2 pointing below 2.
+    let view = threadFromPage({ root, messages: [reply(5), reply(4)], cursor: "k1", hasMore: true });
+    view = withOlderReplies(view, { root, messages: [reply(3), reply(2)], cursor: "k2", hasMore: true });
+    // 150 new replies arrived: the fresh newest page is 57..156, so 6..56 were never loaded.
+    const fresh = Array.from({ length: 100 }, (_, i) => reply(156 - i));
+    const refreshed = threadFromPage({ root, messages: fresh, cursor: "k-fresh", hasMore: true }, view);
+    expect(refreshed.messages.map((m: { sequence: number }) => m.sequence)).toEqual(
+      fresh.map((m) => m.sequence).reverse(),
+    );
+    // The cursor continues directly below the fresh page, so paging reaches 6..56.
+    expect(refreshed).toMatchObject({ olderCursor: "k-fresh", hasOlder: true });
   });
 
   it("treats an older server without a cursor as complete", () => {
