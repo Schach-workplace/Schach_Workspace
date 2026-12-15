@@ -309,6 +309,14 @@ func TestReceiptSeenByOnlyInDirectMessagesAndSmallGroups(t *testing.T) {
 			}
 		}
 	}
+	// A blocked DM shows no receipts, from either side.
+	financeOK(t, s, "POST", "/api/companies/"+cid+"/communication/blocks", map[string]any{"userId": uid, "blocked": true}, c)
+	for _, viewer := range []*http.Cookie{c, mc} {
+		view := seenBy(t, s, viewer, cid, dm)
+		if view["available"] != false || view["reason"] != "blocked" || len(view["members"].([]any)) != 0 {
+			t.Fatalf("seen-by exposed in a blocked DM: %v", view)
+		}
+	}
 }
 
 // T002.04: a user who opts out does not share their receipts and does not
