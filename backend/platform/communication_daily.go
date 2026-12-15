@@ -30,7 +30,7 @@ func (s *Server) searchCommunication(w http.ResponseWriter, r *http.Request) err
 		return invalid("Search requires 1–200 characters.")
 	}
 	rows := []Message{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		query := tx.Table("messages AS m").Select("m.*").Joins("JOIN conversations c ON c.company_id=m.company_id AND c.id=m.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.user_id=?", a.UserID).
 			Where("m.company_id=? AND m.removed=? AND (c.public=? OR (cm.active=? AND m.sequence >= cm.history_from_sequence))", a.CompanyID, false, true, true)
 		if tx.Dialector.Name() == "postgres" {
@@ -99,7 +99,7 @@ func (s *Server) saveCommunicationMessage(w http.ResponseWriter, r *http.Request
 func (s *Server) listSavedCommunication(w http.ResponseWriter, r *http.Request) error {
 	rows := []Message{}
 	reminders := map[string]string{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		// Scope and history predicates precede the limit, including derived bookmarks.
 		marks := []CommunicationBookmark{}
 		if e := tx.Table("communication_bookmarks AS b").Select("b.*").Joins("JOIN messages m ON m.company_id=b.company_id AND m.id=b.message_id").Joins("JOIN conversations c ON c.company_id=b.company_id AND c.id=b.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=b.company_id AND cm.conversation_id=b.conversation_id AND cm.user_id=b.user_id").Where("b.company_id=? AND b.user_id=? AND m.removed=? AND (c.public=? OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", a.CompanyID, a.UserID, false, true, true).Order("b.created_at DESC").Limit(100).Scan(&marks).Error; e != nil {

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"database/sql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/http"
@@ -73,8 +74,11 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 	}
 	return scope, nil
 }
+
+// lockCommunicationRow adds a PostgreSQL row lock; an empty strength reads
+// without one (used by read-only checks).
 func lockCommunicationRow(tx *gorm.DB, strength string) *gorm.DB {
-	if tx.Dialector.Name() == "postgres" {
+	if strength != "" && tx.Dialector.Name() == "postgres" {
 		return tx.Clauses(clause.Locking{Strength: strength})
 	}
 	return tx
@@ -82,25 +86,60 @@ func lockCommunicationRow(tx *gorm.DB, strength string) *gorm.DB {
 
 // Lock order: optional business company -> session -> sorted company memberships
 // -> conversation -> dependent records. Chat never obtains the business lock.
+//
+// withCommunicationTransaction is the write boundary. It share-locks only the
+// session and the membership/user rows of the actor and the named participants
+// (not the whole company directory), then takes the room row lock, which fences
+// sequence/event allocation and membership changes until commit. Callers must
+// not perform socket writes or provider/storage IO inside fn: collect what to
+// send and do it after this returns (T013.04).
 func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []string, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.communicationTransaction(r, extraUsers, false, fn)
+}
+
+// withCommunicationRead runs the same fail-closed session, company, user and
+// conversation checks as the write boundary, without row locks, in one
+// read-only snapshot (REPEATABLE READ on PostgreSQL), so authorization and the
+// rows read agree with each other. Reads therefore never queue behind a room
+// writer or block one. fn must not write.
+func (s *Server) withCommunicationRead(r *http.Request, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.communicationTransaction(r, nil, true, fn)
+}
+
+func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, readOnly bool, fn func(*gorm.DB, *conversationScope) error) error {
 	u, hash, e := s.authenticate(r)
 	if e != nil {
 		return e
 	}
+	lock := func(tx *gorm.DB, strength string) *gorm.DB {
+		if readOnly {
+			return tx
+		}
+		return lockCommunicationRow(tx, strength)
+	}
+	var options []*sql.TxOptions
+	if readOnly && s.db.Dialector.Name() == "postgres" {
+		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+	cid := r.PathValue("cid")
 	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var session SessionRecord
-		if e := lockCommunicationRow(tx, "SHARE").Where("token_hash = ? AND user_id = ? AND expires_at > ?", hash, u.ID, time.Now().UTC()).First(&session).Error; e != nil {
+		if e := lock(tx, "SHARE").Where("token_hash = ? AND user_id = ? AND expires_at > ?", hash, u.ID, time.Now().UTC()).First(&session).Error; e != nil {
 			return &apiError{401, "unauthenticated", "Please sign in again.", nil}
 		}
 		ids := append([]string{u.ID}, extraUsers...)
 		sort.Strings(ids)
 		var members []Membership
-		if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ?", r.PathValue("cid")).Order("user_id").Find(&members).Error; e != nil {
+		if e := lock(tx, "SHARE").Where("company_id = ? AND user_id IN ?", cid, ids).Order("user_id").Find(&members).Error; e != nil {
 			return e
 		}
 		active := map[string]bool{}
-		for _, m := range members {
-			active[m.UserID] = m.Active
+		var m Membership
+		for _, member := range members {
+			active[member.UserID] = member.Active
+			if member.UserID == u.ID {
+				m = member
+			}
 		}
 		if !active[u.ID] {
 			return missing()
@@ -110,12 +149,8 @@ func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []stri
 				return invalid("Participants must be active company members.")
 			}
 		}
-		directory := []string{}
-		for _, m := range members {
-			directory = append(directory, m.UserID)
-		}
 		var users []User
-		if e := lockCommunicationRow(tx, "SHARE").Where("id IN ?", directory).Order("id").Find(&users).Error; e != nil {
+		if e := lock(tx, "SHARE").Where("id IN ?", ids).Order("id").Find(&users).Error; e != nil {
 			return e
 		}
 		current := map[string]User{}
@@ -130,31 +165,56 @@ func (s *Server) withCommunicationTransaction(r *http.Request, extraUsers []stri
 				return invalid("Participants must be active company members.")
 			}
 		}
-		cid := r.PathValue("cid")
 		id := r.PathValue("id")
 		if id == "" {
-			var m Membership
-			for _, member := range members {
-				if member.UserID == u.ID {
-					m = member
-				}
-			}
-			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role, activeCompanyUsers: active, companyUsers: current})
+			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role})
 		}
-		var c Conversation
-		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND id = ?", cid, id).First(&c).Error; e != nil {
-			if e == gorm.ErrRecordNotFound {
-				return missing()
+		if !readOnly {
+			var c Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND id = ?", cid, id).First(&c).Error; e != nil {
+				if e == gorm.ErrRecordNotFound {
+					return missing()
+				}
+				return e
 			}
-			return e
 		}
 		scope, e := conversationAccess(tx, u.ID, cid, id)
 		if e != nil {
 			return e
 		}
-		scope.activeCompanyUsers, scope.companyUsers = active, current
 		return fn(tx, scope)
-	})
+	}, options...)
+}
+
+// loadCompanyDirectory reads the company directory used only for display
+// projection (names, active peers). It is read without locks: authorization
+// never depends on it.
+func (a *conversationScope) loadCompanyDirectory(tx *gorm.DB) error {
+	if a.companyUsers != nil {
+		return nil
+	}
+	var members []Membership
+	if e := tx.Where("company_id = ?", a.CompanyID).Find(&members).Error; e != nil {
+		return e
+	}
+	active := map[string]bool{}
+	directory := []string{}
+	for _, m := range members {
+		active[m.UserID] = m.Active
+		directory = append(directory, m.UserID)
+	}
+	var users []User
+	if len(directory) > 0 {
+		if e := tx.Where("id IN ?", directory).Find(&users).Error; e != nil {
+			return e
+		}
+	}
+	current := map[string]User{}
+	for _, user := range users {
+		current[user.ID] = user
+	}
+	a.activeCompanyUsers, a.companyUsers = active, current
+	return nil
 }
 func (a *conversationScope) canPost() bool {
 	return a.Role != "viewer" && !a.Conversation.Archived && !a.Blocked

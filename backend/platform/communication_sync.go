@@ -43,7 +43,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 	rows := []Message{}
 	cursor, eventsCursor := "", ""
 	hasMore := false
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		after, e := parseCommunicationCursor(a, r.URL.Query().Get("cursor"), "messages")
 		if e != nil {
 			return e
@@ -79,7 +79,7 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) syncCommunication(w http.ResponseWriter, r *http.Request) error {
 	rows := []CommunicationEvent{}
 	cursor := ""
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		after, e := parseCommunicationCursor(a, r.URL.Query().Get("cursor"), "events")
 		if e != nil {
 			return e

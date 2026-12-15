@@ -49,9 +49,12 @@ func (s *Server) incomingCalls(w http.ResponseWriter, r *http.Request) error {
 	}
 	rows := []incomingCall{}
 	now := time.Now().UTC()
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, company *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, company *conversationScope) error {
 		if company.Role == "viewer" {
 			return nil
+		}
+		if e := company.loadCompanyDirectory(tx); e != nil {
+			return e
 		}
 		var calls []CommunicationCall
 		err := tx.Table("communication_calls c").Select("c.*").

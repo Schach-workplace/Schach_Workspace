@@ -121,7 +121,7 @@ func conversationListQuery(tx *gorm.DB, companyID, userID string) *gorm.DB {
 }
 
 // Both callers have already authorized the conversation and selected its active
-// DM peer. Project the name from the current, locked company directory.
+// DM peer. Project the name from the current company directory snapshot.
 func (a *conversationScope) projectDMPeer(c *Conversation, peerID string) {
 	c.PeerID = peerID
 	if user := a.companyUsers[peerID]; a.activeCompanyUsers[peerID] && !user.Suspended {
@@ -133,7 +133,10 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 	rows := []Conversation{}
 	cursor := ""
 	hasMore := false
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if e := a.loadCompanyDirectory(tx); e != nil {
+			return e
+		}
 		q := conversationListQuery(tx, a.CompanyID, a.UserID)
 		if raw := r.URL.Query().Get("cursor"); raw != "" {
 			data, e := base64.RawURLEncoding.DecodeString(raw)
@@ -205,8 +208,11 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 	var c Conversation
 	members := []ConversationMember{}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		c = a.Conversation
+		if e := a.loadCompanyDirectory(tx); e != nil {
+			return e
+		}
 		if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", a.CompanyID, c.ID, true).Find(&members).Error; e != nil {
 			return e
 		}

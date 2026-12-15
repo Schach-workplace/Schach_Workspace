@@ -24,7 +24,7 @@ func (s *Server) communicationMessageInteractions(w http.ResponseWriter, r *http
 	var m Message
 	pinned := false
 	reactions := make([]communicationReactionSummary, 0, len(communicationReactionEmoji))
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var e error
 		if m, e = scopedMessage(tx, a, r.PathValue("mid")); e != nil {
 			return e
