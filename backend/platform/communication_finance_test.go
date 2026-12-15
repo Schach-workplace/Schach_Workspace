@@ -55,12 +55,10 @@ func TestIntakePublishesSelectedWorkAndUsesTaskEngine(t *testing.T) {
 	input := map[string]any{"retryKey": "intake-once", "anchorMessageId": m["id"], "sourceRevision": 1, "expectedPolicyVersion": 2, "departmentId": f.department, "title": "Explicit service request", "summary": "Selected work summary"}
 	root := f.base() + "/conversations/" + id + "/requests"
 	rid := financeOK(t, f.s, "POST", root, input, mc)["id"].(string)
-	preview := financeOK(t, f.s, "POST", root+"/preview", input, mc)
-	if preview["notice"] == nil || len(preview["audienceUserIds"].([]any)) < 2 {
-		t.Fatal("intake audience missing", preview)
-	}
-	financeOK(t, f.s, "PATCH", f.base()+"/conversations/"+id+"/messages/"+m["id"].(string), map[string]any{"expectedRevision": 1, "body": "Edited private context"}, mc)
-	if financeOK(t, f.s, "POST", root, input, mc)["id"] != rid {
+	preview := financeOK(t,f.s,"POST",root+"/preview",input,mc)
+ if preview["notice"] == nil || len(preview["audienceUserIds"].([]any)) < 2 { t.Fatal("intake audience missing",preview) }
+ financeOK(t,f.s,"PATCH",f.base()+"/conversations/"+id+"/messages/"+m["id"].(string),map[string]any{"expectedRevision":1,"body":"Edited private context"},mc)
+ if financeOK(t, f.s, "POST", root, input, mc)["id"] != rid {
 		t.Fatal("duplicate intake")
 	}
 	list := financeOK(t, f.s, "GET", f.base()+"/communication/requests", nil, f.cookie)

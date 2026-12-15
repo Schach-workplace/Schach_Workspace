@@ -79,9 +79,7 @@ type connectFixtureConversation struct {
 }
 
 func connectFixtureCompanyID(c int) string { return fmt.Sprintf("%sco_%02d", connectFixturePrefix, c) }
-func connectFixtureUserID(c, u int) string {
-	return fmt.Sprintf("%susr_%02d_%03d", connectFixturePrefix, c, u)
-}
+func connectFixtureUserID(c, u int) string { return fmt.Sprintf("%susr_%02d_%03d", connectFixturePrefix, c, u) }
 func connectFixtureConversationID(c int, key string) string {
 	return fmt.Sprintf("%scon_%02d_%s", connectFixturePrefix, c, key)
 }
