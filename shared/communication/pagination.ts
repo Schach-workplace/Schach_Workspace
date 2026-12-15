@@ -56,7 +56,8 @@ export async function loadAttention<S extends AttentionSummary>(
 
 /**
  * Next summary state for the loaded rooms. A missing key means "unknown", never
- * zero: rooms whose batch was not answered keep their last known summary.
+ * zero: rooms whose batch was not answered keep their last known summary. A
+ * room the server answered without a row has nothing unread visible to you.
  */
 export function applyAttention<S extends AttentionSummary>(
   previous: Readonly<Record<string, S>>,
@@ -67,7 +68,9 @@ export function applyAttention<S extends AttentionSummary>(
   const answered = new Set(result.answered);
   const next: Record<string, S> = {};
   for (const id of loaded) {
-    const row = answered.has(id) ? fresh.get(id) : previous[id];
+    const row = answered.has(id)
+      ? (fresh.get(id) ?? ({ conversationId: id, unread: 0 } as S))
+      : previous[id];
     if (row) next[id] = row;
   }
   return next;

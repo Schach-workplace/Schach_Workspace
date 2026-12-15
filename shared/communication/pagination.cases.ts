@@ -96,6 +96,14 @@ export function registerPaginationCases(
     expect(applyAttention({}, ["c1", "other"], result).other).toBeUndefined();
   });
 
+  it("treats a room the server answered without a row as zero, not unknown", async () => {
+    const result = await loadAttention(["c1", "c2"], async () => ({
+      conversations: [{ conversationId: "c1", unread: 1 }],
+    }));
+    const state = applyAttention({ c2: { conversationId: "c2", unread: 5 } }, ["c1", "c2"], result);
+    expect(state.c2).toEqual({ conversationId: "c2", unread: 0 });
+  });
+
   it("builds the thread path with an optional encoded cursor", () => {
     expect(threadPath("root")).toBe("/messages/root/thread");
     expect(threadPath("a/b", "x+y=")).toBe("/messages/a%2Fb/thread?cursor=x%2By%3D");
