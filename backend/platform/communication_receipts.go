@@ -389,11 +389,13 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 			Group("user_id, epoch").Scan(&applied).Error; e != nil {
 			return e
 		}
-		head, floor := a.Conversation.NextSequence, a.HistoryFromSequence-1
+		head, from := a.Conversation.NextSequence, a.HistoryFromSequence
 		visible := func(v int64) int64 {
-			// Never past the head, never a position before the viewer's window.
+			// Never past the head, and nothing about positions before the
+			// viewer's window: a value below its first sequence (including
+			// "everything before your window", from-1) reads as 0.
 			v = min(v, head)
-			if v < floor {
+			if v < from {
 				return 0
 			}
 			return v

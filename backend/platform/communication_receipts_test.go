@@ -519,3 +519,92 @@ func TestReceiptConcurrentReadsInOneRoomDoNotDeadlock(t *testing.T) {
 		}
 	}
 }
+
+// T017 review: a viewer whose history window starts after a rejoin never
+// learns how far others read before that window, neither as read nor as
+// delivered; positions inside the window are shown.
+func TestReceiptSeenByClampsToTheViewersHistoryWindow(t *testing.T) {
+	s, c, cid, owner, uid, mc := conversationFixture(t)
+	third := addPerson(t, s, c, cid, "window@example.com", "member")
+	tc := login(t, s, "window@example.com")
+	group := newConversation(t, s, c, cid, []string{owner, uid, third}, "group")
+	sendMessage(t, s, c, cid, group, "win-1", "Before one")
+	sendMessage(t, s, c, cid, group, "win-2", "Before two")
+	thirdDevice := registerTestDevice(t, s, tc, "android")
+	if st, b := postReceipt(t, s, tc, cid, map[string]any{"deviceId": thirdDevice, "conversationId": group, "applied": 2, "read": 2}); st != 200 {
+		t.Fatalf("third read %d %v", st, b)
+	}
+	// The viewer leaves and rejoins: their window starts at sequence 3.
+	for i, active := range []bool{false, true} {
+		st, _, w := req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+group+"/members", map[string]any{"expectedVersion": i + 1, "userId": uid, "role": "member", "active": active}, c)
+		if st != 200 {
+			t.Fatalf("membership %v %d %s", active, st, w.Body.String())
+		}
+	}
+	m := seenMember(seenBy(t, s, mc, cid, group), third)
+	if m == nil || m["read"] != float64(0) || m["delivered"] != float64(0) {
+		t.Fatalf("a position before the viewer's window was exposed: %v", m)
+	}
+	// Before the rejoin the same member is visible to a full-history viewer.
+	if o := seenMember(seenBy(t, s, c, cid, group), third); o == nil || o["read"] != float64(2) {
+		t.Fatalf("full-history viewer: %v", o)
+	}
+	sendMessage(t, s, c, cid, group, "win-3", "Inside the window")
+	if st, b := postReceipt(t, s, tc, cid, map[string]any{"deviceId": thirdDevice, "conversationId": group, "applied": 3}); st != 200 {
+		t.Fatalf("third applied %d %v", st, b)
+	}
+	m = seenMember(seenBy(t, s, mc, cid, group), third)
+	if m == nil || m["read"] != float64(0) || m["delivered"] != float64(3) {
+		t.Fatalf("delivery inside the window: %v", m)
+	}
+	if st, b := postReceipt(t, s, tc, cid, map[string]any{"deviceId": thirdDevice, "conversationId": group, "read": 3}); st != 200 {
+		t.Fatalf("third read %d %v", st, b)
+	}
+	if m = seenMember(seenBy(t, s, mc, cid, group), third); m == nil || m["read"] != float64(3) {
+		t.Fatalf("read inside the window: %v", m)
+	}
+}
+
+// T017 review: the API only creates public channels, but a public room of
+// another kind (older data) must still never show seen-by.
+func TestReceiptSeenByDisabledInPublicNonChannelRoom(t *testing.T) {
+	s, c, cid, owner, uid, mc := conversationFixture(t)
+	group := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	sendMessage(t, s, c, cid, group, "pub-1", "Hello")
+	if e := s.db.Model(&Conversation{}).Where("id = ?", group).Update("public", true).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, _, w := req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+group+"/read", map[string]any{"sequence": 1}, mc); st != 200 {
+		t.Fatalf("read %d %s", st, w.Body.String())
+	}
+	for _, viewer := range []*http.Cookie{c, mc} {
+		view := seenBy(t, s, viewer, cid, group)
+		if view["available"] != false || view["reason"] != "channel" || len(view["members"].([]any)) != 0 {
+			t.Fatalf("seen-by in a public group: %v", view)
+		}
+	}
+	// No peer was told that receipts changed.
+	if got := readSync(t, s, cid, owner); got.ReceiptRevision != 0 {
+		t.Fatalf("peer receipt revision moved in a public room: %v", got)
+	}
+}
+
+// T002.04 explicit deny: a company admin who is not in a private room cannot
+// read its receipts or write receipts for it.
+func TestReceiptsDenyNonMemberAdmin(t *testing.T) {
+	s, c, cid, _, uid, mc := conversationFixture(t)
+	peer := addPerson(t, s, c, cid, "peer@example.com", "member")
+	addPerson(t, s, c, cid, "receipt-admin@example.com", "admin")
+	ac := login(t, s, "receipt-admin@example.com")
+	for _, kind := range []string{"dm", "group"} {
+		room := newConversation(t, s, mc, cid, []string{uid, peer}, kind)
+		sendMessage(t, s, mc, cid, room, "adm-"+kind, "Private")
+		if st, b, _ := req(t, s, "GET", "/api/companies/"+cid+"/conversations/"+room+"/receipts", nil, ac); st != 404 {
+			t.Fatalf("%s: admin read receipts %d %v", kind, st, b)
+		}
+		device := registerTestDevice(t, s, ac, "web")
+		if st, b := postReceipt(t, s, ac, cid, map[string]any{"deviceId": device, "conversationId": room, "applied": 1, "read": 1}); st != 404 {
+			t.Fatalf("%s: admin wrote a receipt %d %v", kind, st, b)
+		}
+	}
+}

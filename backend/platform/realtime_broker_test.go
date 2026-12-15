@@ -319,6 +319,44 @@ func TestRealtimeFrameTypesMatchSharedRegistry(t *testing.T) {
 	if strings.Join(shared, ",") != strings.Join(goTypes, ",") {
 		t.Fatalf("frame types drift\nshared: %v\ngo:     %v", shared, goTypes)
 	}
+	// Every frame type the gateway emits and every type the shared client
+	// handles must be registered (T017 added "sync").
+	registered := map[string]bool{}
+	for _, v := range goTypes {
+		registered[v] = true
+	}
+	files, _ := filepath.Glob("realtime_*.go")
+	emitted := regexp.MustCompile(`"type":\s?"([a-z_]+)"`)
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range emitted.FindAllSubmatch(src, -1) {
+			if !registered[string(m[1])] {
+				t.Fatalf("%s emits unregistered frame type %q", name, m[1])
+			}
+		}
+	}
+	client, err := os.ReadFile(filepath.Join("..", "..", "shared", "communication", "realtime.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	handled := regexp.MustCompile(`case "([a-z_]+)":`).FindAllSubmatch(client, -1)
+	if len(handled) == 0 {
+		t.Fatal("no handled frame types found in shared/communication/realtime.ts")
+	}
+	for _, m := range handled {
+		if !registered[string(m[1])] {
+			t.Fatalf("shared client handles unregistered frame type %q", m[1])
+		}
+	}
+	if !registered["sync"] {
+		t.Fatal(`"sync" frame not registered`)
+	}
 }
 
 // T015 fix 1: a replica in fallback (automatic or pinned by an operator) keeps
