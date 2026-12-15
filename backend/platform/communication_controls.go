@@ -102,9 +102,7 @@ func (s *Server) listCommunicationPins(w http.ResponseWriter, r *http.Request) e
 		if e := tx.Table("messages m").Select("m.*").Joins("JOIN communication_pins p ON p.company_id=m.company_id AND p.message_id=m.id").Where("m.company_id=? AND m.conversation_id=? AND m.sequence>=? AND m.removed=?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, false).Order("p.created_at DESC").Limit(100).Find(&rows).Error; e != nil {
 			return e
 		}
-		for i, m := range rows {
-			rows[i] = projectMessage(tx, a, m)
-		}
+		rows = projectMessages(tx, a, rows)
 		return nil
 	})
 	if e != nil {
@@ -128,7 +126,7 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 		}
 		// Optional older-reply cursor, bound to this root, caller and room epoch.
 		kind := "thread:" + m.ID
-		before, e := parseCommunicationCursor(a, r.URL.Query().Get("cursor"), kind)
+		before, e := s.parseCommunicationCursor(a, r.URL.Query().Get("cursor"), kind)
 		if e != nil {
 			return e
 		}
@@ -143,11 +141,9 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 		if hasMore = len(rows) > pageSize; hasMore {
 			rows = rows[:pageSize]
 		}
-		for i, m := range rows {
-			rows[i] = projectMessage(tx, a, m)
-		}
+		rows = projectMessages(tx, a, rows)
 		if len(rows) > 0 {
-			cursor = makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
+			cursor = s.makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
 		}
 		return tx.Where("company_id=? AND conversation_id=? AND message_id=?", a.CompanyID, a.Conversation.ID, root.ID).Find(&reactions).Error
 	})

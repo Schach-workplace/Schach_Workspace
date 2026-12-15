@@ -374,6 +374,7 @@ func (s *Server) communicationRoutes() {
 	s.route("GET /api/companies/{cid}/communication/readiness", s.communicationReadiness)
 	s.route("GET /api/platform/worker-dead-letters", s.listWorkerDeadLetters)
 	s.route("GET /api/companies/{cid}/connect/v2/stream", s.streamRealtime)
+	s.route("POST /api/companies/{cid}/connect/v2/sync/batch", s.replayBatch)
 	s.route("GET /api/platform/realtime-gateway", s.realtimeGatewayAdmin)
 	s.route("PUT /api/platform/realtime-gateway", s.realtimeGatewayAdmin)
 	s.route("GET /api/companies/{cid}/conversations/{id}/work-actions", s.listCommunicationActions)

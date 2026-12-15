@@ -67,6 +67,9 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
+	if e := configureReplayCursor(options); e != nil {
+		return e
+	}
 	push, e := nativePushFromEnvironment()
 	if e != nil {
 		return e
