@@ -169,31 +169,24 @@ func (s *Server) readCommunication(w http.ResponseWriter, r *http.Request) error
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+	// The legacy read endpoint (older builds) shares the T017 receipt path:
+	// same monotonic read state and the same cross-device sync.
+	var out receiptOutcome
+	e := s.withCommunicationReceipt(r, func(tx *gorm.DB, a *conversationScope) error {
 		if input.Sequence < 0 || input.Sequence > a.Conversation.NextSequence {
 			return invalid("Read position must be within current message order.")
 		}
 		if !a.Conversation.Public && input.Sequence < a.HistoryFromSequence-1 {
 			return missing()
 		}
-		var cm ConversationMember
-		e := tx.First(&cm, "company_id=? AND conversation_id=? AND user_id=?", a.CompanyID, a.Conversation.ID, a.UserID).Error
-		if e == gorm.ErrRecordNotFound && a.Conversation.Public {
-			cm = ConversationMember{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, Role: "member", Active: true, HistoryFromSequence: 1, Epoch: 1}
-			if e := tx.Create(&cm).Error; e != nil {
-				return e
-			}
-		} else if e != nil {
-			return e
-		}
-		if input.Sequence <= cm.ReadSequence {
-			return nil
-		}
-		return tx.Model(&ConversationMember{}).Where("company_id=? AND conversation_id=? AND user_id=?", a.CompanyID, a.Conversation.ID, a.UserID).Update("read_sequence", input.Sequence).Error
+		var e error
+		out, e = recordReceipt(tx, a, "", nil, &input.Sequence)
+		return e
 	})
 	if e != nil {
 		return e
 	}
+	s.wakeReadSync(r.PathValue("cid"), out.wake)
 	return ok(w, "")
 }
 func (s *Server) dailyCommunicationRoutes() {

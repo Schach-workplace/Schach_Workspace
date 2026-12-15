@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -102,6 +103,9 @@ type RealtimeOptions struct {
 	// ResumeLimit is the largest number of missed events replayed as hints;
 	// beyond it the client is told to refetch (default 100).
 	ResumeLimit int64
+	// SyncInterval is the shortest gap between two read-sync frames to one
+	// socket (T017, default 1 s); changes in between are coalesced.
+	SyncInterval time.Duration
 }
 
 func (o RealtimeOptions) withDefaults() RealtimeOptions {
@@ -114,7 +118,7 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	defaults := []struct {
 		value    *time.Duration
 		fallback time.Duration
-	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}}
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}}
 	for _, d := range defaults {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -173,6 +177,9 @@ type RealtimeStats struct {
 
 type roomKey struct{ company, room string }
 
+// userKey addresses every socket of one user in one company (T017.04).
+type userKey struct{ company, user string }
+
 // gatewaySub is one room subscription of one connection. Guarded by
 // realtimeGateway.mu.
 type gatewaySub struct {
@@ -208,6 +215,11 @@ type gatewayConn struct {
 
 	subs  map[string]*gatewaySub // guarded by realtimeGateway.mu
 	inbox bool                   // guarded by realtimeGateway.mu
+	// Read-sync revisions this socket was last told, when, and whether a
+	// coalesced frame is scheduled (T017.04). Guarded by realtimeGateway.mu.
+	readRevision, receiptRevision int64
+	syncSentAt                    time.Time
+	syncScheduled                 bool
 
 	qmu         sync.Mutex
 	queue       []gatewayFrame
@@ -237,7 +249,10 @@ type realtimeGateway struct {
 	conns    map[uint64]*gatewayConn
 	rooms    map[roomKey]map[uint64]*gatewayConn
 	dirty    map[roomKey]bool
-	nextID   uint64
+	users    map[userKey]map[uint64]*gatewayConn
+	// dirtyUsers have a read-sync change to compare (T017.04).
+	dirtyUsers map[userKey]bool
+	nextID     uint64
 	nextGen  uint64
 	running  bool
 	stopRun  context.CancelFunc
@@ -248,7 +263,7 @@ type realtimeGateway struct {
 }
 
 func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
-	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, wake: make(chan struct{}, 1)}
+	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, users: map[userKey]map[uint64]*gatewayConn{}, dirtyUsers: map[userKey]bool{}, wake: make(chan struct{}, 1)}
 	g.broker = newRealtimeBroker(g)
 	return g
 }
@@ -281,8 +296,35 @@ func (g *realtimeGateway) signal() {
 	}
 }
 
+// publishUser wakes the sockets of one user after their read state or the
+// receipts they may see changed (T017.04), locally or through the broker.
+func (g *realtimeGateway) publishUser(company, user string) {
+	if g == nil || company == "" || user == "" {
+		return
+	}
+	g.broker.publish(roomKey{company, realtimeUserKeyPrefix + user})
+}
+
+// markUserDirty schedules a read-sync comparison for a user this replica
+// serves.
+func (g *realtimeGateway) markUserDirty(key userKey) {
+	g.mu.Lock()
+	_, served := g.users[key]
+	if served {
+		g.dirtyUsers[key] = true
+	}
+	g.mu.Unlock()
+	if served {
+		g.signal()
+	}
+}
+
 // markDirty schedules a dispatch for a room this replica serves.
 func (g *realtimeGateway) markDirty(key roomKey) {
+	if user, ok := strings.CutPrefix(key.room, realtimeUserKeyPrefix); ok {
+		g.markUserDirty(userKey{key.company, user})
+		return
+	}
 	g.mu.Lock()
 	_, served := g.rooms[key]
 	if served {
@@ -314,6 +356,11 @@ func (g *realtimeGateway) register(c *gatewayConn) bool {
 	g.nextID++
 	c.id = g.nextID
 	g.conns[c.id] = c
+	user := userKey{c.companyID, c.userID}
+	if g.users[user] == nil {
+		g.users[user] = map[uint64]*gatewayConn{}
+	}
+	g.users[user][c.id] = c
 	g.handlers.Add(1)
 	if !g.running {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -333,6 +380,14 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 		delete(g.conns, c.id)
 		for room := range c.subs {
 			g.detach(c, room)
+		}
+		user := userKey{c.companyID, c.userID}
+		if conns := g.users[user]; conns != nil {
+			delete(conns, c.id)
+			if len(conns) == 0 {
+				delete(g.users, user)
+				delete(g.dirtyUsers, user)
+			}
 		}
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
@@ -589,6 +644,7 @@ func (g *realtimeGateway) snapshot(filter func(roomKey) bool) map[string][]subRe
 // detectChanges marks rooms whose event high-water mark passed a subscriber's
 // cursor. One indexed read per company and 500 rooms, however many sockets.
 func (g *realtimeGateway) detectChanges(ctx context.Context) {
+	g.detectUserChanges(ctx)
 	for company, refs := range g.snapshot(nil) {
 		lowest := map[string]int64{}
 		for _, ref := range refs {
@@ -723,6 +779,7 @@ func (g *realtimeGateway) readSnapshot(ctx context.Context, fn func(*gorm.DB) er
 }
 
 func (g *realtimeGateway) dispatchDirty(ctx context.Context) {
+	g.dispatchDirtyUsers(ctx)
 	for round := 0; round < 8; round++ {
 		g.mu.Lock()
 		if len(g.dirty) == 0 {
