@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -70,33 +71,89 @@ func (s *Server) communicationReadiness(w http.ResponseWriter, r *http.Request) 
 	if e != nil {
 		return e
 	}
-	parts, at := s.readinessComponents(r.Context())
-	features := readinessFeatures(parts)
-	out := map[string]any{
-		"checkedAt": at.UTC().Format(time.RFC3339),
-		"ready":     features.Calls.Available && features.MediaScanning.Available && features.PushAlerts.Available,
-		"features":  features,
-	}
-	if a.User.IsPlatformAdmin {
-		out["components"] = parts
+	out, e := s.readinessReport(r.Context(), a.User.IsPlatformAdmin)
+	if e != nil {
+		return e
 	}
 	return respond(w, 200, out)
 }
 
-// readinessComponents probes dependencies at most once per cache window so
-// repeated reads by members cannot multiply outbound connections.
-func (s *Server) readinessComponents(ctx context.Context) ([]readinessComponent, time.Time) {
-	s.readinessMu.Lock()
-	defer s.readinessMu.Unlock()
-	if s.readinessCache != nil && time.Since(s.readinessAt) < readinessCacheTTL {
-		return append([]readinessComponent(nil), s.readinessCache...), s.readinessAt
+// readinessReport is ready only when every feature is available and the
+// database answers; operators additionally receive component detail.
+func (s *Server) readinessReport(ctx context.Context, operator bool) (map[string]any, error) {
+	parts, at, e := s.readinessComponents(ctx)
+	if e != nil {
+		return nil, e
 	}
-	// A cancelled reader must not cache a false "unreachable" for others.
-	probe := context.WithoutCancel(ctx)
-	parts := []readinessComponent{s.databaseReadiness(probe), s.liveKitReadiness(probe), s.mediaStoreReadiness(), s.scannerReadiness(probe)}
-	parts = append(parts, s.pushReadiness()...)
-	s.readinessCache, s.readinessAt = parts, time.Now()
-	return append([]readinessComponent(nil), parts...), s.readinessAt
+	features := readinessFeatures(parts)
+	databaseUp := true
+	for _, c := range parts {
+		if c.Name == "postgresql" && c.State == readinessUnreachable {
+			databaseUp = false
+		}
+	}
+	out := map[string]any{
+		"checkedAt": at.UTC().Format(time.RFC3339),
+		"ready":     databaseUp && features.Calls.Available && features.MediaScanning.Available && features.PushAlerts.Available,
+		"features":  features,
+	}
+	if operator {
+		out["components"] = parts
+	}
+	return out, nil
+}
+
+// readinessFlight is one shared probe round; done closes when parts is set.
+type readinessFlight struct {
+	done  chan struct{}
+	parts []readinessComponent
+	at    time.Time
+}
+
+// readinessComponents probes dependencies at most once per cache window.
+// Concurrent callers share one in-flight round, the lock is never held while
+// probing, and a caller whose context ends stops waiting without cancelling
+// the shared round.
+func (s *Server) readinessComponents(ctx context.Context) ([]readinessComponent, time.Time, error) {
+	s.readinessMu.Lock()
+	if s.readinessCache != nil && time.Since(s.readinessAt) < readinessCacheTTL {
+		parts, at := append([]readinessComponent(nil), s.readinessCache...), s.readinessAt
+		s.readinessMu.Unlock()
+		return parts, at, nil
+	}
+	flight := s.readinessFlight
+	if flight == nil {
+		flight = &readinessFlight{done: make(chan struct{})}
+		s.readinessFlight = flight
+		// A cancelled reader must not cache a false "unreachable" for others.
+		go s.runReadinessProbe(context.WithoutCancel(ctx), flight)
+	}
+	s.readinessMu.Unlock()
+	select {
+	case <-flight.done:
+		return append([]readinessComponent(nil), flight.parts...), flight.at, nil
+	case <-ctx.Done():
+		return nil, time.Time{}, ctx.Err()
+	}
+}
+
+// runReadinessProbe runs the network probes concurrently, so a round takes
+// about as long as the slowest probe (each bounded by readinessProbeTimeout).
+func (s *Server) runReadinessProbe(ctx context.Context, flight *readinessFlight) {
+	var database, liveKit, scanner readinessComponent
+	var group sync.WaitGroup
+	group.Add(3)
+	go func() { defer group.Done(); database = s.databaseReadiness(ctx) }()
+	go func() { defer group.Done(); liveKit = s.liveKitReadiness(ctx) }()
+	go func() { defer group.Done(); scanner = s.scannerReadiness(ctx) }()
+	group.Wait()
+	parts := append([]readinessComponent{database, liveKit, s.mediaStoreReadiness(), scanner}, s.pushReadiness()...)
+	at := time.Now()
+	s.readinessMu.Lock()
+	s.readinessCache, s.readinessAt, s.readinessFlight = parts, at, nil
+	s.readinessMu.Unlock()
+	flight.parts, flight.at = parts, at
+	close(flight.done)
 }
 
 func (s *Server) databaseReadiness(ctx context.Context) readinessComponent {
@@ -107,15 +164,16 @@ func (s *Server) databaseReadiness(ctx context.Context) readinessComponent {
 	if e == nil {
 		e = db.PingContext(bounded)
 	}
+	if e != nil {
+		c.State = readinessUnreachable
+		return c
+	}
 	if s.db.Dialector.Name() != "postgres" {
 		c.State, c.Missing = readinessNotConfigured, []string{"DATABASE_URL"}
 		c.Detail = "Embedded SQLite fallback is in use; it is not a shared lab or production database."
 		return c
 	}
 	c.State = readinessReachable
-	if e != nil {
-		c.State = readinessUnreachable
-	}
 	return c
 }
 

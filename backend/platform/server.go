@@ -89,9 +89,10 @@ type Server struct {
 	inviteAddresses  *attemptLimiter
 	peopleImports    *attemptLimiter
 
-	readinessMu    sync.Mutex
-	readinessAt    time.Time
-	readinessCache []readinessComponent
+	readinessMu     sync.Mutex
+	readinessAt     time.Time
+	readinessCache  []readinessComponent
+	readinessFlight *readinessFlight
 }
 type apiError struct {
 	Status  int

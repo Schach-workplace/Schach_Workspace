@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/oauth2"
 )
@@ -246,5 +249,131 @@ func TestClamAVPingRequiresPong(t *testing.T) {
 	}()
 	if e := (ClamAVScanner{Address: silent.Addr().String()}).Ping(context.Background()); e == nil {
 		t.Fatal("non-PONG reply accepted as reachable scanner")
+	}
+}
+
+// slowClamd answers PING after a delay and counts probes.
+func slowClamd(t *testing.T, delay time.Duration, pings *atomic.Int32) string {
+	t.Helper()
+	listener, e := net.Listen("tcp", "127.0.0.1:0")
+	if e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	go func() {
+		for {
+			conn, e := listener.Accept()
+			if e != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer conn.Close()
+				buffer := make([]byte, 64)
+				n, _ := conn.Read(buffer)
+				if string(buffer[:n]) == "zPING\x00" {
+					pings.Add(1)
+					time.Sleep(delay)
+					_, _ = conn.Write([]byte("PONG\x00"))
+				}
+			}(conn)
+		}
+	}()
+	return listener.Addr().String()
+}
+
+func TestReadinessProbesRunOnceConcurrentlyForConcurrentCallers(t *testing.T) {
+	s, _ := testServer(t)
+	const delay = 400 * time.Millisecond
+	var liveKitHits, pings atomic.Int32
+	livekit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		liveKitHits.Add(1)
+		time.Sleep(delay)
+		_, _ = w.Write([]byte("OK"))
+	}))
+	defer livekit.Close()
+	s.opts.LiveKitURL = livekit.URL
+	s.opts.LiveKitAPIKey = "lab-key-identifier"
+	s.opts.LiveKitAPISecret = "lab-secret-value-at-least-32-characters"
+	s.opts.MediaScanner = ClamAVScanner{Address: slowClamd(t, delay, &pings)}
+
+	begin := time.Now()
+	var group sync.WaitGroup
+	for range 12 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			parts, _, e := s.readinessComponents(context.Background())
+			if e != nil || len(parts) != 6 {
+				t.Errorf("readiness = %v, %v", parts, e)
+			}
+		}()
+	}
+	group.Wait()
+	elapsed := time.Since(begin)
+	if liveKitHits.Load() != 1 || pings.Load() != 1 {
+		t.Fatalf("concurrent callers ran %d LiveKit and %d scanner probes, want one round", liveKitHits.Load(), pings.Load())
+	}
+	// Serial probing would take at least 2×delay; concurrent probing ≈ the slowest probe.
+	if elapsed >= 2*delay-50*time.Millisecond {
+		t.Fatalf("probe round took %v, want about the slowest probe (%v)", elapsed, delay)
+	}
+	// Within the cache window callers get the cached result without probing.
+	if _, _, e := s.readinessComponents(context.Background()); e != nil || liveKitHits.Load() != 1 {
+		t.Fatalf("cached read probed again: hits=%d err=%v", liveKitHits.Load(), e)
+	}
+}
+
+func TestReadinessCallerCanLeaveAnInFlightProbe(t *testing.T) {
+	s, _ := testServer(t)
+	release := make(chan struct{})
+	livekit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-release }))
+	defer livekit.Close()
+	defer close(release)
+	s.opts.LiveKitURL = livekit.URL
+	s.opts.LiveKitAPIKey = "lab-key-identifier"
+	s.opts.LiveKitAPISecret = "lab-secret-value-at-least-32-characters"
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	begin := time.Now()
+	if _, _, e := s.readinessComponents(ctx); e == nil {
+		t.Fatal("cancelled caller received a result before the probe finished")
+	}
+	if waited := time.Since(begin); waited > time.Second {
+		t.Fatalf("cancelled caller waited %v", waited)
+	}
+}
+
+func TestReadinessIsNotReadyWhenDatabaseUnreachable(t *testing.T) {
+	s, _ := testServer(t)
+	livekit := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("OK")) }))
+	defer livekit.Close()
+	clamd, stop := fakeClamd(t)
+	defer stop()
+	store, e := NewFileMediaStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.opts.LiveKitURL = livekit.URL
+	s.opts.LiveKitAPIKey = "lab-key-identifier"
+	s.opts.LiveKitAPISecret = "lab-secret-value-at-least-32-characters"
+	s.opts.MediaStore = store
+	s.opts.MediaScanner = ClamAVScanner{Address: clamd}
+	s.opts.PushSender = &NativePushProviders{FCMToken: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "x"})}
+	raw, e := s.db.DB()
+	if e != nil {
+		t.Fatal(e)
+	}
+	_ = raw.Close()
+	report, e := s.readinessReport(context.Background(), true)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if report["ready"] != false {
+		t.Fatalf("unreachable database reported ready: %v", report)
+	}
+	for _, c := range report["components"].([]readinessComponent) {
+		if c.Name == "postgresql" && c.State != readinessUnreachable {
+			t.Fatalf("postgresql = %+v", c)
+		}
 	}
 }
