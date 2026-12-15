@@ -15,7 +15,7 @@ export interface ExportCandidate {
 }
 
 export const INDEPENDENT_COPY_CONFIRMATION =
-  "I understand this export creates an independent copy that can be shared outside this conversation and cannot be recalled.";
+  "I understand this creates an independent copy that can be shared outside this conversation and cannot be recalled.";
 
 /**
  * Adds or removes one message. Adding beyond the limit leaves the selection

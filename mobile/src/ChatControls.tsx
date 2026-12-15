@@ -11,6 +11,7 @@ import {
 } from "./Workspace";
 import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
+import MessageInteractions from "./MessageInteractions";
 export interface Member {
   displayName?: string;
   userId: string;
@@ -109,39 +110,12 @@ export default function ChatControls({
               />
             </>
           )}
-          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Reactions and pins</Text>
-          <Button
-            disabled={readOnly}
-            title="React 👍"
-            onPress={() =>
-              void act(root + "/messages/" + message.id + "/reactions", {
-                emoji: "👍",
-                active: true,
-              })
-            }
+          <MessageInteractions
+            root={root}
+            message={message}
+            canReact={!readOnly}
+            canPin={manage && !readOnly}
           />
-          <Button
-            disabled={readOnly}
-            title="Remove my 👍 reaction"
-            onPress={() =>
-              void act(root + "/messages/" + message.id + "/reactions", {
-                emoji: "👍",
-                active: false,
-              })
-            }
-          />
-          {manage && (
-            <Button
-              disabled={readOnly}
-              title="Pin selected message"
-              onPress={() =>
-                void act(root + "/messages/" + message.id + "/pin", {
-                  expectedRevision: message.revision,
-                  pinned: true,
-                })
-              }
-            />
-          )}
           <Box style={connectStyle.field}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>
             <Text style={ui.subtitle}>Enter a future date, time and timezone offset.</Text>

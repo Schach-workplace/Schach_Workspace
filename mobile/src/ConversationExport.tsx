@@ -10,15 +10,20 @@ import { colors, space } from "./mobileTheme";
 import { formatWorkDate } from "./workDates";
 import type { Message } from "./Workspace";
 import { chatMediaBody } from "../../shared/communication/media";
+import {
+  EXPORT_SELECTION_LIMIT as limit,
+  INDEPENDENT_COPY_CONFIRMATION,
+  exportRequestBody,
+  toggleExportSelection,
+} from "../../shared/communication/exportSelection";
 
-const limit = 100;
 const checkRow = {
   flexDirection: "row",
   justifyContent: "flex-start",
   alignItems: "flex-start",
   gap: space.sm,
 } as const;
-const copyLabel = "I understand this creates an independent copy";
+const copyLabel = INDEPENDENT_COPY_CONFIRMATION;
 
 export default function ConversationExport({
   root,
@@ -57,10 +62,17 @@ export default function ConversationExport({
   const ready = count > 0 && !!purpose.trim() && acknowledged && !changed;
 
   function select(message: Message, checked: boolean) {
+    setSelection((previous) => ({ ...toggleExportSelection(previous, message, checked).selection }));
+  }
+
+  function selectNewest() {
     setSelection((previous) => {
-      const next = { ...previous };
-      if (!checked) delete next[message.id];
-      else if (Object.keys(next).length < limit) next[message.id] = message.revision;
+      let next: Record<string, number> = previous;
+      for (const message of rows) {
+        const result = toggleExportSelection(next, message, true);
+        if (result.limited) break;
+        next = { ...result.selection };
+      }
       return next;
     });
   }
@@ -76,14 +88,13 @@ export default function ConversationExport({
     const attempt = retryKey || randomUUID();
     setRetryKey(attempt);
     try {
-      const result = await client.request<unknown>(root + "/exports", "POST", {
-        expectedPolicyVersion: version,
-        messageIds: rows.filter((message) => message.id in selection).reverse().map((message) => message.id),
-        messageRevisions: selection,
-        purpose: purpose.trim(),
-        acknowledgedIndependentCopy: true,
+      const result = await client.request<unknown>(root + "/exports", "POST", exportRequestBody({
+        policyVersion: version,
+        loaded: [...rows].reverse(),
+        selection,
+        purpose,
         retryKey: attempt,
-      });
+      }));
       if (!allowed()) return;
       const { shareDocument } = await import("./shareDocument");
       await shareDocument("Schach-selected-messages.json", JSON.stringify(result, null, 2), allowed, {
@@ -154,7 +165,13 @@ export default function ConversationExport({
             </Checkbox>
             <Text style={ui.subtitle} accessibilityLiveRegion="polite">
               {count} of {limit} messages selected
+              {count >= limit ? ". Selection limit reached — clear a message to choose another." : ""}
             </Text>
+            <Action
+              title={`Select newest ${limit}`}
+              disabled={!!retryKey || count >= Math.min(limit, rows.length)}
+              onPress={selectNewest}
+            />
             {changed && <StatusNotice tone="error">A selected message changed. Close and review the current messages before exporting.</StatusNotice>}
             {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
           </Box>

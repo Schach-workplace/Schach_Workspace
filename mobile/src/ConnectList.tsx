@@ -626,7 +626,13 @@ export function SearchSheet({
       </Box>
       {!!path && !searching && !error && (
         <Box style={connectStyle.field}>
-          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>{resultHeading} · {rows.length}</Text>
+          <Text
+            accessibilityRole="header"
+            accessibilityLabel={`${resultHeading}: ${rows.length} ${rows.length === 1 ? "message" : "messages"}`}
+            style={connectStyle.sectionTitle}
+          >
+            {resultHeading} · {rows.length}
+          </Text>
           <Text style={ui.subtitle}>
             {path.endsWith("/saved") ? "Only you can see your saves and reminders."
               : path.endsWith("/pins") ? "People with access to this conversation can see its pins."

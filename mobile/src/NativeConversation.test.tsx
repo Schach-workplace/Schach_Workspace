@@ -328,6 +328,40 @@ it("exports only reviewed messages and keeps the same retry key after a share fa
   expect(state.share).toHaveBeenCalledTimes(2);
   expect(container.querySelector('[aria-label="Export messages"]')).toBeNull();
 });
+it("selects at most 100 of 125 loaded messages with limit feedback and the reviewed revision map", async () => {
+  state.exportAllowed = true;
+  state.rows = Array.from({ length: 125 }, (_, index) => ({
+    id: `m${index}`, body: `Bulk ${index}`, sequence: index + 1, revision: 1 + (index % 2), conversationId: "chat",
+    senderId: "person", createdAt: "2026-12-15T08:00:00Z", mediaIds: [],
+  }));
+  state.share.mockResolvedValue(undefined);
+  await act(async () => root.render(<NativeConversation />));
+  const tap = (label: string) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button"))
+      .find((node) => node.getAttribute("aria-label")?.includes(label) || node.textContent === label);
+    expect(button, label).toBeDefined();
+    button!.click();
+  });
+  await tap("Conversation menu");
+  await tap("Export messages");
+  await tap("Select newest 100");
+  expect(container.textContent).toContain("100 of 100 messages selected");
+  expect(container.textContent).toContain("Selection limit reached");
+  const purpose = container.querySelector<HTMLTextAreaElement>('[aria-label="Export purpose"]')!;
+  await act(async () => {
+    purpose.value = "Bulk review";
+    purpose.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tap("I understand this creates an independent copy");
+  await tap("Export selected messages");
+  const [request] = state.exportRequests as any[];
+  expect(request.messageIds).toHaveLength(100);
+  expect(request.messageIds[0]).toBe("m25");
+  expect(request.messageIds.at(-1)).toBe("m124");
+  expect(request.messageRevisions).toMatchObject({ m25: 2, m124: 1 });
+  expect(Object.keys(request.messageRevisions)).toHaveLength(100);
+  expect(request.retryKey).toEqual(expect.any(String));
+});
 it("keeps the same pending message across a recoverable polling outage", async () => {
   await act(async () => root.render(createElement(NativeConversation)));
   const input = container.querySelector(
