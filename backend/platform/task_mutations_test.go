@@ -8,6 +8,40 @@ import (
 	"testing"
 )
 
+func TestAssignedTaskDefinition(t *testing.T) {
+	s, _ := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, founder)
+	memberID := addPerson(t, s, founder, cid, "definition-owner@example.com", "member")
+	member := login(t, s, "definition-owner@example.com")
+	assigned := createTask(t, s, founder, cid, taskBody(memberID))
+	base := "/api/companies/" + cid + "/tasks/" + assigned
+	for field, value := range map[string]string{"title": "Changed title", "description": "Changed outcome", "startDate": "2026-10-11"} {
+		t.Run(field, func(t *testing.T) {
+			if status, _, w := req(t, s, "PATCH", base, map[string]any{"version": 1, "progress": 50, field: value}, member); status != 403 {
+				t.Fatalf("assignee changed %s: %d %s", field, status, w.Body.String())
+			}
+		})
+	}
+	row := taskState(t, s, founder, cid, assigned)
+	if row["version"] != float64(1) || row["progress"] != float64(0) {
+		t.Fatalf("rejected patch modified the task: %v", row)
+	}
+	unchanged := map[string]any{"version": 1, "progress": 50, "title": row["title"], "description": row["description"], "startDate": row["startDate"]}
+	if status, _, w := req(t, s, "PATCH", base, unchanged, member); status != 200 {
+		t.Fatalf("assignee could not update progress: %d %s", status, w.Body.String())
+	}
+	definition := map[string]any{"version": 2, "title": "Revised handover", "description": "Review the final pack", "startDate": "2026-10-11"}
+	if status, _, w := req(t, s, "PATCH", base, definition, founder); status != 200 {
+		t.Fatalf("creator could not edit definition: %d %s", status, w.Body.String())
+	}
+	self := createTask(t, s, member, cid, taskBody(memberID))
+	definition["version"] = 1
+	if status, _, w := req(t, s, "PATCH", "/api/companies/"+cid+"/tasks/"+self, definition, member); status != 200 {
+		t.Fatalf("member could not edit a self-created task: %d %s", status, w.Body.String())
+	}
+}
+
 func TestTaskPatchHelperParity(t *testing.T) {
 	cases := []struct {
 		name   string

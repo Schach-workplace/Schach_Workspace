@@ -32,6 +32,7 @@ import {
 } from "./execution";
 import type { ScheduleContext } from "../../shared/business/types";
 import { commitmentLabel } from "../../shared/business/types";
+import { canEditTaskDefinition } from "../../shared/taskDefinition";
 import { copy as copyStyle } from "./copy";
 import {
   EmptyState,
@@ -662,6 +663,7 @@ export function NativeSchedule({
           )}
           {rows.map((r) => {
             const t = tasks.find((t) => t.id === r.taskId);
+            const canEditStart = canEditTaskDefinition(w.work?.me.id, t);
             return (
               <Box key={r.taskId}>
                 <Action
@@ -707,9 +709,9 @@ export function NativeSchedule({
                       label={
                         "Start date: " + (ready ? t?.title : "Selected work")
                       }
-                      value={r.startDate}
+                      value={canEditStart ? r.startDate : (t?.startDate ?? "")}
                       onChange={(v) => update(r.taskId, "startDate", v)}
-                      disabled={locked}
+                      disabled={locked || !canEditStart}
                     />
                     <ScheduleDeadline
                       row={r}
@@ -750,12 +752,17 @@ export function NativeSchedule({
             primary
             onPress={() =>
               void run(async () => {
-                let changes = rows.filter((r) => selected.includes(r.taskId));
-                if (method === "calendar_day_shift") {
-                  const delta = Number(offset);
-                  if (!Number.isInteger(delta) || Math.abs(delta) > 366)
-                    throw Error("Invalid offset");
-                  changes = changes.map((r) => {
+                const shifting = method === "calendar_day_shift";
+                const delta = Number(offset);
+                if (shifting && (!Number.isInteger(delta) || Math.abs(delta) > 366))
+                  throw Error("Invalid offset");
+                const changes = rows
+                  .filter((r) => selected.includes(r.taskId))
+                  .map((r) => {
+                    const task = tasks.find((t) => t.id === r.taskId);
+                    const canEditStart = canEditTaskDefinition(w.work?.me.id, task);
+                    const startDate = canEditStart ? r.startDate : (task?.startDate ?? "");
+                    if (!shifting) return { ...r, startDate };
                     if (r.deadlineMode === "timed" || !r.dueDate)
                       throw Error("Review timed and missing dates manually");
                     const shift = (date: string) => {
@@ -766,13 +773,12 @@ export function NativeSchedule({
                     };
                     return {
                       ...r,
-                      startDate: shift(r.startDate),
+                      startDate: canEditStart ? shift(startDate) : startDate,
                       dueDate: shift(r.dueDate),
                       dueAt: "",
                       dueTimezone: "",
                     };
                   });
-                }
                 const ids = [
                   ...new Set(
                     tasks

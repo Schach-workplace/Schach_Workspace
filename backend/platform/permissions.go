@@ -140,6 +140,9 @@ func (a *access) canWrite(t Task) bool {
 func (a *access) canStructure(t Task) bool {
 	return leadership(a.Member.Role) || (a.Member.Role == "head" && a.Member.DepartmentID != "" && t.DepartmentID == a.Member.DepartmentID) || (a.Member.Role == "manager" && a.ownsScope(t.OwnerID))
 }
+func (a *access) canEditTaskDefinition(t Task) bool {
+	return t.OwnerID != a.User.ID || t.CreatedBy == a.User.ID
+}
 func (a *access) canCreate(owner, department string) bool {
 	if leadership(a.Member.Role) {
 		return true

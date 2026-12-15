@@ -220,7 +220,11 @@ func inspectSchedule(tx *gorm.DB, a *access, input SchedulePreviewInput) ([]Task
 				d, _ := time.Parse("2006-01-02", date)
 				return d.AddDate(0, 0, *input.DayOffset).Format("2006-01-02")
 			}
-			expected := ScheduleChange{TaskID: c.TaskID, Version: c.Version, StartDate: shift(old.StartDate), DueDate: shift(old.DueDate), DeadlineMode: "all_day", Reason: c.Reason}
+			startDate := old.StartDate
+			if a.canEditTaskDefinition(old) {
+				startDate = shift(startDate)
+			}
+			expected := ScheduleChange{TaskID: c.TaskID, Version: c.Version, StartDate: startDate, DueDate: shift(old.DueDate), DeadlineMode: "all_day", Reason: c.Reason}
 			if !reflect.DeepEqual(expected, c) {
 				return nil, nil, nil, nil, invalid("Concrete dates must exactly match the selected company-calendar shift; use manual for overrides.")
 			}
