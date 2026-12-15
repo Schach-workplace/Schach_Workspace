@@ -139,6 +139,7 @@ export function registerReceiptCases(
   it("T017.03: receipt states and labels for the viewer's own messages", () => {
     const view = parseReceipts({
       available: true,
+      hidden: 0,
       members: [
         { userId: "ana", read: 5, delivered: 7 },
         { userId: "ben", read: 3, delivered: 3 },
@@ -160,6 +161,69 @@ export function registerReceiptCases(
       expect(messageReceipt(parseReceipts(raw), 1)).toBeNull();
     }
     expect(parseReceipts({ available: false, reason: "channel", members: [] }).reason).toBe("channel");
+  });
+
+  it("T017.03: never claims everyone while opted-out participants are hidden", () => {
+    const name = (id: string) => ({ ana: "Ana", ben: "Ben" })[id] ?? id;
+    const members = [
+      { userId: "ana", read: 5, delivered: 5 },
+      { userId: "ben", read: 5, delivered: 5 },
+    ];
+    const all = parseReceipts({ available: true, hidden: 0, members });
+    expect(all.hidden).toBe(0);
+    expect(receiptLabel(messageReceipt(all, 5), "group", name)).toBe("Seen by everyone");
+    // One more participant opted out: the listed ones are not everyone.
+    const hidden = parseReceipts({ available: true, hidden: 1, members });
+    expect(messageReceipt(hidden, 5)?.everyone).toBe(false);
+    expect(receiptLabel(messageReceipt(hidden, 5), "group", name)).toBe("Seen by Ana, Ben");
+    // Unknown (missing or invalid) counts as hidden: names, not "everyone".
+    for (const value of [undefined, -1, "2", 1.5]) {
+      const unknown = parseReceipts({ available: true, hidden: value, members });
+      expect(unknown.hidden).toBeUndefined();
+      expect(receiptLabel(messageReceipt(unknown, 5), "group", name)).toBe("Seen by Ana, Ben");
+    }
+  });
+
+  it("QA-017-02: a rejection drops only the values it carried, not ones noted in flight", async () => {
+    const timers = new ManualTimers();
+    const sent: Record<string, unknown>[] = [];
+    let answer: ((error?: unknown) => void) | null = null;
+    const r = new ReceiptReporter(
+      (update) => {
+        sent.push({ ...update });
+        return new Promise<void>((resolve, reject) => {
+          answer = (error) => (error ? reject(error) : resolve());
+        });
+      },
+      { intervalMs: 1000, timers, now: () => timers.now },
+    );
+    const reject = () => answer!(Object.assign(new Error("out of range"), { status: 422 }));
+    // An applied value beyond head is in flight; a valid read is noted.
+    r.note("room", { applied: 99 });
+    await timers.advance(0);
+    expect(sent).toEqual([{ conversationId: "room", applied: 99 }]);
+    r.note("room", { read: 3 });
+    reject();
+    await timers.advance(0);
+    await timers.advance(1000);
+    // The read survives, and still carries the applied value it implies.
+    expect(sent[1]).toEqual({ conversationId: "room", applied: 3, read: 3 });
+    answer!();
+    await timers.advance(0);
+    expect(r.known("room")).toEqual({ applied: 3, read: 3 });
+    // A higher value of the same key noted in flight is kept too.
+    r.note("room", { applied: 5 });
+    await timers.advance(1000);
+    expect(sent[2]).toEqual({ conversationId: "room", applied: 5 });
+    r.note("room", { applied: 7 });
+    reject();
+    await timers.advance(0);
+    await timers.advance(1000);
+    expect(sent[3]).toEqual({ conversationId: "room", applied: 7 });
+    answer!();
+    await timers.advance(0);
+    expect(r.known("room")).toEqual({ applied: 7, read: 3 });
+    r.dispose();
   });
 
   it("T017.02: only an actually viewed room counts as read", () => {

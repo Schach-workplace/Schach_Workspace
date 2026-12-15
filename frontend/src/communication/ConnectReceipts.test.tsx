@@ -55,8 +55,13 @@ const message = (sequence: number, senderId: string) => ({
   createdAt: '2026-10-10T09:00:00Z',
   updatedAt: '2026-10-10T09:00:00Z',
 });
-function room(kind: string, messages: ReturnType<typeof message>[], command: (path: string, body?: unknown, method?: string) => unknown) {
-  const conversation = { id: 'chat', title: 'Site', kind, public: false, archived: false, forwarding: 'deny', version: 1 };
+function room(
+  kind: string,
+  messages: ReturnType<typeof message>[],
+  command: (path: string, body?: unknown, method?: string) => unknown,
+  isPublic = false,
+) {
+  const conversation = { id: 'chat', title: 'Site', kind, public: isPublic, archived: false, forwarding: 'deny', version: 1 };
   fixture.chat = {
     ...fixture.chat,
     selected: 'chat',
@@ -156,6 +161,24 @@ describe('T017 on web', () => {
       expect(fixture.chat.command).toHaveBeenCalledWith('/conversations/chat/receipts', undefined, 'GET'),
     );
     expect(screen.queryByText(/^Seen|^Delivered|^Sent$/)).toBeNull();
+  });
+
+  it('offers the receipt setting in a private group but not in a public room', async () => {
+    const answer = (path: string) =>
+      path.endsWith('/receipts/preference') ? { shareReceipts: true } : { conversations: [] };
+    room('group', [message(1, 'peer')], answer);
+    render(<Connect />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation details' }));
+    expect(await screen.findByRole('checkbox', { name: 'Share read receipts' })).toBeTruthy();
+    cleanup();
+    room('group', [message(1, 'peer')], answer, true);
+    render(<Connect />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation details' }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('checkbox', { name: 'Share read receipts' })).toBeNull();
+    expect(
+      fixture.chat.command.mock.calls.some(([path]: string[]) => path.endsWith('/receipts/preference')),
+    ).toBe(false);
   });
 
   it('lets a person turn off sharing read receipts (reciprocal)', async () => {

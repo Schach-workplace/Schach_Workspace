@@ -180,7 +180,7 @@ func (s *Server) readCommunication(w http.ResponseWriter, r *http.Request) error
 			return missing()
 		}
 		var e error
-		out, e = recordReceipt(tx, a, "", nil, &input.Sequence)
+		out, e = recordReceipt(tx, a, "", nil, &input.Sequence, s.admitReceiptPeers(a))
 		return e
 	})
 	if e != nil {

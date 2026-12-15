@@ -186,7 +186,11 @@ type receiptOutcome struct {
 
 // recordReceipt applies an applied and/or read watermark for the scope's
 // user. The values must already be within range for the scope.
-func recordReceipt(tx *gorm.DB, a *conversationScope, device string, applied, read *int64) (receiptOutcome, error) {
+//
+// admitPeers, when set, decides whether the other participants may be told
+// now; when it says no, the hint to them is coalesced (receiptPeerCoalescer)
+// and sent later, never dropped.
+func recordReceipt(tx *gorm.DB, a *conversationScope, device string, applied, read *int64, admitPeers func() bool) (receiptOutcome, error) {
 	out := receiptOutcome{}
 	if read != nil && device != "" && (applied == nil || *applied < *read) {
 		value := *read
@@ -255,6 +259,9 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 	if e != nil {
 		return out, e
 	}
+	if len(others) > 0 && admitPeers != nil && !admitPeers() {
+		others = nil
+	}
 	for _, id := range others {
 		bumps[id] = syncBump{receipt: 1}
 	}
@@ -291,6 +298,11 @@ func receiptAudience(tx *gorm.DB, a *conversationScope) ([]string, error) {
 		}
 	}
 	return others, nil
+}
+
+// admitReceiptPeers is the coalescing gate for one reader in one room.
+func (s *Server) admitReceiptPeers(a *conversationScope) func() bool {
+	return func() bool { return s.receiptPeers.admit(s, a.CompanyID, a.Conversation.ID, a.UserID) }
 }
 
 // wakeReadSync tells the gateways serving these users to compare revisions.
@@ -336,7 +348,7 @@ func (s *Server) postReceipt(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		var e error
-		out, e = recordReceipt(tx, a, input.DeviceID, input.Applied, input.Read)
+		out, e = recordReceipt(tx, a, input.DeviceID, input.Applied, input.Read, s.admitReceiptPeers(a))
 		return e
 	})
 	if e != nil {
@@ -358,6 +370,10 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 	}
 	members := []seen{}
 	reason := ""
+	// hidden counts the other participants left out because they do not
+	// share receipts, so clients never claim "seen by everyone" over them.
+	// The viewer already knows the room's members; only the count is given.
+	hidden := 0
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		room, e := loadReceiptRoom(tx, a)
 		if e != nil {
@@ -401,7 +417,11 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 			return v
 		}
 		for _, m := range room.members {
-			if m.UserID == a.UserID || !shares[m.UserID] {
+			if m.UserID == a.UserID {
+				continue
+			}
+			if !shares[m.UserID] {
+				hidden++
 				continue
 			}
 			delivered := m.ReadSequence
@@ -422,6 +442,8 @@ func (s *Server) communicationReceipts(w http.ResponseWriter, r *http.Request) e
 	out := map[string]any{"available": reason == "", "members": members}
 	if reason != "" {
 		out["reason"] = reason
+	} else {
+		out["hidden"] = hidden
 	}
 	return respond(w, 200, out)
 }

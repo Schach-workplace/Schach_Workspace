@@ -26,6 +26,11 @@ export interface ReceiptsView {
   /** "channel" | "group_too_large" | "opted_out" | "blocked" when unavailable. */
   reason?: string;
   members: SeenByMember[];
+  /**
+   * Other participants not listed because they do not share receipts. When
+   * absent (unknown), "everyone" is never claimed.
+   */
+  hidden?: number;
 }
 
 /**
@@ -43,7 +48,7 @@ export function seenByEligible(
 
 /** Reads a receipts response defensively: anything unexpected is unavailable. */
 export function parseReceipts(raw: unknown): ReceiptsView {
-  const value = raw as { available?: unknown; reason?: unknown; members?: unknown } | null;
+  const value = raw as { available?: unknown; reason?: unknown; members?: unknown; hidden?: unknown } | null;
   if (!value || value.available !== true || !Array.isArray(value.members))
     return { available: false, reason: typeof value?.reason === "string" ? value.reason : "unavailable", members: [] };
   const members: SeenByMember[] = [];
@@ -53,7 +58,8 @@ export function parseReceipts(raw: unknown): ReceiptsView {
     const read = Math.max(0, m.read as number);
     members.push({ userId: m.userId, read, delivered: Math.max(read, m.delivered as number) });
   }
-  return { available: true, members };
+  const hidden = Number.isSafeInteger(value.hidden) && (value.hidden as number) >= 0 ? (value.hidden as number) : undefined;
+  return hidden === undefined ? { available: true, members } : { available: true, members, hidden };
 }
 
 export type ReceiptState = "sent" | "delivered" | "seen";
@@ -62,7 +68,10 @@ export interface MessageReceipt {
   state: ReceiptState;
   /** Participants who read the message, in server order. */
   seenBy: string[];
-  /** True when every listed participant read it. */
+  /**
+   * True only when every other participant read it: all listed participants
+   * did and none is hidden by an opt-out.
+   */
   everyone: boolean;
 }
 
@@ -70,7 +79,8 @@ export interface MessageReceipt {
 export function messageReceipt(view: ReceiptsView | null | undefined, sequence: number): MessageReceipt | null {
   if (!view?.available || !view.members.length || !Number.isSafeInteger(sequence) || sequence < 1) return null;
   const seenBy = view.members.filter((m) => m.read >= sequence).map((m) => m.userId);
-  if (seenBy.length) return { state: "seen", seenBy, everyone: seenBy.length === view.members.length };
+  if (seenBy.length)
+    return { state: "seen", seenBy, everyone: view.hidden === 0 && seenBy.length === view.members.length };
   const delivered = view.members.some((m) => m.delivered >= sequence);
   return { state: delivered ? "delivered" : "sent", seenBy: [], everyone: false };
 }
@@ -233,9 +243,17 @@ export class ReceiptReporter {
       room.sent.read = Math.max(room.sent.read, update.read ?? 0, result?.read ?? 0);
     } catch (e) {
       if (finalError(e) || ++room.failures > MAX_RETRIES) {
-        // Rejected (out of range, no access): drop these values for good.
+        // Rejected (out of range, no access): drop the values that were
+        // sent, for good. A higher value noted while the request was in
+        // flight was not part of it and is kept.
         room.failures = 0;
-        room.pending = { ...room.sent };
+        for (const key of ["applied", "read"] as const) {
+          const sent = update[key];
+          if (sent !== undefined && room.pending[key] <= sent) room.pending[key] = room.sent[key];
+        }
+        // A kept read still implies this device applied it.
+        if (room.pending.read > Math.max(room.sent.applied, room.pending.applied))
+          room.pending.applied = room.pending.read;
       }
     } finally {
       room.inFlight = false;

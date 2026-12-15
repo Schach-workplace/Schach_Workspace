@@ -356,6 +356,10 @@ func TestReceiptOptOutIsReciprocalAndPrivate(t *testing.T) {
 	if view["available"] != true || seenMember(view, uid) != nil {
 		t.Fatalf("opted-out member revealed: %v", view)
 	}
+	// Counted as hidden, so no client may claim "seen by everyone".
+	if view["hidden"] != float64(1) {
+		t.Fatalf("hidden participant not counted: %v", view)
+	}
 	if st, b := postReceipt(t, s, c, cid, map[string]any{"conversationId": dm, "read": 2}); st != 200 {
 		t.Fatalf("owner read %d %v", st, b)
 	}
@@ -366,8 +370,9 @@ func TestReceiptOptOutIsReciprocalAndPrivate(t *testing.T) {
 	if st, _, _ := req(t, s, "PATCH", pref, map[string]any{"shareReceipts": true}, mc); st != 200 {
 		t.Fatal(st)
 	}
-	if m := seenMember(seenBy(t, s, c, cid, dm), uid); m == nil || m["read"] != float64(2) {
-		t.Fatalf("opt-in not visible: %v", m)
+	view = seenBy(t, s, c, cid, dm)
+	if m := seenMember(view, uid); m == nil || m["read"] != float64(2) || view["hidden"] != float64(0) {
+		t.Fatalf("opt-in not visible: %v", view)
 	}
 }
 
@@ -606,5 +611,62 @@ func TestReceiptsDenyNonMemberAdmin(t *testing.T) {
 		if st, b := postReceipt(t, s, ac, cid, map[string]any{"deviceId": device, "conversationId": room, "applied": 1, "read": 1}); st != 404 {
 			t.Fatalf("%s: admin wrote a receipt %d %v", kind, st, b)
 		}
+	}
+}
+
+// T017 review: rapid advances by one reader cannot fan out unbounded peer
+// bumps. The reader's own state is written each time; the peer hint is sent
+// at most once per interval, and the coalesced advance follows, not lost.
+func TestReceiptPeerHintsAreCoalescedNotLost(t *testing.T) {
+	s, c, cid, owner, uid, mc := conversationFixture(t)
+	s.receiptPeers.interval = 300 * time.Millisecond
+	dm := newConversation(t, s, c, cid, []string{owner, uid}, "dm")
+	for i := 1; i <= 5; i++ {
+		sendMessage(t, s, c, cid, dm, fmt.Sprintf("burst-%d", i), "Message")
+	}
+	device := registerTestDevice(t, s, mc, "android")
+	before := readSync(t, s, cid, owner)
+	for seq := 1; seq <= 5; seq++ {
+		if st, b := postReceipt(t, s, mc, cid, map[string]any{"deviceId": device, "conversationId": dm, "applied": seq, "read": seq}); st != 200 {
+			t.Fatalf("read %d: %d %v", seq, st, b)
+		}
+	}
+	// Every read landed for the reader at once.
+	if unread, read := roomUnread(t, s, mc, cid, dm); unread != 0 || read != 5 {
+		t.Fatalf("reader state: unread %d read %d", unread, read)
+	}
+	if got := readSync(t, s, cid, owner).ReceiptRevision - before.ReceiptRevision; got != 1 {
+		t.Fatalf("peer bumped %d times by a burst of 5, want 1", got)
+	}
+	// Another reader in the same room is not held back by this one.
+	ownerReader := readSync(t, s, cid, uid)
+	if st, b := postReceipt(t, s, c, cid, map[string]any{"conversationId": dm, "read": 5}); st != 200 {
+		t.Fatalf("owner read %d %v", st, b)
+	}
+	if got := readSync(t, s, cid, uid).ReceiptRevision - ownerReader.ReceiptRevision; got != 1 {
+		t.Fatalf("other reader's hint coalesced: %d", got)
+	}
+	// The coalesced advance follows once the interval ends.
+	deadline := time.Now().Add(3 * time.Second)
+	for readSync(t, s, cid, owner).ReceiptRevision-before.ReceiptRevision < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("coalesced peer hint never sent")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if m := seenMember(seenBy(t, s, c, cid, dm), uid); m == nil || m["read"] != float64(5) {
+		t.Fatalf("peer does not see the latest read: %v", m)
+	}
+	// Exactly one deferred bump, and a later advance is admitted at once.
+	time.Sleep(400 * time.Millisecond)
+	if got := readSync(t, s, cid, owner).ReceiptRevision - before.ReceiptRevision; got != 2 {
+		t.Fatalf("deferred bumps %d, want exactly one", got-1)
+	}
+	sendMessage(t, s, c, cid, dm, "burst-6", "Later")
+	if st, b := postReceipt(t, s, mc, cid, map[string]any{"deviceId": device, "conversationId": dm, "read": 6}); st != 200 {
+		t.Fatalf("later read %d %v", st, b)
+	}
+	if got := readSync(t, s, cid, owner).ReceiptRevision - before.ReceiptRevision; got != 3 {
+		t.Fatalf("later advance not admitted at once: %d", got)
 	}
 }

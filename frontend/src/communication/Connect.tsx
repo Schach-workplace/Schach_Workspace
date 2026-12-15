@@ -1213,7 +1213,7 @@ function ConnectView({
               data={data}
               command={chat.command}
             />
-            {conversation.kind !== 'channel' && (
+            {conversation.kind !== 'channel' && !conversation.public && (
               <ReceiptSettings
                 command={chat.command}
                 limited={!seenByEligible(conversation, chat.members.length)}

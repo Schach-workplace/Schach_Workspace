@@ -90,6 +90,9 @@ type Server struct {
 	questionCursorKey   [32]byte
 	// replayKey signs communication replay cursors (T016).
 	replayKey []byte
+	// receiptPeers coalesces "receipts changed" hints to other participants
+	// (T017): at most one per reader and room per interval, never dropped.
+	receiptPeers receiptPeerCoalescer
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
