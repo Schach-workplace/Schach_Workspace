@@ -185,28 +185,55 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 
 // Capture recipient identity at the source event, so a delayed worker cannot
 // create a prior-membership or prior-private-interval episode after rejoin.
+//
+// The set is computed with three bounded reads instead of a per-member access
+// check (T013.02): it runs while the room row lock is held, so its cost is the
+// lock span of every message, edit and reaction. The predicate is the same as
+// conversationAccess per active company member: an active conversation member
+// row, or any active company member for a public room; history starts at the
+// member's window (1 for public rooms).
 func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent) error {
+	var c Conversation
+	if e := tx.Where("company_id = ? AND id = ?", event.CompanyID, event.ConversationID).First(&c).Error; e != nil {
+		if e == gorm.ErrRecordNotFound {
+			return nil
+		}
+		return e
+	}
 	var members []Membership
 	if e := tx.Where("company_id=? AND active=?", event.CompanyID, true).Order("user_id").Find(&members).Error; e != nil {
 		return e
 	}
+	var rows []ConversationMember
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", event.CompanyID, event.ConversationID, true).Find(&rows).Error; e != nil {
+		return e
+	}
+	joined := map[string]ConversationMember{}
+	for _, row := range rows {
+		joined[row.UserID] = row
+	}
+	audience := []CommunicationAudience{}
 	for _, m := range members {
-		scope, e := conversationAccess(tx, m.UserID, event.CompanyID, event.ConversationID)
-		if e != nil {
-			if _, ok := e.(*apiError); ok {
-				continue
-			}
-			return e
-		}
-		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
+		cm, member := joined[m.UserID]
+		if !member && !c.Public {
 			continue
 		}
-		audience := CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: scope.Epoch}
-		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&audience).Error; e != nil {
-			return e
+		from, epoch := int64(1), int64(0)
+		if member {
+			from, epoch = cm.HistoryFromSequence, cm.Epoch
 		}
+		if c.Public {
+			from = 1
+		}
+		if event.MessageSequence != 0 && event.MessageSequence < from {
+			continue
+		}
+		audience = append(audience, CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch})
 	}
-	return nil
+	if len(audience) == 0 {
+		return nil
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&audience, 500).Error
 }
 func migrateCommunicationAudience(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
