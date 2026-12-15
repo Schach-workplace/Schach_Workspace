@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 )
@@ -453,6 +454,60 @@ func TestRealtimeSyncFrameReachesOwnDevicesAndAllowedPeersOnly(t *testing.T) {
 	for _, frame := range other.snapshot() {
 		if frame.body["type"] == "sync" {
 			t.Fatalf("DM read reached a non-participant: %s", frame.raw)
+		}
+	}
+}
+
+// Concurrent receipts in one small group run under a shared room lock; each
+// bumps its own read revision and the others' receipt revisions. On
+// PostgreSQL two passes (own row, then the others) deadlocked; one sorted
+// pass must not. Run with TEST_DATABASE_URL for the real check.
+func TestReceiptConcurrentReadsInOneRoomDoNotDeadlock(t *testing.T) {
+	s, c, cid, owner, uid, mc := conversationFixture(t)
+	third := addPerson(t, s, c, cid, "third@example.com", "member")
+	tc := login(t, s, "third@example.com")
+	if raw, _ := s.db.DB(); s.db.Dialector.Name() == "postgres" {
+		raw.SetMaxOpenConns(32)
+	}
+	group := newConversation(t, s, c, cid, []string{owner, uid, third}, "group")
+	const messages = 8
+	for i := 1; i <= messages; i++ {
+		sendMessage(t, s, c, cid, group, fmt.Sprintf("dl-%d", i), "Message")
+	}
+	sessions := []*http.Cookie{c, mc, tc}
+	devices := make([]string, len(sessions))
+	for i, session := range sessions {
+		devices[i] = registerTestDevice(t, s, session, "android")
+	}
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	failures := []string{}
+	for i, session := range sessions {
+		wg.Add(1)
+		go func(i int, session *http.Cookie) {
+			defer wg.Done()
+			for seq := 1; seq <= messages; seq++ {
+				var st int
+				if seq%2 == 0 {
+					st, _, _ = req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+group+"/read", map[string]any{"sequence": seq}, session)
+				} else {
+					st, _, _ = req(t, s, "POST", receiptsPath(cid), map[string]any{"deviceId": devices[i], "conversationId": group, "applied": seq, "read": seq}, session)
+				}
+				if st != 200 {
+					mu.Lock()
+					failures = append(failures, fmt.Sprintf("session %d seq %d: %d", i, seq, st))
+					mu.Unlock()
+				}
+			}
+		}(i, session)
+	}
+	wg.Wait()
+	if len(failures) > 0 {
+		t.Fatal(failures)
+	}
+	for _, session := range sessions {
+		if unread, read := roomUnread(t, s, session, cid, group); unread != 0 || read != messages {
+			t.Fatalf("not every read landed: unread %d read %d", unread, read)
 		}
 	}
 }

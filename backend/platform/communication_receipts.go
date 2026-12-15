@@ -131,21 +131,45 @@ func loadReceiptRoom(tx *gorm.DB, a *conversationScope) (receiptRoom, error) {
 	return room, nil
 }
 
-// bumpReadSync increments one revision column for each user, in a fixed
-// order so concurrent receipts never deadlock on these rows.
+// syncBump is how much one user's read and receipt revisions move.
+type syncBump struct{ read, receipt int64 }
+
+// bumpReadSync increments one revision column for each user.
 func bumpReadSync(tx *gorm.DB, company string, users []string, column string) error {
-	sorted := append([]string(nil), users...)
-	sort.Strings(sorted)
-	for _, user := range sorted {
-		row := CommunicationReadSync{CompanyID: company, UserID: user}
+	bumps := map[string]syncBump{}
+	for _, user := range users {
 		if column == "read_revision" {
-			row.ReadRevision = 1
+			bumps[user] = syncBump{read: 1}
 		} else {
-			row.ReceiptRevision = 1
+			bumps[user] = syncBump{receipt: 1}
 		}
+	}
+	return bumpReadSyncs(tx, company, bumps)
+}
+
+// bumpReadSyncs applies every revision change of one transaction in a single
+// pass in user order. Concurrent receipts in a room (held only under a SHARE
+// room lock) then lock these rows in the same order and cannot deadlock: a
+// reader's own read revision and the others' receipt revisions are one pass,
+// never two.
+func bumpReadSyncs(tx *gorm.DB, company string, bumps map[string]syncBump) error {
+	users := make([]string, 0, len(bumps))
+	for user := range bumps {
+		users = append(users, user)
+	}
+	sort.Strings(users)
+	for _, user := range users {
+		b := bumps[user]
+		if b.read == 0 && b.receipt == 0 {
+			continue
+		}
+		row := CommunicationReadSync{CompanyID: company, UserID: user, ReadRevision: b.read, ReceiptRevision: b.receipt}
 		if e := tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "company_id"}, {Name: "user_id"}},
-			DoUpdates: clause.Assignments(map[string]any{column: gorm.Expr("communication_read_syncs." + column + " + 1")}),
+			Columns: []clause.Column{{Name: "company_id"}, {Name: "user_id"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"read_revision":    gorm.Expr("communication_read_syncs.read_revision + ?", b.read),
+				"receipt_revision": gorm.Expr("communication_read_syncs.receipt_revision + ?", b.receipt),
+			}),
 		}).Create(&row).Error; e != nil {
 			return e
 		}
@@ -216,20 +240,41 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 		}
 		out.Applied = current.AppliedSequence
 	}
-	if readAdvanced {
-		if e := bumpReadSync(tx, a.CompanyID, []string{a.UserID}, "read_revision"); e != nil {
-			return out, e
-		}
-		out.wake = append(out.wake, a.UserID)
-	}
 	if !readAdvanced && !appliedAdvanced {
 		return out, nil
 	}
+	// All revision changes are applied together, in user order (no
+	// deadlock between concurrent readers of one room).
+	bumps := map[string]syncBump{}
+	if readAdvanced {
+		bumps[a.UserID] = syncBump{read: 1}
+	}
 	// Other participants learn that receipts changed only where seen-by is
 	// allowed and both sides share receipts (T002.04 reciprocity).
+	others, e := receiptAudience(tx, a)
+	if e != nil {
+		return out, e
+	}
+	for _, id := range others {
+		bumps[id] = syncBump{receipt: 1}
+	}
+	if e := bumpReadSyncs(tx, a.CompanyID, bumps); e != nil {
+		return out, e
+	}
+	if readAdvanced {
+		out.wake = append(out.wake, a.UserID)
+	}
+	out.wake = append(out.wake, others...)
+	return out, nil
+}
+
+// receiptAudience lists the other participants who may see the scope user's
+// receipts in this room right now: none outside DMs and small groups, and
+// none unless the user and they share receipts.
+func receiptAudience(tx *gorm.DB, a *conversationScope) ([]string, error) {
 	room, e := loadReceiptRoom(tx, a)
 	if e != nil || !room.allowed {
-		return out, e
+		return nil, e
 	}
 	ids := make([]string, 0, len(room.members))
 	for _, m := range room.members {
@@ -237,7 +282,7 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 	}
 	shares, e := receiptShares(tx, a.CompanyID, append(ids, a.UserID))
 	if e != nil || !shares[a.UserID] {
-		return out, e
+		return nil, e
 	}
 	others := []string{}
 	for _, id := range ids {
@@ -245,14 +290,7 @@ WHERE device_room_receipts.epoch <> excluded.epoch OR device_room_receipts.appli
 			others = append(others, id)
 		}
 	}
-	if len(others) == 0 {
-		return out, nil
-	}
-	if e := bumpReadSync(tx, a.CompanyID, others, "receipt_revision"); e != nil {
-		return out, e
-	}
-	out.wake = append(out.wake, others...)
-	return out, nil
+	return others, nil
 }
 
 // wakeReadSync tells the gateways serving these users to compare revisions.
