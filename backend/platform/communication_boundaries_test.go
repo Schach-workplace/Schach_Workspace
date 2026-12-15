@@ -461,3 +461,76 @@ func TestCommunicationReadsDoNotWaitForRoomWriteLock(t *testing.T) {
 		t.Fatal("queued write", st)
 	}
 }
+
+func uploadCleanTestMedia(t *testing.T, s *Server, c *http.Cookie, cid, conversation, name string, content []byte) string {
+	t.Helper()
+	h := sha256.Sum256(content)
+	root := "/api/companies/" + cid + "/conversations/" + conversation + "/media"
+	media := financeOK(t, s, "POST", root, map[string]any{"fileName": name, "size": len(content), "sha256": hex.EncodeToString(h[:])}, c)["id"].(string)
+	upload := httptest.NewRequest("POST", root+"/"+media+"/upload", bytes.NewReader(content))
+	upload.AddCookie(c)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, upload)
+	if w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	financeOK(t, s, "POST", root+"/"+media+"/finalize", map[string]any{}, c)
+	return media
+}
+
+// Chat evidence published to a task or expense is read from the media store
+// before the conversion transaction, then bound only if it still matches.
+func TestConversionEvidenceReadsMediaOutsideTransaction(t *testing.T) {
+	f := newFinanceFixture(t)
+	conv := newConversation(t, f.s, f.cookie, f.cid, []string{f.uid}, "group")
+	allowPublication(t, f.s, f.cookie, f.cid, conv)
+	files, e := NewFileMediaStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	store := &probingMediaStore{MediaStore: files}
+	f.s.opts.MediaStore = store
+	f.s.opts.MediaScanner = cleanTestScanner{}
+	content := []byte("%PDF-1.4\nT013 evidence\n%%EOF\n")
+	mid := uploadCleanTestMedia(t, f.s, f.cookie, f.cid, conv, "evidence.pdf", content)
+	root := f.base() + "/conversations/" + conv
+	st, b, w := req(t, f.s, "POST", root+"/messages", map[string]any{"clientMessageId": "evidence-source", "body": "Receipt attached", "mediaIds": []string{mid}}, f.cookie)
+	if st != 200 {
+		t.Fatal(st, w.Body.String())
+	}
+	m := b["message"].(map[string]any)
+	store.probe = func() error { return probeRoomLock(f.s.db, f.cid, conv) }
+	input := conversionInput(m, taskBody(f.uid), "evidence-work")
+	input["publication"] = map[string]any{"excerpt": "", "attachmentIds": []string{mid}}
+	task := financeOK(t, f.s, "POST", root+"/task-conversions", input, f.cookie)["id"].(string)
+	var attachments []Attachment
+	f.db.Where("task_id=?", task).Find(&attachments)
+	if len(attachments) != 1 || !bytes.Equal(attachments[0].Data, content) {
+		t.Fatal("task evidence not bound", len(attachments))
+	}
+	delete(input, "task")
+	input["retryKey"] = "evidence-expense"
+	input["expense"] = f.expense(1200)
+	expense := financeOK(t, f.s, "POST", root+"/expense-conversions", input, f.cookie)["id"].(string)
+	var receipts []ExpenseReceipt
+	f.db.Where("expense_id=?", expense).Find(&receipts)
+	if len(receipts) != 1 || !bytes.Equal(receipts[0].Data, content) {
+		t.Fatal("expense receipt not bound", len(receipts))
+	}
+	if len(store.probes) != 2 || store.probes[0] != nil || store.probes[1] != nil {
+		t.Fatal("evidence read inside the conversion transaction", store.probes)
+	}
+	// Bytes that no longer match the immutable reservation, or that could not
+	// be read before the transaction, are refused rather than bound.
+	var row CommunicationMedia
+	f.db.First(&row, "id=?", mid)
+	if _, e := evidenceBytes(map[string][]byte{mid: []byte("%PDF-1.4\nchanged\n%%EOF\n")}, row); e == nil {
+		t.Fatal("changed evidence bytes accepted")
+	}
+	if _, e := evidenceBytes(map[string][]byte{}, row); e == nil {
+		t.Fatal("unread evidence accepted")
+	}
+	if data, e := evidenceBytes(map[string][]byte{mid: content}, row); e != nil || !bytes.Equal(data, content) {
+		t.Fatal("matching evidence refused", e)
+	}
+}
