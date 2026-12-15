@@ -2748,9 +2748,21 @@ small,
   line-height: 1.5;
   cursor: pointer;
 }
+.checklist-item > .checklist-toggle {
+  flex: none;
+}
+.checklist-item .checklist-text {
+  flex: 1;
+}
 .checklist-item .checked {
   text-decoration: line-through;
   color: #b7c4d6;
+}
+.checklist-item .checklist-text.checked {
+  color: inherit;
+}
+.checklist-item .checklist-text:focus {
+  text-decoration: none;
 }
 .checklist-item .icon-button {
   width: 27px;
