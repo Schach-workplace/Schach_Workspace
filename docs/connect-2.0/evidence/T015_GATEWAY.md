@@ -17,7 +17,7 @@ They show relative cost and correctness. They are not production capacity figure
 | One WebSocket per open conversation (`/conversations/{id}/stream`). Each socket checked its own session, membership and room every 1 s. | `GET /api/companies/{cid}/connect/v2/stream` is one company/device socket that multiplexes every room the user may read. The v1 stream is unchanged for old builds. |
 | Each v1 socket polls the event table on its own. | One dispatcher per process wakes on a commit hook, the outbox worker, the broker, or a change detector. The change detector runs one indexed query per company per 500 rooms every 500 ms. The dispatcher reads events, audience rows and authority in one read snapshot, then fans out. |
 | No bound on per-socket buffering. | Each connection has a queue of 256 frames. On overflow the queue is replaced by one `refetch_required`. A third overflow within a minute closes the socket with 1013 "Slow consumer.". |
-| The client reconnected after a fixed 2 s delay. | Both clients reconnect with exponential backoff with equal jitter (1 s base, 30 s cap) and reset it on `hello`. A watchdog closes a socket after 2 × heartbeat + 5 s without a frame. |
+| The client reconnected after a fixed 2 s delay. | Both clients reconnect with exponential backoff with equal jitter (1 s base, 30 s cap) and reset it on `hello`. After a drain close (1001/1012), the first reconnect is spread uniformly over 0.5–5 s (fix round). A watchdog closes a socket after 2 × heartbeat + 5 s without a frame. |
 | Hints could go to a member removed while the hint was in flight (the T013/T014 residual). | Delivery-time fence (below). |
 | No broker. | Optional Redis Streams wake-up broker (`CONNECT_REALTIME_BROKER=redis`, `CONNECT_REDIS_URL`). The default is in-process and needs no Redis. PostgreSQL remains the only source of truth. |
 
@@ -25,7 +25,7 @@ They show relative cost and correctness. They are not production capacity figure
 
 - Frame types: `hello`, `subscribe`, `unsubscribe`, `subscribed`, `ready`, `hint`, `refetch_required`, `revoked`, `ping`, `pong`, `error`. They are registered in `shared/communication/events.ts` as `REALTIME_V2_FRAME_TYPES` (with `REALTIME_PROTOCOL_VERSION = 2`), and `TestRealtimeFrameTypesMatchSharedRegistry` contract-tests them against Go.
 - Hints carry only `conversationId`, `eventId`, `eventSequence` and `eventKind`. Clients always refetch the payload over HTTP.
-- Authentication uses the session cookie (web) or the `Authorization: Bearer` header (native). A `?token=` query parameter is rejected with 422, a foreign `Origin` with 403, and a disabled gateway answers 404. Clients then fall back to v1.
+- Authentication uses the session cookie (web) or the `Authorization: Bearer` header (native). A `?token=` query parameter is rejected with 422, a foreign `Origin` with 403, and a disabled gateway answers 404. After a socket fails before `hello`, clients probe the URL over HTTP and fall back to v1 only on 404; other failures retry v2 with backoff (fix round).
 - `subscribe` takes at most 50 rooms per frame and `inbox: true` (every active room, capped at 500). Each room carries an optional `after` cursor.
   - On resume, the gateway replays up to 100 missed events as hints.
   - Beyond that, or with an invalid cursor, it sends `refetch_required` for that room.
@@ -52,11 +52,18 @@ They show relative cost and correctness. They are not production capacity figure
 ### Operations (T015.04)
 
 - **Feature flag.** `CONNECT_GATEWAY_V2=false` disables v2 (404); clients fall back to v1.
-- **Broker selection.** `CONNECT_REALTIME_BROKER=inprocess|redis`; `redis` requires `CONNECT_REDIS_URL` (`redis://[:pw@]host:port[/db]`). TLS URLs are rejected, so Redis must stay on a private network. `CONNECT_REDIS_STREAM` defaults to `connect:realtime:wake`.
-- **Fallback.**
-  - Startup: an unreachable Redis falls back to in-process with an error log.
-  - Runtime: any publish or consume error switches to in-process (`brokerFallbacks`), marks every room dirty, and lets the PostgreSQL change detector cover the gap.
-  - Platform administrators can switch with `PUT /api/platform/realtime-gateway {"broker":"inprocess"|"redis"}`, which probes with `PING` before selecting Redis. Errors are 409 (not configured), 503 (unreachable) and 422 (unknown). `GET` returns the stats. Both routes return 403 for anyone else.
+- **Broker selection.** `CONNECT_REALTIME_BROKER=inprocess|redis`; `redis` requires `CONNECT_REDIS_URL` (`redis://[[user]:pw@]host:port[/db]`; a user without a password is rejected). TLS URLs are rejected, so Redis must stay on a private network. `CONNECT_REDIS_STREAM` defaults to `connect:realtime:wake`.
+- **Fallback** (revised in the fix round, 2026-12-16). The broker mode says how a replica *receives* wake-ups. Every replica with `CONNECT_REDIS_URL` publishes its commits to Redis, so peers still consuming Redis are woken at broker speed in a mixed fleet.
+  - **Automatic fallback:** any publish or consume error switches the replica to in-process, marks every room dirty, and lets the 500 ms PostgreSQL detector cover the gap (`brokerFallbacks`).
+    - Wake-ups are still published to Redis best effort: bounded queue, never blocking, errors only counted (`brokerBestEffortErrors`) with a 1 s cooldown.
+    - Redis is re-probed every `ReprobeInterval` (5 s, doubling to 1 min while it fails). When it answers, the replica returns to Redis on its own (`brokerRepromotions`).
+  - **Pinned:** `PUT /api/platform/realtime-gateway {"broker":"inprocess"}` (or `CONNECT_REALTIME_BROKER=inprocess` with a Redis URL) pins the replica that serves the request.
+    - It stops consuming Redis and is never re-promoted automatically (`brokerPinned`).
+    - It still publishes best effort.
+    - `{"broker":"redis"}` probes with `PING`, then clears the pin.
+    - To stop all Redis traffic, unset `CONNECT_REDIS_URL`.
+  - **Admin errors:** 409 (not configured), 503 (unreachable), 422 (unknown). `GET` returns the stats. Both routes return 403 for anyone but platform administrators.
+  - **Mixed-fleet latency (fix round):** from a fallback or pinned replica to a Redis-mode peer, 1.2–3.2 ms (SQLite with the in-test RESP server) and 9.3–15.1 ms (PostgreSQL 18 + Redis 7). Before the fix it was up to the peer's 5 s sweep. After a broker kill, both replicas re-promote and the next cross-replica hint takes 10.7–16.7 ms.
 - **Metrics.** `RealtimeStats` reports connections, subscriptions, queue depth max, hints queued and dropped, overflows, slow disconnects, revocations, dispatch passes, broker published, consumed, publish-dropped, pending, errors and fallbacks, and broker lag (`brokerLagMs`, `brokerLagMaxMs`). They are logged with the once-a-minute backlog line.
 - **Drain.**
   - `DrainRealtime` (called by `cmd/server` before `http.Server.Shutdown`, 5 s budget) refuses new sockets with 503.
@@ -120,4 +127,4 @@ They show relative cost and correctness. They are not production capacity figure
 - Physical iOS and Android devices: background and foreground transitions, network handover (Wi-Fi to cellular), and OS socket suspension. The clients were tested with fakes and happy-dom only.
 - Multi-host runs: real network latency between replicas and Redis, and load balancer idle timeouts versus the 25 s heartbeat.
 - More than 150 sockets per replica, and many companies per replica. The change detector runs one query per company per 500 rooms every 500 ms; its cost with thousands of companies is not measured.
-- Redis with TLS or ACL users is not supported by the minimal in-tree RESP2 client.
+- Redis with TLS is not supported by the minimal in-tree RESP2 client (ACL users are, via `redis://user:password@host:port`). The reader bounds line length (64 KiB), nesting (8) and array pre-allocation (64 slots).
