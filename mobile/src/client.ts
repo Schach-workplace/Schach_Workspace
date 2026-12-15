@@ -253,7 +253,7 @@ export class NativeClient {
   }
   async requestThread<T>(path: string): Promise<T> {
     if (
-      !/^\/companies\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/thread$/.test(
+      !/^\/companies\/[^/]+\/conversations\/[^/]+\/messages\/[^/]+\/thread(\?cursor=[^&/?]+)?$/.test(
         path,
       )
     )

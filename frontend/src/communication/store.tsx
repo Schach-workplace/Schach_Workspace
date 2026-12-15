@@ -336,7 +336,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
         communicationRequest<T>(company, p, { method, body, signal: abort.signal });
       const source =
         method === 'GET' &&
-        /^\/conversations\/[^/]+\/messages\/[^/]+\/thread(\?cursor=[^&/]+)?$/.test(path);
+        /^\/conversations\/[^/]+\/messages\/[^/]+\/thread(\?cursor=[^&/?]+)?$/.test(path);
       const result = source
         ? await authorizedSource<T>(read, path, path.split('/messages/')[0])
         : await read(path);
