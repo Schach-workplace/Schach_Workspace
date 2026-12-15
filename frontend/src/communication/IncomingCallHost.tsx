@@ -6,6 +6,7 @@ import { ApiError } from '../data/api';
 import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
+import { acquireRealtime } from './realtime';
 import type { CallConnection, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
@@ -22,6 +23,9 @@ interface Invitation extends CallSummary {
 }
 
 const POLL_MS = 3000;
+// While the company socket (T015) is open, call hints trigger a poll at once
+// and the timer is only the fallback for a missed hint.
+const HINTED_POLL_MS = 15000;
 const MAX_POLL_MS = 30000;
 const AUTH_REFUSED = [401, 403];
 // Answer/decline refusals that mean the invitation is gone (caller cancelled,
@@ -42,7 +46,8 @@ const kindWord = (call: CallSummary) => (call.kind === 'video' ? 'video' : 'voic
  * workspace shell so it rings on every route while the tab is visible. It
  * polls the same eligibility contract as the native host (A08), polls at once
  * on any call event hint, and answers or declines through the existing token
- * and decline routes (A13).
+ * and decline routes (A13). The v2 company socket (T015) delivers call hints
+ * from every room the user belongs to; polling continues as the fallback.
  */
 export default function IncomingCallHost({ company, userId }: { company: string; userId: string }) {
   const [invitations, setInvitations] = useState<Invitation[]>([]);
@@ -95,6 +100,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     let delay = POLL_MS;
     let timer: ReturnType<typeof setInterval> | undefined;
     const abort = new AbortController();
+    const realtime = acquireRealtime(company, userId);
+    const base = () => (realtime?.connection.status === 'open' ? HINTED_POLL_MS : POLL_MS);
     const arm = (next: number) => {
       if (!current || (timer !== undefined && next === delay)) return;
       delay = next;
@@ -107,12 +114,20 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       if (detail?.company === company && detail.user === userId && isCallEventKind(detail.kind))
         void poll();
     };
+    const offHint = realtime?.connection.onHint((h) => {
+      if ((h.kind === 'changed' && isCallEventKind(h.eventKind)) || h.kind === 'refetch_required')
+        void poll();
+    });
+    const offStatus = realtime?.connection.onStatus(() => arm(base()));
     const stop = () => {
       current = false;
       abort.abort();
       clearInterval(timer);
       timer = undefined;
       window.removeEventListener('schach-work-event', hint);
+      offHint?.();
+      offStatus?.();
+      realtime?.release();
     };
     async function poll(): Promise<void> {
       if (!current || acting.current) return;
@@ -140,7 +155,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
           );
         }
         setInvitations(next);
-        arm(POLL_MS);
+        arm(base());
       } catch (e) {
         if (!current || (e as Error).name === 'AbortError') return;
         if (e instanceof ApiError && AUTH_REFUSED.includes(e.status)) {
@@ -158,7 +173,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       if (again && current) await poll();
     }
     window.addEventListener('schach-work-event', hint);
-    arm(POLL_MS);
+    arm(base());
     void poll();
     return stop;
   }, [company, userId, foreground, inCall, connection]);
