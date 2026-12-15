@@ -10,10 +10,21 @@ disposable container). They are not production capacity figures.
 | --- | --- |
 | One 1 s ticker ran outbox, email, call revocation, missed calls, occupancy, call cleanup, communication push and attention push one after another; a hung provider delayed every later step | `RunCommunicationWorker` starts one goroutine per job (`runWorkerJobs`), each with its own interval and 30 s run budget; a panic in one run is recovered and logged by job name |
 | `RunCommunicationOutbox`, `RunCommunicationPush`, `RunMissedCalls`, `RunCallOccupancy`, `RunCallCleanup`, `RunCallRevocations`, `RunMediaCleanup` and `RunAttentionPush` returned on the first failing item | Every item has its own deadline and failure handling; the batch continues and the run returns the joined errors |
-| Fixed retry delays (5 s, 30 s, up to 60 s), silent `done` after 5 push attempts, unbounded outbox and call-job retries, no claim for email | Exponential backoff with equal jitter (`workerRetryDelay`), caps (outbox 8, push 5, call jobs 20, email 8, row-scanning jobs 10) and a dead-letter state per queue; email rows are claimed with a lease token |
+| Fixed retry delays (5 s, 30 s, up to 60 s), silent `done` after 5 push attempts, unbounded outbox and call-job retries, no claim for email | Exponential backoff with equal jitter (`workerRetryDelay`), caps and a dead-letter state per queue (see the retry policy below); email rows are claimed with a lease token |
 | Outbox delivery share-locked and read every company membership and user per event | Delivery reads memberships, users and room members of the captured audience only (subquery on `communication_audiences`) |
 | The sender of a message could receive a push for it | `communication_events.actor_id` records the actor; push candidates exclude it in SQL before the batch limit and re-authorization excludes it again (falling back to the message author for older events) |
 | No way to see stuck work | `GET /api/platform/worker-dead-letters` (platform administrators only, identifiers and fixed error classes only) and a once-a-minute backlog log line (queue depth, oldest pending age, dead letters) |
+
+## Retry and dead-letter policy
+
+| Queue | Backoff (base / cap, equal jitter) | Gives up after | On give-up |
+| --- | --- | --- | --- |
+| Outbox (inbox fan-out) | 5 s / 10 min | 20 attempts: at least ~65 min of continuous failure (shortest delays), ~2 h with the longest | `dead_lettered_at`, listed |
+| Communication push | 30 s / 15 min | 5 attempts | `dead_lettered_at`, listed |
+| Attention push | 30 s / 15 min | 5 attempts (provider or authorization failures) | marked done, logged with ids and class |
+| Email | 15 s·2^n / ~4 h | 8 attempts, counted at claim time | `dead_lettered_at`, listed |
+| Call provider jobs (`DeleteRoom`, `RemoveParticipant`) | 2 s / 10 min | never: these enforce revocation and call end at the provider (fail closed) | overdue after 20 attempts (at least an hour): one Error log, Error-level backlog line, listed as `call_jobs_overdue` |
+| Missed calls, call occupancy, media cleanup | 5 s / 10 min | 10 attempts | row in `communication_job_failures`, listed |
 
 ## Measurements
 
