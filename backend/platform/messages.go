@@ -12,27 +12,27 @@ import (
 )
 
 type Message struct {
-	ContentPurged   bool               `json:"-"`
-	MentionIDs      []string           `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
-	MentionAll      bool               `json:"mentionAll"`
-	MediaIDs        []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
-	Images          []MessageImage     `json:"images,omitempty" gorm:"-"`
-	Recordings      []MessageRecording `json:"recordings,omitempty" gorm:"-"`
+	ContentPurged bool               `json:"-"`
+	MentionIDs    []string           `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
+	MentionAll    bool               `json:"mentionAll"`
+	MediaIDs      []string           `json:"mediaIds" gorm:"serializer:json;type:jsonb"`
+	Images        []MessageImage     `json:"images,omitempty" gorm:"-"`
+	Recordings    []MessageRecording `json:"recordings,omitempty" gorm:"-"`
 	// Attachments whose stored bytes are missing; clients show them as unavailable.
 	UnavailableMediaIDs []string `json:"unavailableMediaIds,omitempty" gorm:"-"`
-	ID              string             `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID       string             `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	ConversationID  string             `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
-	SenderID        string             `json:"senderId" gorm:"uniqueIndex:message_send"`
-	ClientMessageID string             `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
-	RequestHash     string             `json:"-"`
-	Body            string             `json:"body"`
-	ReplyToID       string             `json:"replyToId"`
-	Sequence        int64              `json:"sequence" gorm:"uniqueIndex:message_order"`
-	Revision        int64              `json:"revision"`
-	Removed         bool               `json:"removed"`
-	CreatedAt       string             `json:"createdAt"`
-	UpdatedAt       string             `json:"updatedAt"`
+	ID                  string   `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID           string   `json:"-" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	ConversationID      string   `json:"conversationId" gorm:"index;uniqueIndex:message_send;uniqueIndex:message_order"`
+	SenderID            string   `json:"senderId" gorm:"uniqueIndex:message_send"`
+	ClientMessageID     string   `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
+	RequestHash         string   `json:"-"`
+	Body                string   `json:"body"`
+	ReplyToID           string   `json:"replyToId"`
+	Sequence            int64    `json:"sequence" gorm:"uniqueIndex:message_order"`
+	Revision            int64    `json:"revision"`
+	Removed             bool     `json:"removed"`
+	CreatedAt           string   `json:"createdAt"`
+	UpdatedAt           string   `json:"updatedAt"`
 }
 type MessageRevision struct {
 	CompanyID      string `json:"-"`

@@ -40,11 +40,18 @@ func v2URL(server *httptest.Server, cid string) string {
 
 func dialV2(t *testing.T, ctx context.Context, server *httptest.Server, cid string, cookie *http.Cookie) (*v2Client, *http.Response, error) {
 	t.Helper()
+	return dialTestSocket(t, ctx, server, v2URL(server, cid), cookie)
+}
+
+// dialTestSocket opens any Connect WebSocket (v2 gateway or v1 room stream)
+// with the server's own origin and records its frames (T018 reuses it).
+func dialTestSocket(t *testing.T, ctx context.Context, server *httptest.Server, address string, cookie *http.Cookie) (*v2Client, *http.Response, error) {
+	t.Helper()
 	headers := http.Header{"Origin": {server.URL}}
 	if cookie != nil {
 		headers.Set("Cookie", cookie.String())
 	}
-	ws, response, e := websocket.Dial(ctx, v2URL(server, cid), &websocket.DialOptions{HTTPHeader: headers})
+	ws, response, e := websocket.Dial(ctx, address, &websocket.DialOptions{HTTPHeader: headers})
 	if e != nil {
 		return nil, response, e
 	}

@@ -91,6 +91,11 @@ type RealtimeOptions struct {
 	ReprobeInterval time.Duration
 	// RevalidateInterval re-authorizes idle subscriptions (default 5 s).
 	RevalidateInterval time.Duration
+	// AuthorityInterval re-checks every connection's session, account and
+	// company membership (default 1 s; T018). Logout, a role change, a
+	// suspension or a departure append no room event, so without this check
+	// their sockets would close only at the next revalidation.
+	AuthorityInterval time.Duration
 	// Heartbeat is the ping period; a client silent for two periods is closed.
 	Heartbeat    time.Duration
 	WriteTimeout time.Duration
@@ -118,7 +123,7 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	defaults := []struct {
 		value    *time.Duration
 		fallback time.Duration
-	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}}
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.AuthorityInterval, time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}}
 	for _, d := range defaults {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -245,21 +250,21 @@ type realtimeGateway struct {
 	// beforeWrite is a test hook that runs before every socket write.
 	beforeWrite atomic.Pointer[func()]
 
-	mu       sync.Mutex
-	conns    map[uint64]*gatewayConn
-	rooms    map[roomKey]map[uint64]*gatewayConn
-	dirty    map[roomKey]bool
-	users    map[userKey]map[uint64]*gatewayConn
+	mu    sync.Mutex
+	conns map[uint64]*gatewayConn
+	rooms map[roomKey]map[uint64]*gatewayConn
+	dirty map[roomKey]bool
+	users map[userKey]map[uint64]*gatewayConn
 	// dirtyUsers have a read-sync change to compare (T017.04).
 	dirtyUsers map[userKey]bool
 	nextID     uint64
-	nextGen  uint64
-	running  bool
-	stopRun  context.CancelFunc
-	draining bool
-	handlers sync.WaitGroup
-	runners  sync.WaitGroup
-	wake     chan struct{}
+	nextGen    uint64
+	running    bool
+	stopRun    context.CancelFunc
+	draining   bool
+	handlers   sync.WaitGroup
+	runners    sync.WaitGroup
+	wake       chan struct{}
 }
 
 func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
@@ -565,10 +570,12 @@ func (g *realtimeGateway) run(ctx context.Context) {
 	mode := ""
 	poll := time.NewTicker(time.Hour)
 	revalidate := time.NewTicker(g.cfg.RevalidateInterval)
+	authority := time.NewTicker(g.cfg.AuthorityInterval)
 	var stopConsumer context.CancelFunc
 	defer func() {
 		poll.Stop()
 		revalidate.Stop()
+		authority.Stop()
 		if stopConsumer != nil {
 			stopConsumer()
 		}
@@ -604,6 +611,8 @@ func (g *realtimeGateway) run(ctx context.Context) {
 			g.pass(func() { g.detectChanges(ctx) })
 		case <-revalidate.C:
 			g.pass(func() { g.revalidate(ctx) })
+		case <-authority.C:
+			g.pass(func() { g.checkConnectionAuthority(ctx) })
 		}
 		g.pass(func() { g.dispatchDirty(ctx) })
 	}
@@ -966,6 +975,42 @@ func (g *realtimeGateway) apply(company string, actions []gatewayAction, revokeC
 	}
 	for c := range revokeConns {
 		g.revokeConn(c)
+	}
+}
+
+// checkConnectionAuthority closes every connection whose session, account or
+// company membership is no longer current (T018). It reads only sessions,
+// users and memberships (three queries per company), so it can run every
+// second; rooms are left to the dispatcher and the full revalidation.
+func (g *realtimeGateway) checkConnectionAuthority(ctx context.Context) {
+	g.mu.Lock()
+	all := map[string][]subRef{}
+	for _, c := range g.conns {
+		all[c.companyID] = append(all[c.companyID], subRef{conn: c})
+	}
+	g.mu.Unlock()
+	for company, refs := range all {
+		var authority gatewayAuthority
+		e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
+			var e error
+			authority, e = loadGatewayAuthority(tx, company, refs)
+			return e
+		})
+		if e != nil {
+			if ctx.Err() == nil {
+				slog.Warn("realtime authority check failed; retrying", "error", e)
+			}
+			continue
+		}
+		revoke := map[*gatewayConn]bool{}
+		for _, ref := range refs {
+			if !authority.connValid(ref.conn) {
+				revoke[ref.conn] = true
+			}
+		}
+		if len(revoke) > 0 {
+			g.apply(company, nil, revoke)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package platform
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -550,6 +552,10 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 	if preview {
 		disposition = "inline"
 	}
+	// T018.03: bytes keep moving only while the reader may still see the file.
+	fence := s.fenceMediaStream(w, r, m.ID)
+	defer fence.stop()
+	w = fence
 	reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return mediaUnavailable()
@@ -579,12 +585,106 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 			seeker = bytes.NewReader(content)
 		}
 		http.ServeContent(w, r, m.FileName, time.Time{}, io.NewSectionReader(seeker, 0, m.Size))
+		fence.report()
 		return nil
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(m.Size, 10))
 	_, e = io.Copy(w, io.LimitReader(reader, m.Size))
+	if fence.revoked.Load() {
+		// The response ends short of its Content-Length, so the client sees
+		// an incomplete transfer, never a complete file.
+		fence.report()
+		return nil
+	}
 	return e
 }
+
+// mediaStreamFence re-authorizes an in-flight media response (T018.03).
+// Every recheck interval it runs the same read checks as the request
+// (session, company membership, room membership and history window, media
+// state). After a denial no further chunk is written, and a write blocked
+// on a slow client is cut off by an immediate write deadline. Bytes the
+// client already received cannot be recalled (02_ARCHITECTURE).
+type mediaStreamFence struct {
+	http.ResponseWriter
+	revoked atomic.Bool
+	cancel  context.CancelFunc
+	media   string
+}
+
+const mediaStreamChunk = 32 << 10
+
+func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media string) *mediaStreamFence {
+	every := s.opts.MediaStreamRecheck
+	if every <= 0 {
+		every = time.Second
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	f := &mediaStreamFence{ResponseWriter: w, cancel: cancel, media: media}
+	check := r.WithContext(ctx)
+	go func() {
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			e := s.withCommunicationRead(check, func(tx *gorm.DB, a *conversationScope) error {
+				m, e := s.media(tx, a, media)
+				if e == nil && m.State != "clean" {
+					e = missing()
+				}
+				return e
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			var api *apiError
+			if errors.As(e, &api) {
+				f.revoked.Store(true)
+				_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
+				return
+			}
+			// A database error is not a revocation; the next tick retries.
+		}
+	}()
+	return f
+}
+
+func (f *mediaStreamFence) Write(p []byte) (int, error) {
+	written := 0
+	for len(p) > 0 {
+		if f.revoked.Load() {
+			return written, errMediaStreamRevoked
+		}
+		chunk := p
+		if len(chunk) > mediaStreamChunk {
+			chunk = chunk[:mediaStreamChunk]
+		}
+		n, e := f.ResponseWriter.Write(chunk)
+		written += n
+		if e != nil {
+			return written, e
+		}
+		p = p[n:]
+	}
+	return written, nil
+}
+
+func (f *mediaStreamFence) Unwrap() http.ResponseWriter { return f.ResponseWriter }
+
+func (f *mediaStreamFence) stop() { f.cancel() }
+
+func (f *mediaStreamFence) report() {
+	if f.revoked.Load() {
+		slog.Info("media stream stopped after access was revoked", "media", f.media)
+	}
+}
+
+var errMediaStreamRevoked = errors.New("media access revoked during transfer")
+
 func (s *Server) mediaRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/media", s.reserveMedia)
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/upload", s.uploadMedia)
