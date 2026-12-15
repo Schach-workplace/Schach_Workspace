@@ -28,16 +28,20 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function mount(member = false, page: 'home' | 'tasks' = 'home') {
+async function mount(member = false, page: 'home' | 'tasks' | 'settings' = 'home') {
   if (member) await demo.demoLogin('member@schach.demo', 'SchachDemo!2026');
-  if (page === 'tasks') window.history.replaceState(null, '', '/#tasks');
+  if (page !== 'home') window.history.replaceState(null, '', `/#${page}`);
   render(
     <WorkspaceProvider>
       <App />
     </WorkspaceProvider>,
   );
-  const heading = page === 'tasks' ? 'All tasks' : member ? 'My work' : 'Your business, in focus.';
-  await screen.findByRole('heading', { name: heading });
+  if (page === 'settings') {
+    await screen.findByRole('button', { name: 'Add company' });
+  } else {
+    const heading = page === 'tasks' ? 'All tasks' : member ? 'My work' : 'Your business, in focus.';
+    await screen.findByRole('heading', { name: heading });
+  }
 }
 async function current(): Promise<WorkspaceData> {
   return demo.readDemoWorkspace('c-schach', 'u-founder');
@@ -83,16 +87,15 @@ describe('rendered workspace workflows (DOM simulation)', () => {
   });
 
   it('creates an empty company with its own currency, financial year and setup guide', async () => {
-    await mount();
+    await mount(false, 'settings');
     const actor = user();
-    await actor.click(screen.getByRole('button', { name: 'Settings' }));
     await actor.click(screen.getByRole('button', { name: 'Add company' }));
     const dialog = await screen.findByRole('dialog');
-    await actor.type(within(dialog).getByLabelText('Name'), 'New Regional Works');
+    changeField(within(dialog).getByLabelText('Name'), { target: { value: 'New Regional Works' } });
     chooseOption(within(dialog).getByLabelText(/^Company currency/), 'USD');
     chooseOption(within(dialog).getByLabelText(/^Financial year starts/), '1');
     await actor.click(within(dialog).getByRole('button', { name: 'Create company' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
     const setup = await screen.findByRole('region', { name: 'Company setup' });
     expect(setup.textContent).toContain('0 of 4 setup steps complete');
     const session = demo.currentDemoSession('u-founder');

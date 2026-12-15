@@ -1,21 +1,49 @@
 import type { Task } from '../types';
-export function localDeadline(instant: string, zone: string): string {
- const p=new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant));
- const get=(kind:string)=>p.find(v=>v.type===kind)?.value;
- return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+
+function deadlineFormatter(timeZone: string) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
 }
+
+function formatLocalDeadline(instant: number, formatter: Intl.DateTimeFormat): string {
+  const parts = formatter.formatToParts(instant);
+  const get = (kind: string) => parts.find((part) => part.type === kind)?.value;
+  return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`;
+}
+
+export function localDeadline(instant: string, zone: string): string {
+  return formatLocalDeadline(new Date(instant).getTime(), deadlineFormatter(zone));
+}
+
 // Enumerate possible UTC offsets around the chosen wall time. A gap has zero
 // candidates; a fold has two and requires the user to select an instant.
-export function deadlineCandidates(local:string,zone:string):string[]{
- try{new Intl.DateTimeFormat('en',{timeZone:zone})}catch{return []}
- if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return [];
- const anchor=Date.parse(local+':00Z'); if(!Number.isFinite(anchor))return [];
- const candidates:string[]=[];
- for(let minutes=-15*60;minutes<=15*60;minutes+=15){
-  const instant=new Date(anchor+minutes*60000).toISOString();
-  if(localDeadline(instant,zone)===local)candidates.push(instant);
- }
- return candidates;
+export function deadlineCandidates(local: string, zone: string): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return [];
+  const anchor = Date.parse(local + ':00Z');
+  if (!Number.isFinite(anchor)) return [];
+
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = deadlineFormatter(zone);
+  } catch {
+    return [];
+  }
+
+  const candidates: string[] = [];
+  for (let minutes = -15 * 60; minutes <= 15 * 60; minutes += 15) {
+    const instant = anchor + minutes * 60000;
+    if (formatLocalDeadline(instant, formatter) === local) {
+      candidates.push(new Date(instant).toISOString());
+    }
+  }
+  return candidates;
 }
 function dateInZone(instant:Date,zone:string){return localDeadline(instant.toISOString(),zone).slice(0,10)}
 export function isTaskOverdue(task:Task,now:Date,zone:string):boolean{

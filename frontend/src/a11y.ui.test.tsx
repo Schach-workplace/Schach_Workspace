@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // DOM integration tests for selected-state semantics and small-screen search entry.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -64,33 +64,33 @@ describe('selected state is exposed to assistive technology', () => {
 
   it('exposes pressed state on task layout, inbox filter, calendar, organization and settings toggles', async () => {
     await mount();
-    const actor = user();
-    const sidebar = document.querySelector('aside.sidebar') as HTMLElement;
-    await actor.click(within(sidebar).getByRole('button', { name: 'All tasks' }));
+    const sidebar = within(document.querySelector('aside.sidebar') as HTMLElement);
+    const main = within(document.getElementById('main-content')!);
+    fireEvent.click(sidebar.getByRole('button', { name: 'All tasks' }));
     expect(pressed(/^List$/)).toBe('true');
     expect(pressed(/^Board$/)).toBe('false');
-    await actor.click(screen.getByRole('button', { name: /^Board$/ }));
+    fireEvent.click(main.getByRole('button', { name: /^Board$/ }));
     expect(pressed(/^Board$/)).toBe('true');
 
-    await actor.click(within(sidebar).getByRole('button', { name: /^Inbox/ }));
+    fireEvent.click(sidebar.getByRole('button', { name: /^Inbox/ }));
     expect(pressed(/^All updates/)).toBe('true');
     expect(pressed(/^Unread/)).toBe('false');
-    await actor.click(screen.getByRole('button', { name: /^Unread/ }));
+    fireEvent.click(main.getByRole('button', { name: /^Unread/ }));
     expect(pressed(/^Unread/)).toBe('true');
 
-    await actor.click(within(sidebar).getByRole('button', { name: 'Calendar' }));
+    fireEvent.click(sidebar.getByRole('button', { name: 'Calendar' }));
     expect(pressed('Month')).toBe('true');
-    await actor.click(screen.getByRole('button', { name: 'Week' }));
+    fireEvent.click(main.getByRole('button', { name: 'Week' }));
     expect(pressed('Week')).toBe('true');
     expect(pressed('Month')).toBe('false');
 
-    await actor.click(within(sidebar).getByRole('button', { name: 'People' }));
+    fireEvent.click(sidebar.getByRole('button', { name: 'People' }));
     expect(pressed(/^People$/)).toBe('true');
-    await actor.click(screen.getByRole('button', { name: /^Departments$/ }));
+    fireEvent.click(main.getByRole('button', { name: /^Departments$/ }));
     expect(pressed(/^Departments$/)).toBe('true');
     expect(pressed(/^People$/)).toBe('false');
 
-    await actor.click(within(sidebar).getByRole('button', { name: 'Settings' }));
+    fireEvent.click(sidebar.getByRole('button', { name: 'Settings' }));
     expect(pressed('Company')).toBe('true');
     expect(pressed('My account')).toBe('false');
   });

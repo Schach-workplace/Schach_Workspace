@@ -415,9 +415,9 @@ describe('finance workflows (DOM simulation)', () => {
       target: { value: 'Next year engineering allocation' },
     });
     chooseOption(within(dialog).getByLabelText('Budget department'), 'd-eng');
-    await actor.type(within(dialog).getByLabelText(/^Budget amount/), '5000.00');
+    changeField(within(dialog).getByLabelText(/^Budget amount/), { target: { value: '5000.00' } });
     await actor.click(within(dialog).getByRole('button', { name: 'Create budget' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
     const budget = (await demo.readDemoWorkspace('c-schach', 'u-founder')).budgets.find(
       (entry) => entry.name === 'Next year engineering allocation',
     )!;
@@ -438,14 +438,12 @@ describe('finance workflows (DOM simulation)', () => {
     expect((within(dialog).getByLabelText('Budget starts') as HTMLInputElement).disabled).toBe(
       true,
     );
-    const amount = within(dialog).getByLabelText(/^Budget amount/);
-    await actor.clear(amount);
-    await actor.type(amount, '6000.00');
+    changeField(within(dialog).getByLabelText(/^Budget amount/), { target: { value: '6000.00' } });
     changeField(within(dialog).getByLabelText(/^Reason for budget change/), {
       target: { value: 'Expanded engineering scope approved for the new year.' },
     });
     await actor.click(within(dialog).getByRole('button', { name: 'Save budget' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
     expect(
       (await demo.readDemoWorkspace('c-schach', 'u-founder')).budgets.find(
         (entry) => entry.id === budget.id,
