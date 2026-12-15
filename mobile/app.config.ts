@@ -86,6 +86,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       "FOREGROUND_SERVICE",
       "FOREGROUND_SERVICE_MICROPHONE",
       "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+      "FOREGROUND_SERVICE_MEDIA_PROJECTION",
     ],
   },
   web: {
@@ -104,12 +105,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     ],
     [
       "@livekit/react-native-expo-plugin",
-      // The app shows others' screen shares but never shares its own screen, so
-      // the Android media-projection service is not declared.
       {
         android: {
           audioType: "communication",
-          enableScreenShareService: false,
+          enableScreenShareService: true,
         },
       },
     ],

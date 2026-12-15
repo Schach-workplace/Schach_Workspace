@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Calls, {
@@ -16,9 +16,11 @@ const env = vi.hoisted(() => ({
   mic: { granted: true, canAskAgain: true },
   camera: { granted: true, canAskAgain: true },
   cameraRequests: 0,
+  platform: "ios",
   participant: {
     isMicrophoneEnabled: true,
     isCameraEnabled: false,
+    isScreenShareEnabled: false,
     lastMicrophoneError: undefined as Error | undefined,
     lastCameraError: undefined as Error | undefined,
     localParticipant: {
@@ -70,7 +72,10 @@ vi.mock("@livekit/react-native", () => ({
     stopAudioSession: async () => {},
     selectAudioOutput: async () => {},
   },
-  LiveKitRoom: ({ children }: any) => createElement("div", {}, children),
+  LiveKitRoom: ({ children, onConnected }: any) => {
+    useEffect(() => { onConnected?.(); }, [onConnected]);
+    return createElement("div", {}, children);
+  },
   VideoTrack: ({ trackRef, zOrder, objectFit }: any) => createElement("div", {
     "data-track": trackRef.publication.trackSid,
     "data-z-order": zOrder,
@@ -85,7 +90,7 @@ vi.mock("@livekit/react-native", () => ({
   }),
 }));
 vi.mock("react-native", () => ({
-  Platform: { OS: "ios" },
+  Platform: { get OS() { return env.platform; } },
   NativeModules: {},
   StyleSheet: { create: (style: unknown) => style },
   Image: () => null,
@@ -238,6 +243,9 @@ beforeEach(() => {
   env.cameraRequests = 0;
   env.tracks = [];
   env.remoteParticipants = [];
+  env.platform = "ios";
+  env.participant.isScreenShareEnabled = false;
+  env.participant.localParticipant.setScreenShareEnabled.mockReset();
   env.restartCamera.mockClear();
   env.mic = { granted: true, canAskAgain: true };
   env.camera = { granted: true, canAskAgain: true };
@@ -502,6 +510,44 @@ it("switches the published camera both ways and disables the switch while the ca
   env.participant.isCameraEnabled = false;
   await render(createElement(ActiveCall));
   expect(button("Switch to rear camera").disabled).toBe(true);
+});
+
+it("shares and stops the Android screen without audio, and prioritizes remote shared content", async () => {
+  env.platform = "android";
+  env.tracks = [
+    { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote-camera", track: {} } },
+    { source: "screen", participant: { isLocal: false }, publication: { trackSid: "remote-screen", track: {} } },
+  ];
+  workspace({ call: { call: { id: "share", kind: "video" } } });
+  await render(createElement(ActiveCall));
+  expect(container.querySelector('[data-track="remote-screen"]')?.getAttribute("data-fit")).toBe("contain");
+  expect(container.querySelector('[data-track="remote-camera"]')?.getAttribute("data-z-order")).toBe("1");
+  await press("Share screen");
+  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, { audio: false });
+  env.participant.isScreenShareEnabled = true;
+  await render(createElement(ActiveCall));
+  await press("Stop sharing screen");
+  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(false, { audio: false });
+  env.w.foreground = false;
+  await render(createElement(ActiveCall));
+  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
+});
+
+it("does not cancel Android screen capture while the system permission prompt is open", async () => {
+  env.platform = "android";
+  let allow = () => {};
+  const toggle = env.participant.localParticipant.setScreenShareEnabled;
+  toggle.mockImplementationOnce(() => new Promise<void>((resolve) => { allow = resolve; }));
+  workspace({ call: { call: { id: "consent", kind: "video" } } });
+  await render(createElement(ActiveCall));
+  await press("Share screen");
+  env.w.foreground = false;
+  await render(createElement(ActiveCall));
+  expect(toggle).toHaveBeenCalledTimes(1);
+  env.w.foreground = true;
+  await render(createElement(ActiveCall));
+  await act(async () => allow());
+  expect(toggle).toHaveBeenCalledExactlyOnceWith(true, { audio: false });
 });
 
 it("names direct calls by the conversation peer when the stored title is empty", async () => {

@@ -13,7 +13,6 @@ import {
   isTrackReference,
   useLocalParticipant,
   useRemoteParticipants,
-  useRoomContext,
   useTracks,
 } from "@livekit/react-native";
 import { Track } from "livekit-client";
@@ -202,7 +201,8 @@ function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
   const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare])
     .filter(isTrackReference)
     .filter((track) => !track.publication.isMuted && !!track.publication.track);
-  const primary = tracks.find((track) => !track.participant.isLocal);
+  const primary = tracks.find((track) => !track.participant.isLocal && track.source === Track.Source.ScreenShare) ??
+    tracks.find((track) => !track.participant.isLocal);
   const previews = tracks.filter((track) => track !== primary);
   return (
     <Box accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
@@ -237,8 +237,9 @@ function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
   );
 }
 
-function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ video, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
   video: boolean;
+  connected: boolean;
   canEnd: boolean;
   ending: boolean;
   facing: CameraFacing;
@@ -251,11 +252,35 @@ function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, en
     localParticipant,
     isMicrophoneEnabled,
     isCameraEnabled,
+    isScreenShareEnabled,
     lastMicrophoneError,
     lastCameraError,
   } = useLocalParticipant();
-  const [toggling, setToggling] = useState<"" | "microphone" | "camera" | "switch">("");
+  const [toggling, setToggling] = useState<"" | "microphone" | "camera" | "switch" | "screen">("");
   const [problem, setProblem] = useState("");
+  const shareRequest = useRef(false);
+  const canShare = useRef(false);
+  useEffect(() => {
+    canShare.current = w.foreground && connected;
+    return () => { canShare.current = false; };
+  }, [w.foreground, connected]);
+  const screenShareSupported = video && Platform.OS === "android";
+  async function toggleScreenShare() {
+    if (!screenShareSupported || !canShare.current || shareRequest.current || toggling) return;
+    shareRequest.current = true;
+    setToggling("screen");
+    setProblem("");
+    const start = !isScreenShareEnabled;
+    try {
+      await localParticipant.setScreenShareEnabled(start, { audio: false });
+      if (start && !canShare.current) await localParticipant.setScreenShareEnabled(false);
+    } catch (e) {
+      if (canShare.current) setProblem(`Could not change screen sharing: ${message(e)}`);
+    } finally {
+      shareRequest.current = false;
+      setToggling("");
+    }
+  }
   async function toggle(device: "microphone" | "camera") {
     setToggling(device);
     setProblem("");
@@ -308,6 +333,15 @@ function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, en
         >
           {deviceError}
         </Text>
+      )}
+      {screenShareSupported && w.foreground && (
+        <Action
+          title={isScreenShareEnabled ? "Stop sharing screen" : "Share screen"}
+          disabled={!connected || (!!toggling && toggling !== "screen")}
+          selected={isScreenShareEnabled}
+          busy={toggling === "screen"}
+          onPress={() => void toggleScreenShare()}
+        />
       )}
       <Box accessibilityLabel="Active call controls" style={callStyles.callTools}>
         {w.foreground && (
@@ -365,16 +399,18 @@ function CallControls({ video, canEnd, ending, facing, onFacingChange, leave, en
 }
 
 function PrivacyCallState() {
-  const room = useRoomContext();
+  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
   const w = useWorkspace();
   const report = useEffectEvent((text: string) => w.setError(text));
   useEffect(() => {
     if (!w.foreground)
-      void Promise.all([
-        room.localParticipant.setCameraEnabled(false),
-        room.localParticipant.setScreenShareEnabled(false),
-      ]).catch((e) => report(e.message));
-  }, [w.foreground, room]);
+      void localParticipant.setCameraEnabled(false).catch((e) => report(e.message));
+  }, [w.foreground, localParticipant]);
+  useEffect(() => {
+    // Android's consent activity can temporarily background the app before a track exists.
+    if (!w.foreground && isScreenShareEnabled)
+      void localParticipant.setScreenShareEnabled(false).catch((e) => report(e.message));
+  }, [w.foreground, localParticipant, isScreenShareEnabled]);
   return null;
 }
 
@@ -444,7 +480,7 @@ export function ActiveCall() {
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
-            <CallControls video={video} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={leave} end={() => void end()} />
+            <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={leave} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>
