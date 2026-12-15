@@ -848,3 +848,35 @@ func TestCommunicationBacklogReportsDepthAgeAndDeadLetters(t *testing.T) {
 		t.Fatalf("outbox backlog %+v", outbox)
 	}
 }
+
+// T014.01: an attention push intent whose re-authorization fails backs off
+// instead of aborting the batch for the other devices.
+func TestAttentionPushAuthorizationFailureDoesNotBlockBatch(t *testing.T) {
+	s, _, _, _, _, device, member, sender := attentionPushFixture(t)
+	second := financeOK(t, s, "POST", "/api/devices", map[string]any{"deviceId": "second-device-id-0002", "platform": "ios", "name": "Second", "pushProvider": "apns", "pushToken": "second-device-token"}, member)["id"].(string)
+	poisoned, healthy := min(device, second), max(device, second)
+	if e := s.db.Callback().Query().After("gorm:query").Register("t014:poison-device", func(tx *gorm.DB) {
+		if d, ok := tx.Statement.Dest.(*CommunicationDevice); ok && d.ID == poisoned {
+			_ = tx.AddError(errors.New("poisoned item"))
+		}
+	}); e != nil {
+		t.Fatal(e)
+	}
+	t.Cleanup(func() { _ = s.db.Callback().Query().Remove("t014:poison-device") })
+	now := time.Now().UTC()
+	deliverAttention(t, s, now)
+	n, e := s.RunAttentionPush(t.Context(), now)
+	if n != 1 || e == nil || len(sender.Hints) != 1 {
+		t.Fatalf("poisoned intent blocked the batch: sent %d err %v", n, e)
+	}
+	var job AttentionPush
+	s.db.First(&job, "device_id=?", poisoned)
+	if job.Done || job.LeaseToken != "" || job.LeaseUntil == nil || !job.LeaseUntil.After(now) {
+		t.Fatalf("poisoned intent not backed off: %+v", job)
+	}
+	var done AttentionPush
+	s.db.First(&done, "device_id=?", healthy)
+	if !done.Done {
+		t.Fatal("healthy intent not finished")
+	}
+}
