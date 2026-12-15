@@ -13,6 +13,7 @@ export function registerReplayCases(
     supersedes,
     isPositionSnapshot,
     isSnapshotRequired,
+    replayRecovery,
     MAX_CHECKPOINT_MESSAGES,
   } = implementation.history;
   const {
@@ -74,6 +75,19 @@ export function registerReplayCases(
     expect(supersedes(row(5, 2), row(5, 1))).toBe(false);
     expect(mergeMessages([tomb], [row(5, 9, "ghost")])[0]).toEqual(tomb);
   });
+  it("lets a tombstone win over a live row in both orders, whatever the revisions", () => {
+    const tomb = removedRow(5, 2);
+    const live = row(5, 4, "newer live");
+    expect(supersedes(live, tomb)).toBe(true);
+    const tombFirst = mergeMessages(mergeMessages([], [tomb]), [live]);
+    const liveFirst = mergeMessages(mergeMessages([], [live]), [tomb]);
+    expect(tombFirst).toEqual(liveFirst);
+    expect(tombFirst[0]).toEqual(tomb);
+    // Between tombstones the higher revision wins, in both orders.
+    const later = removedRow(5, 3);
+    expect(mergeMessages([tomb], [later])).toEqual(mergeMessages([later], [tomb]));
+    expect(mergeMessages([later], [tomb])[0].revision).toBe(3);
+  });
 
   it("classifies definitive snapshot answers", () => {
     expect(isSnapshotRequired(rejection("cursor_expired"))).toBe(true);
@@ -85,6 +99,14 @@ export function registerReplayCases(
     for (const reason of ["cursor_scope", "cursor_session", "access_changed", "membership_changed", "policy_changed", undefined])
       expect(isPositionSnapshot(rejection(reason))).toBe(false);
     expect(isSnapshotRequired({ status: 404, code: "not_found" })).toBe(false);
+    // Callers keep drafts for position-only answers and clear them only at
+    // a real authorization boundary.
+    for (const reason of ["cursor_invalid", "cursor_expired", "history_gap", "replay_window_exceeded", "cursor_missing"])
+      expect(replayRecovery(rejection(reason))).toBe("snapshot");
+    for (const reason of ["cursor_scope", "cursor_session", "access_changed", "membership_changed", "policy_changed", undefined])
+      expect(replayRecovery(rejection(reason))).toBe("boundary");
+    expect(replayRecovery({ status: 404, code: "not_found" })).toBe(null);
+    expect(replayRecovery(new Error("offline"))).toBe(null);
   });
 
   // T016.01 — batch source resolution.

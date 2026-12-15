@@ -44,11 +44,13 @@ const SOURCE_KINDS = [
 ];
 /**
  * T016.04: 409 refetch_required reasons that only invalidate the replay
- * position (expiry, unknown gap, too far behind, key rotation). The engine
- * answers them itself with a snapshot of the newest page and a reset. Any
- * other refetch_required (another scope, session, access or membership epoch,
- * room policy, or an older server without a reason) is an authorization
- * boundary for the caller to handle.
+ * position (expiry, unknown gap, too far behind, a signature or key mismatch).
+ * The request carrying them was already authorized, so a fresh snapshot is
+ * safe and drafts stay. The engine answers them itself with a snapshot of the
+ * newest page and a reset; callers that still see one re-snapshot without
+ * clearing drafts. Any other refetch_required (another user, company or
+ * session, a room or access epoch, a room policy change, or an older server
+ * without a reason) is an authorization boundary: clear, then snapshot.
  */
 export const POSITION_SNAPSHOT_REASONS: readonly string[] = [
   "cursor_invalid",
@@ -73,6 +75,15 @@ export function isPositionSnapshot(e: unknown): boolean {
     isSnapshotRequired(e) &&
     POSITION_SNAPSHOT_REASONS.includes((e as ReplayErrorShape).reason ?? "")
   );
+}
+/**
+ * How a caller recovers from a failed history read: "snapshot" (reload the
+ * room, keep drafts), "boundary" (clear the room's drafts and private views,
+ * then reload), or null (not a replay rejection).
+ */
+export function replayRecovery(e: unknown): "snapshot" | "boundary" | null {
+  if (isPositionSnapshot(e)) return "snapshot";
+  return isSnapshotRequired(e) ? "boundary" : null;
 }
 /**
  * T016.03: the applied checkpoint of a conversation: the canonical window the
@@ -110,15 +121,15 @@ export async function authorizedSource<T>(
   }
 }
 /**
- * T016.02: merge by ID and revision. A higher revision wins; at an equal
- * revision a tombstone wins and a live row refreshes its projection. A
- * tombstone (removal or expiry, terminal on the server) is never resurrected
- * by a live row, whatever its revision. Merging is idempotent and the result
- * does not depend on the order in which pages arrive.
+ * T016.02: merge by ID and revision. Between live rows the higher revision
+ * wins (an equal one refreshes the projection); between tombstones the higher
+ * revision wins. A tombstone (removal or expiry, terminal on the server)
+ * always beats a live row, whatever either revision, in both directions, so
+ * merging is idempotent and the result does not depend on page order.
  */
 export function supersedes<M extends HistoryMessage>(prior: M, next: M) {
   if (prior.removed) return next.removed && next.revision >= prior.revision;
-  return next.revision >= prior.revision;
+  return next.removed || next.revision >= prior.revision;
 }
 export function mergeMessages<M extends HistoryMessage>(
   old: M[],
