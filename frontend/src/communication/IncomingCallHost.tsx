@@ -102,8 +102,11 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         const next = calls.filter((call) => !handled.current.has(call.id));
         const ringing = shown.current;
         if (ringing && !next.some((call) => call.id === ringing.id)) {
-          // Cancelled, ended or missed before this user acted on it.
-          setAnnouncement(`Missed ${kindWord(ringing)} call from ${ringing.callerName}.`);
+          // Cancelled, ended, missed or answered on another device before this
+          // tab acted on it; the history row carries the precise outcome.
+          setAnnouncement(
+            `The ${kindWord(ringing)} call from ${ringing.callerName} stopped ringing.`,
+          );
         }
         setInvitations(next);
       } catch (e) {

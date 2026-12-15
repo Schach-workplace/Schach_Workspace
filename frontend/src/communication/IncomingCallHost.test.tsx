@@ -206,7 +206,9 @@ it.each(['call_ended', 'call_missed'])(
     incoming = [];
     hint(kind);
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByRole('status').textContent).toBe('Missed voice call from Alice Example.');
+    expect(screen.getByRole('status').textContent).toBe(
+      'The voice call from Alice Example stopped ringing.',
+    );
     expect(calls('/decline')).toHaveLength(0);
   },
 );
