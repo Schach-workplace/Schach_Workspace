@@ -119,7 +119,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
     let overflow = false;
     // T016.03: the room policy key the applied checkpoint is valid under.
     let policy = '';
-    // One immediate re-snapshot after an authorization boundary (T016.04).
+    // One immediate re-snapshot after a replay rejection (T016.04); local to
+    // this effect run, so each room and remount gets its own.
     let resnapshot = false;
     let lane: Promise<void> = Promise.resolve();
     let pending: Promise<void> | null = null;
@@ -405,6 +406,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
       engine.current?.dispose();
       engine.current = null;
       generation.current++;
+      // The one immediate re-snapshot belongs to this room and run only.
+      resnapshot = false;
     };
   }, [company, user, selected, enabled, key, foreground]);
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {
