@@ -300,6 +300,7 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 }
 
 func (s *Server) logCommunicationBacklog(ctx context.Context) error {
+	s.logRealtimeStats()
 	rows, e := s.communicationBacklog(ctx, time.Now().UTC())
 	if e != nil {
 		return e

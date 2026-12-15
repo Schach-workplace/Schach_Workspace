@@ -19,9 +19,14 @@ type conversationScope struct {
 	Version             int64
 	Epoch               int64
 	CompanyRole         string
-	Conversation        Conversation
-	activeCompanyUsers  map[string]bool
-	companyUsers        map[string]User
+	// AccessEpoch is the company membership access epoch the scope was
+	// authorized with (T015: the gateway fences subscriptions on it).
+	AccessEpoch        int64
+	Conversation       Conversation
+	activeCompanyUsers map[string]bool
+	// appended is set when an event was appended through this scope.
+	appended     bool
+	companyUsers map[string]User
 }
 
 func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (*conversationScope, error) {
@@ -65,7 +70,7 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 			return nil, e
 		}
 	}
-	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, Conversation: c}
+	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, AccessEpoch: m.AccessEpoch, Conversation: c}
 	for _, block := range blocks {
 		if block.UserID == userID {
 			scope.BlockedByViewer = true
@@ -122,7 +127,8 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
 	cid := r.PathValue("cid")
-	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	var written *conversationScope
+	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var session SessionRecord
 		if e := lock(tx, "SHARE").Where("token_hash = ? AND user_id = ? AND expires_at > ?", hash, u.ID, time.Now().UTC()).First(&session).Error; e != nil {
 			return &apiError{401, "unauthenticated", "Please sign in again.", nil}
@@ -182,8 +188,14 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 		if e != nil {
 			return e
 		}
+		written = scope
 		return fn(tx, scope)
 	}, options...)
+	if e == nil && !readOnly && written != nil && written.appended {
+		// T015: wake the room's subscribers as soon as the events committed.
+		s.realtime.publish(cid, written.Conversation.ID)
+	}
+	return e
 }
 
 // loadCompanyDirectory reads the company directory used only for display

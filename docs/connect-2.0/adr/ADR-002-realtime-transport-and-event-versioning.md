@@ -34,6 +34,18 @@
 4. Server advertises the schema version it speaks (capabilities endpoint, and the `hello` message once added); clients send theirs at connect. Mismatch handling: server downgrades to the highest common version; if none, it sends `resync_required` and the client falls back to HTTP polling.
 5. Event IDs and per-conversation sequences stay stable and opaque; no global ordering guarantee.
 
+### Implementation note (2026-12-16, T015): deviations from Transport item 3 and versioning item 4
+
+The v2 gateway (`GET /api/companies/{cid}/connect/v2/stream`) uses these frames: `hello`, `subscribe`, `unsubscribe`, `subscribed`, `ready`, `hint`, `refetch_required`, `revoked`, `ping`/`pong` and `error`. They are registered as `REALTIME_V2_FRAME_TYPES` and contract-tested in Go. Three planned items differ:
+
+- **No `ack`.** Clients resume per room with an `after` cursor in `subscribe`. Hints are invalidations, and HTTP replay stays the source of truth. A server-side ack would add per-message state but would not make delivery safer.
+- **`refetch_required` instead of `resync_required`.** v1 clients already handle `refetch_required` (it is in `events.ts`). Reusing it keeps one meaning across v1 and v2, and lets the shared client turn v2 frames into v1-shaped hints for existing handlers. `revoked` is kept as specified.
+- **No capabilities endpoint.** `hello` advertises `protocol` and `schemaVersion` together with the server's limits. A server without v2, or with v2 disabled, answers the stream URL with 404:
+  - after a socket fails before `hello`, clients probe the URL over HTTP and fall back to the v1 stream only on that 404;
+  - other failures are retried with backoff.
+
+  This gives the same downgrade without an extra endpoint, and it also covers older servers, which never had a capabilities route.
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.
@@ -45,4 +57,4 @@
 
 - Tech-lead approval (T004.04).
 - M2 benchmark (polling vs broker) to settle item 2 of the transport decision.
-- A capabilities/`hello` implementation is future work (M2); this ADR only fixes the rules.
+- ~~A capabilities/`hello` implementation is future work (M2).~~ `hello` was delivered in T015 (2026-12-16) without a capabilities endpoint; see the implementation note above.

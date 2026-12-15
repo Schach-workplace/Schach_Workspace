@@ -4,12 +4,14 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { ApiError } from '../data/api';
 import { useCommunication } from './store';
 import { clearAllDrafts, writeHistoryPosition } from './drafts';
+import { resetRealtime } from './realtime';
 
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ communicationRequest: request, streamURL: () => '' }));
 afterEach(() => {
   cleanup();
   clearAllDrafts();
+  resetRealtime();
   vi.unstubAllGlobals();
 });
 
@@ -49,18 +51,27 @@ it('loads the latest page on open and fetches the earlier page only when asked',
 it.each(['call_missed', 'call_ended', 'call_started'])(
   'refreshes call state when the room stream reports %s (C06, T007.04)',
   async (eventKind) => {
+    // This server does not offer the v2 company socket: the v1 room stream is used.
     const sockets: { onmessage?: (e: { data: string }) => void }[] = [];
     class FakeSocket {
       onopen?: () => void;
       onmessage?: (e: { data: string }) => void;
-      onclose?: () => void;
+      onclose?: (e: { code: number }) => void;
       onerror?: () => void;
-      constructor() {
-        sockets.push(this);
+      constructor(url: string) {
+        if (url.includes('/connect/v2/')) queueMicrotask(() => this.onclose?.({ code: 1006 }));
+        else sockets.push(this);
       }
+      send() {}
       close() {}
     }
     vi.stubGlobal('WebSocket', FakeSocket);
+    // The probe confirms it: the stream URL answers 404 over plain HTTP.
+    const probes: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      probes.push(url);
+      return { status: url.includes('/connect/v2/') ? 404 : 200 };
+    });
     const conversation = { id: 'a', title: 'Project chat', version: 1 };
     request.mockImplementation(async (_company, path) => {
       if (path === '/conversations')
@@ -73,6 +84,7 @@ it.each(['call_missed', 'call_ended', 'call_started'])(
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     act(() => result.current.select('a'));
     await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    expect(probes.some((url) => url.includes('/api/companies/c/connect/v2/stream'))).toBe(true);
     const before = result.current.callRevision;
     const hint = (eventSequence: number, kind: string) =>
       act(() =>
@@ -118,3 +130,62 @@ it.each(['metadata', 'command'])(
     expect(result.current.conversation).toBeNull();
   },
 );
+
+it('follows the open room on the v2 company socket and refreshes call state from its hints (T015)', async () => {
+  const sockets: {
+    url: string;
+    sent: unknown[];
+    onmessage?: (e: { data: string }) => void;
+    onclose?: (e: { code: number }) => void;
+  }[] = [];
+  class FakeSocket {
+    url: string;
+    sent: unknown[] = [];
+    onopen?: () => void;
+    onmessage?: (e: { data: string }) => void;
+    onclose?: (e: { code: number }) => void;
+    onerror?: () => void;
+    constructor(url: string) {
+      this.url = url;
+      sockets.push(this);
+    }
+    send(data: string) {
+      this.sent.push(JSON.parse(data));
+    }
+    close() {}
+  }
+  vi.stubGlobal('WebSocket', FakeSocket);
+  const conversation = { id: 'a', title: 'Project chat', version: 1 };
+  let syncs = 0;
+  request.mockImplementation(async (_company, path) => {
+    if (path === '/conversations') return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') {
+      syncs++;
+      return { conversation, members: [] };
+    }
+    if (path.endsWith('/messages')) return { messages: [], cursor: '', hasMore: false };
+    return { events: [], cursor: '', hasMore: false };
+  });
+  const { result } = renderHook(() => useCommunication('c', 'u'));
+  await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(sockets.length).toBe(1));
+  const socket = sockets[0];
+  expect(socket.url).toMatch(/\/api\/companies\/c\/connect\/v2\/stream$/);
+  const frame = (body: Record<string, unknown>) =>
+    act(() => socket.onmessage!({ data: JSON.stringify({ v: 2, ...body }) }));
+  frame({ type: 'hello', protocol: 2, heartbeatMs: 25000 });
+  await waitFor(() => expect(result.current.connected).toBe(true));
+  expect(socket.sent).toContainEqual({ type: 'subscribe', inbox: true, rooms: [{ id: 'a' }] });
+  await waitFor(() => expect(result.current.conversation?.id).toBe('a'));
+  const before = result.current.callRevision;
+  const syncsBefore = syncs;
+  frame({ type: 'hint', conversationId: 'a', eventId: 'e1', eventSequence: 1, eventKind: 'call_started' });
+  await waitFor(() => expect(result.current.callRevision).toBe(before + 1));
+  await waitFor(() => expect(syncs).toBeGreaterThan(syncsBefore));
+  // Another room's hint (inbox) does not refresh this room.
+  frame({ type: 'hint', conversationId: 'b', eventId: 'e9', eventSequence: 9, eventKind: 'call_started' });
+  expect(result.current.callRevision).toBe(before + 1);
+  // No v1 room stream was opened.
+  expect(sockets.length).toBe(1);
+});

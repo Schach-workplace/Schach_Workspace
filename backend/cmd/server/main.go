@@ -197,6 +197,11 @@ func run() error {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
+		// Hijacked WebSockets are not closed by Shutdown: drain the v2 gateway
+		// first so clients reconnect (and resume) on another replica.
+		drain, stop := context.WithTimeout(shutdown, 5*time.Second)
+		_ = app.DrainRealtime(drain)
+		stop()
 		_ = server.Shutdown(shutdown)
 	}()
 	slog.Info("Schach Workspace ready", "address", *addr, "frontend", absFrontend, "production", production)

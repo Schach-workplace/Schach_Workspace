@@ -6,6 +6,8 @@ import { StatusBar } from "expo-status-bar";
 import { answerNativeCall, supportsNativeCalls } from "./CallRuntime";
 import type { CallKind } from "./Calls";
 import { client } from "./client";
+import { acquireRealtime } from "./realtime";
+import { isCallEventKind } from "../../shared/communication/events";
 import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
 import { colors, space, typeScale } from "./mobileTheme";
@@ -13,6 +15,9 @@ import { useWorkspace } from "./Workspace";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
 import endIcon from "../assets/tabs/phone-off.png";
+
+const POLL_MS = 3000;
+const HINTED_POLL_MS = 15000;
 
 interface Invitation {
   id: string;
@@ -60,11 +65,32 @@ function IncomingCallHost() {
         pending = false;
       }
     }
+    // The company socket (T015) reports call events in any room at once,
+    // so polling relaxes while it is open; it stays as the fallback.
+    const lease = acquireRealtime(w.company);
+    const base = () => (lease?.connection.status === "open" ? HINTED_POLL_MS : POLL_MS);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const arm = () => {
+      if (timer) clearInterval(timer);
+      timer = setInterval(() => void poll(), base());
+    };
+    const stops = lease
+      ? [
+          lease.connection.onHint((hint) => {
+            if (hint.kind === "refetch_required" || isCallEventKind(hint.eventKind ?? "")) void poll();
+          }),
+          lease.connection.onStatus(() => {
+            if (current) arm();
+          }),
+        ]
+      : [];
     void poll();
-    const timer = setInterval(() => void poll(), 3000);
+    arm();
     return () => {
       current = false;
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
+      for (const stop of stops) stop();
+      lease?.release();
     };
   }, [w.foreground, w.company, w.device, active]);
 

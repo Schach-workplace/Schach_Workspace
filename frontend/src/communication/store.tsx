@@ -4,6 +4,8 @@ import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
 import { ConversationHistory, authorizedSource } from './history';
 import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
+import type { RealtimeHint } from '../../../shared/communication/realtime';
+import { acquireRealtime, type RealtimeLease } from './realtime';
 import {
   clearConversationDrafts,
   clearDraftSources,
@@ -260,44 +262,49 @@ export function useCommunication(company: string, user: string, enabled = true) 
     };
     syncRef.current = schedule;
     void schedule();
+    // One handler for v1 room-stream hints and v2 company-socket hints:
+    // both carry only IDs and kinds; the payload is always refetched.
+    const handle = (hint: RealtimeHint, seen: { last: number }) => {
+      if (
+        hint.conversationId !== selected ||
+        !['ready', 'changed', 'refetch_required'].includes(hint.kind)
+      )
+        return;
+      if (hint.kind === 'refetch_required') {
+        overflow = true;
+        hide();
+      } else if (hint.kind === 'changed') {
+        if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence! <= seen.last) return;
+        seen.last = hint.eventSequence!;
+      }
+      window.dispatchEvent(
+        new CustomEvent('schach-work-event', {
+          detail: { company, user, kind: hint.eventKind ?? hint.kind },
+        }),
+      );
+      // Every call transition, including the terminal call_missed (C06),
+      // and any unrecognised kind refreshes call state.
+      if (
+        hint.kind !== 'changed' ||
+        isCallEventKind(hint.eventKind ?? '') ||
+        requiresSafeResync(hint.eventKind ?? '')
+      ) {
+        setCallRevision((revision) => revision + 1);
+      }
+      void schedule();
+    };
+    // v1 fallback: the per-conversation stream (servers without gateway v2).
     const connect = () => {
       if (!active() || document.visibilityState === 'hidden') return;
       socket = new WebSocket(streamURL(company, selected));
-      let lastHint = 0;
+      const seen = { last: 0 };
       socket.onopen = () => {
         if (active()) setConnected(true);
       };
       socket.onmessage = (e) => {
         if (!active()) return;
         try {
-          const hint = JSON.parse(String(e.data));
-          if (
-            hint.conversationId !== selected ||
-            !['ready', 'changed', 'refetch_required'].includes(hint.kind)
-          )
-            return;
-          if (hint.kind === 'refetch_required') {
-            overflow = true;
-            hide();
-          } else if (hint.kind === 'changed') {
-            if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence <= lastHint) return;
-            lastHint = hint.eventSequence;
-          }
-          window.dispatchEvent(
-            new CustomEvent('schach-work-event', {
-              detail: { company, user, kind: hint.eventKind ?? hint.kind },
-            }),
-          );
-          // Every call transition, including the terminal call_missed (C06),
-          // and any unrecognised kind refreshes call state.
-          if (
-            hint.kind !== 'changed' ||
-            isCallEventKind(hint.eventKind) ||
-            requiresSafeResync(hint.eventKind)
-          ) {
-            setCallRevision((revision) => revision + 1);
-          }
-          void schedule();
+          handle(JSON.parse(String(e.data)) as RealtimeHint, seen);
         } catch {}
       };
       socket.onclose = (e) => {
@@ -312,7 +319,40 @@ export function useCommunication(company: string, user: string, enabled = true) 
       };
       socket.onerror = () => socket?.close();
     };
-    if (typeof WebSocket !== 'undefined') connect();
+    // v2 (T015): follow this room on the shared company socket; it
+    // reconnects with backoff itself and turns revocation into
+    // refetch_required hints. A 404 or failed upgrade falls back to v1.
+    let lease: RealtimeLease | null = null;
+    const stops: (() => void)[] = [];
+    const fallback = () => {
+      if (!lease) return;
+      for (const stop of stops.splice(0)) stop();
+      lease.release();
+      lease = null;
+      connect();
+    };
+    if (typeof WebSocket !== 'undefined') {
+      lease = acquireRealtime(company, user);
+      if (!lease || lease.connection.status === 'unavailable') {
+        lease?.release();
+        lease = null;
+        connect();
+      } else {
+        const connection = lease.connection;
+        const seen = { last: 0 };
+        stops.push(
+          connection.subscribe(selected, (hint) => {
+            if (active()) handle(hint, seen);
+          }),
+          connection.onStatus((status) => {
+            if (!active()) return;
+            if (status === 'unavailable') return fallback();
+            setConnected(status === 'open');
+          }),
+        );
+        if (connection.status === 'open') setConnected(true);
+      }
+    }
     const poll = setInterval(() => void schedule(), 15000);
     return () => {
       disposed = true;
@@ -320,6 +360,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
       clearInterval(poll);
       if (reconnect) clearTimeout(reconnect);
       socket?.close();
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
       engine.current?.dispose();
       engine.current = null;
       generation.current++;

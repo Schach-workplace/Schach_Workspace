@@ -119,6 +119,25 @@ vi.mock("./LinkedWork", () => ({ default: () => null }));
 vi.mock("./PublicationSheet", () => ({ default: () => null }));
 vi.mock("./Structured", () => ({ default: () => null }));
 vi.mock("./ChatControls", () => ({ default: () => null }));
+const realtime = vi.hoisted(() => ({ lease: null as any }));
+vi.mock("./realtime", () => ({ acquireRealtime: () => realtime.lease }));
+function fakeLease(status: string) {
+  const rooms = new Map<string, (hint: unknown) => void>();
+  const statuses = new Set<(status: string) => void>();
+  const connection = {
+    status,
+    subscribe: (id: string, listener: (hint: unknown) => void) => {
+      rooms.set(id, listener);
+      return () => rooms.delete(id);
+    },
+    onStatus: (listener: (status: string) => void) => {
+      statuses.add(listener);
+      return () => statuses.delete(listener);
+    },
+    onHint: () => () => {},
+  };
+  return { connection, rooms, statuses, release: vi.fn() };
+}
 vi.mock("./Workspace", () => ({
   useWorkspace: () => state.w,
   Page: ({
@@ -267,6 +286,7 @@ beforeEach(() => {
   state.rows = [];
   state.olderRows = [];
   state.olderReads = 0;
+  realtime.lease = null;
   state.reads = [];
   state.list = null;
   state.scrolls = [];
@@ -1006,4 +1026,75 @@ it("closes the thread when its older-reply cursor is rejected (QA-009-02)", asyn
     .find((b) => b.textContent === "Load older replies")!;
   await act(async () => older.click());
   expect(container.querySelector('[aria-label="Thread"]')).toBeNull();
+});
+
+it("follows the open chat on the v2 company socket and reloads on its hints (T015)", async () => {
+  const { client } = await import("./client");
+  const lease = fakeLease("open");
+  realtime.lease = lease;
+  await act(async () => root.render(createElement(NativeConversation)));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(lease.rooms.has("chat")).toBe(true);
+  const syncs = () =>
+    vi.mocked(client.request).mock.calls.filter(([path]) => String(path).includes("/sync")).length;
+  const before = syncs();
+  await act(async () => {
+    lease.rooms.get("chat")!({
+      kind: "changed",
+      conversationId: "chat",
+      eventId: "e1",
+      eventSequence: 1,
+      eventKind: "message_created",
+    });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(syncs()).toBeGreaterThan(before);
+  // Another room's hint does not reload this chat.
+  const after = syncs();
+  await act(async () => {
+    lease.rooms.get("chat")!({ kind: "changed", conversationId: "other", eventId: "e2", eventSequence: 2 });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(syncs()).toBe(after);
+  await act(async () => root.render(createElement("div")));
+  expect(lease.rooms.size).toBe(0);
+  expect(lease.release).toHaveBeenCalledTimes(1);
+});
+
+it("falls back to the v1 room stream when the company socket is unavailable (T015)", async () => {
+  const { client } = await import("./client");
+  const urls: string[] = [];
+  class FakeSocket {
+    onmessage?: unknown;
+    onclose?: unknown;
+    onerror?: unknown;
+    constructor(url: string) {
+      urls.push(url);
+    }
+    close() {}
+  }
+  vi.stubGlobal("WebSocket", FakeSocket);
+  Object.assign(client, { token: "token" });
+  try {
+    const lease = fakeLease("open");
+    realtime.lease = lease;
+    await act(async () => root.render(createElement(NativeConversation)));
+    expect(urls).toEqual([]);
+    await act(async () => {
+      for (const listener of lease.statuses) listener("unavailable");
+    });
+    expect(urls).toEqual(["wss://fixture.test/api/companies/company/conversations/chat/stream"]);
+    expect(lease.release).toHaveBeenCalledTimes(1);
+    expect(lease.rooms.size).toBe(0);
+    // A server already known to lack v2 goes straight to v1.
+    realtime.lease = fakeLease("unavailable");
+    await act(async () => root.render(createElement("div")));
+    await act(async () => root.render(createElement(NativeConversation)));
+    expect(urls).toHaveLength(2);
+  } finally {
+    Object.assign(client, { token: undefined });
+    vi.unstubAllGlobals();
+  }
 });

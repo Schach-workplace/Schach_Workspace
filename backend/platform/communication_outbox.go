@@ -75,6 +75,7 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	if e := tx.Create(&CommunicationOutbox{EventID: event.ID, CompanyID: a.CompanyID, ConversationID: c.ID}).Error; e != nil {
 		return e
 	}
+	a.appended = true
 	updates := map[string]any{"next_event": event.Sequence}
 	if kind == "message_created" {
 		updates["next_sequence"] = messageSequence
@@ -134,6 +135,9 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 		if e == nil {
 			if done {
 				delivered++
+				// T015: wake gateways for events committed outside a request
+				// (workers) and on other replicas; duplicates are harmless.
+				s.realtime.publish(row.CompanyID, row.ConversationID)
 			}
 			continue
 		}

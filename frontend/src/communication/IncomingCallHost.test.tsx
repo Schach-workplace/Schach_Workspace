@@ -20,6 +20,49 @@ vi.mock('@livekit/components-react', () => ({
   isTrackReference: () => true,
 }));
 
+// The company socket (T015) is driven by the test: hints and status changes.
+const realtime = vi.hoisted(() => {
+  const hints = new Set<(hint: { kind: string; conversationId: string; eventKind?: string }) => void>();
+  const statuses = new Set<(status: string) => void>();
+  const state = {
+    status: 'connecting',
+    released: 0,
+    hint(kind: string, conversationId = 'other-room') {
+      for (const listener of [...hints]) listener({ kind: 'changed', conversationId, eventKind: kind });
+    },
+    setStatus(status: string) {
+      state.status = status;
+      for (const listener of [...statuses]) listener(status);
+    },
+    reset() {
+      hints.clear();
+      statuses.clear();
+      state.status = 'connecting';
+      state.released = 0;
+    },
+    lease: () => ({
+      connection: {
+        get status() {
+          return state.status;
+        },
+        onHint(listener: never) {
+          hints.add(listener);
+          return () => hints.delete(listener);
+        },
+        onStatus(listener: never) {
+          statuses.add(listener);
+          return () => statuses.delete(listener);
+        },
+      },
+      release() {
+        state.released++;
+      },
+    }),
+  };
+  return state;
+});
+vi.mock('./realtime', () => ({ acquireRealtime: () => realtime.lease() }));
+
 import { ApiError } from '../data/api';
 import IncomingCallHost from './IncomingCallHost';
 
@@ -43,6 +86,7 @@ const calls = (suffix: string) =>
   request.mock.calls.filter(([path]) => String(path).endsWith(suffix));
 
 beforeEach(() => {
+  realtime.reset();
   incoming = [];
   token = async () => ({ token: 'jwt', url: 'wss://rtc.test', call: invitation, canEnd: false });
   decline = async () => ({ ok: true, id: 'call-1' });
@@ -491,4 +535,41 @@ it('uses the shared preflight, so an insecure origin cannot answer even with med
     if (had) Object.defineProperty(globalThis, 'isSecureContext', had);
     else delete (globalThis as { isSecureContext?: boolean }).isSecureContext;
   }
+});
+
+it('polls at once when the company socket reports a call in any room (T015)', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  renderOnTasks();
+  await waitFor(() => expect(calls('/calls/incoming')).toHaveLength(1));
+  incoming = [invitation];
+  act(() => realtime.hint('message_created'));
+  await settle();
+  expect(calls('/calls/incoming')).toHaveLength(1);
+  act(() => realtime.hint('call_started'));
+  await ringing();
+  expect(calls('/calls/incoming')).toHaveLength(2);
+});
+
+it('relaxes polling while the company socket is open and restores 3 s when it drops (T015)', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  renderOnTasks();
+  await waitFor(() => expect(calls('/calls/incoming')).toHaveLength(1));
+  act(() => realtime.setStatus('open'));
+  await tick(3000);
+  await settle();
+  expect(calls('/calls/incoming')).toHaveLength(1);
+  await tick(12000);
+  await settle();
+  expect(calls('/calls/incoming')).toHaveLength(2);
+  act(() => realtime.setStatus('closed'));
+  await tick(3000);
+  await settle();
+  expect(calls('/calls/incoming')).toHaveLength(3);
+});
+
+it('releases the company socket when it stops (T015)', async () => {
+  const { unmount } = renderOnTasks();
+  await waitFor(() => expect(calls('/calls/incoming')).toHaveLength(1));
+  unmount();
+  expect(realtime.released).toBe(1);
 });

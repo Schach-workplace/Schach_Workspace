@@ -67,6 +67,8 @@ type Options struct {
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.
 	PublicBaseURL string
+	// Realtime configures the v2 gateway and its optional broker (T015).
+	Realtime RealtimeOptions
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -95,6 +97,9 @@ type Server struct {
 	readinessAt     time.Time
 	readinessCache  []readinessComponent
 	readinessFlight *readinessFlight
+
+	// realtime is the v2 company/device gateway (T015).
+	realtime *realtimeGateway
 }
 type apiError struct {
 	Status  int
@@ -223,6 +228,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 			s.reportQuestionAdmissions = make(chan struct{}, 2)
 		}
 	}
+	s.realtime = newRealtimeGateway(s, opts.Realtime)
 	s.routes()
 	return s, nil
 }

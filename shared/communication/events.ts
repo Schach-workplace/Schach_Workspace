@@ -36,6 +36,27 @@ export const REFETCH_REQUIRED = "refetch_required";
 /** Transport hints on the stream that are not domain events. */
 export const STREAM_HINT_KINDS: readonly string[] = ["ready", "changed"];
 
+/**
+ * Realtime v2 (T015): the company/device socket at
+ * /api/companies/{cid}/connect/v2/stream. Frames carry "v": 2 and a "type";
+ * the Go mirror is realtimeV2FrameTypes (TestRealtimeFrameTypesMatchSharedRegistry).
+ * These are transport frames, not event kinds: the event schema version is unchanged.
+ */
+export const REALTIME_PROTOCOL_VERSION = 2;
+export const REALTIME_V2_FRAME_TYPES = [
+  "hello",
+  "subscribe",
+  "unsubscribe",
+  "subscribed",
+  "ready",
+  "hint",
+  "refetch_required",
+  "revoked",
+  "ping",
+  "pong",
+  "error",
+] as const;
+
 /** Inbox projections derived from a registered event (message_created + mention). */
 export const DERIVED_INBOX_KINDS: readonly string[] = ["message_mention"];
 
