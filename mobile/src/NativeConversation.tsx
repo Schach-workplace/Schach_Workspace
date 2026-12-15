@@ -27,6 +27,8 @@ import { Platform, FlatList } from "react-native";
 import { Pressable, Text, Box } from "./GluestackUI";
 import { router, useLocalSearchParams } from "expo-router";
 import { client, NativeApiError } from "./client";
+import { acquireRealtime, type RealtimeLease } from "./realtime";
+import type { RealtimeHint } from "../../shared/communication/realtime";
 import {
   Page,
   useWorkspace,
@@ -422,6 +424,30 @@ function ConversationContent() {
     let retry: ReturnType<typeof setTimeout> | undefined;
     void Promise.resolve().then(() => reload());
     const timer = setInterval(() => reload(), 15000);
+    const refetch = () => {
+      setMessages([]);
+      setConversation(null);
+      void engine.current
+        ?.reconcileLoadedRange()
+        .then(() => reload())
+        .catch(clearEvent);
+    };
+    // One handler for v1 room-stream and v2 company-socket hints; both
+    // carry only IDs and kinds and the payload is always refetched.
+    const handle = (hint: RealtimeHint, seen: { last: number }) => {
+      if (
+        hint.conversationId !== w.selected ||
+        !["ready", "changed", "refetch_required"].includes(hint.kind)
+      )
+        return;
+      if (hint.kind === "changed") {
+        if (!Number.isSafeInteger(hint.eventSequence) || hint.eventSequence! <= seen.last) return;
+        seen.last = hint.eventSequence!;
+      }
+      if (hint.kind === "refetch_required") refetch();
+      else reload();
+    };
+    // v1 fallback: the per-conversation stream (servers without gateway v2).
     const connect = () => {
       if (disposed || !client.endpoint || !client.token) return;
       const url = new URL(client.endpoint);
@@ -440,54 +466,53 @@ function ConversationContent() {
           : new NativeSocket(url.href, undefined, {
               headers: { Authorization: "Bearer " + client.token },
             });
-      let lastHint = 0;
+      const seen = { last: 0 };
       socket.onmessage = (e) => {
         if (disposed) return;
         try {
-          const hint = JSON.parse(String(e.data));
-          if (
-            hint.conversationId !== w.selected ||
-            !["ready", "changed", "refetch_required"].includes(hint.kind)
-          )
-            return;
-          if (hint.kind === "changed") {
-            if (
-              !Number.isSafeInteger(hint.eventSequence) ||
-              hint.eventSequence <= lastHint
-            )
-              return;
-            lastHint = hint.eventSequence;
-          }
-          if (hint.kind === "refetch_required") {
-            setMessages([]);
-            setConversation(null);
-            void engine.current
-              ?.reconcileLoadedRange()
-              .then(() => reload())
-              .catch(clearEvent);
-          } else reload();
+          handle(JSON.parse(String(e.data)) as RealtimeHint, seen);
         } catch {}
       };
       socket.onclose = (e) => {
         if (disposed) return;
-        if (e.code === 1008) {
-          setMessages([]);
-          setConversation(null);
-          void engine.current
-            ?.reconcileLoadedRange()
-            .then(() => reload())
-            .catch(clearEvent);
-        }
+        if (e.code === 1008) refetch();
         retry = setTimeout(connect, 2000);
       };
       socket.onerror = () => socket?.close();
     };
-    if (typeof WebSocket !== "undefined") connect();
+    // v2 (T015): follow this chat on the shared company socket, which
+    // reconnects with backoff and turns revocation into refetch_required.
+    // A 404 or failed upgrade falls back to the v1 stream.
+    let lease: RealtimeLease | null = null;
+    const stops: (() => void)[] = [];
+    const fallback = () => {
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
+      lease = null;
+      connect();
+    };
+    if (typeof WebSocket !== "undefined") {
+      lease = acquireRealtime(w.company);
+      if (!lease || lease.connection.status === "unavailable") fallback();
+      else {
+        const seen = { last: 0 };
+        stops.push(
+          lease.connection.subscribe(w.selected, (hint) => {
+            if (!disposed) handle(hint, seen);
+          }),
+          lease.connection.onStatus((status) => {
+            if (!disposed && status === "unavailable") fallback();
+          }),
+        );
+      }
+    }
     return () => {
       disposed = true;
       clearInterval(timer);
       if (retry) clearTimeout(retry);
       socket?.close();
+      for (const stop of stops.splice(0)) stop();
+      lease?.release();
       engine.current?.dispose();
       engine.current = null;
       historyLane.current = null;

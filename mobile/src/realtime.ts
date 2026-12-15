@@ -1,0 +1,91 @@
+import { Platform } from "react-native";
+import { RealtimeConnection, type RealtimeSocket } from "../../shared/communication/realtime";
+import { client } from "./client";
+
+// One v2 company socket per company and session (T015), shared by the
+// open conversation and the incoming-call host. Native builds send the
+// bearer token in the Authorization header; react-native-web uses the
+// session cookie. The token is never put in the URL.
+
+export function realtimeURL(company: string) {
+  const url = new URL(client.endpoint);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  url.pathname = `/api/companies/${encodeURIComponent(company)}/connect/v2/stream`;
+  url.search = "";
+  url.hash = "";
+  return url.href;
+}
+
+type HeaderSocket = new (
+  url: string,
+  protocols?: string[],
+  options?: { headers: Record<string, string> },
+) => RealtimeSocket;
+
+interface Shared {
+  connection: RealtimeConnection;
+  refs: number;
+  idle?: ReturnType<typeof setTimeout>;
+}
+
+const shared = new Map<string, Shared>();
+// Switching rooms releases and re-acquires at once; keep the socket briefly.
+const IDLE_CLOSE_MS = 1000;
+
+export interface RealtimeLease {
+  connection: RealtimeConnection;
+  release(): void;
+}
+
+/** Returns null without a session or WebSocket support; callers then poll. */
+export function acquireRealtime(company: string): RealtimeLease | null {
+  if (typeof WebSocket === "undefined" || !company || !client.endpoint || !client.token) return null;
+  // A new sign-in bumps the generation, so a socket never outlives its token.
+  const key = `${client.generation}:${company}`;
+  let entry = shared.get(key);
+  if (!entry || entry.connection.status === "closed") {
+    const url = realtimeURL(company);
+    const token = client.token;
+    entry = {
+      connection: new RealtimeConnection({
+        open: () =>
+          Platform.OS === "web"
+            ? (new WebSocket(url) as unknown as RealtimeSocket)
+            : new (WebSocket as unknown as HeaderSocket)(url, undefined, {
+                headers: { Authorization: "Bearer " + token },
+              }),
+        inbox: true,
+      }),
+      refs: 0,
+    };
+    shared.set(key, entry);
+  }
+  const current = entry;
+  if (current.idle) clearTimeout(current.idle);
+  current.idle = undefined;
+  current.refs++;
+  let released = false;
+  return {
+    connection: current.connection,
+    release() {
+      if (released) return;
+      released = true;
+      current.refs--;
+      if (current.refs > 0) return;
+      current.idle = setTimeout(() => {
+        if (current.refs > 0) return;
+        current.connection.close();
+        if (shared.get(key) === current) shared.delete(key);
+      }, IDLE_CLOSE_MS);
+    },
+  };
+}
+
+/** Closes every shared socket (sign-out and tests). */
+export function resetRealtime() {
+  for (const entry of shared.values()) {
+    if (entry.idle) clearTimeout(entry.idle);
+    entry.connection.close();
+  }
+  shared.clear();
+}
