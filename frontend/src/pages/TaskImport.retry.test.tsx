@@ -11,7 +11,8 @@ vi.mock('../store', () => ({ useWorkspace: () => s.store }));
 beforeEach(() => {
   clearAllBusinessAttempts();
   s.store = {
-    data: sample.workspaces[0],
+    // The import scenarios need the department directory, not an existing task board.
+    data: { ...sample.workspaces[0], tasks: [] },
     companyId: 'c-schach',
     session: { user: { id: 'u-founder' } },
     mode: 'api',

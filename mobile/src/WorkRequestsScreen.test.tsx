@@ -4,12 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import WorkRequestsScreen from "./WorkRequestsScreen";
 
-const env = vi.hoisted(() => ({ request: vi.fn(), company: "c1" }));
+const env = vi.hoisted(() => ({ request: vi.fn(), push: vi.fn(), company: "c1" }));
 vi.mock("./client", () => ({
   client: { request: env.request },
   NativeApiError: class extends Error {},
 }));
-vi.mock("expo-router", () => ({ router: { back: vi.fn() } }));
+vi.mock("expo-router", () => ({ router: { back: vi.fn(), push: env.push } }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("@react-native-community/datetimepicker", () => ({
   default: () => null,
@@ -77,6 +77,7 @@ let root: ReturnType<typeof createRoot> | null = null;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   env.request.mockReset();
+  env.push.mockReset();
   env.company = "c1";
 });
 
@@ -103,6 +104,45 @@ it("distinguishes loading from empty work and withholds a late result from anoth
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
+});
+
+it("opens the visible scheduled task in the company that supplied the request", async () => {
+  const scheduled = {
+    ...request,
+    state: "scheduled",
+    taskStatus: "todo",
+    taskId: "t1",
+    commitNote: "Ship with the next release.",
+  };
+  env.request
+    .mockResolvedValueOnce({
+      incoming: [],
+      mine: [{ ...scheduled, id: "w2", taskId: "" }],
+      pipelines: {},
+      nextCursor: "authorized-page-2",
+    })
+    .mockResolvedValueOnce({
+      incoming: [],
+      mine: [scheduled],
+      pipelines: {},
+      nextCursor: "",
+    });
+  const container = document.createElement("div");
+  root = createRoot(container);
+  await act(async () => root!.render(createElement(WorkRequestsScreen)));
+  expect(container.textContent).toContain(scheduled.commitNote);
+  expect(env.request).toHaveBeenLastCalledWith(
+    "/companies/c1/work-requests?limit=100&cursor=authorized-page-2",
+  );
+  const links = [...container.querySelectorAll("button")].filter(
+    (button) => button.textContent === "Open scheduled task",
+  );
+  expect(links).toHaveLength(1);
+  await act(async () => links[0].click());
+  expect(env.push).toHaveBeenCalledWith({
+    pathname: "/task/[id]",
+    params: { company: "c1", id: "t1" },
+  });
 });
 
 it("lets the receiving head pick from the pipeline and requires a reason when late", async () => {

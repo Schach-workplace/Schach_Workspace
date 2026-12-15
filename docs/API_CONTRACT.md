@@ -45,7 +45,9 @@ Task status values: `backlog`, `todo`, `in_progress`, `blocked`, `in_review`, `d
 ## Goals and inbox
 
 - POST `/goals` and PATCH `/goals/:id` accept reviewed metadata `{name,description,ownerId,departmentId,unit,baseline,target,dueDate,taskIds,retryKey}`; edits capture `version` and a reason. Changing a current outcome requires an explicit observed value/instant/reason through the measurement controls, never a task-count inference. GET `/goals/:id`, `/measurements`, `/evidence-options`, `/evidence-preview` supply current authorized detail/history/evidence. POST `/goals/:id/measurements` appends an observation or correction with captured versions, effective instant and reviewed evidence. GET/PATCH `/goals/:id/reminder-preference` uses personal captured `expectedVersion`; it does not transfer on owner handover.
-- POST `/notifications/read` `{ids:string[]}`; empty ids means all current user's notifications.
+- GET `/notifications` accepts `limit` from 1 to 100 and `filter=all|unread`. It returns `{items,nextCursor,snapshot}`. Send both `snapshot` and `cursor=nextCursor` to continue with the same filter and permissions. An empty cursor marks the end of the list when returned by the server.
+- POST `/notifications/read` accepts individual `ids` or `{ids:[],through:snapshot}`. A snapshot marks the currently authorized updates at or before its cutoff. An empty `ids` array without a cutoff retains the older bulk behavior.
+- Workspace and bootstrap include `notificationTotal` and `notificationUnread` for the current actor and company. The existing `notifications` array remains a capped compatibility projection.
 - POST `/automations/run` → `{ok:true,created?:number,reminders?:number}`; admin/manual run and scheduled Encore job use identical idempotent processing.
 
 ## Shared exported Go interface

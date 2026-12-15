@@ -29,12 +29,13 @@ afterEach(() => {
 
 async function openFinance(email = 'founder@schach.demo') {
   await demo.demoLogin(email, 'SchachDemo!2026');
+  window.history.replaceState(null, '', '/#finance');
   render(
     <WorkspaceProvider>
       <App />
     </WorkspaceProvider>,
   );
-  await userEvent.setup().click(await screen.findByRole('button', { name: 'Finance' }));
+  await screen.findByRole('heading', { name: 'Budgets & expenses' });
 }
 
 describe('finance workflows (DOM simulation)', () => {
@@ -92,15 +93,18 @@ describe('finance workflows (DOM simulation)', () => {
     const actor = userEvent.setup();
     await actor.click(screen.getByRole('button', { name: 'New expense' }));
     let dialog = await screen.findByRole('dialog');
-    await actor.type(within(dialog).getByLabelText('Expense title'), 'Site visit rail travel');
-    await actor.type(within(dialog).getByLabelText('Vendor / payee'), 'Rail travel provider');
+    changeField(within(dialog).getByLabelText('Expense title'), {
+      target: { value: 'Site visit rail travel' },
+    });
+    changeField(within(dialog).getByLabelText('Vendor / payee'), {
+      target: { value: 'Rail travel provider' },
+    });
     await actor.type(within(dialog).getByLabelText(/^Amount/), '1234.56');
     const category = within(dialog).getByLabelText('Expense category') as HTMLSelectElement;
     chooseOption(category, /^Travel$/);
-    await actor.type(
-      within(dialog).getByLabelText(/^Receipt exception reason \(optional\)/),
-      'The original ticket was retained by the project client.',
-    );
+    changeField(within(dialog).getByLabelText(/^Receipt exception reason \(optional\)/), {
+      target: { value: 'The original ticket was retained by the project client.' },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Save draft' }));
     await waitFor(() =>
       expect(screen.getByRole('dialog').textContent).toContain('Site visit rail travel'),
@@ -140,8 +144,12 @@ describe('finance workflows (DOM simulation)', () => {
     const actor = userEvent.setup();
     await actor.click(screen.getByRole('button', { name: 'New expense' }));
     const dialog = await screen.findByRole('dialog');
-    await actor.type(within(dialog).getByLabelText('Expense title'), 'Department task expense');
-    await actor.type(within(dialog).getByLabelText('Vendor / payee'), 'Department task supplier');
+    changeField(within(dialog).getByLabelText('Expense title'), {
+      target: { value: 'Department task expense' },
+    });
+    changeField(within(dialog).getByLabelText('Vendor / payee'), {
+      target: { value: 'Department task supplier' },
+    });
     await actor.type(within(dialog).getByLabelText(/^Amount/), '20.00');
     chooseOption(within(dialog).getByLabelText(/^Related task/), task.id);
     await actor.click(within(dialog).getByRole('button', { name: 'Save draft' }));
@@ -221,10 +229,9 @@ describe('finance workflows (DOM simulation)', () => {
     expect((within(dialog).getByLabelText(/^Approval note/) as HTMLTextAreaElement).required).toBe(
       true,
     );
-    await actor.type(
-      within(dialog).getByLabelText(/^Approval note/),
-      'I reviewed the client confirmation and accept this receipt exception.',
-    );
+    changeField(within(dialog).getByLabelText(/^Approval note/), {
+      target: { value: 'I reviewed the client confirmation and accept this receipt exception.' },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Approve expense' }));
     await waitFor(async () => {
       const approved = (await demo.readDemoWorkspace('c-schach', 'u-founder')).expenses.find(
@@ -239,7 +246,9 @@ describe('finance workflows (DOM simulation)', () => {
       ),
     ).toBeTruthy();
     await actor.click(await within(dialog).findByRole('button', { name: 'Record payment' }));
-    await actor.type(within(dialog).getByLabelText(/^Payment reference/), 'BANK-TEST-1048');
+    changeField(within(dialog).getByLabelText(/^Payment reference/), {
+      target: { value: 'BANK-TEST-1048' },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Confirm payment record' }));
     await waitFor(async () => {
       const paid = (await demo.readDemoWorkspace('c-schach', 'u-founder')).expenses.find(
@@ -373,10 +382,11 @@ describe('finance workflows (DOM simulation)', () => {
     expect((within(dialog).getByLabelText(/^Approval note/) as HTMLTextAreaElement).required).toBe(
       true,
     );
-    await actor.type(
-      within(dialog).getByLabelText(/^Approval note/),
-      'Reviewed the later receipt and acknowledged the original recorded exception.',
-    );
+    changeField(within(dialog).getByLabelText(/^Approval note/), {
+      target: {
+        value: 'Reviewed the later receipt and acknowledged the original recorded exception.',
+      },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Approve expense' }));
     await waitFor(async () => {
       const expense = (await demo.readDemoWorkspace('c-schach', 'u-founder')).expenses.find(
@@ -401,10 +411,9 @@ describe('finance workflows (DOM simulation)', () => {
     chooseOption(screen.getByRole('combobox', { name: 'Financial year' }), String(year));
     await actor.click(screen.getByRole('button', { name: 'Set budget' }));
     let dialog = await screen.findByRole('dialog');
-    await actor.type(
-      within(dialog).getByLabelText('Budget name'),
-      'Next year engineering allocation',
-    );
+    changeField(within(dialog).getByLabelText('Budget name'), {
+      target: { value: 'Next year engineering allocation' },
+    });
     chooseOption(within(dialog).getByLabelText('Budget department'), 'd-eng');
     await actor.type(within(dialog).getByLabelText(/^Budget amount/), '5000.00');
     await actor.click(within(dialog).getByRole('button', { name: 'Create budget' }));
@@ -432,10 +441,9 @@ describe('finance workflows (DOM simulation)', () => {
     const amount = within(dialog).getByLabelText(/^Budget amount/);
     await actor.clear(amount);
     await actor.type(amount, '6000.00');
-    await actor.type(
-      within(dialog).getByLabelText(/^Reason for budget change/),
-      'Expanded engineering scope approved for the new year.',
-    );
+    changeField(within(dialog).getByLabelText(/^Reason for budget change/), {
+      target: { value: 'Expanded engineering scope approved for the new year.' },
+    });
     await actor.click(within(dialog).getByRole('button', { name: 'Save budget' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(

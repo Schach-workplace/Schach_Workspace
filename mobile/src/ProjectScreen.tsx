@@ -1,5 +1,6 @@
 import {
   EmptyState,
+  FilterBar,
   RecordCard,
   ScreenHeading,
   SectionHeading,
@@ -14,12 +15,14 @@ import { router } from "expo-router";
 import { Page, useWorkspace, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import PersonPicker, { ProjectTeamPicker } from "./PersonPicker";
-import { ownsScope } from "./taskCollaboration";
+import { canAdmin, ownsScope } from "./taskCollaboration";
+import DeadlinePicker from "./DeadlinePicker";
+import { emptyTaskFilters, filterTaskList } from "../../shared/taskFilters";
 import { clearConversationDrafts } from "./conversationDrafts";
 import { useRamInput } from "./ramInput";
 import { businessKey } from "./businessAttempts";
 import { client } from "./client";
-import { workDeadline, deadlineLocalTime, formatWorkDate, taskDueLabel } from "./workDates";
+import { companyDate, workDeadline, deadlineLocalTime, formatWorkDate, taskDueLabel } from "./workDates";
 import {
   NativeDeadline,
   NativeSchedule,
@@ -40,7 +43,7 @@ import {
 } from "./execution";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
-import { milestoneStatus, projectStatus } from "./projectPresentation";
+import { milestoneStatus, projectStatus, projectStatusOptions } from "./projectPresentation";
 import { taskStatus } from "./taskPresentation";
 
 const taskOwnerLabels: Record<ExecutionProject["taskOwnerPolicy"], string> = {
@@ -65,7 +68,7 @@ export default function ProjectScreen({ id }: { id: string }) {
             title={q.data.project.name.trim()}
             description={q.data.project.description}
           />
-          <ProjectDelivery detail={q.data} onSchedule={() => setSchedule(true)} />
+          <ProjectDelivery detail={q.data} tasks={tasks} onSchedule={() => setSchedule(true)} />
           <Surface>
             <SectionHeading
               title="Project settings"
@@ -127,6 +130,12 @@ export default function ProjectScreen({ id }: { id: string }) {
       {q.ready && project?.id === id && (
         <Box style={mobileUI.surface} testID="project-work">
           <Text accessibilityRole="header" style={mobileUI.sectionTitle}>Project work</Text>
+          {w.foreground && w.work && w.work.me.role !== "viewer" && (
+            <Action title="Create task in this project" onPress={() => router.push({
+              pathname: "/(tabs)/work",
+              params: { company: w.company, create: "1", project: id },
+            })} />
+          )}
           {tasks.length ? tasks.map((task) => {
             const status = task.status ? taskStatus(task.status) : undefined;
             const deadline = taskDueLabel(task, w.work?.company.timezone ?? "UTC");
@@ -143,7 +152,11 @@ export default function ProjectScreen({ id }: { id: string }) {
   );
 }
 
-function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSchedule: () => void }) {
+function ProjectDelivery({ detail, tasks, onSchedule }: {
+  detail: ProjectDetail;
+  tasks: WorkTask[];
+  onSchedule: () => void;
+}) {
   const w = useWorkspace();
   const { project, summary } = detail;
   const status = projectStatus(project.status);
@@ -154,6 +167,10 @@ function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSche
   ).map((person) => person.name) ?? [];
   const rate = summary.total ? Math.round(100 * summary.accepted / summary.total) : undefined;
   const delivered = `${summary.accepted} of ${summary.total} ${summary.total === 1 ? "task" : "tasks"} accepted`;
+  const zone = w.work?.company.timezone ?? "UTC";
+  const completeTaskList = w.foreground && !!w.work && tasks.length === summary.total;
+  const overdue = filterTaskList(tasks, { ...emptyTaskFilters, due: "overdue" }, companyDate(new Date(), zone)).length;
+  const blocked = tasks.filter((task) => task.status === "blocked").length;
   return (
     <Box style={mobileUI.surface} testID="project-delivery">
       <Box style={projectStyles.headingRow}>
@@ -172,6 +189,12 @@ function ProjectDelivery({ detail, onSchedule }: { detail: ProjectDetail; onSche
         </Box>
       ) : <Text style={mobileUI.secondary}>No visible tasks to measure yet.</Text>}
       <Box style={projectStyles.facts}>
+        {completeTaskList && (
+          <>
+            <ProjectFact label="Overdue" value={String(overdue)} />
+            <ProjectFact label="Blocked" value={String(blocked)} />
+          </>
+        )}
         <ProjectFact label="Target date" value={project.dueDate ? formatWorkDate(project.dueDate) : "No target date"} />
         {!!owner && <ProjectFact label="Owner" value={owner} />}
         {!!department && <ProjectFact label="Department" value={department} />}
@@ -238,6 +261,15 @@ function ProjectDefaults({
     "memberIds",
     project.memberIds ?? [],
   );
+  const [details, setDetails] = useRamInput("$project:" + project.id, "details", {
+    name: project.name,
+    description: project.description,
+    ownerId: project.ownerId,
+    departmentId: project.departmentId,
+    dueDate: project.dueDate,
+    color: project.color,
+    status: project.status,
+  });
   const work = w.work;
   const teamOptions = work ? work.people.filter(
     (person) => memberIds.includes(person.id) || ownsScope(work, person.id),
@@ -245,11 +277,45 @@ function ProjectDefaults({
   const retire = useAuthoredRetirement("$project:" + project.id);
   const action = useExecutionMutation("project-defaults:" + project.id);
   const locked = action.busy || !!action.attempt;
+  const changeDetails = (patch: Partial<typeof details>) => {
+    if (locked) return;
+    freezeBasis();
+    setDetails((previous) => ({ ...previous, ...patch }));
+  };
+  const mayChooseAnyDepartment = !!work && (canAdmin(work) || work.me.role !== "head");
+  const departments = work?.departments?.filter((department) =>
+    mayChooseAnyDepartment || department.id === work.me.departmentId ||
+    department.id === details.departmentId,
+  ) ?? [];
+  const eligibleOwners = work?.people.filter((person) =>
+    person.id === details.ownerId || (person.active && ownsScope(work, person.id)),
+  ) ?? [];
+  const valid = !!details.name.trim() && details.name.trim().length <= 160 &&
+    details.description.length <= 8000 && !!details.ownerId &&
+    /^#[0-9a-f]{6}$/i.test(details.color);
   return (
     <Box style={copyStyle.stack}>
-      <Text style={copyStyle.text}>
-        Editing project version {version}.
-      </Text>
+      <SectionHeading title="Project details" />
+      <ExecutionField label="Project name" value={details.name} disabled={locked}
+        onChange={(name) => changeDetails({ name })} />
+      <ExecutionField label="Description" value={details.description} multiline disabled={locked}
+        onChange={(description) => changeDetails({ description })} />
+      <PersonPicker label="Project owner" people={eligibleOwners} value={details.ownerId}
+        disabled={locked} onChange={(ownerId) => changeDetails({ ownerId })} />
+      <FilterBar label="Department" value={details.departmentId} disabled={locked}
+        options={[
+          ...(mayChooseAnyDepartment || !details.departmentId ? [{ value: "", label: "No department" }] : []),
+          ...departments.map(({ id, name }) => ({ value: id, label: name })),
+        ]}
+        onChange={(departmentId) => changeDetails({ departmentId })} />
+      <DeadlinePicker calendarOnly label="Target date" dateLabel="Project target date"
+        date={details.dueDate} time="" timezone={work?.company.timezone ?? "UTC"} disabled={locked}
+        onChange={({ date }) => changeDetails({ dueDate: date })} />
+      <FilterBar label="Status" value={details.status} options={projectStatusOptions}
+        disabled={locked} onChange={(status) => changeDetails({ status: status as ExecutionProject["status"] })} />
+      <ExecutionField label="Colour (hex)" value={details.color} disabled={locked}
+        onChange={(color) => changeDetails({ color })} />
+      <SectionHeading title="Project team and task defaults" />
       <ProjectTeamPicker
         people={teamOptions}
         value={memberIds}
@@ -291,7 +357,7 @@ function ProjectDefaults({
           policy === "fixed"
             ? owner
             : policy === "project_owner"
-              ? project.ownerId
+              ? details.ownerId
               : w.session!.user.id,
         ]}
         allowNone
@@ -321,20 +387,14 @@ function ProjectDefaults({
             : "Save project settings"
         }
         primary
-        disabled={action.busy}
+        disabled={action.busy || (!action.attempt && !valid)}
         onPress={() =>
           void action
             .execute(
               `/projects/${project.id}`,
               {
-                name: project.name,
-                description: project.description,
-                ownerId: project.ownerId,
+                ...details,
                 memberIds,
-                departmentId: project.departmentId,
-                dueDate: project.dueDate,
-                color: project.color,
-                status: project.status,
                 version,
                 taskOwnerPolicy: policy,
                 defaultTaskOwnerId: owner,
@@ -349,6 +409,7 @@ function ProjectDefaults({
                   reviewer,
                   required,
                   memberIds,
+                  details,
                   expectedBasis: version,
                 }),
             )

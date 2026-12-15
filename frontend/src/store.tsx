@@ -447,11 +447,12 @@ function Store({ children }: { children: ReactNode }) {
       const targetUser = session.user.id;
       const workspaceKey = ['workspace', MODE, targetUser, targetCompany, 'bootstrap'];
       const markingRead = path === '/notifications/read';
-      const requestedIds = markingRead ? ((body as { ids?: string[] }).ids ?? []) : [];
+      const readInput = markingRead ? (body as { ids?: string[]; through?: string }) : {};
+      const requestedIds = readInput.ids ?? [];
       // For mark-all, track the cached unread rows the request started with. A
       // notification that arrives later stays unread until the server says otherwise.
       const readIds = new Set(
-        markingRead && !requestedIds.length
+        markingRead && !requestedIds.length && !readInput.through
           ? client.getQueryData<WorkspaceData>(workspaceKey)?.notifications
               .filter((notification) => !notification.read)
               .map((notification) => notification.id)

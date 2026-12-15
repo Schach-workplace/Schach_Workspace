@@ -4,6 +4,7 @@ import OverviewScreen from "../../OverviewScreen";
 import FinanceScreen from "../../FinanceScreen";
 import WorkScreen from "../../WorkScreen";
 import { Page, useWorkspace } from "../../Workspace";
+import WorkspaceNextAction from "../../WorkspaceNextAction";
 
 export default function Home() {
   const w = useWorkspace();
@@ -17,7 +18,8 @@ export default function Home() {
     );
   }
   const destination = workspaceHomeView(w.work.me.role);
-  if (destination === "finance") return <FinanceScreen />;
-  if (destination === "my-work") return <WorkScreen personal form="$work:home" />;
-  return <OverviewScreen />;
+  const next = <WorkspaceNextAction />;
+  if (destination === "finance") return <FinanceScreen headerSupplement={next} />;
+  if (destination === "my-work") return <WorkScreen personal form="$work:home" headerSupplement={next} />;
+  return <OverviewScreen headerSupplement={next} />;
 }

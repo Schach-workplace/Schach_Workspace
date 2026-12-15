@@ -25,7 +25,7 @@ it('previews and commits the same 16:00 India commitment and exact source revisi
   changeField(screen.getByLabelText('Deadline type'), { target: { value: 'timed' } });
   changeField(screen.getByLabelText('Due date'), { target: { value: '2026-10-14' } });
   changeField(screen.getByLabelText('Due time'), { target: { value: '16:00' } });
-  changeField(screen.getByLabelText('Commitment timezone'), { target: { value: 'Asia/Kolkata' } });
+  expect(screen.getByLabelText<HTMLSelectElement>('Commitment timezone').value).toBe('Asia/Kolkata');
   fireEvent.click(screen.getByRole('button', { name: 'Preview audience' }));
   await screen.findByText('Broader audience');
   fireEvent.click(screen.getByLabelText('I reviewed the task audience and selected publication'));

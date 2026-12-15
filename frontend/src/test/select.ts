@@ -44,8 +44,7 @@ export function chooseOption(trigger: HTMLElement, value: string | RegExp) {
   const menu = openSelect(trigger);
   const option =
     typeof value === 'string'
-      ? within(menu)
-          .getAllByRole('option')
+      ? Array.from(menu.querySelectorAll<HTMLElement>('[role="option"][data-choice-value]'))
           .find((item) => item.dataset.choiceValue === value)
       : within(menu).getByRole('option', { name: value });
   if (!option) throw new Error(`No option with value "${value}" in this menu.`);

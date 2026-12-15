@@ -6,7 +6,7 @@ import { Sheet, Action, ui } from "./ConnectUI";
 import { SectionHeading, StatusNotice } from "./MobileUI";
 import { useRamInput } from "./ramInput";
 import { useExecutionMutation } from "./execution";
-import { useWorkspace } from "./Workspace";
+import { useWorkspace, type NativeExpense } from "./Workspace";
 import { useFeedback } from "./feedback";
 import { parseExactMoney } from "../../shared/finance/money";
 import { copy as copyStyle } from "./copy";
@@ -14,30 +14,38 @@ import { colors } from "./mobileTheme";
 export default function FinanceDraftForm({
   onClose,
   onCreated,
+  expense,
 }: {
   onClose: () => void;
   onCreated: (id: string) => void;
+  expense?: NativeExpense;
 }) {
   const w = useWorkspace();
   const feedback = useFeedback();
-  const form = "$finance-draft:new";
-  const [draft, setDraft, retire] = useRamInput(form, "draft", {
-    title: "",
-    vendor: "",
-    invoiceNumber: "",
-    expenseDate: "",
-    amount: "",
-    departmentId: w.work?.me.departmentId ?? "",
-    categoryId: "",
-    description: "",
-    receiptExceptionReason: "",
-    projectId: "",
-    taskId: "",
-  });
+  const form = "$finance-draft:" + (expense?.id ?? "new");
+  const savedMinor = expense ? String(expense.amountMinor).padStart(3, "0") : "";
+  const baseline = {
+    title: expense?.title ?? "",
+    vendor: expense?.vendor ?? "",
+    invoiceNumber: expense?.invoiceNumber ?? "",
+    expenseDate: expense?.expenseDate ?? "",
+    amount: savedMinor ? savedMinor.slice(0, -2) + "." + savedMinor.slice(-2) : "",
+    departmentId: expense?.departmentId ?? w.work?.me.departmentId ?? "",
+    categoryId: expense?.categoryId ?? "",
+    description: expense?.description ?? "",
+    receiptExceptionReason: expense?.receiptExceptionReason ?? "",
+    projectId: expense?.projectId ?? "",
+    taskId: expense?.taskId ?? "",
+    version: expense?.version ?? 0,
+  };
+  const [draft, setDraft, retire] = useRamInput(form, "draft", baseline);
   const m = useExecutionMutation(form);
   const [error, setError] = useState("");
   const [linking, setLinking] = useState(false);
-  const ready = w.foreground && !!w.work;
+  const editable = !expense || (expense.createdBy === w.session?.user.id &&
+    ["draft", "rejected"].includes(expense.status) && w.work?.me.role !== "viewer");
+  const ready = w.foreground && !!w.work && editable;
+  const stale = !!expense && draft.version !== expense.version;
   const frozen = !!m.attempt || m.busy;
   const authority = ["founder", "ceo", "admin", "finance"].includes(
     w.work?.me.role ?? "",
@@ -45,26 +53,28 @@ export default function FinanceDraftForm({
   const departments = (w.work?.departments ?? []).filter(
     (d) => authority || d.id === w.work?.me.departmentId,
   );
-  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active);
+  const categories = (w.work?.expenseCategories ?? []).filter((c) => c.active || c.id === expense?.categoryId);
   async function submit() {
-    if (!ready) return;
+    if (!ready || stale) return;
     try {
       const authored = draft;
-      const { amount, ...fields } = draft;
+      const { amount, version, ...fields } = draft;
       const payload = m.attempt?.payload ?? {
         ...fields,
+        ...(expense ? { version } : {}),
         amountMinor: parseExactMoney(amount),
       };
-      await m.execute<{ id: string }>("/expenses", payload, "POST", (r) => {
+      const path = expense ? "/expenses/" + encodeURIComponent(expense.id) : "/expenses";
+      await m.execute<{ id: string }>(path, payload, expense ? "PATCH" : "POST", (r) => {
         retire(authored);
-        feedback("Expense draft saved.");
+        feedback(expense ? "Expense corrections saved." : "Expense draft saved.");
         onCreated(r.id);
       });
     } catch (e) {
-      setError((e as Error).message);
+      if (!expense || !m.error) setError((e as Error).message);
     }
   }
-  const set = (key: keyof typeof draft, value: string) =>
+  const set = (key: Exclude<keyof typeof draft, "version">, value: string) =>
     setDraft((d) => ({ ...d, [key]: value }));
   const amountLabel = ready ? `Amount (${w.work?.company.currency})` : "Amount";
   const fields = [
@@ -79,13 +89,13 @@ export default function FinanceDraftForm({
   ] as const;
   return (
     <Sheet
-      title="New expense draft"
+      title={expense ? "Correct expense" : "New expense draft"}
       onClose={onClose}
       busy={m.busy}
     >
       <SectionHeading
         title="Purchase details"
-        description="Save the details now and review your draft before submission."
+        description={expense ? "Review the saved details and correct the claim before submitting it again." : "Save the details now and review your draft before submission."}
       />
       {!ready && (
         <Text style={ui.subtitle} accessibilityRole="progressbar">
@@ -126,7 +136,10 @@ export default function FinanceDraftForm({
               title={d.name}
               selected={draft.departmentId === d.id}
               disabled={frozen}
-              onPress={() => set("departmentId", d.id)}
+              onPress={() => setDraft((old) => ({
+                ...old, departmentId: d.id,
+                ...(old.departmentId !== d.id ? { projectId: "", taskId: "" } : {}),
+              }))}
             />
           ))}
           <SectionHeading title="Expense category" />
@@ -198,7 +211,10 @@ export default function FinanceDraftForm({
                 disabled={frozen}
                 onSelect={(p) => {
                   if (!p || p.departmentId === draft.departmentId)
-                    set("projectId", p?.id ?? "");
+                    setDraft((old) => ({
+                      ...old, projectId: p?.id ?? "",
+                      ...(old.projectId !== (p?.id ?? "") ? { taskId: "" } : {}),
+                    }));
                 }}
               />
               <SectionHeading title="Linked task" />
@@ -227,7 +243,12 @@ export default function FinanceDraftForm({
           )}
         </>
       )}
-      {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {!!(m.error || error) && <StatusNotice tone="error">{m.error || error}</StatusNotice>}
+      {stale && (
+        <StatusNotice tone="error" action={<Action title="Load saved values" onPress={() => setDraft(baseline)} />}>
+          This expense changed since you opened it. Load the latest values before saving.
+        </StatusNotice>
+      )}
       {m.attempt && (
         <StatusNotice tone="error">
           Result unknown. Retry the same frozen draft. Before abandoning,
@@ -238,10 +259,11 @@ export default function FinanceDraftForm({
         primary
         busy={m.busy}
         title={
-          m.busy ? "Saving draft…" : m.attempt ? "Retry same draft" : "Save expense draft"
+          m.busy ? "Saving draft…" : m.attempt ? "Retry same draft" : expense ? "Save corrections" : "Save expense draft"
         }
         disabled={
           !ready ||
+          stale ||
           m.busy ||
           !draft.title ||
           !draft.vendor ||

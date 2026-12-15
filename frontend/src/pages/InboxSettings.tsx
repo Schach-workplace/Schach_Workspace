@@ -2,7 +2,7 @@ import { FieldGroup } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { fiscalMonthLabel } from '../../../shared/companySettings';
 import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
@@ -40,6 +40,12 @@ import {
   SaveButton,
 } from '../components/UI';
 import { roleNames } from './Organization';
+import { request } from '../data/api';
+import type { Notification } from '../types';
+import {
+  notificationHistoryPath, unreadNotificationCount, type NotificationFilter,
+  type NotificationPage,
+} from '../../../shared/notificationHistory';
 import '../styles/shell.css';
 
 export function InboxPage({
@@ -51,20 +57,61 @@ export function InboxPage({
 }) {
   const store = useWorkspace();
   const data = store.data!;
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState<NotificationFilter>('all');
   const [error, setError] = useState('');
   const [bulkRead, setBulkRead] = useState<'idle' | 'pending' | 'complete'>('idle');
-  const unread = data.notifications.filter((n) => !n.read);
-  const shown = data.notifications
-    .filter((n) => filter !== 'unread' || !n.read)
-    .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const [position, setPosition] = useState<{ snapshot: string; trail: string[] }>();
+  const [revision, setRevision] = useState(0);
+  const supportsHistory = store.mode === 'api' && typeof data.notificationUnread === 'number';
+  const trail = position?.trail ?? [];
+  const historyPath = notificationHistoryPath(filter, position && {
+    snapshot: position.snapshot,
+    cursor: trail.at(-1) ?? '',
+  });
+  const historyKey = JSON.stringify([
+    data.company.id, data.me.id, data.readBasis, historyPath, revision,
+    data.notificationTotal, data.notificationUnread,
+  ]);
+  const [history, setHistory] = useState<{
+    key: string; page?: NotificationPage<Notification>; error?: string;
+  }>();
+  useEffect(() => {
+    if (!supportsHistory) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void request<NotificationPage<Notification>>(
+      `/companies/${encodeURIComponent(data.company.id)}${historyPath}`, { signal },
+    ).then(
+      (page) => {
+        if (!signal.aborted) setHistory({ key: historyKey, page });
+      },
+      (problem) => {
+        if (!signal.aborted) setHistory({ key: historyKey, error: problem.message });
+      },
+    );
+    return () => controller.abort();
+  }, [data.company.id, historyKey, historyPath, supportsHistory]);
+  const loaded = history?.key === historyKey ? history : undefined;
+  const snapshot = loaded?.page?.snapshot;
+  const nextCursor = loaded?.page?.nextCursor;
+  const unread = unreadNotificationCount(data);
+  const shown = supportsHistory
+    ? loaded?.page?.items ?? []
+    : data.notifications.filter((n) => filter !== 'unread' || !n.read)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const chooseFilter = (value: NotificationFilter) => {
+    setPosition(undefined);
+    setFilter(value);
+  };
   async function read(ids: string[]) {
     const all = ids.length === 0;
+    if (all && supportsHistory && !snapshot) return;
     setBulkRead(all ? 'pending' : 'idle');
     setError('');
     try {
-      await store.mutate('/notifications/read', { ids });
+      await store.mutate('/notifications/read', { ids, ...(all && snapshot ? { through: snapshot } : {}) });
+      if (all) setPosition(undefined);
+      if (supportsHistory) setRevision((n) => n + 1);
       if (all) setBulkRead('complete');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to update notifications.');
@@ -74,13 +121,13 @@ export function InboxPage({
   return (
     <div className="page-content inbox-page">
       <AttentionInbox
-        key={store.companyId + ':' + store.session?.user.id}
+        key={`attention:${store.companyId}:${store.session?.user.id}`}
         onTask={onTask}
         onExpense={onExpense}
       />
       {store.mode === 'api' && store.companyId && (
         <ChatMentions
-          key={store.companyId + ':' + store.session?.user.id}
+          key={`mentions:${store.companyId}:${store.session?.user.id}`}
           company={store.companyId}
         />
       )}
@@ -89,23 +136,23 @@ export function InboxPage({
           <Button
             aria-pressed={filter === 'all'}
             className={filter === 'all' ? 'active' : ''}
-            onClick={() => setFilter('all')}
+            onClick={() => chooseFilter('all')}
           >
-            All updates<span className="count-badge">{data.notifications.length}</span>
+            All updates<span className="count-badge">{data.notificationTotal ?? data.notifications.length}</span>
           </Button>
           <Button
             aria-pressed={filter === 'unread'}
             className={filter === 'unread' ? 'active' : ''}
-            onClick={() => setFilter('unread')}
+            onClick={() => chooseFilter('unread')}
           >
-            Unread<span className="count-badge">{unread.length}</span>
+            Unread<span className="count-badge">{unread}</span>
           </Button>
         </div>
         <Button
           variant="secondary"
           size="workspace"
           className="button button-secondary"
-          disabled={!unread.length || store.saving || bulkRead === 'pending'}
+          disabled={!unread || store.saving || bulkRead === 'pending' || (supportsHistory && !snapshot)}
           onClick={() => void read([])}
         >
           <CheckCheck size={15} />
@@ -113,9 +160,13 @@ export function InboxPage({
         </Button>
       </div>
       <p className="inbox-read-status" role="status">
-        {bulkRead === 'complete' && !unread.length ? 'All updates marked as read.' : ''}
+        {bulkRead === 'complete'
+          ? supportsHistory ? 'Updates in the opened list were marked as read.' : !unread ? 'All updates marked as read.' : ''
+          : ''}
       </p>
-      <ErrorMessage error={error} />
+      <ErrorMessage error={error || loaded?.error || ''} />
+      {supportsHistory && !loaded && <p role="status">Loading updates…</p>}
+      {!!loaded?.error && <Button onClick={() => { setPosition(undefined); setRevision((n) => n + 1); }}>Retry updates</Button>}
       <Card className="panel notifications-list">
         {shown.map((n) => {
           const Icon = n.kind.includes('comment')
@@ -181,7 +232,7 @@ export function InboxPage({
             </article>
           );
         })}
-        {shown.length === 0 && (
+        {shown.length === 0 && (!supportsHistory || !!loaded?.page) && (
           <EmptyState
             icon={<Bell size={29} />}
             title={filter === 'unread' ? "You're all caught up" : 'A quieter way to stay connected'}
@@ -193,6 +244,14 @@ export function InboxPage({
           />
         )}
       </Card>
+      {snapshot && (trail.length > 0 || nextCursor) && (
+        <div className="task-toolbar">
+          {trail.length > 0 && <Button variant="secondary" disabled={store.saving} onClick={() =>
+            setPosition({ snapshot, trail: trail.slice(0, -1) })}>Newer updates</Button>}
+          {!!nextCursor && <Button variant="secondary" disabled={store.saving} onClick={() =>
+            setPosition({ snapshot, trail: [...trail, nextCursor] })}>Older updates</Button>}
+        </div>
+      )}
     </div>
   );
 }

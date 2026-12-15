@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -14,6 +15,68 @@ type testPushSender struct {
 func (p *testPushSender) Send(ctx context.Context, device CommunicationDevice, hint PushHint) error {
 	p.Hints = append(p.Hints, hint)
 	return nil
+}
+
+type retryingCommunicationSender struct {
+	calls int
+}
+
+func (p *retryingCommunicationSender) Send(context.Context, CommunicationDevice, PushHint) error {
+	p.calls++
+	return errors.New("simulated provider outage")
+}
+
+func TestCommunicationPushBoundsProviderRetries(t *testing.T) {
+	s, owner, cid, ownerID, memberID, member := conversationFixture(t)
+	conversation := newConversation(t, s, owner, cid, []string{ownerID, memberID}, "group")
+	sender := &retryingCommunicationSender{}
+	s.opts.PushSender = sender
+	device := financeOK(t, s, "POST", "/api/devices", map[string]any{
+		"platform": "android", "name": "Retry fixture", "pushProvider": "fcm", "pushToken": "test-registration",
+	}, member)["id"].(string)
+	sendMessage(t, s, owner, cid, conversation, "retry-fixture", "private fixture text")
+	if _, err := s.RunCommunicationOutbox(t.Context(), 100); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for i := 0; i < communicationPushMaxAttempts; i++ {
+		if sent, err := s.RunCommunicationPush(t.Context(), now.Add(time.Duration(i)*time.Minute)); sent != 0 || err == nil {
+			t.Fatal("provider failure not reported", i, sent, err)
+		}
+	}
+	if sent, err := s.RunCommunicationPush(t.Context(), now.Add(10*time.Minute)); sent != 0 || err != nil {
+		t.Fatal("exhausted intent should not retry", sent, err)
+	}
+	var job CommunicationPush
+	if err := s.db.First(&job, "device_id = ?", device).Error; err != nil || !job.Done || job.Attempts != communicationPushMaxAttempts || sender.calls != communicationPushMaxAttempts {
+		t.Fatal("unexpected retry state", job.Attempts, job.Done, sender.calls, err)
+	}
+}
+
+func TestPushRejectionPreservesRegistrationBoundToNewSession(t *testing.T) {
+	s, _, _, _, _, member := conversationFixture(t)
+	body := map[string]any{"platform": "android", "name": "Rotation fixture", "pushProvider": "fcm", "pushToken": "same-token"}
+	id := financeOK(t, s, "POST", "/api/devices", body, member)["id"].(string)
+	var sentRegistration CommunicationDevice
+	if err := s.db.First(&sentRegistration, "id = ?", id).Error; err != nil {
+		t.Fatal(err)
+	}
+	body["deviceId"] = id
+	newSession := login(t, s, "member@example.com")
+	financeOK(t, s, "POST", "/api/devices", body, newSession)
+	if err := retirePushRegistration(s.db, sentRegistration); err != nil {
+		t.Fatal(err)
+	}
+	var current CommunicationDevice
+	if err := s.db.First(&current, "id = ?", id).Error; err != nil || current.PushToken != "same-token" || current.SessionHash == sentRegistration.SessionHash {
+		t.Fatal("a late provider response cleared the new session's registration", err)
+	}
+	if err := retirePushRegistration(s.db, current); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.First(&current, "id = ?", id).Error; err != nil || current.PushToken != "" {
+		t.Fatal("a rejection of the current registration should clear its token", err)
+	}
 }
 func TestPushHintsReauthorizeDeduplicateAndHonorAttention(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)

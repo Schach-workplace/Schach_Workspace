@@ -6,10 +6,11 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { useConfirmation } from '../components/ConfirmationDialog';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { CalendarClock, Inbox, Send, TriangleAlert } from 'lucide-react';
 import { request } from '../data/api';
 import { useWorkspace } from '../store';
+import { mergeExecutionPage } from '../../../shared/business/pagination';
 import {
   EmptyState,
   ErrorMessage,
@@ -62,6 +63,7 @@ interface Listing {
   mine: WorkRequest[];
   pipelines: Record<string, PipelinePerson[]>;
   departments: { id: string; name: string }[];
+  nextCursor?: string;
 }
 
 const stateLabel: Record<WorkRequest['state'], string> = {
@@ -508,11 +510,26 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
   const [error, setError] = useState('');
   const [creating, setCreating] = useState(false);
   const [scheduling, setScheduling] = useState<WorkRequest | null>(null);
+  const activeRead = useRef<AbortController | null>(null);
   const demo = store.mode === 'demo';
   const load = useCallback(async () => {
     if (demo) return setLoaded(true);
+    activeRead.current?.abort();
+    const controller = new AbortController();
+    activeRead.current = controller;
+    const { signal } = controller;
     try {
-      const r = await request<Listing>(`/companies/${company}/work-requests`);
+      const path = `/companies/${company}/work-requests?limit=100`;
+      const r = { ...(await request<Listing>(path, { signal })) };
+      const seen = new Set<string>();
+      while (r.nextCursor && !signal.aborted) {
+        const cursor = r.nextCursor;
+        if (seen.has(cursor)) throw Error('The requests list could not continue. Try again.');
+        seen.add(cursor);
+        const page = await request<Listing>(`${path}&cursor=${encodeURIComponent(cursor)}`, { signal });
+        mergeExecutionPage(r, { ...page });
+      }
+      if (signal.aborted) return;
       setListing({
         incoming: r.incoming ?? [],
         mine: r.mine ?? [],
@@ -521,13 +538,14 @@ export default function WorkRequestsPage({ onTask }: { onTask: (id: string) => v
       });
       setLoadError('');
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Unable to load requests.');
+      if (!signal.aborted) setLoadError(e instanceof Error ? e.message : 'Unable to load requests.');
     } finally {
-      setLoaded(true);
+      if (!signal.aborted) setLoaded(true);
     }
   }, [company, demo]);
   useEffect(() => {
     void load();
+    return () => activeRead.current?.abort();
   }, [load]);
   const open = useMemo(() => listing.incoming.filter((r) => r.state === 'open'), [listing]);
   const rest = useMemo(() => listing.incoming.filter((r) => r.state !== 'open'), [listing]);

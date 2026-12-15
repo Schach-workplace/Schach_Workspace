@@ -29,7 +29,7 @@ export function useExecutionRead<T>(
   path: string,
   enabled = true,
   body?: unknown,
-  { paginate = true, refreshOnWorkspaceUpdate = true } = {},
+  { paginate = true, refreshOnWorkspaceUpdate = true, readVersion = "" } = {},
 ) {
   const w = useWorkspace();
   const [epoch, setEpoch] = useState(0);
@@ -48,6 +48,7 @@ export function useExecutionRead<T>(
     w.foreground,
     path,
     bodyKey,
+    readVersion,
     epoch,
     enabled,
   ].join(":");
@@ -89,6 +90,7 @@ export function useExecutionRead<T>(
             (data as { cursor?: string }).cursor;
           const seen = new Set<string>();
           while (cursor && !seen.has(cursor)) {
+            if (!alive || generation !== client.generation) return;
             seen.add(cursor);
             const next = await client.request<T>(
               `/companies/${w.company}${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`,
@@ -282,8 +284,8 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
       current.current === captured &&
       businessAttemptGeneration() === hardGeneration;
     try {
-      // Existing project PATCH uses the accepted positive-version CAS contract.
-      const keyed = !(method === "PATCH" && /^\/projects\/[^/]+$/.test(path));
+      // Project and expense draft edits use version checks without a retry envelope.
+      const keyed = !(method === "PATCH" && /^\/(projects|expenses)\/[^/]+$/.test(path));
       const existing = readAttempt<Record<string, unknown>>(business.scope);
       if (
         existing?.actorBasis &&
@@ -377,8 +379,8 @@ export function useExecutionMutation(formId: string, sources: string[] = []) {
             ? "Someone else changed this since you opened it. The latest version is loading; review it and submit again."
             : e instanceof NativeApiError
               ? e.message
-              : method === "PATCH" && /^\/projects\/[^/]+$/.test(path)
-                ? "Result unknown. Close and inspect current project defaults before saving again."
+              : method === "PATCH" && /^\/(projects|expenses)\/[^/]+$/.test(path)
+                ? "Result unknown. Close and inspect the saved record before trying again."
                 : "The result is unknown. Retry this same submission when connected.";
         setError(message);
         if (acknowledged)

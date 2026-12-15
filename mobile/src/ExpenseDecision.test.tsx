@@ -36,6 +36,7 @@ vi.mock("./ramInput", () => ({
 vi.mock("./CaptureControl", () => ({ default: () => null }));
 vi.mock("./confirmAction", () => ({ confirmAction: h.confirm }));
 vi.mock("./ExpenseReceiptAssistance", () => ({ default: () => null }));
+vi.mock("./FinanceDraftForm", () => ({ default: () => null }));
 vi.mock("./IntelligenceLauncher", () => ({ default: () => null }));
 vi.mock("./Media", () => ({ default: { downloadPath: vi.fn() } }));
 vi.mock("./ConnectUI", () => ({
@@ -128,14 +129,17 @@ it("shows exact expense details and records only a confirmed external payment fr
     expect(node.textContent).toContain("₹1,300.50");
     expect(button("Inspect receipt: fixture.png")).toBeDefined();
     expect(button("Record external payment")).toBeUndefined();
+    expect(button("Void this expense")).toBeUndefined();
 
     h.role = "finance";
     h.actor = "owner";
     await render();
     expect(button("Record external payment")).toBeUndefined();
+    expect(button("Void this expense")).toBeUndefined();
 
     h.actor = "payer";
     await render();
+    expect(button("Void this expense")?.disabled).toBe(true);
     await fill("Paid date", "2026-10-11");
     await fill("Payment reference", "FIXTURE-17");
     await act(async () => button("UPI")!.click());
@@ -162,6 +166,23 @@ it("shows exact expense details and records only a confirmed external payment fr
     );
     expect(close).toHaveBeenCalledOnce();
     expect(h.refresh).toHaveBeenCalledWith("finance");
+    const unpaid = { ...expense, id: "unpaid-expense" };
+    h.request.mockImplementation(async (_path, method) =>
+      method === "POST" ? {} : { expense: unpaid },
+    );
+    await act(async () =>
+      root.render(<ExpenseDecision key={unpaid.id} expense={unpaid} onClose={close} />),
+    );
+    await fill("Financial decision note", "Duplicate supplier invoice");
+    expect(button("Void this expense")?.disabled).toBe(true);
+    await act(async () => button("I reviewed this amount, date and evidence")!.click());
+    expect(button("Void this expense")?.disabled).toBe(false);
+    await act(async () => button("Void this expense")!.click());
+    expect(h.request).toHaveBeenCalledWith(
+      "/companies/company/expenses/unpaid-expense/transition",
+      "POST",
+      { version: 3, action: "void", note: "Duplicate supplier invoice", overrideReason: "" },
+    );
   } finally {
     await act(async () => root.unmount());
   }

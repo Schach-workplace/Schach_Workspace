@@ -218,6 +218,7 @@ func (s *Server) deviceRoutes() {
 	s.route("POST /api/companies/{cid}/devices/{device}/preferences", s.devicePreferences)
 	s.route("POST /api/companies/{cid}/communication/inbox/{event}/ack", s.ackCommunicationInbox)
 	s.route("GET /api/companies/{cid}/communication/inbox", s.communicationInbox)
+	s.notificationHistoryRoutes()
 }
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) error {

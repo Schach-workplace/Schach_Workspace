@@ -58,6 +58,7 @@ import { ApiError } from './data/api';
 import { reportQuestionScope } from './data/reportQuestions';
 import { ConfirmationProvider, useConfirmation } from './components/ConfirmationDialog';
 import { signOutConfirmation } from '../../shared/auth/confirmation';
+import { unreadNotificationCount } from '../../shared/notificationHistory';
 import {
   inboxIndicator,
   mobileQuickNavigation,
@@ -744,7 +745,7 @@ function WorkspaceApp() {
         )}
       </div>
     );
-  const unread = data.notifications.filter((n) => !n.read).length;
+  const unread = unreadNotificationCount(data);
   const inbox = inboxIndicator(unread);
   const role = data.me.role;
   const matches = search.trim()
@@ -1130,7 +1131,9 @@ function WorkspaceApp() {
           {view === 'projects' && (
             <Projects selectedId={projectId} onSelect={setProjectId} onTask={openTask} />
           )}
-          {view === 'requests' && <WorkRequestsPage onTask={openTask} />}
+          {view === 'requests' && (
+            <WorkRequestsPage key={`${data.company.id}:${data.readBasis ?? ''}`} onTask={openTask} />
+          )}
           {view === 'calendar' && <CalendarPage onTask={openTask} />}
           {view === 'workload' && <WorkloadPage onTask={openTask} />}
           {view === 'goals' && <GoalsPage onTask={openTask} />}
@@ -1156,7 +1159,9 @@ function WorkspaceApp() {
           {view === 'finance' && (
             <FinancePage key={data.company.id} initialExpenseId={expenseId} onOpenTask={openTask} />
           )}
-          {view === 'inbox' && <InboxPage onTask={openTask} onExpense={openExpense} />}
+          {view === 'inbox' && (
+            <InboxPage key={`${data.company.id}:${data.me.id}:${data.readBasis ?? ''}`} onTask={openTask} onExpense={openExpense} />
+          )}
           {view === 'settings' && <SettingsPage />}
           <footer className="workspace-footer">
             <span>Workspace</span>

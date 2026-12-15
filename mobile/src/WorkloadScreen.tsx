@@ -129,27 +129,32 @@ export default function WorkloadScreen() {
             <Text style={ui.subtitle}>
               {`${hours(week.remainingHours)} remaining · ${hours(week.positiveCapacityHours)} capacity · ${utilization(week.utilization)}`}
             </Text>
-            {week.people.map((p) => (
-              <Box
-                key={p.id}
-                style={mobileUI.record}
-                accessible
-                accessibilityLabel={`${p.name}: ${hours(p.remainingHours)} remaining, ${utilization(p.utilization)}`}
-              >
-                <Box style={{ flex: 1 }}>
-                  <Text style={ui.body}>{p.name}</Text>
-                  <Text style={ui.metadata}>
-                    {`${hours(p.remainingHours)} remaining · ${
-                      p.capacityState === "recorded_positive"
-                        ? hours(p.recordedCapacity) + " capacity"
-                        : p.capacityState === "recorded_zero"
-                          ? "zero recorded capacity"
-                          : "capacity not recorded"
-                    } · ${utilization(p.utilization)}`}
-                  </Text>
+            {week.people.map((person) => {
+              const capacity =
+                person.capacityState === "recorded_positive"
+                  ? hours(person.recordedCapacity) + " capacity"
+                  : person.capacityState === "recorded_zero"
+                    ? "zero recorded capacity"
+                    : "capacity not recorded";
+              const values = [
+                hours(person.remainingHours) + " remaining",
+                capacity,
+                utilization(person.utilization),
+              ];
+              return (
+                <Box
+                  key={person.id}
+                  style={mobileUI.record}
+                  accessible
+                  accessibilityLabel={[person.name, ...values].join(", ")}
+                >
+                  <Box style={{ flex: 1 }}>
+                    <Text style={ui.body}>{person.name}</Text>
+                    <Text style={ui.metadata}>{values.join(" · ")}</Text>
+                  </Box>
                 </Box>
-              </Box>
-            ))}
+              );
+            })}
             {week.people.length === 0 && (
               <Text style={ui.subtitle}>No people with visible work.</Text>
             )}

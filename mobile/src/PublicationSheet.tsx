@@ -16,6 +16,7 @@ import {
 } from "./Workspace";
 import { exactMinor } from "./publication";
 import { copy as copyStyle } from "./copy";
+import WorkActionDeclaration from "./WorkActionDeclaration";
 // Mirrors backend previewTaskConversion. "existing" means this instruction
 // action already has a task: no new task is created, the message links to
 // that task and the audience listed is the existing task's audience.
@@ -117,6 +118,7 @@ export default function Publication({
     "primary",
   );
   const [workActions, setWorkActions] = useState<WorkAction[]>([]);
+  const [actionListVersion, refreshActionList] = useState(0);
   const active = useRef(true);
   const attemptBusy = useRef(false);
   useEffect(() => {
@@ -147,7 +149,7 @@ export default function Publication({
     return () => {
       alive = false;
     };
-  }, [only, root, source.id, source.revision]);
+  }, [only, root, source.id, source.revision, actionListVersion]);
   const ownerKey = JSON.stringify([
     root,
     source.id,
@@ -351,6 +353,11 @@ export default function Publication({
         This creates an independent work record. Review the current server
         audience before committing.
       </Text>
+      {w.foreground && w.work && w.work.me.role !== "viewer" && !conversation.postingBlocked &&
+        !conversation.archived && conversation.forwarding === "selected" && !source.removed && !locked && (
+        <WorkActionDeclaration key={ownerKey} conversation={conversation} source={source}
+          onDeclared={() => refreshActionList((old) => old + 1)} />
+      )}
       {(only ? [] : ["request", "expense"]).map((m) => (
         <Button
           key={m}

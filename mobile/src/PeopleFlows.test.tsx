@@ -5,6 +5,7 @@ import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import PeopleOnboarding from "./PeopleOnboarding";
 import AccessReview from "./AccessReview";
 import DepartureHandover from "./DepartureHandover";
+import PeopleOrganization from "./PeopleOrganization";
 import {
   clearAllBusinessAttempts,
   readAttempt,
@@ -143,6 +144,18 @@ const enter = async (label: string, value: string) =>
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
+
+it("edits a department only with its displayed version and current company", async () => {
+  state.w.work.departments = [{ id: "engineering", name: "Engineering", version: 4, headId: "actor" }];
+  state.request.mockResolvedValue({ id: "engineering" });
+  await render(<PeopleOrganization mode="departments" onClose={() => {}} />);
+  await press("Edit department");
+  await enter("Department name", "Technology");
+  await press("Save department");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/departments/engineering", "PATCH", {
+    name: "Technology", expectedVersion: 4, headId: "actor", description: "", color: "#F97316",
+  });
+});
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   clearAllBusinessAttempts();

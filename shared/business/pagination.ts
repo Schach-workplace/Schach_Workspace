@@ -14,6 +14,8 @@ export function mergeExecutionPage(
     "options",
     "warnings",
     "conversations",
+    "incoming",
+    "mine",
     "allocations",
     "unallocatedExpenses",
     "templates",

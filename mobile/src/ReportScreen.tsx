@@ -291,11 +291,23 @@ function CurrentTaskReport() {
               ))}
               <SectionHeading title="Accepted work over time" />
               {stats.buckets?.length ? (
-                stats.buckets.map((bucket) => (
-                  <Text key={bucket.start} style={mobileUI.secondary}>
-                    {bucket.start} to {bucket.end} · {bucket.count} accepted
-                  </Text>
-                ))
+                stats.buckets.map((bucket) => {
+                  const start = formatWorkDate(bucket.start, timezone);
+                  const end = formatWorkDate(bucket.end, timezone);
+                  const period = bucket.start === bucket.end ? start : `${start} to ${end}`;
+                  const count = `${bucket.count} ${bucket.count === 1 ? "task" : "tasks"} accepted`;
+                  return (
+                    <Box
+                      key={bucket.start}
+                      accessible
+                      accessibilityLabel={`${period}, ${count}`}
+                      style={reportStyles.metric}
+                    >
+                      <Text style={copyStyle.text}>{period}</Text>
+                      <Text style={reportStyles.count}>{count}</Text>
+                    </Box>
+                  );
+                })
               ) : (
                 <Text style={mobileUI.secondary}>
                   No accepted work in this period.

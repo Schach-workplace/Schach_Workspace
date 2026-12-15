@@ -6,6 +6,7 @@ import FinanceScreen from "./FinanceScreen";
 vi.mock("./FinanceExport", () => ({
   default: () => createElement("div", {}, "Reviewed expense export"),
 }));
+vi.mock("./FinanceHistory", () => ({ default: () => null }));
 const h = vi.hoisted(() => ({
   foreground: true,
   company: "owned-company",

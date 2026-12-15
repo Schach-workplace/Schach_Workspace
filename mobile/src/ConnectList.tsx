@@ -625,9 +625,14 @@ export function SearchSheet({
         )}
       </Box>
       {!!path && !searching && !error && (
-        <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
-          {resultHeading} · {rows.length}
-        </Text>
+        <Box style={connectStyle.field}>
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>{resultHeading} · {rows.length}</Text>
+          <Text style={ui.subtitle}>
+            {path.endsWith("/saved") ? "Only you can see your saves and reminders."
+              : path.endsWith("/pins") ? "People with access to this conversation can see its pins."
+              : "Results are limited to messages you can access in this company."}
+          </Text>
+        </Box>
       )}
       {rows.map((m) => {
         const source = w.conversations.find((c) => c.id === m.conversationId);

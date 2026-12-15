@@ -16,6 +16,20 @@ export interface AgendaView {
   timezone: string;
 }
 export const AGENDA_DAYS = 28;
+
+export function calendarMonth(date: string, move = 0) {
+  const first = new Date(date.slice(0, 7) + "-01T12:00:00Z");
+  first.setUTCMonth(first.getUTCMonth() + move);
+  const last = new Date(first);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  const from = first.toISOString().slice(0, 10);
+  const to = last.toISOString().slice(0, 10);
+  const days = Array.from({ length: last.getUTCDate() }, (_, index) => {
+    const day = index + 1;
+    return `${from.slice(0, 7)}-${String(day).padStart(2, "0")}`;
+  });
+  return { from, to, days };
+}
 /** Same query the web CalendarWorkload page sends (server caps at 84 days). */
 export function agendaPath(from: string, to: string) {
   const query = new URLSearchParams({

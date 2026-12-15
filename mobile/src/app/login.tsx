@@ -8,6 +8,7 @@ import { configuredServer, expoGoServerPinned } from "../serverConfig";
 import { useWorkspace } from "../Workspace";
 import LoginFrame, { LoginHeading, loginUI } from "../LoginFrame";
 import ForgotPassword from "../ForgotPassword";
+import JoinInvitation from "../JoinInvitation";
 import PasswordInput from "../PasswordInput";
 import { colors } from "../mobileTheme";
 export default function Login() {
@@ -29,6 +30,8 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const [forgot, setForgot] = useState(false);
+  const [joining, setJoining] = useState(false);
+  const [invitationJoined, setInvitationJoined] = useState(false);
   const [resetServer, setResetServer] = useState("");
   // Offer "Forgot password?" only when this server can send email.
   useEffect(() => {
@@ -53,7 +56,8 @@ export default function Login() {
   }
   const returnToCredentials = useEffectEvent(() => {
     if (pending.current) return true;
-    if (forgot) setForgot(false);
+    if (joining) setJoining(false);
+    else if (forgot) setForgot(false);
     else {
       setPassword("");
       changeVerification(null);
@@ -61,10 +65,10 @@ export default function Login() {
     return true;
   });
   useEffect(() => {
-    if (Platform.OS !== "android" || w.session || (!forgot && !verification)) return;
+    if (Platform.OS !== "android" || w.session || (!forgot && !joining && !verification)) return;
     const listener = BackHandler.addEventListener("hardwareBackPress", () => returnToCredentials());
     return () => listener.remove();
-  }, [forgot, verification, w.session]);
+  }, [forgot, joining, verification, w.session]);
   const codeReady =
     verification === "authenticator"
       ? /^\d{6}$/.test(verificationCode)
@@ -107,6 +111,14 @@ export default function Login() {
     }
   }
   if (w.session) return <Redirect href="/(tabs)/home" />;
+  if (joining)
+    return <JoinInvitation key={server} server={server} onSignIn={(invitedEmail, created) => {
+      if (invitedEmail) setEmail(invitedEmail);
+      setPassword("");
+      w.setError("");
+      setInvitationJoined(!!created);
+      setJoining(false);
+    }} />;
   if (forgot && resetServer)
     return (
       <LoginFrame>
@@ -253,6 +265,11 @@ export default function Login() {
           onSubmitEditing={() => void submit()}
         />
       </Box>
+      {invitationJoined && (
+        <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+          Invitation accepted. Sign in with your new password.
+        </Text>
+      )}
       {!!w.error && (
         <Text
           style={[ui.error, loginUI.feedback]}
@@ -276,6 +293,9 @@ export default function Login() {
             disabled={busy}
             onPress={() => setForgot(true)}
           />
+        )}
+        {!!server.trim() && (
+          <Action title="Use an invitation link" quiet disabled={busy} onPress={() => setJoining(true)} />
         )}
         {dev && !custom && (
           <Action

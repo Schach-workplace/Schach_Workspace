@@ -47,7 +47,9 @@ vi.mock("./execution", async (original) => ({
                 totals: { debit: "130050", credit: "0", net: "-130050" },
               },
               rows: [],
-              rowCount: 1,
+              rowCount: 2,
+              hasMore: !path.includes("cursor=second"),
+              nextPageCursor: path.includes("cursor=second") ? "" : "second",
             },
           },
 }));
@@ -110,6 +112,10 @@ it("retains the original unknown native import and freezes every re-preview/rema
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
   await act(async () => button("Preview exact statement rows").click());
+  await act(async () => button("Review next rows").click());
+  expect(node.textContent).toContain("Page 2");
+  await act(async () => button("Review previous rows").click());
+  expect(node.textContent).toContain("Page 1");
   await act(async () =>
     button("I reviewed the full mapping and all normalized rows").click(),
   );

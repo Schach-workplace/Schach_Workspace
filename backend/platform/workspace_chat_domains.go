@@ -135,15 +135,11 @@ func chatWorkload(tx *gorm.DB, a *access, now time.Time) (projectChatResponse, e
 }
 
 func chatInbox(tx *gorm.DB, a *access) (projectChatResponse, error) {
-	var unread int64
-	visibleTasks := taskReadQuery(tx, a).Select("id")
-	visibleExpenses := expenseReadQuery(tx, a).Select("id")
-	err := tx.Model(&Notification{}).Where("company_id = ? AND user_id = ? AND read = ?", a.Company.ID, a.User.ID, false).
-		Where("((expense_id <> '' AND expense_id IN (?)) OR (COALESCE(expense_id, '') = '' AND (task_id = '' OR task_id IN (?))))", visibleExpenses, visibleTasks).
-		Count(&unread).Error
+	counts, err := countNotifications(notificationReadQuery(tx, a))
 	if err != nil {
 		return projectChatResponse{}, err
 	}
+	unread := counts.Unread
 	var items []AttentionItem
 	if err := attentionCandidates(tx, a).Where("state = ?", "open").
 		Order("created_at DESC, id DESC").Limit(100).Find(&items).Error; err != nil {

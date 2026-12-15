@@ -28,14 +28,16 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function mount(member = false) {
+async function mount(member = false, page: 'home' | 'tasks' = 'home') {
   if (member) await demo.demoLogin('member@schach.demo', 'SchachDemo!2026');
+  if (page === 'tasks') window.history.replaceState(null, '', '/#tasks');
   render(
     <WorkspaceProvider>
       <App />
     </WorkspaceProvider>,
   );
-  await screen.findByRole('heading', { name: member ? 'My work' : 'Your business, in focus.' });
+  const heading = page === 'tasks' ? 'All tasks' : member ? 'My work' : 'Your business, in focus.';
+  await screen.findByRole('heading', { name: heading });
 }
 async function current(): Promise<WorkspaceData> {
   return demo.readDemoWorkspace('c-schach', 'u-founder');
@@ -169,7 +171,7 @@ describe('rendered workspace workflows (DOM simulation)', () => {
     });
     await actor.click(within(dialog).getByRole('button', { name: 'Add' }));
     await actor.click(within(dialog).getByRole('button', { name: 'Create task' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(dialog.isConnected).toBe(false));
     const created = (await current()).tasks.find(
       (t) => t.title === 'UI integration delivery commitment',
     );
@@ -227,13 +229,15 @@ describe('rendered workspace workflows (DOM simulation)', () => {
   });
 
   it('confirms before moving an accepted task from the Board', async () => {
-    await mount();
+    await mount(false, 'tasks');
     const actor = user();
-    await actor.click(screen.getByRole('button', { name: 'All tasks' }));
-    await actor.click(screen.getByRole('button', { name: 'Board' }));
-    const status = screen.getByRole<HTMLSelectElement>('combobox', {
-      name: 'Move Finish first-article dimensional inspection to status',
+    changeField(screen.getByLabelText('Search tasks'), {
+      target: { value: 'Finish first-article dimensional inspection' },
     });
+    await actor.click(screen.getByRole('button', { name: 'Board' }));
+    const status = screen.getByLabelText<HTMLSelectElement>(
+      'Move Finish first-article dimensional inspection to status',
+    );
     chooseOption(status, 'in_progress');
     const confirmation = await screen.findByRole('dialog', {
       name: 'Change status to In progress?',

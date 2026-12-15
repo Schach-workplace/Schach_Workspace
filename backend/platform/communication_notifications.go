@@ -27,6 +27,17 @@ type PushSender interface {
 
 var ErrPushDeviceGone = errors.New("push registration expired")
 
+const communicationPushMaxAttempts = 5
+
+// Compare the full registration used by the worker. A response for an older
+// session or an older registration must not clear the token that replaced it.
+func retirePushRegistration(tx *gorm.DB, device CommunicationDevice) error {
+	return tx.Model(&CommunicationDevice{}).
+		Where("id=? AND user_id=? AND session_hash=? AND push_provider=? AND push_token=? AND last_seen_at=? AND active=?",
+			device.ID, device.UserID, device.SessionHash, device.PushProvider, device.PushToken, device.LastSeenAt, true).
+		Update("push_token", "").Error
+}
+
 type CommunicationPush struct {
 	EventID    string `gorm:"primaryKey;size:80"`
 	DeviceID   string `gorm:"primaryKey;size:80"`
@@ -85,7 +96,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			return e
 		}
 		for _, job := range claimed {
-			if e := tx.Model(&job).Updates(map[string]any{"lease_until": until, "lease_token": token, "attempts": gorm.Expr("attempts+1")}).Error; e != nil {
+			if e := tx.Model(&job).Updates(map[string]any{"lease_until": until, "lease_token": token}).Error; e != nil {
 				return e
 			}
 		}
@@ -99,6 +110,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		return 0, e
 	}
 	sent := 0
+	var failure error
 	for _, job := range claimed {
 		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			var device CommunicationDevice
@@ -107,6 +119,9 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 					return finishPush(tx, job, token)
 				}
 				return e
+			}
+			if device.PushProvider == "" || device.PushToken == "" {
+				return finishPush(tx, job, token)
 			}
 			var session SessionRecord
 			if e := lockCommunicationRow(tx, "SHARE").First(&session, "user_id=? AND token_hash=? AND expires_at>?", job.UserID, device.SessionHash, now).Error; e != nil {
@@ -203,18 +218,36 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 					return finishPush(tx, job, token)
 				}
 			}
+			var intent CommunicationPush
+			if e := lockCommunicationRow(tx, "UPDATE").First(&intent, "event_id=? AND device_id=? AND lease_token=? AND done=?",
+				job.EventID, job.DeviceID, token, false).Error; e != nil {
+				if e == gorm.ErrRecordNotFound {
+					return nil
+				}
+				return e
+			}
+			attempts := intent.Attempts + 1
+			if e := tx.Model(&intent).Update("attempts", attempts).Error; e != nil {
+				return e
+			}
 			bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
 			defer cancel()
 			hint.alertKind = alertKind
 			e = s.opts.PushSender.Send(bounded, device, hint)
 			if errors.Is(e, ErrPushDeviceGone) {
-				if e := tx.Model(&device).Update("push_token", "").Error; e != nil {
+				if e := retirePushRegistration(tx, device); e != nil {
 					return e
 				}
 				return finishPush(tx, job, token)
 			}
 			if e != nil {
-				return e
+				if failure == nil {
+					failure = e
+				}
+				if attempts >= communicationPushMaxAttempts {
+					return finishPush(tx, job, token)
+				}
+				return tx.Model(&intent).Updates(map[string]any{"lease_until": now.Add(30 * time.Second), "lease_token": ""}).Error
 			}
 			if e := finishPush(tx, job, token); e != nil {
 				return e
@@ -227,7 +260,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			return sent, e
 		}
 	}
-	return sent, nil
+	return sent, failure
 }
 func finishPush(tx *gorm.DB, job CommunicationPush, token string) error {
 	return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}).Error

@@ -268,6 +268,61 @@ it("keeps creation out of the list and supports search/status filters", async ()
   expect(container.textContent).not.toContain("Prepare handover");
 });
 
+it("sorts matching tasks by the same priority order as the website", async () => {
+  state.w.work.tasks[0].priority = "high";
+  state.w.work.tasks[1].priority = "low";
+  await act(async () => root.render(<WorkScreen />));
+  expect(container.textContent!.indexOf("Finished work"))
+    .toBeLessThan(container.textContent!.indexOf("Prepare handover"));
+  await click("Filters");
+  await click("Priority");
+  expect(container.textContent!.indexOf("Prepare handover"))
+    .toBeLessThan(container.textContent!.indexOf("Finished work"));
+});
+
+it("shows the selected board lane and moves a writable task with its version", async () => {
+  await act(async () => root.render(<WorkScreen />));
+  await click("Board");
+  expect(container.textContent).toContain("Prepare handover");
+  expect(container.textContent).not.toContain("Finished work");
+  await click("Move Prepare handover");
+  await click("In progress");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    status: "in_progress", version: 1,
+  });
+  expect(state.w.refresh).toHaveBeenCalledWith("tasks");
+});
+
+it("patches reviewed ownership, recurrence and tags using the task's existing version", async () => {
+  state.w.work.me.role = "founder";
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  await click("Edit ownership and repeat settings");
+  await click("Accountable owner: Current member");
+  await click("Reviewer");
+  await click("Repeat: Does not repeat");
+  await click("Weekly");
+  await fill("Task tags", "planning, follow-up");
+  await click("Save changes");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    ownerId: "reviewer", recurrence: "weekly", tags: ["planning", "follow-up"], version: 1,
+  });
+});
+
+it("loads and prefills the current company's project before opening the task composer", async () => {
+  state.w.work.projects = [{ id: "p1", name: "Project one" }];
+  state.request.mockResolvedValue({
+    project: { id: "p1", taskOwnerPolicy: "actor", defaultRequiresApproval: false },
+  });
+  const handled = vi.fn();
+  await act(async () => root.render(
+    <WorkScreen taskComposerRequest={{ company: "company", project: "p1", onHandled: handled }} />,
+  ));
+  expect(handled).toHaveBeenCalledOnce();
+  expect(state.request).toHaveBeenCalledWith("/companies/company/projects/p1");
+  expect(container.querySelector('input[aria-label="Task title"]')).toBeTruthy();
+  expect(container.textContent).toContain("Project one");
+});
+
 it("shows owned and reviewed tasks in My work and other visible tasks in All tasks", async () => {
   state.w.work.tasks.push({
     ...state.w.work.tasks[0],

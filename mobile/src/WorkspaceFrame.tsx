@@ -27,6 +27,7 @@ export interface WorkspaceFrameProps {
   unreadNotifications?: number;
   onOpenAiChat?: () => void;
   onOpenInbox?: () => void;
+  onOpenTaskSearch?: () => void;
   error?: string;
   onSwitchCompany: (id: string) => void;
   onDismissError: () => void;
@@ -50,12 +51,13 @@ export default function WorkspaceFrame({
   unreadNotifications = 0,
   onOpenAiChat,
   onOpenInbox,
+  onOpenTaskSearch,
   error,
   onSwitchCompany,
   onDismissError,
 }: WorkspaceFrameProps) {
   const { width, fontScale } = useWindowDimensions();
-  const showChatLabel = width >= 390 && fontScale <= 1.25;
+  const showChatLabel = width >= (onOpenTaskSearch ? 460 : 390) && fontScale <= 1.25;
   const inbox = inboxIndicator(unreadNotifications);
   const [failedLogo, setFailedLogo] = useState("");
   const [browserLogo, setBrowserLogo] = useState<{
@@ -146,8 +148,12 @@ export default function WorkspaceFrame({
               </Text>
             )}
           </Box>
-          {foreground && (onOpenAiChat || onOpenInbox) && (
+          {foreground && (onOpenAiChat || onOpenInbox || onOpenTaskSearch) && (
             <Box style={s.headerActions}>
+              {onOpenTaskSearch && (
+                <HeaderButton label="Search tasks" testID="workspace-search"
+                  onPress={onOpenTaskSearch} />
+              )}
               {onOpenAiChat && (
                 <HeaderButton
                   label="AI Chat"
@@ -260,7 +266,7 @@ function HeaderButton({
   label: string;
   visibleLabel?: boolean;
   badge?: string | number;
-  icon: ImageSourcePropType;
+  icon?: ImageSourcePropType;
   onPress: () => void;
   testID: string;
   accent?: boolean;
@@ -286,7 +292,14 @@ function HeaderButton({
         importantForAccessibility="no-hide-descendants"
         style={s.headerButtonContent}
       >
-        <Image source={icon} style={s.headerIcon} accessible={false} />
+        {icon ? (
+          <Image source={icon} style={s.headerIcon} accessible={false} />
+        ) : (
+          <Box style={s.searchIcon}>
+            <Box style={s.searchLens} />
+            <Box style={s.searchHandle} />
+          </Box>
+        )}
         {visibleLabel && <Text style={s.headerLabel}>{label}</Text>}
         {badge !== undefined && (
           <Box style={s.inboxBadge} pointerEvents="none">
@@ -359,6 +372,12 @@ const s = StyleSheet.create({
     gap: space.xs,
   },
   headerIcon: { width: 22, height: 22, tintColor: colors.accent },
+  searchIcon: { width: 22, height: 22 },
+  searchLens: { width: 15, height: 15, borderRadius: 8, borderWidth: 2, borderColor: colors.accent },
+  searchHandle: {
+    position: "absolute", width: 9, height: 2, left: 12, top: 15,
+    borderRadius: 1, backgroundColor: colors.accent, transform: [{ rotate: "45deg" }],
+  },
   headerLabel: { color: colors.accent, fontSize: typeScale.meta, fontWeight: "700" },
   inboxBadge: {
     position: "absolute",

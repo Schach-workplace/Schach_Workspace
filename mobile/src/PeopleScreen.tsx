@@ -1,5 +1,6 @@
 import {
   EmptyState,
+  FilterBar,
   RecordCard,
   ScreenHeading,
   SectionHeading,
@@ -20,12 +21,21 @@ import { DirectCompanyRevocation } from "./DepartureHandover";
 import { copy as copyStyle } from "./copy";
 import { InviteSheet } from "./Invitations";
 import { workspaceRoleLabels } from "../../shared/workspaceNavigation";
+import PeopleOrganization from "./PeopleOrganization";
 
 export default function PeopleScreen({ userId }: { userId?: string }) {
   const w = useWorkspace();
+  return <PeopleView key={JSON.stringify([w.company, w.session?.user.id, w.policyEpoch, userId])} userId={userId} />;
+}
+
+function PeopleView({ userId }: { userId?: string }) {
+  const w = useWorkspace();
   const [search, setSearch] = useState("");
+  const [department, setDepartment] = useState("");
+  const [membership, setMembership] = useState("");
   const [editing, setEditing] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [organization, setOrganization] = useState<"departments" | "reporting" | null>(null);
   const current = w.foreground && !!w.work;
   const admin =
     current && ["founder", "ceo", "admin"].includes(w.work?.me.role ?? "");
@@ -94,7 +104,10 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
   const term = search.trim().toLowerCase();
   const people = current
     ? (w.work?.people ?? []).filter((p) =>
-        (p.name + " " + p.email).toLowerCase().includes(term),
+        (!department || p.departmentId === department) &&
+        (!membership || p.active === (membership === "active")) &&
+        [p.name, p.email, p.title, workspaceRoleLabels[p.role] ?? p.role]
+          .filter(Boolean).join(" ").toLowerCase().includes(term),
       )
     : [];
   return (
@@ -113,11 +126,30 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
               description="Find a teammate or manage company access."
             />
             {current && (
+              <Box style={ui.row}>
+                <Action title="Departments" onPress={() => setOrganization("departments")} />
+                <Action title="Reporting lines" onPress={() => setOrganization("reporting")} />
+              </Box>
+            )}
+            {current && (
               <PeopleField
                 label="Search people"
                 value={search}
                 onChange={setSearch}
               />
+            )}
+            {current && (
+              <>
+                {!!w.work?.departments?.length && (
+                  <FilterBar label="People department" value={department} onChange={setDepartment}
+                    options={[{ value: "", label: "All departments" }, ...w.work.departments.map(({ id, name }) => ({
+                      value: id, label: name,
+                    }))]} />
+                )}
+                <FilterBar label="Membership status" value={membership} onChange={setMembership}
+                  options={[{ value: "", label: "All members" }, { value: "active", label: "Active members" },
+                    { value: "inactive", label: "Inactive members" }]} />
+              </>
             )}
             {admin && (
               <Surface>
@@ -211,6 +243,7 @@ export default function PeopleScreen({ userId }: { userId?: string }) {
           );
         }}
       />
+      {current && organization && <PeopleOrganization mode={organization} onClose={() => setOrganization(null)} />}
       {admin && inviting && <InviteSheet onClose={() => setInviting(false)} />}
     </Page>
   );

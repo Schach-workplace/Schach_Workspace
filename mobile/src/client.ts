@@ -77,6 +77,7 @@ export class NativeClient {
   }
   async restore() {
     const current = this.generation;
+    await this.vault.catch(() => {});
     const [endpoint, token] = await Promise.all([
       SecureStore.getItemAsync(endpointKey),
       SecureStore.getItemAsync(key),
@@ -127,28 +128,43 @@ export class NativeClient {
     this.requests.clear();
   }
   async logout() {
+    const { token, endpoint } = this;
+    this.forgetToken();
+    this.clearGeneration();
+    const cleared = this.vault;
+    // Revocation addresses the old session only, even if the person signs in again.
+    const confirmed = token ? this.revokeSession(endpoint, token) : Promise.resolve(true);
+    await cleared;
+    return { confirmed: await confirmed };
+  }
+  private async revokeSession(endpoint: string, token: string) {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      // Best effort: offline or slow servers must not keep the person signed in
-      // on this device. The local session is cleared either way.
-      if (this.token)
-        await Promise.race([
-          this.request("/auth/logout", "POST", {}),
-          new Promise((resolve) => setTimeout(resolve, logoutWaitMs)),
-        ]).catch(() => {});
+      const response = fetch(endpoint + "/api/auth/logout", {
+        method: "POST",
+        headers: { Accept: "application/json", Authorization: "Bearer " + token },
+        credentials: "omit",
+        signal: controller.signal,
+      }).then((reply) => reply.ok, () => false);
+      const deadline = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve(false);
+        }, logoutWaitMs);
+      });
+      return await Promise.race([response, deadline]);
+    } catch {
+      return false;
     } finally {
-      this.token = "";
-      this.userId = "";
-      this.clearGeneration();
-      this.vault = this.vault
-        .catch(() => {})
-        .then(() => SecureStore.deleteItemAsync(key));
-      await this.vault;
+      clearTimeout(timer);
     }
   }
   /** The server ended this session (revoked, expired or signed out
    * elsewhere): drop the stored token so it is not restored on next launch. */
   forgetToken() {
     this.token = "";
+    this.userId = "";
     this.vault = this.vault
       .catch(() => {})
       .then(() => SecureStore.deleteItemAsync(key));
@@ -182,7 +198,9 @@ export class NativeClient {
     path:
       | "/auth/password-reset"
       | "/auth/password-reset/request"
-      | "/auth/password-reset/confirm",
+      | "/auth/password-reset/confirm"
+      | "/invitations/preview"
+      | "/invitations/join",
     method = "GET",
     body?: unknown,
   ): Promise<T> {
@@ -199,6 +217,7 @@ export class NativeClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
         credentials: "omit",
+        redirect: "error",
       });
     } catch {
       throw new NativeApiError(
@@ -278,7 +297,10 @@ export class NativeClient {
           ) &&
           !(contextual && response.status === 404) &&
           // A mistyped password is not a change of access.
-          value.error?.code !== "invalid_password"
+          value.error?.code !== "invalid_password" &&
+          // Authenticator verification can reject a code while the session is valid.
+          !(response.status === 401 && value.error?.code === "invalid_mfa" &&
+            ["/auth/mfa/confirm", "/auth/mfa/disable"].includes(path))
         ) {
           if (response.status === 401) this.forgetToken();
           this.clearGeneration();
@@ -299,18 +321,21 @@ export class NativeClient {
   }
   async appendFile(path: string, file: Blob, name: string, method: "POST" | "PUT" = "POST") {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
     try {
       const { fetch: send } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during evidence upload.");
       const form = new FormData();
       form.append("file", file, name);
-      const response = await send(this.endpoint + "/api" + path, {
+      const response = await send(endpoint + "/api" + path, {
         method,
         signal: abort.signal,
         headers: {
           Accept: "application/json",
-          Authorization: "Bearer " + this.token,
+          Authorization: "Bearer " + token,
         },
         body: form,
       });
@@ -338,18 +363,21 @@ export class NativeClient {
   }
   async stageFinanceFile(company: string, id: string, file: Blob) {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
     try {
       const { fetch: send } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during file staging.");
       const response = await send(
-        this.endpoint +
-          `/api/companies/${company}/finance/intakes/${id}/upload`,
+        endpoint +
+          `/api/companies/${encodeURIComponent(company)}/finance/intakes/${encodeURIComponent(id)}/upload`,
         {
           method: "POST",
           signal: abort.signal,
           headers: {
-            Authorization: "Bearer " + this.token,
+            Authorization: "Bearer " + token,
             "Content-Type": "application/octet-stream",
           },
           body: file,
@@ -379,17 +407,20 @@ export class NativeClient {
   }
   async upload(company: string, conversation: string, id: string, file: Blob) {
     const current = this.generation;
+    const { endpoint, token } = this;
     const abort = new AbortController();
     this.requests.add(abort);
     try {
       const { fetch: uploadFetch } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during upload.");
       const response = await uploadFetch(
-        this.endpoint +
-          `/api/companies/${company}/conversations/${conversation}/media/${id}/upload`,
+        endpoint +
+          `/api/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversation)}/media/${encodeURIComponent(id)}/upload`,
         {
           method: "POST",
           signal: abort.signal,
-          headers: { Authorization: "Bearer " + this.token },
+          headers: { Authorization: "Bearer " + token },
           body: file,
         },
       );

@@ -1,5 +1,6 @@
 import IntelligenceLauncher from "./IntelligenceLauncher";
 import ExpenseReceiptAssistance from "./ExpenseReceiptAssistance";
+import FinanceDraftForm from "./FinanceDraftForm";
 import { formatExactMoney } from "../../shared/finance/money";
 import CaptureControl from "./CaptureControl";
 import DeadlinePicker from "./DeadlinePicker";
@@ -55,6 +56,9 @@ export default function ExpenseDecision(props: {
   const w = useWorkspace();
   const [evidenceEpoch, setEvidenceEpoch] = useState(0);
   const [readAttempt, setReadAttempt] = useState(0);
+  const [editing, setEditing] = useState("");
+  const editScope = JSON.stringify([w.company, props.expense.id, w.session?.user.id, w.policyEpoch]);
+  if (editing && (!w.foreground || editing !== editScope)) setEditing("");
   const scope = [
     evidenceEpoch,
     readAttempt,
@@ -132,7 +136,15 @@ export default function ExpenseDecision(props: {
           financeEvents={detail.financeEvents ?? []}
           onClose={props.onClose}
           onEvidenceAdded={() => setEvidenceEpoch((e) => e + 1)}
+          onEdit={() => setEditing(editScope)}
         />
+      )}
+      {detail && editing === editScope && (
+        <FinanceDraftForm expense={detail.expense} onClose={() => setEditing("")}
+          onCreated={() => {
+            setEditing("");
+            setReadAttempt((value) => value + 1);
+          }} />
       )}
     </>
   );
@@ -143,12 +155,14 @@ function ExpenseDecisionBody({
   financeEvents,
   onClose,
   onEvidenceAdded,
+  onEdit,
 }: {
   expense: NativeExpense;
   people: TaskPerson[];
   financeEvents: ExpenseHistory[];
   onClose: () => void;
   onEvidenceAdded: () => void;
+  onEdit: () => void;
 }) {
   const w = useWorkspace();
   const feedback = useFeedback();
@@ -186,7 +200,7 @@ function ExpenseDecisionBody({
   const reviewer =
     !mine &&
     (authority ||
-      (me?.role === "head" && me.departmentId === expense.departmentId));
+      (me?.role === "head" && !!me.departmentId && me.departmentId === expense.departmentId));
   const writable = !!me && me.role !== "viewer";
   const canManageReceipts = writable && (mine || authority);
   const canSubmit =
@@ -195,7 +209,11 @@ function ExpenseDecisionBody({
   const canReview = writable && reviewer && expense.status === "submitted";
   const canPay =
     writable && authority && !mine && expense.status === "approved";
-  const needsConfirmation = canSubmit || canReview || canPay;
+  const canVoid = writable && (expense.status === "approved"
+    ? reviewer
+    : mine && ["draft", "rejected", "submitted"].includes(expense.status));
+  const needsConfirmation = canSubmit || canReview || canPay || canVoid;
+  const voidNoteLength = [...note.trim()].length;
   const zone = w.work?.company.timezone;
   const personName = (id?: string) =>
     people.find((person) => person.id === id)?.name ??
@@ -248,8 +266,9 @@ function ExpenseDecisionBody({
       setBusy(false);
     }
   }
-  async function decide(action: "submit" | "withdraw" | "approve" | "reject" | "pay") {
+  async function decide(action: "submit" | "withdraw" | "approve" | "reject" | "pay" | "void") {
     if (pending.current) return;
+    if (action === "void" && (!canVoid || !confirm || voidNoteLength < 12 || voidNoteLength > 4000)) return;
     pending.current = true;
     setBusy(true);
     let committed = false;
@@ -276,6 +295,7 @@ function ExpenseDecisionBody({
         approve: "Expense approved.",
         reject: "Expense rejected.",
         pay: "Payment recorded.",
+        void: "Expense voided.",
       }[action];
       feedback(message);
     } catch (e) {
@@ -466,6 +486,7 @@ function ExpenseDecisionBody({
           <SectionHeading
             title={canPay ? "Record payment" : "Expense decision"}
           />
+          {canSubmit && <Action title="Correct expense details" disabled={busy} onPress={onEdit} />}
           {canPay && (
             <Text style={ui.subtitle}>
               Record a payment that has already been made outside Workspace.
@@ -586,6 +607,18 @@ function ExpenseDecisionBody({
               title="Record external payment"
               onPress={() => void decide("pay")}
             />
+          )}
+          {canVoid && (
+            <>
+              <Text style={ui.subtitle}>
+                Voiding is final and keeps this expense in the audit history. Enter a decision note of 12 to 4,000 characters.
+              </Text>
+              <Action
+                title="Void this expense"
+                disabled={busy || !confirm || voidNoteLength < 12 || voidNoteLength > 4000}
+                onPress={() => void decide("void")}
+              />
+            </>
           )}
           {busy && (
             <Text style={ui.subtitle} accessibilityRole="progressbar">

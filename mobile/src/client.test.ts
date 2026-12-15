@@ -183,7 +183,7 @@ describe("native authorization boundary", () => {
     c.token = "session";
     storage.set("schach.session", "session");
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    await c.logout();
+    await expect(c.logout()).resolves.toEqual({ confirmed: false });
     expect(c.token).toBe("");
     expect(storage.has("schach.session")).toBe(false);
   });
@@ -199,13 +199,50 @@ describe("native authorization boundary", () => {
         vi.fn(() => new Promise(() => {})),
       );
       const done = c.logout();
+      expect(c.token).toBe("");
+      await Promise.resolve();
       await vi.advanceTimersByTimeAsync(logoutWaitMs + 10);
-      await done;
+      await expect(done).resolves.toEqual({ confirmed: false });
       expect(c.token).toBe("");
       expect(storage.has("schach.session")).toBe(false);
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("revokes the captured session without clearing a newer sign-in", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "old-session";
+    storage.set("schach.session", c.token);
+    let acknowledge!: (value: Response) => void;
+    const send = vi.fn()
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { acknowledge = resolve; }))
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ token: "new-session", session: { user: { id: "new-user" }, companies: [] } }),
+      });
+    vi.stubGlobal("fetch", send);
+    const old = c.logout();
+    await c.login(c.endpoint, "test@example.invalid", "synthetic");
+    expect(send.mock.calls[0][1].headers.Authorization).toBe("Bearer old-session");
+    acknowledge({ ok: true } as Response);
+    await expect(old).resolves.toEqual({ confirmed: true });
+    expect(storage.get("schach.session")).toBe("new-session");
+    expect(c.userId).toBe("new-user");
+  });
+  it("retains the current session when an authenticator change rejects the code", async () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "session";
+    c.onPolicyChange = vi.fn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({ error: { code: "invalid_mfa" } }),
+    }));
+    await expect(c.request("/auth/mfa/disable", "POST", {})).rejects.toMatchObject({ code: "invalid_mfa" });
+    expect(c.token).toBe("session");
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
   });
   it("forgets a revoked token so it is not restored on next launch", async () => {
     const c = new NativeClient();
@@ -308,6 +345,18 @@ it("sends additive evidence as multipart file with bearer auth and no JSON conte
   expect(options.body.get("file").name).toBe("note.txt");
   expect(await options.body.get("file").text()).toBe("evidence");
   expect(send.mock.calls[0][0]).not.toContain("private-token");
+  send.mockClear();
+  const pending = [
+    c.appendFile("/companies/c/tasks/t/attachments", new Blob(), "test.txt"),
+    c.stageFinanceFile("c", "intake", new Blob()),
+    c.upload("c", "conversation", "media", new Blob()),
+  ];
+  c.clearGeneration();
+  c.token = "replacement-token";
+  for (const result of await Promise.allSettled(pending)) {
+    expect(result).toMatchObject({ status: "rejected", reason: expect.any(Error) });
+  }
+  expect(send).not.toHaveBeenCalled();
 });
 
 it.each([true, false])(

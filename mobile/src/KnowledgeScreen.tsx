@@ -175,7 +175,14 @@ function Home() {
                 </Surface>
               )}
               {citedOpen && answer && q.ready && (
-                <Answer key={JSON.stringify(answer)} input={answer} />
+                <Answer key={JSON.stringify(answer)} input={answer}
+                  currentVersions={new Map(rows.filter((article) => article.state === "published")
+                    .map(({ id, version }) => [id, version]))}
+                  onRefresh={q.retry}
+                  onOpen={(id) => {
+                    setAnswer(undefined);
+                    setSelected(id);
+                  }} />
               )}
               {!!q.error && (
                 <StatusNotice
@@ -260,12 +267,18 @@ function Home() {
     </Page>
   );
 }
-function Answer({ input }: { input: KnowledgeAnswerInput }) {
+function Answer({ input, currentVersions, onRefresh, onOpen }: {
+  input: KnowledgeAnswerInput;
+  currentVersions: Map<string, number>;
+  onRefresh: () => void;
+  onOpen: (id: string) => void;
+}) {
   const q = useExecutionRead<KnowledgeAnswer>(
     "/knowledge/answers",
     true,
     input,
   );
+  const stale = !!q.data?.citations?.some(({ id, version }) => currentVersions.get(id) !== version);
   return (
     <Surface>
       <Text style={mobileUI.sectionTitle}>Selected-source passages</Text>
@@ -273,15 +286,25 @@ function Answer({ input }: { input: KnowledgeAnswerInput }) {
         <Text style={copyStyle.text}>
           {q.error || "Checking current selected sources…"}
         </Text>
+      ) : stale ? (
+        <StatusNotice tone="neutral" action={<Action title="Refresh cited guidance" onPress={() => {
+          onRefresh();
+          q.retry();
+        }} />}>
+          A cited article changed or is no longer visible. Refresh to get an answer from the current approved sources.
+        </StatusNotice>
       ) : (
         <>
           <Text style={ui.body}>
             {q.data?.abstained ? q.data.reason : q.data?.answer}
           </Text>
           {q.data?.citations.map((c, i) => (
-            <Text key={c.id} style={ui.subtitle}>
-              [{i + 1}] {c.title} · version {c.version}
-            </Text>
+            <Box key={c.id} style={copyStyle.stack}>
+              <Text style={mobileUI.recordTitle}>[{i + 1}] {c.title} · version {c.version}</Text>
+              {!!c.excerpt && <Text style={copyStyle.text}>{c.excerpt}</Text>}
+              <Action title="Open cited guidance" accessibilityLabel={`Open cited guidance: ${c.title}`}
+                onPress={() => onOpen(c.id)} />
+            </Box>
           ))}
         </>
       )}

@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -56,6 +58,61 @@ func (f workRequestFixture) request(t *testing.T, neededBy string) (string, int6
 		t.Fatal(st, b)
 	}
 	return b["id"].(string), 1
+}
+
+func TestWorkRequestPaginationPreservesLegacyAndScopesTiedDates(t *testing.T) {
+	f := newWorkRequestFixture(t)
+	created := time.Now().UTC().Format(time.RFC3339Nano)
+	requests := make([]WorkRequest, 0, 202)
+	for i := 0; i < 201; i++ {
+		id := fmt.Sprintf("req_page_%03d", i)
+		requests = append(requests, WorkRequest{
+			ID: id, CompanyID: f.cid, RequestedBy: f.ids["planner@example.com"],
+			RetryKey: id, RequestHash: id, DepartmentID: f.tech,
+			Title: id, State: "open", CreatedAt: created, UpdatedAt: created,
+		})
+	}
+	hidden := requests[0]
+	hidden.ID = "req_other_actor"
+	hidden.RequestedBy = f.ids["engineer@example.com"]
+	requests = append(requests, hidden)
+	if err := f.s.db.CreateInBatches(&requests, 50).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	status, legacy, _ := req(t, f.s, "GET", f.path(""), nil, f.planner)
+	if status != 200 || len(legacy["mine"].([]any)) != 200 || legacy["nextCursor"] != nil {
+		t.Fatal("legacy response should retain its cap and shape", status)
+	}
+	cursor, checked := "", 0
+	for _, count := range []int{100, 100, 1} {
+		path := f.path("?limit=100")
+		if cursor != "" {
+			path += "&cursor=" + url.QueryEscape(cursor)
+			if status, _, _ := req(t, f.s, "GET", path, nil, f.engineer); status != http.StatusUnprocessableEntity {
+				t.Fatal("cursor from another actor must be denied", status)
+			}
+		}
+		status, page, _ := req(t, f.s, "GET", path, nil, f.planner)
+		if status != 200 {
+			t.Fatal(status, page)
+		}
+		rows := page["mine"].([]any)
+		if len(rows) != count {
+			t.Fatalf("got %d rows, expected %d", len(rows), count)
+		}
+		for _, row := range rows {
+			id := row.(map[string]any)["id"]
+			if want := requests[checked].ID; id != want {
+				t.Fatalf("got %v at row %d, expected %s", id, checked, want)
+			}
+			checked++
+		}
+		cursor = page["nextCursor"].(string)
+		if page["hasMore"] != (checked < 201) || (cursor != "") != (checked < 201) {
+			t.Fatal("incorrect continuation", checked, page["hasMore"])
+		}
+	}
 }
 
 func TestWorkRequestReachesReceivingHeadWithPipeline(t *testing.T) {

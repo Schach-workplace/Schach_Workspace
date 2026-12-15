@@ -99,7 +99,7 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			switch {
 			case errors.Is(e, ErrPushDeviceGone):
-				if e := tx.Model(&CommunicationDevice{}).Where("id=? AND push_token=?", device.ID, device.PushToken).Update("push_token", "").Error; e != nil {
+				if e := retirePushRegistration(tx, device); e != nil {
 					return e
 				}
 				return finishAttentionPush(tx, job, token)

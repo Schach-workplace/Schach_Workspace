@@ -1,3 +1,5 @@
+import { attentionRoute, type AttentionRoute } from "./attentionRoute";
+
 interface Session {
   user: { id: string };
   companies: { id: string }[];
@@ -14,6 +16,7 @@ export type NotificationDestination =
   | { companyId: string; conversationId: string }
   | { companyId: string; taskId: string }
   | { companyId: string; expenseId: string }
+  | { companyId: string; route: AttentionRoute }
   | { companyId?: string; inbox: true };
 /** The fields of GET /companies/{c}/attention/{id} `item` used for routing. */
 export interface AttentionTarget {
@@ -21,11 +24,13 @@ export interface AttentionTarget {
   companyId?: string;
   sourceKind?: string;
   sourceId?: string;
+  link?: string;
 }
 const valid = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 100;
 export class AuthorizedNotificationTarget {
   private seen = new Set<string>();
+  private opening = new Set<string>();
   private sequence = 0;
   constructor(
     private session: () => Promise<Session>,
@@ -52,41 +57,48 @@ export class AuthorizedNotificationTarget {
       : valid(fallbackId)
         ? "request:" + fallbackId
         : "";
-    if (dedupe) {
-      if (this.seen.has(dedupe)) return;
-      this.seen.add(dedupe);
-    }
+    if (dedupe && (this.seen.has(dedupe) || this.opening.has(dedupe))) return;
+    if (dedupe) this.opening.add(dedupe);
     const sequence = ++this.sequence,
       current = this.generation();
     const fresh = () =>
       sequence === this.sequence && current === this.generation();
-    if (!valid(hint.eventId) || !valid(hint.companyId)) {
-      // Unknown or malformed payload: stay in the current company, show Inbox.
-      this.navigate({ inbox: true });
-      return;
-    }
-    const companyId = hint.companyId;
-    const session = await this.session();
-    if (!session.companies.some((c) => c.id === companyId))
-      throw Error("Notification company unavailable.");
-    if (!valid(hint.conversationId)) {
-      if (valid(hint.attentionId) && this.attention) {
-        const destination = await this.attentionDestination(
-          companyId,
-          hint.attentionId,
-        );
-        if (fresh()) this.navigate(destination);
+    const show = (target: NotificationDestination) => {
+      if (!fresh()) return;
+      this.navigate(target);
+      if (dedupe) {
+        this.seen.add(dedupe);
+        if (this.seen.size > 256) {
+          const oldest = this.seen.values().next().value;
+          if (oldest) this.seen.delete(oldest);
+        }
+      }
+    };
+    try {
+      if (!valid(hint.eventId) || !valid(hint.companyId)) {
+        show({ inbox: true });
         return;
       }
-      if (fresh()) this.navigate({ companyId, inbox: true });
-      return;
+      const companyId = hint.companyId;
+      const session = await this.session();
+      if (!fresh()) return;
+      if (!session.companies.some((c) => c.id === companyId))
+        throw Error("Notification company unavailable.");
+      if (valid(hint.conversationId)) {
+        await this.authorize(companyId, hint.conversationId);
+        show({ companyId, conversationId: hint.conversationId });
+      } else if (valid(hint.attentionId) && this.attention) {
+        show(await this.attentionDestination(companyId, hint.attentionId));
+      } else {
+        show({ companyId, inbox: true });
+      }
+    } catch (error) {
+      if (fresh()) throw error;
+    } finally {
+      if (dedupe) this.opening.delete(dedupe);
     }
-    const conversationId = hint.conversationId;
-    await this.authorize(companyId, conversationId);
-    if (!fresh()) return;
-    this.navigate({ companyId, conversationId });
   }
-  /** Never throws: any lookup failure or unroutable item becomes Inbox. */
+  /** Missing items open Inbox. Temporary failures leave the hint retryable. */
   private async attentionDestination(
     companyId: string,
     attentionId: string,
@@ -95,13 +107,18 @@ export class AuthorizedNotificationTarget {
     let item: AttentionTarget;
     try {
       item = (await this.attention!(companyId, attentionId)) ?? {};
-    } catch {
+    } catch (error) {
+      const status = (error as { status?: number } | undefined)?.status;
+      if (status === 0 || status === 429 || (status !== undefined && status >= 500))
+        throw error;
       return inbox;
     }
     if (item.companyId !== companyId || !valid(item.sourceId)) return inbox;
     if (item.sourceKind === "task") return { companyId, taskId: item.sourceId };
     if (item.sourceKind === "expense")
       return { companyId, expenseId: item.sourceId };
+    const route = attentionRoute(companyId, item.sourceKind ?? "", item.sourceId, item.link);
+    if (route) return { companyId, route };
     return inbox;
   }
 }

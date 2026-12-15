@@ -193,6 +193,7 @@ export function NativeProjects() {
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
   const query = search.trim().toLocaleLowerCase();
   const people = w.work?.people ?? [];
   const departments = w.work?.departments ?? [];
@@ -203,6 +204,7 @@ export function NativeProjects() {
   }));
   const visible = projects.filter(({ project, owner, department }) =>
     (!status || project.status === status) &&
+    (!departmentId || project.departmentId === departmentId) &&
     [project.name, owner, department].filter(Boolean).join(" ").toLocaleLowerCase().includes(query),
   );
   const manage =
@@ -241,6 +243,16 @@ export function NativeProjects() {
           <FilterBar label="Project status" value={status}
             options={[{ value: "", label: "All" }, ...projectStatusOptions]}
             onChange={setStatus} />
+          {departments.length > 0 && (
+            <FilterBar
+              label="Project department"
+              value={departmentId}
+              options={[{ value: "", label: "All departments" }, ...departments.map((department) => ({
+                value: department.id, label: department.name,
+              }))]}
+              onChange={setDepartmentId}
+            />
+          )}
           <Text style={mobileUI.filterLabel} accessibilityLiveRegion="polite">
             {visible.length} {visible.length === 1 ? "project" : "projects"}
           </Text>
@@ -257,8 +269,12 @@ export function NativeProjects() {
               );
             })}
             {!visible.length && (
-              <EmptyState title="No matching projects" description="Try a different search or status."
-                action={<Action title="Clear project filters" onPress={() => { setSearch(""); setStatus(""); }} />} />
+              <EmptyState title="No matching projects" description="Try a different search, department or status."
+                action={<Action title="Clear project filters" onPress={() => {
+                  setSearch("");
+                  setStatus("");
+                  setDepartmentId("");
+                }} />} />
             )}
           </Box>
         </>

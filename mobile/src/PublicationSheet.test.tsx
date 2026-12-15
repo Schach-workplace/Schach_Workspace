@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import Publication from "./PublicationSheet";
 import { clearAllDrafts } from "./conversationDrafts";
+vi.mock("./WorkActionDeclaration", () => ({ default: () => null }));
 const env = vi.hoisted(() => ({ request: vi.fn(), close: vi.fn() }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./client", () => ({

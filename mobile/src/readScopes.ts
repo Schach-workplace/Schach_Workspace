@@ -2,7 +2,7 @@ import { readDetailEvidence } from "../../shared/readDetailEvidence";
 
 interface NativeReadProjection {
   readBasis?: string;
-  me: { role: string; departmentId: string; managerId?: string };
+  me: { role: string; departmentId: string; managerId?: string; memberAccessEpoch?: number };
   tasks: unknown[];
   expenses: unknown[];
 }
@@ -15,7 +15,8 @@ export function sameNativeReadBasis(
     previous.readBasis === next.readBasis &&
     previous.me.role === next.me.role &&
     previous.me.departmentId === next.me.departmentId &&
-    previous.me.managerId === next.me.managerId
+    previous.me.managerId === next.me.managerId &&
+    previous.me.memberAccessEpoch === next.me.memberAccessEpoch
   );
 }
 export function confirmedNativeWork<T extends NativeReadProjection>(

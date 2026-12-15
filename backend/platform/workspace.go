@@ -175,7 +175,7 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 			d.Goals = append(d.Goals, v)
 		}
 	}
-	visibleExpenses, e := loadFinanceProjection(db, a, &d, visible, lean)
+	_, e = loadFinanceProjection(db, a, &d, visible, lean)
 	if e != nil {
 		return e
 	}
@@ -200,15 +200,14 @@ func (s *Server) readWorkspace(w http.ResponseWriter, r *http.Request, lean bool
 			d.Activities = append(d.Activities, v)
 		}
 	}
-	var ns []Notification
-	if e = db.Where("company_id = ? AND user_id = ?", a.Company.ID, a.User.ID).Order("created_at DESC").Limit(500).Find(&ns).Error; e != nil {
+	if e = notificationReadQuery(db, a).Order(notificationClock + " DESC, id DESC").Limit(500).Find(&d.Notifications).Error; e != nil {
 		return e
 	}
-	for _, v := range ns {
-		if (v.ExpenseID != "" && visibleExpenses[v.ExpenseID]) || (v.ExpenseID == "" && (v.TaskID == "" || visible[v.TaskID])) {
-			d.Notifications = append(d.Notifications, v)
-		}
+	counts, e := countNotifications(notificationReadQuery(db, a))
+	if e != nil {
+		return e
 	}
+	d.NotificationTotal, d.NotificationUnread = counts.Total, counts.Unread
 	if lean {
 		d.Tasks = []Task{}
 		d.Expenses = []Expense{}

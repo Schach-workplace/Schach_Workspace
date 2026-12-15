@@ -9,24 +9,7 @@ import {
   newPasswordProblem,
   passwordRequirement,
 } from "../../shared/auth/password";
-
-function resetToken(link: string, server: string) {
-  try {
-    const url = new URL(link.trim());
-    const origin = new URL(server.trim());
-    if (
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      url.origin === origin.origin &&
-      !url.username &&
-      !url.password &&
-      !url.search &&
-      url.pathname === "/"
-    )
-      return /^#\/reset-password\?token=([0-9a-f]{64})$/.exec(url.hash)?.[1];
-  } catch {
-    // A pasted value that is not a complete Workspace reset link is invalid.
-  }
-}
+import { workspaceLinkToken } from "../../shared/auth/workspaceLink";
 
 export default function ConfirmPasswordReset({
   server,
@@ -45,7 +28,7 @@ export default function ConfirmPasswordReset({
 
   async function submit() {
     if (pending.current || done) return;
-    const token = resetToken(link, server);
+    const token = workspaceLinkToken(link, server, "reset-password");
     const problem = newPasswordProblem(password);
     if (!token) {
       setError("Paste the complete reset link from this Workspace server.");

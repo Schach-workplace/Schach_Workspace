@@ -13,8 +13,14 @@ import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { router } from "expo-router";
 import * as Crypto from "expo-crypto";
 import { client, NativeApiError } from "./client";
+import { attentionRoute } from "./attentionRoute";
+import { useExecutionRead } from "./execution";
+import {
+  notificationHistoryPath, unreadNotificationCount, type NotificationFilter,
+  type NotificationPage,
+} from "../../shared/notificationHistory";
 import { MyInvitations } from "./Invitations";
-import { useWorkspace, styles } from "./Workspace";
+import { useWorkspace, styles, type WorkData } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { conversationName } from "./ConnectList";
 import PersonPicker from "./PersonPicker";
@@ -179,60 +185,10 @@ export default function AttentionInbox({
   }, [items, selected]);
   const item = items?.find((i) => i.id === selected?.id);
   function open(i: AttentionView) {
-    if (i.sourceKind === "task")
-      router.push({
-        pathname: "/task/[id]",
-        params: { id: i.sourceId, company: w.company },
-      });
-    else if (i.sourceKind === "goal")
-      router.push({
-        pathname: "/goals/[id]",
-        params: { company: w.company, id: i.sourceId },
-      });
-    else if (i.sourceKind === "expense")
-      router.push({
-        pathname: "/expense/[id]",
-        params: { id: i.sourceId, company: w.company },
-      });
-    else if (i.sourceKind === "intake")
-      router.push({
-        pathname: "/intake/[id]",
-        params: { id: i.sourceId, company: w.company },
-      });
-    else if (i.sourceKind.startsWith("finance_")) {
-      const p = new URLSearchParams(i.link.split("?")[1]);
-      router.push({
-        pathname: "/finance/assistance",
-        params: {
-          company: w.company,
-          extraction: p.get("extraction") ?? "",
-          tool: p.get("tool") ?? "",
-          candidate: p.get("candidate") ?? "",
-          row: p.get("row") ?? "",
-          import: p.get("import") ?? "",
-        },
-      });
-    } else if (i.sourceKind === "report_export")
-      router.push({
-        pathname: "/report/[id]",
-        params: { id: i.sourceId, company: w.company, kind: "job" },
-      });
-    else {
-      const p = new URLSearchParams(i.link.split("?")[1]);
-      const conversation = p.get("conversation");
-      if (conversation) {
-        w.select(conversation);
-        router.push({
-          pathname: "/chat/[id]",
-          params: {
-            id: conversation,
-            company: w.company,
-            messageId: p.get("message") ?? "",
-            recordId: i.sourceKind === "record" ? i.sourceId : "",
-          },
-        });
-      }
-    }
+    const route = attentionRoute(w.company, i.sourceKind, i.sourceId, i.link);
+    if (!route) return;
+    if (route.pathname === "/chat/[id]") w.select(route.params.id);
+    router.push(route);
   }
   return (
     <Box style={copyStyle.stack}>
@@ -389,7 +345,8 @@ export default function AttentionInbox({
 
 function WorkspaceUpdates() {
   const w = useWorkspace();
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState<NotificationFilter>("all");
+  const [paging, setPaging] = useState<{ scope: string; snapshot: string; trail: string[] }>();
   const [reading, setReading] = useState<string | null>(null);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -400,14 +357,35 @@ function WorkspaceUpdates() {
       active.current = false;
     };
   }, []);
-  const rows = w.foreground ? (w.work?.notifications ?? []) : [];
-  const unread = rows.filter((row) => !row.read);
-  const shown = (filter === "unread" ? unread : rows)
-    .slice()
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  type Update = NonNullable<WorkData["notifications"]>[number];
+  const supportsHistory = typeof w.work?.notificationUnread === "number";
+  const scope = JSON.stringify([client.endpoint, w.company, w.session?.user.id, w.work?.readBasis, filter]);
+  const position = paging?.scope === scope ? paging : undefined;
+  const trail = position?.trail ?? [];
+  const history = useExecutionRead<NotificationPage<Update>>(
+    notificationHistoryPath(filter, position && {
+      snapshot: position.snapshot,
+      cursor: trail.at(-1) ?? "",
+    }),
+    supportsHistory, undefined, {
+      paginate: false,
+      refreshOnWorkspaceUpdate: false,
+      readVersion: `${w.work?.notificationTotal ?? ""}:${w.work?.notificationUnread ?? ""}`,
+    },
+  );
+  const source = w.foreground ? w.work : null;
+  const unread = unreadNotificationCount(source);
+  const shown = supportsHistory
+    ? history.data?.items ?? []
+    : (source?.notifications ?? [])
+        .filter((row) => filter !== "unread" || !row.read)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const snapshot = history.data?.snapshot;
+  const nextCursor = history.data?.nextCursor;
 
-  async function open(row?: (typeof rows)[number]) {
+  async function open(row?: Update) {
     if (pending.current || !w.foreground) return;
+    if (!row && supportsHistory && !snapshot) return;
     pending.current = true;
     setReading(row?.id ?? "all");
     setError("");
@@ -420,9 +398,12 @@ function WorkspaceUpdates() {
           "POST",
           {
             ids: row ? [row.id] : [],
+            ...(!row && snapshot ? { through: snapshot } : {}),
           },
         );
         if (!current()) return;
+        if (!row) setPaging(undefined);
+        if (supportsHistory) history.retry();
         await w.refresh("attention");
       }
       if (!current()) return;
@@ -452,25 +433,40 @@ function WorkspaceUpdates() {
         <Action
           title="All"
           selected={filter === "all"}
-          onPress={() => setFilter("all")}
+          onPress={() => { setFilter("all"); setPaging(undefined); }}
         />
         <Action
-          title={`Unread (${unread.length})`}
+          title={`Unread (${unread})`}
           selected={filter === "unread"}
-          onPress={() => setFilter("unread")}
+          onPress={() => { setFilter("unread"); setPaging(undefined); }}
         />
-        {(unread.length > 0 || reading === "all") && (
+        {(unread > 0 || reading === "all") && (
           <Action
             title={reading === "all" ? "Marking as read…" : "Mark all read"}
-            accessibilityLabel="Mark all notifications read"
+            accessibilityLabel="Mark all workspace updates read"
             quiet
             busy={reading === "all"}
-            disabled={reading !== null}
+            disabled={reading !== null || (supportsHistory && !snapshot)}
             onPress={() => void open()}
           />
         )}
       </Box>
+      {unread > 0 && (
+        <Text style={mobileUI.secondary}>
+          {supportsHistory
+            ? "Mark all read covers workspace updates received when this list opened. Chat and actions have their own read state."
+            : "Mark all read applies to this company’s workspace updates. Chat unread counts and pending actions stay separate."}
+        </Text>
+      )}
       {!!error && <StatusNotice tone="error">{error}</StatusNotice>}
+      {history.loading && <Text accessibilityRole="progressbar">Loading updates…</Text>}
+      {!!history.error && (
+        <StatusNotice tone="error" action={!history.denied && (
+          <Action title="Retry updates" onPress={() => { setPaging(undefined); history.retry(); }} />
+        )}>
+          {history.error}
+        </StatusNotice>
+      )}
       {shown.length ? (
         <Box style={inboxStyles.feed}>
           {shown.map((row, index) => {
@@ -501,7 +497,7 @@ function WorkspaceUpdates() {
             );
           })}
         </Box>
-      ) : (
+      ) : (!supportsHistory || history.ready) && (
         <EmptyState
           title={
             filter === "unread" ? "You're caught up" : "No notifications yet"
@@ -512,6 +508,18 @@ function WorkspaceUpdates() {
               : "Workspace notifications will appear here."
           }
         />
+      )}
+      {snapshot && (trail.length > 0 || nextCursor) && (
+        <Box style={inboxStyles.toolbar}>
+          {trail.length > 0 && (
+            <Action title="Newer updates" disabled={reading !== null} onPress={() =>
+              setPaging({ scope, snapshot, trail: trail.slice(0, -1) })} />
+          )}
+          {!!nextCursor && (
+            <Action title="Older updates" disabled={reading !== null} onPress={() =>
+              setPaging({ scope, snapshot, trail: [...trail, nextCursor] })} />
+          )}
+        </Box>
       )}
     </Box>
   );

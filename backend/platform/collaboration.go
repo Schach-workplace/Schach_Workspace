@@ -301,7 +301,8 @@ func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) error
 		return e
 	}
 	var v struct {
-		IDs []string `json:"ids"`
+		IDs     []string `json:"ids"`
+		Through string   `json:"through"`
 	}
 	if e = decode(w, r, &v); e != nil {
 		return e
@@ -309,10 +310,22 @@ func (s *Server) readNotifications(w http.ResponseWriter, r *http.Request) error
 	if len(v.IDs) > 1000 {
 		return invalid("Mark at most 1,000 notifications at a time.")
 	}
+	var cutoff string
+	if v.Through != "" {
+		if len(v.IDs) != 0 {
+			return invalid("Choose individual updates or a notification snapshot.")
+		}
+		cutoff, e = notificationSnapshot(a, v.Through)
+		if e != nil {
+			return e
+		}
+	}
 	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		q := tx.Model(&Notification{}).Where("company_id = ? AND user_id = ?", a.Company.ID, a.User.ID)
-		if len(v.IDs) > 0 {
-			q = q.Where("id IN ?", v.IDs)
+		if cutoff != "" {
+			q = notificationReadQuery(tx, a).Where(notificationClock+" <= ?", cutoff)
+		} else if len(v.IDs) > 0 {
+			q = notificationReadQuery(tx, a).Where("id IN ?", v.IDs)
 		}
 		result := q.Where("read = ?", false).Update("read", true)
 		if result.Error != nil {

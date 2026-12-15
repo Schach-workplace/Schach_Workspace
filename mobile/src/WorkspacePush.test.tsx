@@ -126,7 +126,9 @@ function Probe() {
 }
 const devices: any[] = [];
 let failPoll = false;
+let firstDeviceRequest: Promise<{ id: string }> | undefined;
 function mockServer() {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
   const session = {
     user: { id: "u", name: "User" },
     companies: [
@@ -141,6 +143,7 @@ function mockServer() {
       if (path === "/auth/session") return session as any;
       if (path === "/devices") {
         devices.push(body);
+        if (devices.length === 1 && firstDeviceRequest) return firstDeviceRequest as any;
         return { id: "device" } as any;
       }
       if (failPoll) throw Error("Network unavailable");
@@ -174,10 +177,12 @@ async function mount() {
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   client.token = "";
   client.clearGeneration();
   devices.length = 0;
+  firstDeviceRequest = undefined;
   env.push.length = 0;
   env.granted = true;
   env.requested = 0;
@@ -261,6 +266,29 @@ it("re-registers rotated tokens only after this user explicitly enabled push in 
   );
   expect(devices).toHaveLength(count);
   await act(async () => root.unmount());
+});
+
+it("adds opt-in to the same device when sign-in registration is still pending", async () => {
+  let acknowledge!: (value: { id: string }) => void;
+  firstDeviceRequest = new Promise((resolve) => { acknowledge = resolve; });
+  mockServer();
+  const { root } = await mount();
+  try {
+    let optIn!: Promise<void>;
+    await act(async () => {
+      optIn = w.registerDevice(true);
+    });
+    expect(env.requested).toBe(1);
+    expect(devices).toHaveLength(1);
+    await act(async () => {
+      acknowledge({ id: "original-device" });
+      await optIn;
+    });
+    expect(devices).toHaveLength(2);
+    expect(devices[1]).toMatchObject({ deviceId: "original-device", pushToken: "token-1" });
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
 
 it("drops a notification permission result after the original device session signs out", async () => {

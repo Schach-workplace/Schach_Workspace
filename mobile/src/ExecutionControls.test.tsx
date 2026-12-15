@@ -195,6 +195,9 @@ it("filters the authorized project directory by name, ownership, and status", as
   await render(<NativeProjects />);
   expect(c.textContent).toContain("Target 18 Dec 2026");
   expect(c.textContent).toContain("Human owner · Design team");
+  await click("Design team");
+  expect(c.textContent).toContain("Campus delivery");
+  expect(c.textContent).not.toContain("Site review");
   await fill("Search projects", "DESIGN TEAM");
   expect(c.textContent).toContain("Campus delivery");
   expect(c.textContent).not.toContain("Site review");
@@ -663,12 +666,14 @@ it("project defaults use exact existing positive-version PATCH and no unsupporte
   );
   await render(createElement(ProjectScreen, { id: "deep" }));
   await click("Edit project settings");
+  await fill("Project name", "Updated project name");
   await click("Choose project team");
   await click("Independent reviewer");
   await click("Done");
   await click("Save project settings");
   const body = s.request.mock.calls.find((v) => v[1] === "PATCH")![2];
   expect(body.version).toBe(7);
+  expect(body.name).toBe("Updated project name");
   expect(body.memberIds).toEqual(["reviewer"]);
   expect(body.retryKey).toBeUndefined();
   expect(body.companyId).toBeUndefined();

@@ -27,20 +27,23 @@ import {
 import { StyleSheet } from "react-native";
 import { Box, Checkbox, ProgressBar, Text, TextInput } from "./GluestackUI";
 import { router } from "expo-router";
-import { Page, useWorkspace, type WorkTask } from "./Workspace";
+import { Page, useWorkspace, type WorkData, type WorkTask } from "./Workspace";
 import { Action, Sheet, ui } from "./ConnectUI";
 import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
 import { useFeedback } from "./feedback";
-import { canAdmin, canEditTask } from "./taskCollaboration";
+import { canAdmin, canEditTask, canStructureTask, ownsScope } from "./taskCollaboration";
+import { repeat } from "./TaskCreateFields";
+import { Choice, DropdownOptions } from "./InlinePicker";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
-import { formatWorkDate, taskDueLabel } from "./workDates";
+import { formatWorkDate, shiftDate, taskDueLabel } from "./workDates";
 import { taskPriorityLabel, taskStatus } from "./taskPresentation";
 import { taskSections, type TaskSection } from "../../shared/workspaceNavigation";
 import { TaskAuditTrail, TaskFacts, type TaskPerson } from "./TaskFacts";
+import { businessKey } from "./businessAttempts";
 type TaskChange = Partial<
   Pick<
     WorkTask,
@@ -52,6 +55,16 @@ type TaskChange = Partial<
     | "progress"
     | "estimatedHours"
     | "blockerReason"
+    | "ownerId"
+    | "departmentId"
+    | "projectId"
+    | "reviewerId"
+    | "requiresApproval"
+    | "tags"
+    | "recurrence"
+    | "parentId"
+    | "dependencies"
+    | "collaborators"
   >
 >;
 type Draft = {
@@ -59,11 +72,15 @@ type Draft = {
   title?: string;
   description?: string;
   checks?: Record<string, boolean>;
+  checklist?: NonNullable<WorkTask["checklist"]>;
   status?: string;
   priority?: string;
   progress?: string;
   effort?: string;
   blockerReason?: string;
+  settings?: Pick<TaskChange, "ownerId" | "departmentId" | "projectId" | "reviewerId" |
+    "requiresApproval" | "recurrence" | "parentId" | "dependencies" | "collaborators">;
+  tagsText?: string;
 };
 const taskStatuses = [
   "backlog",
@@ -80,6 +97,116 @@ const priorities = ["Critical", "High", "Medium", "Low"].map((label) => ({
 }));
 type TaskDetailResponse = { task: WorkTask; people?: TaskPerson[] };
 
+function nextRepeatDate(date: string, recurrence: string) {
+  if (!date || recurrence === "none") return "";
+  if (recurrence === "daily" || recurrence === "weekly")
+    return shiftDate(date, recurrence === "daily" ? 1 : 7);
+  const next = new Date(date + "T00:00:00Z");
+  if (!Number.isFinite(next.getTime()) || recurrence !== "monthly") return "";
+  const day = next.getUTCDate();
+  next.setUTCMonth(next.getUTCMonth() + 1, 1);
+  const last = new Date(next);
+  last.setUTCMonth(last.getUTCMonth() + 1, 0);
+  next.setUTCDate(Math.min(day, last.getUTCDate()));
+  return next.toISOString().slice(0, 10);
+}
+
+function TaskSettingsFields({ task, work, draft, disabled, onChange }: {
+  task: WorkTask;
+  work: WorkData;
+  draft: Draft | null;
+  disabled: boolean;
+  onChange: (change: Omit<Draft, "version">) => void;
+}) {
+  const [expanded, setExpanded] = useState("");
+  const settings = draft?.settings ?? {};
+  const structure = canStructureTask(work, task);
+  const owner = settings.ownerId ?? task.ownerId;
+  const reviewer = settings.reviewerId ?? task.reviewerId;
+  const department = settings.departmentId ?? task.departmentId ?? "";
+  const approval = settings.requiresApproval ?? task.requiresApproval;
+  const recurrence = settings.recurrence ?? task.recurrence ?? "none";
+  const recurringDate = nextRepeatDate(task.dueDate, recurrence);
+  const canChangeReviewer = !task.requiresApproval || work.me.id !== task.ownerId;
+  const change = (values: NonNullable<Draft["settings"]>) =>
+    onChange({ settings: { ...settings, ...values } });
+  const people = work.people.filter((person) => person.active);
+  const taskOptions = work.tasks.filter(({ id }) => id !== task.id)
+    .map(({ id, code, title }) => ({ id, label: code ? `${code} · ${title}` : title }));
+  const departments = (work.departments ?? []).filter((item) =>
+    canAdmin(work) || item.id === work.me.departmentId || item.id === department,
+  );
+  function choose(label: string, options: { id: string; label: string }[], current: string,
+    set: (value: string) => void) {
+    return (
+      <Choice label={label} disabled={disabled} expanded={expanded === label}
+        value={options.find(({ id }) => id === current)?.label ?? "Current selection"}
+        onPress={() => setExpanded(expanded === label ? "" : label)}>
+        {expanded === label && (
+          <DropdownOptions label={label} options={options} initial={[current]}
+            searchable={options.length > 8} multiple={false} disabled={disabled}
+            onSelect={([id]) => { set(id); setExpanded(""); }} />
+        )}
+      </Choice>
+    );
+  }
+  function chooseMany(label: string, options: { id: string; label: string }[], ids: string[],
+    set: (value: string[]) => void) {
+    return (
+      <Choice label={label} disabled={disabled} value={`${ids.length} selected`} expanded={expanded === label}
+        onPress={() => setExpanded(expanded === label ? "" : label)}>
+        {expanded === label && (
+          <DropdownOptions label={label} options={options} initial={ids}
+            searchable multiple disabled={disabled}
+            onSelect={(value) => { set(value); setExpanded(""); }} />
+        )}
+      </Choice>
+    );
+  }
+  return (
+    <Box style={copyStyle.stack}>
+      {structure && (
+        <>
+          {choose("Accountable owner", people
+            .filter(({ id }) => (id !== reviewer || canChangeReviewer) && ownsScope(work, id))
+            .map(({ id, name }) => ({ id, label: name })), owner, (ownerId) =>
+              change(ownerId === reviewer ? { ownerId, reviewerId: "" } : { ownerId }))}
+          {choose("Department", [
+            ...(work.me.role === "head" ? [] : [{ id: "", label: "No department" }]),
+            ...departments.map(({ id, name }) => ({ id, label: name })),
+          ], department, (departmentId) => change({ departmentId }))}
+          {choose("Project", [
+            { id: "", label: "No project" },
+            ...(work.projects ?? []).map(({ id, name }) => ({ id, label: name })),
+          ], settings.projectId ?? task.projectId ?? "", (projectId) => change({ projectId }))}
+          {choose("Parent task", [{ id: "", label: "No parent task" }, ...taskOptions],
+            settings.parentId ?? task.parentId ?? "", (parentId) => change({ parentId }))}
+          {chooseMany("Depends on", taskOptions, settings.dependencies ?? task.dependencies ?? [],
+            (dependencies) => change({ dependencies }))}
+          {canChangeReviewer && choose("Independent reviewer", [
+            ...(approval ? [] : [{ id: "", label: "No reviewer" }]),
+            ...people.filter((person) => person.id !== owner && person.role !== "viewer")
+              .map(({ id, name }) => ({ id, label: name })),
+          ], reviewer, (reviewerId) => change({ reviewerId }))}
+          <Action title={approval ? "Independent approval required" : "Require independent approval"}
+            selected={approval} disabled={disabled || task.requiresApproval}
+            onPress={() => change({ requiresApproval: !approval })} />
+          {choose("Repeat", repeat, recurrence, (value) => change({ recurrence: value }))}
+          {!!recurringDate && (
+            <Text style={mobileUI.secondary}>Next recurrence date {formatWorkDate(recurringDate)}</Text>
+          )}
+        </>
+      )}
+      {chooseMany("Collaborators", people.map(({ id, name }) => ({ id, label: name })),
+        settings.collaborators ?? task.collaborators ?? [], (collaborators) => change({ collaborators }))}
+      <Text style={mobileUI.filterLabel}>Tags</Text>
+      <TextInput style={ui.input} accessibilityLabel="Task tags" placeholder="Separate tags with commas"
+        editable={!disabled} value={draft?.tagsText ?? (task.tags ?? []).join(", ")}
+        onChangeText={(tagsText) => onChange({ tagsText })} />
+    </Box>
+  );
+}
+
 export default function TaskDetailScreen({ id }: { id: string }) {
   const w = useWorkspace();
   const feedback = useFeedback();
@@ -91,6 +218,9 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const [showFacts, setShowFacts] = useState(false);
   const [section, setSection] = useState<TaskSection>("details");
   const [showProgress, setShowProgress] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [editChecklist, setEditChecklist] = useState(false);
+  const [criterion, setCriterion] = useRamInput("$task:" + id, "criterion", "");
   const [busyOwner, setBusyOwner] = useState<object | null>(null);
   const [execution, setExecution] = useState<
     "templates" | "impact" | "schedule" | ""
@@ -119,6 +249,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     task.ownerId !== w.work.me.id &&
     (task.reviewerId === w.work.me.id || canAdmin(w.work));
   const staleDraft = !!draft && draft.version !== task?.version;
+  const approvalRequired = draft?.settings?.requiresApproval ?? !!task?.requiresApproval;
+  const draftTags = draft?.tagsText?.split(",").map((tag) => tag.trim()).filter(Boolean);
   const draftError = [
     draft?.progress !== undefined &&
     (!draft.progress.trim() ||
@@ -137,6 +269,18 @@ export default function TaskDetailScreen({ id }: { id: string }) {
     (draft?.status ?? task?.status) === "blocked" &&
     !(draft?.blockerReason ?? task?.blockerReason)?.trim()
       ? "Describe what is blocking the task."
+      : "",
+    draft?.settings &&
+      (draft.settings.requiresApproval ?? task?.requiresApproval) &&
+      !(draft.settings.reviewerId ?? task?.reviewerId)
+      ? "Choose an independent reviewer."
+      : "",
+    draft?.settings?.recurrence && draft.settings.recurrence !== "none" && !task?.dueDate
+      ? "Set a deadline before making this task repeat."
+      : "",
+    draftTags && (new Set(draftTags).size !== draftTags.length ||
+      draftTags.length > 30 || draftTags.some((tag) => tag.length > 60))
+      ? "Use up to 30 unique tags of 60 characters each."
       : "",
   ].find(Boolean);
   const zone = w.work?.company.timezone ?? "Asia/Kolkata";
@@ -238,6 +382,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   function authoredChange(current: WorkTask): TaskChange {
     if (!draft) return {};
     return {
+      ...draft.settings,
+      ...(draftTags ? { tags: draftTags } : {}),
       ...(draft.title !== undefined ? { title: draft.title.trim() } : {}),
       ...(draft.description !== undefined
         ? { description: draft.description }
@@ -253,9 +399,9 @@ export default function TaskDetailScreen({ id }: { id: string }) {
       ...(draft.blockerReason !== undefined
         ? { blockerReason: draft.blockerReason }
         : {}),
-      ...(draft.checks
+      ...(draft.checks || draft.checklist
         ? {
-            checklist: (current.checklist ?? []).map((item) => ({
+            checklist: (draft.checklist ?? current.checklist ?? []).map((item) => ({
               ...item,
               done: draft.checks?.[item.id] ?? item.done,
             })),
@@ -467,7 +613,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                         disabled={busy || staleDraft}
                         options={taskStatuses
                           .filter(
-                            (value) => value !== "done" || !task.requiresApproval,
+                            (value) => value !== "done" || !approvalRequired,
                           )
                           .map((value) => ({
                             value,
@@ -520,16 +666,20 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   )}
                 </Surface>
               )}
-              {!!task.checklist?.length && (
+              {(!!(draft?.checklist ?? task.checklist)?.length || (editable && open)) && (
                 <Surface>
                   <SectionHeading title="Acceptance checklist" />
-                  {task.checklist.map((item) => {
+                  {editable && open && (
+                    <Action title={editChecklist ? "Hide checklist editor" : "Edit checklist items"}
+                      expanded={editChecklist} disabled={busy || staleDraft}
+                      onPress={() => setEditChecklist((value) => !value)} />
+                  )}
+                  {(draft?.checklist ?? task.checklist ?? []).map((item) => {
                     const checked = draft?.checks?.[item.id] ?? item.done;
                     const disabled = !editable || !open || busy || staleDraft;
                     return (
-                      <Checkbox
-                        key={item.id}
-                        value={item.id}
+                      <Box key={item.id}>
+                      <Checkbox value={item.id}
                         aria-label={item.text}
                         accessibilityLabel={item.text}
                         accessibilityState={{ checked, disabled }}
@@ -552,8 +702,44 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                           {item.text}
                         </Checkbox.Label>
                       </Checkbox>
+                      {editChecklist && editable && open && (
+                        <Action title="Remove criterion" accessibilityLabel={`Remove ${item.text}`}
+                          disabled={disabled} onPress={() =>
+                            edit(task, { checklist: (draft?.checklist ?? task.checklist ?? [])
+                              .filter(({ id }) => id !== item.id) })} />
+                      )}
+                      </Box>
                     );
                   })}
+                  {editChecklist && editable && open && (
+                    <>
+                      <Text style={mobileUI.filterLabel}>New acceptance criterion</Text>
+                      <TextInput style={ui.input} accessibilityLabel="New acceptance criterion"
+                        maxLength={500} editable={!busy && !staleDraft} value={criterion}
+                        onChangeText={setCriterion} />
+                      <Action title="Add criterion" disabled={busy || staleDraft || !criterion.trim() ||
+                        (draft?.checklist ?? task.checklist ?? []).length >= 100} onPress={() => {
+                          edit(task, { checklist: [...(draft?.checklist ?? task.checklist ?? []),
+                            { id: businessKey(), text: criterion.trim(), done: false }] });
+                          setCriterion("");
+                        }} />
+                    </>
+                  )}
+                </Surface>
+              )}
+              {editable && open && w.work && (
+                <Surface>
+                  <Action
+                    title={showSettings ? "Hide ownership and repeat settings" : "Edit ownership and repeat settings"}
+                    expanded={showSettings}
+                    onPress={() => setShowSettings((value) => !value)}
+                  />
+                  {showSettings && (
+                    <TaskSettingsFields task={task} work={w.work} draft={draft}
+                      disabled={busy || staleDraft} onChange={(change) => edit(task, change)} />
+                  )}
+                  <Action title="Review deadline change" disabled={busy || !!draft}
+                    onPress={() => setExecution("schedule")} />
                 </Surface>
               )}
               {editable && open && draft && (
@@ -632,19 +818,20 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                   />
                   <Action
                     title={
-                      task.requiresApproval ? "Submit for review" : "Complete task"
+                      approvalRequired ? "Submit for review" : "Complete task"
                     }
                     primary
                     disabled={
                       busy ||
                       staleDraft ||
+                      !!draftError ||
                       task.status === "in_review" ||
                       !(draft?.title ?? task.title).trim()
                     }
                     onPress={() =>
                       actOnTask(task, {
                         ...authoredChange(task),
-                        status: task.requiresApproval ? "in_review" : "done",
+                        status: approvalRequired ? "in_review" : "done",
                       })
                     }
                   />
