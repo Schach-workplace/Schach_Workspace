@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -305,13 +307,21 @@ func TestCommunicationPushSendsAfterCommit(t *testing.T) {
 
 type probingMediaStore struct {
 	MediaStore
-	probe  func() error
-	probes []error
+	probe     func() error
+	probes    []error
+	openErr   map[string]error  // injected store failure per key
+	openBytes map[string][]byte // injected (changed) bytes per key
 }
 
 func (p *probingMediaStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
 	if p.probe != nil {
 		p.probes = append(p.probes, p.probe())
+	}
+	if e := p.openErr[key]; e != nil {
+		return nil, e
+	}
+	if b, ok := p.openBytes[key]; ok {
+		return io.NopCloser(bytes.NewReader(b)), nil
 	}
 	return p.MediaStore.Open(ctx, key)
 }
@@ -524,13 +534,108 @@ func TestConversionEvidenceReadsMediaOutsideTransaction(t *testing.T) {
 	// be read before the transaction, are refused rather than bound.
 	var row CommunicationMedia
 	f.db.First(&row, "id=?", mid)
-	if _, e := evidenceBytes(map[string][]byte{mid: []byte("%PDF-1.4\nchanged\n%%EOF\n")}, row); e == nil {
+	if _, e := evidenceBytes(map[string]evidenceRead{mid: {data: []byte("%PDF-1.4\nchanged\n%%EOF\n")}}, row); e == nil {
 		t.Fatal("changed evidence bytes accepted")
 	}
-	if _, e := evidenceBytes(map[string][]byte{}, row); e == nil {
+	if _, e := evidenceBytes(map[string]evidenceRead{}, row); e == nil {
 		t.Fatal("unread evidence accepted")
 	}
-	if data, e := evidenceBytes(map[string][]byte{mid: content}, row); e != nil || !bytes.Equal(data, content) {
+	if data, e := evidenceBytes(map[string]evidenceRead{mid: {data: content}}, row); e != nil || !bytes.Equal(data, content) {
 		t.Fatal("matching evidence refused", e)
+	}
+}
+
+// Evidence read failures keep their meaning: a missing object is 410, a store
+// failure is a logged, retryable 503 and bytes that changed since upload are
+// 409 with an accurate code. A transient failure must never read as "gone".
+func TestConversionEvidenceReadFailuresAreClassified(t *testing.T) {
+	f := newFinanceFixture(t)
+	conv := newConversation(t, f.s, f.cookie, f.cid, []string{f.uid}, "group")
+	allowPublication(t, f.s, f.cookie, f.cid, conv)
+	files, e := NewFileMediaStore(t.TempDir())
+	if e != nil {
+		t.Fatal(e)
+	}
+	store := &probingMediaStore{MediaStore: files, openErr: map[string]error{}, openBytes: map[string][]byte{}}
+	f.s.opts.MediaStore = store
+	f.s.opts.MediaScanner = cleanTestScanner{}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	root := f.base() + "/conversations/" + conv
+	convert := func(name string, prepare func(mid string)) (int, map[string]any, string) {
+		content := []byte("%PDF-1.4\n" + name + "\n%%EOF\n")
+		mid := uploadCleanTestMedia(t, f.s, f.cookie, f.cid, conv, name+".pdf", content)
+		st, b, w := req(t, f.s, "POST", root+"/messages", map[string]any{"clientMessageId": "evidence-" + name, "body": "Evidence " + name, "mediaIds": []string{mid}}, f.cookie)
+		if st != 200 {
+			t.Fatal(st, w.Body.String())
+		}
+		prepare(mid)
+		input := conversionInput(b["message"].(map[string]any), taskBody(f.uid), "evidence-"+name)
+		input["publication"] = map[string]any{"excerpt": "", "attachmentIds": []string{mid}}
+		st, out, _ := req(t, f.s, "POST", root+"/task-conversions", input, f.cookie)
+		return st, out, mid
+	}
+	if st, out, _ := convert("missing", func(mid string) { _ = files.Delete(t.Context(), mid) }); st != 410 || apiCode(out) != "media_unavailable" {
+		t.Fatal("missing evidence object", st, out)
+	}
+	st, out, mid := convert("flaky", func(mid string) { store.openErr[mid] = errors.New("store timeout at /private/path") })
+	if st != 503 || apiCode(out) != "media_store_unavailable" {
+		t.Fatal("transient store failure must be retryable", st, out)
+	}
+	if line := logs.String(); !strings.Contains(line, mid) || strings.Contains(line, "/private/path") {
+		t.Fatal("store failure must be logged with ids only", line)
+	}
+	if st, out, _ := convert("changed", func(mid string) { store.openBytes[mid] = []byte("%PDF-1.4\ntampered after upload\n%%EOF\n") }); st != 409 || apiCode(out) != "media_changed" {
+		t.Fatal("changed evidence bytes", st, out)
+	}
+	var tasks int64
+	f.db.Model(&Attachment{}).Count(&tasks)
+	if tasks != 0 {
+		t.Fatal("refused evidence was bound", tasks)
+	}
+}
+
+func apiCode(out map[string]any) string {
+	if e, ok := out["error"].(map[string]any); ok {
+		code, _ := e["code"].(string)
+		return code
+	}
+	return ""
+}
+
+type leaseProbeSender struct {
+	db     *gorm.DB
+	leases []time.Time
+}
+
+func (p *leaseProbeSender) Send(_ context.Context, device CommunicationDevice, _ PushHint) error {
+	var job CommunicationPush
+	p.db.First(&job, "device_id=?", device.ID)
+	if job.LeaseUntil != nil {
+		p.leases = append(p.leases, *job.LeaseUntil)
+	}
+	return nil
+}
+
+// A long batch must not let a claimed intent's lease lapse before its send:
+// the lease is renewed right before each provider call.
+func TestCommunicationPushRenewsLeaseBeforeEachSend(t *testing.T) {
+	s, c, cid, owner, uid, mc := conversationFixture(t)
+	id := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Lease", "pushProvider": "fcm", "pushToken": "lease-token"}, mc)
+	sendMessage(t, s, c, cid, id, "lease-probe", "private")
+	if _, e := s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+		t.Fatal(e)
+	}
+	probe := &leaseProbeSender{db: s.db}
+	s.opts.PushSender = probe
+	// The batch clock started 55 s ago: the claim lease has 5 s left.
+	if sent, e := s.RunCommunicationPush(t.Context(), time.Now().Add(-55*time.Second)); e != nil || sent != 1 {
+		t.Fatal(sent, e)
+	}
+	if len(probe.leases) != 1 || time.Until(probe.leases[0]) < communicationPushSendTimeout+10*time.Second {
+		t.Fatal("lease would lapse during the provider call", probe.leases)
 	}
 }

@@ -148,13 +148,31 @@ func eligibleCommunicationMedia(tx *gorm.DB, a *conversationScope, id string) (C
 	}
 	return m, nil
 }
+
+// evidenceRead is the outcome of reading one evidence file before the
+// conversion transaction: its bytes, or the classified failure.
+type evidenceRead struct {
+	data []byte
+	err  error
+}
+
+func mediaStoreUnavailable() error {
+	return &apiError{503, "media_store_unavailable", "Selected evidence could not be read right now. Retry the conversion.", nil}
+}
+
+func mediaChanged() error {
+	return &apiError{409, "media_changed", "A selected evidence file no longer matches its upload. Ask the sender to share it again.", nil}
+}
+
 // prefetchEvidenceMedia reads selected evidence bytes before a conversion
 // transaction opens, so storage IO never runs inside it (T013.04). Bytes are
 // read only for files the actor can currently see in a read snapshot; the
 // conversion transaction re-authorizes and binds a copy only if it still
-// matches the row's recorded size and SHA-256 (evidenceBytes).
-func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string][]byte {
-	out := map[string][]byte{}
+// matches the row's recorded size and SHA-256 (evidenceBytes). A missing
+// object is reported as gone (410); any other store failure is logged with
+// ids only and stays retryable (503).
+func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string]evidenceRead {
+	out := map[string]evidenceRead{}
 	if len(ids) == 0 || len(ids) > 10 || s.opts.MediaStore == nil {
 		return out
 	}
@@ -172,29 +190,41 @@ func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string
 	}
 	for _, m := range visible {
 		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
-		if e != nil {
+		if e == nil {
+			var data []byte
+			data, e = io.ReadAll(io.LimitReader(reader, maxUpload+1))
+			_ = reader.Close()
+			if e == nil {
+				out[m.ID] = evidenceRead{data: data}
+				continue
+			}
+		}
+		if errors.Is(e, fs.ErrNotExist) {
+			out[m.ID] = evidenceRead{err: mediaUnavailable()}
 			continue
 		}
-		data, e := io.ReadAll(io.LimitReader(reader, maxUpload+1))
-		_ = reader.Close()
-		if e == nil {
-			out[m.ID] = data
-		}
+		slog.Error("conversion evidence read failed", "company", m.CompanyID, "conversation", m.ConversationID, "media", m.ID)
+		out[m.ID] = evidenceRead{err: mediaStoreUnavailable()}
 	}
 	return out
 }
 
 // evidenceBytes returns the prefetched copy of an authorized media row.
-func evidenceBytes(prefetched map[string][]byte, media CommunicationMedia) ([]byte, error) {
-	data, ok := prefetched[media.ID]
+func evidenceBytes(prefetched map[string]evidenceRead, media CommunicationMedia) ([]byte, error) {
+	read, ok := prefetched[media.ID]
 	if !ok {
-		return nil, mediaUnavailable()
+		// Visible to the transaction but not to the earlier snapshot (a
+		// concurrent change): nothing was read, so the request is retryable.
+		return nil, mediaStoreUnavailable()
 	}
-	sum := sha256.Sum256(data)
-	if int64(len(data)) != media.Size || hex.EncodeToString(sum[:]) != media.SHA256 {
-		return nil, conflict()
+	if read.err != nil {
+		return nil, read.err
 	}
-	return data, nil
+	sum := sha256.Sum256(read.data)
+	if int64(len(read.data)) != media.Size || hex.EncodeToString(sum[:]) != media.SHA256 {
+		return nil, mediaChanged()
+	}
+	return read.data, nil
 }
 func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 	if s.opts.MediaStore == nil {
