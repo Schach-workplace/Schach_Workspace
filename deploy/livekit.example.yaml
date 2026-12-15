@@ -9,5 +9,11 @@ rtc:
   use_external_ip: true
 keys:
   replace-with-private-api-key: replace-with-a-random-secret-of-at-least-32-characters
+# Signed room/participant events let Schach close answered calls everyone left
+# (reconnect grace, then a provider occupancy check). Keep this URL private.
+webhook:
+  api_key: replace-with-private-api-key
+  urls:
+    - http://app:8080/api/internal/connect/livekit/webhook
 logging:
   level: warn
