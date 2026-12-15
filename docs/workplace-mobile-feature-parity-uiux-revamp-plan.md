@@ -40,7 +40,7 @@ The denominator uses user outcomes, grouping related controls and alternative tr
 | Check | Reconciled position | Record |
 | --- | --- | --- |
 | Inventory | 22 modules reviewed. 144 unique IDs with the same classifications on both OSes. 40 direct screens, four embedded surfaces and nine proposals. The 264 registered APIs at b027dac are now 265 with the added Inbox endpoint | [Features](workplace-mobile-audit/parity.md) · [Screens](workplace-mobile-audit/screens.md) · [API reconciliation](workplace-mobile-audit/routes.md#m01-reconciliation) |
-| Work | 41 tasks across ten milestones. 0 completed, 26 in progress, 1 blocked, 14 pending. Of 82 subtasks, 28 are in progress, 2 blocked and 52 pending. All dependencies resolve without a cycle | [Task register](workplace-mobile-audit/tasks.md#m01) |
+| Work | 41 tasks across ten milestones. 0 completed, 28 in progress, 1 blocked, 12 pending. Of 82 subtasks, 30 are in progress, 2 blocked and 50 pending. All dependencies resolve without a cycle | [Task register](workplace-mobile-audit/tasks.md#m01) |
 | Cases | 288 M05 cases plus 38 base cases for the other 19 tasks, 46 events, 20 device conditions and ten accessibility probes = 402 unique definitions. Four M01 cases blocked, 398 not run. No pass or fail assigned from supporting tests | [Actual results](workplace-mobile-audit/cases.md#m01-t01) |
 | Website | The final two-worker run passed 527/527 at five seconds. The earlier default-worker run passed 502/527. The controlled run establishes a candidate baseline. Repeat on the matched CI runner before closing the standard gate | [Per-file comparison](workplace-mobile-audit/reverification.md#m01-website-baseline) |
 | Test environment | Six synthetic role sessions checked against an isolated local Go server. Mobile lint, typecheck, 11 flow syntax checks and both development exports passed. Signed device behavior remains unverified | [Staging and roles](workplace-mobile-audit/assurance.md#m01-test-environment) · [Device status](workplace-mobile-audit/gates.md#m01-device-status) · [Provider boundaries](workplace-mobile-audit/events.md#m01-provider-boundary) |
@@ -146,6 +146,10 @@ The isolated Moto run opened Inbox page two and applied Mark all read after a ne
 ### Company settings website follow-up
 
 In the isolated browser fixture, the Founder created and edited a company, confirmed the edit after reload, and uploaded and removed a PNG logo. Company settings and personal settings showed separate controls. A member in a separate session had no company administration actions and could not see the new company. The Founder session remained signed in. Native peers, locked financial fields and automation acceptance remain open. [Browser evidence](workplace-mobile-audit/gates.md#company-settings-website-follow-up)
+
+### Selected message export and mentor review
+
+Mobile now lets conversation owners select eligible loaded messages, enter a purpose and confirm the independent copy before opening the system share sheet. The server checks the reviewed revisions and reuses the audit on retry. The existing website export still downloaded its authorized page in the browser fixture. A separate three-role website check confirmed that a mentor could publish feedback, the employee could reopen it, and an unassigned executive could not see the plan. Keep both M05 packages in progress until the native and recovery cases pass. [Test evidence](workplace-mobile-audit/gates.md#message-export-and-mentor-review-follow-up)
 
 ## Evidence and method
 
@@ -294,7 +298,7 @@ Arrows show which milestones supply prerequisites. Some tasks can run in paralle
 | M02 | 2 | 0 | 2 | 0 | 0 | 0% | 4 planned |
 | M03 | 2 | 0 | 0 | 2 | 0 | 0% | 4 planned |
 | M04 | 2 | 0 | 2 | 0 | 0 | 0% | 4 planned |
-| M05 | 22 | 0 | 18 | 4 | 0 | 0% | 288 planned |
+| M05 | 22 | 0 | 20 | 2 | 0 | 0% | 288 planned |
 | M06 | 4 | 0 | 2 | 2 | 0 | 0% | 74 planned |
 | M07 | 1 | 0 | 0 | 1 | 0 | 0% | 12 planned |
 | M08 | 2 | 0 | 1 | 1 | 0 | 0% | 4 planned |

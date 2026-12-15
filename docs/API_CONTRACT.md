@@ -146,6 +146,8 @@ POST `/conversations/:id/expense-conversions/preview` and `/expense-conversions`
 
 GET `/communication/briefing` returns current visible work state counts/open intake age. It does not query private DM bodies or score employees. POST `/conversations/:id/exports` is owner-only, requires selected policy, current version, `messageIds`, `purpose` and `acknowledgedIndependentCopy:true`; returns current projected messages with a private audit ID. It excludes historical revisions/media bytes and cannot recall copies.
 
+Clients may include a `retryKey` of up to 100 characters and a `messageRevisions` object mapping every reviewed message ID to its revision. The server rechecks current ownership, policy, visibility and the reviewed revisions on every request. A repeated attempt with the same scope and selection returns the existing audit ID and timestamp. A changed selection, purpose or message revision returns a conflict. Requests without a retry key retain the original contract.
+
 ### Media and calls
 
 POST `/conversations/:id/media` reserves `{clientUploadId,fileName,size,sha256}` with durable payload-bound retry. POST `/:media/upload` sends bounded raw bytes; POST `/:media/finalize` verifies size/hash/type and successful scan. GET `/:media/download` rechecks current membership/history and expiry. Unscanned files are unavailable. Default chat maximum is 25 MiB; selected work/receipt copies retain 10 MiB. No public static or signed-URL bypass is used.

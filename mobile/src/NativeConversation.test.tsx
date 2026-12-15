@@ -19,6 +19,9 @@ import NativeConversation from "./NativeConversation";
 vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => createElement("div", {}, children),
 }));
+vi.mock("./MobileUI", () => ({
+  StatusNotice: ({ children }: { children: ReactNode }) => createElement("div", {}, children),
+}));
 vi.mock("./IntelligenceLauncher", () => ({ IntelligenceSheet: () => null }));
 vi.mock("./CallRuntime", () => ({ startChatCall: vi.fn(), supportsNativeCalls: () => true }));
 vi.mock("react-native-safe-area-context", () => ({
@@ -39,14 +42,24 @@ const state = vi.hoisted(() => ({
   posts: [] as unknown[],
   loseFirstPost: true,
   metadataGate: null as Promise<void> | null,
+  exportAllowed: false,
+  exportRequests: [] as unknown[],
+  exportGate: null as Promise<void> | null,
+  share: vi.fn(),
   w: {} as any,
 }));
+vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
 vi.mock("./client", () => ({
   NativeApiError: class extends Error {},
   client: {
     endpoint: "https://fixture.test",
     requestThread: vi.fn((path: string) => state.thread(path)),
     request: vi.fn(async (_path: string, method = "GET", body?: unknown) => {
+      if (method === "POST" && _path.endsWith("/exports")) {
+        state.exportRequests.push(body);
+        if (state.exportGate) await state.exportGate;
+        return { messages: [{ id: "first" }], auditId: "audit" };
+      }
       if (method === "POST" && _path.endsWith("/messages")) {
         state.posts.push(body);
         if (state.loseFirstPost && state.posts.length === 1)
@@ -75,9 +88,9 @@ vi.mock("./client", () => ({
           public: false,
           archived: false,
           version: 1,
-          forwarding: "deny",
+          forwarding: state.exportAllowed ? "selected" : "deny",
         },
-        members: [{ userId: "person", role: "member", epoch: 1 }],
+        members: [{ userId: "person", role: state.exportAllowed ? "owner" : "member", epoch: 1 }],
       };
     }),
   },
@@ -121,14 +134,16 @@ vi.mock("./ConnectUI", () => ({
     title,
     onPress,
     disabled,
+    busy,
   }: {
     title: string;
     onPress: () => void;
     disabled?: boolean;
-  }) => createElement("button", { onClick: onPress, disabled }, title),
+    busy?: boolean;
+  }) => createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
   PersonAvatar: () => null,
-  Sheet: ({ children, title }: { children: ReactNode; title: string }) =>
-    createElement("section", { "aria-label": title }, children),
+  Sheet: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) =>
+    createElement("section", { "aria-label": title }, children, footer),
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
@@ -136,7 +151,7 @@ vi.mock("react-native", () => ({
   useWindowDimensions: () => ({ width: 320, height: 640 }),
   Keyboard: { metrics: () => undefined, addListener: () => ({ remove() {} }) },
   FlatList: forwardRef(function List(props: any, ref) {
-    const { data, renderItem, ListFooterComponent } = props;
+    const { data, renderItem, ListHeaderComponent, ListFooterComponent } = props;
     useLayoutEffect(() => {
       state.list = props;
     });
@@ -151,6 +166,7 @@ vi.mock("react-native", () => ({
     return createElement(
       "div",
       {},
+      ListHeaderComponent,
       ...data.map((item: any, index: number) =>
         props.CellRendererComponent
           ? createElement(
@@ -186,13 +202,17 @@ vi.mock("react-native", () => ({
     children,
     onPress,
     accessibilityLabel,
+    accessibilityRole,
+    disabled,
   }: {
     children: ReactNode;
     onPress?: () => void;
     accessibilityLabel?: string;
+    accessibilityRole?: string;
+    disabled?: boolean;
   }) => createElement(
     "button",
-    { onClick: onPress, "aria-label": accessibilityLabel },
+    { onClick: onPress, "aria-label": accessibilityLabel, role: accessibilityRole, disabled },
     children,
   ),
   KeyboardAvoidingView: ({ children }: { children: ReactNode }) =>
@@ -234,6 +254,10 @@ beforeEach(() => {
   state.posts = [];
   state.loseFirstPost = true;
   state.metadataGate = null;
+  state.exportAllowed = false;
+  state.exportRequests = [];
+  state.exportGate = null;
+  state.share.mockReset();
   state.rows = [];
   state.olderRows = [];
   state.olderReads = 0;
@@ -263,7 +287,46 @@ it("keeps conversation tools available without an in-content Back button", async
   expect(container.textContent).not.toContain("Details");
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Conversation menu"]')!.click());
   expect(container.textContent).toContain("Details");
+  expect(container.textContent).not.toContain("Export messages");
   expect([...container.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
+});
+
+it("exports only reviewed messages and keeps the same retry key after a share failure", async () => {
+  state.exportAllowed = true;
+  state.rows = ["first", "second"].map((id, index) => ({
+    id, body: `Export fixture ${id}`, sequence: index + 1, revision: 2, conversationId: "chat",
+    senderId: "person", createdAt: "2026-12-15T08:00:00Z", mediaIds: [],
+  }));
+  state.share.mockRejectedValueOnce(Error("Sharing could not open")).mockResolvedValueOnce(undefined);
+  await act(async () => root.render(<NativeConversation />));
+  const tap = (label: string) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button"))
+      .find((node) => node.getAttribute("aria-label")?.includes(label) || node.textContent === label);
+    expect(button, label).toBeDefined();
+    button!.click();
+  });
+  await tap("Conversation menu");
+  await tap("Export messages");
+  const submit = [...container.querySelectorAll("button")]
+    .find((button) => button.textContent === "Export selected messages");
+  expect(submit?.disabled).toBe(true);
+  await tap("Export fixture first");
+  const purpose = container.querySelector<HTMLTextAreaElement>('[aria-label="Export purpose"]')!;
+  await act(async () => {
+    purpose.value = "Reviewed copy";
+    purpose.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await tap("I understand this creates an independent copy");
+  await tap("Export selected messages");
+  expect(state.exportRequests).toEqual([expect.objectContaining({
+    messageIds: ["first"], messageRevisions: { first: 2 }, expectedPolicyVersion: 1,
+    purpose: "Reviewed copy", acknowledgedIndependentCopy: true, retryKey: expect.any(String),
+  })]);
+  expect(container.textContent).toContain("Sharing could not open");
+  await tap("Retry export");
+  expect(state.exportRequests[1]).toEqual(state.exportRequests[0]);
+  expect(state.share).toHaveBeenCalledTimes(2);
+  expect(container.querySelector('[aria-label="Export messages"]')).toBeNull();
 });
 it("keeps the same pending message across a recoverable polling outage", async () => {
   await act(async () => root.render(createElement(NativeConversation)));

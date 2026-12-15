@@ -302,17 +302,17 @@ Goals · P1 · M · **In Progress** · Depends on M04-T02
 
 ### M05-T11 · Separate private plans from mentor review
 
-Growth · P1 · M · **Not Started** · Depends on M04-T02
+Growth · P1 · M · **In Progress** · Depends on M04-T02
 
 - Scope — [GAP-062](parity.md#gap-062), [GAP-063](parity.md#gap-063), [GAP-064](parity.md#gap-064)
-- Today — Both client paths are present in source. Cross-client state and failure handling remain unverified.
+- Today — The isolated website verified mentor feedback and employee access with an unassigned executive excluded. Native and recovery handoffs remain open. [Evidence](gates.md#message-export-and-mentor-review-follow-up)
 - Target and acceptance — All listed outcomes in Growth match their row expectations and the negative cases leave no unauthorized change.
 - Technical entry — [frontend/src/components/GrowthHub.tsx:38](../../frontend/src/components/GrowthHub.tsx#L38) · [mobile/src/GrowthScreen.tsx:51](../../mobile/src/GrowthScreen.tsx#L51) · [R167](routes.md#r167) [R168](routes.md#r168) [R169](routes.md#r169) · [backend/platform/development_models.go:15](../../backend/platform/development_models.go#L15). Follow row links for remaining sources.
 - Backend — Keep existing scoped contracts. Compare version and actor before applying. Follow API IDs on every linked row.
 - Android — Android Back, 48 dp and TalkBack on /growth. iOS — VoiceOver, adaptive sheets, safe areas and 48 pt on /growth.
 - Website — preserve #goals and repeat the corresponding role and stale-data path.
 - Risk — Incorrect DevelopmentPlan scope, state or audience after handoff. Done requires the common gate above and [cases](cases.md#m05-t11) TC-M05-T11-001 through TC-M05-T11-006.
-- M05-T11-ST01 · Not Started · Trace Capabilities and plans through Mentor review with participant or mentor. Apply the listed gap actions in /growth and its children. Preserve working actions..
+- M05-T11-ST01 · In Progress · Trace Capabilities and plans through Mentor review with participant or mentor. Apply the listed gap actions in /growth and its children. Preserve working actions.
 - M05-T11-ST02 · Not Started · Compare the DevelopmentPlan projection with #goals after a retry, scope change and return through the detail route. Record a native reader trace..
 
 ### M05-T12 · Make approved guidance easy to distinguish
@@ -415,17 +415,17 @@ Connect · P0 · L · **In Progress** · Depends on M04-T02
 
 ### M05-T18 · Keep long chats and shared media usable
 
-Messaging · P0 · L · **Not Started** · Depends on M04-T02,M05-T17
+Messaging · P0 · L · **In Progress** · Depends on M04-T02,M05-T17
 
 - Scope — [GAP-101](parity.md#gap-101), [GAP-102](parity.md#gap-102), [GAP-103](parity.md#gap-103), [GAP-104](parity.md#gap-104), [GAP-105](parity.md#gap-105), [GAP-106](parity.md#gap-106), [GAP-107](parity.md#gap-107), [GAP-108](parity.md#gap-108), [GAP-109](parity.md#gap-109), [GAP-110](parity.md#gap-110)
-- Today — No native conversation export call found. Add an audited selection and secure share flow
+- Today — Native selected export has an owner-only entry, purpose and independent-copy review. The endpoint verifies reviewed revisions and reuses an audit record on retry. Website legacy download passed. [Evidence](gates.md#message-export-and-mentor-review-follow-up)
 - Target and acceptance — All listed outcomes in Messaging match their row expectations and the negative cases leave no unauthorized change.
 - Technical entry — [frontend/src/communication/Connect.tsx:164](../../frontend/src/communication/Connect.tsx#L164) · [mobile/src/NativeConversation.tsx:66](../../mobile/src/NativeConversation.tsx#L66) · [R063](routes.md#r063) [R064](routes.md#r064) [R066](routes.md#r066) [R068](routes.md#r068) · [backend/platform/messages.go:14](../../backend/platform/messages.go#L14). Follow row links for remaining sources.
 - Backend — Keep existing scoped contracts. Compare version and actor before applying. Follow API IDs on every linked row.
 - Android — Android Back, 48 dp and TalkBack on /chat/[id]. iOS — VoiceOver, adaptive sheets, safe areas and 48 pt on /chat/[id].
 - Website — preserve #connect and repeat the corresponding role and stale-data path.
 - Risk — Incorrect Message scope, state or audience after handoff. Done requires the common gate above and [cases](cases.md#m05-t18) TC-M05-T18-001 through TC-M05-T18-020.
-- M05-T18-ST01 · Not Started · Trace Latest and history sync through Selected message export with conversation participant. Apply the listed gap actions in /chat/[id] and its children. Preserve working actions..
+- M05-T18-ST01 · In Progress · Trace Latest and history sync through Selected message export with conversation participant. Apply the listed gap actions in /chat/[id] and its children. Preserve working actions.
 - M05-T18-ST02 · Not Started · Compare the Message projection with #connect after a retry, scope change and return through the detail route. Record a native reader trace..
 
 ### M05-T19 · Show the audience before publishing private content
@@ -691,14 +691,14 @@ Inbox · P0 · L · **Not Started** · Depends on M10-T01
 | M05-T08 | Connect agenda, capacity and schedule review | P0 | M04-T02,M05-T06 | In Progress | TC-M05-T08-001…010 |
 | M05-T09 | Unify team request triage | P0 | M04-T02,M05-T06 | In Progress | TC-M05-T09-001…006 |
 | M05-T10 | Clarify goals, measurement and reminders | P1 | M04-T02 | In Progress | TC-M05-T10-001…008 |
-| M05-T11 | Separate private plans from mentor review | P1 | M04-T02 | Not Started | TC-M05-T11-001…006 |
+| M05-T11 | Separate private plans from mentor review | P1 | M04-T02 | In Progress | TC-M05-T11-001…006 |
 | M05-T12 | Make approved guidance easy to distinguish | P1 | M04-T02 | In Progress | TC-M05-T12-001…006 |
 | M05-T13 | Close expense lifecycle gaps | P0 | M04-T02 | In Progress | TC-M05-T13-001…018 |
 | M05-T14 | Explain spending limits and exports | P0 | M04-T02,M05-T13 | In Progress | TC-M05-T14-001…016 |
 | M05-T15 | Protect private intake through reconciliation | P0 | M04-T02,M05-T13 | In Progress | TC-M05-T15-001…014 |
 | M05-T16 | Make report scope and delivery explicit | P0 | M04-T02,M05-T06 | In Progress | TC-M05-T16-001…016 |
 | M05-T17 | Unify conversations, search and moderation | P0 | M04-T02 | In Progress | TC-M05-T17-001…012 |
-| M05-T18 | Keep long chats and shared media usable | P0 | M04-T02,M05-T17 | Not Started | TC-M05-T18-001…020 |
+| M05-T18 | Keep long chats and shared media usable | P0 | M04-T02,M05-T17 | In Progress | TC-M05-T18-001…020 |
 | M05-T19 | Show the audience before publishing private content | P0 | M04-T02,M05-T18,M05-T06,M05-T13 | In Progress | TC-M05-T19-001…014 |
 | M05-T20 | Deliver accessible call controls and reliable return | P0 | M04-T02,M05-T18 | Not Started | TC-M05-T20-001…010 |
 | M05-T21 | Preserve source authorization and human confirmation | P0 | M04-T02,M05-T06 | Not Started | TC-M05-T21-001…010 |

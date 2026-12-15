@@ -48,6 +48,7 @@ import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
+import ConversationExport from "./ConversationExport";
 import { copy as copyStyle } from "./copy";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
@@ -75,6 +76,7 @@ function ConversationContent() {
   const [settings, setSettings] = useState(false);
   const [assistance, setAssistance] = useState(false);
   const [search, setSearch] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [publication, setPublication] = useState<Message | null>(null);
   const [conversion, setConversion] = useState<Message | null>(null);
   const [recordSource, setRecordSource] = useState<Message | null>(null);
@@ -227,6 +229,8 @@ function ConversationContent() {
     mine?.role === "viewer" ||
     !!conversation.archived ||
     !!conversation.postingBlocked;
+  const canExport = w.foreground && !disabled && mine?.role === "owner" &&
+    conversation?.forwarding === "selected";
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
     if (created) {
       const dependencies = [
@@ -676,6 +680,10 @@ function ConversationContent() {
                   pathname: "/ai-chat", params: { company: w.company },
                 }) },
                 { title: "Local assistance", open: () => setAssistance(true) },
+                ...(canExport ? [{
+                  title: "Export messages",
+                  open: () => setExporting(true),
+                }] : []),
               ]}
               disabled={disabled}
               onSearch={() => setSearch(true)}
@@ -686,6 +694,17 @@ function ConversationContent() {
             )}
           </Box>
         </Box>
+        {exporting && canExport && conversation && (
+          <ConversationExport
+            root={root}
+            version={conversation.version}
+            messages={messages}
+            timezone={w.work?.company?.timezone}
+            current={() => current() && known.current?.version === conversation.version &&
+              known.current?.role === "owner" && known.current?.epoch === mine?.epoch}
+            onClose={() => setExporting(false)}
+          />
+        )}
         {assistance && (
           <IntelligenceSheet
             onClose={() => setAssistance(false)}

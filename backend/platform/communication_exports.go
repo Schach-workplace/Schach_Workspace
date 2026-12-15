@@ -19,10 +19,12 @@ type CommunicationExportAudit struct {
 
 func (s *Server) exportSelectedCommunication(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
-		ExpectedPolicyVersion       int64    `json:"expectedPolicyVersion"`
-		MessageIDs                  []string `json:"messageIds"`
-		Purpose                     string   `json:"purpose"`
-		AcknowledgedIndependentCopy bool     `json:"acknowledgedIndependentCopy"`
+		ExpectedPolicyVersion       int64            `json:"expectedPolicyVersion"`
+		MessageIDs                  []string         `json:"messageIds"`
+		MessageRevisions            map[string]int64 `json:"messageRevisions"`
+		Purpose                     string           `json:"purpose"`
+		AcknowledgedIndependentCopy bool             `json:"acknowledgedIndependentCopy"`
+		RetryKey                    string           `json:"retryKey"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -30,8 +32,11 @@ func (s *Server) exportSelectedCommunication(w http.ResponseWriter, r *http.Requ
 	if len(input.MessageIDs) < 1 || len(input.MessageIDs) > 100 || !clean(input.Purpose, 1000) || !input.AcknowledgedIndependentCopy {
 		return invalid("Select 1–100 messages, a purpose and confirm the independent copy disclosure.")
 	}
+	if input.RetryKey != "" && (!clean(input.RetryKey, 100) || len(input.MessageRevisions) != len(input.MessageIDs)) {
+		return invalid("A retryable export requires the revision of each selected message.")
+	}
 	rows := []Message{}
-	auditID := ""
+	var audit CommunicationExportAudit
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if a.Role != "owner" || !a.canPost() || a.Conversation.Forwarding != "selected" {
 			return denied()
@@ -52,11 +57,29 @@ func (s *Server) exportSelectedCommunication(w http.ResponseWriter, r *http.Requ
 			if m.Removed {
 				return missing()
 			}
+			if input.RetryKey != "" && input.MessageRevisions[id] != m.Revision {
+				return conflict()
+			}
 			rows = append(rows, projectMessage(tx, a, m))
 		}
 		data, _ := json.Marshal(rows)
-		auditID = newID("export")
-		if e := tx.Create(&CommunicationExportAudit{ID: auditID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, ActorID: a.UserID, Purpose: input.Purpose, SelectionHash: hashToken(string(data)), CreatedAt: nowString()}).Error; e != nil {
+		selectionHash := hashToken(string(data))
+		auditID := newID("export")
+		if input.RetryKey != "" {
+			auditID = "export_" + payloadHash([]string{a.CompanyID, a.Conversation.ID, a.UserID, input.RetryKey})
+			e := tx.First(&audit, "id=?", auditID).Error
+			if e == nil {
+				if audit.SelectionHash != selectionHash || audit.Purpose != input.Purpose {
+					return conflict()
+				}
+				return nil
+			}
+			if e != gorm.ErrRecordNotFound {
+				return e
+			}
+		}
+		audit = CommunicationExportAudit{ID: auditID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, ActorID: a.UserID, Purpose: input.Purpose, SelectionHash: selectionHash, CreatedAt: nowString()}
+		if e := tx.Create(&audit).Error; e != nil {
 			return e
 		}
 		return appendCommunicationEvent(tx, a, "selected_content_exported", "", 0)
@@ -64,7 +87,7 @@ func (s *Server) exportSelectedCommunication(w http.ResponseWriter, r *http.Requ
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"auditId": auditID, "exportedAt": nowString(), "messages": rows, "notice": "This is an independent selected copy. It does not include media bytes, historical revisions or private content outside your current history window. Exported copies cannot be recalled by membership removal."})
+	return respond(w, 200, map[string]any{"auditId": audit.ID, "exportedAt": audit.CreatedAt, "messages": rows, "notice": "This is an independent selected copy. It does not include media bytes, historical revisions or private content outside your current history window. Exported copies cannot be recalled by membership removal."})
 }
 
 // Briefings consume explicitly published work only; private text is never queried.

@@ -87,3 +87,11 @@ This run covers an Android–website foreground handoff and keyboard paging. A s
 ## Company settings website follow-up
 
 15 December 2026 IST. Playwright used the same isolated server with separate synthetic Founder and Member browser sessions. The Founder created a fixture company, edited its industry and confirmed that the edit survived reload. Company details were available in Workspace settings and separate from the profile, password, MFA and devices in My account. PNG upload returned HTTP 200 and rendered in the company settings. Removing the logo restored the default mark. The member had no Edit details or Add company controls and did not see the fixture company. The Founder session remained active. The comparison did not attempt expired-session recovery, locked finance changes or automation execution. Native peers remain open.
+
+## Message export and mentor review follow-up
+
+15 December 2026 IST. A separate Go and SQLite fixture on loopback used fictional company accounts. The browser owner exported two messages through the existing website download flow. The response was HTTP 200, contained an audit ID and saved as `Schach-selected-messages.json`. SQLite showed one audit entry. The mobile integration test selected one of two messages, required the purpose and confirmation, and reused the same attempt after a failed share. Go regression verified one audit across replay, a conflict after a purpose change or source edit, and denial for an ordinary or revoked member.
+
+The native app passed lint, type checking and 664 automated tests across 94 files. Android and iOS Expo Go development bundles exported against the loopback fixture. The first Android launch rejected the bytecode bundle. A compatible JavaScript bundle was then built and prepared. The Moto locked before the share flow ran. The iOS runtime and full signed-device tests remain open.
+
+In three separate browser sessions, the assigned mentor published a review on a synthetic employee plan. The employee reopened the plan and saw the saved review. An unassigned CEO did not see that plan. Test accounts and authored notes were synthetic. Native authoring, mentor access removal and expired-session cases remain open.
