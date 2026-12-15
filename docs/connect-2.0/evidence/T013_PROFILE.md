@@ -14,10 +14,40 @@ except the "backend-time" column, which is samples × 10 ms.
 | Go | `golang:1.26` container (go1.26.12 linux/amd64), sharing the PG container's network namespace. Docker Desktop on Windows 11, 22 CPUs, 15.4 GiB. |
 | Host | Shared with sibling agents' builds; run B below overlapped heavier host load. |
 | Fixture | 1 company, 31 active members, all in one group room. 4 logged-in writers with registered push devices. Each test owns and drops a random schema. |
-| Base code | `7265f09` (branch base `1b93309` + harness only), exported with `git archive` and run with the same harness file. |
+| Base code | `7265f09` (branch base `1b93309` + harness only), exported with `git archive`, with its harness replaced by the current `communication_profile_test.go` (see "Reproducing the runs"). |
 | After code | `c2/t013` HEAD (harness `aa4704d`+, code changes `efa187b`…`2fe49aa`). |
 
-Command (both trees):
+### Reproducing the runs
+
+1. Start the database (any unique name; never reuse shared containers):
+
+   ```
+   docker run -d --rm --name c2-t013-pg -e POSTGRES_USER=test_operator -e POSTGRES_PASSWORD=<pw> \
+     -e POSTGRES_DB=schach_test postgres:18-alpine \
+     -c shared_preload_libraries=pg_stat_statements -c max_connections=200
+   docker exec c2-t013-pg psql -U test_operator -d schach_test -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+   ```
+
+2. **"Before" tree.** Export the base code (branch base plus the first harness commit) to a
+   scratch directory, then overwrite its harness with the current one so both trees run the
+   identical measurement code (the attribution and outbox-count lines were added after
+   `7265f09`):
+
+   ```
+   mkdir <scratch>/t013-base-src
+   git archive 7265f09 backend | tar -x -C <scratch>/t013-base-src
+   cp backend/platform/communication_profile_test.go <scratch>/t013-base-src/backend/platform/
+   ```
+
+   The export contains `backend/migrations`, which the PostgreSQL test schema setup reads.
+
+3. **"After" tree.** The `c2/t013` worktree itself.
+
+4. Run the command below once per tree, alternating base and after (A: base, after; B: base,
+   after), and nothing else on the database between runs. Remove the export and stop the
+   container afterwards (`docker stop c2-t013-pg`; `--rm` deletes it).
+
+Command (both trees, `<tree>` = the export or the worktree):
 
 ```
 docker run --rm --network container:c2-t013-pg -e CONNECT_PROFILE=1 \
