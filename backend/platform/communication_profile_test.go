@@ -293,7 +293,7 @@ func TestCommunicationHotPathProfile(t *testing.T) {
 		}
 	}()
 	// Lock-wait sampler: backends of this database waiting on a heavyweight lock.
-	waiting := map[string]int{}
+	waiting, blockers := map[string]int{}, map[string]int{}
 	samples, waitSamples := 0, 0
 	wg.Add(1)
 	go func() {
@@ -305,12 +305,15 @@ func TestCommunicationHotPathProfile(t *testing.T) {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				var rows []struct{ Query string }
-				f.db.Raw("SELECT left(regexp_replace(query,'\\s+',' ','g'),90) AS query FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid() AND wait_event_type='Lock'").Scan(&rows)
+				var rows []struct{ Query, Blocker string }
+				// The blocker's current (or, if idle in transaction, last) statement
+				// attributes the wait to the code path holding the lock.
+				f.db.Raw("SELECT left(regexp_replace(w.query,'\\s+',' ','g'),90) AS query, COALESCE((SELECT left(regexp_replace(b.query,'\\s+',' ','g'),70) FROM pg_stat_activity b WHERE b.pid=(pg_blocking_pids(w.pid))[1]),'') AS blocker FROM pg_stat_activity w WHERE w.datname=current_database() AND w.pid<>pg_backend_pid() AND w.wait_event_type='Lock'").Scan(&rows)
 				samples++
 				waitSamples += len(rows)
 				for _, r := range rows {
 					waiting[r.Query]++
+					blockers[r.Blocker]++
 				}
 			}
 		}
@@ -345,6 +348,17 @@ func TestCommunicationHotPathProfile(t *testing.T) {
 			break
 		}
 		t.Logf("  waiting %4d × %s", e.n, e.q)
+	}
+	top = top[:0]
+	for q, n := range blockers {
+		top = append(top, kv{q, n})
+	}
+	sort.Slice(top, func(i, j int) bool { return top[i].n > top[j].n })
+	for i, e := range top {
+		if i == 8 {
+			break
+		}
+		t.Logf("  blocked by %4d × %s", e.n, e.q)
 	}
 	t.Logf("stream hints received: %d; push sends: %d", hints.Load(), sender.sent.Load())
 	if statements {
