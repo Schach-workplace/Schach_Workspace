@@ -2,7 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
-import { ConversationHistory, authorizedSource } from './history';
+import {
+  ConversationHistory,
+  authorizedSource,
+  replayRecovery,
+  type HistoryCheckpoint,
+} from './history';
 import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
 import type { RealtimeHint } from '../../../shared/communication/realtime';
 import { acquireRealtime, type RealtimeLease } from './realtime';
@@ -10,7 +15,9 @@ import {
   clearConversationDrafts,
   clearDraftSources,
   readHistoryPosition,
+  readReplayCheckpoint,
   writeHistoryPosition,
+  writeReplayCheckpoint,
 } from './drafts';
 export function useCommunication(company: string, user: string, enabled = true) {
   const key = company + ':' + user;
@@ -110,6 +117,11 @@ export function useCommunication(company: string, user: string, enabled = true) 
     let socket: WebSocket | undefined;
     let reconnect: ReturnType<typeof setTimeout> | undefined;
     let overflow = false;
+    // T016.03: the room policy key the applied checkpoint is valid under.
+    let policy = '';
+    // One immediate re-snapshot after a replay rejection (T016.04); local to
+    // this effect run, so each room and remount gets its own.
+    let resnapshot = false;
     let lane: Promise<void> = Promise.resolve();
     let pending: Promise<void> | null = null;
     const active = () =>
@@ -174,6 +186,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
           setMessages([...h.messages]);
           setHasMore(h.hasMore);
         },
+        { resolveSources: true },
       );
       engine.current = h;
       return h;
@@ -207,6 +220,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
       const saved = readHistoryPosition(draftScope);
       if (saved?.policyKey && saved.policyKey !== policyKey) boundary();
       writeHistoryPosition(draftScope, { policyKey });
+      policy = policyKey;
       metaRef.current = meta;
       return meta;
     };
@@ -218,7 +232,9 @@ export function useCommunication(company: string, user: string, enabled = true) 
         let h = engine.current;
         if (!h) {
           h = create();
-          await h.bootstrap();
+          const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(draftScope, policy);
+          if (saved) await h.resume(saved);
+          else await h.bootstrap();
         } else {
           if (overflow) {
             await h.reconcileLoadedRange();
@@ -227,6 +243,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
           await h.sync();
         }
         if (!active()) return;
+        writeReplayCheckpoint(draftScope, policy, h.checkpoint());
+        resnapshot = false;
         setConversation(meta.conversation);
         setMembers(meta.members);
         setMessages([...h.messages]);
@@ -234,15 +252,38 @@ export function useCommunication(company: string, user: string, enabled = true) 
         setError('');
       } catch (e) {
         if (!active() || (e as Error).name === 'AbortError') return;
+        const recovery = replayRecovery(e);
+        if (recovery === 'snapshot') {
+          // Position only (expired, gap, too far behind, signature or key
+          // mismatch): the read was authorized, so drafts and the view stay.
+          // Drop the engine and checkpoint and load a fresh snapshot once.
+          engine.current?.dispose();
+          engine.current = null;
+          writeReplayCheckpoint(draftScope, policy, null);
+          if (!resnapshot) {
+            resnapshot = true;
+            setTimeout(() => void schedule(), 0);
+            return;
+          }
+          setError((e as Error).message);
+          return;
+        }
+        if (recovery === null) resnapshot = false;
         if (
           e instanceof ApiError &&
-          ([401, 403, 404].includes(e.status) ||
-            (e.status === 409 && e.code === 'refetch_required'))
+          ([401, 403, 404].includes(e.status) || recovery === 'boundary')
         ) {
           boundary();
           if ([401, 403, 404].includes(e.status)) {
             listGeneration.current++;
             setConversations((old) => old.filter((c) => c.id !== selected));
+          } else if (!resnapshot) {
+            // An authorization boundary (another user, session or company,
+            // rejoin, access or policy change): drafts and checkpoint are
+            // cleared; load a full authorized snapshot now.
+            resnapshot = true;
+            setTimeout(() => void schedule(), 0);
+            return;
           }
         }
         setError((e as Error).message);
@@ -365,6 +406,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
       engine.current?.dispose();
       engine.current = null;
       generation.current++;
+      // The one immediate re-snapshot belongs to this room and run only.
+      resnapshot = false;
     };
   }, [company, user, selected, enabled, key, foreground]);
   const command = async <T,>(path: string, body: unknown, method = 'POST'): Promise<T> => {

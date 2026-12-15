@@ -26,7 +26,7 @@ import {
 import { Platform, FlatList } from "react-native";
 import { Pressable, Text, Box } from "./GluestackUI";
 import { router, useLocalSearchParams } from "expo-router";
-import { client, NativeApiError } from "./client";
+import { client } from "./client";
 import { acquireRealtime, type RealtimeLease } from "./realtime";
 import type { RealtimeHint } from "../../shared/communication/realtime";
 import {
@@ -40,7 +40,12 @@ import { conversationName, SearchSheet } from "./ConnectList";
 import NativeComposer from "./NativeComposer";
 import ChatRecording from "./ChatRecording";
 import VoiceWaveforms from "./VoiceWaveforms";
-import { ConversationHistory, mergeMessages } from "./conversationSync";
+import {
+  ConversationHistory,
+  mergeMessages,
+  replayRecovery,
+  type HistoryCheckpoint,
+} from "./conversationSync";
 import {
   olderRepliesRevoked,
   threadFromPage,
@@ -55,6 +60,8 @@ import {
   readDraft,
   writeDraft,
   readHistoryPosition,
+  readReplayCheckpoint,
+  writeReplayCheckpoint,
   writeHistoryPosition,
 } from "./conversationDrafts";
 import Media, { AttachmentProgress } from "./Media";
@@ -160,6 +167,10 @@ function ConversationContent() {
   }
   const engine = useRef<ConversationHistory<Message> | null>(null);
   const historyLane = useRef<Promise<void> | null>(null);
+  // The room that already had its one immediate re-snapshot after a replay
+  // rejection (T016.04); "" when none. Reset on success, on any other
+  // failure, and when the room effect ends (room change or background).
+  const resnapshot = useRef("");
   const [olderBusy, setOlderBusy] = useState(false);
   const atBottom = useRef(false);
   const followLatest = useRef(!target);
@@ -374,11 +385,21 @@ function ConversationContent() {
           );
           if (restored) setReply(restored);
         },
+        { resolveSources: true },
       );
       engine.current = h;
-      await h.bootstrap();
+      // T016.03: resume from the applied checkpoint (memory only) when the
+      // room policy is unchanged; the server re-validates its cursor.
+      const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(
+        draftScope,
+        policyKey,
+      );
+      if (saved) await h.resume(saved);
+      else await h.bootstrap();
     } else await h.sync();
     if (!valid()) return;
+    writeReplayCheckpoint(draftScope, policyKey, h.checkpoint());
+    resnapshot.current = "";
     setConversation(meta.conversation);
     setMembers(meta.members);
     setError("");
@@ -401,18 +422,34 @@ function ConversationContent() {
   }
   function clear(e: Error) {
     if (!current()) return;
-    if (
-      e instanceof NativeApiError &&
-      e.status === 409 &&
-      e.code === "refetch_required"
-    ) {
-      clearConversationDrafts(w.company, w.session?.user.id ?? "", w.selected);
+    const recovery = replayRecovery(e);
+    const room = w.selected;
+    if (recovery === "snapshot") {
+      // Position only (expired, gap, too far behind, signature or key
+      // mismatch): the read was authorized, so drafts and the view stay.
+      engine.current?.dispose();
+      engine.current = null;
+      writeReplayCheckpoint(draftScope, "", null);
+      if (resnapshot.current !== room) {
+        resnapshot.current = room;
+        setTimeout(() => reload(), 0);
+        return;
+      }
+    } else if (recovery === "boundary") {
+      // An authorization boundary (another user, session or company,
+      // rejoin, access or policy change): clear, then snapshot now.
+      clearConversationDrafts(w.company, w.session?.user.id ?? "", room);
       engine.current?.dispose();
       engine.current = null;
       setConversation(null);
       setMessages([]);
       w.invalidatePrivateViews();
-    }
+      if (resnapshot.current !== room) {
+        resnapshot.current = room;
+        setTimeout(() => reload(), 0);
+        return;
+      }
+    } else resnapshot.current = "";
     setError(e.message);
   }
   const reload = useEffectEvent(() => void history().catch(clear));
@@ -517,6 +554,7 @@ function ConversationContent() {
       engine.current = null;
       historyLane.current = null;
       known.current = null;
+      resnapshot.current = "";
     };
   }, [root, w.foreground, w.selected, draftScope]);
   async function older() {

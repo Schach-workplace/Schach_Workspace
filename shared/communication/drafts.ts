@@ -66,6 +66,51 @@ export function writeHistoryPosition(
     },
   });
 }
+/**
+ * T016.03: applied replay checkpoints. Process memory only (like drafts and
+ * history positions; no platform persists conversation content to disk), keyed
+ * by server, company, user and room, valid only under the same room policy
+ * key, bounded in count and age, and cleared with drafts on logout, company
+ * switch, access denial and room boundaries.
+ */
+export const MAX_REPLAY_CHECKPOINTS = 20;
+export const REPLAY_CHECKPOINT_TTL_MS = 24 * 60 * 60 * 1000;
+const checkpoints = new Map<
+  string,
+  { scope: DraftScope; policyKey: string; value: unknown; savedAt: number }
+>();
+export function readReplayCheckpoint<T = unknown>(
+  scope: DraftScope,
+  policyKey: string,
+  now = Date.now(),
+): T | undefined {
+  const k = key(scope);
+  const entry = checkpoints.get(k);
+  if (!entry) return undefined;
+  if (
+    entry.policyKey !== policyKey ||
+    now - entry.savedAt > REPLAY_CHECKPOINT_TTL_MS ||
+    now < entry.savedAt
+  ) {
+    checkpoints.delete(k);
+    return undefined;
+  }
+  return entry.value as T;
+}
+/** Store the applied checkpoint; null removes it. */
+export function writeReplayCheckpoint(
+  scope: DraftScope,
+  policyKey: string,
+  value: unknown,
+  now = Date.now(),
+) {
+  const k = key(scope);
+  checkpoints.delete(k);
+  if (value === null || value === undefined) return;
+  checkpoints.set(k, { scope, policyKey, value, savedAt: now });
+  while (checkpoints.size > MAX_REPLAY_CHECKPOINTS)
+    checkpoints.delete(checkpoints.keys().next().value as string);
+}
 const matches = (
   scope: DraftScope,
   company: string,
@@ -99,11 +144,14 @@ export function clearDraft(scope: DraftScope) {
 export function clearAllDrafts() {
   entries.clear();
   positions.clear();
+  checkpoints.clear();
   notify();
 }
 export function clearCompanyDrafts(company: string, user: string) {
   for (const [k, v] of positions)
     if (matches(v.scope, company, user)) positions.delete(k);
+  for (const [k, v] of checkpoints)
+    if (matches(v.scope, company, user)) checkpoints.delete(k);
   for (const [k, v] of entries)
     if (v.scope.companyId === company && v.scope.userId === user)
       entries.delete(k);
@@ -122,6 +170,8 @@ export function clearConversationDrafts(
         v.value.anchorId === conversation)
     )
       positions.delete(k);
+  for (const [k, v] of checkpoints)
+    if (matches(v.scope, company, user, conversation)) checkpoints.delete(k);
   for (const [k, v] of entries)
     if (matches(v.scope, company, user, conversation)) entries.delete(k);
   notify();

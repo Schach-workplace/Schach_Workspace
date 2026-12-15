@@ -112,6 +112,8 @@ The frontend is served separately from this Encore API adapter. From `frontend/`
 
 Before production, replace the localhost origins in `api/config.cue` with the exact HTTPS origin, keep `SecureCookies: true` and `SeedDemo: false`, and set the initial account identity deliberately. Supply `BootstrapPassword` for the intended environment, for example with `encore secret set --type prod BootstrapPassword`. Production environment metadata, or `ENVIRONMENT=production`, enables the adapter's production checks. After initialization, rotate the stored bootstrap secret to an unused random value if retaining the declared secret; doing so does not change the existing user's password. Change that password through the application.
 
+The adapter reads `MFA_ENCRYPTION_KEY` and the chat replay key `CONNECT_REPLAY_CURSOR_KEY` from the process environment, not from CUE or Encore secrets. In production at least one of them must be present (at least 64 hex characters, `openssl rand -hex 32`, the same on every instance), or the adapter refuses to start (T016 upgrade note; see [Communication operations](COMMUNICATION_OPERATIONS.md#configuration-and-startup)). For a self-hosted image, pass it as a runtime environment variable from your secret store; on Encore Cloud, supply it through the environment's secret or environment-variable mechanism.
+
 Encore uses logical database `workspace` and migrations in `encore/api/migrations/`, which mirror the standalone SQL schema. Do not add GORM AutoMigrate to the production adapter.
 
 For a self-hosted image, Encore supports:

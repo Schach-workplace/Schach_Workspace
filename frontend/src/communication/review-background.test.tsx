@@ -57,7 +57,7 @@ it.each(['metadata', 'history', 'older', 'list', 'command'])(
       });
     }
     if (lane === 'history') {
-      env.hold = '/conversations/a/sync?cursor=e';
+      env.hold = '/conversations/a/sync?cursor=e&include=messages';
       act(() => {
         pending = result.current.refresh();
       });

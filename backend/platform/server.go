@@ -69,6 +69,15 @@ type Options struct {
 	PublicBaseURL string
 	// Realtime configures the v2 gateway and its optional broker (T015).
 	Realtime RealtimeOptions
+	// ReplayCursorKey signs replay cursors (T016; at least 32 bytes, the same
+	// on every replica). Empty: derived from MFAEncryptionKey, else random
+	// per process.
+	ReplayCursorKey []byte
+	// ReplayCursorTTL bounds the age of a replay cursor (default 24 h).
+	ReplayCursorTTL time.Duration
+	// Production marks a production deployment (ENVIRONMENT=production); it
+	// requires a configured replay key (T016).
+	Production bool
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -79,6 +88,8 @@ type Server struct {
 	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// replayKey signs communication replay cursors (T016).
+	replayKey []byte
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
@@ -227,6 +238,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 			// One active inference and at most one report proposal waiting for the shared budget.
 			s.reportQuestionAdmissions = make(chan struct{}, 2)
 		}
+	}
+	if err := s.initReplayKey(); err != nil {
+		return nil, err
 	}
 	s.realtime = newRealtimeGateway(s, opts.Realtime)
 	s.routes()
@@ -430,6 +444,11 @@ func (s *Server) writeError(w http.ResponseWriter, err error) {
 	data := map[string]any{"code": a.Code, "message": a.Message}
 	if len(a.Rows) > 0 {
 		data["rows"] = a.Rows
+	}
+	var rejection *replayRejection
+	if errors.As(err, &rejection) {
+		// T016: a definitive "load an authorized snapshot" answer.
+		data["reason"], data["snapshotRequired"] = rejection.Reason, true
 	}
 	_ = respond(w, a.Status, map[string]any{"error": data})
 }

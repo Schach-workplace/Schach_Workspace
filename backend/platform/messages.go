@@ -72,37 +72,77 @@ func scopedMessage(tx *gorm.DB, a *conversationScope, id string) (Message, error
 	return m, e
 }
 func projectMessage(tx *gorm.DB, a *conversationScope, m Message) Message {
-	if m.Removed {
-		m.Body = ""
-		m.ReplyToID = ""
-		m.MediaIDs = []string{}
-		m.Images = nil
-		m.Recordings = nil
-		m.MentionIDs = []string{}
-		m.MentionAll = false
-	}
-	if m.ReplyToID != "" {
-		parent, e := scopedMessage(tx, a, m.ReplyToID)
-		if e != nil || parent.Removed {
+	return projectMessages(tx, a, []Message{m})[0]
+}
+
+// projectMessages projects rows for the caller: a tombstone carries no
+// content, a reply keeps its parent only while the parent is visible to the
+// caller (history window) and not removed, and only clean or unavailable,
+// unexpired attachments of the message itself are inlined. Parents and
+// attachments are each read in one query for the whole batch (T016.01), so a
+// page costs a constant number of queries. Lookup errors fail closed (no
+// parent, no media).
+func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Message {
+	parentIDs, mediaOwners := []string{}, []string{}
+	for i := range rows {
+		m := &rows[i]
+		if m.Removed {
+			m.Body = ""
 			m.ReplyToID = ""
+			m.MediaIDs = []string{}
+			m.Images = nil
+			m.Recordings = nil
+			m.MentionIDs = []string{}
+			m.MentionAll = false
+		}
+		if m.ReplyToID != "" {
+			parentIDs = append(parentIDs, m.ReplyToID)
+		}
+		if len(m.MediaIDs) > 0 {
+			mediaOwners = append(mediaOwners, m.ID)
 		}
 	}
-	if len(m.MediaIDs) > 0 {
+	visibleParents := map[string]bool{}
+	if len(parentIDs) > 0 {
+		var parents []struct {
+			ID      string
+			Removed bool
+		}
+		if e := tx.Model(&Message{}).Select("id", "removed").Where("company_id = ? AND conversation_id = ? AND id IN ? AND sequence >= ?", a.CompanyID, a.Conversation.ID, parentIDs, a.HistoryFromSequence).Find(&parents).Error; e == nil {
+			for _, parent := range parents {
+				visibleParents[parent.ID] = !parent.Removed
+			}
+		}
+	}
+	media := map[string][]CommunicationMedia{}
+	if len(mediaOwners) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id=? AND id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, m.ID, m.MediaIDs, []string{"clean", "unavailable"}).Find(&attachments).Error; e == nil {
-			now := time.Now()
+		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, []string{"clean", "unavailable"}).Find(&attachments).Error; e == nil {
 			for _, attachment := range attachments {
-				if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
-					if attachment.State == "unavailable" {
-						m.UnavailableMediaIDs = append(m.UnavailableMediaIDs, attachment.ID)
-					} else {
-						m.addInlineMedia(attachment)
-					}
+				media[attachment.MessageID] = append(media[attachment.MessageID], attachment)
+			}
+		}
+	}
+	now := time.Now()
+	for i := range rows {
+		m := &rows[i]
+		if m.ReplyToID != "" && !visibleParents[m.ReplyToID] {
+			m.ReplyToID = ""
+		}
+		for _, attachment := range media[m.ID] {
+			if !in(attachment.ID, m.MediaIDs...) {
+				continue
+			}
+			if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
+				if attachment.State == "unavailable" {
+					m.UnavailableMediaIDs = append(m.UnavailableMediaIDs, attachment.ID)
+				} else {
+					m.addInlineMedia(attachment)
 				}
 			}
 		}
 	}
-	return m
+	return rows
 }
 
 func (m *Message) addInlineMedia(attachment CommunicationMedia) {

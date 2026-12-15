@@ -46,6 +46,15 @@ The v2 gateway (`GET /api/companies/{cid}/connect/v2/stream`) uses these frames:
 
   This gives the same downgrade without an extra endpoint, and it also covers older servers, which never had a capabilities route.
 
+### Implementation note (2026-12-16, T016): HTTP replay cursors and snapshot answers
+
+HTTP replay (`…/messages`, `…/sync`, `…/messages/{mid}/thread`) now issues server-signed cursors (`c2.<claims>.<HMAC-SHA256>`). The claims bind company, user, session, room, room epoch, room version, history window, company access epoch, kind, position and issue time. Two points differ from [03_CONTRACTS](../03_CONTRACTS.md):
+
+- **Snapshot answer.** A cursor that cannot resume gets HTTP 409 with `code: "refetch_required"`, plus an additive `reason` and `"snapshotRequired": true`. This reuses the code every client build already handles. There is no new code and no partial page.
+- **Batch replay.** `POST /api/companies/{cid}/connect/v2/sync/batch` takes room IDs and per-room cursors. It does not take a "known revision" per room: each changed message comes back as its current authorized row, and clients merge by ID and revision. Single-room `…/sync?include=messages` returns the same rows.
+
+The gateway's `subscribe.after` stays an unsigned sequence. It only positions hints and never returns content. See [T016 evidence](../evidence/T016_REPLAY.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.

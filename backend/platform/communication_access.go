@@ -27,6 +27,9 @@ type conversationScope struct {
 	// appended is set when an event was appended through this scope.
 	appended     bool
 	companyUsers map[string]User
+	// sessionHash is the authenticated session's token hash; replay cursors
+	// are bound to it (T016) and it is never serialized.
+	sessionHash string
 }
 
 func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (*conversationScope, error) {
@@ -173,7 +176,7 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 		}
 		id := r.PathValue("id")
 		if id == "" {
-			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role})
+			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role, AccessEpoch: m.AccessEpoch, sessionHash: hash})
 		}
 		if !readOnly {
 			var c Conversation
@@ -188,6 +191,7 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 		if e != nil {
 			return e
 		}
+		scope.sessionHash = hash
 		written = scope
 		return fn(tx, scope)
 	}, options...)

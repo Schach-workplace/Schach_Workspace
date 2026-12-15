@@ -16,6 +16,10 @@ services:
       # Caddy on the host reaches the app through Docker's bridge gateway. Trust
       # X-Forwarded-For only from there so sign-in limits apply per real client.
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-172.16.0.0/12}
+      # Signs chat replay positions (T016): 64+ hex characters, the same on every
+      # replica. Production refuses to start without it unless MFA_ENCRYPTION_KEY
+      # is set (the key is then derived from it). Set the value in .env only.
+      CONNECT_REPLAY_CURSOR_KEY: ${CONNECT_REPLAY_CURSOR_KEY:-}
     volumes:
       - finance_intakes:/app/intakes
       - report_artifacts:/app/reports
