@@ -15,6 +15,7 @@ import {
   useNavigateWorkspaceHash,
 } from './components/DialogHistory';
 const Connect = lazy(() => import('./communication/Connect'));
+import IncomingCallHost from './communication/IncomingCallHost';
 import { lazy, useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import * as Dialog from '@/components/ui/dialog';
@@ -1215,6 +1216,14 @@ function WorkspaceApp() {
           taskId={taskId}
           initialProject={initialProject}
           onClose={() => setTaskId('')}
+        />
+      )}
+      {store.mode === 'api' && (
+        // Rings on every route, not only inside Connect (T008.01).
+        <IncomingCallHost
+          key={`${data.company.id}:${session.user.id}:${data.me.memberAccessEpoch}`}
+          company={data.company.id}
+          userId={session.user.id}
         />
       )}
       {store.toast && (

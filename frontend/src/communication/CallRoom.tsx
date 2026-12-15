@@ -1,0 +1,201 @@
+import { Button } from '@/components/ui/button';
+import { useEffect, useRef, useState } from 'react';
+import {
+  LiveKitRoom,
+  GridLayout,
+  ParticipantTile,
+  RoomAudioRenderer,
+  ControlBar,
+  isTrackReference,
+  useIsMuted,
+  useRemoteParticipants,
+  useTrackRefContext,
+  useTracks,
+} from '@livekit/components-react';
+import { Phone } from 'lucide-react';
+import { Track } from 'livekit-client';
+import { Modal } from '../components/UI';
+import { holdWebCall } from './callPresence';
+import '@livekit/components-styles';
+import '../styles/connect-dialogs.css';
+
+export interface CallSummary {
+  id: string;
+  kind: string;
+  version: number;
+  state: string;
+  createdBy?: string;
+}
+
+export interface CallConnection {
+  token: string;
+  url: string;
+  call: CallSummary;
+  canEnd?: boolean;
+}
+
+function VideoStage() {
+  const tracks = useTracks([
+    { source: Track.Source.Camera, withPlaceholder: true },
+    { source: Track.Source.ScreenShare, withPlaceholder: false },
+  ]);
+  return (
+    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
+      <CallVideoTile />
+    </GridLayout>
+  );
+}
+
+function CallVideoTile() {
+  const track = useTrackRefContext();
+  const muted = useIsMuted(track);
+  if (
+    !track.participant.isLocal &&
+    track.source === Track.Source.Camera &&
+    (muted || !isTrackReference(track))
+  ) {
+    return (
+      <div className="lk-participant-tile connect-call-camera-off">
+        <span role="status">Their camera is off</span>
+      </div>
+    );
+  }
+  return <ParticipantTile />;
+}
+
+function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
+  const count = useRemoteParticipants().length;
+  useEffect(() => onChange(count), [count, onChange]);
+  return null;
+}
+
+/**
+ * The in-call screen, shared by Connect and the global incoming-call host.
+ * Until someone else joins, the caller's own call is still ringing: the
+ * end action is then a cancel through the existing end route (T008.02).
+ */
+export default function CallRoom({
+  connection,
+  name,
+  userId,
+  onClose,
+  onDisconnected,
+  endCall,
+}: {
+  connection: CallConnection;
+  name: string;
+  userId: string;
+  onClose: () => void;
+  onDisconnected?: () => void;
+  endCall: (call: CallSummary) => Promise<unknown>;
+}) {
+  const [connected, setConnected] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [error, setError] = useState('');
+  const [remote, setRemote] = useState(0);
+  const joined = useRef(false);
+  if (remote > 0) joined.current = true;
+  useEffect(() => holdWebCall(), []);
+  const video = connection.call.kind === 'video';
+  const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
+  const ringing =
+    connected && !!userId && connection.call.createdBy === userId && !joined.current;
+  async function end() {
+    if (ending) return;
+    setEnding(true);
+    setError('');
+    try {
+      await endCall(connection.call);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEnding(false);
+    }
+  }
+  const endLabel = ringing
+    ? ending
+      ? 'Cancelling call…'
+      : 'Cancel call'
+    : ending
+      ? 'Ending call…'
+      : 'End call for everyone';
+  return (
+    <Modal
+      open
+      title={video ? 'Video call' : 'Audio call'}
+      description={name}
+      onClose={onClose}
+      className="connect-call-screen"
+      showClose={false}
+    >
+      <LiveKitRoom
+        token={connection.token}
+        serverUrl={connection.url}
+        connect
+        audio
+        video={video}
+        data-lk-theme="default"
+        className="connect-call-room"
+        onConnected={() => setConnected(true)}
+        onDisconnected={() => {
+          onClose();
+          onDisconnected?.();
+        }}
+        onError={(e) => setError(e.message)}
+      >
+        <RoomAudioRenderer />
+        <RemoteCount onChange={setRemote} />
+        {video ? (
+          <VideoStage />
+        ) : (
+          <div className="connect-call-audio">
+            <span className="connect-call-avatar" aria-hidden="true">
+              <Phone size={32} />
+            </span>
+          </div>
+        )}
+        <ControlBar
+          variation="minimal"
+          controls={{
+            microphone: true,
+            camera: video,
+            screenShare: video,
+            chat: false,
+            leave: false,
+          }}
+        />
+      </LiveKitRoom>
+      <footer className="connect-call-footer">
+        <div className="connect-call-status">
+          <span role="status">{ringing ? 'Ringing…' : connected ? 'Connected' : 'Connecting…'}</span>
+          <span>Recording off</span>
+          {!!error && (
+            <p role="alert" className="connect-error">
+              {error}
+            </p>
+          )}
+        </div>
+        <div className="connect-call-exit">
+          <Button
+            variant="secondary"
+            size="workspace"
+            className="button button-secondary"
+            onClick={onClose}
+          >
+            Leave call
+          </Button>
+          {canEnd && (
+            <Button
+              className="button button-secondary connect-danger"
+              disabled={ending}
+              onClick={() => void end()}
+            >
+              {endLabel}
+            </Button>
+          )}
+        </div>
+      </footer>
+    </Modal>
+  );
+}

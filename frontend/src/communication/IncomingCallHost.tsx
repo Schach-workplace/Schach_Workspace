@@ -1,0 +1,284 @@
+import { Button } from '@/components/ui/button';
+import * as Dialog from '@/components/ui/dialog';
+import { Phone, PhoneOff, Video } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { ApiError } from '../data/api';
+import { isCallEventKind } from '../../../shared/communication/events';
+import { communicationRequest } from './api';
+import type { CallConnection, CallSummary } from './CallRoom';
+import { useWebCallActive } from './callPresence';
+import { startRingtone } from './ringtone';
+import { registerWebDevice } from './webDevice';
+import '../styles/connect-dialogs.css';
+
+// The host is part of the shell; the media stack loads only once answered.
+const CallRoom = lazy(() => import('./CallRoom'));
+
+interface Invitation extends CallSummary {
+  conversationId: string;
+  callerName: string;
+  conversationName?: string;
+}
+
+const POLL_MS = 3000;
+// Answer/decline refusals that mean the invitation is gone (caller cancelled,
+// call ended or missed, access changed): clear it instead of retrying.
+const GONE = [403, 404, 409, 410];
+
+// Minimal capability check until the T005 readiness/preflight hook lands: a
+// page without mediaDevices (insecure origin, unsupported browser) cannot
+// publish a microphone, so answering would only fail inside the room.
+function canUseMicrophone() {
+  return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+}
+
+const kindWord = (call: CallSummary) => (call.kind === 'video' ? 'video' : 'voice');
+
+/**
+ * Global incoming-call prompt for the browser (T008, C03). Mounted at the
+ * workspace shell so it rings on every route while the tab is visible. It
+ * polls the same eligibility contract as the native host (A08), polls at once
+ * on any call event hint, and answers or declines through the existing token
+ * and decline routes (A13).
+ */
+export default function IncomingCallHost({ company, userId }: { company: string; userId: string }) {
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [foreground, setForeground] = useState(document.visibilityState !== 'hidden');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<{ callId: string; message: string }>();
+  const [announcement, setAnnouncement] = useState('');
+  const [connection, setConnection] = useState<{ value: CallConnection; name: string }>();
+  const inCall = useWebCallActive();
+  const handled = useRef(new Set<string>());
+  const acting = useRef(false);
+  const alive = useRef(true);
+  const answerButton = useRef<HTMLButtonElement>(null);
+  const declineButton = useRef<HTMLButtonElement>(null);
+  const ring = foreground && !inCall && !connection ? invitations[0] : undefined;
+  const shown = useRef<Invitation | undefined>(undefined);
+  shown.current = ring;
+  const restoreFocus = useRef<HTMLElement | null>(null);
+  const roomOpen = useRef(false);
+  roomOpen.current = !!connection;
+  const microphone = canUseMicrophone();
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const visibility = () => setForeground(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', visibility);
+    return () => document.removeEventListener('visibilitychange', visibility);
+  }, []);
+
+  useEffect(() => {
+    if (!foreground || inCall || connection) {
+      setInvitations([]);
+      return;
+    }
+    let current = true;
+    let pending = false;
+    let again = false;
+    const abort = new AbortController();
+    async function poll(): Promise<void> {
+      if (acting.current) return;
+      if (pending) {
+        // A hint during an in-flight poll may postdate its snapshot.
+        again = true;
+        return;
+      }
+      pending = true;
+      again = false;
+      try {
+        const { calls } = await communicationRequest<{ calls: Invitation[] }>(
+          company,
+          '/calls/incoming',
+          { signal: abort.signal },
+        );
+        if (!current || acting.current) return;
+        const next = calls.filter((call) => !handled.current.has(call.id));
+        const ringing = shown.current;
+        if (ringing && !next.some((call) => call.id === ringing.id)) {
+          // Cancelled, ended or missed before this user acted on it.
+          setAnnouncement(`Missed ${kindWord(ringing)} call from ${ringing.callerName}.`);
+        }
+        setInvitations(next);
+      } catch (e) {
+        if (current && (e as Error).name !== 'AbortError') setInvitations([]);
+      } finally {
+        pending = false;
+      }
+      if (again && current) await poll();
+    }
+    const hint = (event: Event) => {
+      const detail = (event as CustomEvent<{ company?: string; user?: string; kind?: string }>)
+        .detail;
+      if (detail?.company === company && detail.user === userId && isCallEventKind(detail.kind))
+        void poll();
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), POLL_MS);
+    window.addEventListener('schach-work-event', hint);
+    return () => {
+      current = false;
+      abort.abort();
+      clearInterval(timer);
+      window.removeEventListener('schach-work-event', hint);
+    };
+  }, [company, userId, foreground, inCall, connection]);
+
+  const ringingId = ring?.id;
+  useEffect(() => {
+    if (!ringingId) return;
+    return startRingtone();
+  }, [ringingId]);
+
+  function settle(invitation: Invitation, message: string) {
+    handled.current.add(invitation.id);
+    setInvitations((current) => current.filter((call) => call.id !== invitation.id));
+    setAnnouncement(message);
+  }
+
+  async function respond(invitation: Invitation, answer: boolean) {
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      if (answer) {
+        const deviceId = await registerWebDevice(userId);
+        const value = await communicationRequest<CallConnection>(
+          company,
+          `/calls/${encodeURIComponent(invitation.id)}/token`,
+          { method: 'POST', body: { deviceId } },
+        );
+        if (!alive.current) return;
+        handled.current.add(invitation.id);
+        setInvitations((current) => current.filter((call) => call.id !== invitation.id));
+        setConnection({ value, name: invitation.conversationName || invitation.callerName });
+      } else {
+        await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/decline`, {
+          method: 'POST',
+        });
+        if (!alive.current) return;
+        settle(invitation, `Declined ${kindWord(invitation)} call from ${invitation.callerName}.`);
+      }
+    } catch (e) {
+      if (!alive.current) return;
+      if (e instanceof ApiError && GONE.includes(e.status)) {
+        settle(invitation, `The call from ${invitation.callerName} is no longer available.`);
+      } else {
+        setFailure({
+          callId: invitation.id,
+          message: e instanceof Error ? e.message : 'Could not respond to the call.',
+        });
+      }
+    } finally {
+      acting.current = false;
+      if (alive.current) setBusy(false);
+    }
+  }
+
+  const video = ring?.kind === 'video';
+  return (
+    <>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
+      {connection && (
+        <Suspense fallback={<p className="sr-only">Connecting to the call…</p>}>
+          <CallRoom
+            connection={connection.value}
+            name={connection.name}
+            userId={userId}
+            onClose={() => setConnection(undefined)}
+            endCall={(call) =>
+              communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
+                method: 'POST',
+                body: { expectedVersion: call.version },
+              })
+            }
+          />
+        </Suspense>
+      )}
+      {ring && (
+        <Dialog.Dialog open onOpenChange={() => {}}>
+          <Dialog.DialogPortal>
+            <Dialog.DialogOverlay className="dialog-overlay" style={{ zIndex: 200 }} />
+            <Dialog.DialogSurface
+              role="alertdialog"
+              className="dialog-content connect-incoming-call"
+              style={{ zIndex: 201 }}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                restoreFocus.current = document.activeElement as HTMLElement | null;
+                (microphone ? answerButton.current : declineButton.current)?.focus();
+              }}
+              onCloseAutoFocus={(event) => {
+                // There is no trigger to return to: go back to where the user
+                // was working, unless the answered call screen now owns focus.
+                event.preventDefault();
+                const previous = restoreFocus.current;
+                restoreFocus.current = null;
+                if (!roomOpen.current && previous?.isConnected) previous.focus();
+              }}
+              onEscapeKeyDown={(event) => {
+                event.preventDefault();
+                void respond(ring, false);
+              }}
+              onInteractOutside={(event) => event.preventDefault()}
+            >
+              <div className="dialog-header">
+                <div>
+                  <Dialog.DialogTitle>Incoming {kindWord(ring)} call</Dialog.DialogTitle>
+                  <Dialog.DialogDescription>
+                    {ring.callerName} is calling
+                    {ring.conversationName ? ` · ${ring.conversationName}` : ''}
+                  </Dialog.DialogDescription>
+                </div>
+              </div>
+              {!microphone && (
+                <p className="connect-hint">
+                  This browser can’t use the microphone here, so the call can’t be answered on this
+                  page.
+                </p>
+              )}
+              {failure?.callId === ring.id && (
+                <p role="alert" className="connect-error">
+                  {failure.message}
+                </p>
+              )}
+              <div className="connect-incoming-actions">
+                <Button
+                  ref={declineButton}
+                  className="button button-secondary connect-danger"
+                  disabled={busy}
+                  onClick={() => void respond(ring, false)}
+                >
+                  <PhoneOff size={16} aria-hidden="true" />
+                  Decline call
+                </Button>
+                <Button
+                  ref={answerButton}
+                  className="button button-primary"
+                  disabled={busy || !microphone}
+                  onClick={() => void respond(ring, true)}
+                >
+                  {video ? (
+                    <Video size={16} aria-hidden="true" />
+                  ) : (
+                    <Phone size={16} aria-hidden="true" />
+                  )}
+                  {`Answer ${kindWord(ring)} call`}
+                </Button>
+              </div>
+            </Dialog.DialogSurface>
+          </Dialog.DialogPortal>
+        </Dialog.Dialog>
+      )}
+    </>
+  );
+}
