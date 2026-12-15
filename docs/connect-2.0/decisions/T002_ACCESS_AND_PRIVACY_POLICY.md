@@ -39,3 +39,14 @@ Everything not explicitly allowed below is denied.
 - **Do-not-disturb:** silences all message and mention alerts. Calls ring through only from people the user has marked as allowed; all other calls are recorded as missed without ringing.
 - **Device takeover:** joining an ongoing call from a second device moves the user's participation to the new device; the old device leaves the media session but keeps chat.
 - **Explicit denies:** admins cannot read another user's DND/receipt preferences beyond what the UI shows; receipts are never exposed to guests.
+
+### Addendum (2026-12-16, T017): read receipts as implemented
+
+- **Small group means 8 or fewer active members** (`SEEN_BY_MAX_MEMBERS` = `seenByMaxMembers` = 8). Larger groups, channels and public rooms show no seen-by. A blocked DM shows none, from either side.
+- **The opt-out is reciprocal, per company and per user.** No preference stored means the user shares receipts.
+  - A user who opts out is left out of everyone's seen-by. Their reads send no receipt hint to others.
+  - That user also sees no one else's receipts: the endpoint answers `opted_out`.
+  - Others see only a count of hidden participants, never who they are.
+- **Delivered is not read.** "Delivered" means at least one of the member's devices in their current membership stored the message. "Read" needs the room to have been viewed (foreground or focused, visible, at the latest message). Inbox acknowledgement is separate from both.
+- **Admins.** No endpoint lets anyone read another user's preference. A company admin who is not in a private room gets 404 for its receipts and cannot write receipts for it.
+- **Guests.** Guests do not exist yet. Guest exclusion from receipts moves forward to [T037](../milestones/M5.md#t037) (meeting guests) and [T052](../milestones/M7.md#t052) (external shared channels). Both must keep receipts unavailable to guest principals.

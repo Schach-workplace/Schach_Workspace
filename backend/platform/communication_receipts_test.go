@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -570,13 +571,22 @@ func TestReceiptSeenByClampsToTheViewersHistoryWindow(t *testing.T) {
 	}
 }
 
-// T017 review: the API only creates public channels, but a public room of
-// another kind (older data) must still never show seen-by.
+// T017 review: a public room that is not a channel never shows seen-by.
+// The API refuses to create one, and on PostgreSQL migration 3's
+// CHECK (NOT public OR kind = 'channel') refuses one outright. The test
+// asserts that refusal there; schemas without the check (SQLite
+// AutoMigrate, older data) exercise the seen-by rule itself.
 func TestReceiptSeenByDisabledInPublicNonChannelRoom(t *testing.T) {
 	s, c, cid, owner, uid, mc := conversationFixture(t)
+	if st, _, _ := req(t, s, "POST", "/api/companies/"+cid+"/conversations", map[string]any{"title": "Open group", "kind": "group", "public": true, "participantIds": []string{owner, uid}}, c); st == 200 {
+		t.Fatal("the API created a public group")
+	}
 	group := newConversation(t, s, c, cid, []string{owner, uid}, "group")
 	sendMessage(t, s, c, cid, group, "pub-1", "Hello")
 	if e := s.db.Model(&Conversation{}).Where("id = ?", group).Update("public", true).Error; e != nil {
+		if s.db.Dialector.Name() == "postgres" && strings.Contains(e.Error(), "23514") {
+			return // check_violation: a public group cannot exist
+		}
 		t.Fatal(e)
 	}
 	if st, _, w := req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+group+"/read", map[string]any{"sequence": 1}, mc); st != 200 {

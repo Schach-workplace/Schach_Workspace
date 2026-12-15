@@ -53,11 +53,13 @@ The gateway frame carries only counters: `{"v":2,"type":"sync","readRevision":n,
 | Viewer opted out | `available:false, reason:"opted_out"` (reciprocity: an opted-out user sees no one's receipts) |
 | Member opted out | That member is omitted from `members` |
 | Viewer | Never listed |
-| Member's read below the viewer's history window | Reported as 0. Values above the room head are capped at the head. This is code-level only: no dedicated test. |
+| Member's read before the viewer's history window | Reported as 0, including `from − 1` ("everything before your window"). Values above the room head are capped at the head. Before review fix `c102fb9` the value `from − 1` was exposed. `TestReceiptSeenByClampsToTheViewersHistoryWindow` covers this. |
 | Delivered | `max(read, applied of any device in the member's current epoch)`. Devices from a previous epoch do not count. |
 | Revoked member (left or removed) | Not listed. After a rejoin, device rows from the old epoch do not count. |
-| Public room (non-channel) | Treated like a channel (`reason:"channel"`). This is code-level only: no test creates a public group. |
-| Guests and admins | There is no guest-specific path. The endpoint needs the same room read access as messages, and guest exposure was not tested separately (see concerns). There is no endpoint for an admin to read another user's preference: only the caller's own preference is readable. |
+| Public room (non-channel) | Treated like a channel (`reason:"channel"`), and peers are not told. The API creates only public channels, so `TestReceiptSeenByDisabledInPublicNonChannelRoom` sets the flag directly. Web and mobile hide the receipt setting in public rooms. |
+| Hidden by opt-out | `hidden` counts the other participants left out by their opt-out. Clients say "Seen by everyone" only when `hidden` is 0. A missing value counts as unknown, so clients list names instead. |
+| Admins | A company admin who is not in a private DM or group gets 404 when reading its receipts and when writing receipts for it (`TestReceiptsDenyNonMemberAdmin`). No endpoint reads another user's preference. |
+| Guests | Guests do not exist yet. Their exclusion moves forward to T037 and T052, recorded in the T002 addendum dated 2026-12-16. |
 
 The 8-member threshold is not stated in T002. It is chosen here as `SEEN_BY_MAX_MEMBERS = 8` (shared) and `seenByMaxMembers = 8` (Go), and both values are tested.
 
@@ -70,7 +72,8 @@ Web has a "Share read receipts" checkbox in conversation details. Mobile has a "
 ## Endpoints and migration
 
 - `POST /api/companies/{cid}/connect/v2/receipts`, body `{deviceId, conversationId, applied?, read?}` → `{conversationId, applied, read}`. At least one value is required. `applied` needs `deviceId`.
-- `GET /api/companies/{cid}/conversations/{id}/receipts`: the seen-by matrix above.
+- `GET /api/companies/{cid}/conversations/{id}/receipts`: the seen-by matrix above. The response also carries `hidden` when receipts are available.
+- **Peer coalescing.** A receipt, either through this endpoint or through the legacy read, tells other participants at most once per reader and room per second (`receiptPeerCoalescer`). The reader's own state is always written immediately. A coalesced advance is sent by one deferred bump, which re-authorizes the reader and recomputes the audience. Bounds: at most one bump per second per reader and room, plus one deferred bump.
 - `GET|PATCH /api/companies/{cid}/connect/v2/receipts/preference`, body `{shareReceipts}`.
 - The legacy `POST /api/companies/{cid}/conversations/{id}/read` and the `readSequence` field are kept. Older mobile builds keep working. They only lose other members' read positions, which they did not display.
 - Migration `71_communication_receipts` adds `device_room_receipts`, `communication_receipt_settings` and `communication_read_syncs`. The schema is additive only, with no foreign keys and checks on non-negative counters. The file is byte-identical in `backend/migrations` and `encore/api/migrations` (`cmp` passes; git blob up `3b3cf905…`, down `ded3c951…`).
@@ -154,6 +157,17 @@ Runs:
 4. **Opt-out propagation.** A preference change bumps only the user's own `receipt_revision`. Peers who already show this user's receipts drop them on their next seen-by fetch: the next receipt change, the next own message, or reopening the room. They are not pushed at once.
 5. **Read stays on the legacy endpoint** on web and mobile, so old servers keep working. Only the applied watermark uses the new endpoint.
 6. **Tooling.** The code-review-graph MCP indexed the main checkout on another branch and was empty for this worktree, so exploration fell back to grep and reading files.
+
+## Review fixes (2026-12-16)
+
+- `dd67798`: mobile and web start the sync baseline from the shared socket's last frame (`connection.sync`). The first frame without a baseline counts as a change. Before this, a socket reused within the 1 s linger dropped the first real read frame until the 15 s poll. Tests: `ConnectList.test.tsx` (reused socket, no baseline) and `NativeConversation.test.tsx` (reused socket, first frame without baseline). All four fail on the previous code.
+- `c102fb9`: `sync` is registered in both frame registries, and the drift test now fails on any frame type that is emitted or handled but not registered. The seen-by window clamp is fixed, and there are tests for the clamp, a public group and a non-member admin.
+- `cf55acd`:
+  - Peer hint coalescing (`TestReceiptPeerHintsAreCoalescedNotLost`).
+  - The `hidden` count, with "everyone" claimed only when no one is hidden (shared case).
+  - A rejected receipt drops only the values it carried (shared case).
+  - Web hides the receipt setting in public rooms (`ConnectReceipts.test.tsx`).
+- Deferred, not fixed: `detectUserChanges` scans every connected user on each pass, and web delivery uses the "Web call device" registration.
 
 ## Pending lab items (not run)
 

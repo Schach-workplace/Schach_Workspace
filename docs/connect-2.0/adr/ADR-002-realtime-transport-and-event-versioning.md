@@ -55,6 +55,29 @@ HTTP replay (`…/messages`, `…/sync`, `…/messages/{mid}/thread`) now issues
 
 The gateway's `subscribe.after` stays an unsigned sequence. It only positions hints and never returns content. See [T016 evidence](../evidence/T016_REPLAY.md).
 
+### Implementation note (2026-12-16, T017): receipts and read sync without a durable `receipt_changed`
+
+T017 adds no `receipt_changed` event kind and appends nothing to the room event log. Instead:
+
+- **Per-user revisions.** `communication_read_syncs(company, user)` holds `read_revision` and `receipt_revision`.
+  - `read_revision` moves when the user's own read position advances.
+  - `receipt_revision` moves for each other participant allowed to see that user's receipts. The user's own revision also moves when they change their receipt preference.
+- **Sync frame.** The v2 gateway sends `{"v":2,"type":"sync","readRevision":n,"receiptRevision":m}` to the user's own sockets. It is registered in `REALTIME_V2_FRAME_TYPES` and `realtimeV2FrameTypes`, and the drift test checks every emitted and handled type.
+  - The frame carries no room, message or user IDs.
+  - Sockets receive at most one frame per second, and frames are coalesced.
+  - The detector poll compares database revisions as a backstop.
+  - Clients use the shared socket's last frame as the baseline. A first frame with no baseline counts as a change.
+- **Peer coalescing.** Peer hints are limited to one per reader and room per second. A coalesced advance is sent later by one re-authorized bump; it is never dropped.
+- **Why not a durable kind.**
+  - In a large room, every read would append an event, which means write storms. It would also churn replay, which is limited to 1000 events, and gateway resume, which is limited to 100.
+  - The legacy per-room stream and replay are not filtered by audience. A receipt event there would leak when a user who opted out read the room.
+  - Seen-by is fetched over HTTP (`GET …/conversations/{id}/receipts`) under the full authorization checks.
+
+  If a later task needs a durable audit, it can add a kind restricted to small groups, as [03_CONTRACTS](../03_CONTRACTS.md) suggests.
+- **Range rejection.** A watermark outside the caller's readable range returns 422 `receipt_out_of_range`, and nothing changes. QA-017-02 requires this; the value is not capped at the head.
+
+See [T017 evidence](../evidence/T017_RECEIPTS.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.
