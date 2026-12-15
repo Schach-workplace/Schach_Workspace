@@ -28,7 +28,17 @@ import { Pressable, Text, Box } from "./GluestackUI";
 import { router, useLocalSearchParams } from "expo-router";
 import { client } from "./client";
 import { acquireRealtime, type RealtimeLease } from "./realtime";
-import type { RealtimeHint } from "../../shared/communication/realtime";
+import type { RealtimeHint, RealtimeSync } from "../../shared/communication/realtime";
+import {
+  messageReceipt,
+  parseReceipts,
+  ReceiptReporter,
+  receiptLabel,
+  seenByEligible,
+  syncChanges,
+  type ReceiptsView,
+} from "../../shared/communication/receipts";
+import ReceiptSettings from "./ReceiptSettings";
 import {
   Page,
   useWorkspace,
@@ -135,6 +145,61 @@ function ConversationContent() {
   const requestedOlderFrom = useRef("");
   const viewed = useRef(0);
   const readSent = useRef(0);
+  // T017.01: this device's applied (delivered) watermark per room, coalesced
+  // and monotonic. Delivery only: read stays on the legacy /read endpoint,
+  // sent only while the latest messages are on screen in the foreground.
+  const receiptReporter = useRef<ReceiptReporter | null>(null);
+  const receiptDevice = useRef("");
+  receiptDevice.current = w.device ?? "";
+  const userId = w.session?.user.id ?? "";
+  useEffect(() => {
+    if (!w.company || !userId) return;
+    const company = w.company;
+    const reporter = new ReceiptReporter(async (update) => {
+      const deviceId = receiptDevice.current;
+      // Without a registered device there is no delivery receipt: drop it.
+      if (!deviceId || update.applied === undefined)
+        throw Object.assign(Error("No device registration."), { status: 400 });
+      return client.requestReceipt<{ applied: number; read: number }>(
+        `/companies/${company}/connect/v2/receipts`,
+        "POST",
+        { deviceId, conversationId: update.conversationId, applied: update.applied },
+      );
+    });
+    receiptReporter.current = reporter;
+    return () => {
+      reporter.dispose();
+      if (receiptReporter.current === reporter) receiptReporter.current = null;
+    };
+  }, [w.company, userId]);
+  // T017.03/.04: seen-by for the latest own message, refreshed when the
+  // gateway says receipts this user may see changed.
+  const [receipts, setReceipts] = useState<{ root: string; view: ReceiptsView } | null>(null);
+  const [receiptSync, setReceiptSync] = useState(0);
+  const lastOwnSequence = messages.reduce(
+    (n, m) => (m.senderId === userId && !m.removed ? Math.max(n, m.sequence) : n),
+    0,
+  );
+  const seenByRoom = seenByEligible(
+    conversation,
+    members.filter((m) => m.active !== false).length,
+  );
+  useEffect(() => {
+    if (!seenByRoom || !lastOwnSequence || !w.foreground) return;
+    let current = true;
+    client
+      .requestReceipt<unknown>(root + "/receipts")
+      .then((raw) => {
+        if (current) setReceipts({ root, view: parseReceipts(raw) });
+      })
+      .catch(() => {
+        // Receipts are optional (older servers have no endpoint): none shown.
+        if (current) setReceipts(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [root, seenByRoom, lastOwnSequence, receiptSync, w.foreground]);
   useEffect(() => {
     previousScrollTop.current = 0;
     requestedOlderFrom.current = "";
@@ -399,6 +464,10 @@ function ConversationContent() {
     } else await h.sync();
     if (!valid()) return;
     writeReplayCheckpoint(draftScope, policyKey, h.checkpoint());
+    // T017.01: everything applied here is delivered to this device; it is
+    // not read until it is viewed (acknowledge()).
+    const applied = h.messages.reduce((n, m) => Math.max(n, m.sequence), 0);
+    if (applied > 0) receiptReporter.current?.note(w.selected, { applied });
     resnapshot.current = "";
     setConversation(meta.conversation);
     setMembers(meta.members);
@@ -460,7 +529,11 @@ function ConversationContent() {
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
     void Promise.resolve().then(() => reload());
-    const timer = setInterval(() => reload(), 15000);
+    const timer = setInterval(() => {
+      reload();
+      // Without gateway sync frames, seen-by is refreshed with the poll.
+      if (!lease) setReceiptSync((n) => n + 1);
+    }, 15000);
     const refetch = () => {
       setMessages([]);
       setConversation(null);
@@ -533,9 +606,21 @@ function ConversationContent() {
       if (!lease || lease.connection.status === "unavailable") fallback();
       else {
         const seen = { last: 0 };
+        let lastSync: RealtimeSync | null = null;
         stops.push(
           lease.connection.subscribe(w.selected, (hint) => {
             if (!disposed) handle(hint, seen);
+          }),
+          // T017.04: another device of this user read something (refetch
+          // members, so this device's own read watermark converges) or
+          // receipts this user may see changed (refetch seen-by).
+          lease.connection.onSync((sync) => {
+            if (disposed) return;
+            const changed = syncChanges(lastSync, sync);
+            const first = !lastSync;
+            lastSync = sync;
+            if (changed.read && !first) reload();
+            if (changed.receipts) setReceiptSync((n) => n + 1);
           }),
           lease.connection.onStatus((status) => {
             if (!disposed && status === "unavailable") fallback();
@@ -660,6 +745,16 @@ function ConversationContent() {
     }
   }
   const names = conversationParticipantNames(conversation, w.work?.people ?? [], members);
+  // T017.03: "Delivered" / "Seen" / "Seen by …" under the latest own message,
+  // in DMs and small groups only (the server re-checks room size, opt-out
+  // and blocking and answers unavailable otherwise).
+  const ownReceipt = seenByRoom && receipts?.root === root
+    ? receiptLabel(
+        messageReceipt(receipts.view, lastOwnSequence),
+        conversation?.kind,
+        (id) => names[id] ?? "Company member",
+      )
+    : "";
   const picturedMessage = picture && (
     messages.find((m) => m.id === picture.messageId) ??
     thread?.messages.find((m) => m.id === picture.messageId)
@@ -1016,6 +1111,14 @@ function ConversationContent() {
                         </Box>
                       </Pressable>}
                       {attachments(m)}
+                      {own && !m.removed && m.sequence === lastOwnSequence && !!ownReceipt && (
+                        <Text
+                          accessibilityLiveRegion="polite"
+                          style={[ui.metadata, connectStyle.ownRow]}
+                        >
+                          {ownReceipt}
+                        </Text>
+                      )}
                     </Box>
                   </Box>
                 </Box>
@@ -1143,6 +1246,13 @@ function ConversationContent() {
             }}
             onClose={() => setSettings(false)}
           />
+          {conversation.kind !== "channel" && !conversation.public && (
+            <ReceiptSettings
+              company={w.company}
+              limited={!seenByRoom}
+              onChange={() => setReceiptSync((n) => n + 1)}
+            />
+          )}
         </Sheet>
       )}
       {search && (

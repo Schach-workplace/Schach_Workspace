@@ -18,6 +18,15 @@ function container({ children }: any) {
 vi.mock("./client", () => ({
   client: { request: (path: string) => ws.request(path) },
 }));
+const rt = vi.hoisted(() => ({
+  lease: null as null | {
+    connection: { onSync: (listener: (sync: unknown) => void) => () => void };
+    release: () => void;
+  },
+  sync: null as null | ((sync: unknown) => void),
+  released: 0,
+}));
+vi.mock("./realtime", () => ({ acquireRealtime: () => rt.lease }));
 const ws = vi.hoisted(() => ({
   request: async (_path: string): Promise<unknown> => ({ conversations: [] }),
   refresh: (() => Promise.resolve()) as () => Promise<void>,
@@ -358,6 +367,74 @@ it("loads unread counts for every loaded room beyond the first 100 (T009.01)", a
     ]);
   } finally {
     await view.done();
+  }
+});
+
+it("does not announce counts as unavailable before the first summary answers (T009 minor)", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = [{ id: "group", kind: "group", title: "Delivery" }];
+  let answer!: (value: unknown) => void;
+  ws.request = () => new Promise((resolve) => (answer = resolve));
+  try {
+    await act(async () => root.render(<ConnectList />));
+    expect(host.querySelector('[aria-label="Delivery, Private group"]')).toBeTruthy();
+    expect(host.innerHTML).not.toContain("unread count unavailable");
+    await act(async () => answer({ conversations: [{ conversationId: "group", unread: 2 }] }));
+    expect(host.querySelector('[aria-label="Delivery, 2 unread messages, Private group"]')).toBeTruthy();
+  } finally {
+    ws.conversations = [];
+    ws.request = previous;
+    await act(async () => root.unmount());
+  }
+});
+
+it("refreshes unread counts when another device of this user reads (T017.04)", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = [{ id: "group", kind: "group", title: "Delivery" }];
+  let unread = 2;
+  const request = vi.fn(async () => ({ conversations: [{ conversationId: "group", unread }] }));
+  ws.request = request;
+  rt.released = 0;
+  rt.lease = {
+    connection: {
+      onSync: (listener) => {
+        rt.sync = listener;
+        return () => {
+          rt.sync = null;
+        };
+      },
+    },
+    release: () => {
+      rt.released++;
+    },
+  };
+  try {
+    await act(async () => root.render(<ConnectList />));
+    expect(host.querySelector('[aria-label="Delivery, 2 unread messages, Private group"]')).toBeTruthy();
+    const calls = request.mock.calls.length;
+    // The first frame is a baseline; the list was just loaded.
+    await act(async () => rt.sync?.({ readRevision: 4, receiptRevision: 1 }));
+    expect(request.mock.calls.length).toBe(calls);
+    // Receipt changes alone do not move unread counts.
+    await act(async () => rt.sync?.({ readRevision: 4, receiptRevision: 2 }));
+    expect(request.mock.calls.length).toBe(calls);
+    unread = 0;
+    await act(async () => rt.sync?.({ readRevision: 5, receiptRevision: 2 }));
+    expect(request.mock.calls.length).toBe(calls + 1);
+    expect(host.querySelector('[aria-label="Delivery, Private group"]')).toBeTruthy();
+  } finally {
+    ws.conversations = [];
+    ws.request = previous;
+    await act(async () => root.unmount());
+    expect(rt.sync).toBeNull();
+    expect(rt.released).toBe(1);
+    rt.lease = null;
   }
 });
 
