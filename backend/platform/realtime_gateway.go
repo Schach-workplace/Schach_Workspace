@@ -1,0 +1,1133 @@
+package platform
+
+import (
+	"context"
+	"database/sql"
+	"log/slog"
+	"net/http"
+	"sort"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/coder/websocket"
+	"gorm.io/gorm"
+)
+
+// Connect 2.0 T015: the v2 realtime gateway.
+//
+// One authenticated WebSocket per device and company multiplexes every
+// subscription of the user: the inbox (all rooms the user is an active member
+// of) and explicitly opened rooms, including public rooms. Hints carry IDs and
+// kinds only; clients fetch content over HTTP, which re-checks access.
+//
+// Delivery model. A room becomes "dirty" when something says it may have new
+// events: the commit of a write in this process, the outbox worker, the
+// optional broker (another replica's commit), or the change detector that
+// compares conversations.next_event with the subscribers' cursors. The single
+// dispatcher reads the room's events from PostgreSQL after the lowest
+// subscriber cursor, in one read-only snapshot together with the current
+// authority, and fans them out. The database is always the source of truth:
+// a lost wake-up or broker message only delays a hint until the next detector
+// pass, and a reconnect resumes from the client's cursor.
+//
+// Authorization. A subscription is authorized when it is made (the same
+// fail-closed read boundary as every room read) and every hint is re-checked
+// at delivery against the session, user, company membership and access epoch,
+// the room membership and epoch, the history window, and the event's captured
+// audience. The audience is written under the room lock in the same
+// transaction as the event, so an event committed after a removal never names
+// the removed member, even if the gateway has not yet noticed the removal.
+// Queued hints are dropped at write time when their subscription was revoked
+// after they were queued.
+//
+// Bounded resources. Each connection has a bounded frame queue. A consumer
+// that cannot keep up gets one refetch_required instead of an ever-growing
+// queue and is disconnected after repeated overflows. Heartbeats close
+// half-open sockets.
+
+const (
+	realtimeBrokerInProcess = "inprocess"
+	realtimeBrokerRedis     = "redis"
+	realtimeProtocolVersion = 2
+)
+
+// realtimeV2FrameTypes mirrors REALTIME_V2_FRAME_TYPES in
+// shared/communication/events.ts (TestRealtimeFrameTypesMatchSharedRegistry).
+var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error"}
+
+var (
+	frameRefetchAll = []byte(`{"v":2,"type":"refetch_required"}`)
+	frameRevokedAll = []byte(`{"v":2,"type":"revoked"}`)
+	framePing       = []byte(`{"v":2,"type":"ping"}`)
+	framePong       = []byte(`{"v":2,"type":"pong"}`)
+)
+
+// RealtimeOptions configures the v2 gateway. Zero values select the defaults.
+type RealtimeOptions struct {
+	// Disabled answers the v2 stream with 404, which clients treat as "use v1".
+	Disabled bool
+	// Broker is "inprocess" (default) or "redis". Redis Streams is an optional
+	// accelerator for cross-replica wake-ups; PostgreSQL stays authoritative.
+	Broker string
+	// RedisAddr (host:port) makes the broker available, also for a runtime switch.
+	RedisAddr     string
+	RedisPassword string
+	RedisDB       int
+	RedisStream   string
+	// PollInterval is how often the change detector compares rooms with the
+	// subscribers' cursors without a broker (default 500 ms).
+	PollInterval time.Duration
+	// SafetyInterval is the detector period while the broker delivers
+	// wake-ups (default 5 s): it recovers anything the broker dropped.
+	SafetyInterval time.Duration
+	// RevalidateInterval re-authorizes idle subscriptions (default 5 s).
+	RevalidateInterval time.Duration
+	// Heartbeat is the ping period; a client silent for two periods is closed.
+	Heartbeat    time.Duration
+	WriteTimeout time.Duration
+	// QueueLimit bounds each connection's queued frames (default 256).
+	QueueLimit int
+	// MaxSubscriptions bounds the rooms of one connection (default 500).
+	MaxSubscriptions int
+	// MaxOverflows within a minute disconnect a slow consumer (default 3).
+	MaxOverflows int
+	// ResumeLimit is the largest number of missed events replayed as hints;
+	// beyond it the client is told to refetch (default 100).
+	ResumeLimit int64
+}
+
+func (o RealtimeOptions) withDefaults() RealtimeOptions {
+	if o.Broker == "" {
+		o.Broker = realtimeBrokerInProcess
+	}
+	if o.RedisStream == "" {
+		o.RedisStream = "connect:realtime:wake"
+	}
+	defaults := []struct {
+		value    *time.Duration
+		fallback time.Duration
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}}
+	for _, d := range defaults {
+		if *d.value <= 0 {
+			*d.value = d.fallback
+		}
+	}
+	if o.QueueLimit < 1 {
+		o.QueueLimit = 256
+	}
+	if o.MaxSubscriptions < 1 {
+		o.MaxSubscriptions = 500
+	}
+	if o.MaxOverflows < 1 {
+		o.MaxOverflows = 3
+	}
+	if o.ResumeLimit < 1 {
+		o.ResumeLimit = 100
+	}
+	return o
+}
+
+// RealtimeStats is the gateway's state and counters (T015.04). Counters are
+// cumulative for the process; BrokerLagMaxMs resets when logged.
+type RealtimeStats struct {
+	Broker               string `json:"broker"`
+	BrokerConfigured     bool   `json:"brokerConfigured"`
+	Disabled             bool   `json:"disabled"`
+	Draining             bool   `json:"draining"`
+	Connections          int    `json:"connections"`
+	Subscriptions        int    `json:"subscriptions"`
+	QueueLimit           int    `json:"queueLimit"`
+	QueueDepthMax        int    `json:"queueDepthMax"`
+	HintsQueued          int64  `json:"hintsQueued"`
+	HintsDropped         int64  `json:"hintsDropped"`
+	Overflows            int64  `json:"overflows"`
+	SlowDisconnects      int64  `json:"slowDisconnects"`
+	Revocations          int64  `json:"revocations"`
+	DispatchPasses       int64  `json:"dispatchPasses"`
+	BrokerPublished      int64  `json:"brokerPublished"`
+	BrokerConsumed       int64  `json:"brokerConsumed"`
+	BrokerPublishDropped int64  `json:"brokerPublishDropped"`
+	BrokerPending        int    `json:"brokerPending"`
+	BrokerErrors         int64  `json:"brokerErrors"`
+	BrokerFallbacks      int64  `json:"brokerFallbacks"`
+	BrokerLagMs          int64  `json:"brokerLagMs"`
+	BrokerLagMaxMs       int64  `json:"brokerLagMaxMs"`
+}
+
+type roomKey struct{ company, room string }
+
+// gatewaySub is one room subscription of one connection. Guarded by
+// realtimeGateway.mu.
+type gatewaySub struct {
+	// after is the last event sequence passed through this subscription.
+	after int64
+	// gen identifies this authorization of the subscription. Frames carry it
+	// and are dropped at write time once the subscription is revoked or
+	// re-established.
+	gen       uint64
+	roomEpoch int64
+	explicit  bool
+	inbox     bool
+}
+
+type gatewayFrame struct {
+	room string // "" for connection-level frames
+	gen  uint64
+	data []byte
+}
+
+type gatewayConn struct {
+	id          uint64
+	companyID   string
+	userID      string
+	sessionHash string
+	accessEpoch int64
+	request     *http.Request
+	ws          *websocket.Conn
+	ctx         context.Context
+	cancel      context.CancelFunc
+	lastSeen    atomic.Int64
+	done        chan struct{}
+
+	subs  map[string]*gatewaySub // guarded by realtimeGateway.mu
+	inbox bool                   // guarded by realtimeGateway.mu
+
+	qmu         sync.Mutex
+	queue       []gatewayFrame
+	overflowAt  []time.Time
+	closing     bool
+	closeCode   websocket.StatusCode
+	closeReason string
+	notify      chan struct{}
+}
+
+type gatewayCounters struct {
+	hintsQueued, hintsDropped, overflows, slowDisconnects, revocations, passes atomic.Int64
+	queueDepthMax                                                              atomic.Int64
+}
+
+type realtimeGateway struct {
+	s      *Server
+	cfg    RealtimeOptions
+	broker *realtimeBroker
+	stats  gatewayCounters
+	// passMu serializes dispatcher passes (detect, dispatch, revalidate).
+	passMu sync.Mutex
+	// beforeWrite is a test hook that runs before every socket write.
+	beforeWrite atomic.Pointer[func()]
+
+	mu       sync.Mutex
+	conns    map[uint64]*gatewayConn
+	rooms    map[roomKey]map[uint64]*gatewayConn
+	dirty    map[roomKey]bool
+	nextID   uint64
+	nextGen  uint64
+	running  bool
+	stopRun  context.CancelFunc
+	draining bool
+	handlers sync.WaitGroup
+	wake     chan struct{}
+}
+
+func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
+	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, wake: make(chan struct{}, 1)}
+	g.broker = newRealtimeBroker(g)
+	return g
+}
+
+// useRealtime replaces the gateway (tests and reconfiguration).
+func (s *Server) useRealtime(options RealtimeOptions) {
+	if s.realtime != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = s.realtime.drain(ctx)
+		cancel()
+	}
+	s.realtime = newRealtimeGateway(s, options)
+}
+
+func (g *realtimeGateway) setBeforeWrite(fn func()) { g.beforeWrite.Store(&fn) }
+
+// publish wakes subscribers of a room after a commit, locally or through the
+// broker. It never blocks the caller.
+func (g *realtimeGateway) publish(company, room string) {
+	if g == nil || company == "" || room == "" {
+		return
+	}
+	g.broker.publish(roomKey{company, room})
+}
+
+func (g *realtimeGateway) signal() {
+	select {
+	case g.wake <- struct{}{}:
+	default:
+	}
+}
+
+// markDirty schedules a dispatch for a room this replica serves.
+func (g *realtimeGateway) markDirty(key roomKey) {
+	g.mu.Lock()
+	_, served := g.rooms[key]
+	if served {
+		g.dirty[key] = true
+	}
+	g.mu.Unlock()
+	if served {
+		g.signal()
+	}
+}
+
+// markAllDirty recovers every subscribed room from the database, used when
+// the wake-up source changes or may have lost messages.
+func (g *realtimeGateway) markAllDirty() {
+	g.mu.Lock()
+	for key := range g.rooms {
+		g.dirty[key] = true
+	}
+	g.mu.Unlock()
+	g.signal()
+}
+
+func (g *realtimeGateway) register(c *gatewayConn) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.draining {
+		return false
+	}
+	g.nextID++
+	c.id = g.nextID
+	g.conns[c.id] = c
+	g.handlers.Add(1)
+	if !g.running {
+		ctx, cancel := context.WithCancel(context.Background())
+		g.running, g.stopRun = true, cancel
+		go g.run(ctx)
+	}
+	return true
+}
+
+func (g *realtimeGateway) unregister(c *gatewayConn) {
+	g.mu.Lock()
+	if _, ok := g.conns[c.id]; ok {
+		delete(g.conns, c.id)
+		for room := range c.subs {
+			g.detach(c, room)
+		}
+		if len(g.conns) == 0 && g.running {
+			g.stopRun()
+			g.running = false
+		}
+		g.handlers.Done()
+	}
+	g.mu.Unlock()
+}
+
+// attach and detach maintain the room index. Callers hold g.mu.
+func (g *realtimeGateway) attach(c *gatewayConn, room string) {
+	key := roomKey{c.companyID, room}
+	if g.rooms[key] == nil {
+		g.rooms[key] = map[uint64]*gatewayConn{}
+	}
+	g.rooms[key][c.id] = c
+}
+func (g *realtimeGateway) detach(c *gatewayConn, room string) {
+	delete(c.subs, room)
+	key := roomKey{c.companyID, room}
+	if conns := g.rooms[key]; conns != nil {
+		delete(conns, c.id)
+		if len(conns) == 0 {
+			delete(g.rooms, key)
+			delete(g.dirty, key)
+		}
+	}
+}
+
+// enqueue adds a frame to the connection's bounded queue. On overflow the
+// queue collapses to one connection-wide refetch_required; repeated overflow
+// within a minute disconnects the consumer. Memory per connection is
+// therefore bounded by QueueLimit frames.
+func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) {
+	c.qmu.Lock()
+	if c.closing {
+		c.qmu.Unlock()
+		return
+	}
+	if len(c.queue) >= g.cfg.QueueLimit {
+		now := time.Now()
+		recent := c.overflowAt[:0]
+		for _, at := range c.overflowAt {
+			if now.Sub(at) < time.Minute {
+				recent = append(recent, at)
+			}
+		}
+		c.overflowAt = append(recent, now)
+		g.stats.overflows.Add(1)
+		c.queue = append(c.queue[:0], gatewayFrame{data: frameRefetchAll})
+		if len(c.overflowAt) >= g.cfg.MaxOverflows {
+			c.closing, c.closeCode, c.closeReason = true, websocket.StatusTryAgainLater, "Slow consumer."
+			g.stats.slowDisconnects.Add(1)
+		}
+	} else {
+		c.queue = append(c.queue, f)
+		if f.room != "" {
+			g.stats.hintsQueued.Add(1)
+		}
+	}
+	depth := int64(len(c.queue))
+	c.qmu.Unlock()
+	for {
+		old := g.stats.queueDepthMax.Load()
+		if depth <= old || g.stats.queueDepthMax.CompareAndSwap(old, depth) {
+			break
+		}
+	}
+	select {
+	case c.notify <- struct{}{}:
+	default:
+	}
+}
+
+// closeWith asks the writer to close the socket. flush keeps queued frames;
+// otherwise the queue is replaced by final.
+func (g *realtimeGateway) closeWith(c *gatewayConn, code websocket.StatusCode, reason string, flush bool, final ...gatewayFrame) {
+	c.qmu.Lock()
+	if c.closing {
+		c.qmu.Unlock()
+		return
+	}
+	c.closing, c.closeCode, c.closeReason = true, code, reason
+	if !flush {
+		c.queue = c.queue[:0]
+	}
+	c.queue = append(c.queue, final...)
+	c.qmu.Unlock()
+	select {
+	case c.notify <- struct{}{}:
+	default:
+	}
+}
+
+// frameCurrent is the last fence before a socket write: a room frame is
+// written only while the subscription it was authorized for still exists.
+func (g *realtimeGateway) frameCurrent(c *gatewayConn, f gatewayFrame) bool {
+	if f.room == "" {
+		return true
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	sub := c.subs[f.room]
+	return sub != nil && sub.gen == f.gen
+}
+
+// revokeSub ends one subscription and tells the client.
+func (g *realtimeGateway) revokeSub(c *gatewayConn, room string) {
+	g.mu.Lock()
+	g.detach(c, room)
+	g.mu.Unlock()
+	g.stats.revocations.Add(1)
+	g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "revoked", "conversationId": room})})
+}
+
+// revokeConn ends the whole connection after its session, company membership
+// or access epoch changed. Queued hints are discarded.
+func (g *realtimeGateway) revokeConn(c *gatewayConn) {
+	g.mu.Lock()
+	for room := range c.subs {
+		g.detach(c, room)
+	}
+	g.mu.Unlock()
+	g.stats.revocations.Add(1)
+	g.closeWith(c, websocket.StatusPolicyViolation, "Refresh current access.", false, gatewayFrame{data: frameRevokedAll})
+}
+
+func (g *realtimeGateway) writeLoop(c *gatewayConn) {
+	defer close(c.done)
+	defer c.cancel()
+	heartbeat := time.NewTicker(g.cfg.Heartbeat)
+	defer heartbeat.Stop()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.notify:
+		case <-heartbeat.C:
+			if time.Since(time.Unix(0, c.lastSeen.Load())) > 2*g.cfg.Heartbeat {
+				g.closeWith(c, websocket.StatusGoingAway, "Heartbeat timeout.", false)
+			} else {
+				g.enqueue(c, gatewayFrame{data: framePing})
+			}
+		}
+		c.qmu.Lock()
+		frames := c.queue
+		c.queue = nil
+		closing, code, reason := c.closing, c.closeCode, c.closeReason
+		c.qmu.Unlock()
+		for _, f := range frames {
+			if !g.frameCurrent(c, f) {
+				g.stats.hintsDropped.Add(1)
+				continue
+			}
+			if hook := g.beforeWrite.Load(); hook != nil && *hook != nil {
+				(*hook)()
+			}
+			ctx, cancel := context.WithTimeout(c.ctx, g.cfg.WriteTimeout)
+			e := c.ws.Write(ctx, websocket.MessageText, f.data)
+			cancel()
+			if e != nil {
+				return
+			}
+		}
+		if closing {
+			_ = c.ws.Close(code, reason)
+			return
+		}
+	}
+}
+
+// run is the dispatcher. It runs while this replica has connections.
+func (g *realtimeGateway) run(ctx context.Context) {
+	mode := ""
+	poll := time.NewTicker(time.Hour)
+	revalidate := time.NewTicker(g.cfg.RevalidateInterval)
+	var stopConsumer context.CancelFunc
+	defer func() {
+		poll.Stop()
+		revalidate.Stop()
+		if stopConsumer != nil {
+			stopConsumer()
+		}
+	}()
+	for {
+		if current := g.broker.currentMode(); current != mode {
+			changed := mode != ""
+			mode = current
+			if stopConsumer != nil {
+				stopConsumer()
+				stopConsumer = nil
+			}
+			interval := g.cfg.PollInterval
+			if mode == realtimeBrokerRedis {
+				interval = g.cfg.SafetyInterval
+				consumer, cancel := context.WithCancel(ctx)
+				stopConsumer = cancel
+				go g.broker.consume(consumer)
+			}
+			poll.Reset(interval)
+			if changed {
+				// The wake-up source changed: recover every room from the database.
+				g.markAllDirty()
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-g.wake:
+		case <-g.broker.changed:
+			continue
+		case <-poll.C:
+			g.pass(func() { g.detectChanges(ctx) })
+		case <-revalidate.C:
+			g.pass(func() { g.revalidate(ctx) })
+		}
+		g.pass(func() { g.dispatchDirty(ctx) })
+	}
+}
+
+func (g *realtimeGateway) pass(fn func()) {
+	g.passMu.Lock()
+	defer g.passMu.Unlock()
+	fn()
+}
+
+// subRef is a snapshot of one subscription taken under g.mu.
+type subRef struct {
+	conn      *gatewayConn
+	room      string
+	gen       uint64
+	after     int64
+	roomEpoch int64
+}
+
+func (g *realtimeGateway) snapshot(filter func(roomKey) bool) map[string][]subRef {
+	out := map[string][]subRef{}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for key, conns := range g.rooms {
+		if filter != nil && !filter(key) {
+			continue
+		}
+		for _, c := range conns {
+			if sub := c.subs[key.room]; sub != nil {
+				out[key.company] = append(out[key.company], subRef{conn: c, room: key.room, gen: sub.gen, after: sub.after, roomEpoch: sub.roomEpoch})
+			}
+		}
+	}
+	return out
+}
+
+// detectChanges marks rooms whose event high-water mark passed a subscriber's
+// cursor. One indexed read per company and 500 rooms, however many sockets.
+func (g *realtimeGateway) detectChanges(ctx context.Context) {
+	for company, refs := range g.snapshot(nil) {
+		lowest := map[string]int64{}
+		for _, ref := range refs {
+			if after, ok := lowest[ref.room]; !ok || ref.after < after {
+				lowest[ref.room] = ref.after
+			}
+		}
+		rooms := make([]string, 0, len(lowest))
+		for room := range lowest {
+			rooms = append(rooms, room)
+		}
+		for _, chunk := range chunkStrings(rooms, 500) {
+			var rows []struct {
+				ID        string
+				NextEvent int64
+			}
+			if e := g.s.db.WithContext(context.WithoutCancel(ctx)).Model(&Conversation{}).Select("id, next_event").Where("company_id = ? AND id IN ?", company, chunk).Scan(&rows).Error; e != nil {
+				if ctx.Err() == nil {
+					slog.Warn("realtime change detection failed", "error", e)
+				}
+				return
+			}
+			found := map[string]bool{}
+			for _, row := range rows {
+				found[row.ID] = true
+				if row.NextEvent > lowest[row.ID] {
+					g.markDirty(roomKey{company, row.ID})
+				}
+			}
+			for _, room := range chunk {
+				if !found[room] {
+					g.markDirty(roomKey{company, room})
+				}
+			}
+		}
+	}
+}
+
+// gatewayAuthority is the current access state read in one snapshot.
+type gatewayAuthority struct {
+	sessions    map[string]SessionRecord
+	users       map[string]User
+	memberships map[string]Membership
+	members     map[string]map[string]ConversationMember // room -> user -> active member row
+}
+
+func loadGatewayAuthority(tx *gorm.DB, company string, refs []subRef) (gatewayAuthority, error) {
+	a := gatewayAuthority{sessions: map[string]SessionRecord{}, users: map[string]User{}, memberships: map[string]Membership{}, members: map[string]map[string]ConversationMember{}}
+	userSet, hashSet, roomSet := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, ref := range refs {
+		userSet[ref.conn.userID], hashSet[ref.conn.sessionHash] = true, true
+		if ref.room != "" {
+			roomSet[ref.room] = true
+		}
+	}
+	users, hashes, rooms := setKeys(userSet), setKeys(hashSet), setKeys(roomSet)
+	if len(users) == 0 {
+		return a, nil
+	}
+	var sessions []SessionRecord
+	if e := tx.Where("token_hash IN ?", hashes).Find(&sessions).Error; e != nil {
+		return a, e
+	}
+	for _, s := range sessions {
+		a.sessions[s.TokenHash] = s
+	}
+	var people []User
+	if e := tx.Where("id IN ?", users).Find(&people).Error; e != nil {
+		return a, e
+	}
+	for _, u := range people {
+		a.users[u.ID] = u
+	}
+	var memberships []Membership
+	if e := tx.Where("company_id = ? AND user_id IN ?", company, users).Find(&memberships).Error; e != nil {
+		return a, e
+	}
+	for _, m := range memberships {
+		a.memberships[m.UserID] = m
+	}
+	for _, chunk := range chunkStrings(rooms, 500) {
+		var members []ConversationMember
+		if e := tx.Where("company_id = ? AND conversation_id IN ? AND user_id IN ? AND active = ?", company, chunk, users, true).Find(&members).Error; e != nil {
+			return a, e
+		}
+		for _, cm := range members {
+			if a.members[cm.ConversationID] == nil {
+				a.members[cm.ConversationID] = map[string]ConversationMember{}
+			}
+			a.members[cm.ConversationID][cm.UserID] = cm
+		}
+	}
+	return a, nil
+}
+
+// connValid: the session is current, the user is not suspended, and the
+// company membership is active with the access epoch the socket opened with.
+func (a gatewayAuthority) connValid(c *gatewayConn) bool {
+	session, ok := a.sessions[c.sessionHash]
+	m, member := a.memberships[c.userID]
+	return ok && validCurrentSession(session, a.users[c.userID]) && member && m.Active && m.AccessEpoch == c.accessEpoch
+}
+
+// roomAccess mirrors conversationAccess: an active member row, or any active
+// company member for a public room. It returns the room epoch and the start
+// of the readable history.
+func (a gatewayAuthority) roomAccess(conv Conversation, user string) (bool, int64, int64) {
+	cm, member := a.members[conv.ID][user]
+	if !member && !conv.Public {
+		return false, 0, 0
+	}
+	epoch, from := int64(0), int64(1)
+	if member {
+		epoch, from = cm.Epoch, cm.HistoryFromSequence
+	}
+	if conv.Public {
+		from = 1
+	}
+	return true, epoch, from
+}
+
+// readSnapshot runs fn in one read-only snapshot (REPEATABLE READ on
+// PostgreSQL). Gateway reads are short and bounded, so they are not cancelled
+// mid-query when the dispatcher stops: with SQLite a cancellation interrupts
+// the shared connection and can fail an unrelated request's next query.
+func (g *realtimeGateway) readSnapshot(ctx context.Context, fn func(*gorm.DB) error) error {
+	var options []*sql.TxOptions
+	if g.s.db.Dialector.Name() == "postgres" {
+		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	}
+	return g.s.db.WithContext(context.WithoutCancel(ctx)).Transaction(fn, options...)
+}
+
+func (g *realtimeGateway) dispatchDirty(ctx context.Context) {
+	for round := 0; round < 8; round++ {
+		g.mu.Lock()
+		if len(g.dirty) == 0 {
+			g.mu.Unlock()
+			return
+		}
+		dirty := g.dirty
+		g.dirty = map[roomKey]bool{}
+		g.mu.Unlock()
+		g.stats.passes.Add(1)
+		for company, refs := range g.snapshot(func(key roomKey) bool { return dirty[key] }) {
+			g.dispatchCompany(ctx, company, refs)
+		}
+	}
+	g.signal()
+}
+
+type gatewayAction struct {
+	ref      subRef
+	frames   [][]byte
+	newAfter int64
+	revoke   bool
+	high     int64
+}
+
+// dispatchCompany reads new events and the current authority in one snapshot
+// and fans the authorized hints out. No socket I/O happens in the snapshot.
+func (g *realtimeGateway) dispatchCompany(ctx context.Context, company string, refs []subRef) {
+	lowest := map[string]int64{}
+	for _, ref := range refs {
+		if after, ok := lowest[ref.room]; !ok || ref.after < after {
+			lowest[ref.room] = ref.after
+		}
+	}
+	rooms := make([]string, 0, len(lowest))
+	for room := range lowest {
+		rooms = append(rooms, room)
+	}
+	convs := map[string]Conversation{}
+	events := map[string][]CommunicationEvent{}
+	audience := map[string]map[string]CommunicationAudience{}
+	var authority gatewayAuthority
+	e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
+		var rows []Conversation
+		for _, chunk := range chunkStrings(rooms, 500) {
+			if e := tx.Where("company_id = ? AND id IN ?", company, chunk).Find(&rows).Error; e != nil {
+				return e
+			}
+			for _, c := range rows {
+				convs[c.ID] = c
+			}
+		}
+		ids := []string{}
+		for room, from := range lowest {
+			if conv, ok := convs[room]; !ok || conv.NextEvent <= from {
+				continue
+			}
+			var list []CommunicationEvent
+			if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ?", company, room, from).Order("sequence").Limit(int(g.cfg.ResumeLimit) + 1).Find(&list).Error; e != nil {
+				return e
+			}
+			events[room] = list
+			for _, event := range list {
+				ids = append(ids, event.ID)
+			}
+		}
+		var e error
+		if authority, e = loadGatewayAuthority(tx, company, refs); e != nil {
+			return e
+		}
+		users := []string{}
+		for user := range authority.users {
+			users = append(users, user)
+		}
+		for _, chunk := range chunkStrings(ids, 500) {
+			var rows []CommunicationAudience
+			if e := tx.Where("event_id IN ? AND user_id IN ?", chunk, users).Find(&rows).Error; e != nil {
+				return e
+			}
+			for _, row := range rows {
+				if audience[row.EventID] == nil {
+					audience[row.EventID] = map[string]CommunicationAudience{}
+				}
+				audience[row.EventID][row.UserID] = row
+			}
+		}
+		return nil
+	})
+	if e != nil {
+		if ctx.Err() == nil {
+			slog.Warn("realtime dispatch failed; retrying", "error", e)
+			// Retry on the next detector pass; nothing was advanced.
+		}
+		return
+	}
+	actions := []gatewayAction{}
+	revokeConns := map[*gatewayConn]bool{}
+	for _, ref := range refs {
+		if revokeConns[ref.conn] {
+			continue
+		}
+		if !authority.connValid(ref.conn) {
+			revokeConns[ref.conn] = true
+			continue
+		}
+		conv, exists := convs[ref.room]
+		allowed, epoch, from := false, int64(0), int64(0)
+		if exists {
+			allowed, epoch, from = authority.roomAccess(conv, ref.conn.userID)
+		}
+		if !allowed || epoch != ref.roomEpoch {
+			actions = append(actions, gatewayAction{ref: ref, revoke: true})
+			continue
+		}
+		action := gatewayAction{ref: ref, newAfter: ref.after, high: conv.NextEvent}
+		if conv.NextEvent-ref.after > g.cfg.ResumeLimit {
+			// Too far behind to replay as hints: the client re-reads over HTTP.
+			action.frames = append(action.frames, realtimeFrame(map[string]any{"type": "refetch_required", "conversationId": ref.room}))
+			action.newAfter = conv.NextEvent
+			actions = append(actions, action)
+			continue
+		}
+		membership := authority.memberships[ref.conn.userID]
+		for _, event := range events[ref.room] {
+			if event.Sequence <= ref.after {
+				continue
+			}
+			action.newAfter = event.Sequence
+			a, ok := audience[event.ID][ref.conn.userID]
+			if !ok || a.MembershipEpoch != membership.AccessEpoch || a.RecipientEpoch != epoch {
+				continue
+			}
+			if event.MessageSequence != 0 && event.MessageSequence < from {
+				continue
+			}
+			action.frames = append(action.frames, realtimeFrame(map[string]any{"type": "hint", "conversationId": event.ConversationID, "eventId": event.ID, "eventSequence": event.Sequence, "eventKind": event.Kind}))
+		}
+		if len(events[ref.room]) == 0 && conv.NextEvent > action.newAfter {
+			// Nothing readable is left below the high-water mark: move on.
+			action.newAfter = conv.NextEvent
+		}
+		actions = append(actions, action)
+	}
+	g.apply(company, actions, revokeConns)
+}
+
+// apply advances cursors and queues frames for subscriptions that did not
+// change during the pass; revocations end subscriptions or connections.
+func (g *realtimeGateway) apply(company string, actions []gatewayAction, revokeConns map[*gatewayConn]bool) {
+	type queued struct {
+		conn  *gatewayConn
+		frame gatewayFrame
+	}
+	out := []queued{}
+	revokeSubs := []subRef{}
+	g.mu.Lock()
+	for _, action := range actions {
+		ref := action.ref
+		sub := ref.conn.subs[ref.room]
+		if sub == nil || sub.gen != ref.gen {
+			continue
+		}
+		if action.revoke {
+			revokeSubs = append(revokeSubs, ref)
+			continue
+		}
+		if action.newAfter > sub.after {
+			sub.after = action.newAfter
+		}
+		for _, frame := range action.frames {
+			out = append(out, queued{ref.conn, gatewayFrame{room: ref.room, gen: ref.gen, data: frame}})
+		}
+		if sub.after < action.high {
+			// Paged: continue in the next round.
+			g.dirty[roomKey{company, ref.room}] = true
+		}
+	}
+	g.mu.Unlock()
+	for _, q := range out {
+		g.enqueue(q.conn, q.frame)
+	}
+	for _, ref := range revokeSubs {
+		g.revokeSub(ref.conn, ref.room)
+	}
+	for c := range revokeConns {
+		g.revokeConn(c)
+	}
+}
+
+// revalidate re-authorizes every subscription (so a revoked one is told
+// promptly even when its room is quiet) and adds rooms the user joined to
+// inbox subscriptions.
+func (g *realtimeGateway) revalidate(ctx context.Context) {
+	g.mu.Lock()
+	inbox := map[string][]*gatewayConn{}
+	all := map[string][]*gatewayConn{}
+	for _, c := range g.conns {
+		all[c.companyID] = append(all[c.companyID], c)
+		if c.inbox {
+			inbox[c.companyID] = append(inbox[c.companyID], c)
+		}
+	}
+	g.mu.Unlock()
+	byCompany := g.snapshot(nil)
+	for company, list := range all {
+		refs := byCompany[company]
+		conns := inbox[company]
+		// Every connection's session and company access is checked, also
+		// when it has no subscriptions yet.
+		for _, c := range list {
+			refs = append(refs, subRef{conn: c})
+		}
+		rooms := map[string]bool{}
+		for _, ref := range refs {
+			if ref.room != "" {
+				rooms[ref.room] = true
+			}
+		}
+		convs := map[string]Conversation{}
+		var authority gatewayAuthority
+		type joined struct {
+			ConversationID string
+			UserID         string
+			Epoch          int64
+			NextEvent      int64
+		}
+		var memberRooms []joined
+		e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
+			for _, chunk := range chunkStrings(setKeys(rooms), 500) {
+				var rows []Conversation
+				if e := tx.Where("company_id = ? AND id IN ?", company, chunk).Find(&rows).Error; e != nil {
+					return e
+				}
+				for _, c := range rows {
+					convs[c.ID] = c
+				}
+			}
+			var e error
+			if authority, e = loadGatewayAuthority(tx, company, refs); e != nil {
+				return e
+			}
+			if len(conns) == 0 {
+				return nil
+			}
+			users := map[string]bool{}
+			for _, c := range conns {
+				users[c.userID] = true
+			}
+			return tx.Table("conversation_members AS cm").Select("cm.conversation_id, cm.user_id, cm.epoch, c.next_event").
+				Joins("JOIN conversations c ON c.company_id = cm.company_id AND c.id = cm.conversation_id").
+				Where("cm.company_id = ? AND cm.user_id IN ? AND cm.active = ?", company, setKeys(users), true).
+				Order("cm.conversation_id").Scan(&memberRooms).Error
+		})
+		if e != nil {
+			if ctx.Err() == nil {
+				slog.Warn("realtime revalidation failed; retrying", "error", e)
+			}
+			continue
+		}
+		actions := []gatewayAction{}
+		revokeConns := map[*gatewayConn]bool{}
+		for _, ref := range refs {
+			if !authority.connValid(ref.conn) {
+				revokeConns[ref.conn] = true
+				continue
+			}
+			if ref.room == "" {
+				continue
+			}
+			conv, exists := convs[ref.room]
+			allowed, epoch := false, int64(0)
+			if exists {
+				allowed, epoch, _ = authority.roomAccess(conv, ref.conn.userID)
+			}
+			if !allowed || epoch != ref.roomEpoch {
+				actions = append(actions, gatewayAction{ref: ref, revoke: true})
+			}
+		}
+		g.apply(company, actions, revokeConns)
+		// Rooms the user joined since the inbox subscription was made.
+		added := []struct {
+			conn  *gatewayConn
+			frame gatewayFrame
+		}{}
+		g.mu.Lock()
+		for _, c := range conns {
+			if revokeConns[c] || g.conns[c.id] == nil {
+				continue
+			}
+			for _, row := range memberRooms {
+				if row.UserID != c.userID {
+					continue
+				}
+				if gen, ok := g.addInboxSub(c, row.ConversationID, row.Epoch, row.NextEvent); ok {
+					added = append(added, struct {
+						conn  *gatewayConn
+						frame gatewayFrame
+					}{c, gatewayFrame{room: row.ConversationID, gen: gen, data: realtimeFrame(map[string]any{"type": "ready", "conversationId": row.ConversationID, "eventSequence": row.NextEvent, "inbox": true})}})
+				}
+			}
+		}
+		g.mu.Unlock()
+		for _, a := range added {
+			g.enqueue(a.conn, a.frame)
+		}
+	}
+}
+
+// addInboxSub adds a passive inbox subscription. Callers hold g.mu.
+func (g *realtimeGateway) addInboxSub(c *gatewayConn, room string, epoch, high int64) (uint64, bool) {
+	if sub := c.subs[room]; sub != nil {
+		sub.inbox = true
+		return 0, false
+	}
+	if len(c.subs) >= g.cfg.MaxSubscriptions {
+		return 0, false
+	}
+	g.nextGen++
+	c.subs[room] = &gatewaySub{after: high, gen: g.nextGen, roomEpoch: epoch, inbox: true}
+	g.attach(c, room)
+	return g.nextGen, true
+}
+
+func (g *realtimeGateway) isDraining() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.draining
+}
+
+// drain stops accepting sockets, flushes every connection's queue, closes it
+// with Going Away (clients reconnect, possibly to another replica, and resume
+// from their cursor) and stops the broker after flushing pending wake-ups.
+func (g *realtimeGateway) drain(ctx context.Context) error {
+	g.mu.Lock()
+	g.draining = true
+	conns := make([]*gatewayConn, 0, len(g.conns))
+	for _, c := range g.conns {
+		conns = append(conns, c)
+	}
+	g.mu.Unlock()
+	for _, c := range conns {
+		g.closeWith(c, websocket.StatusGoingAway, "Server restarting.", true)
+	}
+	finished := make(chan struct{})
+	go func() {
+		g.handlers.Wait()
+		close(finished)
+	}()
+	var err error
+	select {
+	case <-finished:
+	case <-ctx.Done():
+		for _, c := range conns {
+			c.ws.CloseNow()
+		}
+		err = ctx.Err()
+	}
+	g.broker.close(ctx)
+	g.mu.Lock()
+	if g.running {
+		g.stopRun()
+		g.running = false
+	}
+	g.mu.Unlock()
+	return err
+}
+
+// DrainRealtime drains the v2 gateway during shutdown (T015.04).
+func (s *Server) DrainRealtime(ctx context.Context) error {
+	if s.realtime == nil {
+		return nil
+	}
+	return s.realtime.drain(ctx)
+}
+
+// RealtimeStats reports the gateway state and broker lag (T015.04).
+func (s *Server) RealtimeStats() RealtimeStats {
+	g := s.realtime
+	g.mu.Lock()
+	stats := RealtimeStats{Broker: g.broker.currentMode(), BrokerConfigured: g.broker.configured(), Disabled: g.cfg.Disabled, Draining: g.draining, Connections: len(g.conns), QueueLimit: g.cfg.QueueLimit}
+	for _, c := range g.conns {
+		stats.Subscriptions += len(c.subs)
+	}
+	g.mu.Unlock()
+	stats.QueueDepthMax = int(g.stats.queueDepthMax.Load())
+	stats.HintsQueued, stats.HintsDropped = g.stats.hintsQueued.Load(), g.stats.hintsDropped.Load()
+	stats.Overflows, stats.SlowDisconnects = g.stats.overflows.Load(), g.stats.slowDisconnects.Load()
+	stats.Revocations, stats.DispatchPasses = g.stats.revocations.Load(), g.stats.passes.Load()
+	b := g.broker
+	stats.BrokerPublished, stats.BrokerConsumed, stats.BrokerPublishDropped = b.published.Load(), b.consumed.Load(), b.publishDropped.Load()
+	stats.BrokerPending, stats.BrokerErrors, stats.BrokerFallbacks = len(b.pending), b.errors.Load(), b.fallbacks.Load()
+	stats.BrokerLagMs, stats.BrokerLagMaxMs = b.lagMs.Load(), b.lagMaxMs.Load()
+	return stats
+}
+
+// logRealtimeStats records gateway and broker lag once a minute alongside the
+// worker backlog (there is no metrics exporter in this process).
+func (s *Server) logRealtimeStats() {
+	if s.realtime == nil {
+		return
+	}
+	stats := s.RealtimeStats()
+	s.realtime.broker.lagMaxMs.Store(0)
+	if stats.Connections == 0 && stats.BrokerErrors == 0 && stats.BrokerPending == 0 {
+		return
+	}
+	slog.Info("realtime gateway", "broker", stats.Broker, "connections", stats.Connections, "subscriptions", stats.Subscriptions, "queueDepthMax", stats.QueueDepthMax, "overflows", stats.Overflows, "slowDisconnects", stats.SlowDisconnects, "revocations", stats.Revocations, "brokerLagMs", stats.BrokerLagMs, "brokerLagMaxMs", stats.BrokerLagMaxMs, "brokerPending", stats.BrokerPending, "brokerErrors", stats.BrokerErrors, "brokerFallbacks", stats.BrokerFallbacks)
+}
+
+func setKeys(set map[string]bool) []string {
+	out := make([]string, 0, len(set))
+	for k := range set {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func chunkStrings(values []string, size int) [][]string {
+	out := [][]string{}
+	for len(values) > size {
+		out = append(out, values[:size])
+		values = values[size:]
+	}
+	if len(values) > 0 {
+		out = append(out, values)
+	}
+	return out
+}

@@ -1,0 +1,363 @@
+package platform
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"gorm.io/gorm"
+)
+
+// Connect 2.0 T015.01/.02: the v2 company/device stream.
+//
+// GET /api/companies/{cid}/connect/v2/stream (WebSocket; session cookie or
+// native bearer header, Origin checked, never a URL token).
+//
+// Server frames (all carry "v":2 and "type"):
+//
+//	hello            protocol, schemaVersion, heartbeatMs, queueLimit, maxSubscriptions, resumeLimit
+//	subscribed       inbox: true, rooms: N (rooms of the inbox subscription)
+//	ready            conversationId, eventSequence (authorized high-water mark); inbox: true for joined rooms
+//	hint             conversationId, eventId, eventSequence, eventKind (IDs and kinds only)
+//	refetch_required conversationId, or none for every room: re-read over HTTP
+//	revoked          conversationId, or none when the whole socket lost access (then close 1008)
+//	ping / pong      heartbeat
+//	error            code (e.g. too_many_subscriptions), conversationId
+//
+// Client frames:
+//
+//	{"type":"subscribe","inbox":true,"rooms":[{"id":"c1","after":42}]}
+//	{"type":"unsubscribe","rooms":[{"id":"c1"}]}
+//	{"type":"ping"} / {"type":"pong"}
+//
+// "after" is the last event sequence the client applied; the server resumes
+// from it (at most resumeLimit events) or answers refetch_required. It is a
+// position, never authorization.
+
+const realtimeRoomsPerFrame = 50
+
+type realtimeClientFrame struct {
+	Type  string `json:"type"`
+	Inbox bool   `json:"inbox"`
+	Rooms []struct {
+		ID    string `json:"id"`
+		After *int64 `json:"after"`
+	} `json:"rooms"`
+}
+
+func realtimeFrame(fields map[string]any) []byte {
+	fields["v"] = realtimeProtocolVersion
+	b, _ := json.Marshal(fields)
+	return b
+}
+
+func (g *realtimeGateway) helloFrame() []byte {
+	return realtimeFrame(map[string]any{"type": "hello", "protocol": realtimeProtocolVersion, "schemaVersion": communicationEventSchemaVersion, "heartbeatMs": g.cfg.Heartbeat.Milliseconds(), "queueLimit": g.cfg.QueueLimit, "maxSubscriptions": g.cfg.MaxSubscriptions, "resumeLimit": g.cfg.ResumeLimit})
+}
+
+func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
+	g := s.realtime
+	if g.cfg.Disabled {
+		return &apiError{404, "not_found", "Realtime v2 is not available; use the conversation stream.", nil}
+	}
+	if !s.communicationOriginAllowed(r) {
+		return &apiError{403, "origin_rejected", "Request origin is not allowed.", nil}
+	}
+	if r.URL.Query().Has("token") {
+		return invalid("Use a session cookie, never a URL token.")
+	}
+	if g.isDraining() {
+		return &apiError{503, "unavailable", "Realtime is restarting; reconnect shortly.", nil}
+	}
+	u, hash, e := s.authenticate(r)
+	if e != nil {
+		return e
+	}
+	var accessEpoch int64
+	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		var m Membership
+		if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", a.CompanyID, a.UserID, true).First(&m).Error; e != nil {
+			if e == gorm.ErrRecordNotFound {
+				return missing()
+			}
+			return e
+		}
+		accessEpoch = m.AccessEpoch
+		return nil
+	}); e != nil {
+		return e
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	ws, e := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+	if e != nil {
+		return nil
+	}
+	ws.SetReadLimit(64 << 10)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{})}
+	c.lastSeen.Store(time.Now().UnixNano())
+	if !g.register(c) {
+		_ = ws.Close(websocket.StatusGoingAway, "Server restarting.")
+		return nil
+	}
+	defer g.unregister(c)
+	go g.writeLoop(c)
+	g.enqueue(c, gatewayFrame{data: g.helloFrame()})
+	g.readLoop(c)
+	cancel()
+	<-c.done
+	ws.CloseNow()
+	return nil
+}
+
+func (g *realtimeGateway) readLoop(c *gatewayConn) {
+	for {
+		_, b, e := c.ws.Read(c.ctx)
+		if e != nil {
+			return
+		}
+		c.lastSeen.Store(time.Now().UnixNano())
+		var frame realtimeClientFrame
+		if json.Unmarshal(b, &frame) != nil {
+			continue
+		}
+		switch frame.Type {
+		case "ping":
+			g.enqueue(c, gatewayFrame{data: framePong})
+		case "subscribe":
+			if !g.subscribe(c, frame) {
+				return
+			}
+		case "unsubscribe":
+			g.mu.Lock()
+			for _, room := range frame.Rooms {
+				if sub := c.subs[room.ID]; sub != nil {
+					sub.explicit = false
+					if !sub.inbox {
+						g.detach(c, room.ID)
+					}
+				}
+			}
+			g.mu.Unlock()
+		}
+	}
+}
+
+// subscribeError maps an authorization failure: 401 ends the socket, a room
+// the user cannot read is revoked without detail, anything else is transient
+// and the client reconnects (with backoff) and resubscribes.
+func (g *realtimeGateway) subscribeError(c *gatewayConn, room string, e error) bool {
+	var ae *apiError
+	if errors.As(e, &ae) && ae.Status == 401 {
+		g.revokeConn(c)
+		return false
+	}
+	if room != "" && errors.As(e, &ae) && (ae.Status == 403 || ae.Status == 404) {
+		g.revokeSub(c, room)
+		return true
+	}
+	if room == "" && errors.As(e, &ae) && (ae.Status == 403 || ae.Status == 404) {
+		g.revokeConn(c)
+		return false
+	}
+	g.closeWith(c, websocket.StatusTryAgainLater, "Retry shortly.", true)
+	return false
+}
+
+// subscribe authorizes each room at subscribe time with the same fail-closed
+// read boundary as every room read, then resumes from the client's cursor.
+func (g *realtimeGateway) subscribe(c *gatewayConn, frame realtimeClientFrame) bool {
+	if frame.Inbox && !g.subscribeInbox(c) {
+		return false
+	}
+	seen := map[string]bool{}
+	for i, room := range frame.Rooms {
+		if i >= realtimeRoomsPerFrame {
+			g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "error", "code": "too_many_rooms_in_frame"})})
+			break
+		}
+		id := room.ID
+		if id == "" || len(id) > 80 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		r := c.request.Clone(context.WithoutCancel(c.ctx))
+		r.SetPathValue("id", id)
+		var high, epoch, access int64
+		e := g.s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+			high, epoch, access = a.Conversation.NextEvent, a.Epoch, a.AccessEpoch
+			return nil
+		})
+		if e != nil {
+			if !g.subscribeError(c, id, e) {
+				return false
+			}
+			continue
+		}
+		if access != c.accessEpoch {
+			g.revokeConn(c)
+			return false
+		}
+		key := roomKey{c.companyID, id}
+		g.mu.Lock()
+		sub := c.subs[id]
+		if sub == nil && len(c.subs) >= g.cfg.MaxSubscriptions {
+			g.mu.Unlock()
+			g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "error", "code": "too_many_subscriptions", "conversationId": id})})
+			continue
+		}
+		if sub == nil {
+			sub = &gatewaySub{}
+			c.subs[id] = sub
+			g.attach(c, id)
+		}
+		// A new generation: frames queued under an earlier authorization of
+		// this room are not written, and an in-flight pass cannot move the cursor.
+		g.nextGen++
+		sub.gen, sub.roomEpoch, sub.explicit, sub.after = g.nextGen, epoch, true, high
+		refetch := false
+		if room.After != nil {
+			after := *room.After
+			if after < 0 || after > high || high-after > g.cfg.ResumeLimit {
+				refetch = true
+			} else {
+				sub.after = after
+			}
+		}
+		pending := sub.after < high
+		// Queued under g.mu so no hint of this generation can precede ready.
+		g.enqueue(c, gatewayFrame{room: id, gen: sub.gen, data: realtimeFrame(map[string]any{"type": "ready", "conversationId": id, "eventSequence": high})})
+		if refetch {
+			g.enqueue(c, gatewayFrame{room: id, gen: sub.gen, data: realtimeFrame(map[string]any{"type": "refetch_required", "conversationId": id})})
+		}
+		if pending {
+			g.dirty[key] = true
+		}
+		g.mu.Unlock()
+		if pending {
+			g.signal()
+		}
+	}
+	return true
+}
+
+// subscribeInbox subscribes the connection to every room the user is an
+// active member of (bounded by MaxSubscriptions). Rooms joined later are
+// added by revalidation.
+func (g *realtimeGateway) subscribeInbox(c *gatewayConn) bool {
+	var rows []struct {
+		ConversationID string
+		Epoch          int64
+		NextEvent      int64
+	}
+	var access int64
+	e := g.s.withCommunicationRead(c.request.Clone(context.WithoutCancel(c.ctx)), func(tx *gorm.DB, a *conversationScope) error {
+		var m Membership
+		if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", a.CompanyID, a.UserID, true).First(&m).Error; e != nil {
+			return e
+		}
+		access = m.AccessEpoch
+		return tx.Table("conversation_members AS cm").Select("cm.conversation_id, cm.epoch, c.next_event").
+			Joins("JOIN conversations c ON c.company_id = cm.company_id AND c.id = cm.conversation_id").
+			Where("cm.company_id = ? AND cm.user_id = ? AND cm.active = ?", a.CompanyID, a.UserID, true).
+			Order("cm.conversation_id").Limit(g.cfg.MaxSubscriptions).Scan(&rows).Error
+	})
+	if e != nil {
+		return g.subscribeError(c, "", e)
+	}
+	if access != c.accessEpoch {
+		g.revokeConn(c)
+		return false
+	}
+	g.mu.Lock()
+	c.inbox = true
+	for _, row := range rows {
+		g.addInboxSub(c, row.ConversationID, row.Epoch, row.NextEvent)
+	}
+	count := 0
+	for _, sub := range c.subs {
+		if sub.inbox {
+			count++
+		}
+	}
+	g.mu.Unlock()
+	g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "subscribed", "inbox": true, "rooms": count})})
+	return true
+}
+
+// realtimeGatewayAdmin (GET/PUT /api/platform/realtime-gateway) reports the
+// gateway and broker lag, and switches the broker at runtime (T015.04). Only
+// platform administrators may use it. Switching to Redis requires a
+// configured, reachable broker; otherwise the gateway stays in-process.
+func (s *Server) realtimeGatewayAdmin(w http.ResponseWriter, r *http.Request) error {
+	u, _, e := s.authenticate(r)
+	if e != nil {
+		return e
+	}
+	if !u.IsPlatformAdmin {
+		return denied()
+	}
+	if r.Method == http.MethodPut {
+		var input struct {
+			Broker string `json:"broker"`
+		}
+		if e := decode(w, r, &input); e != nil {
+			return e
+		}
+		if e := s.realtime.broker.selectMode(input.Broker); e != nil {
+			return e
+		}
+	}
+	return respond(w, 200, s.RealtimeStats())
+}
+
+// configureRealtime reads CONNECT_GATEWAY_V2, CONNECT_REALTIME_BROKER,
+// CONNECT_REDIS_URL and CONNECT_REDIS_STREAM. The default needs no Redis.
+func configureRealtime(options *Options) error {
+	if raw := strings.TrimSpace(os.Getenv("CONNECT_GATEWAY_V2")); raw != "" {
+		enabled, e := strconv.ParseBool(raw)
+		if e != nil {
+			return invalid("CONNECT_GATEWAY_V2 must be true or false")
+		}
+		options.Realtime.Disabled = !enabled
+	}
+	if raw := strings.TrimSpace(os.Getenv("CONNECT_REDIS_URL")); raw != "" {
+		u, e := url.Parse(raw)
+		if e != nil || u.Scheme != "redis" || u.Hostname() == "" || u.Port() == "" || u.RawQuery != "" || u.Fragment != "" {
+			return invalid("CONNECT_REDIS_URL must be redis://[:password@]host:port[/db] on a private network (TLS is not supported)")
+		}
+		options.Realtime.RedisAddr = u.Host
+		if password, ok := u.User.Password(); ok {
+			options.Realtime.RedisPassword = password
+		}
+		if path := strings.Trim(u.Path, "/"); path != "" {
+			db, e := strconv.Atoi(path)
+			if e != nil || db < 0 || db > 15 {
+				return invalid("CONNECT_REDIS_URL database must be 0–15")
+			}
+			options.Realtime.RedisDB = db
+		}
+	}
+	options.Realtime.RedisStream = strings.TrimSpace(os.Getenv("CONNECT_REDIS_STREAM"))
+	switch broker := strings.TrimSpace(os.Getenv("CONNECT_REALTIME_BROKER")); broker {
+	case "":
+	case realtimeBrokerInProcess:
+		options.Realtime.Broker = broker
+	case realtimeBrokerRedis:
+		if options.Realtime.RedisAddr == "" {
+			return invalid("CONNECT_REALTIME_BROKER=redis needs CONNECT_REDIS_URL")
+		}
+		options.Realtime.Broker = broker
+	default:
+		return invalid("CONNECT_REALTIME_BROKER must be inprocess or redis")
+	}
+	return nil
+}

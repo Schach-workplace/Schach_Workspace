@@ -64,6 +64,9 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.CallEmptyGrace = time.Duration(n) * time.Second
 	}
+	if e := configureRealtime(options); e != nil {
+		return e
+	}
 	push, e := nativePushFromEnvironment()
 	if e != nil {
 		return e
