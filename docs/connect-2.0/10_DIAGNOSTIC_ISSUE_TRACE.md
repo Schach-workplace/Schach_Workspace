@@ -17,7 +17,7 @@
 | C09 | P2 | Threads | Only newest 100 direct replies returned | [T009](milestones/M1.md#t009), [T022](milestones/M3.md#t022) | Open / verify |
 | C10 | P3 | Pins and reactions | No matching unpin control or full reaction results located | [T011](milestones/M1.md#t011) | Open / verify |
 | C11 | P2 | Media quota | Application accepts configured maximum above SQL ceiling | [T012](milestones/M1.md#t012) | Open / verify |
-| C12 | P3 | Test stability | Web conversion test timed out once | [T006](milestones/M1.md#t006) | Open / verify |
+| C12 | P3 | Test stability | Web conversion test timed out once | [T006](milestones/M1.md#t006) | Fixed (T006, merge c0a7a04; root cause: timezone select re-render) |
 | R01 | P1 | Concurrency | Contention with many sockets | [T013](milestones/M2.md#t013), [T015](milestones/M2.md#t015), [T053](milestones/M8.md#t053) | Open / verify |
 | R02 | P2 | Delivery | Fan-out cost and backlog | [T014](milestones/M2.md#t014), [T053](milestones/M8.md#t053) | Open / verify |
 | R03 | P2 | Files | Orphan bytes or inconsistent recovery | [T012](milestones/M1.md#t012), [T047](milestones/M6.md#t047), [T055](milestones/M8.md#t055) | Open / verify |
