@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"encoding/hex"
-	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -72,39 +71,35 @@ func ConfigureCommunication(options *Options) error {
 	options.PushSender = push
 	return nil
 }
+
+// RunCommunicationWorker runs the communication background jobs until ctx
+// ends. T014.01: every job is scheduled independently in its own goroutine with
+// its own interval and run budget, and works through a bounded batch in which
+// every item has its own lease (or claim), deadline and failure handling. A
+// slow provider in one job (push, email, LiveKit) therefore never delays the
+// others, and a poisoned item never blocks its own queue. On cancellation each
+// job finishes the item in flight, releases unprocessed claims and returns;
+// this function returns when all of them have.
 func (s *Server) RunCommunicationWorker(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	scan := 0
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			// Each step gets its own budget so one slow step cannot time out
-			// the steps after it on every tick.
-			step := func(name string, run func(context.Context) error) {
-				bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
-				defer cancel()
-				if e := run(bounded); e != nil && ctx.Err() == nil {
-					slog.Error(name + " unavailable")
-				}
-			}
-			step("communication outbox", func(c context.Context) error { _, e := s.RunCommunicationOutbox(c, 100); return e })
-			step("email outbox", func(c context.Context) error { _, e := s.RunEmailOutbox(c, 20); return e })
-			step("call revocation", func(c context.Context) error { _, e := s.RunCallRevocations(c); return e })
-			step("call outcomes", func(c context.Context) error { _, e := s.RunMissedCalls(c, time.Now().UTC()); return e })
-			step("call occupancy", func(c context.Context) error { _, e := s.RunCallOccupancy(c, time.Now().UTC()); return e })
-			step("call cleanup", func(c context.Context) error { _, e := s.RunCallCleanup(c); return e })
-			step("communication push", func(c context.Context) error { _, e := s.RunCommunicationPush(c, time.Now().UTC()); return e })
-			step("attention push", func(c context.Context) error { _, e := s.RunAttentionPush(c, time.Now().UTC()); return e })
-			scan++
-			if scan%60 == 0 {
-				step("local attention", func(c context.Context) error { _, e := s.RunAttention(c, time.Now().UTC(), 100); return e })
-				step("communication retention", func(c context.Context) error { _, e := s.RunMessageRetention(c); return e })
-				step("communication media cleanup", func(c context.Context) error { _, e := s.RunMediaCleanup(c); return e })
-				step("communication media reconcile", func(c context.Context) error { _, e := s.RunMediaReconcile(c, time.Now()); return e })
-			}
-		}
-	}
+	now := func() time.Time { return time.Now().UTC() }
+	ignore := func(_ int, e error) error { return e }
+	const second, minute, budget = time.Second, time.Minute, 30 * time.Second
+	runWorkerJobs(ctx, []workerJob{
+		{"communication outbox", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationOutbox(c, 100)) }},
+		{"email outbox", second, budget, func(c context.Context) error { return ignore(s.RunEmailOutbox(c, 20)) }},
+		{"call revocation", second, budget, func(c context.Context) error { return ignore(s.RunCallRevocations(c)) }},
+		{"call outcomes", second, budget, func(c context.Context) error { return ignore(s.RunMissedCalls(c, now())) }},
+		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
+		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
+		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
+		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
+		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
+		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
+		{"communication media reconcile", minute, budget, func(c context.Context) error {
+			_, e := s.RunMediaReconcile(c, time.Now())
+			return e
+		}},
+		{"communication backlog", minute, 10 * time.Second, s.logCommunicationBacklog},
+	})
 }

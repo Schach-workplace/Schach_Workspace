@@ -1,0 +1,14 @@
+DROP TABLE communication_job_failures;
+DROP INDEX email_outbox_dead_letters;
+DROP INDEX communication_call_job_dead_letters;
+DROP INDEX communication_push_dead_letters;
+DROP INDEX communication_outbox_dead_letters;
+ALTER TABLE email_outbox DROP COLUMN dead_lettered_at;
+ALTER TABLE email_outbox DROP COLUMN lease_token;
+ALTER TABLE communication_call_jobs DROP COLUMN last_error;
+ALTER TABLE communication_call_jobs DROP COLUMN dead_lettered_at;
+ALTER TABLE communication_pushes DROP COLUMN last_error;
+ALTER TABLE communication_pushes DROP COLUMN dead_lettered_at;
+ALTER TABLE communication_outboxes DROP COLUMN last_error;
+ALTER TABLE communication_outboxes DROP COLUMN dead_lettered_at;
+ALTER TABLE communication_events DROP COLUMN actor_id;

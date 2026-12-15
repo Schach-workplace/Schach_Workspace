@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // EmailMessage is one plain-text email. Bodies may carry single-use links, so
@@ -47,6 +48,10 @@ type EmailOutbox struct {
 	SentAt        *time.Time
 	LastError     string `gorm:"not null;default:''"`
 	CreatedAt     time.Time
+	// LeaseToken marks the worker that claimed the row; next_attempt_at is
+	// its lease. DeadLetteredAt is set when retries are exhausted.
+	LeaseToken     string `gorm:"size:80;not null;default:''"`
+	DeadLetteredAt *time.Time
 }
 
 func (EmailOutbox) TableName() string { return "email_outbox" }
@@ -89,8 +94,17 @@ func (s *Server) openEmailBody(row EmailOutbox) (string, error) {
 	return string(plain), e
 }
 
-// RunEmailOutbox sends due email. Expired rows are scrubbed without sending;
-// failures back off exponentially up to emailMaxAttempts.
+// emailClaimLease outlasts one bounded send; next_attempt_at is the lease.
+const emailClaimLease = 2 * time.Minute
+
+// RunEmailOutbox sends due email. Expired rows are scrubbed without sending.
+//
+// T014: due rows are claimed with a lease token (next_attempt_at moves to the
+// lease end in the claim), so concurrent workers never send the same row. Each
+// send has its own deadline; failures back off exponentially with jitter and
+// the row is dead-lettered at emailMaxAttempts. The attempt is counted when the
+// row is claimed. On shutdown unprocessed claims are released. A worker that dies after the relay accepted a message resends
+// it after the lease: email delivery is at-least-once.
 func (s *Server) RunEmailOutbox(ctx context.Context, limit int) (int, error) {
 	now := time.Now().UTC()
 	db := s.db.WithContext(ctx)
@@ -100,14 +114,58 @@ func (s *Server) RunEmailOutbox(ctx context.Context, limit int) (int, error) {
 	if s.opts.Mailer == nil {
 		return 0, nil
 	}
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+	// A row whose final counted attempt never finished (worker crash after the
+	// claim) is dead-lettered once its lease has expired.
+	if e := db.Model(&EmailOutbox{}).Where("sent_at IS NULL AND dead_lettered_at IS NULL AND attempts >= ? AND next_attempt_at <= ? AND expires_at > ?", emailMaxAttempts, now, now).Updates(map[string]any{"dead_lettered_at": now, "lease_token": ""}); e.Error != nil {
+		return 0, e.Error
+	} else if e.RowsAffected > 0 {
+		slog.Warn("email delivery dead-lettered after an unfinished final attempt", "count", e.RowsAffected)
+	}
 	var rows []EmailOutbox
-	if e := db.Where("sent_at IS NULL AND attempts < ? AND next_attempt_at <= ? AND expires_at > ?", emailMaxAttempts, now, now).Order("next_attempt_at, id").Limit(limit).Find(&rows).Error; e != nil {
+	token := newID("lease")
+	if e := db.Transaction(func(tx *gorm.DB) error {
+		q := tx.Where("sent_at IS NULL AND dead_lettered_at IS NULL AND attempts < ? AND next_attempt_at <= ? AND expires_at > ?", emailMaxAttempts, now, now).Order("next_attempt_at, id").Limit(limit)
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		if e := q.Find(&rows).Error; e != nil {
+			return e
+		}
+		if len(rows) == 0 {
+			return nil
+		}
+		ids := make([]string, 0, len(rows))
+		for _, row := range rows {
+			ids = append(ids, row.ID)
+		}
+		// The due predicate is repeated so a row another worker claimed in the
+		// meantime is not claimed twice.
+		// The attempt is counted at claim time, so a worker that crashes
+		// mid-send still moves the row toward the dead-letter state.
+		claim := tx.Model(&EmailOutbox{}).Where("id IN ? AND sent_at IS NULL AND next_attempt_at <= ?", ids, now).Updates(map[string]any{"lease_token": token, "next_attempt_at": now.Add(emailClaimLease), "attempts": gorm.Expr("attempts+1")})
+		if claim.Error != nil {
+			return claim.Error
+		}
+		if int(claim.RowsAffected) != len(rows) {
+			if e := tx.Where("id IN ? AND lease_token = ?", ids, token).Find(&rows).Error; e != nil {
+				return e
+			}
+			for i := range rows {
+				rows[i].Attempts-- // the pre-claim count, as for the rows read above
+			}
+		}
+		return nil
+	}); e != nil {
 		return 0, e
 	}
 	sent := 0
 	var failures []error
-	for _, row := range rows {
+	for i, row := range rows {
 		if ctx.Err() != nil {
+			s.releaseEmailClaims(ctx, rows[i:], token)
 			break
 		}
 		body, e := s.openEmailBody(row)
@@ -116,30 +174,53 @@ func (s *Server) RunEmailOutbox(ctx context.Context, limit int) (int, error) {
 			e = s.opts.Mailer.Send(send, EmailMessage{To: row.ToAddress, Subject: row.Subject, Body: body})
 			cancel()
 		}
+		if e != nil && ctx.Err() != nil {
+			s.releaseEmailClaims(ctx, rows[i:], token)
+			break
+		}
+		finish, cancel := workerFinishContext(ctx)
+		update := s.db.WithContext(finish).Model(&EmailOutbox{}).Where("id=? AND sent_at IS NULL AND lease_token=?", row.ID, token)
 		if e != nil {
 			attempts := row.Attempts + 1
-			backoff := time.Duration(1<<min(attempts, 10)) * 15 * time.Second
 			reason := e.Error()
 			if len(reason) > 300 {
 				reason = reason[:300]
 			}
-			if u := db.Model(&EmailOutbox{}).Where("id=? AND sent_at IS NULL", row.ID).Updates(map[string]any{"attempts": attempts, "next_attempt_at": time.Now().UTC().Add(backoff), "last_error": reason}).Error; u != nil {
+			updates := map[string]any{"attempts": attempts, "lease_token": "", "last_error": reason}
+			if attempts >= emailMaxAttempts {
+				updates["dead_lettered_at"] = time.Now().UTC()
+				slog.Warn("email delivery dead-lettered", "email", row.ID, "attempt", attempts)
+			} else {
+				updates["next_attempt_at"] = time.Now().UTC().Add(workerRetryDelay(attempts+1, 15*time.Second, 1<<10*15*time.Second))
+			}
+			if u := update.Updates(updates).Error; u != nil {
 				failures = append(failures, u)
 			}
+			cancel()
 			slog.Warn("email delivery failed", "email", row.ID, "attempt", attempts)
 			failures = append(failures, e)
 			continue
 		}
-		at := time.Now().UTC()
-		if e := db.Model(&EmailOutbox{}).Where("id=?", row.ID).Updates(map[string]any{"sent_at": at, "attempts": row.Attempts + 1, "body": []byte{}, "last_error": ""}).Error; e != nil {
-			return sent, e
+		e = update.Updates(map[string]any{"sent_at": time.Now().UTC(), "attempts": row.Attempts + 1, "body": []byte{}, "last_error": "", "lease_token": ""}).Error
+		cancel()
+		if e != nil {
+			failures = append(failures, e)
+			continue
 		}
 		sent++
 	}
-	if len(failures) > 0 {
-		return sent, errors.Join(failures...)
+	return sent, errors.Join(failures...)
+}
+
+// releaseEmailClaims hands unprocessed claims back on shutdown.
+func (s *Server) releaseEmailClaims(ctx context.Context, rows []EmailOutbox, token string) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
 	}
-	return sent, nil
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	_ = s.db.WithContext(finish).Model(&EmailOutbox{}).Where("id IN ? AND sent_at IS NULL AND lease_token=?", ids, token).Updates(map[string]any{"lease_token": "", "next_attempt_at": time.Now().UTC(), "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
 }
 
 // smtpMailer sends through an SMTP relay. TLS modes: "starttls" (default,

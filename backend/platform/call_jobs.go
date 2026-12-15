@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"log/slog"
 	"time"
 )
 
@@ -18,11 +19,20 @@ type CommunicationCallJob struct {
 	LeaseUntil *time.Time
 	LeaseToken string
 	Done       bool
+	// Dead-letter state after exhausted retries; LastError is a fixed class.
+	DeadLetteredAt *time.Time
+	LastError      string `gorm:"size:40;not null;default:''"`
 }
 
 func enqueueCallJob(tx *gorm.DB, call CommunicationCall, operation, identity string) error {
 	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&CommunicationCallJob{CallID: call.ID, CompanyID: call.CompanyID, Room: call.Room, Operation: operation, Identity: identity}).Error
 }
+
+// RunCallCleanup runs leased provider cleanup jobs (room deletion and
+// participant removal). T014: each job has its own deadline; a failing job
+// backs off with jitter without blocking the rest of the batch. These jobs
+// never dead-letter: they retry until the provider confirms, and are reported
+// overdue after communicationCallJobOverdueAttempts.
 func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 	if !s.callsConfigured() {
 		return 0, nil
@@ -31,7 +41,7 @@ func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 	token := newID("lease")
 	until := time.Now().UTC().Add(time.Minute)
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("done=? AND (lease_until IS NULL OR lease_until<?)", false, time.Now().UTC()).Order("call_id,operation,identity").Limit(100)
+		q := tx.Where("done=? AND dead_lettered_at IS NULL AND (lease_until IS NULL OR lease_until<?)", false, time.Now().UTC()).Order("call_id,operation,identity").Limit(100)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -49,24 +59,59 @@ func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 		return 0, e
 	}
 	count := 0
-	for _, job := range jobs {
+	var failures []error
+	for i, job := range jobs {
+		if ctx.Err() != nil {
+			s.releaseCallJobs(ctx, jobs[i:], token)
+			break
+		}
 		body := map[string]string{"room": job.Room}
 		if job.Identity != "" {
 			body["identity"] = job.Identity
 		}
-		e := s.liveKitAdmin(ctx, job.Operation, body)
-		q := s.db.WithContext(ctx).Model(&CommunicationCallJob{}).Where("call_id=? AND operation=? AND identity=? AND lease_token=?", job.CallID, job.Operation, job.Identity, token)
-		if e != nil {
-			backoff := time.Now().UTC().Add(time.Duration(min(job.Attempts+1, 60)) * time.Second)
-			_ = q.Update("lease_until", backoff).Error
-			return count, e
+		item, cancel := context.WithTimeout(ctx, communicationCallJobDeadline)
+		e := s.liveKitAdmin(item, job.Operation, body)
+		cancel()
+		if e != nil && ctx.Err() != nil {
+			s.releaseCallJobs(ctx, jobs[i:], token)
+			break
 		}
-		if e := q.Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}).Error; e != nil {
-			return count, e
+		finish, cancel := workerFinishContext(ctx)
+		q := s.db.WithContext(finish).Model(&CommunicationCallJob{}).Where("call_id=? AND operation=? AND identity=? AND lease_token=?", job.CallID, job.Operation, job.Identity, token)
+		if e != nil {
+			failures = append(failures, e)
+			// Room deletion and participant removal enforce revocation and call
+			// end at the provider, so they never give up (fail closed). Past the
+			// threshold they are reported overdue, once at Error level, and stay
+			// visible in the backlog and the inspection endpoint.
+			attempts := job.Attempts + 1
+			class := workerErrorClass(e, "provider")
+			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(workerRetryDelay(attempts, 2*time.Second, 10*time.Minute))}).Error
+			if attempts == communicationCallJobOverdueAttempts {
+				slog.Error("call provider job overdue", "call", job.CallID, "operation", job.Operation, "attempts", attempts, "class", class)
+			}
+			cancel()
+			continue
+		}
+		e = q.Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": "", "last_error": ""}).Error
+		cancel()
+		if e != nil {
+			failures = append(failures, e)
+			continue
 		}
 		count++
 	}
-	return count, nil
+	return count, errors.Join(failures...)
+}
+
+// releaseCallJobs hands unprocessed claims back on shutdown without counting them.
+func (s *Server) releaseCallJobs(ctx context.Context, jobs []CommunicationCallJob, token string) {
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	for _, job := range jobs {
+		_ = s.db.WithContext(finish).Model(&CommunicationCallJob{}).Where("call_id=? AND operation=? AND identity=? AND lease_token=?", job.CallID, job.Operation, job.Identity, token).
+			Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
+	}
 }
 
 // Removing provider participants is required in addition to closing signaling.
@@ -80,60 +125,91 @@ func (s *Server) RunCallRevocations(ctx context.Context) (int, error) {
 		return 0, e
 	}
 	count := 0
+	var failures []error
 	for _, grant := range grants {
-		if e := s.db.WithContext(ctx).Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("checked_at", time.Now().UTC()).Error; e != nil {
-			return count, e
+		if ctx.Err() != nil {
+			break
 		}
-		metadata := `{"schachGrant":"` + grant.ID + `"}`
-		var call CommunicationCall
-		if e := s.db.WithContext(ctx).First(&call, "company_id=? AND id=?", grant.CompanyID, grant.CallID).Error; e != nil {
-			return count, e
-		}
-		claims := liveKitClaims{Subject: grant.Identity, Metadata: metadata, Video: map[string]any{"room": call.Room}}
-		if e := s.authorizeCallGrant(ctx, claims, grant.CompanyID, grant.CallID, false); e == nil {
-			continue
-		} else {
-			var api *apiError
-			if !errors.As(e, &api) {
-				return count, e
-			}
-		}
-		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			var c Conversation
-			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", grant.CompanyID, grant.ConversationID).Error; e != nil {
-				return e
-			}
-			if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("active", false).Error; e != nil {
-				return e
-			}
-			var newer int64
-			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND identity=? AND active=? AND id<>?", grant.CallID, grant.Identity, true, grant.ID).Count(&newer).Error; e != nil {
-				return e
-			}
-			if newer == 0 {
-				return enqueueCallJob(tx, call, "RemoveParticipant", grant.Identity)
-			}
-			return nil
-		})
+		// Each grant has its own deadline and failure; checked_at moves first, so
+		// a failing grant goes to the back of the next pass (T014.01).
+		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+		revoked, e := s.revokeCallGrantIfDenied(item, grant)
+		cancel()
 		if e != nil {
-			return count, e
+			failures = append(failures, e)
+			continue
 		}
-		count++
+		if revoked {
+			count++
+		}
 	}
-	return count, nil
+	return count, errors.Join(failures...)
+}
+
+// revokeCallGrantIfDenied re-authorizes one active grant and, when access is
+// gone, deactivates it and queues the provider participant removal.
+func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant CommunicationCallGrant) (bool, error) {
+	if e := s.db.WithContext(ctx).Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("checked_at", time.Now().UTC()).Error; e != nil {
+		return false, e
+	}
+	metadata := `{"schachGrant":"` + grant.ID + `"}`
+	var call CommunicationCall
+	if e := s.db.WithContext(ctx).First(&call, "company_id=? AND id=?", grant.CompanyID, grant.CallID).Error; e != nil {
+		return false, e
+	}
+	claims := liveKitClaims{Subject: grant.Identity, Metadata: metadata, Video: map[string]any{"room": call.Room}}
+	if e := s.authorizeCallGrant(ctx, claims, grant.CompanyID, grant.CallID, false); e == nil {
+		return false, nil
+	} else {
+		var api *apiError
+		if !errors.As(e, &api) {
+			return false, e
+		}
+	}
+	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var c Conversation
+		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", grant.CompanyID, grant.ConversationID).Error; e != nil {
+			return e
+		}
+		if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("active", false).Error; e != nil {
+			return e
+		}
+		var newer int64
+		if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND identity=? AND active=? AND id<>?", grant.CallID, grant.Identity, true, grant.ID).Count(&newer).Error; e != nil {
+			return e
+		}
+		if newer == 0 {
+			return enqueueCallJob(tx, call, "RemoveParticipant", grant.Identity)
+		}
+		return nil
+	})
+	if e != nil {
+		return false, e
+	}
+	return true, nil
 }
 
 // A call is unanswered until a different company user has actually upgraded
 // provider signaling. Merely issuing a token does not count as an answer.
 func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC()
+	// Calls that are backing off or dead-lettered are excluded before the limit.
+	failed, failedArgs := jobFailureFilter(jobMissedCalls, "communication_calls", now)
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL)", "active", now.UTC().Add(-callRingWindow).Format(time.RFC3339Nano)).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callRingWindow).Format(time.RFC3339Nano)}, failedArgs...)...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
+	var failures []error
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
 		changed := false
-		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// One call per transaction with its own deadline; a failing call is
+		// recorded and skipped, never aborting the batch (T014.01).
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
 			var conv Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e
@@ -167,14 +243,22 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 			changed = true
 			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: row.CompanyID, Conversation: conv}, "call_missed", "", 0, call.ID)
 		})
+		cancel()
 		if e != nil {
-			return count, e
+			failures = append(failures, e)
+			if r := s.recordJobFailure(ctx, jobMissedCalls, row.ID, row.CompanyID, e, now); r != nil {
+				failures = append(failures, r)
+			}
+			continue
+		}
+		if e := s.clearJobFailure(ctx, jobMissedCalls, row.ID); e != nil {
+			failures = append(failures, e)
 		}
 		if changed {
 			count++
 		}
 	}
-	return count, nil
+	return count, errors.Join(failures...)
 }
 
 const (
@@ -201,19 +285,32 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 	}
 	now = now.UTC()
 	grace := s.callEmptyGrace()
+	failed, failedArgs := jobFailureFilter(jobCallOccupancy, "communication_calls", now)
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL)", "active", now.Add(-callOccupancyInterval)).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callOccupancyInterval)}, failedArgs...)...).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
+	var failures []error
 	for _, row := range rows {
-		occupants, e := s.liveKitRoomOccupancy(ctx, row.Room)
+		if ctx.Err() != nil {
+			break
+		}
+		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+		occupants, e := s.liveKitRoomOccupancy(item, row.Room)
+		cancel()
 		if e != nil {
-			_ = s.db.WithContext(ctx).Model(&CommunicationCall{}).Where("id=? AND state=?", row.ID, "active").Update("occupancy_checked_at", now).Error
-			return count, e
+			// An unreachable provider is a shared outage, not a poisoned call:
+			// the call is rechecked after the interval and the batch continues.
+			finish, cancel := workerFinishContext(ctx)
+			_ = s.db.WithContext(finish).Model(&CommunicationCall{}).Where("id=? AND state=?", row.ID, "active").Update("occupancy_checked_at", now).Error
+			cancel()
+			failures = append(failures, e)
+			continue
 		}
 		ended := false
-		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		item, cancel = context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		e = s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
 			var conv Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e
@@ -268,12 +365,20 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 			ended = true
 			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: call.CompanyID, Conversation: conv}, "call_ended", "", 0, call.ID)
 		})
+		cancel()
 		if e != nil {
-			return count, e
+			failures = append(failures, e)
+			if r := s.recordJobFailure(ctx, jobCallOccupancy, row.ID, row.CompanyID, e, now); r != nil {
+				failures = append(failures, r)
+			}
+			continue
+		}
+		if e := s.clearJobFailure(ctx, jobCallOccupancy, row.ID); e != nil {
+			failures = append(failures, e)
 		}
 		if ended {
 			count++
 		}
 	}
-	return count, nil
+	return count, errors.Join(failures...)
 }

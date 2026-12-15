@@ -5,6 +5,7 @@ import (
 	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"log/slog"
 	"net/http"
 	"sort"
 	"time"
@@ -29,8 +30,9 @@ var ErrPushDeviceGone = errors.New("push registration expired")
 
 const communicationPushMaxAttempts = 5
 
-// communicationPushSendTimeout bounds one provider call.
-const communicationPushSendTimeout = 10 * time.Second
+// communicationPushSendTimeout bounds one provider call (the per-item
+// deadline of the push worker). Tests shorten it.
+var communicationPushSendTimeout = 10 * time.Second
 
 // Compare the full registration used by the worker. A response for an older
 // session or an older registration must not clear the token that replaced it.
@@ -50,6 +52,10 @@ type CommunicationPush struct {
 	Done       bool
 	LeaseUntil *time.Time
 	LeaseToken string
+	// DeadLetteredAt is set when retries are exhausted; LastError is a fixed
+	// class, never provider text.
+	DeadLetteredAt *time.Time
+	LastError      string `gorm:"size:40;not null;default:''"`
 }
 
 func quietAttention(p CommunicationPreference, now time.Time) bool {
@@ -72,6 +78,17 @@ func quietAttention(p CommunicationPreference, now time.Time) bool {
 	}
 	return clock >= p.QuietStart || clock < p.QuietEnd
 }
+
+// RunCommunicationPush turns unread inbox rows into per-device intents, claims
+// a bounded batch and sends opaque hints.
+//
+// T014: candidates are filtered in SQL before the batch limit (the sender of
+// the event, read rows, inactive devices, expired sessions, suspended users
+// and stale memberships never take a slot) and inserted in one statement.
+// Every intent is re-authorized in its own short transaction right before its
+// provider call (T014.04). A failing intent backs off with jitter and is
+// dead-lettered after communicationPushMaxAttempts; it never aborts the batch.
+// On shutdown unprocessed claims are released.
 func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, error) {
 	if s.opts.PushSender == nil {
 		return 0, nil
@@ -79,11 +96,11 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	now = now.UTC()
 	// Populate bounded deduplicated device intents. No message body leaves this process.
 	var candidates []CommunicationPush
-	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider<>'' AND d.push_token<>''", true).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
+	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider<>'' AND d.push_token<>''", true).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
-	for _, job := range candidates {
-		if e := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&job).Error; e != nil {
+	if len(candidates) > 0 {
+		if e := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&candidates, 100).Error; e != nil {
 			return 0, e
 		}
 	}
@@ -91,7 +108,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	token := newID("lease")
 	until := now.Add(time.Minute)
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("done=? AND (lease_until IS NULL OR lease_until<?)", false, now).Order("event_id,device_id").Limit(100)
+		q := tx.Where("done=? AND dead_lettered_at IS NULL AND (lease_until IS NULL OR lease_until<?)", false, now).Order("event_id,device_id").Limit(100)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -99,7 +116,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			return e
 		}
 		for _, job := range claimed {
-			if e := tx.Model(&job).Updates(map[string]any{"lease_until": until, "lease_token": token}).Error; e != nil {
+			if e := tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=?", job.EventID, job.DeviceID).Updates(map[string]any{"lease_until": until, "lease_token": token}).Error; e != nil {
 				return e
 			}
 		}
@@ -108,17 +125,27 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	if e != nil {
 		return 0, e
 	}
+	all := claimed
 	claimed, e = collapseClaimedPushes(s.db.WithContext(ctx), claimed, token)
 	if e != nil {
+		s.releasePushClaims(ctx, all, token)
 		return 0, e
 	}
 	sent := 0
-	var failure error
-	for _, job := range claimed {
-		push, e := s.authorizeCommunicationPush(ctx, job, token, now)
+	var failures []error
+	for i, job := range claimed {
+		if ctx.Err() != nil {
+			s.releasePushClaims(ctx, claimed[i:], token)
+			break
+		}
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationPushSendTimeout)
+		push, e := s.authorizeCommunicationPush(item, job, token, now)
+		cancel()
 		if e != nil {
-			_ = s.db.WithContext(ctx).Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Update("lease_until", now.Add(30*time.Second)).Error
-			return sent, e
+			// Nothing was sent and the authorization rolled back: count the attempt here.
+			failures = append(failures, e)
+			s.retryPush(ctx, job, token, job.Attempts+1, e, "failed", now)
+			continue
 		}
 		if !push.send {
 			continue
@@ -127,38 +154,71 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		// The lease was renewed when the intent was authorized and outlasts the
 		// bounded send, so another worker cannot reclaim it meanwhile. Delivery
 		// is still at-least-once: if the finish transaction below fails after a
-		// successful send, the intent is retried after its lease expires.
+		// successful send, the intent is retried after its lease expires with
+		// the same event and collapse key, which providers and devices dedup.
 		bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
 		e = s.opts.PushSender.Send(bounded, push.device, push.hint)
 		cancel()
-		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			switch {
-			case errors.Is(e, ErrPushDeviceGone):
-				if e := retirePushRegistration(tx, push.device); e != nil {
-					return e
+		if e != nil && !errors.Is(e, ErrPushDeviceGone) && ctx.Err() != nil {
+			// Shutdown interrupted the send: hand it back without counting it.
+			finish, cancel := workerFinishContext(ctx)
+			_ = s.db.WithContext(finish).Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).
+				Updates(map[string]any{"lease_until": nil, "lease_token": "", "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
+			cancel()
+			s.releasePushClaims(ctx, claimed[i+1:], token)
+			break
+		}
+		switch {
+		case e != nil && !errors.Is(e, ErrPushDeviceGone):
+			failures = append(failures, e)
+			s.retryPush(ctx, job, token, push.attempts, e, "provider", now)
+		default:
+			finish, cancel := workerFinishContext(ctx)
+			gone := e != nil
+			e = s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
+				if gone {
+					if e := retirePushRegistration(tx, push.device); e != nil {
+						return e
+					}
 				}
 				return finishPush(tx, job, token)
-			case e != nil:
-				if failure == nil {
-					failure = e
-				}
-				if push.attempts >= communicationPushMaxAttempts {
-					return finishPush(tx, job, token)
-				}
-				return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(30 * time.Second), "lease_token": ""}).Error
-			default:
-				if e := finishPush(tx, job, token); e != nil {
-					return e
-				}
-				sent++
-				return nil
+			})
+			cancel()
+			if e != nil {
+				failures = append(failures, e)
+				continue
 			}
-		})
-		if e != nil {
-			return sent, e
+			if !gone {
+				sent++
+			}
 		}
 	}
-	return sent, failure
+	return sent, errors.Join(failures...)
+}
+
+// retryPush records a failed attempt: the lease is released until a jittered
+// exponential backoff passes, or the intent is dead-lettered at the cap.
+func (s *Server) retryPush(ctx context.Context, job CommunicationPush, token string, attempts int, failure error, class string, now time.Time) {
+	updates := map[string]any{"attempts": attempts, "lease_token": "", "last_error": workerErrorClass(failure, class)}
+	if attempts >= communicationPushMaxAttempts {
+		updates["dead_lettered_at"], updates["lease_until"] = time.Now().UTC(), nil
+		slog.Warn("communication push intent dead-lettered", "event", job.EventID, "device", job.DeviceID, "attempts", attempts, "class", updates["last_error"])
+	} else {
+		updates["lease_until"] = now.Add(workerRetryDelay(attempts, 30*time.Second, 15*time.Minute))
+	}
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	_ = s.db.WithContext(finish).Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=? AND done=?", job.EventID, job.DeviceID, token, false).Updates(updates).Error
+}
+
+// releasePushClaims hands unprocessed claims back immediately (shutdown).
+func (s *Server) releasePushClaims(ctx context.Context, jobs []CommunicationPush, token string) {
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	for _, job := range jobs {
+		_ = s.db.WithContext(finish).Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=? AND done=?", job.EventID, job.DeviceID, token, false).
+			Updates(map[string]any{"lease_until": nil, "lease_token": ""}).Error
+	}
 }
 
 type authorizedPush struct {
@@ -204,6 +264,11 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		var event CommunicationEvent
 		if e := tx.First(&event, "id=? AND company_id=?", job.EventID, job.CompanyID).Error; e != nil {
 			return e
+		}
+		// The sender never gets a push for their own action (T014.04). Their
+		// other devices still sync from the inbox row.
+		if event.ActorID != "" && event.ActorID == job.UserID {
+			return finishPush(tx, job, token)
 		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", job.CompanyID, event.ConversationID).Error; e != nil {
@@ -257,7 +322,8 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				return finishPush(tx, job, token)
 			}
 			m, e := scopedMessage(tx, scope, event.MessageID)
-			if e != nil || m.Removed {
+			// Events written before actor_id existed fall back to the author.
+			if e != nil || m.Removed || event.ActorID == "" && event.Kind == "message_created" && m.SenderID == job.UserID {
 				return finishPush(tx, job, token)
 			}
 			mentioned := m.MentionAll || in(job.UserID, m.MentionIDs...)

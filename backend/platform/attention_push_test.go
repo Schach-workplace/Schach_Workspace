@@ -265,8 +265,9 @@ func TestAttentionPushProviderFailureIsCappedAndDoesNotBlockBatch(t *testing.T) 
 	if e == nil || n != 1 || len(probe.hints) != 1 {
 		t.Fatal("poisoned device blocked the healthy device", n, e, len(probe.hints))
 	}
+	// Retries back off exponentially with jitter (T014.03): space them hours apart.
 	for i := 1; i < attentionPushMaxAttempts+2; i++ {
-		s.RunAttentionPush(t.Context(), now.Add(time.Duration(i)*time.Minute))
+		s.RunAttentionPush(t.Context(), now.Add(time.Duration(i)*time.Hour))
 	}
 	var job AttentionPush
 	s.db.First(&job, "item_id=? AND device_id=?", "attention-push", device)

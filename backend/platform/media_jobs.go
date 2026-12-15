@@ -17,14 +17,24 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 	if s.opts.MediaStore == nil {
 		return 0, nil
 	}
+	now := time.Now().UTC()
+	// Rows that are backing off or dead-lettered are excluded before the limit.
+	failed, failedArgs := jobFailureFilter(jobMediaCleanup, "communication_media", now)
 	rows := []CommunicationMedia{}
-	if e := s.db.WithContext(ctx).Where("state <> ? AND expires_at < ?", "purged", time.Now().UTC().Format(time.RFC3339Nano)).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state <> ? AND expires_at < ? AND "+failed, append([]any{"purged", now.Format(time.RFC3339Nano)}, failedArgs...)...).Order("company_id,conversation_id,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
+	var failures []error
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
 		purged := false
-		e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// One row per transaction with its own deadline; a failing row is
+		// recorded and skipped, never aborting the batch (T014.01).
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
 			var c Conversation
 			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
 				return e
@@ -45,18 +55,26 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 			purged = true
 			return nil
 		})
+		cancel()
 		if e != nil {
-			return count, e
+			failures = append(failures, e)
+			if r := s.recordJobFailure(ctx, jobMediaCleanup, row.ID, row.CompanyID, e, now); r != nil {
+				failures = append(failures, r)
+			}
+			continue
 		}
 		if !purged {
 			continue
 		}
 		count++
-		if e := s.opts.MediaStore.Delete(ctx, row.ID); e != nil {
-			return count, e
+		// A failed byte delete leaves purged bytes that RunMediaReconcile removes.
+		item, cancel = context.WithTimeout(ctx, communicationJobItemDeadline)
+		if e := s.opts.MediaStore.Delete(item, row.ID); e != nil {
+			failures = append(failures, e)
 		}
+		cancel()
 	}
-	return count, nil
+	return count, errors.Join(failures...)
 }
 
 // Reconciliation bounds: objects/rows examined per pass, unavailable rows
@@ -75,6 +93,7 @@ type MediaReconcileResult struct {
 	MarkedUnavailable  int `json:"markedUnavailable"`
 	Restored           int `json:"restored"`
 	StatErrors         int `json:"statErrors"`
+	ItemErrors         int `json:"itemErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.
@@ -117,7 +136,7 @@ func (s *Server) RunMediaReconcile(ctx context.Context, now time.Time) (MediaRec
 		e = s.restoreUnavailableMedia(ctx, inventory, &result)
 	}
 	if result != (MediaReconcileResult{}) {
-		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors)
+		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "itemErrors", result.ItemErrors)
 	}
 	return result, e
 }
@@ -171,12 +190,23 @@ func (s *Server) reconcileMediaObjects(ctx context.Context, inventory MediaInven
 				continue
 			}
 			if e := inventory.MoveAside(ctx, key); e != nil && !errors.Is(e, fs.ErrNotExist) {
-				return e
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				// One failing object is skipped; the pass continues (T014).
+				result.ItemErrors++
+				slog.Warn("communication media reconcile item failed", "media", key, "step", "move_aside")
+				continue
 			}
 			result.OrphansMovedAside++
 		case state == "purged":
 			if e := s.opts.MediaStore.Delete(ctx, key); e != nil {
-				return e
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				result.ItemErrors++
+				slog.Warn("communication media reconcile item failed", "media", key, "step", "delete_purged")
+				continue
 			}
 			result.PurgedBytesRemoved++
 		}
