@@ -68,6 +68,7 @@ export default function Calls({
   revision = 0,
   command,
   readiness,
+  onRecheck,
   capabilities,
 }: {
   conversation: string;
@@ -75,16 +76,28 @@ export default function Calls({
   revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
   readiness?: CommunicationReadiness | null;
+  onRecheck?: () => Promise<CommunicationReadiness | null>;
   capabilities?: BrowserCapabilities;
 }) {
   const userId = useSignedInUserId();
   const noticeId = useId();
   // Checked before any capture or token request so an insecure origin or a
   // server without calling explains itself instead of failing obscurely.
-  const unavailable =
-    browserPreflightMessage(capabilities ?? browserCapabilities(), 'call') ||
-    featureUnavailableMessage(readiness, 'calls');
+  // A browser block cannot change without reopening the page, so those
+  // controls are disabled. A server block stays pressable: a press re-reads
+  // readiness and proceeds if an operator has since fixed the dependency.
+  const browserBlocked = browserPreflightMessage(capabilities ?? browserCapabilities(), 'call');
+  const serverBlocked = featureUnavailableMessage(readiness, 'calls');
+  const unavailable = browserBlocked || serverBlocked;
   const describedBy = unavailable ? noticeId : undefined;
+  const gated = !browserBlocked && serverBlocked ? true : undefined;
+  async function admitted() {
+    if (browserBlocked) return false;
+    if (!serverBlocked) return true;
+    if (!onRecheck) return false;
+    // Unknown readiness never blocks; the server endpoints stay fail-closed.
+    return !featureUnavailableMessage(await onRecheck(), 'calls');
+  }
   const [connection, setConnection] = useState<{
     token: string;
     url: string;
@@ -127,7 +140,7 @@ export default function Calls({
     });
   }, [conversation, revision]);
   async function join(id: string) {
-    if (unavailable) throw new Error(unavailable);
+    if (browserBlocked) throw new Error(browserBlocked);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
@@ -139,11 +152,15 @@ export default function Calls({
       setConnection(result);
     }
   }
+  async function joinAdmitted(id: string) {
+    if (await admitted()) await join(id);
+  }
   async function start(kind: string) {
-    if (unavailable) return;
+    if (busy) return;
     setBusy(true);
     setError('');
     try {
+      if (!(await admitted())) return;
       const pending = attempt.current ?? { kind, retryKey: businessKey() };
       attempt.current = pending;
       if (!pending.id) {
@@ -268,7 +285,8 @@ export default function Calls({
           {attempt.current ? (
             <Button
               className="button button-secondary button-small"
-              disabled={busy || !!unavailable}
+              disabled={busy || !!browserBlocked}
+              aria-disabled={gated}
               aria-describedby={describedBy}
               onClick={() => void start(attempt.current!.kind)}
             >
@@ -278,7 +296,8 @@ export default function Calls({
             <>
               <Button
                 className="button button-secondary button-small"
-                disabled={busy || !!unavailable}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
                 aria-describedby={describedBy}
                 onClick={() => void start('audio')}
               >
@@ -287,7 +306,8 @@ export default function Calls({
               </Button>
               <Button
                 className="button button-secondary button-small"
-                disabled={busy || !!unavailable}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
                 aria-describedby={describedBy}
                 onClick={() => void start('video')}
               >
@@ -301,10 +321,11 @@ export default function Calls({
             .map((c) => (
               <Button
                 className="button button-primary button-small"
-                disabled={busy || !!unavailable}
+                disabled={busy || !!browserBlocked}
+                aria-disabled={gated}
                 aria-describedby={describedBy}
                 key={c.id}
-                onClick={() => void join(c.id).catch((e) => setError(e.message))}
+                onClick={() => void joinAdmitted(c.id).catch((e) => setError(e.message))}
               >
                 <CircleDot size={14} aria-hidden="true" />
                 Join {c.kind} call

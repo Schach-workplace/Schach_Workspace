@@ -700,7 +700,8 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
-                        readiness={readiness}
+                        readiness={readiness.readiness}
+                        onRecheck={readiness.recheck}
                       />
                     </Suspense>
                   </CollapsibleContent>
@@ -1003,7 +1004,8 @@ function ConnectView({
               company={workspace.companyId}
               conversation={chat.selected}
               disabled={disabled}
-              readiness={readiness}
+              readiness={readiness.readiness}
+              onRecheck={readiness.recheck}
               onTransfer={setAttachmentTransfer}
               onSend={async (body, mediaIds, clientMessageId) => {
                 await chat.command(`/conversations/${chat.selected}/messages`, {

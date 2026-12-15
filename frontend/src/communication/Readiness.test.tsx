@@ -111,7 +111,7 @@ describe('readiness helpers', () => {
     );
     let seen: CommunicationReadiness | null = null;
     function Probe({ company }: { company: string }) {
-      seen = useCommunicationReadiness(company);
+      seen = useCommunicationReadiness(company).readiness;
       return null;
     }
     const view = render(<Probe company="c1" />);
@@ -122,6 +122,134 @@ describe('readiness helpers', () => {
     expect(seen).toBeNull();
     await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
     expect(seen).toBeNull();
+  });
+
+  it('refreshes on window focus or visibility once the server cache window has passed', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    request.mockResolvedValueOnce(
+      raw({ available: false, reason: 'unreachable' }, { available: true }),
+    );
+    let seen: CommunicationReadiness | null = null;
+    function Probe() {
+      seen = useCommunicationReadiness('c1').readiness;
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(seen?.features.calls.available).toBe(false));
+    // Within the 5 s server cache a focus does not re-read.
+    fireEvent.focus(window);
+    expect(request).toHaveBeenCalledTimes(1);
+    now += 5_000;
+    request.mockResolvedValueOnce(raw({ available: true }, { available: true }));
+    fireEvent.focus(window);
+    await waitFor(() => expect(seen?.features.calls.available).toBe(true));
+    expect(request).toHaveBeenCalledTimes(2);
+    now += 5_000;
+    request.mockResolvedValueOnce(
+      raw({ available: false, reason: 'not_configured' }, { available: true }),
+    );
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(seen?.features.calls.available).toBe(false));
+    vi.restoreAllMocks();
+  });
+});
+
+/** Connect's wiring: one hook feeds readiness and recheck to the gated controls. */
+function ConnectedCalls({ command }: { command: unknown }) {
+  const { readiness, recheck } = useCommunicationReadiness('co');
+  return (
+    <Calls
+      conversation="c"
+      command={command as never}
+      readiness={readiness}
+      onRecheck={recheck}
+      capabilities={secure}
+    />
+  );
+}
+function ConnectedComposer() {
+  const { readiness, recheck } = useCommunicationReadiness('co');
+  return (
+    <MediaComposer
+      company="co"
+      conversation="c"
+      disabled={false}
+      onSend={vi.fn()}
+      readiness={readiness}
+      onRecheck={recheck}
+      capabilities={secure}
+    />
+  );
+}
+
+describe('re-checking a gated control', () => {
+  it('re-reads readiness when a call control is pressed and proceeds once calling is back', async () => {
+    let now = 2_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    request.mockResolvedValueOnce(
+      raw({ available: false, reason: 'unreachable' }, { available: true }),
+    );
+    const call = { id: 'new-call', kind: 'audio', version: 1, state: 'active' };
+    const send = vi.fn(async (path: string, _body?: unknown, method?: string) =>
+      method === 'GET'
+        ? { calls: [] }
+        : path.endsWith('/calls')
+          ? { id: call.id }
+          : { token: 't', url: 'wss://x', call },
+    );
+    render(<ConnectedCalls command={send} />);
+    const start = await screen.findByRole('button', { name: /Start audio call/ });
+    await screen.findByRole('status', { name: /calls unavailable/i });
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+    now += 5_000;
+    request.mockResolvedValueOnce(raw({ available: true }, { available: true }));
+    fireEvent.click(start);
+    // The press re-read readiness, found calling back and started the call.
+    await screen.findByRole('dialog', { name: 'Audio call' });
+    expect(
+      send.mock.calls.some(([path, , method]) => path.endsWith('/calls') && method !== 'GET'),
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+    const again = await screen.findByRole('button', { name: /Start audio call/ });
+    expect(again.getAttribute('aria-disabled')).toBeNull();
+    expect(screen.queryByRole('status', { name: /calls unavailable/i })).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps a call control blocked when the re-check still reports it unavailable', async () => {
+    request.mockResolvedValue(
+      raw({ available: false, reason: 'not_configured' }, { available: true }),
+    );
+    const send = vi.fn(async () => ({ calls: [] }));
+    render(<ConnectedCalls command={send} />);
+    const start = await screen.findByRole('button', { name: /Start audio call/ });
+    await screen.findByRole('status', { name: /calls unavailable/i });
+    fireEvent.click(start);
+    await waitFor(() => expect(request).toHaveBeenCalled());
+    expect(send.mock.calls.some((call) => (call as unknown[])[2] !== 'GET')).toBe(false);
+    expect(start.getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('re-enables attachment controls after a click re-check finds the scanner back', async () => {
+    let now = 3_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    request.mockResolvedValueOnce(
+      raw({ available: true }, { available: false, reason: 'unreachable' }),
+    );
+    render(<ConnectedComposer />);
+    await screen.findByRole('status', { name: /attachments unavailable/i });
+    const attach = screen.getByLabelText('Attach media');
+    expect(attach.getAttribute('aria-disabled')).toBe('true');
+    now += 5_000;
+    request.mockResolvedValueOnce(raw({ available: true }, { available: true }));
+    fireEvent.click(attach);
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: /attachments unavailable/i })).toBeNull(),
+    );
+    expect(screen.getByLabelText('Attach media').getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByLabelText('Attach media').hasAttribute('disabled')).toBe(false);
+    vi.restoreAllMocks();
   });
 });
 
@@ -160,9 +288,10 @@ describe('web call preflight', () => {
     expect((await screen.findByRole('status', { name: /calls unavailable/i })).textContent).toMatch(
       /not set up/,
     );
-    expect(screen.getByRole('button', { name: /Start audio call/ }).hasAttribute('disabled')).toBe(
-      true,
-    );
+    // Server-side unavailability stays pressable so a press can re-check it.
+    const gated = screen.getByRole('button', { name: /Start audio call/ });
+    expect(gated.hasAttribute('disabled')).toBe(false);
+    expect(gated.getAttribute('aria-disabled')).toBe('true');
     view.rerender(
       <Calls
         conversation="c"
@@ -209,7 +338,7 @@ describe('web attachment preflight', () => {
     expect(screen.getByRole('status', { name: /attachments unavailable/i }).textContent).toMatch(
       /no file scanner/,
     );
-    expect(screen.getByLabelText('Attach media').hasAttribute('disabled')).toBe(true);
+    expect(screen.getByLabelText('Attach media').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('keeps attachments available when the browser and server are ready', () => {
