@@ -29,6 +29,9 @@ var ErrPushDeviceGone = errors.New("push registration expired")
 
 const communicationPushMaxAttempts = 5
 
+// communicationPushSendTimeout bounds one provider call.
+const communicationPushSendTimeout = 10 * time.Second
+
 // Compare the full registration used by the worker. A response for an older
 // session or an older registration must not clear the token that replaced it.
 func retirePushRegistration(tx *gorm.DB, device CommunicationDevice) error {
@@ -121,8 +124,11 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			continue
 		}
 		// No transaction or row lock is held across the provider call (T013.04).
-		// The intent stays leased, so a concurrent worker cannot send it twice.
-		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+		// The lease was renewed when the intent was authorized and outlasts the
+		// bounded send, so another worker cannot reclaim it meanwhile. Delivery
+		// is still at-least-once: if the finish transaction below fails after a
+		// successful send, the intent is retried after its lease expires.
+		bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
 		e = s.opts.PushSender.Send(bounded, push.device, push.hint)
 		cancel()
 		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -282,7 +288,13 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			return e
 		}
 		attempts := intent.Attempts + 1
-		if e := tx.Model(&intent).Update("attempts", attempts).Error; e != nil {
+		// Renew the lease for this send: the batch can outlast the claim lease,
+		// and a lapsed lease lets another worker reclaim and send it again.
+		lease := time.Now().UTC()
+		if now.After(lease) {
+			lease = now
+		}
+		if e := tx.Model(&intent).Updates(map[string]any{"attempts": attempts, "lease_until": lease.Add(communicationPushSendTimeout + time.Minute)}).Error; e != nil {
 			return e
 		}
 		hint.alertKind = alertKind
