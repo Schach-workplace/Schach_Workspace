@@ -420,6 +420,20 @@
   font-style: italic;
   background: #fafafa;
 }
+/* T017.03: seen-by / delivered under the latest own message. */
+.connect-receipt {
+  margin: 4px 0 0;
+  margin-inline-start: auto;
+  width: fit-content;
+  font-size: 11px;
+  color: #6b7080;
+}
+.connect-receipt-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
 .connect-message-actions {
   display: flex;
   align-items: center;

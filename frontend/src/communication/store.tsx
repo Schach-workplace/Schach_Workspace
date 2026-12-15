@@ -9,8 +9,10 @@ import {
   type HistoryCheckpoint,
 } from './history';
 import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
-import type { RealtimeHint } from '../../../shared/communication/realtime';
+import type { RealtimeHint, RealtimeSync } from '../../../shared/communication/realtime';
+import { ReceiptReporter, syncChanges } from '../../../shared/communication/receipts';
 import { acquireRealtime, type RealtimeLease } from './realtime';
+import { registerWebDevice } from './webDevice';
 import {
   clearConversationDrafts,
   clearDraftSources,
@@ -73,6 +75,54 @@ export function useCommunication(company: string, user: string, enabled = true) 
     document.addEventListener('visibilitychange', visibility);
     return () => document.removeEventListener('visibilitychange', visibility);
   }, [key]);
+  // T017.04: counters that move when another device of this user read
+  // something (readSync) or when receipts this user may see changed.
+  const [readSync, setReadSync] = useState(0);
+  const [receiptSync, setReceiptSync] = useState(0);
+  useEffect(() => {
+    if (!enabled || !foreground || !company || !user || typeof WebSocket === 'undefined') return;
+    const lease = acquireRealtime(company, user);
+    if (!lease) return;
+    let last: RealtimeSync | null = null;
+    const stop = lease.connection.onSync((sync) => {
+      if (live.current !== key) return;
+      const changed = syncChanges(last, sync);
+      last = sync;
+      if (changed.read) setReadSync((n) => n + 1);
+      if (changed.receipts) setReceiptSync((n) => n + 1);
+    });
+    return () => {
+      stop();
+      lease.release();
+    };
+  }, [key, enabled, company, user, foreground]);
+  // T017.01: this device's applied watermark per room, coalesced and
+  // monotonic. Delivery only: it never marks anything read.
+  const receipts = useRef<ReceiptReporter | null>(null);
+  useEffect(() => {
+    if (!enabled || !company || !user) return;
+    let device: Promise<string> | null = null;
+    const reporter = new ReceiptReporter(async (update) => {
+      device ??= registerWebDevice(user);
+      let deviceId: string;
+      try {
+        deviceId = await device;
+      } catch {
+        // Without a device there is no delivery receipt; drop, do not retry.
+        throw Object.assign(new Error('No device registration.'), { status: 400 });
+      }
+      if (live.current !== key || update.applied === undefined) return;
+      return communicationRequest<{ applied: number; read: number }>(company, '/connect/v2/receipts', {
+        method: 'POST',
+        body: { deviceId, conversationId: update.conversationId, applied: update.applied },
+      });
+    });
+    receipts.current = reporter;
+    return () => {
+      reporter.dispose();
+      if (receipts.current === reporter) receipts.current = null;
+    };
+  }, [key, enabled, company, user]);
   const syncRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => syncRef.current(), []);
   useEffect(() => {
@@ -245,6 +295,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
         if (!active()) return;
         writeReplayCheckpoint(draftScope, policy, h.checkpoint());
         resnapshot = false;
+        const applied = h.messages.reduce((top, m) => Math.max(top, m.sequence), 0);
+        if (applied > 0) receipts.current?.note(selected, { applied });
         setConversation(meta.conversation);
         setMembers(meta.members);
         setMessages([...h.messages]);
@@ -518,5 +570,7 @@ export function useCommunication(company: string, user: string, enabled = true) 
     listHasMore,
     loadMoreConversations,
     olderBusy,
+    readSync,
+    receiptSync,
   };
 }
