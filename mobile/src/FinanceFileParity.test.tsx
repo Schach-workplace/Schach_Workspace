@@ -18,13 +18,20 @@ vi.mock("./client", () => ({
   client: { generation: 1, request: state.read, requestStatementCsv: state.statement },
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
+vi.mock("./GluestackUI", () => ({
+  Box: ({ children }: { children: React.ReactNode }) => createElement("div", {}, children),
+  Text: ({ children }: { children: React.ReactNode }) => createElement("span", {}, children),
+}));
 vi.mock("./MobileUI", () => ({
   StatusNotice: ({ children }: { children: React.ReactNode }) => createElement("p", {}, children),
-  SectionHeading: ({ title }: { title: string }) => createElement("h2", {}, title),
+  SectionHeading: ({ title, description }: { title: string; description?: string }) =>
+    createElement("h2", {}, title, description),
   Surface: ({ children }: { children: React.ReactNode }) => createElement("section", {}, children),
+  mobileUI: {},
 }));
 vi.mock("./ConnectUI", () => ({
   Sheet: ({ children }: { children: React.ReactNode }) => createElement("section", {}, children),
+  ui: {},
   Action: ({ title, onPress, disabled, busy }: {
     title: string; onPress: () => void; disabled?: boolean; busy?: boolean;
   }) => createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
@@ -103,6 +110,13 @@ it("shares all reviewed filtered ledger fields after current authorized pages ar
     expect(filterLedger([...matching, excluded], filters, "approver", 4)).toEqual(matching);
     await render(<FilteredLedgerExport work={work} rows={matching} filters={filters}
       userId="approver" onClose={vi.fn()} />);
+    expect(node.textContent).toContain("1–5 of 101");
+    expect(node.textContent).toContain("Independent approval");
+    expect(node.textContent).not.toContain("SYNTHETIC-REF-6");
+    await press("Next expenses");
+    expect(node.textContent).toContain("6–10 of 101");
+    expect(node.textContent).toContain("SYNTHETIC-REF-6");
+    expect(node.textContent).not.toContain("EXCLUDED");
     expect(button("Share detailed ledger CSV").disabled).toBe(true);
     await press("I reviewed the matching expenses and sharing audience");
     await press("Share detailed ledger CSV");
