@@ -18,6 +18,8 @@ export class NativeApiError extends Error {
     message: string,
     // Per-row validation details (e.g. atomic task import), when sent.
     public rows: { row: number; message: string }[] = [],
+    /** Additive detail, e.g. why a replay position needs a snapshot (T016). */
+    public reason = "",
   ) {
     super(message);
     this.name = "NativeApiError";
@@ -326,6 +328,7 @@ export class NativeClient {
           value.error?.code ?? "",
           value.error?.message ?? "Company access is unavailable.",
           Array.isArray(value.error?.rows) ? value.error.rows : [],
+          typeof value.error?.reason === "string" ? value.error.reason : "",
         );
       }
       return value as T;

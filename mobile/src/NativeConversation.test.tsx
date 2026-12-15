@@ -16,6 +16,7 @@ import {
   writeDraft,
 } from "./conversationDrafts";
 import NativeConversation from "./NativeConversation";
+import { client, NativeApiError } from "./client";
 vi.mock("./KeyboardFrame", () => ({
   default: ({ children }: any) => createElement("div", {}, children),
 }));
@@ -48,6 +49,7 @@ const state = vi.hoisted(() => ({
   exportFailures: 0,
   share: vi.fn(),
   w: {} as any,
+  syncFailure: null as unknown,
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
 vi.mock("./client", () => ({
@@ -72,8 +74,14 @@ vi.mock("./client", () => ({
         return { message: { id: "accepted" } };
       }
       if (state.offline) throw Error("Network unavailable");
-      if (_path.includes("/sync"))
+      if (_path.includes("/sync")) {
+        if (state.syncFailure) {
+          const failure = state.syncFailure;
+          state.syncFailure = null;
+          throw failure;
+        }
         return { events: state.events, cursor: "events", hasMore: false };
+      }
       if (_path.includes("/messages?cursor=older")) {
         state.olderReads++;
         return { messages: state.olderRows, cursor: "done", hasMore: false };
@@ -283,6 +291,7 @@ beforeEach(() => {
   state.exportGate = null;
   state.exportFailures = 0;
   state.share.mockReset();
+  state.syncFailure = null;
   state.rows = [];
   state.olderRows = [];
   state.olderReads = 0;
@@ -1097,4 +1106,65 @@ it("falls back to the v1 room stream when the company socket is unavailable (T01
     Object.assign(client, { token: undefined });
     vi.unstubAllGlobals();
   }
+});
+
+const replayRow = (id: string, sequence: number, body: string) => ({
+  id, sequence, body, revision: 1, senderId: "other", createdAt: "2026-10-10T12:00:00Z",
+  removed: false, replyToId: "", mediaIds: [],
+});
+const requested = () => (client.request as any).mock.calls.map((call: unknown[]) => call[0] as string);
+
+// T016.03: a remounted room resumes from its applied checkpoint (memory only).
+it("resumes a remounted room from its applied checkpoint instead of a new snapshot", async () => {
+  state.rows = [replayRow("r1", 1, "Checkpointed update")];
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.textContent).toContain("Checkpointed update");
+  act(() => root.unmount());
+  (client.request as any).mockClear();
+  root = createRoot(container);
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.textContent).toContain("Checkpointed update");
+  const paths = requested();
+  expect(paths.some((p: string) => p.endsWith("/messages"))).toBe(false);
+  expect(paths.some((p: string) => p.includes("/sync?cursor=events&include=messages"))).toBe(true);
+  // Logout or company switch clears drafts, and with them the checkpoint.
+  act(() => root.unmount());
+  clearAllDrafts();
+  (client.request as any).mockClear();
+  root = createRoot(container);
+  await act(async () => root.render(<NativeConversation />));
+  expect(requested().some((p: string) => p.endsWith("/messages"))).toBe(true);
+});
+
+// T016.04: an out-of-scope replay position clears and re-snapshots at once.
+it("answers a rejected replay position with an immediate authorized snapshot", async () => {
+  state.rows = [replayRow("before", 1, "Before rejoin")];
+  writeDraft(
+    { serverOrigin: "https://fixture.test", companyId: "company", userId: "person", conversationId: "chat" },
+    { body: "unsent" },
+  );
+  await act(async () => root.render(<NativeConversation />));
+  expect(container.textContent).toContain("Before rejoin");
+  state.rows = [replayRow("after", 9, "After rejoin")];
+  state.syncFailure = Object.assign(new (NativeApiError as any)("Replay position is no longer valid."), {
+    status: 409,
+    code: "refetch_required",
+    reason: "membership_changed",
+  });
+  (client.request as any).mockClear();
+  await act(async () => {
+    vi.advanceTimersByTime(15000);
+  });
+  await act(async () => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(container.textContent).toContain("After rejoin");
+  expect(container.textContent).not.toContain("Before rejoin");
+  expect(container.textContent).not.toContain("Replay position is no longer valid.");
+  // A fresh snapshot (this fixture server has no snapshot cursor, so the
+  // legacy bootstrap reads the page around its event drain).
+  expect(requested().filter((p: string) => p.endsWith("/messages")).length).toBeGreaterThan(0);
+  expect(
+    readDraft({ serverOrigin: "https://fixture.test", companyId: "company", userId: "person", conversationId: "chat" }).body,
+  ).toBe("");
 });

@@ -40,7 +40,11 @@ import { conversationName, SearchSheet } from "./ConnectList";
 import NativeComposer from "./NativeComposer";
 import ChatRecording from "./ChatRecording";
 import VoiceWaveforms from "./VoiceWaveforms";
-import { ConversationHistory, mergeMessages } from "./conversationSync";
+import {
+  ConversationHistory,
+  mergeMessages,
+  type HistoryCheckpoint,
+} from "./conversationSync";
 import {
   olderRepliesRevoked,
   threadFromPage,
@@ -55,6 +59,8 @@ import {
   readDraft,
   writeDraft,
   readHistoryPosition,
+  readReplayCheckpoint,
+  writeReplayCheckpoint,
   writeHistoryPosition,
 } from "./conversationDrafts";
 import Media, { AttachmentProgress } from "./Media";
@@ -160,6 +166,8 @@ function ConversationContent() {
   }
   const engine = useRef<ConversationHistory<Message> | null>(null);
   const historyLane = useRef<Promise<void> | null>(null);
+  // One immediate re-snapshot after an authorization boundary (T016.04).
+  const resnapshot = useRef(false);
   const [olderBusy, setOlderBusy] = useState(false);
   const atBottom = useRef(false);
   const followLatest = useRef(!target);
@@ -374,11 +382,21 @@ function ConversationContent() {
           );
           if (restored) setReply(restored);
         },
+        { resolveSources: true },
       );
       engine.current = h;
-      await h.bootstrap();
+      // T016.03: resume from the applied checkpoint (memory only) when the
+      // room policy is unchanged; the server re-validates its cursor.
+      const saved = readReplayCheckpoint<HistoryCheckpoint<Message>>(
+        draftScope,
+        policyKey,
+      );
+      if (saved) await h.resume(saved);
+      else await h.bootstrap();
     } else await h.sync();
     if (!valid()) return;
+    writeReplayCheckpoint(draftScope, policyKey, h.checkpoint());
+    resnapshot.current = false;
     setConversation(meta.conversation);
     setMembers(meta.members);
     setError("");
@@ -412,6 +430,13 @@ function ConversationContent() {
       setConversation(null);
       setMessages([]);
       w.invalidatePrivateViews();
+      if (!resnapshot.current) {
+        // The replay position is out of scope (rejoin, access or policy
+        // change): load a full authorized snapshot now.
+        resnapshot.current = true;
+        setTimeout(() => reload(), 0);
+        return;
+      }
     }
     setError(e.message);
   }

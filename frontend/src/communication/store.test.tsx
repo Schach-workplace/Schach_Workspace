@@ -189,3 +189,73 @@ it('follows the open room on the v2 company socket and refreshes call state from
   // No v1 room stream was opened.
   expect(sockets.length).toBe(1);
 });
+
+// T016.03: reopening a room resumes from its applied checkpoint (memory only).
+it('resumes a reopened room from its applied checkpoint and never across a company switch', async () => {
+  vi.stubGlobal('WebSocket', undefined);
+  const conversation = { id: 'a', title: 'Project chat', version: 1 };
+  const requests: string[] = [];
+  request.mockImplementation(async (company, path) => {
+    requests.push(company + path);
+    if (path === '/conversations') return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') return { conversation, members: [{ userId: 'u', epoch: 1, role: 'member' }] };
+    if (path === '/conversations/a/messages')
+      return { messages: [{ id: 'm1', sequence: 1, revision: 1, body: 'one' }], cursor: 'o', eventsCursor: 'e1', hasMore: false };
+    if (path === '/conversations/a/sync?cursor=e1&include=messages')
+      return {
+        events: [{ kind: 'message_edited', messageId: 'm1' }],
+        messages: [{ id: 'm1', sequence: 1, revision: 2, body: 'edited' }],
+        cursor: 'e2',
+        hasMore: false,
+      };
+    if (path === '/conversations/a/sync?cursor=e2&include=messages') return { events: [], messages: [], cursor: 'e2', hasMore: false };
+    throw new Error('Unexpected ' + path);
+  });
+  const { result, rerender } = renderHook(({ company }) => useCommunication(company, 'u'), {
+    initialProps: { company: 'c' },
+  });
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.messages.map((m) => m.body)).toEqual(['edited']));
+  act(() => result.current.select(''));
+  requests.length = 0;
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.messages.map((m) => m.body)).toEqual(['edited']));
+  expect(requests.filter((p) => p.includes('/messages'))).toEqual([]);
+  expect(requests).toContain('c/conversations/a/sync?cursor=e2&include=messages');
+  // Another company never sees the checkpoint (the app clears drafts on switch).
+  clearAllDrafts();
+  requests.length = 0;
+  rerender({ company: 'd' });
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(requests).toContain('d/conversations/a/messages'));
+  expect(requests.some((p) => p.startsWith('d/') && p.includes('cursor=e2'))).toBe(false);
+});
+
+// T016.04: an out-of-scope replay position clears and re-snapshots at once.
+it('answers a rejected replay position with an immediate authorized snapshot', async () => {
+  vi.stubGlobal('WebSocket', undefined);
+  const conversation = { id: 'a', title: 'Project chat', version: 1 };
+  let rejoined = false;
+  let snapshots = 0;
+  request.mockImplementation(async (_company, path) => {
+    if (path === '/conversations') return { conversations: [conversation], cursor: '', hasMore: false };
+    if (path === '/conversations/a') return { conversation, members: [{ userId: 'u', epoch: 1, role: 'member' }] };
+    if (path === '/conversations/a/messages') {
+      snapshots++;
+      return rejoined
+        ? { messages: [{ id: 'm9', sequence: 9, revision: 1, body: 'after rejoin' }], cursor: 'o', eventsCursor: 'fresh', hasMore: false }
+        : { messages: [{ id: 'm1', sequence: 1, revision: 1, body: 'before' }], cursor: 'o', eventsCursor: 'old', hasMore: false };
+    }
+    if (path.includes('cursor=old') && rejoined)
+      throw new ApiError('Replay position is no longer valid.', 409, 'refetch_required', 'membership_changed');
+    return { events: [], messages: [], cursor: path.includes('fresh') ? 'fresh' : 'old', hasMore: false };
+  });
+  const { result } = renderHook(() => useCommunication('c', 'u'));
+  act(() => result.current.select('a'));
+  await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m1']));
+  rejoined = true;
+  await act(async () => result.current.refresh());
+  await waitFor(() => expect(result.current.messages.map((m) => m.id)).toEqual(['m9']));
+  expect(snapshots).toBe(2);
+  expect(result.current.error).toBe('');
+});
