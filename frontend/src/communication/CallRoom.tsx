@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -15,7 +15,11 @@ import {
 import { Phone } from 'lucide-react';
 import { Track } from 'livekit-client';
 import { Modal } from '../components/UI';
+import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+
+// End refusals meaning the call is already over (missing, version moved on).
+const CALL_GONE = [404, 409, 410];
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 
@@ -92,14 +96,15 @@ export default function CallRoom({
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
-  const [remote, setRemote] = useState(0);
-  const joined = useRef(false);
-  if (remote > 0) joined.current = true;
+  // Someone else has been in the room at least once: no longer a ringing call.
+  const [joined, setJoined] = useState(false);
+  const onRemote = useCallback((count: number) => {
+    if (count > 0) setJoined(true);
+  }, []);
   useEffect(() => holdWebCall(), []);
   const video = connection.call.kind === 'video';
   const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
-  const ringing =
-    connected && !!userId && connection.call.createdBy === userId && !joined.current;
+  const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -108,7 +113,9 @@ export default function CallRoom({
       await endCall(connection.call);
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      // Already ended, missed or declined elsewhere: the goal is met.
+      if (e instanceof ApiError && CALL_GONE.includes(e.status)) onClose();
+      else setError((e as Error).message);
     } finally {
       setEnding(false);
     }
@@ -145,7 +152,7 @@ export default function CallRoom({
         onError={(e) => setError(e.message)}
       >
         <RoomAudioRenderer />
-        <RemoteCount onChange={setRemote} />
+        <RemoteCount onChange={onRemote} />
         {video ? (
           <VideoStage />
         ) : (

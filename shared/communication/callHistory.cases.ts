@@ -16,6 +16,8 @@ export function registerCallHistoryCases(
     ["still active", { state: "active", answered: false }, "bob", "In progress"],
     ["declined", { state: "ended", declined: true }, "bob", "Declined"],
     ["declined, seen by the caller", { state: "ended", declined: true }, "alice", "Declined"],
+    ["server state declined without the flag", { state: "declined", declined: false }, "bob", "Declined"],
+    ["server state declined, seen by the caller", { state: "declined" }, "alice", "Declined"],
   ])("labels a %s call", (_name: string, row: object, user: string, status: string) => {
     expect(callHistoryStatus({ ...base, ...row }, user)).toBe(status);
   });

@@ -20,6 +20,7 @@ vi.mock('@livekit/components-react', () => ({
   isTrackReference: () => true,
 }));
 
+import { ApiError } from '../data/api';
 import CallRoom from './CallRoom';
 import { useWebCallActive } from './callPresence';
 
@@ -45,6 +46,31 @@ it('lets the caller cancel a call nobody has answered yet', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Cancel call' }));
   await waitFor(() => expect(onClose).toHaveBeenCalled());
   expect(endCall).toHaveBeenCalledWith(call);
+});
+
+it.each([404, 409, 410])(
+  'closes quietly when the call had already ended (HTTP %i)',
+  async (status) => {
+    const endCall = vi.fn().mockRejectedValue(new ApiError('Version conflict.', status, 'conflict'));
+    const onClose = vi.fn();
+    render(
+      <CallRoom connection={connection} name="Alice" userId="bob" onClose={onClose} endCall={endCall} />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel call' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.queryByRole('alert')).toBeNull();
+  },
+);
+
+it('reports an end failure that is not about the call being gone', async () => {
+  const endCall = vi.fn().mockRejectedValue(new ApiError('Cannot reach the server.', 0, 'network'));
+  const onClose = vi.fn();
+  render(
+    <CallRoom connection={connection} name="Alice" userId="bob" onClose={onClose} endCall={endCall} />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel call' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Cannot reach the server.');
+  expect(onClose).not.toHaveBeenCalled();
 });
 
 it('stops calling it a cancel once someone has joined, even after they leave', async () => {
