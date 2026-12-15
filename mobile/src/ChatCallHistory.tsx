@@ -33,6 +33,20 @@ export function chatEntries(messages: Message[], calls: ChatCall[], hasMore: boo
   return [...entries, ...visible.slice(next)];
 }
 
+/**
+ * Projects a legacy call-history row (server state active/ended/missed plus the
+ * derived answered/declined flags) onto the timeline label. A call closed by
+ * the server after everyone left is `ended` + answered; the unanswered sweeper
+ * (call_missed) produces `missed`.
+ */
+export function callHistoryStatus(call: ChatCall, user?: string) {
+  const outgoing = call.createdBy === user;
+  return call.declined || call.state === "declined" ? "Declined"
+    : call.state === "active" ? "In progress"
+    : call.answered ? "Completed"
+    : outgoing ? "No answer" : "Missed";
+}
+
 export default function ChatCallHistory({ call, user, onCall }: {
   call: ChatCall;
   user?: string;
@@ -40,10 +54,7 @@ export default function ChatCallHistory({ call, user, onCall }: {
 }) {
   const outgoing = call.createdBy === user;
   const kind = call.kind === "video" ? "Video call" : "Voice call";
-  const status = call.declined || call.state === "declined" ? "Declined"
-    : call.state === "active" ? "In progress"
-    : call.answered ? "Completed"
-    : outgoing ? "No answer" : "Missed";
+  const status = callHistoryStatus(call, user);
   const highlight = status === "Missed" || status === "Declined";
   const time = new Date(call.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const direction = outgoing ? "Outgoing" : "Incoming";
