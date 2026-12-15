@@ -108,3 +108,28 @@ it('freezes task and prerequisite versions on the first method edit across remou
   expect(state.execute.mock.calls[0][1].changes[0].version).toBe(7);
   expect(state.execute.mock.calls[0][1].context.sources[0].version).toBe(3);
 });
+it('keeps an assigned start date fixed when the assignee shifts the deadline', async () => {
+  state.execute.mockReset();
+  state.execute.mockResolvedValue({ proposal: { id: 'assigned-shift', version: 1 } });
+  const task = {
+    ...sample.workspaces[0].tasks[0],
+    id: 'assigned-start',
+    title: 'Assigned task',
+    ownerId: sample.workspaces[0].me.id,
+    createdBy: 'another-person',
+    status: 'todo',
+    projectId: '',
+    deadlineMode: 'all_day',
+    startDate: '2026-10-12',
+    dueDate: '2026-10-20',
+  } as never;
+  render(<ScheduleReview tasks={[task]} />);
+  expect(screen.getByLabelText('Start date: Assigned task').hasAttribute('readonly')).toBe(true);
+  changeField(screen.getByLabelText('Reason: Assigned task'), { target: { value: 'Shift the deadline' } });
+  changeField(screen.getByLabelText('Schedule method'), { target: { value: 'calendar_day_shift' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Preview schedule' }));
+  await waitFor(() => expect(state.execute).toHaveBeenCalled());
+  expect(state.execute.mock.calls[0][1].changes[0]).toMatchObject({
+    startDate: '2026-10-12', dueDate: '2026-10-21',
+  });
+});

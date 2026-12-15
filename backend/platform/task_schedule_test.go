@@ -8,6 +8,37 @@ import (
 func scheduleBody(task string, version int64) map[string]any {
 	return map[string]any{"retryKey": "preview", "method": "manual", "changes": []any{map[string]any{"taskId": task, "version": version, "startDate": "2026-10-12", "dueDate": "2026-10-22", "deadlineMode": "all_day", "dueAt": "", "dueTimezone": "", "reason": "Reviewed delivery adjustment"}}, "context": map[string]any{"projects": []any{}, "milestones": []any{}}}
 }
+func TestAssignedTaskScheduleKeepsStartDate(t *testing.T) {
+	s, _ := testServer(t)
+	founder := login(t, s, "founder@example.com")
+	cid := firstCompany(t, s, founder)
+	owner := addPerson(t, s, founder, cid, "assigned-schedule@example.com", "member")
+	assignee := login(t, s, "assigned-schedule@example.com")
+	id := createTask(t, s, founder, cid, taskBody(owner))
+	base := "/api/companies/" + cid + "/task-schedule"
+	body := scheduleBody(id, 1)
+	if status, _, w := req(t, s, "POST", base+"/preview", body, assignee); status != 403 {
+		t.Fatalf("manual start date change was not denied: %d %s", status, w.Body.String())
+	}
+	body["retryKey"] = "assigned-shift"
+	body["method"] = "calendar_day_shift"
+	body["dayOffset"] = 2
+	body["changes"].([]any)[0].(map[string]any)["startDate"] = "2026-10-10"
+	status, result, w := req(t, s, "POST", base+"/preview", body, assignee)
+	if status != 200 {
+		t.Fatalf("deadline-only preview failed: %d %s", status, w.Body.String())
+	}
+	proposalID := result["proposal"].(map[string]any)["id"]
+	apply := map[string]any{"retryKey": "assigned-apply", "proposalId": proposalID, "expectedProposalVersion": 1}
+	if status, _, w := req(t, s, "POST", base+"/apply", apply, assignee); status != 200 {
+		t.Fatalf("deadline-only shift failed: %d %s", status, w.Body.String())
+	}
+	row := taskState(t, s, founder, cid, id)
+	if row["startDate"] != "2026-10-10" || row["dueDate"] != "2026-10-22" {
+		t.Fatalf("shift did not keep the start date and move the deadline: %v", row)
+	}
+}
+
 func TestTaskSchedulePreview(t *testing.T) {
 	s, db := testServer(t)
 	c := login(t, s, "founder@example.com")

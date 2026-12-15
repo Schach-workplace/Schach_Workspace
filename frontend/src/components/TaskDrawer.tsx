@@ -14,6 +14,7 @@ import ExecutionRecovery from './ExecutionRecovery';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { ApiError } from '../data/api';
 import { describeActivity } from '../../../shared/taskActivity';
+import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import { taskSections } from '../../../shared/workspaceNavigation';
 import TaskTemplates from './TaskTemplates';
 import TaskImpact from './TaskImpact';
@@ -370,6 +371,7 @@ function TaskDrawerBody({
   const pendingChip = (id: string) =>
     pendingTools[id] ? <Badge className="pill pill-orange">Needs attention</Badge> : null;
   const writable = canEditTask(data, task);
+  const lockedDefinition = task && !canEditTaskDefinition(data.me.id, task) ? task : undefined;
   const fieldsLocked =
     !writable || store.saving || task?.status === 'done' || (!task && !!business.attempt);
   const canSave = writable && task?.status !== 'done' && (!task || dirty);
@@ -430,6 +432,13 @@ function TaskDrawerBody({
         throw new Error('Each acceptance criterion needs text and must fit within 500 UTF-8 bytes.');
       const cleaned = {
         ...draft,
+        ...(lockedDefinition
+          ? {
+              title: lockedDefinition.title,
+              description: lockedDefinition.description,
+              startDate: lockedDefinition.startDate,
+            }
+          : {}),
         checklist,
         dueAt,
         dueTimezone:
@@ -757,12 +766,18 @@ function TaskDrawerBody({
                 />
               )}
               <FieldSet disabled={fieldsLocked} className="plain-fieldset">
+                {lockedDefinition && (
+                  <p className="field-help">
+                    The title, outcome and start date are read-only for the assignee.
+                  </p>
+                )}
                 <Field label="Task title">
                   <Input
                     required
                     maxLength={240}
                     autoFocus={!task}
-                    value={draft.title}
+                    readOnly={!!lockedDefinition}
+                    value={lockedDefinition?.title ?? draft.title}
                     onChange={(e) => set('title', e.target.value)}
                     placeholder="What needs to get done?"
                     className="task-title-input"
@@ -773,7 +788,8 @@ function TaskDrawerBody({
                   hint="Describe what a successful result looks like."
                 >
                   <Textarea
-                    value={draft.description}
+                    readOnly={!!lockedDefinition}
+                    value={lockedDefinition?.description ?? draft.description}
                     onChange={(e) => set('description', e.target.value)}
                     rows={4}
                     placeholder="Give the owner the context they need…"
@@ -903,7 +919,8 @@ function TaskDrawerBody({
                   <Field label="Start date">
                     <Input
                       type="date"
-                      value={draft.startDate}
+                      readOnly={!!lockedDefinition}
+                      value={lockedDefinition?.startDate ?? draft.startDate}
                       onChange={(e) => set('startDate', e.target.value)}
                     />
                   </Field>
@@ -911,7 +928,7 @@ function TaskDrawerBody({
                     <Input
                       required
                       type="date"
-                      min={draft.startDate || undefined}
+                      min={(lockedDefinition?.startDate ?? draft.startDate) || undefined}
                       value={draft.dueDate}
                       onChange={(e) => set('dueDate', e.target.value)}
                     />

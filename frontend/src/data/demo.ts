@@ -6,6 +6,7 @@ import {
 } from './demo-people';
 import { ApiError } from './api';
 import { newPasswordProblem } from '../../../shared/auth/password';
+import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import {
   defaultAttentionPreference,
   attentionIntent,
@@ -829,6 +830,11 @@ export async function demoMutate(
       const next = { ...t };
       for (const key of allowed)
         if (b[key] !== undefined) (next as unknown as Record<string, unknown>)[key] = clone(b[key]);
+      if (
+        !canEditTaskDefinition(me.id, t) &&
+        (next.title !== t.title || next.description !== t.description || next.startDate !== t.startDate)
+      )
+        fail('The title, outcome and start date are read-only for the assignee.');
       if (deadlineChanged(next, t) && !String(b.deadlineChangeReason ?? '').trim())
         fail('Explain why the deadline is changing.');
       if (t.status === 'done' && next.status === 'done')

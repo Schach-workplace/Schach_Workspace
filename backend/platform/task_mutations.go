@@ -33,6 +33,9 @@ func prepareTaskPatch(tx *gorm.DB, a *access, old Task, version int64, f map[str
 	if old.Status == "done" && t.Status == "done" {
 		return t, invalid("Reopen accepted work before editing task fields. Comments and time can still be added; reopen before adding evidence.")
 	}
+	if !a.canEditTaskDefinition(old) && (old.Title != t.Title || old.Description != t.Description || old.StartDate != t.StartDate) {
+		return t, denied()
+	}
 	if old.RequiresApproval && (!t.RequiresApproval || (a.User.ID == old.OwnerID && t.ReviewerID != old.ReviewerID)) {
 		return t, denied()
 	}

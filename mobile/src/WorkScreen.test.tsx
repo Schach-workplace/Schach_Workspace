@@ -143,14 +143,17 @@ vi.mock("react-native", () => ({
     value,
     onChangeText,
     accessibilityLabel,
+    editable,
   }: {
     value: string;
     onChangeText: (text: string) => void;
     accessibilityLabel: string;
+    editable?: boolean;
   }) =>
     createElement("input", {
       "aria-label": accessibilityLabel,
       value,
+      readOnly: editable === false,
       onChange: (e: any) => onChangeText(e.target.value),
     }),
 }));
@@ -206,6 +209,7 @@ beforeEach(() => {
           attachments: [],
           description: "",
           ownerId: "me",
+          createdBy: "me",
           requiresApproval: false,
           dueDate: "2026-10-12",
         },
@@ -238,6 +242,19 @@ it("leaves task navigation to the native stack", async () => {
   await act(async () => root.render(<TaskDetailScreen id="open" />));
   expect(container.textContent).toContain("Prepare handover");
   expect([...container.querySelectorAll("button")].some((button) => /^(?:‹ )?Back\b/i.test(button.textContent ?? ""))).toBe(false);
+});
+it("shows assigned task details read-only and lets the assignee save progress", async () => {
+  state.w.work.tasks[0].createdBy = "reviewer";
+  await act(async () => root.render(<TaskDetailScreen id="open" />));
+  for (const label of ["Task title", "Outcome and context"]) {
+    expect(container.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.readOnly).toBe(true);
+  }
+  await click("Edit progress and priority");
+  await fill("Progress estimate", "45");
+  await click("Save changes");
+  expect(state.request).toHaveBeenCalledWith("/companies/company/tasks/open", "PATCH", {
+    version: 1, progress: 45,
+  });
 });
 it("only opens the requested task form in the current writable company", async () => {
   const handled = vi.fn();

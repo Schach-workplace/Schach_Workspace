@@ -12,6 +12,7 @@ import CommitmentTimezoneSelect from './CommitmentTimezoneSelect';
 import { useExecutionInput, clearExecutionForm } from '../data/executionInput';
 import { clearAttemptScope } from '../data/businessAttempts';
 import { commitmentLabel } from '../../../shared/business/types';
+import { canEditTaskDefinition } from '../../../shared/taskDefinition';
 import { useEffect, useState, type ReactNode } from 'react';
 import '../styles/work.css';
 import { useWorkspace } from '../store';
@@ -154,6 +155,9 @@ export default function ScheduleReview({
       const changes = rows
         .filter((r) => selected.includes(r.taskId))
         .map((r) => {
+          const task = tasks.find((t) => t.id === r.taskId);
+          const canEditStart = canEditTaskDefinition(data.me.id, task);
+          const startDate = canEditStart ? r.startDate : (task?.startDate ?? '');
           if (method === 'calendar_day_shift') {
             const shift = (date: string) => {
               if (!date) return '';
@@ -163,14 +167,14 @@ export default function ScheduleReview({
             };
             return {
               ...r,
-              startDate: shift(r.startDate),
+              startDate: canEditStart ? shift(startDate) : startDate,
               dueDate: shift(r.dueDate),
               deadlineMode: 'all_day',
               dueAt: '',
               dueTimezone: '',
             };
           }
-          if (r.deadlineMode === 'all_day') return { ...r, dueAt: '', dueTimezone: '' };
+          if (r.deadlineMode === 'all_day') return { ...r, startDate, dueAt: '', dueTimezone: '' };
           const zone = r.dueTimezone || data.company.timezone;
           const time =
             wall[r.taskId] ?? (r.dueAt ? localDeadline(r.dueAt, zone).slice(11) : '16:00');
@@ -178,7 +182,7 @@ export default function ScheduleReview({
           const at = candidates.length === 1 ? candidates[0] : fold[r.taskId];
           if (!at || !candidates.includes(at))
             throw Error('Choose a valid local time and explicit repeated-time offset.');
-          return { ...r, dueAt: at, dueTimezone: zone };
+          return { ...r, startDate, dueAt: at, dueTimezone: zone };
         });
       const projectIds = [
         ...new Set(
@@ -273,6 +277,7 @@ export default function ScheduleReview({
           <div className="wk-rows">
             {rows.map((r) => {
               const task = tasks.find((t) => t.id === r.taskId)!;
+              const canEditStart = canEditTaskDefinition(data.me.id, task);
               const title = ready ? task.title : 'Selected work';
               const time =
                 wall[r.taskId] ??
@@ -328,7 +333,8 @@ export default function ScheduleReview({
                       <RowField label="Start date" title={title}>
                         <Input
                           type="date"
-                          value={r.startDate}
+                          readOnly={!canEditStart}
+                          value={canEditStart ? r.startDate : (task?.startDate ?? '')}
                           onChange={(e) => update(r.taskId, 'startDate', e.target.value)}
                         />
                       </RowField>

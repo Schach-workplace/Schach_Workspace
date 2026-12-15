@@ -34,6 +34,17 @@ it('tells the owner of in-review work who can accept it instead of offering appr
   expect(screen.getByText(/you cannot accept it yourself/)).toBeTruthy();
   expect(screen.getByText(/Vikram Desai \(assigned reviewer\)/)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Accept work' })).toBeNull();
+  for (const label of ['Task title', /^Outcome & context/, 'Start date']) {
+    expect(screen.getByLabelText(label).hasAttribute('readonly')).toBe(true);
+  }
+  expect(screen.getByLabelText('Deadline').hasAttribute('readonly')).toBe(false);
+});
+it('keeps the task definition editable for the creator', () => {
+  as('u-vikram');
+  render(<TaskDrawer taskId="t-002" onClose={() => {}} />);
+  for (const label of ['Task title', /^Outcome & context/, 'Start date']) {
+    expect(screen.getByLabelText(label).hasAttribute('readonly')).toBe(false);
+  }
 });
 it('shows the assigned reviewer the review decision first, with the reason they can decide', () => {
   as('u-vikram');

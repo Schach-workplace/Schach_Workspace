@@ -33,6 +33,7 @@ import NativeMedia from "./Media";
 import TaskCollaboration from "./TaskCollaborationPanel";
 import { useFeedback } from "./feedback";
 import { canAdmin, canEditTask } from "./taskCollaboration";
+import { canEditTaskDefinition } from "../../shared/taskDefinition";
 import { client } from "./client";
 import { useRamInput } from "./ramInput";
 import { copy as copyStyle } from "./copy";
@@ -110,6 +111,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   const alive = useRef(true);
   const requestRevision = useRef(0);
   const editable = !!w.work && !!task && canEditTask(w.work, task);
+  const definitionEditable = canEditTaskDefinition(w.work?.me.id, task ?? undefined);
   const open = task?.status !== "done" && task?.status !== "cancelled";
   const canReview =
     !!w.work &&
@@ -238,8 +240,8 @@ export default function TaskDetailScreen({ id }: { id: string }) {
   function authoredChange(current: WorkTask): TaskChange {
     if (!draft) return {};
     return {
-      ...(draft.title !== undefined ? { title: draft.title.trim() } : {}),
-      ...(draft.description !== undefined
+      ...(definitionEditable && draft.title !== undefined ? { title: draft.title.trim() } : {}),
+      ...(definitionEditable && draft.description !== undefined
         ? { description: draft.description }
         : {}),
       ...(draft.status !== undefined ? { status: draft.status } : {}),
@@ -431,22 +433,27 @@ export default function TaskDetailScreen({ id }: { id: string }) {
               {editable && open && (
                 <Surface>
                   <SectionHeading title="Task details" />
+                  {!definitionEditable && (
+                    <Text style={mobileUI.secondary}>
+                      The title, outcome and start date are read-only for the assignee.
+                    </Text>
+                  )}
                   <Text style={copyStyle.text}>Task title</Text>
                   <TextInput
                     style={ui.input}
                     accessibilityLabel="Task title"
-                    value={draft?.title ?? task.title}
+                    value={definitionEditable ? draft?.title ?? task.title : task.title}
                     onChangeText={(title) => edit(task, { title })}
-                    editable={!busy && !staleDraft}
+                    editable={definitionEditable && !busy && !staleDraft}
                     maxLength={240}
                   />
                   <Text style={copyStyle.text}>Outcome and context</Text>
                   <TextInput
                     style={ui.input}
                     accessibilityLabel="Outcome and context"
-                    value={draft?.description ?? task.description}
+                    value={definitionEditable ? draft?.description ?? task.description : task.description}
                     onChangeText={(description) => edit(task, { description })}
-                    editable={!busy && !staleDraft}
+                    editable={definitionEditable && !busy && !staleDraft}
                     multiline
                     textAlignVertical="top"
                   />
@@ -574,7 +581,7 @@ export default function TaskDetailScreen({ id }: { id: string }) {
                       busy ||
                       staleDraft ||
                       !!draftError ||
-                      !(draft.title ?? task.title).trim()
+                      !(definitionEditable ? draft.title ?? task.title : task.title).trim()
                     }
                     onPress={() => actOnTask(task, authoredChange(task))}
                   />
