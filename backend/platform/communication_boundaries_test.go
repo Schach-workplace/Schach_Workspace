@@ -189,17 +189,28 @@ func TestRemovedMemberRacingSendCommitsNothingAfterRevocation(t *testing.T) {
 	for round := 0; round < 4; round++ {
 		var conversation Conversation
 		s.db.First(&conversation, "id=?", id)
+		// Force an interleaving: the removal fires only after a racing send
+		// has committed, and senders keep sending until they are refused, so
+		// every round has accepted posts before and refused posts after it.
 		start := make(chan struct{})
+		committed := make(chan struct{})
+		var once sync.Once
 		var wg sync.WaitGroup
-		statuses := make(chan int, 64)
+		statuses := make(chan int, 3*200)
 		for k := 0; k < 3; k++ {
 			wg.Add(1)
 			go func(k int) {
 				defer wg.Done()
 				<-start
-				for n := 0; n < 8; n++ {
+				for n := 0; n < 200; n++ {
 					st, _ := profileCall(s, "POST", root+"/messages", map[string]any{"clientMessageId": fmt.Sprintf("race-%d-%d-%d", round, k, n), "body": "racing"}, mc)
 					statuses <- st
+					if st == 200 {
+						once.Do(func() { close(committed) })
+					}
+					if st != 200 {
+						return
+					}
 				}
 			}(k)
 		}
@@ -207,8 +218,7 @@ func TestRemovedMemberRacingSendCommitsNothingAfterRevocation(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			<-start
-			time.Sleep(time.Duration(round) * time.Millisecond)
+			<-committed
 			removal, _ = profileCall(s, "POST", root+"/members", map[string]any{"expectedVersion": conversation.Version, "userId": uid, "role": "member", "active": false}, c)
 		}()
 		close(start)
@@ -217,11 +227,21 @@ func TestRemovedMemberRacingSendCommitsNothingAfterRevocation(t *testing.T) {
 		if removal != 200 {
 			t.Fatal("removal", removal)
 		}
+		accepted, refused := 0, 0
 		for st := range statuses {
-			if st != 200 && st != 404 {
+			switch st {
+			case 200:
+				accepted++
+			case 404:
+				refused++
+			default:
 				t.Fatal("racing send status", st)
 			}
 		}
+		if accepted == 0 || refused == 0 {
+			t.Fatalf("round %d did not interleave: %d accepted, %d refused", round, accepted, refused)
+		}
+		t.Logf("round %d: %d sends accepted before removal, %d refused after", round, accepted, refused)
 		var interval ConversationInterval
 		if e := s.db.Where("conversation_id=? AND user_id=? AND through_sequence IS NOT NULL", id, uid).Order("through_sequence DESC").First(&interval).Error; e != nil {
 			t.Fatal(e)
