@@ -1,0 +1,49 @@
+package platform
+
+// Canonical Connect event kinds (Connect 2.0 T010.01). The client registry is
+// shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
+// keeps both lists and every emitted literal in step.
+const communicationEventSchemaVersion = 1
+
+const (
+	eventMessageCreated          = "message_created"
+	eventMessageEdited           = "message_edited"
+	eventMessageRemoved          = "message_removed"
+	eventContentExpired          = "content_expired"
+	eventReactionChanged         = "reaction_changed"
+	eventPinsChanged             = "pins_changed"
+	eventRecordCreated           = "record_created"
+	eventRecordRevised           = "record_revised"
+	eventRecordResponse          = "record_response"
+	eventRequestPublished        = "request_published"
+	eventMembershipChanged       = "membership_changed"
+	eventPolicyChanged           = "policy_changed"
+	eventCallStarted             = "call_started"
+	eventCallEnded               = "call_ended"
+	eventCallMissed              = "call_missed"
+	eventWorkLinked              = "work_linked"
+	eventWorkActionsDeclared     = "work_actions_declared"
+	eventExpenseLinked           = "expense_linked"
+	eventSelectedContentExported = "selected_content_exported"
+)
+
+var communicationEventKinds = []string{
+	eventMessageCreated, eventMessageEdited, eventMessageRemoved, eventContentExpired,
+	eventReactionChanged, eventPinsChanged,
+	eventRecordCreated, eventRecordRevised, eventRecordResponse, eventRequestPublished,
+	eventMembershipChanged, eventPolicyChanged,
+	eventCallStarted, eventCallEnded, eventCallMissed,
+	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
+}
+
+// communicationEventInvalidatesIntelligence lists kinds whose source content
+// changed, so derived intelligence for the conversation must be invalidated.
+func communicationEventInvalidatesIntelligence(kind string) bool {
+	return in(kind, eventMessageEdited, eventMessageRemoved, eventContentExpired, eventRecordRevised, eventRecordResponse, eventMembershipChanged, eventPolicyChanged)
+}
+
+// communicationEventPurgesIntelligence lists kinds after which previously
+// derived intelligence must not be retained at all.
+func communicationEventPurgesIntelligence(kind string) bool {
+	return in(kind, eventMessageRemoved, eventContentExpired, eventMembershipChanged, eventPolicyChanged)
+}

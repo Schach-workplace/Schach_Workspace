@@ -1019,7 +1019,7 @@ const UPDATE_LABELS: Record<string, string> = {
   message_edited: "Message edited",
   message_removed: "Message removed",
   record_created: "New request",
-  record_updated: "Request updated",
+  record_revised: "Request updated",
   record_response: "New response",
   membership_changed: "Members changed",
   policy_changed: "Settings changed",

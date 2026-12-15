@@ -44,6 +44,11 @@ it("routes outbox business hints to scoped native refreshes", async () => {
   expect(nativeEventScope("work_linked")).toBe("tasks");
   expect(nativeEventScope("expense_linked")).toBe("finance");
   expect(nativeEventScope("message_created")).toBe("");
+  // C07: the produced spelling refreshes attention; T010.04: unknown kinds resync.
+  expect(nativeEventScope("record_revised")).toBe("attention");
+  expect(nativeEventScope("kind_from_newer_server")).toBe("all");
+  expect(nativeEventScope("message_mention")).toBe("");
+  expect(nativeEventScope("call_missed")).toBe("");
 });
 it("preserves all selected attachments across bounded detail pages", async () => {
   const { readNativeDetail } = await import("./readScopes");

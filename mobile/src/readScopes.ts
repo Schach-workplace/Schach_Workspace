@@ -1,4 +1,12 @@
 import { readDetailEvidence } from "../../shared/readDetailEvidence";
+import {
+  ATTENTION_EVENT_KINDS,
+  FINANCE_EVENT_KINDS,
+  FULL_RESYNC_EVENT_KINDS,
+  WORK_EVENT_KINDS,
+  requiresSafeResync,
+  type CommunicationEventKind,
+} from "../../shared/communication/events";
 
 interface NativeReadProjection {
   readBasis?: string;
@@ -55,16 +63,11 @@ export async function readWorkPages<T>(
 export function nativeEventScope(
   kind: string,
 ): "tasks" | "finance" | "attention" | "all" | "" {
-  if (
-    ["work_linked", "work_actions_declared", "request_published"].includes(kind)
-  )
-    return "tasks";
-  if (["record_created", "record_response", "record_revised", "message_edited", "message_removed"].includes(kind)) return "attention";
-  if (kind === "expense_linked") return "finance";
-  if (
-    ["membership_changed", "policy_changed", "refetch_required"].includes(kind)
-  )
-    return "all";
+  if (WORK_EVENT_KINDS.includes(kind as CommunicationEventKind)) return "tasks";
+  if (ATTENTION_EVENT_KINDS.includes(kind as CommunicationEventKind)) return "attention";
+  if (FINANCE_EVENT_KINDS.includes(kind as CommunicationEventKind)) return "finance";
+  // Access changes and kinds this build does not recognise resync everything.
+  if (FULL_RESYNC_EVENT_KINDS.includes(kind) || requiresSafeResync(kind)) return "all";
   return "";
 }
 export async function readNativeDetail<T>(

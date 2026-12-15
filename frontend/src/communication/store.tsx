@@ -3,6 +3,7 @@ import { communicationRequest, streamURL } from './api';
 import type { Conversation, Member, Message } from './types';
 import { ApiError } from '../data/api';
 import { ConversationHistory, authorizedSource } from './history';
+import { isCallEventKind, requiresSafeResync } from '../../../shared/communication/events';
 import {
   clearConversationDrafts,
   clearDraftSources,
@@ -287,10 +288,12 @@ export function useCommunication(company: string, user: string, enabled = true) 
               detail: { company, user, kind: hint.eventKind ?? hint.kind },
             }),
           );
+          // Every call transition, including the terminal call_missed (C06),
+          // and any unrecognised kind refreshes call state.
           if (
             hint.kind !== 'changed' ||
-            hint.eventKind === 'call_started' ||
-            hint.eventKind === 'call_ended'
+            isCallEventKind(hint.eventKind) ||
+            requiresSafeResync(hint.eventKind)
           ) {
             setCallRevision((revision) => revision + 1);
           }

@@ -57,6 +57,22 @@ it('maps work outbox hints to only their affected business scopes', async () => 
   ]);
   expect(eventScopes('message_created')).toEqual([]);
 });
+it('invalidates on the produced revision spelling and resyncs unknown kinds (C07, T010.04)', async () => {
+  const { eventScopes } = await import('./readScopes');
+  const all = ['execution', 'attention', 'bootstrap', 'tasks', 'finance', 'reports', 'details'];
+  expect(eventScopes('record_revised')).toEqual(all);
+  expect(eventScopes('kind_from_newer_server')).toEqual(all);
+  for (const quiet of ['ready', 'changed', 'message_mention', 'call_missed', 'reaction_changed'])
+    expect(eventScopes(quiet)).toEqual([]);
+});
+it('treats every call transition, including call_missed, as a call refresh (C06)', async () => {
+  const { isCallEventKind, requiresSafeResync } = await import('../../../shared/communication/events');
+  expect(['call_started', 'call_ended', 'call_missed'].every(isCallEventKind)).toBe(true);
+  expect(isCallEventKind('message_created')).toBe(false);
+  expect(isCallEventKind(undefined)).toBe(false);
+  expect(requiresSafeResync(undefined)).toBe(false);
+  expect(requiresSafeResync('refetch_required')).toBe(true);
+});
 it('loads only selected-record evidence tails without losing the first page', async () => {
   const { readDetail } = await import('./readScopes');
   const signal = new AbortController().signal;

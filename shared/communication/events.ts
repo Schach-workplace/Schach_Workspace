@@ -1,0 +1,82 @@
+// Canonical Connect event-kind registry (Connect 2.0 T010.01).
+//
+// The backend mirror lives in backend/platform/communication_event_kinds.go and
+// TestCommunicationEventKindsMatchSharedRegistry fails when the two drift or
+// when the backend emits a kind that is not registered here. Bump the schema
+// version whenever a kind is added, renamed or removed.
+export const COMMUNICATION_EVENT_SCHEMA_VERSION = 1;
+
+export const COMMUNICATION_EVENT_KINDS = [
+  "message_created",
+  "message_edited",
+  "message_removed",
+  "content_expired",
+  "reaction_changed",
+  "pins_changed",
+  "record_created",
+  "record_revised",
+  "record_response",
+  "request_published",
+  "membership_changed",
+  "policy_changed",
+  "call_started",
+  "call_ended",
+  "call_missed",
+  "work_linked",
+  "work_actions_declared",
+  "expense_linked",
+  "selected_content_exported",
+] as const;
+
+export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];
+
+/** Stream-level instruction: the client must discard cached state and reload. */
+export const REFETCH_REQUIRED = "refetch_required";
+
+/** Transport hints on the stream that are not domain events. */
+export const STREAM_HINT_KINDS: readonly string[] = ["ready", "changed"];
+
+/** Inbox projections derived from a registered event (message_created + mention). */
+export const DERIVED_INBOX_KINDS: readonly string[] = ["message_mention"];
+
+const known = new Set<string>(COMMUNICATION_EVENT_KINDS);
+
+export function isKnownCommunicationEventKind(kind: string): kind is CommunicationEventKind {
+  return known.has(kind);
+}
+
+/** Every call lifecycle transition, terminal ones included, invalidates call state. */
+export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = ["call_started", "call_ended", "call_missed"];
+
+export function isCallEventKind(kind: string | undefined): boolean {
+  return !!kind && (CALL_EVENT_KINDS as readonly string[]).includes(kind);
+}
+
+/** Structured records and message changes that alter attention/work views. */
+export const ATTENTION_EVENT_KINDS: readonly CommunicationEventKind[] = [
+  "record_created",
+  "record_revised",
+  "record_response",
+  "message_edited",
+  "message_removed",
+];
+
+export const WORK_EVENT_KINDS: readonly CommunicationEventKind[] = [
+  "work_linked",
+  "work_actions_declared",
+  "request_published",
+];
+
+export const FINANCE_EVENT_KINDS: readonly CommunicationEventKind[] = ["expense_linked"];
+
+/** Access or policy changes: every derived view must be reloaded. */
+export const FULL_RESYNC_EVENT_KINDS: readonly string[] = ["membership_changed", "policy_changed", REFETCH_REQUIRED];
+
+/**
+ * An event kind this client does not recognise (newer server, renamed kind).
+ * Clients must resynchronise conservatively instead of ignoring it (T010.04).
+ */
+export function requiresSafeResync(kind: string | undefined): boolean {
+  if (!kind || STREAM_HINT_KINDS.includes(kind) || DERIVED_INBOX_KINDS.includes(kind)) return false;
+  return kind === REFETCH_REQUIRED || !known.has(kind);
+}

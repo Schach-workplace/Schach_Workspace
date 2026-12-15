@@ -49,8 +49,8 @@ func appendCommunicationEvent(tx *gorm.DB, a *conversationScope, kind, mid strin
 }
 
 func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) error {
-	if in(kind, "message_edited", "message_removed", "content_expired", "record_updated", "record_response", "membership_changed", "policy_changed") {
-		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, in(kind, "message_removed", "content_expired", "membership_changed", "policy_changed")); e != nil {
+	if communicationEventInvalidatesIntelligence(kind) {
+		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, communicationEventPurgesIntelligence(kind)); e != nil {
 			return e
 		}
 	}
