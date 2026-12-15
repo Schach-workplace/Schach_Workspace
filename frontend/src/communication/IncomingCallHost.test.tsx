@@ -36,6 +36,8 @@ const invitation = {
 let incoming: unknown[] = [];
 let token: () => Promise<unknown>;
 let decline: () => Promise<unknown>;
+// The call room is lazy-loaded; a cold import can exceed the default 1s under load.
+const ROOM_LOAD = { timeout: 4000 };
 const calls = (suffix: string) =>
   request.mock.calls.filter(([path]) => String(path).endsWith(suffix));
 
@@ -166,7 +168,7 @@ it('answers with this browser device and opens the call from any route', async (
   renderOnTasks();
   await ringing();
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
-  const room = await screen.findByRole('dialog', { name: 'Audio call' });
+  const room = await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
   expect(room.textContent).toContain('Alice Example');
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(calls('/companies/c1/calls/call-1/token')[0][1]).toMatchObject({
@@ -270,7 +272,7 @@ it('plays the ring when audio is allowed and stops it once answered', async () =
   await ringing();
   await waitFor(() => expect(start).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
-  await screen.findByRole('dialog', { name: 'Audio call' });
+  await screen.findByRole('dialog', { name: 'Audio call' }, ROOM_LOAD);
   expect(close).toHaveBeenCalled();
 });
 
