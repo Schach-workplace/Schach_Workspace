@@ -39,17 +39,20 @@ func TestCommunicationPushBoundsProviderRetries(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
+	// Retries back off exponentially with jitter (T014.03), so attempts are
+	// spaced an hour apart here.
 	for i := 0; i < communicationPushMaxAttempts; i++ {
-		if sent, err := s.RunCommunicationPush(t.Context(), now.Add(time.Duration(i)*time.Minute)); sent != 0 || err == nil {
+		if sent, err := s.RunCommunicationPush(t.Context(), now.Add(time.Duration(i)*time.Hour)); sent != 0 || err == nil {
 			t.Fatal("provider failure not reported", i, sent, err)
 		}
 	}
-	if sent, err := s.RunCommunicationPush(t.Context(), now.Add(10*time.Minute)); sent != 0 || err != nil {
+	if sent, err := s.RunCommunicationPush(t.Context(), now.Add(10*time.Hour)); sent != 0 || err != nil {
 		t.Fatal("exhausted intent should not retry", sent, err)
 	}
+	// An exhausted intent is dead-lettered for inspection, not silently done.
 	var job CommunicationPush
-	if err := s.db.First(&job, "device_id = ?", device).Error; err != nil || !job.Done || job.Attempts != communicationPushMaxAttempts || sender.calls != communicationPushMaxAttempts {
-		t.Fatal("unexpected retry state", job.Attempts, job.Done, sender.calls, err)
+	if err := s.db.First(&job, "device_id = ?", device).Error; err != nil || job.Done || job.DeadLetteredAt == nil || job.LastError != "provider" || job.Attempts != communicationPushMaxAttempts || sender.calls != communicationPushMaxAttempts {
+		t.Fatal("unexpected retry state", job.Attempts, job.Done, job.DeadLetteredAt, job.LastError, sender.calls, err)
 	}
 }
 
