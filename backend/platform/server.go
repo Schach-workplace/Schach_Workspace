@@ -75,6 +75,9 @@ type Options struct {
 	ReplayCursorKey []byte
 	// ReplayCursorTTL bounds the age of a replay cursor (default 24 h).
 	ReplayCursorTTL time.Duration
+	// Production marks a production deployment (ENVIRONMENT=production); it
+	// requires a configured replay key (T016).
+	Production bool
 }
 type Server struct {
 	credentialAdmission *credentialAdmission

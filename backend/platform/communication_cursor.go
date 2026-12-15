@@ -101,20 +101,26 @@ func deriveReplayKey(master []byte) []byte {
 	return mac.Sum(nil)
 }
 
+// replayKeyFormat is how every replay-key error describes a valid key.
+const replayKeyFormat = "CONNECT_REPLAY_CURSOR_KEY must be at least 64 hexadecimal characters (32 bytes, e.g. from `openssl rand -hex 32`), the same value on every replica"
+
 // initReplayKey chooses the signing key: CONNECT_REPLAY_CURSOR_KEY, else the
 // configured MFA encryption key (domain-separated), else a random per-process
-// key. With a per-process key, cursors do not survive a restart or move to
-// another replica; clients then get cursor_invalid and re-snapshot, which is
-// safe but slower.
+// key. A per-process key is allowed only on a single-node development or test
+// server: with replicas (a Redis broker or Redis publishing) or in production,
+// every hop to another replica would reject the cursor, so the server refuses
+// to start instead (fail closed).
 func (s *Server) initReplayKey() error {
 	switch {
 	case len(s.opts.ReplayCursorKey) > 0:
 		if len(s.opts.ReplayCursorKey) < 32 {
-			return fmt.Errorf("ReplayCursorKey must be at least 32 bytes")
+			return fmt.Errorf("%s; the configured key is shorter", replayKeyFormat)
 		}
 		s.replayKey = deriveReplayKey(s.opts.ReplayCursorKey)
 	case len(s.opts.MFAEncryptionKey) == 32:
 		s.replayKey = deriveReplayKey(s.opts.MFAEncryptionKey)
+	case s.opts.Production || s.opts.Realtime.Broker == realtimeBrokerRedis || s.opts.Realtime.RedisAddr != "":
+		return fmt.Errorf("%s. It is required with a Redis broker (CONNECT_REALTIME_BROKER / CONNECT_REDIS_URL) or ENVIRONMENT=production; alternatively set MFA_ENCRYPTION_KEY, from which it is derived", replayKeyFormat)
 	default:
 		master := make([]byte, 32)
 		if _, e := rand.Read(master); e != nil {
@@ -134,11 +140,11 @@ func configureReplayCursor(options *Options) error {
 	if raw := strings.TrimSpace(os.Getenv("CONNECT_REPLAY_CURSOR_KEY")); raw != "" {
 		b, e := hex.DecodeString(raw)
 		if e != nil || len(b) < 32 {
-			return invalid("CONNECT_REPLAY_CURSOR_KEY must be a hexadecimal key of at least 32 bytes.")
+			return invalid(replayKeyFormat + "; replace the current value (it is not hexadecimal or too short).")
 		}
 		options.ReplayCursorKey = b
 	} else if len(options.MFAEncryptionKey) != 32 {
-		slog.Warn("CONNECT_REPLAY_CURSOR_KEY is not set; replay cursors use a per-process key and clients reload history after a restart or on another replica")
+		slog.Warn("CONNECT_REPLAY_CURSOR_KEY is not set; replay cursors use a per-process key (single-node development only; production and Redis deployments refuse to start)")
 	}
 	if raw := strings.TrimSpace(os.Getenv("CONNECT_REPLAY_CURSOR_TTL_MINUTES")); raw != "" {
 		n, e := strconv.Atoi(raw)

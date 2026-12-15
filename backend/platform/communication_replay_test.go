@@ -242,8 +242,9 @@ func TestReplayCursorExpiryAndGaps(t *testing.T) {
 	expectSnapshotRequired(t, st, b, "cursor_expired")
 }
 
-// replayState is a minimal client model: merge by ID and revision; a
-// tombstone (removed) wins at an equal revision and is never resurrected.
+// replayState is a minimal client model mirroring shared supersedes(): merge
+// by ID and revision; a tombstone always beats a live row and is never
+// resurrected.
 type replayState map[string]map[string]any
 
 func (r replayState) merge(rows []any) {
@@ -251,10 +252,15 @@ func (r replayState) merge(rows []any) {
 		m := raw.(map[string]any)
 		id := m["id"].(string)
 		prior, ok := r[id]
-		if !ok || m["revision"].(float64) > prior["revision"].(float64) || (m["revision"].(float64) == prior["revision"].(float64) && m["removed"] == true) {
-			if ok && prior["removed"] == true && m["removed"] != true {
-				continue
+		newer := ok && m["revision"].(float64) >= prior["revision"].(float64)
+		switch {
+		case !ok:
+			r[id] = m
+		case prior["removed"] == true:
+			if m["removed"] == true && newer {
+				r[id] = m
 			}
+		case m["removed"] == true || newer:
 			r[id] = m
 		}
 	}
@@ -503,6 +509,34 @@ func TestReplayBatchEndpoint(t *testing.T) {
 	if e := empty["error"].(map[string]any); e["code"] != "refetch_required" || e["reason"] != "cursor_missing" {
 		t.Fatalf("missing cursor %v", empty)
 	}
+	// Review fix 4: a room of another company, even one the caller belongs to
+	// there and with that company's own valid cursor, answers not_found on
+	// this company's path and leaks nothing.
+	st, other, w := req(t, s, "POST", "/api/companies", map[string]any{"name": "Other tenant", "slug": "other-replay", "timezone": "UTC", "color": "#6366F1"}, c)
+	if st != 200 {
+		t.Fatalf("other company %d %s", st, w.Body.String())
+	}
+	ocid := other["id"].(string)
+	foreign := newConversation(t, s, c, ocid, []string{owner}, "group")
+	fc := snapshotCursor(t, s, c, ocid, foreign)
+	sendMessage(t, s, c, ocid, foreign, "f1", "Foreign tenant secret")
+	st, body, w = req(t, s, "POST", path, map[string]any{"include": "messages", "rooms": []map[string]any{
+		{"id": foreign, "cursor": fc},
+		{"id": foreign, "cursor": ca},
+	}}, c)
+	if st != 200 {
+		t.Fatalf("foreign batch %d %s", st, w.Body.String())
+	}
+	for i, raw := range body["rooms"].([]any) {
+		r := raw.(map[string]any)
+		e, _ := r["error"].(map[string]any)
+		if e == nil || e["code"] != "not_found" || r["events"] != nil || r["messages"] != nil || r["cursor"] != nil {
+			t.Fatalf("foreign room %d leaked through batch %v", i, r)
+		}
+	}
+	if strings.Contains(w.Body.String(), "Foreign tenant secret") || strings.Contains(w.Body.String(), "Private coordination\"") {
+		t.Fatalf("foreign room content leaked: %s", w.Body.String())
+	}
 	// Bounded: too many rooms is rejected outright.
 	many := []map[string]any{}
 	for i := 0; i <= replayBatchRooms; i++ {
@@ -515,5 +549,54 @@ func TestReplayBatchEndpoint(t *testing.T) {
 	st, _, _ = req(t, s, "POST", path, map[string]any{"rooms": []map[string]any{{"id": a, "cursor": ca}}}, nil)
 	if st != 401 {
 		t.Fatal("unauthenticated batch", st)
+	}
+}
+
+// Review fix 1(a)/5: without a configured replay key, a multi-replica or
+// production server refuses to start instead of signing with a per-process
+// key that every other replica rejects.
+func TestReplayKeyRequiredForBrokerOrProduction(t *testing.T) {
+	db := testDatabase(t)
+	key := []byte(strings.Repeat("r", 32))
+	for _, tc := range []struct {
+		name string
+		opts Options
+		fail bool
+	}{
+		{"dev single node", Options{}, false},
+		{"redis broker", Options{Realtime: RealtimeOptions{Broker: realtimeBrokerRedis, RedisAddr: "127.0.0.1:1"}}, true},
+		{"redis publishing", Options{Realtime: RealtimeOptions{RedisAddr: "127.0.0.1:1"}}, true},
+		{"production", Options{Production: true}, true},
+		{"production with replay key", Options{Production: true, ReplayCursorKey: key}, false},
+		{"production with mfa key", Options{Production: true, MFAEncryptionKey: key}, false},
+		{"short replay key", Options{ReplayCursorKey: key[:16]}, true},
+	} {
+		s, e := New(db, tc.opts)
+		if tc.fail {
+			if e == nil || !strings.Contains(e.Error(), "CONNECT_REPLAY_CURSOR_KEY") || !strings.Contains(e.Error(), "64 hexadecimal characters") {
+				t.Fatalf("%s: want a startup error naming the key, got %v", tc.name, e)
+			}
+			continue
+		}
+		if e != nil || len(s.replayKey) == 0 {
+			t.Fatalf("%s: %v", tc.name, e)
+		}
+		_ = s.realtime.drain(t.Context())
+	}
+}
+
+func TestReplayKeyEnvironmentValidation(t *testing.T) {
+	for _, raw := range []string{"replace-with-64-hex-characters", "abcd", strings.Repeat("z", 64)} {
+		t.Setenv("CONNECT_REPLAY_CURSOR_KEY", raw)
+		var o Options
+		e := configureReplayCursor(&o)
+		if e == nil || !strings.Contains(e.Error(), "CONNECT_REPLAY_CURSOR_KEY") || !strings.Contains(e.Error(), "64 hexadecimal characters") {
+			t.Fatalf("%q: want a clear error, got %v", raw, e)
+		}
+	}
+	t.Setenv("CONNECT_REPLAY_CURSOR_KEY", strings.Repeat("ab", 32))
+	var o Options
+	if e := configureReplayCursor(&o); e != nil || len(o.ReplayCursorKey) != 32 {
+		t.Fatal(e, len(o.ReplayCursorKey))
 	}
 }
