@@ -30,8 +30,9 @@ func enqueueCallJob(tx *gorm.DB, call CommunicationCall, operation, identity str
 
 // RunCallCleanup runs leased provider cleanup jobs (room deletion and
 // participant removal). T014: each job has its own deadline; a failing job
-// backs off with jitter and is dead-lettered after
-// communicationCallJobMaxAttempts without blocking the rest of the batch.
+// backs off with jitter without blocking the rest of the batch. These jobs
+// never dead-letter: they retry until the provider confirms, and are reported
+// overdue after communicationCallJobOverdueAttempts.
 func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 	if !s.callsConfigured() {
 		return 0, nil
@@ -79,15 +80,16 @@ func (s *Server) RunCallCleanup(ctx context.Context) (int, error) {
 		q := s.db.WithContext(finish).Model(&CommunicationCallJob{}).Where("call_id=? AND operation=? AND identity=? AND lease_token=?", job.CallID, job.Operation, job.Identity, token)
 		if e != nil {
 			failures = append(failures, e)
+			// Room deletion and participant removal enforce revocation and call
+			// end at the provider, so they never give up (fail closed). Past the
+			// threshold they are reported overdue, once at Error level, and stay
+			// visible in the backlog and the inspection endpoint.
 			attempts := job.Attempts + 1
-			updates := map[string]any{"lease_token": "", "last_error": workerErrorClass(e, "provider")}
-			if attempts >= communicationCallJobMaxAttempts {
-				updates["dead_lettered_at"], updates["lease_until"] = time.Now().UTC(), nil
-				slog.Warn("call provider job dead-lettered", "call", job.CallID, "operation", job.Operation, "attempts", attempts)
-			} else {
-				updates["lease_until"] = time.Now().UTC().Add(workerRetryDelay(attempts, 2*time.Second, 10*time.Minute))
+			class := workerErrorClass(e, "provider")
+			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(workerRetryDelay(attempts, 2*time.Second, 10*time.Minute))}).Error
+			if attempts == communicationCallJobOverdueAttempts {
+				slog.Error("call provider job overdue", "call", job.CallID, "operation", job.Operation, "attempts", attempts, "class", class)
 			}
-			_ = q.Updates(updates).Error
 			cancel()
 			continue
 		}
