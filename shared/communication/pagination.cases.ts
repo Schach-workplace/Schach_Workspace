@@ -104,6 +104,15 @@ export function registerPaginationCases(
     expect(state.c2).toEqual({ conversationId: "c2", unread: 0 });
   });
 
+  it("closes a thread only for authorization-shaped older-reply failures", () => {
+    const { olderRepliesRevoked } = implementation;
+    for (const status of [403, 404, 409]) expect(olderRepliesRevoked({ status })).toBe(true);
+    expect(olderRepliesRevoked({ contextualSource: true })).toBe(true);
+    expect(olderRepliesRevoked({ status: 503 })).toBe(false);
+    expect(olderRepliesRevoked(new Error("offline"))).toBe(false);
+    expect(olderRepliesRevoked(null)).toBe(false);
+  });
+
   it("builds the thread path with an optional encoded cursor", () => {
     expect(threadPath("root")).toBe("/messages/root/thread");
     expect(threadPath("a/b", "x+y=")).toBe("/messages/a%2Fb/thread?cursor=x%2By%3D");

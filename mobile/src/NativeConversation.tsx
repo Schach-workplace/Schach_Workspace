@@ -34,6 +34,7 @@ import ChatRecording from "./ChatRecording";
 import VoiceWaveforms from "./VoiceWaveforms";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
+  olderRepliesRevoked,
   threadFromPage,
   threadPath,
   withOlderReplies,
@@ -583,8 +584,7 @@ function ConversationContent() {
     } catch (e) {
       if (!valid()) return;
       // A stale cursor or revoked room must not leave earlier rows on screen.
-      if ([403, 404, 409].includes((e as { status?: number }).status ?? 0))
-        setThread((t) => (same(t) ? null : t));
+      if (olderRepliesRevoked(e)) setThread((t) => (same(t) ? null : t));
       clear(e as Error);
     } finally {
       if (current()) setOlderRepliesBusy(false);

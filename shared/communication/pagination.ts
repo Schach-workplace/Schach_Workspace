@@ -135,6 +135,15 @@ export function threadFromPage<M extends HistoryMessage>(
   };
 }
 
+/**
+ * True when an older-replies failure means the open thread is no longer
+ * authorized as loaded (stale cursor, revoked room, removed root).
+ */
+export function olderRepliesRevoked(error: unknown) {
+  const e = error as { status?: number; contextualSource?: boolean } | null;
+  return !!e && (e.contextualSource === true || [403, 404, 409].includes(e.status ?? 0));
+}
+
 /** Prepend an older-replies page; a page for another root is ignored. */
 export function withOlderReplies<M extends HistoryMessage>(
   view: ThreadView<M>,

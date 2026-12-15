@@ -20,6 +20,7 @@ import {
   applyAttention,
   includeInUnreadFilter,
   loadAttention,
+  olderRepliesRevoked,
   threadFromPage,
   threadPath,
   withOlderReplies,
@@ -547,8 +548,7 @@ function ConnectView({
       if (!alive.current) return;
       setError((e as Error).message);
       // A stale cursor or revoked room must not leave earlier rows on screen.
-      if ([403, 404, 409].includes((e as { status?: number }).status ?? 0))
-        setThread((current) => (same(current) ? null : current));
+      if (olderRepliesRevoked(e)) setThread((current) => (same(current) ? null : current));
     }
   }
   if (workspace.mode === 'demo')
