@@ -79,7 +79,7 @@ Every row ends with the readiness state the operator should see at `GET /api/com
 | PostgreSQL | `POSTGRES_PASSWORD` (Compose builds `DATABASE_URL`) | `openssl rand -hex 24` | `postgresql: reachable`. `not_configured` means the SQLite fallback is in use, which is not acceptable for the lab |
 | Media store | `MEDIA_ROOT` (Compose: `/app/media` on the `communication_media` volume) | none | `media_store: configured` |
 | ClamAV | `CLAMAV_ADDRESS` (Compose: `clamav:3310`) | Wait for the first signature download (`docker compose logs clamav` shows `clamd started`) | `clamav: reachable` (answers `PING` with `PONG`) |
-| LiveKit | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (≥ 32 chars), `LIVEKIT_INTERNAL_URL` (overlay: `http://livekit:7880`) | Key: any short identifier. Secret: `openssl rand -hex 32`. Use the same pair under `keys:` in `deploy/livekit.yaml` | `livekit: reachable` |
+| LiveKit | `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` (≥ 32 chars), `LIVEKIT_INTERNAL_URL` (overlay: `http://livekit:7880`) | Key: any short identifier. Secret: `openssl rand -hex 32`. Use the same pair under `keys:` in `deploy/livekit.yaml` | `livekit: reachable`. This means only that the HTTP signalling address answered; it does **not** check the key/secret pair or the RTC ports. Prove those with a real call (E001) |
 | LiveKit RTC address | `deploy/livekit.yaml` → `rtc.use_external_ip: false`, `rtc.node_ip: 192.168.1.9` | An isolated LAN has no useful public IP; advertise the LAN address | Seen in E001 as a host/srflx candidate on the LAN IP |
 | FCM (Android) | `FCM_SERVICE_ACCOUNT_FILE` → `/run/lab-secrets/fcm-service-account.json` | Firebase **test** project → Service accounts → new private key. `token_uri` must be `https://oauth2.googleapis.com/token`. The Android build needs that project's `google-services.json` via `GOOGLE_SERVICES_JSON` | `fcm: configured`; delivery proven only by a received test push |
 | APNs (iOS) | `APNS_AUTH_KEY_FILE` → `/run/lab-secrets/apns-auth-key.p8`, `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_BUNDLE_ID` (= native bundle id), `APNS_SANDBOX=true` for development builds | Apple Developer → Keys → APNs key (ES256 `.p8`) | `apns: configured`, `environment: sandbox` |
@@ -87,6 +87,8 @@ Every row ends with the readiness state the operator should see at `GET /api/com
 | MFA key | `MFA_ENCRYPTION_KEY` (64 hex chars) | `openssl rand -hex 32` | Not part of readiness |
 
 Members (non-operators) get only `features.calls`, `features.mediaScanning` and `features.pushAlerts` (`available`, `reason`), never targets or setting names. No response contains a key, secret or token value.
+
+`media_store`, `fcm` and `apns` are not probed, so `configured` is their strongest state, and a feature whose remaining dependencies are only `configured` still shows `available: true`. `ready` also requires the database to answer. Web and mobile clients re-read readiness on focus (web) and whenever a blocked call or attachment control is pressed (at most once per 5 s), so fixing a dependency unblocks users without a reload.
 
 ## 3. Second machine and network ports (T005.04)
 
