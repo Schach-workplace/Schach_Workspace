@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { CaptureOwner } from "./captureOwner";
+import { chatMediaMaxBytes } from "../../shared/communication/media";
 const scope = {
   serverOrigin: "https://test",
   companyId: "c",
@@ -35,6 +36,14 @@ it("keeps a lost-confirmation file and requires recheck before a deliberate addi
   });
   expect(deletes).toBe(1);
   expect(owner.state.file).toBeNull();
+});
+it("accepts chat media at exactly the shared limit and rejects one byte over", () => {
+  const owner = new CaptureOwner({ ...scope, targetKind: "chat" });
+  const file = (size: number) => ({ uri: "a", name: "notes.pdf", mime: "application/pdf", size, delete() {} });
+  expect(() => owner.select(file(chatMediaMaxBytes + 1))).toThrow("25 MiB");
+  expect(owner.state.file).toBeNull();
+  owner.select(file(chatMediaMaxBytes));
+  expect(owner.state.file?.size).toBe(chatMediaMaxBytes);
 });
 it("rejects unsupported bytes or oversize and discards only owned preview on scope revocation", () => {
   let deleted = 0;

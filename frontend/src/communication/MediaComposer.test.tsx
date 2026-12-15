@@ -78,3 +78,19 @@ it.each([
     'preparing', 'uploading', 'checking', 'sending', undefined,
   ]);
 });
+
+it('accepts media at exactly the shared limit and rejects one byte over', async () => {
+  const { chatMediaMaxBytes } = await import('../../../shared/communication/media');
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={vi.fn()} />);
+  const sized = (size: number) => {
+    const file = new File(['x'], 'notes.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'size', { value: size });
+    return file;
+  };
+  fireEvent.change(screen.getByLabelText('Attach media'), { target: { files: [sized(chatMediaMaxBytes + 1)] } });
+  expect((await screen.findByRole('alert')).textContent).toContain('Choose media up to 25 MiB.');
+  expect(screen.queryByRole('button', { name: 'Send selected media' })).toBeNull();
+  fireEvent.change(screen.getByLabelText('Attach media'), { target: { files: [sized(chatMediaMaxBytes)] } });
+  expect(await screen.findByRole('button', { name: 'Send selected media' })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

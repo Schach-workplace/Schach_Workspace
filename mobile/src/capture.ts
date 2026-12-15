@@ -9,6 +9,7 @@ import {
   type CaptureScope,
   type PreviewFile,
 } from "./captureOwner";
+import { chatMediaMaxBytes, chatMediaSizeMessage } from "../../shared/communication/media";
 export type { CaptureScope, PreviewFile } from "./captureOwner";
 const owners = new Map<string, CaptureOwner>();
 let epoch = 0;
@@ -133,8 +134,8 @@ async function adopt(
     "schach-capture-" + Crypto.randomUUID() + "." + (ext?.match(/^[a-z0-9]{1,6}$/)?.[0] ?? "bin"),
   );
   try {
-    if (scope.targetKind === "chat" && (asset.size ?? 0) > 25 * 1024 * 1024)
-      throw Error("Choose media up to 25 MiB.");
+    if (scope.targetKind === "chat" && (asset.size ?? 0) > chatMediaMaxBytes)
+      throw Error(chatMediaSizeMessage);
     await new File(asset.uri).copy(file);
     const preview = {
       uri: file.uri,

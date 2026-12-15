@@ -9,12 +9,23 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const maxCommunicationMedia = 25 << 20
+// communicationMediaSQLCeiling mirrors the PostgreSQL CHECK on
+// communication_media.size (migration 8). Configured limits may be lower, never higher.
+const communicationMediaSQLCeiling int64 = 25 << 20
 const communicationUserQuota = 500 << 20
+
+// mediaLimitLabel renders a byte limit the way clients describe it.
+func mediaLimitLabel(limit int64) string {
+	if limit%(1<<20) == 0 {
+		return strconv.FormatInt(limit>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(limit, 10) + " bytes"
+}
 
 var communicationImageTypes = []string{"image/jpeg", "image/png", "image/webp"}
 
@@ -136,8 +147,11 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	hash, e := hex.DecodeString(input.SHA256)
-	if e != nil || len(hash) != 32 || input.Size < 1 || input.Size > s.opts.MediaLimitBytes || safeFileName(input.FileName) == "" {
-		return invalid("Choose a safe filename, SHA-256 hash and 1-byte to 25-MiB file.")
+	if input.Size < 1 || input.Size > s.opts.MediaLimitBytes {
+		return invalid("Choose a file from 1 byte up to " + mediaLimitLabel(s.opts.MediaLimitBytes) + ".")
+	}
+	if e != nil || len(hash) != 32 || safeFileName(input.FileName) == "" {
+		return invalid("Choose a safe filename and SHA-256 hash.")
 	}
 	id := newID("med")
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
@@ -197,7 +211,7 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 	r.Body = http.MaxBytesReader(w, r.Body, s.opts.MediaLimitBytes)
 	bytes, e := io.ReadAll(r.Body)
 	if e != nil {
-		return &apiError{413, "media_size", "Media exceeds the upload limit.", nil}
+		return &apiError{413, "media_size", "Media exceeds the " + mediaLimitLabel(s.opts.MediaLimitBytes) + " upload limit.", nil}
 	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.canPost() {

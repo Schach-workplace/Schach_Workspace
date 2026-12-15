@@ -183,7 +183,10 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	if opts.MessageRetentionDays == 0 {
 		opts.MessageRetentionDays = 365
 	}
-	if opts.MediaLimitBytes < 1 || opts.MediaLimitBytes > 100<<20 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
+	if opts.MediaLimitBytes > communicationMediaSQLCeiling {
+		return nil, fmt.Errorf("communication media limit %d bytes exceeds the database ceiling of %d bytes (25 MiB); lower COMMUNICATION_MEDIA_LIMIT_BYTES", opts.MediaLimitBytes, communicationMediaSQLCeiling)
+	}
+	if opts.MediaLimitBytes < 1 || opts.MediaUserQuotaBytes < opts.MediaLimitBytes || opts.MediaCompanyQuotaBytes < opts.MediaUserQuotaBytes || opts.MediaRetentionDays < 1 || opts.UnusedUploadHours < 1 || opts.MessageRetentionDays < 1 {
 		return nil, errors.New("Invalid communication capacity or retention limits")
 	}
 	if opts.ReportArtifactTTL == 0 {

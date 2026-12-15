@@ -10,6 +10,19 @@ export function chatMediaBody(
   return media.images?.some(isFileReference) || media.recordings?.some(isFileReference) ? "" : body;
 }
 
+/**
+ * Largest chat media file in bytes (25 MiB). Mirrors the PostgreSQL CHECK on
+ * communication_media.size; the server may be configured lower, never higher.
+ * Contract-tested by backend TestMediaLimitMatchesSQLCeilingAcrossLayers.
+ */
+export const chatMediaMaxBytes = 26214400;
+export const chatMediaSizeMessage = "Choose media up to 25 MiB.";
+
+/** Returns the user-facing error for an unsendable size, or null when the size is allowed. */
+export function chatMediaSizeError(size: number): string | null {
+  return size >= 1 && size <= chatMediaMaxBytes ? null : chatMediaSizeMessage;
+}
+
 export type AttachmentTransfer = {
   fileName: string;
   kind: "audio" | "video" | "image" | "file";
