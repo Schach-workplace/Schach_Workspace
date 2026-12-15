@@ -1,0 +1,41 @@
+# T002 — Access and privacy policy decisions
+
+[Home](../README.md) · [M0](../milestones/M0.md#t002)
+
+**Decided:** 15 December 2026 by the product owner (Schach Workspace). **Status:** Approved for implementation; security review of the implemented controls still required at the M8 gate.
+
+Everything not explicitly allowed below is denied.
+
+## T002.01 — Room types and history
+
+| Room type | Who can see it | History for a new member |
+|---|---|---|
+| Direct message / small group | Participants only | Full history of that DM/group |
+| Private channel | Explicit members only | Full history |
+| Public channel | Any active company member can find and join | **Per channel, set by an admin or channel owner:** `full` (everything already posted) or `from_join` (only messages after the member joined). Default for new channels: `full`. |
+
+- Changing a channel from `full` to `from_join` applies to members who join afterwards; it never revokes history already visible to existing members.
+- Changing from `from_join` to `full` requires a company admin and is audited.
+- Leaving or removal ends access to new content immediately; rejoining a `from_join` channel starts a new floor at the rejoin time.
+- **Explicit denies:** no cross-company rooms; no access via search, export, notifications, call history or files to history the member cannot read in the room itself.
+
+## T002.02 — Guests and external sharing
+
+- Guests (people outside the company) may join **scheduled meetings only**, through an opaque invite link and a **host-approved lobby**.
+- Guests get a bounded meeting principal for that meeting occurrence only; it expires when the occurrence ends or the invite is revoked.
+- **Explicit denies:** guests cannot access chat channels, DMs, files, people directory, work items, recordings, recaps or other meetings; invite URLs never contain RTC/session tokens; guests cannot start recording or captions; no external channel sharing in v2.
+
+## T002.03 — Recording and caption consent and retention
+
+- Recording and captions are **off by default**. Only the meeting host or a company admin can start them.
+- Every participant sees a persistent banner and must acknowledge before their media is captured; late joiners acknowledge on entry. Declining leaves the participant connected without being recorded only where the provider supports it; otherwise they may leave.
+- Recordings and caption transcripts are **retained for 90 days**, then deleted automatically, unless a company admin places an audited retention hold.
+- Access: meeting participants from the company and admins; never guests.
+- **Explicit denies:** no recording without consent events; no silent start; consent change stops recording fail-closed; no access after deletion or after the viewer loses company access.
+
+## T002.04 — Do-not-disturb, device takeover and read receipts
+
+- **Read receipts:** shown in DMs and small groups only. Each user can turn off sharing their own receipts (opt-out); a user who opts out also does not see others' receipts. No "seen by" in channels.
+- **Do-not-disturb:** silences all message and mention alerts. Calls ring through only from people the user has marked as allowed; all other calls are recorded as missed without ringing.
+- **Device takeover:** joining an ongoing call from a second device moves the user's participation to the new device; the old device leaves the media session but keeps chat.
+- **Explicit denies:** admins cannot read another user's DND/receipt preferences beyond what the UI shows; receipts are never exposed to guests.
