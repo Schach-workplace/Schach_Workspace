@@ -19,11 +19,13 @@ Covers T001.01 (source attestation), T001.02 (register import) and T001.03 (vers
 
 ### Baseline test results at `813e1f1`
 
-| Suite | Command | Result |
+All three rows: **run by controller on 2026-12-15 at 813e1f1** (source SHA `813e1f19fa111ee273ca4804cc9814237e4b243b`, Windows host for web, Docker for Go). These baseline counts were not re-run by the M0 implementer.
+
+| Suite | Command (as run) | Result |
 | --- | --- | --- |
-| Web Connect suites | `cd frontend && npx vitest run src/communication` | **Pass** — 16 files / 63 tests |
-| Go vet + full backend | `golang:1.26` Linux container: `go vet ./... && go test -count=1 ./...` | **Pass** for every package except the pre-existing environment failure `TestIntelligenceVoiceBoundsAndCleanup` (local whisper tooling absent in the container) |
-| Full web suite | `cd frontend && npx vitest run` | Under heavy parallel machine load: **10 timeouts** (5 s default) in heavy DOM tests, none in `src/communication`. Load-sensitive; investigation tracked as [T006](../milestones/M1.md#t006) / C12 |
+| Web Connect suites | `cd frontend && npx vitest run src/communication` | **Pass** — 16 test files / 63 tests in `frontend/src/communication` |
+| Go vet + full backend | `MSYS_NO_PATHCONV=1 docker run --rm -v "<worktree>:/src" -v schach-gomod:/go/pkg/mod -v schach-gocache:/root/.cache/go-build -w /src/backend golang:1.26 sh -c 'go vet ./... && go test -count=1 ./...'` | **Pass** for every package except the pre-existing environment failure `TestIntelligenceVoiceBoundsAndCleanup` (local whisper tooling absent in the container). Note: the `platform` package needs about 11 minutes in this container, so add `-timeout 30m` (CI uses `-timeout 25m`) |
+| Full web suite | `cd frontend && npx vitest run` with 6 workers while other suites ran in parallel on the same machine | **10 timeouts** (5 s default) in heavy DOM tests, none in `src/communication`. Load-sensitive; investigation tracked as [T006](../milestones/M1.md#t006) / C12 |
 
 Historical results are a starting point, not current evidence ([gates](../04_DELIVERY_AND_GATES.md#release-and-test-gates)): each milestone re-runs from its own SHA.
 
@@ -141,7 +143,15 @@ Native platform targets: `mobile/app.config.ts` sets no explicit iOS deployment 
 
 ## 5. Synthetic lab fixture (T003.02)
 
-`backend/cmd/connect-fixtures` with `platform.GenerateConnectFixtures` creates N deterministic synthetic companies (owner, manager, finance, viewer, members; two departments; two DMs, a group, a public and a private channel; messages with thread replies; one user in every company for switch isolation) using `@example.test` addresses. It refuses any environment other than `development`/`test`, PostgreSQL databases whose name does not contain test/dev/lab/fixture/local, and databases that already hold non-synthetic accounts unless `--allow-existing-data` is passed for a disposable dev database. Tests: `TestConnectFixturesRefuseUnsafeTargets`, `TestConnectFixturesDeterministicAndIdempotent`, `TestConnectFixturesTenantIsolation` in `backend/platform/connect_fixtures_test.go`.
+`backend/cmd/connect-fixtures` with `platform.GenerateConnectFixtures` creates N deterministic synthetic companies (owner, manager, finance, viewer, members; two departments; two DMs, a group, a public and a private channel; messages with thread replies; one user in every company for switch isolation) using `@example.test` addresses. It refuses:
+
+- any environment other than `development`/`test`;
+- PostgreSQL databases whose name, split on non-alphanumeric characters, lacks a whole `test`/`dev`/`lab`/`fixture`/`local` token or contains a `prod`/`production`/`live` token. So `schach_test`, `connect-lab` and `fixture_db` pass, while `latest_prod`, `slab`, `devices` and `prod_local` are refused. This guard is never relaxed;
+- databases that already hold non-synthetic accounts, unless `--allow-existing-data` is passed for a disposable dev database. That flag relaxes only this check.
+
+The lab password comes from `CONNECT_FIXTURE_PASSWORD`, falling back to an unexported default in the command; the server package exports no credential. The command prints its target (SQLite path, or PostgreSQL host and database, never credentials) and the counts actually present after the run.
+
+Tests: `TestConnectFixturesRefuseUnsafeTargets`, `TestConnectFixturesDeterministicAndIdempotent` and `TestConnectFixturesTenantIsolation` in `backend/platform/connect_fixtures_test.go`; `TestDescribeTargetNeverPrintsCredentials` and `TestFixturePasswordFromEnvironment` in `backend/cmd/connect-fixtures/main_test.go`.
 
 ```sh
 # SQLite lab (created and migrated automatically)
