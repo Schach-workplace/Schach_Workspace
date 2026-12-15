@@ -2,8 +2,10 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"log/slog"
 	"time"
 )
 
@@ -63,7 +65,7 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	if e := tx.Where("company_id = ? AND id = ?", a.CompanyID, a.Conversation.ID).First(&c).Error; e != nil {
 		return e
 	}
-	event := CommunicationEvent{AudienceCaptured: true, ID: newID("evt"), CompanyID: a.CompanyID, ConversationID: c.ID, Sequence: c.NextEvent + 1, Kind: kind, MessageID: mid, CallID: callID, MessageSequence: messageSequence, CreatedAt: nowString()}
+	event := CommunicationEvent{AudienceCaptured: true, ID: newID("evt"), CompanyID: a.CompanyID, ConversationID: c.ID, Sequence: c.NextEvent + 1, Kind: kind, MessageID: mid, CallID: callID, MessageSequence: messageSequence, CreatedAt: nowString(), ActorID: a.UserID}
 	if e := tx.Create(&event).Error; e != nil {
 		return e
 	}
@@ -80,149 +82,205 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	return tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(updates).Error
 }
 
-// RunCommunicationOutbox claims bounded leases. Recipient intents contain no
-// private text and are reauthorized at creation and again at read/delivery.
+// RunCommunicationOutbox claims a bounded batch of leases and fans each event
+// out to inbox rows. Recipient intents contain no private text and are
+// reauthorized at creation and again at read/delivery.
+//
+// T014: every item has its own deadline and its own failure handling, so a
+// poisoned row backs off (exponential with jitter) and is dead-lettered after
+// communicationOutboxMaxAttempts instead of aborting the batch. The attempt is
+// counted at claim time, so a row that crashes the worker also converges. On
+// shutdown the item in flight completes and unprocessed claims are released.
+// Delivery is idempotent: the lease token is rechecked under the row lock and
+// inbox rows are unique per (event, user).
 func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, error) {
 	if limit < 1 || limit > 1000 {
 		limit = 100
 	}
 	claimed := []CommunicationOutbox{}
 	token := newID("lease")
-	until := time.Now().UTC().Add(time.Minute)
+	now := time.Now().UTC()
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		query := tx.Where("delivered = ? AND (lease_until IS NULL OR lease_until < ?)", false, time.Now().UTC()).Order("event_id").Limit(limit)
+		query := tx.Where("delivered = ? AND dead_lettered_at IS NULL AND (lease_until IS NULL OR lease_until < ?)", false, now).Order("event_id").Limit(limit)
 		if tx.Dialector.Name() == "postgres" {
 			query = query.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
 		if e := query.Find(&claimed).Error; e != nil {
 			return e
 		}
-		for _, row := range claimed {
-			if e := tx.Model(&CommunicationOutbox{}).Where("event_id = ?", row.EventID).Updates(map[string]any{"lease_token": token, "lease_until": until, "attempts": gorm.Expr("attempts+1")}).Error; e != nil {
-				return e
-			}
+		if len(claimed) == 0 {
+			return nil
 		}
-		return nil
+		ids := make([]string, 0, len(claimed))
+		for _, row := range claimed {
+			ids = append(ids, row.EventID)
+		}
+		return tx.Model(&CommunicationOutbox{}).Where("event_id IN ?", ids).Updates(map[string]any{"lease_token": token, "lease_until": now.Add(time.Minute), "attempts": gorm.Expr("attempts+1")}).Error
 	})
 	if e != nil {
 		return 0, e
 	}
 	delivered := 0
-	for _, row := range claimed {
-		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			// Do not lock an outbox row before recipient membership rows.
-			var event CommunicationEvent
-			if e := tx.First(&event, "id = ?", row.EventID).Error; e != nil {
-				return e
-			}
-			var members []Membership
-			if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND active = ?", row.CompanyID, true).Order("user_id").Find(&members).Error; e != nil {
-				return e
-			}
-			ids := []string{}
-			for _, m := range members {
-				ids = append(ids, m.UserID)
-			}
-			var users []User
-			if e := lockCommunicationRow(tx, "SHARE").Where("id IN ?", ids).Order("id").Find(&users).Error; e != nil {
-				return e
-			}
-			eligible := map[string]bool{}
-			for _, u := range users {
-				eligible[u.ID] = !u.Suspended
-			}
-			var c Conversation
-			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id = ? AND id = ?", row.CompanyID, row.ConversationID).Error; e != nil {
-				return e
-			}
-			var current CommunicationOutbox
-			if e := lockCommunicationRow(tx, "UPDATE").First(&current, "event_id = ?", row.EventID).Error; e != nil {
-				return e
-			}
-			if current.Delivered || current.LeaseToken != token {
-				return nil
-			}
-			var call CommunicationCall
-			if event.Kind == "call_started" && event.CallID != "" {
-				if e := tx.First(&call, "company_id=? AND id=?", row.CompanyID, event.CallID).Error; e != nil {
-					return e
-				}
-			}
-			// Reauthorize every recipient with set-based reads while the room
-			// lock is held (T013.02): the same predicate as conversationAccess
-			// per member, without O(members) queries inside the lock span.
-			var joined []ConversationMember
-			if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ?", row.CompanyID, row.ConversationID, true).Find(&joined).Error; e != nil {
-				return e
-			}
-			roomMembers := map[string]ConversationMember{}
-			for _, cm := range joined {
-				roomMembers[cm.UserID] = cm
-			}
-			blocked := false
-			if c.Kind == "dm" {
-				var blocks int64
-				if e := tx.Model(&CommunicationBlock{}).Where("company_id=? AND user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?) AND blocked_user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?)", row.CompanyID, row.CompanyID, c.ID, row.CompanyID, c.ID).Count(&blocks).Error; e != nil {
-					return e
-				}
-				blocked = blocks > 0
-			}
-			var captured []CommunicationAudience
-			if e := tx.Where("event_id=?", event.ID).Find(&captured).Error; e != nil {
-				return e
-			}
-			audience := map[string]CommunicationAudience{}
-			for _, a := range captured {
-				audience[a.UserID] = a
-			}
-			inbox := []CommunicationInbox{}
-			for _, m := range members {
-				if !eligible[m.UserID] {
-					continue
-				}
-				cm, member := roomMembers[m.UserID]
-				if !member && !c.Public {
-					continue
-				}
-				role, from, epoch := "member", int64(1), int64(0)
-				if member {
-					role, from, epoch = cm.Role, cm.HistoryFromSequence, cm.Epoch
-				}
-				if c.Public {
-					from = 1
-				}
-				if m.Role == "viewer" {
-					role = "viewer"
-				}
-				canPost := role != "viewer" && !c.Archived && !blocked
-				if call.ID != "" && (m.UserID == call.CreatedBy || !canPost || epoch == 0) {
-					continue
-				}
-				if a, ok := audience[m.UserID]; !ok || a.MembershipEpoch != m.AccessEpoch || a.RecipientEpoch != epoch {
-					continue
-				}
-				if event.MessageSequence != 0 && event.MessageSequence < from {
-					continue
-				}
-				inbox = append(inbox, CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID})
-			}
-			if len(inbox) > 0 {
-				if e := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&inbox, 500).Error; e != nil {
-					return e
-				}
-			}
-			if e := tx.Model(&current).Updates(map[string]any{"delivered": true, "lease_until": nil, "lease_token": ""}).Error; e != nil {
-				return e
-			}
-			delivered++
-			return nil
-		})
-		if e != nil {
-			// Failed delivery is retryable after a bounded backoff, including a dead worker.
-			backoff := time.Now().UTC().Add(5 * time.Second)
-			_ = s.db.Model(&CommunicationOutbox{}).Where("event_id = ? AND lease_token = ?", row.EventID, token).Update("lease_until", backoff).Error
-			return delivered, e
+	var failures []error
+	for i, row := range claimed {
+		if ctx.Err() != nil {
+			s.releaseOutboxClaims(ctx, claimed[i:], token)
+			break
 		}
+		// The item runs to completion during shutdown, bounded by its deadline.
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationOutboxItemDeadline)
+		done, e := s.deliverCommunicationOutbox(item, row, token)
+		cancel()
+		if e == nil {
+			if done {
+				delivered++
+			}
+			continue
+		}
+		failures = append(failures, e)
+		attempts := row.Attempts + 1
+		updates := map[string]any{"lease_token": "", "last_error": workerErrorClass(e, "failed")}
+		if attempts >= communicationOutboxMaxAttempts {
+			updates["dead_lettered_at"], updates["lease_until"] = time.Now().UTC(), nil
+			slog.Warn("communication outbox event dead-lettered", "event", row.EventID, "attempts", attempts, "class", updates["last_error"])
+		} else {
+			updates["lease_until"] = time.Now().UTC().Add(workerRetryDelay(attempts, 5*time.Second, 10*time.Minute))
+		}
+		finish, cancel := workerFinishContext(ctx)
+		_ = s.db.WithContext(finish).Model(&CommunicationOutbox{}).Where("event_id = ? AND lease_token = ? AND delivered = ?", row.EventID, token, false).Updates(updates).Error
+		cancel()
+	}
+	return delivered, errors.Join(failures...)
+}
+
+// releaseOutboxClaims hands unprocessed claims back on shutdown: the lease is
+// cleared and the attempt counted at claim time is returned.
+func (s *Server) releaseOutboxClaims(ctx context.Context, rows []CommunicationOutbox, token string) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.EventID)
+	}
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	_ = s.db.WithContext(finish).Model(&CommunicationOutbox{}).Where("event_id IN ? AND lease_token = ? AND delivered = ?", ids, token, false).
+		Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
+}
+
+// deliverCommunicationOutbox fans one claimed event out in one transaction.
+//
+// T014.02: the candidates are the audience captured at the event, not every
+// company member. Eligibility is checked with set-based reads before any
+// limit applies: memberships and users of the audience only (share-locked, in
+// the documented lock order), the room members, DM blocks and the call. The
+// predicate is unchanged from T013: active company member, not suspended,
+// matching access and recipient epochs, inside the history window, and for a
+// call invitation a current poster other than the caller.
+func (s *Server) deliverCommunicationOutbox(ctx context.Context, row CommunicationOutbox, token string) (bool, error) {
+	delivered := false
+	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Do not lock an outbox row before recipient membership rows.
+		var event CommunicationEvent
+		if e := tx.First(&event, "id = ?", row.EventID).Error; e != nil {
+			return e
+		}
+		audienceIDs := tx.Model(&CommunicationAudience{}).Select("user_id").Where("event_id = ?", row.EventID)
+		var members []Membership
+		if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND active = ? AND user_id IN (?)", row.CompanyID, true, audienceIDs).Order("user_id").Find(&members).Error; e != nil {
+			return e
+		}
+		var users []User
+		if e := lockCommunicationRow(tx, "SHARE").Where("id IN (?)", audienceIDs).Order("id").Find(&users).Error; e != nil {
+			return e
+		}
+		eligible := map[string]bool{}
+		for _, u := range users {
+			eligible[u.ID] = !u.Suspended
+		}
+		var c Conversation
+		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id = ? AND id = ?", row.CompanyID, row.ConversationID).Error; e != nil {
+			return e
+		}
+		var current CommunicationOutbox
+		if e := lockCommunicationRow(tx, "UPDATE").First(&current, "event_id = ?", row.EventID).Error; e != nil {
+			return e
+		}
+		if current.Delivered || current.LeaseToken != token {
+			return nil
+		}
+		var call CommunicationCall
+		if event.Kind == "call_started" && event.CallID != "" {
+			if e := tx.First(&call, "company_id=? AND id=?", row.CompanyID, event.CallID).Error; e != nil {
+				return e
+			}
+		}
+		var joined []ConversationMember
+		if e := tx.Where("company_id = ? AND conversation_id = ? AND active = ? AND user_id IN (?)", row.CompanyID, row.ConversationID, true, audienceIDs).Find(&joined).Error; e != nil {
+			return e
+		}
+		roomMembers := map[string]ConversationMember{}
+		for _, cm := range joined {
+			roomMembers[cm.UserID] = cm
+		}
+		blocked := false
+		if c.Kind == "dm" {
+			var blocks int64
+			if e := tx.Model(&CommunicationBlock{}).Where("company_id=? AND user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?) AND blocked_user_id IN (SELECT user_id FROM conversation_members WHERE company_id=? AND conversation_id=?)", row.CompanyID, row.CompanyID, c.ID, row.CompanyID, c.ID).Count(&blocks).Error; e != nil {
+				return e
+			}
+			blocked = blocks > 0
+		}
+		var captured []CommunicationAudience
+		if e := tx.Where("event_id=?", event.ID).Find(&captured).Error; e != nil {
+			return e
+		}
+		audience := map[string]CommunicationAudience{}
+		for _, a := range captured {
+			audience[a.UserID] = a
+		}
+		inbox := []CommunicationInbox{}
+		for _, m := range members {
+			if !eligible[m.UserID] {
+				continue
+			}
+			cm, member := roomMembers[m.UserID]
+			if !member && !c.Public {
+				continue
+			}
+			role, from, epoch := "member", int64(1), int64(0)
+			if member {
+				role, from, epoch = cm.Role, cm.HistoryFromSequence, cm.Epoch
+			}
+			if c.Public {
+				from = 1
+			}
+			if m.Role == "viewer" {
+				role = "viewer"
+			}
+			canPost := role != "viewer" && !c.Archived && !blocked
+			if call.ID != "" && (m.UserID == call.CreatedBy || !canPost || epoch == 0) {
+				continue
+			}
+			if a, ok := audience[m.UserID]; !ok || a.MembershipEpoch != m.AccessEpoch || a.RecipientEpoch != epoch {
+				continue
+			}
+			if event.MessageSequence != 0 && event.MessageSequence < from {
+				continue
+			}
+			inbox = append(inbox, CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID})
+		}
+		if len(inbox) > 0 {
+			if e := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&inbox, 500).Error; e != nil {
+				return e
+			}
+		}
+		if e := tx.Model(&current).Updates(map[string]any{"delivered": true, "lease_until": nil, "lease_token": "", "last_error": ""}).Error; e != nil {
+			return e
+		}
+		delivered = true
+		return nil
+	})
+	if e != nil {
+		return false, e
 	}
 	return delivered, nil
 }
