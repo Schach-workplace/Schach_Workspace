@@ -46,6 +46,48 @@ it('loads the latest page on open and fetches the earlier page only when asked',
   expect(earlierReads).toBe(1);
 });
 
+it.each(['call_missed', 'call_ended', 'call_started'])(
+  'refreshes call state when the room stream reports %s (C06, T007.04)',
+  async (eventKind) => {
+    const sockets: { onmessage?: (e: { data: string }) => void }[] = [];
+    class FakeSocket {
+      onopen?: () => void;
+      onmessage?: (e: { data: string }) => void;
+      onclose?: () => void;
+      onerror?: () => void;
+      constructor() {
+        sockets.push(this);
+      }
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', FakeSocket);
+    const conversation = { id: 'a', title: 'Project chat', version: 1 };
+    request.mockImplementation(async (_company, path) => {
+      if (path === '/conversations')
+        return { conversations: [conversation], cursor: '', hasMore: false };
+      if (path === '/conversations/a') return { conversation, members: [] };
+      if (path.endsWith('/messages')) return { messages: [], cursor: '', hasMore: false };
+      return { events: [], cursor: '', hasMore: false };
+    });
+    const { result } = renderHook(() => useCommunication('c', 'u'));
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    act(() => result.current.select('a'));
+    await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+    const before = result.current.callRevision;
+    const hint = (eventSequence: number, kind: string) =>
+      act(() =>
+        sockets.at(-1)!.onmessage!({
+          data: JSON.stringify({ kind: 'changed', conversationId: 'a', eventSequence, eventKind: kind }),
+        }),
+      );
+    hint(1, eventKind);
+    await waitFor(() => expect(result.current.callRevision).toBe(before + 1));
+    hint(2, 'message_created');
+    hint(2, eventKind); // a replayed sequence is not a new transition
+    expect(result.current.callRevision).toBe(before + 1);
+  },
+);
+
 it.each(['metadata', 'command'])(
   'removes a cached private title on %s authorization denial',
   async (lane) => {

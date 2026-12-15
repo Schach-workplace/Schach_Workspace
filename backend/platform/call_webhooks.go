@@ -1,0 +1,211 @@
+package platform
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// CommunicationProviderEvent is the replay-safe inbox for signed provider
+// webhooks (T007.01). One row per provider event ID; redelivery is a no-op.
+// Only routing identifiers and a body digest are kept, never participant data.
+type CommunicationProviderEvent struct {
+	Provider    string    `gorm:"primaryKey;size:40"`
+	EventID     string    `gorm:"primaryKey;size:120"`
+	Kind        string    `gorm:"size:60;not null"`
+	Room        string    `gorm:"size:120;not null;default:''"`
+	RoomSID     string    `gorm:"column:room_sid;size:80;not null;default:''"`
+	CallID      string    `gorm:"size:80;not null;default:''"`
+	BodySHA256  string    `gorm:"column:body_sha256;size:64;not null"`
+	Outcome     string    `gorm:"size:40;not null;default:''"`
+	ReceivedAt  time.Time `gorm:"not null"`
+	ProcessedAt *time.Time
+}
+
+const (
+	liveKitWebhookLimit  = 64 << 10
+	liveKitWebhookLeeway = 60 // seconds of clock skew tolerated on nbf/exp
+)
+
+// providerInt accepts protojson int64 values, which arrive as JSON strings.
+type providerInt int64
+
+func (n *providerInt) UnmarshalJSON(data []byte) error {
+	raw := strings.Trim(string(data), `"`)
+	if raw == "" || raw == "null" {
+		*n = 0
+		return nil
+	}
+	v, e := strconv.ParseInt(raw, 10, 64)
+	*n = providerInt(v)
+	return e
+}
+
+type liveKitWebhookEvent struct {
+	Event string `json:"event"`
+	ID    string `json:"id"`
+	Room  *struct {
+		SID             string      `json:"sid"`
+		Name            string      `json:"name"`
+		NumParticipants providerInt `json:"numParticipants"`
+		CreationTime    providerInt `json:"creationTime"`
+		CreationTimeMs  providerInt `json:"creationTimeMs"`
+	} `json:"room"`
+}
+
+func webhookUnauthorized() error {
+	return &apiError{401, "unauthenticated", "Webhook signature is not valid.", nil}
+}
+
+// verifyLiveKitWebhook applies LiveKit's webhook scheme: the Authorization
+// header carries an HS256 JWT issued by the API key and signed with the API
+// secret, whose sha256 claim is the base64 SHA-256 digest of the exact body.
+func verifyLiveKitWebhook(header string, body []byte, key, secret string, now time.Time) error {
+	token := strings.TrimSpace(header)
+	if len(token) > 7 && strings.EqualFold(token[:7], "Bearer ") {
+		token = strings.TrimSpace(token[7:])
+	}
+	payload, valid := verifyHS256(token, secret)
+	if !valid {
+		return webhookUnauthorized()
+	}
+	var claims struct {
+		Issuer    string `json:"iss"`
+		NotBefore int64  `json:"nbf"`
+		Expires   int64  `json:"exp"`
+		Sha256    string `json:"sha256"`
+	}
+	if json.Unmarshal(payload, &claims) != nil || claims.Issuer != key || claims.Sha256 == "" || claims.Expires == 0 ||
+		claims.Expires+liveKitWebhookLeeway < now.Unix() || claims.NotBefore-liveKitWebhookLeeway > now.Unix() {
+		return webhookUnauthorized()
+	}
+	sum := sha256.Sum256(body)
+	if subtle.ConstantTimeCompare([]byte(claims.Sha256), []byte(base64.StdEncoding.EncodeToString(sum[:]))) != 1 {
+		return webhookUnauthorized()
+	}
+	return nil
+}
+
+// liveKitWebhook is the provider-facing inbox. It accepts no session or
+// company input: the signature is the only credential, and the call is found
+// by its opaque provider room name. Fails closed when calling is unconfigured.
+func (s *Server) liveKitWebhook(w http.ResponseWriter, r *http.Request) error {
+	if !s.callsConfigured() {
+		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
+	}
+	body, e := io.ReadAll(io.LimitReader(r.Body, liveKitWebhookLimit+1))
+	if e != nil {
+		return webhookUnauthorized()
+	}
+	if len(body) > liveKitWebhookLimit {
+		return &apiError{413, "too_large", "Webhook body is too large.", nil}
+	}
+	now := time.Now().UTC()
+	if e := verifyLiveKitWebhook(r.Header.Get("Authorization"), body, s.opts.LiveKitAPIKey, s.opts.LiveKitAPISecret, now); e != nil {
+		return e
+	}
+	var event liveKitWebhookEvent
+	if json.Unmarshal(body, &event) != nil || !clean(event.ID, 120) || !clean(event.Event, 60) ||
+		event.Room != nil && (len(event.Room.Name) > 120 || len(event.Room.SID) > 80) {
+		return invalid("Webhook event is malformed.")
+	}
+	sum := sha256.Sum256(body)
+	record := CommunicationProviderEvent{Provider: "livekit", EventID: event.ID, Kind: event.Event, BodySHA256: hex.EncodeToString(sum[:]), ReceivedAt: now}
+	if event.Room != nil {
+		record.Room, record.RoomSID = event.Room.Name, event.Room.SID
+	}
+	duplicate := false
+	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		created := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&record)
+		if created.Error != nil {
+			return created.Error
+		}
+		if created.RowsAffected == 0 {
+			duplicate = true
+			return nil
+		}
+		outcome, callID, e := applyLiveKitEvent(tx, event, now)
+		if e != nil {
+			return e
+		}
+		return tx.Model(&CommunicationProviderEvent{}).Where("provider=? AND event_id=?", record.Provider, record.EventID).
+			Updates(map[string]any{"outcome": outcome, "call_id": callID, "processed_at": now}).Error
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"ok": true, "duplicate": duplicate})
+}
+
+// applyLiveKitEvent maps a verified provider event onto the call that owns the
+// room. Events only track the room generation and start or cancel the
+// reconnect grace; ending a call always requires RunCallOccupancy to confirm
+// the room is still empty with the provider after the grace.
+func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (string, string, error) {
+	if !in(event.Event, "room_started", "room_finished", "participant_joined", "participant_left", "participant_connection_aborted") || event.Room == nil || event.Room.Name == "" {
+		return "ignored", "", nil
+	}
+	var found CommunicationCall
+	if e := tx.First(&found, "room=?", event.Room.Name).Error; e == gorm.ErrRecordNotFound {
+		return "unknown_room", "", nil
+	} else if e != nil {
+		return "", "", e
+	}
+	var conv Conversation
+	if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", found.CompanyID, found.ConversationID).Error; e != nil {
+		return "", "", e
+	}
+	var call CommunicationCall
+	if e := lockCommunicationRow(tx, "UPDATE").First(&call, "id=?", found.ID).Error; e != nil {
+		return "", "", e
+	}
+	if call.State != "active" {
+		return "inactive_call", call.ID, nil
+	}
+	if event.Room.SID == "" {
+		return "ignored", call.ID, nil
+	}
+	created := int64(event.Room.CreationTimeMs)
+	if created == 0 {
+		created = int64(event.Room.CreationTime) * 1000
+	}
+	updates := map[string]any{}
+	if event.Room.SID != call.ProviderRoomSID {
+		// Only a strictly newer room instance becomes the current generation;
+		// late or redelivered events from an older instance change nothing.
+		if call.ProviderRoomSID != "" && created <= call.ProviderRoomCreatedMs {
+			return "stale_generation", call.ID, nil
+		}
+		updates["provider_room_sid"] = event.Room.SID
+		updates["provider_room_created_ms"] = created
+		updates["provider_generation"] = call.ProviderGeneration + 1
+		updates["empty_since"] = nil
+		call.EmptySince = nil
+	}
+	switch event.Event {
+	case "room_started", "participant_joined":
+		updates["empty_since"] = nil
+	default:
+		if event.Event == "room_finished" || event.Room.NumParticipants == 0 {
+			if call.EmptySince == nil {
+				updates["empty_since"] = now
+			}
+			// Ask the provider promptly; the event alone never ends the call.
+			updates["occupancy_checked_at"] = nil
+		}
+	}
+	if len(updates) == 0 {
+		return "applied", call.ID, nil
+	}
+	return "applied", call.ID, tx.Model(&call).Updates(updates).Error
+}

@@ -44,6 +44,25 @@ it('closes a joined room when the server reports the call ended', async () => {
   await waitFor(() => expect(screen.queryByRole('button', { name: 'End call for everyone' })).toBeNull());
 });
 
+it.each(['missed', 'ended'])(
+  'closes a joined room and hides Join when the server reconciles the call as %s (T007)',
+  async (state) => {
+    const call = { id: 'call', kind: 'audio', version: 1, state: 'active' };
+    const command = vi.fn(async (path: string) =>
+      path.endsWith('/token')
+        ? { token: 'test', url: 'ws://localhost', call, canEnd: false }
+        : { calls: [call] },
+    );
+    const { rerender } = render(<Calls conversation="private" command={command as never} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Join audio call' }));
+    await screen.findByRole('button', { name: 'Leave call' });
+    command.mockResolvedValue({ calls: [{ ...call, state, version: 2 }] } as never);
+    rerender(<Calls conversation="private" revision={1} command={command as never} />);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Leave call' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Join audio call' })).toBeNull();
+  },
+);
+
 it('opens video on a dedicated screen and lets guests leave without ending the call', async () => {
   const call = { id: 'call', kind: 'video', version: 1, state: 'active' };
   const command = vi.fn(async (path: string) =>
