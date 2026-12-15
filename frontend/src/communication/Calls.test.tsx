@@ -9,6 +9,8 @@ vi.mock('@livekit/components-react',()=>({
 }));
 vi.mock('../data/api',()=>({request:vi.fn().mockResolvedValue({id:'device'})}));
 import Calls from './Calls';
+// happy-dom has no media devices; these tests model a secure, capable browser.
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });
 afterEach(cleanup);
 it('retries a lost call acknowledgement with the same key and kind',async()=>{
  const attempts:unknown[]=[];const command=vi.fn(async(path:string,body:unknown,method?:string)=>{if(path.endsWith('/calls')&&method!=='GET'){attempts.push(body);throw new Error('Response lost')}return {calls:[]}});

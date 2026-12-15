@@ -68,6 +68,7 @@ import ConversationSettings from './ConversationSettings';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
+import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
@@ -84,6 +85,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
     workspace.session?.user.id ?? '',
     workspace.mode === 'api',
   );
+  const readiness = useCommunicationReadiness(workspace.mode === 'api' ? workspace.companyId : '');
   const [target, setTarget] = useState<{ conversationId: string; messageId: string } | null>(null);
   const navigationApplied = useRef(false);
   useEffect(() => {
@@ -117,6 +119,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       target={target}
       onTarget={setTarget}
       onTask={onTask}
+      readiness={readiness}
     />
   );
 }
@@ -126,7 +129,9 @@ function ConnectView({
   target,
   onTarget,
   onTask,
+  readiness,
 }: {
+  readiness: ReturnType<typeof useCommunicationReadiness>;
   target: { conversationId: string; messageId: string } | null;
   onTarget: (target: { conversationId: string; messageId: string } | null) => void;
   onTask?: (id: string) => void;
@@ -695,6 +700,7 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
+                        readiness={readiness}
                       />
                     </Suspense>
                   </CollapsibleContent>
@@ -997,6 +1003,7 @@ function ConnectView({
               company={workspace.companyId}
               conversation={chat.selected}
               disabled={disabled}
+              readiness={readiness}
               onTransfer={setAttachmentTransfer}
               onSend={async (body, mediaIds, clientMessageId) => {
                 await chat.command(`/conversations/${chat.selected}/messages`, {

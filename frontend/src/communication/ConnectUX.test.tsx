@@ -26,6 +26,7 @@ vi.mock('../store', () => ({
 }));
 vi.mock('./store', () => ({ useCommunication: () => fixture.chat }));
 vi.mock('./Calls', () => ({ default: () => null }));
+vi.mock('./readiness', () => ({ useCommunicationReadiness: () => null }));
 vi.mock('./MediaComposer', () => ({ default: () => null }));
 vi.mock('./ConversationSettings', () => ({ default: () => null }));
 const message = {
