@@ -173,6 +173,14 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       target: { value: 'Attach the signed pack' },
     });
     await actor.click(within(dialog).getByRole('button', { name: 'Add' }));
+    const criterion = within(dialog).getByRole<HTMLInputElement>('textbox', {
+      name: 'Acceptance criterion 1',
+    });
+    expect(criterion.value).toBe('Attach the signed pack');
+    await actor.click(within(dialog).getByRole('checkbox', { name: 'Complete criterion 1' }));
+    changeField(criterion, { target: { value: 'Attach the signed engineering pack' } });
+    fireEvent.keyDown(criterion, { key: 'Enter' });
+    expect(dialog.isConnected).toBe(true);
     await actor.click(within(dialog).getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(dialog.isConnected).toBe(false));
     const created = (await current()).tasks.find(
@@ -189,7 +197,9 @@ describe('rendered workspace workflows (DOM simulation)', () => {
       requiresApproval: true,
       version: 1,
     });
-    expect(created?.checklist.map((c) => c.text)).toEqual(['Attach the signed pack']);
+    expect(created?.checklist).toEqual([
+      { id: expect.any(String), text: 'Attach the signed engineering pack', done: true },
+    ]);
   });
 
   it('requires an explicit reopen before changing an accepted task', async () => {

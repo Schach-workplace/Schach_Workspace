@@ -370,6 +370,8 @@ function TaskDrawerBody({
   const pendingChip = (id: string) =>
     pendingTools[id] ? <Badge className="pill pill-orange">Needs attention</Badge> : null;
   const writable = canEditTask(data, task);
+  const fieldsLocked =
+    !writable || store.saving || task?.status === 'done' || (!task && !!business.attempt);
   const canSave = writable && task?.status !== 'done' && (!task || dirty);
   const structural = !task || canStructureTask(data, task);
   const canComment = data.me.role !== 'viewer';
@@ -422,8 +424,13 @@ function TaskDrawerBody({
           throw new Error('Choose an offset for this repeated local time.');
         dueAt = candidates.length === 1 ? candidates[0] : foldChoice;
       }
+      const checklist = draft.checklist.map((item) => ({ ...item, text: item.text.trim() }));
+      const encoder = new TextEncoder();
+      if (checklist.some(({ text }) => !text || encoder.encode(text).length > 500))
+        throw new Error('Each acceptance criterion needs text and must fit within 500 UTF-8 bytes.');
       const cleaned = {
         ...draft,
+        checklist,
         dueAt,
         dueTimezone:
           draft.deadlineMode === 'timed' ? draft.dueTimezone || data.company.timezone : '',
@@ -749,15 +756,7 @@ function TaskDrawerBody({
                   }}
                 />
               )}
-              <FieldSet
-                disabled={
-                  !writable ||
-                  store.saving ||
-                  task?.status === 'done' ||
-                  (!task && !!business.attempt)
-                }
-                className="plain-fieldset"
-              >
+              <FieldSet disabled={fieldsLocked} className="plain-fieldset">
                 <Field label="Task title">
                   <Input
                     required
@@ -1088,11 +1087,12 @@ function TaskDrawerBody({
                   </span>
                 </div>
                 <div className="checklist">
-                  {draft.checklist.map((c) => (
+                  {draft.checklist.map((c, index) => (
                     <div className="checklist-item" key={c.id}>
-                      <Label>
+                      <Label className={fieldsLocked ? undefined : 'checklist-toggle'}>
                         <Input
                           type="checkbox"
+                          aria-label={fieldsLocked ? undefined : `Complete criterion ${index + 1}`}
                           checked={c.done}
                           onChange={(e) =>
                             set(
@@ -1103,8 +1103,29 @@ function TaskDrawerBody({
                             )
                           }
                         />
-                        <span className={c.done ? 'checked' : ''}>{c.text}</span>
+                        {fieldsLocked && <span className={c.done ? 'checked' : ''}>{c.text}</span>}
                       </Label>
+                      {!fieldsLocked && (
+                        <Input
+                          className={`checklist-text${c.done ? ' checked' : ''}`}
+                          aria-label={`Acceptance criterion ${index + 1}`}
+                          placeholder="Acceptance criterion"
+                          required
+                          pattern={String.raw`.*\S.*`}
+                          value={c.text}
+                          onChange={(e) =>
+                            set(
+                              'checklist',
+                              draft.checklist.map((item) =>
+                                item.id === c.id ? { ...item, text: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.preventDefault();
+                          }}
+                        />
+                      )}
                       <Button
                         type="button"
                         className="icon-button"
