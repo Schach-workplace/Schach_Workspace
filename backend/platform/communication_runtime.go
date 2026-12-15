@@ -55,6 +55,13 @@ func ConfigureCommunication(options *Options) error {
 			return invalid("Configure a private LiveKit signaling URL, API key and secret of at least 32 characters.")
 		}
 	}
+	if raw := os.Getenv("COMMUNICATION_CALL_EMPTY_GRACE_SECONDS"); raw != "" {
+		n, e := strconv.Atoi(raw)
+		if e != nil || n < 1 || n > 600 {
+			return invalid("COMMUNICATION_CALL_EMPTY_GRACE_SECONDS must be between 1 and 600")
+		}
+		options.CallEmptyGrace = time.Duration(n) * time.Second
+	}
 	push, e := nativePushFromEnvironment()
 	if e != nil {
 		return e
@@ -84,6 +91,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 			step("email outbox", func(c context.Context) error { _, e := s.RunEmailOutbox(c, 20); return e })
 			step("call revocation", func(c context.Context) error { _, e := s.RunCallRevocations(c); return e })
 			step("call outcomes", func(c context.Context) error { _, e := s.RunMissedCalls(c, time.Now().UTC()); return e })
+			step("call occupancy", func(c context.Context) error { _, e := s.RunCallOccupancy(c, time.Now().UTC()); return e })
 			step("call cleanup", func(c context.Context) error { _, e := s.RunCallCleanup(c); return e })
 			step("communication push", func(c context.Context) error { _, e := s.RunCommunicationPush(c, time.Now().UTC()); return e })
 			step("attention push", func(c context.Context) error { _, e := s.RunAttentionPush(c, time.Now().UTC()); return e })

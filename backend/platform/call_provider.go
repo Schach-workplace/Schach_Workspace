@@ -35,82 +35,119 @@ func signCallToken(claims liveKitClaims, secret string) (string, error) {
 	_, _ = mac.Write([]byte(input))
 	return input + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
 }
-func parseCallToken(token, secret, issuer string) (liveKitClaims, error) {
-	var claims liveKitClaims
+
+// verifyHS256 checks an HS256 JWT signed with the provider secret and returns
+// its decoded claims payload.
+func verifyHS256(token, secret string) ([]byte, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 || len(token) > 10000 {
-		return claims, denied()
+		return nil, false
 	}
 	signature, e := base64.RawURLEncoding.DecodeString(parts[2])
 	if e != nil {
-		return claims, denied()
+		return nil, false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte(parts[0] + "." + parts[1]))
 	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return claims, denied()
+		return nil, false
 	}
 	header, e := base64.RawURLEncoding.DecodeString(parts[0])
 	if e != nil {
-		return claims, denied()
+		return nil, false
 	}
 	var algorithm struct {
 		Algorithm string `json:"alg"`
 	}
 	if json.Unmarshal(header, &algorithm) != nil || algorithm.Algorithm != "HS256" {
-		return claims, denied()
+		return nil, false
 	}
 	body, e := base64.RawURLEncoding.DecodeString(parts[1])
-	if e != nil || json.Unmarshal(body, &claims) != nil || claims.Issuer != issuer || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix() {
+	if e != nil {
+		return nil, false
+	}
+	return body, true
+}
+func parseCallToken(token, secret, issuer string) (liveKitClaims, error) {
+	var claims liveKitClaims
+	body, valid := verifyHS256(token, secret)
+	if !valid || json.Unmarshal(body, &claims) != nil || claims.Issuer != issuer || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix() {
 		return claims, denied()
 	}
 	return claims, nil
 }
-func (s *Server) liveKitAdmin(ctx context.Context, operation string, body any) error {
+func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[string]string) error {
+	_, e := s.liveKitRoomService(ctx, operation, body)
+	return e
+}
+
+// liveKitRoomOccupancy reports how many participants the provider currently
+// holds in a room. A room the provider does not know is empty. Any other
+// failure is returned so callers never infer emptiness from an outage.
+func (s *Server) liveKitRoomOccupancy(ctx context.Context, room string) (int, error) {
+	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]string{"room": room})
+	if e != nil {
+		return 0, e
+	}
+	if len(data) == 0 {
+		return 0, nil
+	}
+	var listed struct {
+		Participants []json.RawMessage `json:"participants"`
+	}
+	if e := json.Unmarshal(data, &listed); e != nil {
+		return 0, errors.New("call provider occupancy unreadable")
+	}
+	return len(listed.Participants), nil
+}
+
+// liveKitRoomService calls a server-only Twirp RoomService operation and
+// returns its response body; a provider not_found answer yields an empty body.
+func (s *Server) liveKitRoomService(ctx context.Context, operation string, body map[string]string) ([]byte, error) {
 	target, e := url.Parse(s.opts.LiveKitURL)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	target.Path = "/twirp/livekit.RoomService/" + operation
-	grants := map[string]any{"room": body.(map[string]string)["room"]}
+	grants := map[string]any{"room": body["room"]}
 	switch operation {
-	case "RemoveParticipant":
+	case "RemoveParticipant", "ListParticipants":
 		grants["roomAdmin"] = true
 	case "DeleteRoom":
 		grants["roomCreate"] = true // Required by LiveKit; server-only, never a participant token.
 	default:
-		return errors.New("unsupported call provider operation")
+		return nil, errors.New("unsupported call provider operation")
 	}
 	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: "schach-server", NotBefore: time.Now().Unix() - 1, Expires: time.Now().Unix() + 60, Video: grants}, s.opts.LiveKitAPISecret)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	data, e := json.Marshal(body)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	request, e := http.NewRequestWithContext(ctx, "POST", target.String(), strings.NewReader(string(data)))
 	if e != nil {
-		return e
+		return nil, e
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
 	response, e := (&http.Client{Timeout: 10 * time.Second}).Do(request)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	defer response.Body.Close()
+	data, _ = io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if response.StatusCode == 404 {
-		data, _ := io.ReadAll(io.LimitReader(response.Body, 8192))
 		var failure struct {
 			Code string `json:"code"`
 		}
 		if json.Unmarshal(data, &failure) == nil && failure.Code == "not_found" {
-			return nil
+			return nil, nil
 		}
 	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return errors.New("call provider operation failed")
+		return nil, errors.New("call provider operation failed")
 	}
-	return nil
+	return data, nil
 }

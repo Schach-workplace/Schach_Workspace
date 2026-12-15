@@ -165,12 +165,113 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 				return e
 			}
 			changed = true
-			return appendCommunicationEvent(tx, &conversationScope{CompanyID: row.CompanyID, Conversation: conv}, "call_missed", "", 0)
+			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: row.CompanyID, Conversation: conv}, "call_missed", "", 0, call.ID)
 		})
 		if e != nil {
 			return count, e
 		}
 		if changed {
+			count++
+		}
+	}
+	return count, nil
+}
+
+const (
+	callOccupancyInterval = 10 * time.Second
+	defaultCallEmptyGrace = 30 * time.Second
+)
+
+func (s *Server) callEmptyGrace() time.Duration {
+	if s.opts.CallEmptyGrace > 0 {
+		return s.opts.CallEmptyGrace
+	}
+	return defaultCallEmptyGrace
+}
+
+// RunCallOccupancy closes answered calls that every party left without an
+// explicit End (C04). The provider's actual occupancy is authoritative: an
+// empty room starts a reconnect grace window, and only a room still empty when
+// queried after the grace ends the call. Unknown occupancy (provider
+// unreachable) never ends a call; the row is retried after the interval.
+// Unanswered calls stay with RunMissedCalls.
+func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, error) {
+	if !s.callsConfigured() {
+		return 0, nil
+	}
+	now = now.UTC()
+	grace := s.callEmptyGrace()
+	rows := []CommunicationCall{}
+	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL)", "active", now.Add(-callOccupancyInterval)).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
+		return 0, e
+	}
+	count := 0
+	for _, row := range rows {
+		occupants, e := s.liveKitRoomOccupancy(ctx, row.Room)
+		if e != nil {
+			_ = s.db.WithContext(ctx).Model(&CommunicationCall{}).Where("id=? AND state=?", row.ID, "active").Update("occupancy_checked_at", now).Error
+			return count, e
+		}
+		ended := false
+		e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			var conv Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
+				return e
+			}
+			var call CommunicationCall
+			if e := lockCommunicationRow(tx, "UPDATE").First(&call, "id=?", row.ID).Error; e != nil {
+				return e
+			}
+			// A newer provider room instance appeared while the provider was
+			// queried; this observation belongs to the old generation.
+			if call.State != "active" || call.ProviderGeneration != row.ProviderGeneration {
+				return nil
+			}
+			updates := map[string]any{"occupancy_checked_at": now}
+			if occupants > 0 {
+				updates["empty_since"] = nil
+				return tx.Model(&call).Updates(updates).Error
+			}
+			since := call.EmptySince
+			if since != nil {
+				// A signalling upgrade after the room emptied is a reconnect:
+				// the grace window restarts from this observation.
+				var rejoined int64
+				if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND joined_at>?", call.ID, *since).Count(&rejoined).Error; e != nil {
+					return e
+				}
+				if rejoined > 0 {
+					since = nil
+				}
+			}
+			if since == nil {
+				updates["empty_since"] = now
+				return tx.Model(&call).Updates(updates).Error
+			}
+			if now.Sub(*since) < grace {
+				return tx.Model(&call).Updates(updates).Error
+			}
+			call.State = "ended"
+			call.EndedAt = now.Format(time.RFC3339Nano)
+			call.Version++
+			call.EmptySince = nil
+			call.OccupancyCheckedAt = &now
+			if e := tx.Save(&call).Error; e != nil {
+				return e
+			}
+			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=?", call.ID).Update("active", false).Error; e != nil {
+				return e
+			}
+			if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
+				return e
+			}
+			ended = true
+			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: call.CompanyID, Conversation: conv}, "call_ended", "", 0, call.ID)
+		})
+		if e != nil {
+			return count, e
+		}
+		if ended {
 			count++
 		}
 	}

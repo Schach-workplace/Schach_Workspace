@@ -22,6 +22,16 @@ type CommunicationCall struct {
 	Version        int64  `json:"version"`
 	CreatedAt      string `json:"createdAt"`
 	EndedAt        string `json:"endedAt"`
+	// The provider can materialise one room name more than once. Each newer
+	// room SID is a new generation, so events or occupancy for an older room
+	// instance can never end or alter the current call (T007.02).
+	ProviderRoomSID       string `json:"-" gorm:"column:provider_room_sid;size:80;not null;default:'';uniqueIndex:communication_calls_provider_room_sid,where:provider_room_sid <> ''"`
+	ProviderRoomCreatedMs int64  `json:"-" gorm:"not null;default:0"`
+	ProviderGeneration    int64  `json:"-" gorm:"not null;default:0"`
+	// Occupancy reconciliation (T007.03): when the provider room was first seen
+	// empty, and when occupancy was last queried.
+	EmptySince         *time.Time `json:"-"`
+	OccupancyCheckedAt *time.Time `json:"-"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -343,6 +353,7 @@ func (s *Server) callRoutes() {
 	s.route("POST /api/companies/{cid}/calls/{call}/end", s.endCall)
 	s.route("POST /api/companies/{cid}/calls/{call}/decline", s.declineCall)
 	s.route("GET /api/companies/{cid}/calls/{call}/transport/{path...}", s.callGateway)
+	s.route("POST /api/internal/connect/livekit/webhook", s.liveKitWebhook)
 }
 
 func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
