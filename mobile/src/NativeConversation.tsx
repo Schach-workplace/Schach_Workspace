@@ -34,6 +34,14 @@ import ChatRecording from "./ChatRecording";
 import VoiceWaveforms from "./VoiceWaveforms";
 import { ConversationHistory, mergeMessages } from "./conversationSync";
 import {
+  olderRepliesRevoked,
+  threadFromPage,
+  threadPath,
+  withOlderReplies,
+  type ThreadPage,
+  type ThreadView,
+} from "../../shared/communication/pagination";
+import {
   clearConversationDrafts,
   clearDraftSources,
   readDraft,
@@ -90,10 +98,8 @@ function ConversationContent() {
   const media = mediaRequested || pendingPreview || attachmentTransfer !== null;
   const [playingRecording, setPlayingRecording] = useState("");
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
-  const [thread, setThread] = useState<{
-    root: Message;
-    messages: Message[];
-  } | null>(null);
+  const [thread, setThread] = useState<ThreadView<Message> | null>(null);
+  const [olderRepliesBusy, setOlderRepliesBusy] = useState(false);
   const [error, setError] = useState("");
   const known = useRef<{
     epoch: number;
@@ -541,11 +547,9 @@ function ConversationContent() {
       historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
     } else
       void client
-        .requestThread<{ root: Message; messages: Message[] }>(
-          root + "/messages/" + encodeURIComponent(target) + "/thread",
-        )
+        .requestThread<ThreadPage<Message>>(root + threadPath(target))
         .then((v) => {
-          if (valid(v) && !v.root.removed) setThread(v);
+          if (valid(v) && !v.root.removed) setThread(threadFromPage(v));
         })
         .catch((e) => {
           if (valid()) clear(e);
@@ -557,13 +561,33 @@ function ConversationContent() {
   async function openThread(m: Message) {
     const valid = beginSource(m.id, m.replyToId);
     try {
-      const result = await client.requestThread<{
-        root: Message;
-        messages: Message[];
-      }>(root + "/messages/" + m.id + "/thread");
-      if (valid(result) && !result.root.removed) setThread(result);
+      const result = await client.requestThread<ThreadPage<Message>>(
+        root + threadPath(m.id),
+      );
+      if (valid(result) && !result.root.removed) setThread(threadFromPage(result));
     } catch (e) {
       if (valid()) clear(e as Error);
+    }
+  }
+  async function loadOlderReplies() {
+    const view = thread;
+    if (!view?.hasOlder || olderRepliesBusy) return;
+    const same = (t: ThreadView<Message> | null) =>
+      t?.root.id === view.root.id && t.olderCursor === view.olderCursor;
+    const valid = beginSource(view.root.id);
+    setOlderRepliesBusy(true);
+    try {
+      const page = await client.requestThread<ThreadPage<Message>>(
+        root + threadPath(view.root.id, view.olderCursor),
+      );
+      if (valid(page)) setThread((t) => (t && same(t) ? withOlderReplies(t, page) : t));
+    } catch (e) {
+      if (!valid()) return;
+      // A stale cursor or revoked room must not leave earlier rows on screen.
+      if (olderRepliesRevoked(e)) setThread((t) => (same(t) ? null : t));
+      clear(e as Error);
+    } finally {
+      if (current()) setOlderRepliesBusy(false);
     }
   }
   const names = conversationParticipantNames(conversation, w.work?.people ?? [], members);
@@ -1177,6 +1201,18 @@ function ConversationContent() {
           <FlatList
             data={thread.messages}
             keyExtractor={(m) => m.id}
+            // Keep the first visible reply in place when older replies are prepended.
+            maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+            ListHeaderComponent={
+              thread.hasOlder ? (
+                <Action
+                  title={olderRepliesBusy ? "Loading older replies…" : "Load older replies"}
+                  quiet
+                  disabled={olderRepliesBusy}
+                  onPress={() => void loadOlderReplies()}
+                />
+              ) : undefined
+            }
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -1220,11 +1256,11 @@ function ConversationContent() {
               // pending send or create a second message attempt.
               if (valid()) {
                 try {
-                  const result = await client.requestThread<{
-                    root: Message;
-                    messages: Message[];
-                  }>(root + "/messages/" + source.id + "/thread");
-                  if (valid(result) && !result.root.removed) setThread(result);
+                  const result = await client.requestThread<ThreadPage<Message>>(
+                    root + threadPath(source.id),
+                  );
+                  if (valid(result) && !result.root.removed)
+                    setThread((t) => threadFromPage(result, t));
                 } catch (e) {
                   if (valid()) clear(e as Error);
                 }

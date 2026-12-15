@@ -310,3 +310,73 @@ it("shows a pending message search until a failure can be retried for the same q
     await act(async () => root.unmount());
   }
 });
+
+const rooms = Array.from({ length: 130 }, (_, i) => ({
+  id: "room" + String(i + 1).padStart(3, "0"),
+  kind: "group",
+  title: "Room " + (i + 1),
+}));
+const batch = (path: string) =>
+  decodeURIComponent(path.split("conversationIds=")[1] ?? "").split(",").filter(Boolean);
+async function renderRooms(request: (path: string) => Promise<unknown>) {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = { request: ws.request, setError: ws.setError };
+  ws.conversations = rooms;
+  ws.request = request;
+  await act(async () => root.render(<ConnectList />));
+  const press = async (title: string) => {
+    const b = [...host.querySelectorAll("button")].find((b) => b.textContent === title);
+    expect(b).toBeTruthy();
+    await act(async () => b!.click());
+  };
+  const labels = () =>
+    [...host.querySelectorAll("button[aria-label]")].map((b) => b.getAttribute("aria-label")!);
+  const done = async () => {
+    Object.assign(ws, previous, { conversations: [] });
+    await act(async () => root.unmount());
+  };
+  return { host, press, labels, done };
+}
+
+it("loads unread counts for every loaded room beyond the first 100 (T009.01)", async () => {
+  const request = vi.fn(async (path: string) => ({
+    conversations: batch(path).map((conversationId) => ({
+      conversationId,
+      unread: conversationId === "room125" ? 3 : 0,
+    })),
+  }));
+  const view = await renderRooms(request);
+  try {
+    const asked = request.mock.calls.map(([path]) => batch(path));
+    expect(asked.flat()).toHaveLength(130);
+    expect(Math.max(...asked.map((ids) => ids.length))).toBeLessThanOrEqual(100);
+    await view.press("Unread");
+    expect(view.labels().filter((l) => l.startsWith("Room "))).toEqual([
+      "Room 125, 3 unread messages, Private group",
+    ]);
+  } finally {
+    await view.done();
+  }
+});
+
+it("keeps rooms with unknown counts in the unread filter without announcing zero (T009.03)", async () => {
+  const setError = vi.fn();
+  ws.setError = setError;
+  const view = await renderRooms(async (path: string) => {
+    const ids = batch(path);
+    if (ids.includes("room101")) throw Error("Summaries unavailable");
+    return { conversations: ids.map((conversationId) => ({ conversationId, unread: 0 })) };
+  });
+  try {
+    expect(setError).toHaveBeenCalledWith("Summaries unavailable");
+    await view.press("Unread");
+    const shown = view.labels().filter((l) => l.startsWith("Room "));
+    expect(shown).toHaveLength(30);
+    expect(shown[0]).toBe("Room 101, unread count unavailable, Private group");
+    expect(view.host.textContent).not.toContain("with unread messages");
+  } finally {
+    await view.done();
+  }
+});

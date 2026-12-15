@@ -10,6 +10,11 @@ import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors } from "./mobileTheme";
 import { FilterBar, ScreenHeading } from "./MobileUI";
+import {
+  applyAttention,
+  includeInUnreadFilter,
+  loadAttention,
+} from "../../shared/communication/pagination";
 
 const conversationFilters = [
   { value: "all", label: "All" },
@@ -71,21 +76,19 @@ function List() {
         if (disposed || loading) return;
         loading = true;
         try {
-          const rows: ConversationSummary[] = [];
-          for (let i = 0; i < ids.length && !disposed; i += 100) {
-            const query = encodeURIComponent(ids.slice(i, i + 100).join(","));
-            const page = await client.request<{ conversations: ConversationSummary[] }>(
-              `/companies/${company}/communication/attention?conversationIds=${query}`,
-            );
-            rows.push(...page.conversations);
-          }
-          if (!disposed)
-            setSummaries(Object.fromEntries(rows.map((row) => [row.conversationId, row])));
-        } catch (e) {
-          if (!disposed) {
-            setSummaries({});
-            setError((e as Error).message);
-          }
+          const result = await loadAttention(
+            ids,
+            (query) =>
+              client.request<{ conversations: ConversationSummary[] }>(
+                `/companies/${company}/communication/attention?conversationIds=${query}`,
+              ),
+            () => disposed,
+          );
+          if (disposed) return;
+          // Rooms in unanswered batches become unknown (not zero); their old
+          // previews are dropped rather than kept past a failed read.
+          setSummaries(applyAttention(ids, result));
+          if (result.error) setError((result.error as Error).message);
         } finally {
           loading = false;
         }
@@ -123,15 +126,16 @@ function List() {
     });
   }
   const query = q.trim().toLowerCase();
-  const unread = (id: string) => summaries[id]?.unread ?? 0;
-  const unreadCount = w.conversations.filter((c) => unread(c.id) > 0).length;
+  // Undefined means the count has not loaded: never shown or announced as zero.
+  const unread = (id: string): number | undefined => summaries[id]?.unread;
+  const unreadCount = w.conversations.filter((c) => (unread(c.id) ?? 0) > 0).length;
   const rows = w.conversations.filter(
     (c) =>
       conversationName(c, w.work?.people ?? [])
         .toLowerCase()
         .includes(query) &&
       (filter === "all" ||
-        (filter === "unread" && unread(c.id) > 0) ||
+        (filter === "unread" && includeInUnreadFilter(unread(c.id))) ||
         (filter === "channels" && c.kind === "channel") ||
         (filter === "chats" && c.kind !== "channel")),
   );
@@ -201,7 +205,8 @@ function List() {
         }
         renderItem={({ item: c }) => {
           const summary = summaries[c.id];
-          const count = unread(c.id);
+          const known = unread(c.id);
+          const count = known ?? 0;
           const name = conversationName(c, w.work?.people ?? []);
           const text = summary?.latestText?.trim().replace(/\s+/g, " ");
           const latest =
@@ -215,9 +220,11 @@ function List() {
               accessibilityRole="button"
               accessibilityLabel={
                 name +
-                (count > 0
-                  ? `, ${count} unread ${count === 1 ? "message" : "messages"}`
-                  : "") +
+                (known === undefined
+                  ? ", unread count unavailable"
+                  : count > 0
+                    ? `, ${count} unread ${count === 1 ? "message" : "messages"}`
+                    : "") +
                 `, ${subtitle}`
               }
               onPress={() => open(c.id)}

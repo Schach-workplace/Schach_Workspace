@@ -944,3 +944,55 @@ it.each(["message_edited", "message_removed", "message_created"])(
     expect(container.querySelector('[aria-label="Thread"]')).toBeNull();
   },
 );
+
+it("loads older thread replies with the server cursor, oldest first, holding the reader's position (T009.02/T009.04)", async () => {
+  const reply = (n: number) => ({
+    ...dependencyReply,
+    id: "reply" + n,
+    sequence: n + 1,
+    body: "Thread reply " + n,
+  });
+  state.rows = [dependencyRoot];
+  state.thread = vi.fn(async (path: string) => {
+    if (path.endsWith("/messages/root/thread"))
+      // Newest first, as the server sends it, with an older page available.
+      return { root: dependencyRoot, messages: [reply(3), reply(2)], cursor: "older key", hasMore: true };
+    if (path.endsWith("/messages/root/thread?cursor=older%20key"))
+      return { root: dependencyRoot, messages: [reply(1)], cursor: "end", hasMore: false };
+    throw Error("unexpected " + path);
+  });
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  const sheet = () => container.querySelector('[aria-label="Thread"]')!;
+  const order = () =>
+    [1, 2, 3]
+      .map((n) => [n, sheet().textContent!.indexOf("Thread reply " + n)] as const)
+      .filter(([, at]) => at >= 0)
+      .sort((a, b) => a[1] - b[1])
+      .map(([n]) => n);
+  expect(order()).toEqual([2, 3]);
+  expect(state.list.data.map((m: { id: string }) => m.id)).toEqual(["reply2", "reply3"]);
+  expect(state.list.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+  const older = [...sheet().querySelectorAll("button")].find((b) => b.textContent === "Load older replies")!;
+  expect(older).toBeTruthy();
+  await act(async () => older.click());
+  expect(order()).toEqual([1, 2, 3]);
+  expect(
+    [...sheet().querySelectorAll("button")].some((b) => b.textContent === "Load older replies"),
+  ).toBe(false);
+});
+
+it("closes the thread when its older-reply cursor is rejected (QA-009-02)", async () => {
+  state.rows = [dependencyRoot];
+  state.thread = vi.fn(async (path: string) => {
+    if (path.endsWith("/messages/root/thread"))
+      return { root: dependencyRoot, messages: [dependencyReply], cursor: "k", hasMore: true };
+    throw Object.assign(Error("Permissions or history changed."), { status: 409 });
+  });
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  const older = [...container.querySelector('[aria-label="Thread"]')!.querySelectorAll("button")]
+    .find((b) => b.textContent === "Load older replies")!;
+  await act(async () => older.click());
+  expect(container.querySelector('[aria-label="Thread"]')).toBeNull();
+});

@@ -415,6 +415,19 @@ it.each([true, false])(
   },
 );
 
+it("accepts only an older-reply cursor as a thread source query (T009.02)", async () => {
+  const c = new NativeClient();
+  c.endpoint = "https://test.example";
+  c.token = "token";
+  const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ root: { id: "r" }, messages: [] }) }));
+  vi.stubGlobal("fetch", fetch);
+  const base = "/companies/c/conversations/a/messages/r/thread";
+  await expect(c.requestThread(base + "?cursor=abc%2D_1")).resolves.toMatchObject({ root: { id: "r" } });
+  expect(String((fetch.mock.calls[0] as unknown[])[0])).toContain(base + "?cursor=abc%2D_1");
+  for (const path of [base + "?cursor=", base + "?other=1", base + "?cursor=a&x=1", base + "/x"])
+    await expect(c.requestThread(path)).rejects.toThrow("Choose a conversation message source.");
+});
+
 it.each([
   ["GET", "/intelligence/jobs/raw", 403, "expired", true],
   ["GET", "/intelligence/jobs/raw", 403, "source_unavailable", false],

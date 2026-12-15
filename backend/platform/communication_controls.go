@@ -113,9 +113,11 @@ func (s *Server) listCommunicationPins(w http.ResponseWriter, r *http.Request) e
 	return respond(w, 200, map[string]any{"messages": rows})
 }
 func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) error {
+	const pageSize = 100
 	var root Message
 	rows := []Message{}
 	reactions := []CommunicationReaction{}
+	cursor, hasMore := "", false
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))
 		if e != nil {
@@ -124,19 +126,35 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 		if m.Removed {
 			return missing()
 		}
-		root = projectMessage(tx, a, m)
-		if e := tx.Where("company_id=? AND conversation_id=? AND reply_to_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, m.ID, a.HistoryFromSequence).Order("sequence DESC").Limit(100).Find(&rows).Error; e != nil {
+		// Optional older-reply cursor, bound to this root, caller and room epoch.
+		kind := "thread:" + m.ID
+		before, e := parseCommunicationCursor(a, r.URL.Query().Get("cursor"), kind)
+		if e != nil {
 			return e
+		}
+		root = projectMessage(tx, a, m)
+		q := tx.Where("company_id=? AND conversation_id=? AND reply_to_id=? AND sequence>=?", a.CompanyID, a.Conversation.ID, m.ID, a.HistoryFromSequence)
+		if before > 0 {
+			q = q.Where("sequence<?", before)
+		}
+		if e := q.Order("sequence DESC").Limit(pageSize + 1).Find(&rows).Error; e != nil {
+			return e
+		}
+		if hasMore = len(rows) > pageSize; hasMore {
+			rows = rows[:pageSize]
 		}
 		for i, m := range rows {
 			rows[i] = projectMessage(tx, a, m)
+		}
+		if len(rows) > 0 {
+			cursor = makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
 		}
 		return tx.Where("company_id=? AND conversation_id=? AND message_id=?", a.CompanyID, a.Conversation.ID, root.ID).Find(&reactions).Error
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions})
+	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions, "cursor": cursor, "hasMore": hasMore})
 }
 func verifyMentions(tx *gorm.DB, a *conversationScope, input SendMessageInput) error {
 	if len(input.MentionIDs) > 100 {
