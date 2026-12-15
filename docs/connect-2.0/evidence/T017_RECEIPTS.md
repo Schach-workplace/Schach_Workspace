@@ -110,7 +110,7 @@ New tests in `backend/platform/communication_receipts_test.go`:
 | `TestRealtimeSyncFrameReachesOwnDevicesAndAllowedPeersOnly` | E004: a read reaches the reader's other socket as an ID-free sync frame. A channel read wakes only the reader's devices. A DM read also wakes the peer (receipt revision) and nobody else. |
 | `TestReceiptConcurrentReadsInOneRoomDoNotDeadlock` | Three users reading concurrently through both endpoints. On PostgreSQL it fails on the pre-fix code (3 × 500) and passes after `fea9d77` |
 
-Full suite: `go vet` is clean. All packages pass except `TestIntelligenceVoiceBoundsAndCleanup`, the known pre-existing ffmpeg failure (`platform` 413.7 s). That run was made before the deadlock fix. After the fix, the receipt, sync and concurrency tests were re-run on SQLite and all pass (`ok … platform 11.7 s`).
+Full suite: `go vet` is clean. All packages pass except `TestIntelligenceVoiceBoundsAndCleanup`, the known pre-existing ffmpeg failure (`platform` 413.7 s). That run was made before the deadlock fix. After the fix, the receipt, sync and concurrency tests were re-run on SQLite and all pass (`ok … platform 11.7 s`). The full suite was then re-run at `71c4c25`. `go vet` is clean, and the only failure is again `TestIntelligenceVoiceBoundsAndCleanup` (`platform` 317.9 s).
 
 ### Go (PostgreSQL 18, disposable container on a private Docker network)
 
