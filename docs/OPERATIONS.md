@@ -146,6 +146,34 @@ pg_restore --dbname=schach_restore_check --no-owner --no-acl --exit-on-error --s
 
 Test the restored database with a separate app instance, its scheduler disabled, and no external notification provider. Verify company counts, role boundaries, representative tasks, comments, evidence and receipt downloads, expense statuses, exact budget totals, and the latest migration. Record restore duration and the recovered backup time. Restoring also restores the session table; revoke sessions before reopening a recovered production service if old sessions must not become valid again.
 
+## Paired database and media backup/restore rehearsal
+
+**Status: procedure defined; rehearsal needs lab evidence (Connect 2.0 T012.04, QA-012-01).** Communication media rows live in PostgreSQL and their bytes in the private `MEDIA_ROOT` volume (`communication_media` in Compose). No transaction spans both, so a backup is only usable when both halves are taken at the same point and verified as a pair.
+
+`scripts/deploy.sh` backs up **only the database** (step 4, `pg_dump` to `$BACKUP_DIR`, verified with `pg_restore --list`) and its manual-restore instructions restore only that dump. Restoring it alone leaves bytes for rows created after the dump (row-less "orphans") and rows whose bytes were purged after it (missing bytes). The worker's media reconcile pass contains this drift: it moves row-less bytes older than 24 hours into `MEDIA_ROOT/.orphaned/` (never deletes them), deletes bytes of purged rows, marks clean rows without bytes `unavailable` (clients show "File unavailable"; downloads return 410), and returns them to `clean` when matching bytes reappear and their SHA-256 verifies. It never mass-marks rows while the store is empty (an unmounted or not yet restored volume) and skips the orphan scan if `MEDIA_ROOT` and `FINANCE_INTAKE_ROOT` are the same directory. Review `.orphaned/` after a restore and remove it by policy.
+
+Rehearse in an isolated lab copy, never on the live host:
+
+1. Take the pair. Quiesce uploads (`docker compose stop app`), then run the database half exactly as `scripts/deploy.sh` does and archive the media volume at the same point:
+   ```sh
+   dc() { docker compose -f compose.yaml -f compose.production.yaml "$@"; }   # same files deploy.sh uses
+   stamp=$(date +%Y%m%d-%H%M%S)
+   (umask 077; dc exec -T db pg_dump -U schach -d schach_workspace --format=custom > "$BACKUP_DIR/paired-$stamp.dump")
+   dc exec -T db pg_restore --list < "$BACKUP_DIR/paired-$stamp.dump" > /dev/null
+   (umask 077; docker run --rm -v schach-workspace_communication_media:/media:ro -v "$BACKUP_DIR":/backup alpine \
+     tar -C /media -czf "/backup/paired-$stamp-media.tgz" --exclude='./.quarantine-*' .)
+   dc start app
+   ```
+   Alternatively run `scripts/deploy.sh --yes` and archive the volume immediately after its "Backing up the database" step while the app is stopped. Record both file names, sizes and the stamp.
+2. Restore the pair into an empty lab stack (separate Compose project, no public ingress, providers and push disabled): restore the dump with the `pg_restore … --clean --if-exists` command `scripts/deploy.sh` prints, and extract the media archive into the lab's empty `communication_media` volume. Keep the lab `app` service stopped.
+3. Verify the pair before the app (and its reconcile worker) starts:
+   ```sh
+   dc run --rm --no-deps --entrypoint /app/media-inventory app
+   ```
+   The tool is read-only. It checks every `uploaded`, `clean` and `rejected` row against the stored object's size and SHA-256, every stored object against a non-purged row, and prints counts plus up to 100 media IDs per issue (no file names or content). Exit `0` means consistent, `2` means drift (`missing`, `sizeMismatch`, `checksumMismatch`, `orphaned`, `purgedWithBytes`), `1` means it could not run. A correctly paired backup must exit `0`.
+4. Start the lab app, sign in as an authorized member and play or download a restored attachment at the 25 MiB limit (QA-012-01: checksum match and authorized playback); confirm a non-member gets 404 and an anonymous request 401.
+5. Record in the restore drill log: stamp, archive sizes, restore duration, inventory JSON, the playback evidence and who ran it. Destroy the lab copy afterwards.
+
 ## Release and deployment validation
 
 Before replacing a real service: retain a recoverable database backup, review migration compatibility, deploy one verified revision, and check `/api/health`. An old binary is not a safe rollback if the database schema is no longer compatible.
