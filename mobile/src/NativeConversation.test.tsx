@@ -1288,6 +1288,8 @@ it("refetches the room when another device of this user reads, and seen-by when 
   state.rows = [ownRow("mine", 3)];
   state.receiptView = { available: true, members: [{ userId: "peer", read: 0, delivered: 3 }] };
   const lease = fakeLease("open");
+  // A reused shared socket: its last frame is the baseline.
+  (lease.connection as any).sync = { readRevision: 1, receiptRevision: 1 };
   realtime.lease = lease;
   await act(async () => root.render(<NativeConversation />));
   await act(async () => {
@@ -1298,11 +1300,12 @@ it("refetches the room when another device of this user reads, and seen-by when 
     for (const listener of lease.syncs) listener(sync);
     await vi.advanceTimersByTimeAsync(10);
   });
-  // The first frame is a baseline only.
+  // Read on another device: the first frame after reusing the socket is a
+  // real change against the socket's last frame, and this device refetches.
   const meta = state.metadataReads;
-  await emit({ readRevision: 1, receiptRevision: 1 });
-  expect(state.metadataReads).toBe(meta);
-  // Read on the phone while this device is open: this device refetches.
+  await emit({ readRevision: 2, receiptRevision: 1 });
+  expect(state.metadataReads).toBe(meta + 1);
+  // The same revisions again are no change.
   await emit({ readRevision: 2, receiptRevision: 1 });
   expect(state.metadataReads).toBe(meta + 1);
   // The peer read the message: seen-by is refetched and shown.
@@ -1360,4 +1363,20 @@ it("lets the user stop sharing read receipts from conversation details (T017.03)
   });
   expect(container.textContent).toContain("you do not see their read receipts");
   expect([...container.querySelectorAll("button")].some((b) => b.textContent === "Share read receipts")).toBe(true);
+});
+
+it("reloads on the first read frame when the socket has no baseline yet (T017.04)", async () => {
+  state.rows = [ownRow("a", 1, "other")];
+  const lease = fakeLease("open");
+  realtime.lease = lease;
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  const meta = state.metadataReads;
+  await act(async () => {
+    for (const listener of lease.syncs) listener({ readRevision: 1, receiptRevision: 0 });
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(state.metadataReads).toBe(meta + 1);
 });

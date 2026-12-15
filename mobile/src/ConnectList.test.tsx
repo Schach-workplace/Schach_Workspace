@@ -20,7 +20,7 @@ vi.mock("./client", () => ({
 }));
 const rt = vi.hoisted(() => ({
   lease: null as null | {
-    connection: { onSync: (listener: (sync: unknown) => void) => () => void };
+    connection: { sync?: unknown; onSync: (listener: (sync: unknown) => void) => () => void };
     release: () => void;
   },
   sync: null as null | ((sync: unknown) => void),
@@ -391,18 +391,19 @@ it("does not announce counts as unavailable before the first summary answers (T0
   }
 });
 
-it("refreshes unread counts when another device of this user reads (T017.04)", async () => {
+async function renderSyncedList(baseline: unknown) {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const host = document.createElement("div");
   const root = createRoot(host);
   const previous = ws.request;
   ws.conversations = [{ id: "group", kind: "group", title: "Delivery" }];
-  let unread = 2;
-  const request = vi.fn(async () => ({ conversations: [{ conversationId: "group", unread }] }));
+  const state = { unread: 2 };
+  const request = vi.fn(async () => ({ conversations: [{ conversationId: "group", unread: state.unread }] }));
   ws.request = request;
   rt.released = 0;
   rt.lease = {
     connection: {
+      sync: baseline,
       onSync: (listener) => {
         rt.sync = listener;
         return () => {
@@ -414,27 +415,56 @@ it("refreshes unread counts when another device of this user reads (T017.04)", a
       rt.released++;
     },
   };
+  await act(async () => root.render(<ConnectList />));
+  expect(host.querySelector('[aria-label="Delivery, 2 unread messages, Private group"]')).toBeTruthy();
+  return {
+    host,
+    state,
+    request,
+    frame: (sync: unknown) => act(async () => rt.sync?.(sync)),
+    async done() {
+      ws.conversations = [];
+      ws.request = previous;
+      await act(async () => root.unmount());
+      expect(rt.sync).toBeNull();
+      expect(rt.released).toBe(1);
+      rt.lease = null;
+    },
+  };
+}
+
+it("refreshes unread counts when another device of this user reads, on a reused socket (T017.04)", async () => {
+  // The shared socket lingered after a release and already saw revision 4:
+  // that is the baseline, so the very next read frame refetches at once.
+  const view = await renderSyncedList({ readRevision: 4, receiptRevision: 1 });
   try {
-    await act(async () => root.render(<ConnectList />));
-    expect(host.querySelector('[aria-label="Delivery, 2 unread messages, Private group"]')).toBeTruthy();
-    const calls = request.mock.calls.length;
-    // The first frame is a baseline; the list was just loaded.
-    await act(async () => rt.sync?.({ readRevision: 4, receiptRevision: 1 }));
-    expect(request.mock.calls.length).toBe(calls);
+    const calls = view.request.mock.calls.length;
+    // The web read: the first frame this list sees is a real change.
+    view.state.unread = 0;
+    await view.frame({ readRevision: 5, receiptRevision: 1 });
+    expect(view.request.mock.calls.length).toBe(calls + 1);
+    expect(view.host.querySelector('[aria-label="Delivery, Private group"]')).toBeTruthy();
     // Receipt changes alone do not move unread counts.
-    await act(async () => rt.sync?.({ readRevision: 4, receiptRevision: 2 }));
-    expect(request.mock.calls.length).toBe(calls);
-    unread = 0;
-    await act(async () => rt.sync?.({ readRevision: 5, receiptRevision: 2 }));
-    expect(request.mock.calls.length).toBe(calls + 1);
-    expect(host.querySelector('[aria-label="Delivery, Private group"]')).toBeTruthy();
+    await view.frame({ readRevision: 5, receiptRevision: 2 });
+    expect(view.request.mock.calls.length).toBe(calls + 1);
   } finally {
-    ws.conversations = [];
-    ws.request = previous;
-    await act(async () => root.unmount());
-    expect(rt.sync).toBeNull();
-    expect(rt.released).toBe(1);
-    rt.lease = null;
+    await view.done();
+  }
+});
+
+it("treats the first frame without a baseline as a read (a user's first read ever) (T017.04)", async () => {
+  const view = await renderSyncedList(undefined);
+  try {
+    const calls = view.request.mock.calls.length;
+    view.state.unread = 0;
+    await view.frame({ readRevision: 1, receiptRevision: 0 });
+    expect(view.request.mock.calls.length).toBe(calls + 1);
+    expect(view.host.querySelector('[aria-label="Delivery, Private group"]')).toBeTruthy();
+    // The same revision again is not a change.
+    await view.frame({ readRevision: 1, receiptRevision: 0 });
+    expect(view.request.mock.calls.length).toBe(calls + 1);
+  } finally {
+    await view.done();
   }
 });
 

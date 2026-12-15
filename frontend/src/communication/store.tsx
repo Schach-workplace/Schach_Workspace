@@ -83,7 +83,8 @@ export function useCommunication(company: string, user: string, enabled = true) 
     if (!enabled || !foreground || !company || !user || typeof WebSocket === 'undefined') return;
     const lease = acquireRealtime(company, user);
     if (!lease) return;
-    let last: RealtimeSync | null = null;
+    // Baseline: the shared socket's last frame, if it was reused.
+    let last: RealtimeSync | null = lease.connection.sync ?? null;
     const stop = lease.connection.onSync((sync) => {
       if (live.current !== key) return;
       const changed = syncChanges(last, sync);

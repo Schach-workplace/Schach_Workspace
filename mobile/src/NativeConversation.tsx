@@ -606,7 +606,9 @@ function ConversationContent() {
       if (!lease || lease.connection.status === "unavailable") fallback();
       else {
         const seen = { last: 0 };
-        let lastSync: RealtimeSync | null = null;
+        // Baseline: the shared socket's last frame (it may be reused after
+        // a release). Without one, the first frame counts as a change.
+        let lastSync: RealtimeSync | null = lease.connection.sync ?? null;
         stops.push(
           lease.connection.subscribe(w.selected, (hint) => {
             if (!disposed) handle(hint, seen);
@@ -617,9 +619,8 @@ function ConversationContent() {
           lease.connection.onSync((sync) => {
             if (disposed) return;
             const changed = syncChanges(lastSync, sync);
-            const first = !lastSync;
             lastSync = sync;
-            if (changed.read && !first) reload();
+            if (changed.read) reload();
             if (changed.receipts) setReceiptSync((n) => n + 1);
           }),
           lease.connection.onStatus((status) => {

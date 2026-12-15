@@ -116,14 +116,15 @@ function List() {
       const timer = setInterval(() => void checkAttention(), 15000);
       // T017.04: a read on another device of this user (phone or web) moves
       // the read revision; refetch the counts at once instead of waiting
-      // for the poll. The first frame is only a baseline.
+      // for the poll. A shared socket may already have seen frames (it
+      // lingers after release), so the baseline is its last frame. Without
+      // one, the first frame refetches: it may be the first read ever.
       const lease = acquireRealtime(company);
-      let last: RealtimeSync | null = null;
+      let last: RealtimeSync | null = lease?.connection.sync ?? null;
       const stopSync = lease?.connection.onSync((sync) => {
-        const first = !last;
         const changed = syncChanges(last, sync);
         last = sync;
-        if (!first && changed.read) void checkAttention();
+        if (changed.read) void checkAttention();
       });
       return () => {
         disposed = true;
