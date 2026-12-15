@@ -144,7 +144,7 @@ func (s *Server) RunCommunicationOutbox(ctx context.Context, limit int) (int, er
 			updates["dead_lettered_at"], updates["lease_until"] = time.Now().UTC(), nil
 			slog.Warn("communication outbox event dead-lettered", "event", row.EventID, "attempts", attempts, "class", updates["last_error"])
 		} else {
-			updates["lease_until"] = time.Now().UTC().Add(workerRetryDelay(attempts, 5*time.Second, 10*time.Minute))
+			updates["lease_until"] = time.Now().UTC().Add(workerRetryDelay(attempts, communicationOutboxRetryBase, communicationOutboxRetryLimit))
 		}
 		finish, cancel := workerFinishContext(ctx)
 		_ = s.db.WithContext(finish).Model(&CommunicationOutbox{}).Where("event_id = ? AND lease_token = ? AND delivered = ?", row.EventID, token, false).Updates(updates).Error

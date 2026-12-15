@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -60,11 +61,18 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 			return 0, e
 		}
 	}
+	// An intent whose last counted attempt never finished (worker crash) is
+	// dropped once its lease has expired, like any exhausted intent.
+	if e := s.db.WithContext(ctx).Model(&AttentionPush{}).Where("done=? AND attempts>=? AND (lease_until IS NULL OR lease_until<?)", false, attentionPushMaxAttempts, now).Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}); e.Error != nil {
+		return 0, e.Error
+	} else if e.RowsAffected > 0 {
+		slog.Warn("attention push intents dropped after an unfinished final attempt", "count", e.RowsAffected)
+	}
 	claimed := []AttentionPush{}
 	token := newID("lease")
 	until := now.Add(time.Minute)
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("done=? AND (lease_until IS NULL OR lease_until<?)", false, now).Order("item_id,device_id").Limit(100)
+		q := tx.Where("done=? AND attempts<? AND (lease_until IS NULL OR lease_until<?)", false, attentionPushMaxAttempts, now).Order("item_id,device_id").Limit(100)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
@@ -92,6 +100,17 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		delay := workerRetryDelay(job.Attempts+1, 30*time.Second, 15*time.Minute)
 		_ = s.db.WithContext(finish).Model(&AttentionPush{}).Where("item_id=? AND device_id=? AND lease_token=?", job.ItemID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(delay), "lease_token": ""}).Error
 	}
+	// drop finishes an intent that exhausted its attempts and logs it with
+	// identifiers and an error class only.
+	drop := func(job AttentionPush, failure error, class string) {
+		finish, cancel := workerFinishContext(ctx)
+		defer cancel()
+		if e := finishAttentionPush(s.db.WithContext(finish), job, token); e != nil {
+			failures = append(failures, e)
+			return
+		}
+		slog.Warn("attention push intent dropped", "item", job.ItemID, "device", job.DeviceID, "attempts", job.Attempts+1, "class", workerErrorClass(failure, class))
+	}
 	release := func(jobs []AttentionPush) {
 		finish, cancel := workerFinishContext(ctx)
 		defer cancel()
@@ -110,7 +129,11 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		cancel()
 		if e != nil {
 			failures = append(failures, e)
-			retry(job)
+			if job.Attempts+1 < attentionPushMaxAttempts {
+				retry(job)
+				continue
+			}
+			drop(job, e, "failed")
 			continue
 		}
 		if !send {
@@ -130,6 +153,8 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 				retry(job)
 				continue
 			}
+			drop(job, e, "provider")
+			continue
 		}
 		finish, cancel := workerFinishContext(ctx)
 		gone := errors.Is(e, ErrPushDeviceGone)
