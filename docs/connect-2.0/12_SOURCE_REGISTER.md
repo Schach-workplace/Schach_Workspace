@@ -1,0 +1,44 @@
+# Research source register — 36 references
+
+[Home](README.md) · [Research analysis](01_RESEARCH.md)
+
+Public, official engineering/product/developer documentation retained from the previous plan. Selective recheck on 15 December 2026: 12 architecture/platform sources. The remaining 24 are carried forward, not independently revalidated in this conversion. Vendor-specific published architecture is historical or limited to documented interfaces; no private code or unreported details are inferred. Validate pinned SDK compatibility during M0.
+
+| ID | Publisher | Document | Use | Revision review |
+| --- | --- | --- | --- | --- |
+| S01 | Slack Engineering | [Real-time Messaging](https://slack.engineering/real-time-messaging/) | Gateway channel routing presence | Confirmed engineering article dated 11 Apr 2023: channel/gateway/admin/presence separation. Historical architecture, not current private design. |
+| S02 | Slack Engineering | [How Slack Built Shared Channels](https://slack.engineering/how-slack-built-shared-channels/) | API realtime separation and shared channels | Carried forward from prior dossier; recheck at implementation. |
+| S03 | Slack | [Keep work organized with channels](https://slack.com/help/articles/1500000019361-Keep-work-organized-with-channels) | Channels knowledge tasks workflows | Carried forward from prior dossier; recheck at implementation. |
+| S04 | Slack | [Use huddles in Slack](https://slack.com/help/articles/4402059015315-Use-huddles-in-Slack/) | Huddles notes and sharing | Carried forward from prior dossier; recheck at implementation. |
+| S05 | Slack | [Canvas](https://slack.com/features/canvas) | Collaborative knowledge | Carried forward from prior dossier; recheck at implementation. |
+| S06 | Microsoft Learn | [Overview of teams and channels](https://learn.microsoft.com/en-us/microsoftteams/teams-channels-overview) | Organization roles and channel types | Confirmed team/project/department and scoped channel model. |
+| S07 | Microsoft Learn | [Shared channels](https://learn.microsoft.com/en-us/MicrosoftTeams/shared-channels) | External membership file permission caveats | Carried forward from prior dossier; recheck at implementation. |
+| S08 | Microsoft Learn | [Microsoft Teams call flows](https://learn.microsoft.com/en-us/microsoftteams/microsoft-teams-online-call-flows) | Media signaling routing | Confirmed signaling/media distinction, cloud media processing and relay/direct routing. |
+| S09 | Microsoft Learn | [Recording and transcription overview](https://learn.microsoft.com/en-us/microsoftteams/recording-transcription-overview) | Consent and policies | Carried forward from prior dossier; recheck at implementation. |
+| S10 | Discord Engineering | [How Discord Handles Concurrent Voice Users using WebRTC](https://discord.com/blog/how-discord-handles-two-and-half-million-concurrent-voice-users-using-webrtc) | Historical voice architecture | Official historical WebRTC engineering article reopened. |
+| S11 | Discord Engineering | [How Discord Stores Trillions of Messages](https://discord.com/blog/how-discord-stores-trillions-of-messages) | Partitioning and storage tradeoffs | Confirmed published 2022 storage migration account; do not prescribe ScyllaDB for Connect without benchmarks. |
+| S12 | Discord Engineering | [Maxjourney scaling a single server](https://discord.com/blog/maxjourney-pushing-discords-limits-with-a-million-plus-online-users-in-a-single-server) | Selective fanout relays | Official scaling/fanout engineering article reopened. |
+| S13 | Discord developer docs | [Gateway](https://github.com/discord/discord-api-docs/blob/main/developers/events/gateway.mdx) | Heartbeat resume and sequence | Carried forward from prior dossier; recheck at implementation. |
+| S14 | Discord Support | [Forum Channels FAQ](https://support.discord.com/hc/en-us/articles/6208479917079-Forum-Channels-FAQ) | Forum and tags | Carried forward from prior dossier; recheck at implementation. |
+| S15 | Discord Support | [Setting Up Permissions FAQ](https://support.discord.com/hc/en-us/articles/206029707-Setting-Up-Permissions-FAQ) | Channel role overrides | Carried forward from prior dossier; recheck at implementation. |
+| S16 | Discord Support | [Voice Channels FAQs](https://support.discord.com/hc/en-us/articles/19583625604887-Voice-Channels-FAQs) | Joinable voice rooms | Carried forward from prior dossier; recheck at implementation. |
+| S17 | Discord Support | [Stage Channels FAQ](https://support.discord.com/hc/en-us/articles/1500005513722-Stage-Channels-FAQ) | Stage roles | Carried forward from prior dossier; recheck at implementation. |
+| S18 | Zoom Support | [Zoom Meetings Hybrid module](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0058495) | Documented hybrid media topology | Confirmed hybrid meeting components and local media option; does not reveal all cloud internals. |
+| S19 | Zoom Support | [Host and co-host controls](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065164) | Meeting controls | Carried forward from prior dossier; recheck at implementation. |
+| S20 | Zoom Support | [Meetings and Webinars platform comparison](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065520) | Platform limits | Carried forward from prior dossier; recheck at implementation. |
+| S21 | Zoom Support | [Managing participants](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0065566) | Lobby and moderation | Carried forward from prior dossier; recheck at implementation. |
+| S22 | Zoom Support | [Video SDK and Meeting SDK comparison](https://support.zoom.com/hc/en/article?id=zm_kb&sysparm_article=KB0064689) | Provider alternative | Carried forward from prior dossier; recheck at implementation. |
+| S23 | LiveKit | [Self-hosting overview](https://docs.livekit.io/transport/self-hosting/) | Provider choices | Carried forward from prior dossier; recheck at implementation. |
+| S24 | LiveKit | [Distributed multi-region](https://docs.livekit.io/transport/self-hosting/distributed/) | Redis room routing and drain | Official distributed multi-region documentation reopened; per-room node constraints must be validated against pinned version. |
+| S25 | LiveKit | [Deploying LiveKit](https://docs.livekit.io/transport/self-hosting/deployment/) | TURN and certificates | Carried forward from prior dossier; recheck at implementation. |
+| S26 | LiveKit | [Webhooks and events](https://docs.livekit.io/intro/basics/rooms-participants-tracks/webhooks-events/) | Participant and room reconciliation | Official webhook/event documentation reopened; lifecycle is not proof of decoded media. |
+| S27 | LiveKit | [Egress overview](https://docs.livekit.io/transport/media/ingress-egress/egress/) | Recording pipeline | Carried forward from prior dossier; recheck at implementation. |
+| S28 | LiveKit | [Egress service](https://docs.livekit.io/transport/self-hosting/egress/) | Self-hosted recording workers | Carried forward from prior dossier; recheck at implementation. |
+| S29 | LiveKit | [Screen sharing](https://docs.livekit.io/transport/media/screenshare/) | Platform capture | Official screen-sharing documentation reopened; capability varies by platform/version. |
+| S30 | Apple | [Responding to VoIP Notifications from PushKit](https://developer.apple.com/documentation/pushkit/responding-to-voip-notifications-from-pushkit) | CallKit and VoIP notifications | Confirmed CallKit requirement for VoIP PushKit usage, short expiration and connection-based subsequent updates. |
+| S31 | Android | [Telecom framework](https://developer.android.com/reference/android/telecom/package-summary) | Native call and audio focus | Carried forward from prior dossier; recheck at implementation. |
+| S32 | Android | [Media projection](https://developer.android.com/media/grow/media-projection) | Screen share consent and service | Confirmed consent-based media projection and Android app-screen sharing constraints. |
+| S33 | Discord Engineering | [Tracing Discord Elixir systems](https://discord.com/blog/tracing-discords-elixir-systems-without-melting-everything) | End-to-end observability | Carried forward from prior dossier; recheck at implementation. |
+| S34 | Slack | [Automations workflow](https://slack.com/help/articles/16583775096083-Automations--What-is-a-Slack-workflow/) | Workflow builder | Carried forward from prior dossier; recheck at implementation. |
+| S35 | Microsoft Learn | [Teams settings and policies reference](https://learn.microsoft.com/en-us/microsoftteams/settings-policies-reference) | Meeting policy controls | Carried forward from prior dossier; recheck at implementation. |
+| S36 | LiveKit | [Ports and firewall](https://docs.livekit.io/transport/self-hosting/ports-firewall/) | RTC deployment network gates | Carried forward from prior dossier; recheck at implementation. |
