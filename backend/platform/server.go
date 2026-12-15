@@ -73,6 +73,7 @@ type Server struct {
 	opts                Options
 	mux                 *http.ServeMux
 	reportMu            sync.Mutex
+	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
 

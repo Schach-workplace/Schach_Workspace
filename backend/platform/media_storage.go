@@ -57,7 +57,7 @@ func (s *FileMediaStore) Put(ctx context.Context, key string, reader io.Reader) 
 	if e != nil {
 		return e
 	}
-	file, e := os.CreateTemp(s.root, ".quarantine-")
+	file, e := os.CreateTemp(s.root, mediaQuarantinePrefix)
 	if e != nil {
 		return e
 	}
@@ -109,6 +109,103 @@ func (s *FileMediaStore) Delete(ctx context.Context, key string) error {
 		return nil
 	}
 	return e
+}
+
+// MediaInventory is implemented by stores that can enumerate and inspect their
+// objects, for reconciliation and paired backup/restore verification.
+type MediaInventory interface {
+	// Keys returns committed object keys greater than after, ascending, at most limit.
+	Keys(ctx context.Context, after string, limit int) ([]string, error)
+	// Stat reports a committed object's size and age; fs.ErrNotExist when absent.
+	Stat(ctx context.Context, key string) (MediaObjectInfo, error)
+	// MoveAside relocates a committed object out of the served namespace.
+	MoveAside(ctx context.Context, key string) error
+	// RemoveStaleQuarantine deletes abandoned partial uploads last written before cutoff.
+	RemoveStaleQuarantine(ctx context.Context, cutoff time.Time, limit int) (int, error)
+}
+
+type MediaObjectInfo struct {
+	Size    int64
+	ModTime time.Time
+}
+
+const mediaQuarantinePrefix = ".quarantine-"
+const mediaOrphanDirectory = ".orphaned"
+
+// sameRoot reports whether two file-backed stores share one directory.
+func (s *FileMediaStore) sameRoot(other any) bool {
+	o, ok := other.(*FileMediaStore)
+	return ok && o != nil && s != nil && o.root == s.root
+}
+
+func (s *FileMediaStore) Keys(ctx context.Context, after string, limit int) ([]string, error) {
+	entries, e := os.ReadDir(s.root) // sorted by name
+	if e != nil {
+		return nil, e
+	}
+	keys := []string{}
+	for _, entry := range entries {
+		if len(keys) >= limit {
+			break
+		}
+		if entry.Type().IsRegular() && mediaKeyPattern.MatchString(entry.Name()) && entry.Name() > after {
+			keys = append(keys, entry.Name())
+		}
+	}
+	return keys, ctx.Err()
+}
+
+func (s *FileMediaStore) Stat(ctx context.Context, key string) (MediaObjectInfo, error) {
+	path, e := s.path(key)
+	if e != nil {
+		return MediaObjectInfo{}, e
+	}
+	info, e := os.Lstat(path)
+	if e != nil {
+		return MediaObjectInfo{}, e
+	}
+	if !info.Mode().IsRegular() {
+		return MediaObjectInfo{}, errors.New("invalid media object")
+	}
+	return MediaObjectInfo{Size: info.Size(), ModTime: info.ModTime()}, nil
+}
+
+func (s *FileMediaStore) MoveAside(ctx context.Context, key string) error {
+	path, e := s.path(key)
+	if e != nil {
+		return e
+	}
+	aside := filepath.Join(s.root, mediaOrphanDirectory)
+	if e = os.MkdirAll(aside, 0700); e != nil {
+		return e
+	}
+	return os.Rename(path, filepath.Join(aside, key))
+}
+
+func (s *FileMediaStore) RemoveStaleQuarantine(ctx context.Context, cutoff time.Time, limit int) (int, error) {
+	entries, e := os.ReadDir(s.root)
+	if e != nil {
+		return 0, e
+	}
+	removed := 0
+	for _, entry := range entries {
+		if removed >= limit || ctx.Err() != nil {
+			break
+		}
+		if !entry.Type().IsRegular() || !strings.HasPrefix(entry.Name(), mediaQuarantinePrefix) {
+			continue
+		}
+		info, e := entry.Info()
+		if e != nil || !info.ModTime().Before(cutoff) {
+			continue
+		}
+		if e := os.Remove(filepath.Join(s.root, entry.Name())); e == nil {
+			removed++
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return removed, e
+		}
+	}
+	return removed, ctx.Err()
 }
 
 // ClamAV INSTREAM scans bytes, so the scanner never needs filesystem privileges.

@@ -95,6 +95,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 				step("local attention", func(c context.Context) error { _, e := s.RunAttention(c, time.Now().UTC(), 100); return e })
 				step("communication retention", func(c context.Context) error { _, e := s.RunMessageRetention(c); return e })
 				step("communication media cleanup", func(c context.Context) error { _, e := s.RunMediaCleanup(c); return e })
+				step("communication media reconcile", func(c context.Context) error { _, e := s.RunMediaReconcile(c, time.Now()); return e })
 			}
 		}
 	}

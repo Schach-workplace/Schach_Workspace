@@ -20,6 +20,7 @@ export interface Message {
   mediaIds?: string[];
   images?: MessageImage[];
   recordings?: MessageRecording[];
+  unavailableMediaIds?: string[];
   mentionIds?: string[];
   mentionAll?: boolean;
   id: string;

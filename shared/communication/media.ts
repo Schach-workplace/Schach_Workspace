@@ -23,6 +23,14 @@ export function chatMediaSizeError(size: number): string | null {
   return size >= 1 && size <= chatMediaMaxBytes ? null : chatMediaSizeMessage;
 }
 
+export const unavailableAttachmentText = "File unavailable";
+export const unavailableAttachmentLabel = "Attachment unavailable on the server";
+
+/** True when the server reports that this attachment's stored bytes are missing. */
+export function attachmentUnavailable(message: { unavailableMediaIds?: readonly string[] }, id: string) {
+  return message.unavailableMediaIds?.includes(id) ?? false;
+}
+
 export type AttachmentTransfer = {
   fileName: string;
   kind: "audio" | "video" | "image" | "file";

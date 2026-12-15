@@ -463,6 +463,10 @@
   text-decoration: none;
   font-size: 11px;
 }
+.connect-file-unavailable {
+  border-style: dashed;
+  cursor: default;
+}
 .connect-compose-area {
   border-top: 1px solid var(--line);
   padding: 14px 22px 12px;

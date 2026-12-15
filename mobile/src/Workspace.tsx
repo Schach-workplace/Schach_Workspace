@@ -66,6 +66,7 @@ export interface Message {
   mediaIds: string[];
   images?: MessageImage[];
   recordings?: MessageRecording[];
+  unavailableMediaIds?: string[];
   replyToId: string;
   createdAt: string;
 }

@@ -4,7 +4,13 @@ import { randomUUID } from "expo-crypto";
 import { startChatCall, supportsNativeCalls } from "./CallRuntime";
 import ChatCallHistory, { chatEntries, isChatCall, type ChatCall, type ChatEntry } from "./ChatCallHistory";
 import { conversationParticipantNames } from "../../shared/communication/identity";
-import { chatMediaBody, type AttachmentTransfer } from "../../shared/communication/media";
+import {
+  attachmentUnavailable,
+  chatMediaBody,
+  unavailableAttachmentLabel,
+  unavailableAttachmentText,
+  type AttachmentTransfer,
+} from "../../shared/communication/media";
 import { IntelligenceSheet } from "./IntelligenceLauncher";
 import KeyboardFrame from "./KeyboardFrame";
 import {
@@ -577,6 +583,12 @@ function ConversationContent() {
     picturedMessage.conversationId === w.selected &&
     picturedMessage.images?.find((image) => image.id === picture?.imageId);
   const attachments = (message: Message, layer: "history" | "thread" = "history") => w.foreground && !message.removed && message.mediaIds?.map((id) => {
+    if (attachmentUnavailable(message, id))
+      return (
+        <Text key={id} style={ui.subtitle} accessibilityLabel={unavailableAttachmentLabel}>
+          {unavailableAttachmentText}
+        </Text>
+      );
     const image = message.images?.find((file) => file.id === id);
     const recording = message.recordings?.find((file) => file.id === id);
     if (recording) {
