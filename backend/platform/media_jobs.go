@@ -93,6 +93,7 @@ type MediaReconcileResult struct {
 	MarkedUnavailable  int `json:"markedUnavailable"`
 	Restored           int `json:"restored"`
 	StatErrors         int `json:"statErrors"`
+	ItemErrors         int `json:"itemErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.
@@ -135,7 +136,7 @@ func (s *Server) RunMediaReconcile(ctx context.Context, now time.Time) (MediaRec
 		e = s.restoreUnavailableMedia(ctx, inventory, &result)
 	}
 	if result != (MediaReconcileResult{}) {
-		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors)
+		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "itemErrors", result.ItemErrors)
 	}
 	return result, e
 }
@@ -189,12 +190,23 @@ func (s *Server) reconcileMediaObjects(ctx context.Context, inventory MediaInven
 				continue
 			}
 			if e := inventory.MoveAside(ctx, key); e != nil && !errors.Is(e, fs.ErrNotExist) {
-				return e
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				// One failing object is skipped; the pass continues (T014).
+				result.ItemErrors++
+				slog.Warn("communication media reconcile item failed", "media", key, "step", "move_aside")
+				continue
 			}
 			result.OrphansMovedAside++
 		case state == "purged":
 			if e := s.opts.MediaStore.Delete(ctx, key); e != nil {
-				return e
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				result.ItemErrors++
+				slog.Warn("communication media reconcile item failed", "media", key, "step", "delete_purged")
+				continue
 			}
 			result.PurgedBytesRemoved++
 		}
