@@ -76,6 +76,22 @@ export function frozenExportRetryKey(
     : { key: createKey(), fingerprint };
 }
 
+// The last frozen key per conversation outlives the dialog, so closing and
+// reopening after an ambiguous failure (e.g. a lost response) retries with the
+// same key and the server replays the one audit instead of creating another.
+const rememberedRetryKeys = new Map<string, FrozenRetryKey>();
+
+/** `scope` identifies company + conversation, e.g. `${companyId}:${conversationId}`. */
+export function recallExportRetryKey(scope: string): FrozenRetryKey | null {
+  return rememberedRetryKeys.get(scope) ?? null;
+}
+
+/** Stores the frozen key for a scope; `null` forgets it after a completed export. */
+export function rememberExportRetryKey(scope: string, frozen: FrozenRetryKey | null) {
+  if (frozen) rememberedRetryKeys.set(scope, frozen);
+  else rememberedRetryKeys.delete(scope);
+}
+
 /** Request body for POST /conversations/{id}/exports in conversation order. */
 export function exportRequestBody(input: {
   policyVersion: number;

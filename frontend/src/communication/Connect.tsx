@@ -1388,6 +1388,7 @@ function ConnectView({
       )}
       {exporting && conversation && (
         <ConversationExport
+          scope={`${data.company.id}:${conversation.id}`}
           conversation={conversation}
           messages={chat.messages}
           names={names}

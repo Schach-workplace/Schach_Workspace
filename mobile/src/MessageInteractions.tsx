@@ -4,6 +4,7 @@ import { Action, ui } from "./ConnectUI";
 import { client } from "./client";
 import { connectStyle } from "./ConnectPresentation";
 import {
+  STALE_INTERACTIONS,
   pinLabel,
   reactionLabel,
   reactionName,
@@ -32,8 +33,11 @@ export default function MessageInteractions({
   const path = `${root}/messages/${message.id}`;
   const [reactions, setReactions] = useState<ReactionSummary[] | null>(null);
   const [pinned, setPinned] = useState(false);
+  const [revision, setRevision] = useState(message.revision);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
+  const [stale, setStale] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const alive = useRef(true);
   useEffect(() => {
@@ -48,13 +52,24 @@ export default function MessageInteractions({
     if (!alive.current) return;
     setReactions(reactionSummaries(result.reactions));
     setPinned(result.pinned);
+    // Pin with the server's revision so an edit while the sheet is open does
+    // not turn a pin into a stale-revision conflict.
+    setRevision(typeof result.revision === "number" ? result.revision : message.revision);
+    setLoadError("");
+    setStale(false);
+  }
+  function retryLoad() {
+    setLoadError("");
+    load().catch((e: Error) => alive.current && setLoadError(e.message));
   }
   useEffect(() => {
-    load().catch((e: Error) => alive.current && setError(e.message));
+    setRevision(message.revision);
+    retryLoad();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
   async function change(target: string, body: unknown, optimistic: () => void, done: string) {
+    const previous = { reactions, pinned };
     setBusy(true);
     setError("");
     optimistic();
@@ -62,13 +77,24 @@ export default function MessageInteractions({
       await client.request(target, "POST", body);
       if (alive.current) setAnnouncement(done);
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (!alive.current) return;
+      setReactions(previous.reactions);
+      setPinned(previous.pinned);
+      setError((e as Error).message);
     }
     // Server state is authoritative: it includes other people's changes.
-    await load().catch(() => {});
+    try {
+      await load();
+    } catch {
+      if (alive.current) {
+        setStale(true);
+        setAnnouncement(STALE_INTERACTIONS);
+      }
+    }
     if (alive.current) setBusy(false);
   }
 
+  const problem = [error, stale ? STALE_INTERACTIONS : ""].filter(Boolean).join(". ");
   return (
     <Box>
       <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Reactions and pins</Text>
@@ -102,16 +128,24 @@ export default function MessageInteractions({
           onPress={() =>
             void change(
               `${path}/pin`,
-              { pinned: !pinned, expectedRevision: message.revision },
+              { pinned: !pinned, expectedRevision: revision },
               () => setPinned(!pinned),
               pinned ? "Message unpinned." : "Message pinned.",
             )
           }
         />
       )}
-      {!!error && (
+      {!!loadError && (
+        <>
+          <Text accessibilityRole="alert" style={ui.subtitle}>
+            Reactions and pin state could not be loaded: {loadError}
+          </Text>
+          <Action title="Retry loading reactions" onPress={retryLoad} />
+        </>
+      )}
+      {!!problem && (
         <Text accessibilityRole="alert" style={ui.subtitle}>
-          {error}
+          {problem}
         </Text>
       )}
       <Text accessibilityLiveRegion="polite" style={ui.subtitle}>

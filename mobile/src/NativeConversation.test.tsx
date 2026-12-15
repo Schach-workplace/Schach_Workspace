@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   exportAllowed: false,
   exportRequests: [] as unknown[],
   exportGate: null as Promise<void> | null,
+  exportFailures: 0,
   share: vi.fn(),
   w: {} as any,
 }));
@@ -58,6 +59,10 @@ vi.mock("./client", () => ({
       if (method === "POST" && _path.endsWith("/exports")) {
         state.exportRequests.push(body);
         if (state.exportGate) await state.exportGate;
+        if (state.exportFailures > 0) {
+          state.exportFailures--;
+          throw Error("Response lost");
+        }
         return { messages: [{ id: "first" }], auditId: "audit" };
       }
       if (method === "POST" && _path.endsWith("/messages")) {
@@ -142,8 +147,8 @@ vi.mock("./ConnectUI", () => ({
     busy?: boolean;
   }) => createElement("button", { onClick: onPress, disabled: disabled || busy }, title),
   PersonAvatar: () => null,
-  Sheet: ({ children, title, footer }: { children: ReactNode; title: string; footer?: ReactNode }) =>
-    createElement("section", { "aria-label": title }, children, footer),
+  Sheet: ({ children, title, footer, onClose }: { children: ReactNode; title: string; footer?: ReactNode; onClose?: () => void }) =>
+    createElement("section", { "aria-label": title }, createElement("button", { onClick: onClose }, "Close"), children, footer),
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "android" },
@@ -257,6 +262,7 @@ beforeEach(() => {
   state.exportAllowed = false;
   state.exportRequests = [];
   state.exportGate = null;
+  state.exportFailures = 0;
   state.share.mockReset();
   state.rows = [];
   state.olderRows = [];
@@ -361,6 +367,44 @@ it("selects at most 100 of 125 loaded messages with limit feedback and the revie
   expect(request.messageRevisions).toMatchObject({ m25: 2, m124: 1 });
   expect(Object.keys(request.messageRevisions)).toHaveLength(100);
   expect(request.retryKey).toEqual(expect.any(String));
+});
+it("reuses the frozen retry key after closing and reopening export for the same review", async () => {
+  state.exportAllowed = true;
+  state.exportFailures = 1;
+  state.rows = ["first", "second"].map((id, index) => ({
+    id, body: `Reopen fixture ${id}`, sequence: index + 1, revision: 3, conversationId: "chat",
+    senderId: "person", createdAt: "2026-12-15T08:00:00Z", mediaIds: [],
+  }));
+  state.share.mockResolvedValue(undefined);
+  await act(async () => root.render(<NativeConversation />));
+  const tap = (label: string, exact = false) => act(async () => {
+    const button = Array.from(container.querySelectorAll("button")).find((node) =>
+      exact ? node.getAttribute("aria-label") === label || node.textContent === label
+        : node.getAttribute("aria-label")?.includes(label) || node.textContent === label);
+    expect(button, label).toBeDefined();
+    button!.click();
+  });
+  const review = async () => {
+    await tap("Conversation menu");
+    await tap("Export messages");
+    await tap("Reopen fixture second");
+    const purpose = container.querySelector<HTMLTextAreaElement>('[aria-label="Export purpose"]')!;
+    await act(async () => {
+      purpose.value = "Reviewed copy";
+      purpose.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await tap("I understand this creates an independent copy");
+    await tap("Export selected messages");
+  };
+  await review();
+  expect(container.textContent).toContain("Response lost");
+  await tap("Close", true);
+  expect(container.querySelector('[aria-label="Export purpose"]')).toBeNull();
+  await review();
+  const keys = (state.exportRequests as any[]).map((request) => request.retryKey);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  expect(state.share).toHaveBeenCalledTimes(1);
 });
 it("keeps the same pending message across a recoverable polling outage", async () => {
   await act(async () => root.render(createElement(NativeConversation)));

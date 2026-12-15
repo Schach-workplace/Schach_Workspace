@@ -7,14 +7,16 @@ import DailyTools from './DailyTools';
 afterEach(cleanup);
 
 function server(initial: { pinned: boolean; reactions: Record<string, [number, boolean]> }) {
-  const state = structuredClone(initial);
+  const state = { ...structuredClone(initial), revision: 3, failCommand: false, failLoad: false };
   const calls: [string, unknown, string][] = [];
   const command = vi.fn(async (path: string, body: any, method = 'POST'): Promise<any> => {
     calls.push([path, body, method]);
+    if (path.endsWith('/interactions') && state.failLoad) throw Error('Network unavailable');
+    if (!path.endsWith('/interactions') && state.failCommand) throw Error('Command rejected');
     if (path.endsWith('/interactions'))
       return {
         messageId: 'm1',
-        revision: 3,
+        revision: state.revision,
         pinned: state.pinned,
         reactions: ['👍', '👎', '❤️', '🎉', '✅', '👀', '❓'].map((emoji) => ({
           emoji,
@@ -123,19 +125,71 @@ it('keeps reactions visible but disabled for read-only participants', async () =
   expect(buttons.every((b) => b.disabled)).toBe(true);
 });
 
-it('reports load errors', async () => {
-  const command = vi.fn(async () => {
-    throw Error('Conversation access unavailable');
-  });
+it('reports load errors with a retry that recovers', async () => {
+  const api = server({ pinned: false, reactions: { '👍': [1, false] } });
+  api.state.failLoad = true;
   render(
     <MessageInteractions
       conversationId="c"
       message={{ id: 'm1', revision: 1 }}
-      canReact={false}
+      canReact
       canPin={false}
-      command={command}
+      command={api.command}
     />,
   );
   await act(async () => {});
-  expect(screen.getByRole('alert').textContent).toMatch(/access unavailable/);
+  expect(screen.getByRole('alert').textContent).toMatch(/Network unavailable/);
+  api.state.failLoad = false;
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /Retry loading reactions/ })));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getAllByRole('button', { name: /reaction/i })).toHaveLength(7);
+});
+
+it('rolls back the optimistic reaction when the command fails and re-reads the server', async () => {
+  const api = server({ pinned: false, reactions: { '🎉': [2, true] } });
+  render(
+    <MessageInteractions conversationId="c" message={{ id: 'm1', revision: 3 }} canReact canPin command={api.command} />,
+  );
+  await act(async () => {});
+  api.state.failCommand = true;
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: /^Celebrate 🎉: 2 reactions, including yours/ })),
+  );
+  expect(screen.getByRole('button', { name: /^Celebrate 🎉: 2 reactions, including yours/ }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+  expect(screen.getByRole('alert').textContent).toMatch(/Command rejected/);
+  expect(api.calls.filter(([path]) => path.endsWith('/interactions'))).toHaveLength(2);
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Unpin|^Pin message/ })));
+  expect(screen.getByRole('button', { name: /^Pin message/ })).toBeTruthy();
+});
+
+it('keeps the rolled-back state and warns when both the command and the reload fail', async () => {
+  const api = server({ pinned: true, reactions: { '👍': [1, false] } });
+  render(
+    <MessageInteractions conversationId="c" message={{ id: 'm1', revision: 3 }} canReact canPin command={api.command} />,
+  );
+  await act(async () => {});
+  api.state.failCommand = true;
+  api.state.failLoad = true;
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Thumbs up 👍/ })));
+  expect(
+    screen.getByRole('button', { name: /^Thumbs up 👍: 1 reaction, you have not reacted/ }).getAttribute('aria-pressed'),
+  ).toBe('false');
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Unpin message/ })));
+  expect(screen.getByRole('button', { name: /^Unpin message/ })).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toBe('Reactions may be out of date — reopen to refresh');
+  expect(screen.getByRole('alert').textContent).toContain('Reactions may be out of date — reopen to refresh');
+  expect(screen.getByRole('alert').textContent).toContain('Command rejected');
+});
+
+it('pins with the revision returned by the server, not the stale prop', async () => {
+  const api = server({ pinned: false, reactions: {} });
+  api.state.revision = 5;
+  render(
+    <MessageInteractions conversationId="c" message={{ id: 'm1', revision: 3 }} canReact canPin command={api.command} />,
+  );
+  await act(async () => {});
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Pin message/ })));
+  expect(api.calls).toContainEqual(['/conversations/c/messages/m1/pin', { pinned: true, expectedRevision: 5 }, 'POST']);
 });

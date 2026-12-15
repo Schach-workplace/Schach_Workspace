@@ -59,6 +59,9 @@ export function reactionLabel({ emoji, count, reacted }: ReactionSummary): strin
   return `${reactionName(emoji)} ${emoji}: ${people}, ${state}. ${reacted ? "Remove your reaction" : "Add reaction"}.`;
 }
 
+/** Shown and announced when a change failed and the server state could not be re-read. */
+export const STALE_INTERACTIONS = "Reactions may be out of date — reopen to refresh";
+
 export function pinLabel(pinned: boolean): string {
   return pinned
     ? "Unpin message. Currently pinned for everyone in this conversation."

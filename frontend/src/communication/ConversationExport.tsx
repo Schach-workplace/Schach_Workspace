@@ -12,6 +12,8 @@ import {
   exportFingerprint,
   exportRequestBody,
   frozenExportRetryKey,
+  recallExportRetryKey,
+  rememberExportRetryKey,
   toggleExportSelection,
   type ExportSelection,
   type FrozenRetryKey,
@@ -27,12 +29,15 @@ type Command = <T>(path: string, body: unknown, method?: string) => Promise<T>;
  * with one frozen key so the server records exactly one audit.
  */
 export default function ConversationExport({
+  scope,
   conversation,
   messages,
   names,
   command,
   onClose,
 }: {
+  /** Company + conversation identity; the frozen retry key is kept per scope. */
+  scope: string;
   conversation: { id: string; version: number };
   messages: Message[];
   names: Record<string, string>;
@@ -44,7 +49,7 @@ export default function ConversationExport({
   const [selection, setSelection] = useState<ExportSelection>({});
   const [purpose, setPurpose] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
-  const [frozen, setFrozen] = useState<FrozenRetryKey | null>(null);
+  const [frozen, setFrozen] = useState<FrozenRetryKey | null>(() => recallExportRetryKey(scope));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const active = useRef(false);
@@ -75,7 +80,8 @@ export default function ConversationExport({
   async function submit() {
     if (!ready || active.current) return;
     active.current = true;
-    const key = frozenExportRetryKey(frozen, fingerprint, businessKey);
+    const key = frozenExportRetryKey(recallExportRetryKey(scope) ?? frozen, fingerprint, businessKey);
+    rememberExportRetryKey(scope, key);
     setFrozen(key);
     setBusy(true);
     setError('');
@@ -98,6 +104,8 @@ export default function ConversationExport({
       a.download = 'Schach-selected-messages.json';
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      // Completed: a later export is a new review with a new audit.
+      rememberExportRetryKey(scope, null);
       onClose();
     } catch (e) {
       setError((e as Error).message);

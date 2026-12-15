@@ -45,6 +45,18 @@ export function registerExportSelectionCases(
     expect(changedExportSelection({ a: 1 }, [{ id: "a", revision: 1 }])).toEqual([]);
   });
 
+  it("remembers the frozen retry key per conversation beyond one dialog", () => {
+    const { recallExportRetryKey, rememberExportRetryKey } = exportSelection;
+    const frozen = { key: "k1", fingerprint: exportFingerprint({ a: 1 }, "Audit") };
+    expect(recallExportRetryKey("co:c1")).toBeNull();
+    rememberExportRetryKey("co:c1", frozen);
+    expect(recallExportRetryKey("co:c1")).toEqual(frozen);
+    expect(recallExportRetryKey("co:c2")).toBeNull();
+    expect(recallExportRetryKey("other:c1")).toBeNull();
+    rememberExportRetryKey("co:c1", null);
+    expect(recallExportRetryKey("co:c1")).toBeNull();
+  });
+
   it("freezes one retry key per reviewed export until selection, revision or purpose changes", () => {
     let n = 0;
     const create = () => `key-${++n}`;

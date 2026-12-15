@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -121,20 +122,29 @@ func TestSelectedExportRejectsMoreThanOneHundredWithoutAudit(t *testing.T) {
 	s, c, cid, owner, uid, _ := conversationFixture(t)
 	conv := newConversation(t, s, c, cid, []string{owner, uid}, "group")
 	allowPublication(t, s, c, cid, conv)
-	m := sendMessage(t, s, c, cid, conv, "one", "Only message")
+	// 101 distinct, current messages with a complete revision map and a retry
+	// key: only the size bound can reject this request.
 	ids := make([]string, 101)
 	revisions := map[string]int64{}
 	for i := range ids {
+		m := sendMessage(t, s, c, cid, conv, fmt.Sprintf("bulk-%d", i), fmt.Sprintf("Bulk message %d", i))
 		ids[i] = m["id"].(string)
+		revisions[ids[i]] = int64(m["revision"].(float64))
 	}
-	revisions[ids[0]] = 1
+	path := "/api/companies/" + cid + "/conversations/" + conv + "/exports"
 	body := map[string]any{"expectedPolicyVersion": 2, "messageIds": ids, "messageRevisions": revisions, "purpose": "Too many", "acknowledgedIndependentCopy": true, "retryKey": "web-export"}
-	if st, _, _ := req(t, s, "POST", "/api/companies/"+cid+"/conversations/"+conv+"/exports", body, c); st != 422 {
-		t.Fatal("export above 100 accepted", st)
+	st, b, w := req(t, s, "POST", path, body, c)
+	apiErr, _ := b["error"].(map[string]any)
+	if st != 422 || apiErr["code"] != "validation" || !strings.Contains(fmt.Sprint(apiErr["message"]), "Select 1–100 messages") {
+		t.Fatal("export above 100 not rejected by the size bound", st, w.Body.String())
 	}
 	var count int64
 	s.db.Model(&CommunicationExportAudit{}).Where("conversation_id=?", conv).Count(&count)
 	if count != 0 {
 		t.Fatal("rejected export created audit", count)
 	}
+	// The same request at exactly 100 is accepted, so the bound is the cause.
+	body["messageIds"] = ids[:100]
+	delete(revisions, ids[100])
+	financeOK(t, s, "POST", path, body, c)
 }

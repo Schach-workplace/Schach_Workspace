@@ -25,10 +25,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function setup(messages: Message[], command: (...args: any[]) => Promise<any>) {
+let scopes = 0;
+function setup(messages: Message[], command: (...args: any[]) => Promise<any>, scope = `co:c${++scopes}`) {
   const onClose = vi.fn();
   const view = render(
     <ConversationExport
+      scope={scope}
       conversation={{ id: 'c', version: 2 }}
       messages={messages}
       names={{ u: 'Alice' }}
@@ -36,7 +38,7 @@ function setup(messages: Message[], command: (...args: any[]) => Promise<any>) {
       onClose={onClose}
     />,
   );
-  return { onClose, view };
+  return { onClose, view, scope };
 }
 
 it('exports only an explicit selection, bounded at 100 of 125 with limit feedback', async () => {
@@ -75,7 +77,7 @@ it('reuses one retry key for retries and blocks export when a selected message c
     return { auditId: 'a', messages: [] };
   });
   const loaded = [message(0), message(1)];
-  const { view, onClose } = setup(loaded, command);
+  const { view, onClose, scope } = setup(loaded, command);
   fireEvent.click(screen.getByRole('checkbox', { name: /: Message 1$/ }));
   fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'Audit' } });
   fireEvent.click(screen.getByRole('checkbox', { name: /independent copy/ }));
@@ -91,6 +93,7 @@ it('reuses one retry key for retries and blocks export when a selected message c
   // A message edited after review blocks export until it is reviewed again.
   view.rerender(
     <ConversationExport
+      scope={scope}
       conversation={{ id: 'c', version: 2 }}
       messages={[message(0), message(1, 2)]}
       names={{ u: 'Alice' }}
@@ -107,4 +110,34 @@ it('reuses one retry key for retries and blocks export when a selected message c
   const last = command.mock.calls.at(-1) as any[];
   expect(last[1].messageRevisions).toEqual({ m1: 2 });
   expect(last[1].retryKey).not.toBe(keys[0]);
+});
+
+it('reuses the frozen retry key after closing and reopening the dialog for the same review', async () => {
+  const command = vi.fn(async () => {
+    throw Error('Response lost');
+  });
+  const loaded = [message(0), message(1)];
+  const review = () => {
+    fireEvent.click(screen.getByRole('checkbox', { name: /: Message 1$/ }));
+    fireEvent.change(screen.getByLabelText('Purpose'), { target: { value: 'Audit' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: /independent copy/ }));
+  };
+  const first = setup(loaded, command, 'co:reopen');
+  review();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Export 1 selected/ })));
+  first.view.unmount();
+
+  setup(loaded, command, 'co:reopen');
+  review();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Retry export/ })));
+  const keys = command.mock.calls.map((call: any[]) => call[1].retryKey);
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).toBe(keys[0]);
+  cleanup();
+
+  // Another conversation never reuses that key.
+  setup(loaded, command, 'co:elsewhere');
+  review();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: /^Export 1 selected/ })));
+  expect((command.mock.calls.at(-1) as any[])[1].retryKey).not.toBe(keys[0]);
 });

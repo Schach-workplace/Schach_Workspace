@@ -13,7 +13,12 @@ import { chatMediaBody } from "../../shared/communication/media";
 import {
   EXPORT_SELECTION_LIMIT as limit,
   INDEPENDENT_COPY_CONFIRMATION,
+  changedExportSelection,
+  exportFingerprint,
   exportRequestBody,
+  frozenExportRetryKey,
+  recallExportRetryKey,
+  rememberExportRetryKey,
   toggleExportSelection,
 } from "../../shared/communication/exportSelection";
 
@@ -58,7 +63,7 @@ export default function ConversationExport({
   const [error, setError] = useState("");
   const active = useRef(false);
   const count = Object.keys(selection).length;
-  const changed = Object.entries(selection).some(([id, revision]) => revisions.get(id) !== revision);
+  const changed = changedExportSelection(selection, rows).length > 0;
   const ready = count > 0 && !!purpose.trim() && acknowledged && !changed;
 
   function select(message: Message, checked: boolean) {
@@ -85,7 +90,11 @@ export default function ConversationExport({
     active.current = true;
     setBusy(true);
     setError("");
-    const attempt = retryKey || randomUUID();
+    // The frozen key is kept per conversation (root) beyond this sheet, so
+    // reopening after an ambiguous failure replays the same audit.
+    const frozen = frozenExportRetryKey(recallExportRetryKey(root), exportFingerprint(selection, purpose), randomUUID);
+    rememberExportRetryKey(root, frozen);
+    const attempt = frozen.key;
     setRetryKey(attempt);
     try {
       const result = await client.request<unknown>(root + "/exports", "POST", exportRequestBody({
@@ -102,6 +111,8 @@ export default function ConversationExport({
         UTI: "public.json",
         dialogTitle: "Share selected messages",
       });
+      // Completed: a later export is a new review with a new audit.
+      rememberExportRetryKey(root, null);
       if (allowed()) onClose();
     } catch (cause) {
       if (allowed()) setError(cause instanceof Error ? cause.message : "Could not export the selected messages.");
