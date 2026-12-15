@@ -1,0 +1,48 @@
+# ADR-002 — Realtime transport and event contract versioning
+
+[Home](../README.md) · [M0 T004.04](../milestones/M0.md#t004-04) · [Contracts](../03_CONTRACTS.md#event-envelope-illustrative) · [Architecture](../02_ARCHITECTURE.md#message-delivery--consistency) · [ADR-001](ADR-001-modular-monolith.md)
+
+- **Status:** Proposed — pending tech-lead approval (T004.04). The broker choice inside it is explicitly deferred to the M2 benchmark.
+- **Date:** 2026-12-15
+- **Baseline:** `813e1f19fa111ee273ca4804cc9814237e4b243b`; event registry as of `13d5325` (T010.01)
+
+## Context
+
+**Transport at baseline.** Clients open an authenticated WebSocket (`github.com/coder/websocket` v1.8.15) at `GET /api/companies/{cid}/communication/stream` or `GET /api/companies/{cid}/conversations/{id}/stream` (`backend/platform/communication_stream.go`). The server checks origin and session, sends `{"kind":"ready", "eventSequence": …}`, then polls PostgreSQL once per second per connection and writes hints `{"kind":"changed", "conversationId", "eventId", "eventSequence", "eventKind"}`, or `{"kind":"refetch_required"}` when access must be re-established; it closes with a policy-violation status when access is revoked. Hints carry no message content. Clients fetch canonical state over HTTP (`…/messages`, `…/sync`), so the stream is an invalidation channel and HTTP replay is the source of truth. This matches the plan's target shape; its cost is one DB poll per connection per second (risk R01/R02).
+
+**Event kinds.** Durable events are rows in `communication_events` with a per-conversation monotonic `sequence`, written in the same transaction as the change (`appendCommunicationEvent`), with an audience snapshot and an outbox row. Since T010.01 the 19 canonical kinds are defined once per language and contract-tested:
+
+- `shared/communication/events.ts` — `COMMUNICATION_EVENT_SCHEMA_VERSION = 1`, `COMMUNICATION_EVENT_KINDS`, stream hint kinds (`ready`, `changed`), `refetch_required`, derived inbox kind `message_mention`, and `isKnownCommunicationEventKind` for unknown-kind fallback.
+- `backend/platform/communication_event_kinds.go` — `communicationEventSchemaVersion = 1` and the same 19 constants.
+- `TestCommunicationEventKindsMatchSharedRegistry` fails if the lists, the schema version, or any emitted literal drift.
+
+[T002](../decisions/T002_ACCESS_AND_PRIVACY_POLICY.md) requires that leaving or removal ends access to new content immediately and that notifications never expose history the member cannot read; hints must therefore be re-authorised at delivery and never carry content.
+
+## Decision (proposed)
+
+### Transport
+
+1. Keep **one authenticated WebSocket per device and company** as the realtime channel, carrying content-free hints only; **HTTP replay by cursor remains authoritative**. No bearer tokens in URLs.
+2. Keep SQL polling as the always-available fallback, with safe limits. In M2 benchmark it against a Redis Streams accelerator (durable, at-least-once, with explicit per-gateway routing as described in the architecture). Adopt the broker only if the M2 gate shows polling cannot meet the worker and visibility SLOs at pilot load; never deploy both Redis Streams and NATS. The broker is never the only copy of an event.
+3. Add the v2 control messages from [03_CONTRACTS](../03_CONTRACTS.md#event-envelope-illustrative) (`hello`, `subscribe`, `ping`/`pong`, `ack`, `resync_required`, `revoked`) additively. Existing `ready` / `changed` / `refetch_required` stay valid for old mobile builds.
+
+### Event contract versioning
+
+1. **Current version is 1.** It is the set of 19 kinds plus the hint shapes above. The constant exists in both registries and is contract-tested.
+2. **Additive change** (new kind, new optional field): bump `COMMUNICATION_EVENT_SCHEMA_VERSION` and `communicationEventSchemaVersion` together, register the kind in both files in the same commit, and extend the contract test. Clients must ignore unknown kinds (or treat them as a resync hint via `isKnownCommunicationEventKind`) — older builds must keep working.
+3. **Breaking change** (rename/remove a kind, change the meaning of a field, change the hint envelope): not allowed on the v1 stream. Ship it on the v2 envelope (`"v": 2` field, per contracts) behind capability negotiation (`GET …/connect/v2/capabilities`) and keep emitting v1 until telemetry shows supported mobile versions have migrated.
+4. Server advertises the schema version it speaks (capabilities endpoint, and the `hello` message once added); clients send theirs at connect. Mismatch handling: server downgrades to the highest common version; if none, it sends `resync_required` and the client falls back to HTTP polling.
+5. Event IDs and per-conversation sequences stay stable and opaque; no global ordering guarantee.
+
+## Consequences
+
+- One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.
+- Old clients remain functional because v1 is frozen except for additive kinds they ignore.
+- Realtime capacity is bounded by per-connection polling until M2 decides on a broker; R01/R02 stay open until measured.
+- The gateway can later run as a separate process role (ADR-001) without changing the contract.
+
+## Evidence still required before "Accepted"
+
+- Tech-lead approval (T004.04).
+- M2 benchmark (polling vs broker) to settle item 2 of the transport decision.
+- A capabilities/`hello` implementation is future work (M2); this ADR only fixes the rules.
