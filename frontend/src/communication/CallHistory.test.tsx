@@ -1,0 +1,96 @@
+// @vitest-environment happy-dom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+
+vi.mock('@livekit/components-react', () => ({
+  LiveKitRoom: ({ children }: { children: unknown }) => children,
+  GridLayout: () => null,
+  ParticipantTile: () => null,
+  useTracks: () => [],
+  RoomAudioRenderer: () => null,
+  ControlBar: () => null,
+  useRemoteParticipants: () => [],
+  useIsMuted: () => false,
+  useTrackRefContext: () => ({}),
+  isTrackReference: () => true,
+}));
+vi.mock('./webDevice', () => ({
+  useSignedInUserId: () => 'bob',
+  registerWebDevice: async () => 'device-1',
+}));
+
+import Calls from './Calls';
+
+// happy-dom has no media devices; these tests model a secure, capable browser.
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });
+afterEach(cleanup);
+
+const row = (id: string, extra: object) => ({
+  id,
+  kind: 'audio',
+  version: 2,
+  state: 'ended',
+  createdBy: 'alice',
+  createdAt: '2026-12-15T10:00:00Z',
+  answered: false,
+  declined: false,
+  ...extra,
+});
+
+it('lists recent calls with the same labels as the native timeline', async () => {
+  const rows = [
+    row('active', { state: 'active' }),
+    row('missed', { state: 'missed' }),
+    row('no-answer', { state: 'missed', createdBy: 'bob' }),
+    row('completed', { kind: 'video', answered: true }),
+    row('declined', { declined: true }),
+  ];
+  const command = vi.fn(async () => ({ calls: rows }));
+  render(<Calls conversation="dm" command={command as never} />);
+  const list = await screen.findByRole('list', { name: 'Recent calls' });
+  const items = within(list).getAllByRole('listitem').map((item) => item.textContent ?? '');
+  expect(items[0]).toContain('Voice call · In progress');
+  expect(items[1]).toContain('Voice call · Missed');
+  expect(items[1]).toContain('Incoming');
+  expect(items[2]).toContain('Voice call · No answer');
+  expect(items[2]).toContain('Outgoing');
+  expect(items[3]).toContain('Video call · Completed');
+  expect(items[4]).toContain('Voice call · Declined');
+  // An in-progress call is joined, not redialled.
+  expect(within(list).getAllByRole('button')).toHaveLength(4);
+});
+
+it('redials a finished call as a new call through the existing route', async () => {
+  const command = vi.fn(async (path: string, body: unknown, method?: string) => {
+    if (path === '/conversations/dm/calls' && method === 'GET')
+      return { calls: [row('old', { kind: 'video', state: 'missed' })] };
+    if (path === '/conversations/dm/calls') return { id: 'new-call' };
+    if (path === '/calls/new-call/token')
+      return {
+        token: 'jwt',
+        url: 'wss://rtc.test',
+        call: { id: 'new-call', kind: 'video', version: 1, state: 'active', createdBy: 'bob' },
+        canEnd: true,
+      };
+    throw new Error('unexpected ' + path + JSON.stringify(body));
+  });
+  render(<Calls conversation="dm" name="Alice" command={command as never} />);
+  fireEvent.click(await screen.findByRole('button', { name: /^Call again: Video call, Missed/ }));
+  await screen.findByRole('dialog', { name: 'Video call' });
+  const start = command.mock.calls.find(
+    ([path, , method]) => path === '/conversations/dm/calls' && method !== 'GET',
+  );
+  expect(start?.[1]).toMatchObject({ kind: 'video' });
+  expect(command).toHaveBeenCalledWith('/calls/new-call/token', { deviceId: 'device-1' });
+});
+
+it('refreshes a ringing row to missed when the call_missed revision arrives', async () => {
+  const command = vi
+    .fn()
+    .mockResolvedValueOnce({ calls: [row('call', { state: 'active' })] })
+    .mockResolvedValueOnce({ calls: [row('call', { state: 'missed' })] });
+  const { rerender } = render(<Calls conversation="dm" revision={0} command={command} />);
+  await screen.findByText(/In progress/);
+  rerender(<Calls conversation="dm" revision={1} command={command} />);
+  await waitFor(() => expect(screen.getByRole('list', { name: 'Recent calls' }).textContent).toContain('Missed'));
+});

@@ -1,6 +1,7 @@
 import { Image, Pressable, Text, Box } from "./GluestackUI";
 import type { CallKind } from "./Calls";
 import type { Message } from "./Workspace";
+import { callHistoryStatus, callKindLabel } from "../../shared/communication/callHistory";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import phone from "../assets/tabs/phone.png";
 import video from "../assets/tabs/video.png";
@@ -33,19 +34,8 @@ export function chatEntries(messages: Message[], calls: ChatCall[], hasMore: boo
   return [...entries, ...visible.slice(next)];
 }
 
-/**
- * Projects a legacy call-history row (server state active/ended/missed plus the
- * derived answered/declined flags) onto the timeline label. A call closed by
- * the server after everyone left is `ended` + answered; the unanswered sweeper
- * (call_missed) produces `missed`.
- */
-export function callHistoryStatus(call: ChatCall, user?: string) {
-  const outgoing = call.createdBy === user;
-  return call.declined || call.state === "declined" ? "Declined"
-    : call.state === "active" ? "In progress"
-    : call.answered ? "Completed"
-    : outgoing ? "No answer" : "Missed";
-}
+// Shared with the web call history so both clients use the same labels (T008.03).
+export { callHistoryStatus };
 
 export default function ChatCallHistory({ call, user, onCall }: {
   call: ChatCall;
@@ -53,7 +43,7 @@ export default function ChatCallHistory({ call, user, onCall }: {
   onCall?: () => void;
 }) {
   const outgoing = call.createdBy === user;
-  const kind = call.kind === "video" ? "Video call" : "Voice call";
+  const kind = callKindLabel(call.kind);
   const status = callHistoryStatus(call, user);
   const highlight = status === "Missed" || status === "Declined";
   const time = new Date(call.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

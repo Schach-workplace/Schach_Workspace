@@ -9,6 +9,7 @@ vi.mock('@livekit/components-react', () => ({
   useTracks: () => [],
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
+  useRemoteParticipants: () => [],
 }));
 const request = vi.fn();
 vi.mock('../data/api', () => ({ request: (...args: unknown[]) => request(...args) }));

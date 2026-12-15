@@ -3,6 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import ChatCallHistory, { callHistoryStatus, chatEntries, type ChatCall } from "./ChatCallHistory";
+import * as sharedCallHistory from "../../shared/communication/callHistory";
+import { registerCallHistoryCases } from "../../shared/communication/callHistory.cases";
+
+// The web history registers the same cases (T008.03 label parity).
+registerCallHistoryCases(it, expect, sharedCallHistory);
 
 const base: ChatCall = { id: "call", kind: "audio", state: "active", createdBy: "alice", createdAt: "2026-12-15T10:00:00Z" };
 let root: Root | undefined;

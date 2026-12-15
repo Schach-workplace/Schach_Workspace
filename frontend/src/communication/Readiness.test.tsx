@@ -17,8 +17,15 @@ vi.mock('@livekit/components-react', () => ({
   useTracks: () => [],
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
+  useRemoteParticipants: () => [],
+  useIsMuted: () => false,
+  useTrackRefContext: () => ({}),
+  isTrackReference: () => true,
 }));
-vi.mock('../data/api', () => ({ request: vi.fn().mockResolvedValue({ id: 'device' }) }));
+vi.mock('../data/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../data/api')>()),
+  request: vi.fn().mockResolvedValue({ id: 'device' }),
+}));
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ communicationRequest: request }));
 import Calls from './Calls';
