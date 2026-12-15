@@ -169,7 +169,15 @@ export default function DailyTools({
       {mode && (
         <div className="connect-results">
           <header>
-            <h3>
+            <h3
+              aria-label={`${
+                mode === 'saved'
+                  ? 'Your saved messages and reminders'
+                  : mode === 'pins'
+                    ? 'Pins in this conversation'
+                    : 'Search results'
+              }: ${results.length} ${results.length === 1 ? 'message' : 'messages'}`}
+            >
               {mode === 'saved'
                 ? 'Your saved messages and reminders'
                 : mode === 'pins'
