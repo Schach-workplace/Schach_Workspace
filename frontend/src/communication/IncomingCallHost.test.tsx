@@ -476,3 +476,19 @@ it('explains when this browser cannot join calls but still allows declining', as
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Decline call' })),
   );
 });
+
+it('uses the shared preflight, so an insecure origin cannot answer even with media APIs present', async () => {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+  Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: false });
+  try {
+    incoming = [invitation];
+    renderOnTasks();
+    await ringing();
+    const answer = screen.getByRole('button', { name: 'Answer voice call' }) as HTMLButtonElement;
+    expect(answer.disabled).toBe(true);
+    expect(screen.getByText(/can’t use the microphone/)).toBeTruthy();
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'isSecureContext', had);
+    else delete (globalThis as { isSecureContext?: boolean }).isSecureContext;
+  }
+});

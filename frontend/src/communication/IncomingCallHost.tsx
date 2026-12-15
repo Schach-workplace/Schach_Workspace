@@ -4,6 +4,7 @@ import { Phone, PhoneOff, Video } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../data/api';
 import { isCallEventKind } from '../../../shared/communication/events';
+import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import type { CallConnection, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
@@ -27,11 +28,11 @@ const AUTH_REFUSED = [401, 403];
 // call ended or missed, access changed): clear it instead of retrying.
 const GONE = [403, 404, 409, 410];
 
-// Minimal capability check until the T005 readiness/preflight hook lands: a
-// page without mediaDevices (insecure origin, unsupported browser) cannot
-// publish a microphone, so answering would only fail inside the room.
+// Shared browser preflight (T005): an insecure origin or a browser without
+// getUserMedia cannot publish a microphone, so answering would only fail
+// inside the room.
 function canUseMicrophone() {
-  return typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia;
+  return !browserPreflightMessage(browserCapabilities(), 'call');
 }
 
 const kindWord = (call: CallSummary) => (call.kind === 'video' ? 'video' : 'voice');
