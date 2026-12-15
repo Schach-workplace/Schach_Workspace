@@ -18,6 +18,9 @@ type CommunicationEvent struct {
 	CallID           string `json:"-"`
 	MessageSequence  int64  `json:"-"`
 	CreatedAt        string `json:"createdAt"`
+	// ActorID is the user whose action produced the event ("" for system
+	// events). Push never targets it (T014.04); it is never serialized.
+	ActorID string `json:"-" gorm:"size:80;not null;default:''"`
 }
 type CommunicationOutbox struct {
 	EventID        string `gorm:"primaryKey;size:80"`
@@ -27,6 +30,8 @@ type CommunicationOutbox struct {
 	LeaseUntil     *time.Time
 	Attempts       int
 	Delivered      bool
+	DeadLetteredAt *time.Time
+	LastError      string `gorm:"size:40;not null;default:''"`
 }
 type CommunicationAudience struct {
 	EventID         string `gorm:"primaryKey;size:80"`

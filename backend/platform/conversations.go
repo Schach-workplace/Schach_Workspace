@@ -372,6 +372,7 @@ func (s *Server) communicationRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/exports", s.exportSelectedCommunication)
 	s.route("GET /api/companies/{cid}/communication/briefing", s.publishedWorkBriefing)
 	s.route("GET /api/companies/{cid}/communication/readiness", s.communicationReadiness)
+	s.route("GET /api/platform/worker-dead-letters", s.listWorkerDeadLetters)
 	s.route("GET /api/companies/{cid}/conversations/{id}/work-actions", s.listCommunicationActions)
 	s.messageRoutes()
 	s.dailyCommunicationRoutes()
@@ -436,5 +437,5 @@ func reopenDepartedDM(tx *gorm.DB, a *conversationScope, c Conversation) error {
 	}
 	c.Archived = false
 	c.Version++
-	return appendCommunicationEvent(tx, &conversationScope{CompanyID: a.CompanyID, Conversation: c}, "membership_changed", "", 0)
+	return appendCommunicationEvent(tx, &conversationScope{CompanyID: a.CompanyID, UserID: a.UserID, Conversation: c}, "membership_changed", "", 0)
 }

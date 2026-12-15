@@ -47,6 +47,10 @@ type EmailOutbox struct {
 	SentAt        *time.Time
 	LastError     string `gorm:"not null;default:''"`
 	CreatedAt     time.Time
+	// LeaseToken marks the worker that claimed the row; next_attempt_at is
+	// its lease. DeadLetteredAt is set when retries are exhausted.
+	LeaseToken     string `gorm:"size:80;not null;default:''"`
+	DeadLetteredAt *time.Time
 }
 
 func (EmailOutbox) TableName() string { return "email_outbox" }

@@ -18,6 +18,9 @@ type CommunicationCallJob struct {
 	LeaseUntil *time.Time
 	LeaseToken string
 	Done       bool
+	// Dead-letter state after exhausted retries; LastError is a fixed class.
+	DeadLetteredAt *time.Time
+	LastError      string `gorm:"size:40;not null;default:''"`
 }
 
 func enqueueCallJob(tx *gorm.DB, call CommunicationCall, operation, identity string) error {

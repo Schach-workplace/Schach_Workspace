@@ -50,6 +50,10 @@ type CommunicationPush struct {
 	Done       bool
 	LeaseUntil *time.Time
 	LeaseToken string
+	// DeadLetteredAt is set when retries are exhausted; LastError is a fixed
+	// class, never provider text.
+	DeadLetteredAt *time.Time
+	LastError      string `gorm:"size:40;not null;default:''"`
 }
 
 func quietAttention(p CommunicationPreference, now time.Time) bool {
