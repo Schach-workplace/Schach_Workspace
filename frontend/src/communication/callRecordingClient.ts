@@ -6,7 +6,7 @@ import { businessKey } from '../data/businessAttempts';
 import {
   isRecordingConsentRequired,
   readRecording,
-  recordingNeedsConsent,
+  recordingBlocksJoin,
   recordingPaths,
   type CallRecordingStatus,
   type CallRecordingView,
@@ -107,13 +107,13 @@ export async function joinWithRecordingConsent<T>(
     await api!.consent(callId, view.id, 'declined').catch(() => undefined);
     throw new RecordingDeclinedError();
   };
-  if (api && recordingNeedsConsent(known)) await answer(known);
+  if (api && recordingBlocksJoin(known)) await answer(known);
   try {
     return await token();
   } catch (e) {
     if (!api || !isRecordingConsentRequired(e)) throw e;
     const { recording } = await api.status(callId);
-    if (recordingNeedsConsent(recording)) await answer(recording);
+    if (recordingBlocksJoin(recording)) await answer(recording);
     return token();
   }
 }

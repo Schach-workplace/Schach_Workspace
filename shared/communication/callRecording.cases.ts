@@ -1,7 +1,7 @@
 // Shared by the web and native suites (T044): both clients read the server's
 // recording view the same way.
 export function registerCallRecordingCases(it: any, expect: any, implementation: typeof import("./callRecording")) {
-  const { recordingBanner, recordingNeedsConsent, recordingActive, isRecordingConsentRequired, recordingDaysLeft, readRecording, recordingPaths, recordingStateLabel } =
+  const { recordingBanner, recordingNeedsConsent, recordingBlocksJoin, recordingActive, isRecordingConsentRequired, recordingDaysLeft, readRecording, recordingPaths, recordingStateLabel } =
     implementation;
   const base: import("./callRecording").CallRecordingView = {
     id: "rec_1",
@@ -30,6 +30,14 @@ export function registerCallRecordingCases(it: any, expect: any, implementation:
     expect(recordingNeedsConsent(null)).toBe(false);
     expect(recordingActive({ ...base, state: "failed" })).toBe(false);
     expect(recordingActive({ ...base, state: "requested" })).toBe(true);
+  });
+
+  it("asks again at the next join after a decline", () => {
+    expect(recordingNeedsConsent({ ...base, state: "recording", myConsent: "declined" })).toBe(false);
+    expect(recordingBlocksJoin({ ...base, state: "recording", myConsent: "declined" })).toBe(true);
+    expect(recordingBlocksJoin({ ...base, state: "stopping" })).toBe(true);
+    expect(recordingBlocksJoin({ ...base, myConsent: "granted" })).toBe(false);
+    expect(recordingBlocksJoin({ ...base, state: "ready", myConsent: "declined" })).toBe(false);
   });
 
   it("shows a prominent banner for pending and capturing states and nothing afterwards", () => {

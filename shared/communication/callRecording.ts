@@ -87,6 +87,15 @@ export function recordingNeedsConsent(view: CallRecordingView | null | undefined
   return recordingActive(view) && view.state !== "stopping" && view.myConsent === "pending";
 }
 
+/**
+ * The server refuses this person a join token until they consent. Unlike
+ * recordingNeedsConsent this includes a person who declined before: asking
+ * again at the next join lets them change their mind.
+ */
+export function recordingBlocksJoin(view: CallRecordingView | null | undefined): view is CallRecordingView {
+  return recordingActive(view) && (view.myConsent === "pending" || view.myConsent === "declined");
+}
+
 export function isRecordingConsentRequired(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
   const record = error as { code?: unknown; body?: { code?: unknown } };

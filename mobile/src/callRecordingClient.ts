@@ -5,7 +5,7 @@ import { client } from "./client";
 import {
   isRecordingConsentRequired,
   readRecording,
-  recordingNeedsConsent,
+  recordingBlocksJoin,
   recordingPaths,
   RECORDING_CONSENT_REQUIRED,
   type CallRecordingStatus,
@@ -97,7 +97,7 @@ export async function withRecordingConsent<T>(
     if (!ask) throw new RecordingJoinRefused(RECORDING_CONSENT_ELSEWHERE_MESSAGE, RECORDING_CONSENT_REQUIRED);
     const status = await fetchRecordingStatus(company, callId);
     const view = status.recording;
-    if (recordingNeedsConsent(view)) {
+    if (recordingBlocksJoin(view)) {
       const answer = await ask(status);
       if (answer === "dismissed") throw new RecordingJoinRefused(RECORDING_DISMISSED_MESSAGE, "recording_consent_dismissed");
       if (answer !== "granted") {
