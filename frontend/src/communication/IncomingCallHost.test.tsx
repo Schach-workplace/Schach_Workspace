@@ -416,7 +416,10 @@ it('answers with this browser device and opens the call from any route', async (
   expect(screen.queryByRole('alertdialog')).toBeNull();
   expect(calls('/companies/c1/calls/call-1/token')[0][1]).toMatchObject({
     method: 'POST',
-    body: { deviceId: 'device-1' },
+    body: { deviceId: 'device-1', lifecycleReports: true },
+  });
+  expect(calls('/companies/c1/calls/call-1/answer')[0][1]).toMatchObject({
+    body: { deviceId: 'device-1', lifecycleReports: true },
   });
   // T028: the answer reservation is taken before the join token.
   const order = request.mock.calls.map(([path]) => String(path));

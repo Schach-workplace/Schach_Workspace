@@ -202,12 +202,12 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         // devices stop ringing at once; then the join token on this device.
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/answer`, {
           method: 'POST',
-          body: { deviceId },
+          body: { deviceId, lifecycleReports: true },
         });
         const value = await communicationRequest<CallConnection>(
           company,
           `/calls/${encodeURIComponent(invitation.id)}/token`,
-          { method: 'POST', body: { deviceId } },
+          { method: 'POST', body: { deviceId, lifecycleReports: true } },
         );
         if (!alive.current) return;
         handled.current.add(invitation.id);

@@ -66,8 +66,13 @@ type liveKitWebhookEvent struct {
 	} `json:"room"`
 	// Participant names the provider participant of participant_* events;
 	// its identity is the Schach grant identity (user.device.grant).
+	// SID is the provider participant session (a full reconnect with the same
+	// identity is a new session); JoinedAt/JoinedAtMs its join time.
 	Participant *struct {
-		Identity string `json:"identity"`
+		Identity   string      `json:"identity"`
+		SID        string      `json:"sid"`
+		JoinedAt   providerInt `json:"joinedAt"`
+		JoinedAtMs providerInt `json:"joinedAtMs"`
 	} `json:"participant"`
 }
 
@@ -222,6 +227,15 @@ func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (s
 	return "applied", call.ID, tx.Model(&call).Updates(updates).Error
 }
 
+// updateParticipantColumns writes bookkeeping columns without touching
+// updated_at (the age of the participant's state).
+func updateParticipantColumns(tx *gorm.DB, p CommunicationCallParticipant, columns map[string]any) error {
+	if len(columns) == 0 {
+		return nil
+	}
+	return tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).UpdateColumns(columns).Error
+}
+
 // applyLiveKitParticipant maps a participant_* event of the current room
 // generation onto the reserved device that owns the grant identity (T028.03).
 // A provider join is signaling only, never media. A provider leave is a
@@ -233,6 +247,14 @@ func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (s
 // revoked) or that belongs to another device is ignored, and so is an event
 // older than the last applied provider event of the participant. Duplicates
 // are no-ops because the transitions are idempotent.
+//
+// A leave is fenced twice, because provider event times have second
+// resolution and a full reconnect keeps the grant identity: it is ignored
+// unless it names the provider session (sid) last seen joining, and unless it
+// is strictly later (in provider seconds) than the last accepted client
+// report, which is fresher evidence that the device is connected. The
+// bookkeeping columns never touch updated_at, so a duplicate does not restart
+// the reconnect grace or the connect window.
 func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *CommunicationCall, event liveKitWebhookEvent, now time.Time) error {
 	if event.Participant == nil || event.Participant.Identity == "" || !in(event.Event, "participant_joined", "participant_left", "participant_connection_aborted") {
 		return nil
@@ -259,15 +281,40 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	if at < p.ProviderEventAt {
 		return nil // an older provider observation of this participant
 	}
+	sid := event.Participant.SID
+	columns := map[string]any{}
 	if at > p.ProviderEventAt {
 		p.ProviderEventAt = at
-		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Update("provider_event_at", at).Error; e != nil {
-			return e
-		}
+		columns["provider_event_at"] = at
 	}
 	if event.Event == "participant_joined" {
+		joined := int64(event.Participant.JoinedAtMs)
+		if joined <= 0 {
+			joined = int64(event.Participant.JoinedAt) * 1000
+		}
+		if joined < 0 {
+			joined = 0
+		}
+		// A later session replaces the current one; a late join of an older
+		// session (by its join time) does not.
+		if sid != "" && sid != p.ProviderSID && (p.ProviderSID == "" || joined == 0 || joined >= p.ProviderJoinedMs) {
+			p.ProviderSID, p.ProviderJoinedMs = sid, joined
+			columns["provider_sid"], columns["provider_joined_ms"] = sid, joined
+		}
+		if e := updateParticipantColumns(tx, p, columns); e != nil {
+			return e
+		}
 		_, e := recordSignaling(tx, &p, "", "provider", now)
 		return e
+	}
+	if e := updateParticipantColumns(tx, p, columns); e != nil {
+		return e
+	}
+	if p.ProviderSID != "" && sid != p.ProviderSID {
+		return nil // the leave of an older provider session
+	}
+	if p.ClientReportAt != nil && at <= p.ClientReportAt.Unix() {
+		return nil // the client reported since: it is the fresher evidence
 	}
 	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)
 	if e != nil || !moved {

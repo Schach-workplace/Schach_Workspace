@@ -21,8 +21,13 @@ ALTER TABLE communication_calls ADD CONSTRAINT communication_calls_lifecycle_ver
 -- answer reservation: exactly one device of a person owns the call at a time.
 -- signaling_at, media_active_at and first_audio_at/first_video_at are separate
 -- observations of the current reservation (T028.03). report_seq fences
--- duplicate and out-of-order client reports; provider_event_at (provider event
--- time, unix seconds) fences late provider participant events.
+-- duplicate and out-of-order client reports; client_report_at is the time of
+-- the last accepted client report. provider_event_at (provider event time,
+-- unix seconds) orders provider participant events; provider_sid is the
+-- provider participant session last seen joining (provider_joined_ms its join
+-- time), so a late leave of an older session cannot cut the current one.
+-- lifecycle_reports: the reserving client declared that it sends lifecycle
+-- reports (clients older than T028 do not, and are left to the provider).
 CREATE TABLE communication_call_participants (
  call_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,
@@ -35,6 +40,10 @@ CREATE TABLE communication_call_participants (
  reservation_epoch bigint NOT NULL DEFAULT 0 CHECK (reservation_epoch >= 0),
  report_seq bigint NOT NULL DEFAULT 0 CHECK (report_seq >= 0),
  provider_event_at bigint NOT NULL DEFAULT 0 CHECK (provider_event_at >= 0),
+ provider_sid varchar(80) NOT NULL DEFAULT '',
+ provider_joined_ms bigint NOT NULL DEFAULT 0 CHECK (provider_joined_ms >= 0),
+ client_report_at timestamptz,
+ lifecycle_reports boolean NOT NULL DEFAULT false,
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  reserved_at timestamptz,
  signaling_at timestamptz,
@@ -68,3 +77,8 @@ CREATE TABLE communication_call_participant_events (
  FOREIGN KEY (company_id, call_id) REFERENCES communication_calls(company_id, id) ON DELETE CASCADE
 );
 CREATE INDEX communication_call_participant_events_call ON communication_call_participant_events(call_id, created_at, id);
+-- The participant expiry sweeper (T028.04) records its failures under its own
+-- job key. The job CHECK of communication_job_failures (migration 70) is
+-- replaced NOT VALID: no scan under the table lock, existing rows are valid.
+ALTER TABLE communication_job_failures DROP CONSTRAINT IF EXISTS communication_job_failures_job_check;
+ALTER TABLE communication_job_failures ADD CONSTRAINT communication_job_failures_job_check CHECK (job IN ('missed_calls','call_occupancy','media_cleanup','participant_expiry')) NOT VALID;

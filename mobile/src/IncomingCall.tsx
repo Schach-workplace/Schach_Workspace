@@ -122,7 +122,7 @@ function IncomingCallHost() {
       if (answer) {
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then join on this device.
-        await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device });
+        await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
         const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind);
         if (alive.current) w.setCall(connection);
       } else {

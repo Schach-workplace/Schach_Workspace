@@ -156,7 +156,13 @@ export function registerCallLifecycleCases(
     const room = fakeRoom("connected");
     const unbind = bindCallLifecycleRoom(room, reporter, 5);
     await wait(30);
-    expect(events()).toEqual(["1:media_active:"]);
+    expect(events()).toEqual(["1:media_active:listen_only"]);
+    // Real media later is reported again (the server clears listen_only);
+    // repeats of either are still dropped.
+    room.emit("localTrackPublished");
+    room.emit("trackSubscribed", { kind: "video" });
+    await reporter.report("first_video");
+    expect(events()).toEqual(["1:media_active:listen_only", "2:media_active:", "3:first_video:"]);
     unbind();
     const second = recorder();
     const other = fakeRoom();

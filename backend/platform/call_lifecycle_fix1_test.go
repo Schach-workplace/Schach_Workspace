@@ -10,15 +10,26 @@ import (
 )
 
 // providerEvent is a signed-ready LiveKit participant event for one grant
-// identity with an explicit provider time (unix seconds).
+// identity with an explicit provider time (unix seconds), in one provider
+// session per grant.
 func (f *lifecycleFixture) providerEvent(t *testing.T, event, id, identity string, at int64, participants int) []byte {
+	t.Helper()
+	return f.providerSessionEvent(t, event, id, identity, "PA_"+identity, 0, at, participants)
+}
+
+// providerSessionEvent names the provider session (sid) and its join time.
+func (f *lifecycleFixture) providerSessionEvent(t *testing.T, event, id, identity, sid string, joinedMs, at int64, participants int) []byte {
 	t.Helper()
 	var payload map[string]any
 	if e := json.Unmarshal(liveKitEvent(event, id, f.load(t).Room, "RM_1", 1000, participants), &payload); e != nil {
 		t.Fatal(e)
 	}
 	payload["createdAt"] = fmt.Sprint(at)
-	payload["participant"] = map[string]any{"identity": identity, "sid": "PA_" + id}
+	participant := map[string]any{"identity": identity, "sid": sid}
+	if joinedMs > 0 {
+		participant["joinedAtMs"] = fmt.Sprint(joinedMs)
+	}
+	payload["participant"] = participant
 	body, _ := json.Marshal(payload)
 	return body
 }

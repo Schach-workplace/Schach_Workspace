@@ -186,7 +186,7 @@ it("takes the answer reservation for this device before joining (T028)", async (
   await press("Answer voice call");
   const answer = state.requests.indexOf("/companies/company/calls/call-1/answer");
   expect(answer).toBeGreaterThanOrEqual(0);
-  expect(state.bodies[answer]).toEqual({ deviceId: "device" });
+  expect(state.bodies[answer]).toEqual({ deviceId: "device", lifecycleReports: true });
   expect(state.requests.indexOf("native-join")).toBeGreaterThan(answer);
   expect(calls).toHaveLength(1);
 });

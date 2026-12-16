@@ -134,7 +134,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var input struct {
-		DeviceID string `json:"deviceId"`
+		DeviceID         string `json:"deviceId"`
+		LifecycleReports bool   `json:"lifecycleReports"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -162,7 +163,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
-		p, kind, e := reserveCallParticipant(tx, a, &call, device, time.Now().UTC())
+		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
 		if e != nil {
 			return e
 		}

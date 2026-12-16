@@ -53,9 +53,14 @@ const (
 	// counts as present, this long; then the sweeper marks it left.
 	callReconnectGrace = 30 * time.Second
 	// callParticipantHistoryCap bounds the history rows of one person in one
-	// call: past it, repeated media/reconnect flips are no longer recorded
-	// (reservations and terminal changes always are).
-	callParticipantHistoryCap = 64
+	// call: past it, repeated media/reconnect flips are no longer recorded.
+	// Reservations and terminal changes are still recorded, but the history
+	// never holds more than callParticipantHistoryMax rows: past it the oldest
+	// rows after the first callParticipantHistoryHead are dropped, so the
+	// history keeps how the person first joined and the most recent changes.
+	callParticipantHistoryCap  = 64
+	callParticipantHistoryMax  = 96
+	callParticipantHistoryHead = 16
 )
 
 // callPhaseTransitions is the call state machine (02_ARCHITECTURE "Call/meeting
@@ -86,7 +91,9 @@ var participantTransitions = map[string][]string{
 var liveParticipantStates = []string{participantAccepted, participantAdmitted, participantConnecting, participantMediaActive, participantReconnecting}
 
 // Fixed reason classes a client may report; never free text.
-var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended"}
+// listen_only marks a media_active of a device that publishes nothing and has
+// not (yet) received a remote track: connected for LISTEN_ONLY_MEDIA_MS.
+var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended", "listen_only"}
 
 func callPhaseTransitionAllowed(from, to string) bool { return in(to, callPhaseTransitions[from]...) }
 func participantTransitionAllowed(from, to string) bool {
@@ -139,6 +146,9 @@ type CommunicationCallParticipant struct {
 	ReservationEpoch int64  `gorm:"not null;default:0"`
 	ReportSeq        int64  `gorm:"not null;default:0"`
 	ProviderEventAt  int64  `gorm:"not null;default:0"`
+	ProviderSID      string `gorm:"column:provider_sid;size:80;not null;default:''"`
+	ProviderJoinedMs int64  `gorm:"not null;default:0"`
+	LifecycleReports bool   `gorm:"not null;default:false"`
 	Version          int64  `gorm:"not null;default:1"`
 	ReservedAt       *time.Time
 	SignalingAt      *time.Time
@@ -146,6 +156,7 @@ type CommunicationCallParticipant struct {
 	FirstAudioAt     *time.Time
 	FirstVideoAt     *time.Time
 	LeftAt           *time.Time
+	ClientReportAt   *time.Time
 	CreatedAt        time.Time `gorm:"not null"`
 	UpdatedAt        time.Time `gorm:"not null"`
 }
@@ -179,15 +190,28 @@ func staleReservation() error {
 
 // participantHistory appends one history row. Past callParticipantHistoryCap
 // rows for the person in the call, only reservations and terminal changes are
-// still recorded, so a flapping network cannot grow the table without bound.
+// still recorded, and past callParticipantHistoryMax those replace the oldest
+// rows after the first callParticipantHistoryHead. A flapping network or
+// repeated answer/leave cycles cannot grow the table without bound.
 func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from, reason, source string, now time.Time) error {
+	var n int64
+	if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Count(&n).Error; e != nil {
+		return e
+	}
 	if !in(event, "accepted", participantLeft, participantDeclined, participantMissed, participantKicked) {
-		var n int64
-		if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Count(&n).Error; e != nil {
-			return e
-		}
 		if n >= callParticipantHistoryCap {
 			return nil
+		}
+	} else if n >= callParticipantHistoryMax {
+		var drop []string
+		if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).
+			Order("created_at, id").Offset(callParticipantHistoryHead).Limit(int(n-callParticipantHistoryMax+1)).Pluck("id", &drop).Error; e != nil {
+			return e
+		}
+		if len(drop) > 0 {
+			if e := tx.Where("id IN ?", drop).Delete(&CommunicationCallParticipantEvent{}).Error; e != nil {
+				return e
+			}
 		}
 	}
 	return tx.Create(&CommunicationCallParticipantEvent{ID: newID("cpe"), CompanyID: p.CompanyID, CallID: p.CallID, UserID: p.UserID, DeviceID: p.DeviceID,
@@ -228,9 +252,11 @@ func moveParticipant(tx *gorm.DB, p *CommunicationCallParticipant, to, event, re
 // participantPresent: the person is in, or is joining, the call. Every
 // transient state is bounded: accepted and connecting count only inside the
 // connect window, reconnecting only inside the reconnect grace (measured from
-// the last state change). A connecting device that never sent a report (a
-// client older than T028) is left to the provider occupancy reconciliation,
-// which sees whether it is really in the room.
+// the last state change). A connecting device whose client never declared
+// lifecycle reports (a client older than T028: no lifecycleReports flag on
+// /answer or /token, and no report) is left to the provider occupancy
+// reconciliation, which sees whether it is really in the room. A client that
+// declared reports and then crashed before its first one is bounded.
 func participantPresent(p CommunicationCallParticipant, now time.Time) bool {
 	switch p.State {
 	case participantMediaActive, participantAdmitted:
@@ -238,7 +264,7 @@ func participantPresent(p CommunicationCallParticipant, now time.Time) bool {
 	case participantReconnecting:
 		return now.Sub(p.UpdatedAt) < callReconnectGrace
 	case participantConnecting:
-		return p.ReportSeq == 0 || now.Sub(p.UpdatedAt) < callConnectWindow
+		return !participantReports(p) || now.Sub(p.UpdatedAt) < callConnectWindow
 	case participantAccepted:
 		return p.DeviceID != "" && p.ReservedAt != nil && now.Sub(*p.ReservedAt) < callConnectWindow
 	}
@@ -251,10 +277,17 @@ func participantExpiry(p CommunicationCallParticipant, now time.Time) string {
 	switch {
 	case p.State == participantReconnecting && now.Sub(p.UpdatedAt) >= callReconnectGrace:
 		return "reconnect_timeout"
-	case p.State == participantConnecting && p.ReportSeq > 0 && now.Sub(p.UpdatedAt) >= callConnectWindow:
+	case p.State == participantConnecting && participantReports(p) && now.Sub(p.UpdatedAt) >= callConnectWindow:
 		return "connect_timeout"
 	}
 	return ""
+}
+
+// participantReports: the reserving client sends lifecycle reports (it said so
+// on /answer or /token, or it has sent one), so its connecting state is
+// bounded by the connect window.
+func participantReports(p CommunicationCallParticipant) bool {
+	return p.LifecycleReports || p.ReportSeq > 0
 }
 
 // reservationHeld reports whether another device's reservation still binds
@@ -444,7 +477,10 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 // answered_elsewhere. It returns the event kind to append for the answering
 // person only ("" for none): call_invitation_changed, so that person's other
 // devices stop ringing. The room hears nothing until the call is active.
-func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *CommunicationCall, device CommunicationDevice, now time.Time) (*CommunicationCallParticipant, string, error) {
+//
+// reports is the client's lifecycleReports declaration (T028 clients send it):
+// the reservation then bounds its connecting state even before a report.
+func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *CommunicationCall, device CommunicationDevice, reports bool, now time.Time) (*CommunicationCallParticipant, string, error) {
 	phase := callPhase(*call)
 	if call.State != "active" || callPhaseTerminal(phase) {
 		return nil, "", callEnded()
@@ -459,10 +495,19 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	}
 	live := found && in(p.State, liveParticipantStates...)
 	if live && p.DeviceID == device.ID && p.ReservationEpoch == a.Epoch {
-		// The same device again (retry, refreshed token): idempotent.
+		// The same device again (retry, refreshed token): idempotent. These
+		// are bookkeeping columns: updated_at (the state's age) stays.
+		columns := map[string]any{}
 		if p.State == participantAccepted {
 			p.ReservedAt = &now
-			if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Update("reserved_at", now).Error; e != nil {
+			columns["reserved_at"] = now
+		}
+		if reports && !p.LifecycleReports {
+			p.LifecycleReports = true
+			columns["lifecycle_reports"] = true
+		}
+		if len(columns) > 0 {
+			if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).UpdateColumns(columns).Error; e != nil {
 				return nil, "", e
 			}
 		}
@@ -514,6 +559,7 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	}
 	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
 	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
+	p.LifecycleReports, p.ClientReportAt, p.ProviderEventAt, p.ProviderSID, p.ProviderJoinedMs = reports, nil, 0, "", 0
 	p.UpdatedAt = now
 	if found {
 		p.Version++
@@ -584,7 +630,7 @@ func recordSignaling(tx *gorm.DB, p *CommunicationCallParticipant, reason, sourc
 	}
 	if p.SignalingAt == nil && in(p.State, liveParticipantStates...) {
 		p.SignalingAt = &now
-		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Update("signaling_at", now).Error; e != nil {
+		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).UpdateColumn("signaling_at", now).Error; e != nil {
 			return false, e
 		}
 		return true, participantHistory(tx, *p, "signaling", p.State, reason, source, now)
@@ -639,7 +685,8 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var input struct {
-		DeviceID string `json:"deviceId"`
+		DeviceID         string `json:"deviceId"`
+		LifecycleReports bool   `json:"lifecycleReports"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -657,7 +704,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		now := time.Now().UTC()
-		p, kind, e := reserveCallParticipant(tx, a, &call, device, now)
+		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
 		if e != nil {
 			return e
 		}
@@ -723,11 +770,13 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 			duplicate = true
 			return nil
 		}
-		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", call.ID, a.UserID).Update("report_seq", input.Seq).Error; e != nil {
+		// Bookkeeping only: updated_at (the age of the state) is not touched.
+		now := time.Now().UTC()
+		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", call.ID, a.UserID).
+			UpdateColumns(map[string]any{"report_seq": input.Seq, "client_report_at": now}).Error; e != nil {
 			return e
 		}
-		participant.ReportSeq = input.Seq
-		now := time.Now().UTC()
+		participant.ReportSeq, participant.ClientReportAt = input.Seq, &now
 		applied, e := applyParticipantReport(tx, &participant, input.Event, input.Reason, now)
 		if e != nil {
 			return e
@@ -753,6 +802,10 @@ func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event,
 	case "signaling":
 		return recordSignaling(tx, p, reason, "client", now)
 	case "media_active":
+		if p.State == participantMediaActive && p.Reason == "listen_only" && reason != "listen_only" {
+			// Listen-only media became real media (a track flowed).
+			return true, upgradeListenOnly(tx, p, "media_active", reason, now)
+		}
 		return moveParticipant(tx, p, participantMediaActive, "", reason, "client", now)
 	case "first_audio", "first_video":
 		if p.State != participantMediaActive {
@@ -769,6 +822,9 @@ func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event,
 			return false, nil
 		}
 		*field = &now
+		if p.Reason == "listen_only" {
+			p.Reason = ""
+		}
 		if e := tx.Save(p).Error; e != nil {
 			return false, e
 		}
@@ -779,6 +835,19 @@ func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event,
 		return moveParticipant(tx, p, participantLeft, "", reason, "client", now)
 	}
 	return false, nil
+}
+
+// upgradeListenOnly clears the listen_only reason of a media_active device
+// once real media flows, so the call and its statistics can tell the two
+// apart (T028.03).
+func upgradeListenOnly(tx *gorm.DB, p *CommunicationCallParticipant, event, reason string, now time.Time) error {
+	p.Reason = reason
+	p.Version++
+	if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).
+		UpdateColumns(map[string]any{"reason": p.Reason, "version": p.Version}).Error; e != nil {
+		return e
+	}
+	return participantHistory(tx, *p, event, p.State, reason, "client", now)
 }
 
 // getCall returns the canonical call state and its participants to a person

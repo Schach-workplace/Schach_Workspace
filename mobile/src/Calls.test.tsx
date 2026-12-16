@@ -779,7 +779,7 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   const connection = await connectNativeCall("c", "device-7", "call-1", "audio", true);
   expect(connection.deviceId).toBe("device-7");
   const token = env.requests.find((r) => r.path.endsWith("/token"));
-  expect(token?.body).toEqual({ deviceId: "device-7" });
+  expect(token?.body).toEqual({ deviceId: "device-7", lifecycleReports: true });
 });
 
 it("reports media_active for a listen-only device that only receives (T028 fix 1)", async () => {
@@ -825,5 +825,5 @@ it("reports media_active once connected when nothing is published or received (T
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1);
   });
-  expect(reports().map((b: any) => `${b.seq}:${b.event}`)).toEqual(["1:media_active"]);
+  expect(reports().map((b: any) => `${b.seq}:${b.event}:${b.reason}`)).toEqual(["1:media_active:listen_only"]);
 });

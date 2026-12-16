@@ -31,7 +31,9 @@ export type ParticipantReportReason =
   | "app_closed"
   | "error"
   | "permission_denied"
-  | "call_ended";
+  | "call_ended"
+  /** media_active of a device that publishes and receives nothing yet. */
+  | "listen_only";
 
 /** Error codes meaning this device can no longer act on the call. */
 export const CALL_GONE_CODES: readonly string[] = [
@@ -117,6 +119,7 @@ export function createCallReporter(
   let seq = 0;
   let closed = false;
   let state: ParticipantReportEvent | undefined;
+  let stateReason: ParticipantReportReason = "";
   const firsts = new Set<ParticipantReportEvent>();
   let chain: Promise<void> = Promise.resolve();
   const deliver = async (body: CallReportBody, options: CallReportOptions) => {
@@ -141,10 +144,13 @@ export function createCallReporter(
       if (event === "first_audio" || event === "first_video") {
         if (firsts.has(event)) return chain;
         firsts.add(event);
-      } else if (event === state) {
+      } else if (event === state && !(event === "media_active" && stateReason === "listen_only" && reason !== "listen_only")) {
+        // Repeats are dropped; a listen-only device that now has real media
+        // reports media_active again, so the server can tell them apart.
         return chain;
       } else {
         state = event;
+        stateReason = reason;
       }
       if (event === "left") closed = true;
       const body: CallReportBody = { ...reservation, seq: ++seq, event, reason };
@@ -201,7 +207,8 @@ export interface CallLifecycleRoom {
 /**
  * A device that publishes nothing (listen-only, microphone denied) still
  * takes part once connected: after this delay without any media report it
- * reports media_active, so the call can become active and the reservation is
+ * reports media_active with reason listen_only (real media later reports
+ * media_active again without it), so the call can become active and the reservation is
  * not taken over while the person listens.
  */
 export const LISTEN_ONLY_MEDIA_MS = 3000;
@@ -227,7 +234,7 @@ export function bindCallLifecycleRoom(
     clear();
     timer = setTimeout(() => {
       timer = undefined;
-      if (reporter.state === undefined || reporter.state === "signaling") void reporter.report("media_active");
+      if (reporter.state === undefined || reporter.state === "signaling") void reporter.report("media_active", "listen_only");
     }, listenOnlyMs);
   };
   const published = () => void reporter.report("media_active");

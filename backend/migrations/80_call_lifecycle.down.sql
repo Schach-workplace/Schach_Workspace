@@ -1,3 +1,6 @@
+DELETE FROM communication_job_failures WHERE job = 'participant_expiry';
+ALTER TABLE communication_job_failures DROP CONSTRAINT IF EXISTS communication_job_failures_job_check;
+ALTER TABLE communication_job_failures ADD CONSTRAINT communication_job_failures_job_check CHECK (job IN ('missed_calls','call_occupancy','media_cleanup')) NOT VALID;
 DROP TABLE communication_call_participant_events;
 DROP TABLE communication_call_participants;
 ALTER TABLE communication_calls DROP CONSTRAINT IF EXISTS communication_calls_lifecycle_version_check;

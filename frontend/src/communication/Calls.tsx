@@ -163,9 +163,11 @@ export default function Calls({
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
-    // The token takes this device's answer reservation (T028).
+    // The token takes this device's answer reservation (T028); this client
+    // sends lifecycle reports, so the server bounds its connecting state.
     const result = await command<CallConnection>(`/calls/${id}/token`, {
       deviceId,
+      lifecycleReports: true,
     });
     if (alive.current) setConnection({ ...result, deviceId });
   }

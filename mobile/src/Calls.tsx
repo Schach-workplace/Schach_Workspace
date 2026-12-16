@@ -168,7 +168,7 @@ export async function connectNativeCall(
   };
   try {
     const connection = await client.request<CallConnection>(
-      `/companies/${company}/calls/${id}/token`, "POST", { deviceId },
+      `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
     );
     if (connection.call.kind !== kind) await requestCallPermissions(connection.call.kind);
     check();

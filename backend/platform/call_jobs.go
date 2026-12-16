@@ -340,13 +340,16 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 // the call is settled; when nobody is present any more it ends through
 // finishCall (last_leave, or caller_left before any answer). It runs in the
 // "call outcomes" worker job next to RunMissedCalls; failures are recorded
-// per call under the same job. A device that never reported (older client)
-// is left to RunCallOccupancy, which asks the provider.
+// per call under its own job key (participant_expiry) and cleared when the
+// call is swept, so a transient failure neither dead-letters the call for
+// RunMissedCalls nor outlives its cause. A device whose client never declared
+// lifecycle reports (older client) is left to RunCallOccupancy, which asks
+// the provider.
 func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (int, error) {
 	now = now.UTC()
-	failed, failedArgs := jobFailureFilter(jobMissedCalls, "communication_calls", now)
-	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND p.report_seq>0 AND p.updated_at<?)))"
-	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, now.Add(-callConnectWindow)}, failedArgs...)
+	failed, failedArgs := jobFailureFilter(jobParticipantExpiry, "communication_calls", now)
+	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND (p.report_seq>0 OR p.lifecycle_reports=?) AND p.updated_at<?)))"
+	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow)}, failedArgs...)
 	rows := []CommunicationCall{}
 	if e := s.db.WithContext(ctx).Where("state=? AND "+expired+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
@@ -402,10 +405,13 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 		cancel()
 		if e != nil {
 			failures = append(failures, e)
-			if r := s.recordJobFailure(ctx, jobMissedCalls, row.ID, row.CompanyID, e, now); r != nil {
+			if r := s.recordJobFailure(ctx, jobParticipantExpiry, row.ID, row.CompanyID, e, now); r != nil {
 				failures = append(failures, r)
 			}
 			continue
+		}
+		if e := s.clearJobFailure(ctx, jobParticipantExpiry, row.ID); e != nil {
+			failures = append(failures, e)
 		}
 		count += moved
 	}
