@@ -207,7 +207,7 @@ func meetingOccurrenceHostAvailable(tx *gorm.DB, m ConnectMeeting, occurrenceID 
 		return false, e
 	}
 	if c.HostID != "" && c.HostID != m.OrganizerID {
-		if ok, e := meetingUserCanHost(tx, m.CompanyID, m.ConversationID, c.HostID); e != nil || ok {
+		if ok, e := meetingHostPresent(tx, m, occurrenceID, c.HostID); e != nil || ok {
 			return ok, e
 		}
 	}
@@ -1051,6 +1051,9 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 		if t.role == meetingRoleCohost {
 			return nil
 		}
+		if e := x.requirePresent(p); e != nil {
+			return e
+		}
 		p.Role, p.RoleEpoch = meetingRoleCohost, t.scope.Epoch
 		// A co-host is not held by the audio lock.
 		p.UnmuteAllowed = true
@@ -1059,8 +1062,9 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 			return nil
 		}
 		p.Role, p.RoleEpoch = meetingRoleParticipant, 0
-		// Held by the audio lock again, like every participant.
-		p.UnmuteAllowed = !x.c.AudioLocked
+		// No exception to the audio lock any more: whether they may unmute
+		// follows the meeting's lock, now and when it changes later.
+		p.UnmuteAllowed = false
 	}
 	if e := x.save(&p); e != nil {
 		return e
@@ -1076,25 +1080,44 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 	return x.notify(action, t.id)
 }
 
+// requirePresent: while the call runs, a role goes only to someone in it (a
+// live call grant, which a person who left, was never admitted or never
+// joined does not hold). Before the call starts nobody is present, so the
+// host may still prepare roles.
+func (x *moderation) requirePresent(p ConnectMeetingParticipant) error {
+	if x.call.ID == "" {
+		return nil
+	}
+	live, e := x.identities(p)
+	if e != nil {
+		return e
+	}
+	if len(live) == 0 {
+		return &apiError{422, "participant_not_present", "This person is not in the meeting. Give them a role once they have joined.", nil}
+	}
+	return nil
+}
+
 func (x *moderation) transferHost(t moderationTarget) error {
 	if t.scope == nil || t.scope.previewOnly() || !t.scope.can(roomCall) {
 		return &apiError{422, "participant_ineligible", "This person cannot host calls in this room.", nil}
-	}
-	if target, e := readParticipant(x.tx, x.a.CompanyID, x.o.ID, t.id, true); e != nil {
-		return e
-	} else if target.Removed {
-		return removedTargetError()
-	}
-	previous := meetingHostOf(x.m, x.c)
-	if e := x.touchControls(map[string]any{"host_id": t.id}); e != nil {
-		return e
 	}
 	p, e := x.participant(principalMember, t.id)
 	if e != nil {
 		return e
 	}
+	if p.Removed {
+		return removedTargetError()
+	}
+	if e := x.requirePresent(p); e != nil {
+		return e
+	}
+	previous := meetingHostOf(x.m, x.c)
+	if e := x.touchControls(map[string]any{"host_id": t.id}); e != nil {
+		return e
+	}
 	if p.Role == meetingRoleCohost {
-		p.Role, p.RoleEpoch = meetingRoleParticipant, 0
+		p.Role, p.RoleEpoch, p.UnmuteAllowed = meetingRoleParticipant, 0, false
 		if e := x.save(&p); e != nil {
 			return e
 		}
@@ -1131,7 +1154,7 @@ func (x *moderation) claimHost() error {
 		return e
 	}
 	if p.Role == meetingRoleCohost {
-		p.Role, p.RoleEpoch = meetingRoleParticipant, 0
+		p.Role, p.RoleEpoch, p.UnmuteAllowed = meetingRoleParticipant, 0, false
 		if e := x.save(&p); e != nil {
 			return e
 		}

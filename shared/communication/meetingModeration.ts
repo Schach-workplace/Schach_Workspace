@@ -298,6 +298,10 @@ export function moderationErrorText(code: string | undefined, fallback: string):
   switch (code) {
     case "host_only":
       return "Only the host can do this.";
+    case "participant_not_present":
+      return "This person is not in the meeting. Give them a role once they have joined.";
+    case "participant_removed":
+      return "This person was removed from the meeting. Let them back in first.";
     case "moderator_only":
       return "Only the host or a co-host can do this.";
     case "target_is_host":

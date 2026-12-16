@@ -152,7 +152,9 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 	count := 0
 	var failures []error
 	for _, op := range ops {
-		if ctx.Err() != nil {
+		// Stop before the lease could end during an apply: another worker
+		// might then apply a newer revision first and this one overwrite it.
+		if ctx.Err() != nil || time.Now().Add(communicationCallJobDeadline).After(until) {
 			break
 		}
 		item, cancel := context.WithTimeout(ctx, communicationCallJobDeadline)
@@ -182,6 +184,13 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 			continue
 		}
 		count++
+	}
+	// Claimed but not reached: due again at once, not when the lease ends.
+	finish, done := workerFinishContext(ctx)
+	defer done()
+	if e := s.db.WithContext(finish).Model(&ConnectMeetingProviderOp{}).Where("lease_token=?", token).
+		Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("CASE WHEN attempts>0 THEN attempts-1 ELSE 0 END")}).Error; e != nil {
+		failures = append(failures, e)
 	}
 	return count, errors.Join(failures...)
 }
