@@ -203,6 +203,18 @@ See the task report for the exact commands. Machine: one Windows developer machi
   - `callReconnect.test.ts`: the shared cases;
   - `Calls.test.tsx`: renew on the same reservation; quiet `handed_off`; Move call here through `/handoff`.
 
+### Fix round 1 (at `59f815b`)
+
+- **Go full suite on SQLite:** vet is clean. Everything passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg); `platform` took 1943.9 s.
+- **Matrix on SQLite:** `--- PASS (252.45s)`, 52 rows, 0 `UNEXPECTED`, 19 allow / 33 deny agreement.
+- **PostgreSQL 18** (disposable `t033-pg` on `t033-net`, both removed afterwards):
+  - all 17 T033 tests pass, including the handoff-vs-handoff and renewal-vs-handoff races;
+  - also passing: `TestMigration90MirrorsAndCoversModels`, `TestCallLifecycleMigration80DownUp` (90 down → 80 down/up → 90 up), `TestAnswerReservationExactlyOneDeviceWins`, `TestReservationFenceAndStaleTakeover`;
+  - the matrix passes: `(1272.80s)`, 0 `UNEXPECTED`.
+- **Upgrade runner:** `TestNativeVersionedUpgradeRunner` fails on this branch with `noncontiguous migration version 80`. This is pre-existing on the early-start base (77 → 80 → 83 before T033's 90). With gap-free numbering (80→78, 83→79, 90→80, in a throwaway copy) it passes on PostgreSQL in 7.10 s.
+- **Web:** tsc is clean; vitest: 148 files, 1036 tests.
+- **Mobile:** tsc is clean; vitest: 129 files, 1120 tests.
+
 ## Pending lab evidence (not done, not claimed)
 
 - **QA-033-01 on real hardware.** A two-way audio call on a phone, Wi-Fi switched to mobile data, then transfer to web. Confirm:
