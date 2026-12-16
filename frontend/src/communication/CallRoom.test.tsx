@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 
 let remote: unknown[] = [];
+// T029: the props LiveKitRoom was last rendered with.
+let roomProps: Record<string, any> = {};
 // A minimal room event emitter for the T028 lifecycle reporter.
 const room = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -26,9 +28,10 @@ const room = vi.hoisted(() => {
   };
 });
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children, onConnected }: { children: unknown; onConnected?: () => void }) => {
-    useEffect(() => onConnected?.(), []);
-    return children;
+  LiveKitRoom: (props: { children: unknown; onConnected?: () => void }) => {
+    roomProps = props;
+    useEffect(() => props.onConnected?.(), []);
+    return props.children;
   },
   GridLayout: () => null,
   ParticipantTile: () => null,
@@ -107,6 +110,9 @@ it('stops calling it a cancel once someone has joined, even after they leave', a
   };
   const { rerender } = render(<CallRoom {...props} />);
   await screen.findByRole('button', { name: 'End call for everyone' });
+  // T029: connected only once remote media arrives (QA-029-02).
+  expect(screen.getByRole('status').textContent).toBe('Connecting…');
+  act(() => room.emit('trackSubscribed', { kind: 'audio' }, { kind: 'audio' }));
   expect(screen.getByRole('status').textContent).toBe('Connected');
   remote = [];
   rerender(<CallRoom {...props} name="Alice again" />);
@@ -124,7 +130,9 @@ it('never shows ringing to someone who joined another person’s call', async ()
       endCall={async () => ({})}
     />,
   );
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Connected'));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Connecting…'));
+  act(() => room.emit('trackSubscribed', { kind: 'audio' }, { kind: 'audio' }));
+  expect(screen.getByRole('status').textContent).toBe('Connected');
   expect(screen.queryByRole('button', { name: /Cancel call|End call/ })).toBeNull();
 });
 
@@ -187,4 +195,74 @@ it('does not report without a reservation (older server)', async () => {
   act(() => room.emit('localTrackPublished'));
   fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
   expect(report).not.toHaveBeenCalled();
+});
+
+// T029.01/.03: the grant's ICE routes and the adaptive, audio-first room setup.
+it('joins audio first with adaptive stream, dynacast and the grant ICE routes', () => {
+  const rtc = {
+    iceServers: [{ urls: ['turns:turn.example.test:443?transport=tcp'], username: '1:grant_x', credential: 'c' }],
+    iceTransportPolicy: 'relay',
+  };
+  render(
+    <CallRoom
+      connection={{ ...connection, call: { ...call, kind: 'video' }, rtc }}
+      name="Alice"
+      userId="carol"
+      onClose={() => {}}
+      endCall={async () => ({})}
+    />,
+  );
+  expect(roomProps.video).toBe(false);
+  expect(roomProps.audio).toBe(true);
+  expect(roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: true, publishDefaults: { simulcast: true } });
+  expect(roomProps.connectOptions.rtcConfig).toEqual({ iceServers: rtc.iceServers, iceTransportPolicy: 'relay' });
+});
+
+it('keeps LiveKit ICE servers when the grant carries none (older server)', () => {
+  render(<CallRoom connection={connection} name="Alice" userId="carol" onClose={() => {}} endCall={async () => ({})} />);
+  expect(roomProps.connectOptions.rtcConfig).toBeUndefined();
+  expect(roomProps.options.publishDefaults.simulcast).toBe(false);
+});
+
+it('shows the prejoin audio-only notice', () => {
+  render(
+    <CallRoom
+      connection={{ ...connection, prejoin: { audioOnly: true, warning: 'No camera was found, so you joined with audio only.' } }}
+      name="Alice"
+      userId="carol"
+      onClose={() => {}}
+      endCall={async () => ({})}
+    />,
+  );
+  expect(screen.getByText('No camera was found, so you joined with audio only.')).toBeTruthy();
+});
+
+// QA-029-02: a media path that never connects is an actionable failure, is
+// reported as connectivity_failed and never reads as connected.
+it('turns a connection failure into an actionable message and keeps it on screen', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev', participant: { reservationId: 'rsv' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={async () => ({})}
+      report={report}
+    />,
+  );
+  act(() =>
+    roomProps.onError(Object.assign(new Error('could not establish pc connection'), { name: 'ConnectionError' })),
+  );
+  expect((await screen.findByRole('alert')).textContent).toMatch(/network seems to block calls/);
+  expect(screen.getByRole('status').textContent).toBe('Could not connect');
+  await waitFor(() =>
+    expect(report).toHaveBeenCalledWith('call', expect.objectContaining({ event: 'left', reason: 'connectivity_failed' })),
+  );
+  act(() => roomProps.onDisconnected());
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  expect(onClose).toHaveBeenCalled();
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(1);
 });

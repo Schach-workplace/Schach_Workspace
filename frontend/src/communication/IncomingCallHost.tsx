@@ -11,6 +11,7 @@ import type { CallConnection, CallReport, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
+import { webPrejoin } from './callPrejoin';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
@@ -197,6 +198,10 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     setFailure(undefined);
     try {
       if (answer) {
+        // T029.02: a blocked microphone or no network fails here, before the
+        // answer reservation stops the person's other devices ringing.
+        const check = await webPrejoin(invitation.kind);
+        if (!check.ok) throw new Error(check.blocking);
         const deviceId = await registerWebDevice(userId);
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then the join token on this device.
@@ -213,7 +218,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
         setConnection({
-          value: { ...value, deviceId },
+          value: { ...value, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } },
           name: invitation.conversationName || invitation.callerName,
         });
       } else {

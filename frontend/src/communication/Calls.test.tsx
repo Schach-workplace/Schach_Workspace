@@ -83,3 +83,31 @@ it('opens video on a dedicated screen and lets guests leave without ending the c
   expect(screen.queryByRole('dialog', { name: 'Video call' })).toBeNull();
   expect(command.mock.calls.some(([path]) => path.endsWith('/end'))).toBe(false);
 });
+
+// T029.02: the prejoin check runs before the join token takes the reservation.
+it('does not request a join token when the prejoin check blocks', async () => {
+  const call = { id: 'call', kind: 'video', version: 1, state: 'active' };
+  const command = vi.fn(async (_path: string) => ({ calls: [call] }));
+  const prejoin = vi.fn().mockResolvedValue({
+    ok: false,
+    blocking: 'Microphone access is off for Workspace.',
+    audioOnly: false,
+    warning: '',
+  });
+  render(<Calls conversation="private" command={command as never} prejoin={prejoin} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join video call' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Microphone access is off for Workspace.');
+  expect(prejoin).toHaveBeenCalledWith('video');
+  expect(command.mock.calls.some(([path]) => path.endsWith('/token'))).toBe(false);
+});
+
+it('joins audio-only with the prejoin notice when the camera is unavailable', async () => {
+  const call = { id: 'call', kind: 'video', version: 1, state: 'active' };
+  const command = vi.fn(async (path: string) =>
+    path.endsWith('/token') ? { token: 'test', url: 'ws://localhost', call, canEnd: false } : { calls: [call] },
+  );
+  const prejoin = vi.fn().mockResolvedValue({ ok: true, blocking: '', audioOnly: true, warning: 'No camera was found, so you joined with audio only.' });
+  render(<Calls conversation="private" command={command as never} prejoin={prejoin} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join video call' }));
+  expect(await screen.findByText('No camera was found, so you joined with audio only.')).toBeTruthy();
+});

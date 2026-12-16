@@ -24,6 +24,9 @@ import {
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+import { callStatusLabel } from '../../../shared/communication/callMedia';
+import type { CallMediaSession, CallMediaState } from '../../../shared/communication/callMediaSession';
+import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -50,6 +53,10 @@ export interface CallConnection {
   participant?: { reservationId?: string; state?: string };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
+  /** T029.01: ICE routes of the join grant (absent from older servers). */
+  rtc?: unknown;
+  /** T029.02: the prejoin decision (set by the client). */
+  prejoin?: { audioOnly: boolean; warning: string };
 }
 
 /** Sends one participant report for the call (T028.02/.03). */
@@ -184,6 +191,20 @@ export default function CallRoom({
     onClose();
   };
   const [connected, setConnected] = useState(false);
+  // T029: media supervision; "Connected" needs remote media, and a media
+  // path that never connects is an actionable failure (QA-029-02).
+  const media = useCallRoomSetup(connection.call.kind, connection.rtc);
+  const mediaControl = useRef<CallMediaSession | undefined>(undefined);
+  const [mediaState, setMediaState] = useState<CallMediaState>({
+    connected: false,
+    remoteMedia: false,
+    reconnecting: false,
+    failure: '',
+    notice: '',
+  });
+  const failed = !!mediaState.failure;
+  const failedRef = useRef(false);
+  failedRef.current = failed;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   // Someone else has been in the room at least once: no longer a ringing call.
@@ -235,16 +256,33 @@ export default function CallRoom({
         serverUrl={connection.url}
         connect
         audio
-        video={video}
+        // Audio first (T029.03): the camera is published by CallMediaMonitor
+        // once the microphone is up.
+        video={false}
+        options={media.options}
+        connectOptions={media.connectOptions}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
+          // A failed join stays on screen with its explanation until Leave.
+          if (failedRef.current) return;
           leave('disconnected');
           onDisconnected?.();
         }}
-        onError={(e) => setError(e.message)}
+        onError={(e) => {
+          mediaControl.current?.connectError(e);
+          setError(e.message);
+        }}
       >
+        <CallMediaMonitor
+          kind={connection.call.kind}
+          audioOnly={!!connection.prejoin?.audioOnly}
+          rtc={media.rtc}
+          reporter={reporter}
+          onState={setMediaState}
+          control={mediaControl}
+        />
         <RoomAudioRenderer />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <RemoteCount onChange={onRemote} />
@@ -270,11 +308,23 @@ export default function CallRoom({
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">
-          <span role="status">{ringing ? 'Ringing…' : connected ? 'Connected' : 'Connecting…'}</span>
+          <span role="status">
+            {callStatusLabel({
+              failed,
+              reconnecting: mediaState.reconnecting,
+              ringing,
+              remoteMedia: mediaState.remoteMedia,
+            })}
+          </span>
           <span>Recording off</span>
-          {!!error && (
+          {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
+            <p aria-live="polite" className="connect-hint">
+              {mediaState.notice || connection.prejoin?.warning}
+            </p>
+          )}
+          {!!(mediaState.failure || error) && (
             <p role="alert" className="connect-error">
-              {error}
+              {mediaState.failure || error}
             </p>
           )}
         </div>
