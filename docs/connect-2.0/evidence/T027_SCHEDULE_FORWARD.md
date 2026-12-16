@@ -163,11 +163,42 @@ New tests in `connect_schedule_test.go` and `connect_forward_test.go` (SQLite, `
 | `TestForwardDenials` | policy deny (POST 403, preview `allowed:false`); outsider 404; destination non-member 404; announcement destination 403 and preview `cannot_post`; pre-join source 404 after rejoin; from-join pre-join 404 and post-join 200; full public source needs no opt-in; from-join channel without opt-in 403; banned 404; removed source 404; cross-company 404 |
 | `TestRevocationMatrix` (non-short) | three new surfaces, 0 UNEXPECTED |
 
-RESULTS_GO
+#### Runs
+
+- **Full backend, SQLite:** `go vet ./... && go test -short -count=1 -timeout 40m ./...`.
+  - The first run found one regression: `TestAccessEpochWriteSitesAreReviewed`. It is a static check, and it read the schedule's copy of the sender's access epoch as a write to `memberships.access_epoch`. The field was renamed to `AccessEpochGranted` (the column is still `access_epoch`), and the check passes.
+  - The re-run: vet clean; `cmd/connect-fixtures` ok; `platform` (817 s) passes except `TestIntelligenceVoiceBoundsAndCleanup`. The only failure, `TestIntelligenceVoiceBoundsAndCleanup` (`ffmpeg` missing in the image), is known and unrelated.
+- **PostgreSQL 18.7** (own container `t027-pg` on network `t027-net`, `TEST_DATABASE_URL` set; each test uses its own schema with `migrations/*.up.sql` applied):
+  - every T027 test above passes, plus the existing scheduled-export and task-scheduling tests that match `Schedul`;
+  - `TestRevocationMatrix` passes (284 s) with **0 UNEXPECTED** cells;
+  - a re-run after the field rename passes (`Schedul|Forward|TestAccessEpoch`, 122 s).
+
+  The container and network were removed afterwards.
+- **Migration runner (`TestNativeVersionedUpgradeRunner`, PostgreSQL):**
+  - as committed, it fails with `noncontiguous migration version 79`. This is expected: 76 (T023), 77 (T026) and 78 (T022) are not on this base;
+  - with only the T027 file renumbered to 76 (a temporary copy mounted over `migrations/`; nothing committed), it **passes**, so up and down apply cleanly in sequence.
+
+  It passes on the integration branch once 76–78 are present.
+- **SQLite revocation matrix** (non-short) before the PostgreSQL run: 0 UNEXPECTED.
 
 ### Web and mobile
 
-RESULTS_CLIENTS
+- **Web:** `npx tsc --noEmit -p .` clean; `npx vitest run --maxWorkers=2` **141 files, 920 tests passed**.
+  - `scheduling.test.ts` covers the shared cases: zone resolution, DST gap and fold, lead limits, read-back, conflict and failure texts, forward notes, destination filter, store behaviour.
+  - `ScheduleForward.test.tsx` has 8 tests:
+    - schedule in America/New_York, 09:00 → 13:00Z;
+    - disabled offline;
+    - DST gap refused, fold chosen → 06:30Z;
+    - list and cancel with `expectedVersion`;
+    - lost race shows "Already sent…";
+    - failed reason and dismiss;
+    - forward preview and post with one client ID;
+    - refusal without a post.
+  - `scopeReset` includes the new store.
+- **Mobile:** `npx tsc --noEmit` clean; `npx vitest run --maxWorkers=2` **124 files, 1010 tests passed**.
+  - `NativeScheduleForward.test.tsx` has 6 tests: explicit-zone read-back and instant; DST gap and fold; cancel and lost race; failed and dismiss; forward preview and post; refusal.
+  - The shared `scheduling` cases run on mobile as well.
+  - The first full mobile run failed to load `NativeRichComposer.test.tsx`: the composer imported the schedule sheet through the API client, which pulls in `expo-secure-store`. The sheet was moved to `ScheduleSheet.tsx`, which does not depend on the client, and the suite passes.
 
 ## Pending lab and device items
 
