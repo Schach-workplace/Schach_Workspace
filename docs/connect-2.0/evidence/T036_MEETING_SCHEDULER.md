@@ -110,11 +110,88 @@ Meeting start and join go through one function, **`startMeetingCall`** in `backe
 | `meeting_rsvp` | same as `call_join` | answering the occurrence |
 | `meeting_reminder` | `push` and `call_join` | a reminder is delivered to the actor |
 
-RESULTS_MATRIX
+`TestRevocationMatrix` passed on SQLite (188.6 s) and on PostgreSQL 18.7 (526.8 s) with **0 unexpected cells**; the expectations of every column were identical on both databases. The three meeting columns (52 actor/transition rows) from the PostgreSQL run:
+
+| actor / transition | meeting_read | meeting_rsvp | meeting_reminder |
+|---|---|---|---|
+| member / none | allow | allow | allow |
+| member / role_change | deny | deny | deny |
+| member / role_change_relogin | allow | deny | deny |
+| member / archive | allow | deny | deny |
+| member / unarchive | allow | allow | allow |
+| member / removal | deny | deny | deny |
+| member / room_epoch | allow | allow | allow |
+| member / access_epoch | allow | allow | allow |
+| member / logout | deny | deny | deny |
+| member / company_departure | deny | deny | deny |
+| member / account_suspension | deny | deny | deny |
+| member / channel | allow | allow | allow |
+| member / announcement | allow | deny | deny |
+| member / leave | deny | deny | deny |
+| member / invite_rejoin | allow | allow | allow |
+| member / invite_revoked | deny | deny | deny |
+| member / public_ban | deny | deny | deny |
+| member / public_unban | allow | deny | deny |
+| member / public_leave | allow | deny | deny |
+| member / public_rejoin | allow | allow | allow |
+| member / from_join_rejoin | allow | allow | allow |
+| member / from_join_leave | deny | deny | deny |
+| member / dm_none | allow | allow | allow |
+| member / dm_blocked_by_peer | allow | deny | deny |
+| member / dm_blocked_by_actor | allow | deny | deny |
+| member / dm_logout | deny | deny | deny |
+| admin / none | allow | allow | allow |
+| admin / role_change | deny | deny | deny |
+| admin / role_change_relogin | allow | allow | deny |
+| admin / archive | allow | deny | deny |
+| admin / unarchive | allow | allow | allow |
+| admin / removal | deny | deny | deny |
+| admin / room_epoch | allow | allow | allow |
+| admin / access_epoch | allow | allow | allow |
+| admin / logout | deny | deny | deny |
+| admin / company_departure | deny | deny | deny |
+| admin / account_suspension | deny | deny | deny |
+| admin / channel | allow | allow | allow |
+| admin / announcement | allow | deny | deny |
+| admin / leave | deny | deny | deny |
+| admin / invite_rejoin | allow | allow | allow |
+| admin / invite_revoked | deny | deny | deny |
+| admin / public_ban | deny | deny | deny |
+| admin / public_unban | allow | deny | deny |
+| admin / public_leave | allow | deny | deny |
+| admin / public_rejoin | allow | allow | allow |
+| admin / from_join_rejoin | allow | allow | allow |
+| admin / from_join_leave | deny | deny | deny |
+| admin / dm_none | allow | allow | allow |
+| admin / dm_blocked_by_peer | allow | deny | deny |
+| admin / dm_blocked_by_actor | allow | deny | deny |
+| admin / dm_logout | deny | deny | deny |
 
 ## Test results
 
-RESULTS_TESTS
+| Check | Result |
+| --- | --- |
+| `go vet ./...` and `go test -short -count=1 -timeout 40m ./...` (Docker `golang:1.26`, SQLite) | vet clean; every package passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (`ffmpeg` missing, `success` and `cancel` subtests), `platform` 1572.8 s |
+| `TestMeeting*` (15 tests), `TestRevocationMatrix` (non-short), SQLite | pass |
+| PostgreSQL 18.7 (`postgres:18` container `t036-pg`, removed afterwards): `TestMeeting*`, `TestRevocationMatrix`, all T026 notification and attention-push tests, `TestCommunicationEventKinds*`, `TestEveryEmittedCommunicationEventKindIsRegistered`, `TestCommunicationWorkerJobsAreIndependent` | 49 tests pass, 893.3 s |
+| Migration 82 on PostgreSQL 18.7: migrations 1-77 then `82_connect_meetings.up.sql`, `.down.sql`, `.up.sql` again with `psql -v ON_ERROR_STOP=1` | 5 tables, 0 after down, 5 after up again |
+| `encore/api/migrations/82_connect_meetings.*.sql` | byte-identical to `backend/migrations` (`cmp`) |
+| Versioned runner (`migrations.Apply`) on PostgreSQL in a scratch copy with empty placeholders for 78-81: `TestNativeVersionedUpgradeRunner`, `TestMilestone5/6*Upgrade*`, `TestPeoplePopulatedUpgradeFrom49` | pass. On this branch alone `migrations.Apply` refuses with `noncontiguous migration version 82` until 78-81 are merged (see concerns) |
+| Web `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | typecheck clean; 147 files, 958 tests pass (an earlier run failed 3 `CalendarRange` cases that count task requests, because the page now also reads meetings; that test now stubs the meetings hook and `CalendarMeetings.test.tsx` covers the page with meetings. `CommitmentTimezoneSelect` failed once under load and passed when rerun) |
+| Mobile `npx tsc --noEmit` and `npx vitest run --maxWorkers=2` | typecheck clean; 127 files, 1040 tests pass |
+| Shared vectors (`meetings.cases.ts`) on web and mobile | 8 cases pass on each, including the New York, London, Lord Howe and Apia gap/fold rows |
+
+QA and E018 mapping (automated parts):
+
+| Item | Test |
+| --- | --- |
+| QA-036-01: recurring IST meeting, attendee in a DST zone, correct UTC occurrences and reminder | `TestMeetingWeeklyISTAcrossDSTForNewYorkAttendee` (UTC 14:00Z every week; New York 09:00 then 10:00 after 2027-03-14; reminder event at start - lead with the occurrence id), shared vector `weekly` |
+| QA-036-02: reschedule/cancel racing RSVP, stale update rejected, no obsolete reminder | `TestMeetingVersionsSequencesAndRaces`, `TestMeetingReminderRacesWithRescheduleAndCancel` |
+| E018: one reminder per occurrence | `TestMeetingRemindersFireOnceAndNeverObsolete`, `TestMeetingRemindersConcurrentWorkersExactlyOnce` (reminder ids from `connect_meeting_reminders`) |
+| E018: no join of a cancelled occurrence | `TestMeetingStartAndJoinThroughSeam` (409 `meeting_cancelled`); web `MeetingScheduler.test.tsx` and mobile `MeetingsSection.test.tsx` hide Join |
+| E018: RSVP sync across devices | answers are server state read by both clients (`TestMeetingVersionsSequencesAndRaces`; web and mobile tests send the occurrence version) |
+| E018: Calendar and ICS output | `TestMeetingICSDocument`; `CalendarMeetings.test.tsx` (web calendar), `MeetingsSection.test.tsx` (mobile share of the server file) |
+| Membership and DND at reminder time | `TestMeetingReminderFollowsMembershipAndDND` |
 
 ## Pending lab items (not run, not claimed)
 
