@@ -75,8 +75,13 @@ class SchachIncomingCallActivity : Activity() {
       gravity = Gravity.CENTER
     }
     val name = TextView(this).apply {
-      // Fixed copy until the server confirmed the caller (T028 invitation).
-      text = if (call.callerName.isNotEmpty()) call.callerName else "Checking the call…"
+      // Above the keyguard only fixed copy (no caller name: it is company
+      // data); after unlock the confirmed caller (T028 invitation).
+      text = when {
+        NativeCallEngine.locked(this@SchachIncomingCallActivity) -> "Unlock to see who is calling"
+        call.callerName.isNotEmpty() -> call.callerName
+        else -> "Checking the call…"
+      }
       setTextColor(Color.WHITE)
       textSize = 28f
       gravity = Gravity.CENTER

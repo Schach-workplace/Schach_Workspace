@@ -159,7 +159,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		return ErrPushExpired
 	}
 	data, collapse := nativePushData(hint)
-	alert :=map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
+	alert := map[string]string{"title": nativePushTitle(hint), "body": "Open Workspace for details."}
 	var target, bearer string
 	var payload any
 	headers := map[string]string{}

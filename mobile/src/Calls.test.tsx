@@ -785,7 +785,7 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   const connection = await connectNativeCall("c", "device-7", "call-1", "audio", true);
   expect(connection.deviceId).toBe("device-7");
   const token = env.requests.find((r) => r.path.endsWith("/token"));
-  expect(token?.body).toEqual({ deviceId: "device-7" });
+  expect(token?.body).toEqual({ deviceId: "device-7", lifecycleReports: true });
 });
 
 // T029: no false connected label, the grant's ICE routes, audio first, and an
@@ -829,4 +829,16 @@ it("checks the microphone before asking for a join token and joins audio only wi
   env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
   const connection = await connectNativeCall("c", "device-7", "call-1", "video");
   expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
+});
+
+// T030 fix round 1: the native answer path ran prejoin before /answer; the
+// join honours that check and never asks for permissions again after it.
+it("never re-runs prejoin after /answer when the caller passed its check", async () => {
+  env.camera = { granted: true, canAskAgain: true };
+  const before = env.cameraRequests;
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", { ok: true, blocking: "", audioOnly: false, warning: "" });
+  expect(env.cameraRequests).toBe(before);
+  // The audio check covers a call that turned out to be video: it joins audio only.
+  expect(connection.prejoin).toMatchObject({ audioOnly: true });
 });

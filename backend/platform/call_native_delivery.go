@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"time"
 
 	"gorm.io/gorm"
@@ -111,11 +112,25 @@ func nativeCallFCMMessage(device CommunicationDevice, hint PushHint, expiration 
 }
 
 type callPushCancelCandidate struct {
-	EventID   string
-	DeviceID  string
-	CompanyID string
-	UserID    string
-	CallID    string
+	EventID    string
+	DeviceID   string
+	CompanyID  string
+	UserID     string
+	CallID     string
+	AcceptedAt time.Time
+}
+
+// callPushCancelScanLimit bounds one decision pass (a variable for tests).
+var callPushCancelScanLimit = 100
+
+// callPushCancelCursor walks the candidates in (accepted_at, event, device)
+// order across passes, so invitations that still ring at the head never
+// starve newer ones; it starts over once a pass reaches the end.
+type callPushCancelCursor struct {
+	mu         sync.Mutex
+	acceptedAt time.Time
+	eventID    string
+	deviceID   string
 }
 
 // RunCallPushCancels decides and sends ring stops. Phase one finds accepted
@@ -129,17 +144,33 @@ func (s *Server) RunCallPushCancels(ctx context.Context, now time.Time) (int, er
 		return 0, nil
 	}
 	now = now.UTC()
+	cursor := &s.callPushCancelScan
+	cursor.mu.Lock()
+	afterAt, afterEvent, afterDevice := cursor.acceptedAt, cursor.eventID, cursor.deviceID
+	cursor.mu.Unlock()
 	var candidates []callPushCancelCandidate
-	if e := s.db.WithContext(ctx).Table("communication_pushes p").
-		Select("p.event_id, p.device_id, p.company_id, p.user_id, ev.call_id").
+	q := s.db.WithContext(ctx).Table("communication_pushes p").
+		Select("p.event_id, p.device_id, p.company_id, p.user_id, ev.call_id, p.accepted_at").
 		Joins("JOIN communication_events ev ON ev.id=p.event_id").
 		Joins("JOIN communication_devices d ON d.id=p.device_id").
 		Joins("LEFT JOIN communication_call_push_cancels c ON c.event_id=p.event_id AND c.device_id=p.device_id").
 		Where("ev.kind=? AND ev.call_id<>'' AND d.call_delivery=? AND d.push_provider=? AND p.outcome=? AND p.accepted_at>? AND c.event_id IS NULL",
-			"call_started", callDeliveryAndroidTelecom, "fcm", pushOutcomeAccepted, now.Add(-callPushCancelHorizon)).
-		Order("p.accepted_at, p.event_id, p.device_id").Limit(100).Scan(&candidates).Error; e != nil {
+			"call_started", callDeliveryAndroidTelecom, "fcm", pushOutcomeAccepted, now.Add(-callPushCancelHorizon))
+	if !afterAt.IsZero() {
+		q = q.Where("(p.accepted_at>? OR (p.accepted_at=? AND (p.event_id>? OR (p.event_id=? AND p.device_id>?))))",
+			afterAt, afterAt, afterEvent, afterEvent, afterDevice)
+	}
+	if e := q.Order("p.accepted_at, p.event_id, p.device_id").Limit(callPushCancelScanLimit).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
+	cursor.mu.Lock()
+	if len(candidates) < callPushCancelScanLimit {
+		cursor.acceptedAt, cursor.eventID, cursor.deviceID = time.Time{}, "", ""
+	} else {
+		last := candidates[len(candidates)-1]
+		cursor.acceptedAt, cursor.eventID, cursor.deviceID = last.AcceptedAt, last.EventID, last.DeviceID
+	}
+	cursor.mu.Unlock()
 	var failures []error
 	for _, c := range candidates {
 		if ctx.Err() != nil {

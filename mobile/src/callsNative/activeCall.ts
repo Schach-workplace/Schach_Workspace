@@ -61,8 +61,11 @@ const LOCAL_TRACK_PUBLISHED = "localTrackPublished";
 /**
  * Mirrors the call room onto the Telecom call: active once connected with
  * local media; a hang-up from the OS (a headset button, a car, the
- * notification) leaves the call through the room; an OS mute is applied to
- * the microphone. Returns the cleanup.
+ * notification) leaves the call through the room. Mute follows only a change
+ * of Telecom's own mute state (a headset, a car, the system UI toggled it):
+ * an audio event for anything else (a route change, a new device, the first
+ * state) never touches the microphone, so it can never un-mute a person who
+ * muted in the app. Returns the cleanup.
  */
 export function bindNativeCallSession(room: SessionRoom, callId: string, hangUp: () => void, deps: SessionDeps): () => void {
   let active = false;
@@ -76,9 +79,19 @@ export function bindNativeCallSession(room: SessionRoom, callId: string, hangUp:
   const stopActions = deps.onAction((action) => {
     if (action.callId === callId && action.action === "hangup") hangUp();
   });
+  let osMuted: boolean | undefined;
   const stopAudio = deps.onAudio((state) => {
     if (!state.owned) return;
-    if (state.muted === deps.microphoneEnabled()) void deps.setMicrophone(!state.muted).catch(() => {});
+    const previous = osMuted;
+    osMuted = state.muted;
+    if (previous === state.muted) return; // not a mute toggle (route, devices)
+    if (state.muted) {
+      // Telecom muted (or starts muted): muting is always safe.
+      if (deps.microphoneEnabled()) void deps.setMicrophone(false).catch(() => {});
+    } else if (previous === true && !deps.microphoneEnabled()) {
+      // Telecom's own unmute toggle, after Telecom muted.
+      void deps.setMicrophone(true).catch(() => {});
+    }
   });
   return () => {
     room.off(CONNECTED, markActive);

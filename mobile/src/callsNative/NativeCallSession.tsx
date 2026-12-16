@@ -13,7 +13,7 @@ import { bindNativeCallSession, nativeCallOwnsAudio, requestNativeRoute, routeCh
 
 export function NativeCallSession({ callId, onHangUp }: { callId: string; onHangUp: () => void }) {
   const room = useRoomContext();
-  const { localParticipant, isMicrophoneEnabled } = useLocalParticipant();
+  const { localParticipant } = useLocalParticipant();
   const owned = nativeCallOwnsAudio(callId);
   useEffect(() => {
     if (!owned) return;
@@ -24,8 +24,9 @@ export function NativeCallSession({ callId, onHangUp }: { callId: string; onHang
       onAction: onNativeCallAction,
       onAudio: onNativeAudio,
     });
-    // isMicrophoneEnabled re-binds so the mute comparison stays current.
-  }, [owned, room, callId, onHangUp, localParticipant, isMicrophoneEnabled]);
+    // Bound once per call: the mute state is read live, and onHangUp is stable
+    // (useCallback in the call room), so the OS mute history is kept.
+  }, [owned, room, callId, onHangUp, localParticipant]);
   return null;
 }
 

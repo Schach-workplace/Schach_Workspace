@@ -9,18 +9,29 @@ import android.os.Handler
 import android.os.Looper
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.uimanager.ViewManager
 
-class SchachNativeCallsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+class SchachNativeCallsModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context), LifecycleEventListener {
   private val main = Handler(Looper.getMainLooper())
 
   init {
     NativeCallEngine.attach(context)
+    context.addLifecycleEventListener(this)
   }
+
+  // The app came to the foreground: an active call may add the microphone type.
+  override fun onHostResume() {
+    main.post { NativeCallEngine.onResume(context) }
+  }
+
+  override fun onHostPause() {}
+
+  override fun onHostDestroy() {}
 
   override fun getName() = "SchachNativeCalls"
 
@@ -42,8 +53,15 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
     null
   }
 
+  /** Sign-out: end everything, stop ringing, forget, disarm. */
   @ReactMethod fun reset(@Suppress("UNUSED_PARAMETER") reason: String, promise: Promise) = onMain(promise) {
     NativeCallEngine.reset(context)
+    null
+  }
+
+  /** A denial that keeps the session: stop ringing only; stay armed; active calls untouched. */
+  @ReactMethod fun dismissRinging(reason: String, promise: Promise) = onMain(promise) {
+    NativeCallEngine.dismissRinging(context, reason)
     null
   }
 
@@ -60,11 +78,17 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
     null
   }
 
-  @ReactMethod fun startCall(callId: String, companyId: String, kind: String, @Suppress("UNUSED_PARAMETER") displayName: String, outgoing: Boolean, promise: Promise) =
-    onMain(promise) {
-      if (!NativeCallStore.validId(callId) || !NativeCallStore.validId(companyId)) false
-      else NativeCallEngine.startActive(context, callId, companyId, if (kind == "video") "video" else "audio", outgoing)
+  /** Resolves true only once Telecom registered the call (else the app falls back). */
+  @ReactMethod fun startCall(callId: String, companyId: String, kind: String, @Suppress("UNUSED_PARAMETER") displayName: String, outgoing: Boolean, promise: Promise) {
+    main.post {
+      try {
+        if (!NativeCallStore.validId(callId) || !NativeCallStore.validId(companyId)) promise.resolve(false)
+        else NativeCallEngine.startActive(context, callId, companyId, if (kind == "video") "video" else "audio", outgoing) { owned -> promise.resolve(owned) }
+      } catch (e: Exception) {
+        promise.reject("native_calls", "The call surface is unavailable on this device.", e)
+      }
     }
+  }
 
   @ReactMethod fun setCallActive(callId: String, promise: Promise) = onMain(promise) {
     NativeCallEngine.setActive(callId)
@@ -80,7 +104,12 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
 
   @ReactMethod fun audioState(promise: Promise) = onMain(promise) { NativeCallEngine.audioState() }
 
-  @ReactMethod fun takePendingActions(promise: Promise) = onMain(promise) { NativeCallStore.takePending(context).toString() }
+  @ReactMethod fun takePendingActions(promise: Promise) = onMain(promise) {
+    val pending = NativeCallStore.takePending(context)
+    // An answer that came too late: dismiss its call (Telecom, service, notification).
+    NativeCallEngine.dropAnswers(context, pending.expiredAnswers)
+    pending.actions.toString()
+  }
 
   // NativeEventEmitter bookkeeping (events are emitted only while JS runs).
   @ReactMethod fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) {}

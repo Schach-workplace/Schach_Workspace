@@ -134,7 +134,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var input struct {
-		DeviceID string `json:"deviceId"`
+		DeviceID         string `json:"deviceId"`
+		LifecycleReports bool   `json:"lifecycleReports"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e

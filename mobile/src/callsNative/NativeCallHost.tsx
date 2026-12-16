@@ -7,11 +7,20 @@ import { client } from "../client";
 import { answerNativeCall, supportsNativeCalls } from "../CallRuntime";
 import { useWorkspace } from "../Workspace";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
-import { nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
+import { dismissNative, nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";
 
 /** How often natively ringing calls are re-checked while the app runs. */
 export const NATIVE_RECONCILE_MS = 3000;
+/** How long an answer waits for the company switch to settle. */
+const SWITCH_SETTLE_MS = 2000;
+
+/**
+ * Call requests of the native surface: contextual (a 403/404 is "this call
+ * is gone", never a company access reset) and outside the read generation
+ * (backgrounding or the company switch before an answer cannot cancel it).
+ */
+export const nativeCallRequest: AnswerContext["request"] = (path, method, body) => client.requestCall(path, method, body);
 
 export default function NativeCallHost() {
   const { session } = useWorkspace();
@@ -19,9 +28,17 @@ export default function NativeCallHost() {
   return <Host key={session.user.id} />;
 }
 
+async function settle(ready: () => boolean, ms: number) {
+  for (let waited = 0; !ready() && waited < ms; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  return ready();
+}
+
 function Host() {
   const w = useWorkspace();
+  // Answers taken before this device was registered (cold start).
   const queued = useRef<NativeCallAction[]>([]);
+  // Answers that arrived while another one was in progress: taken in turn.
+  const waiting = useRef<NativeCallAction[]>([]);
   const answering = useRef(false);
   const latest = useRef(w);
   latest.current = w;
@@ -34,26 +51,44 @@ function Host() {
       queued.current.push(action);
       return;
     }
-    if (answering.current) return;
+    if (answering.current) {
+      // Never dropped silently: answered in turn once the current one settles.
+      if (!waiting.current.some((a) => a.callId === action.callId)) waiting.current.push(action);
+      return;
+    }
     answering.current = true;
     try {
       // The call room reports against the current company: enter the call's
-      // company first (this ends any call of the previous company).
-      if (ws.company !== action.companyId) ws.switchCompany(action.companyId);
+      // company first (this ends any call of the previous company), let the
+      // switch settle, then answer. The answer requests are outside the read
+      // generation, so the switch cannot cancel them.
+      if (ws.company !== action.companyId) {
+        if (!ws.session?.companies.some((c) => c.id === action.companyId)) {
+          nativeCallMirror.delete(action.callId);
+          dismissNative(action.callId, "unavailable");
+          latest.current.setError("The call is no longer available.");
+          return;
+        }
+        ws.switchCompany(action.companyId);
+        await settle(() => latest.current.company === action.companyId, SWITCH_SETTLE_MS);
+      }
       const ctx: AnswerContext = {
         native,
-        request: (path, method, body) => client.request(path, method, body),
+        request: nativeCallRequest,
         userId,
         deviceId: ws.device,
         // Loaded on demand: Expo Go and startup never evaluate the media modules.
         prejoin: async (kind) => (await import("../callPrejoin")).nativePrejoin(kind),
-        connect: (company, device, id, kind) => answerNativeCall(company, device, id, kind === "video" ? "video" : "audio"),
+        // The prejoin ran before /answer: the join honours it and never runs it again.
+        connect: (company, device, id, kind, check) => answerNativeCall(company, device, id, kind === "video" ? "video" : "audio", check),
         setCall: (connection) => latest.current.setCall(connection as never),
       };
       const result = await answerFromNative(ctx, action);
       if (!result.ok) latest.current.setError(result.message);
     } finally {
       answering.current = false;
+      const next = waiting.current.shift();
+      if (next) void answer(next);
     }
   }
 
@@ -61,7 +96,10 @@ function Host() {
   // event stream carries dismissals and hang-ups.
   function handle(action: NativeCallAction) {
     if (action.action === "answer") void answer(action);
-    else if (action.action === "dismissed") nativeCallMirror.delete(action.callId);
+    else if (action.action === "dismissed") {
+      nativeCallMirror.delete(action.callId);
+      waiting.current = waiting.current.filter((a) => a.callId !== action.callId);
+    }
     // validate and decline run in the headless task; hangup in the call room.
   }
 
@@ -96,7 +134,7 @@ function Host() {
       const ringing = nativeCallMirror.ringing();
       if (checking || ringing.length === 0) return;
       checking = true;
-      const ctx = { native, request: client.request.bind(client) as never, userId, deviceId: w.device };
+      const ctx = { native, request: nativeCallRequest, userId, deviceId: w.device };
       void Promise.all(ringing.map((call) => validateNativeCall(ctx, call).catch(() => undefined))).finally(() => {
         checking = false;
       });

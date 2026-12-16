@@ -166,6 +166,86 @@ describe("answerFromNative", () => {
   });
 });
 
+describe("answerFromNative, fix round 1", () => {
+  it("(I1) checks the camera for a video call before /answer, declares lifecycle reports, and hands the check to the join", async () => {
+    let body: unknown;
+    const t = answerContext({
+      "POST /companies/co_1/calls/call_1/answer": (b) => {
+        body = b;
+        return { participant: { reservationId: "rsv_1" } };
+      },
+    });
+    expect(await answerFromNative(t.ctx, { ...action, action: "answer" })).toEqual({ ok: true });
+    expect(t.ctx.prejoin).toHaveBeenCalledTimes(1);
+    expect(t.ctx.prejoin).toHaveBeenCalledWith("video");
+    expect(body).toEqual({ deviceId: "dev_phone", lifecycleReports: true });
+    expect(t.ctx.connect).toHaveBeenCalledWith("co_1", "dev_phone", "call_1", "video", ok);
+  });
+
+  it("(I2) resolves an answer cancelled on the way by reading the call: continues when the reservation is this device's", async () => {
+    const t = answerContext({
+      "POST /companies/co_1/calls/call_1/answer": () => {
+        throw new Error("Request was cancelled.");
+      },
+      "GET /companies/co_1/calls/call_1": () => ({
+        call: { id: "call_1", state: "active", phase: "connecting" },
+        participants: [{ userId: "bob", state: "accepted", deviceId: "dev_phone", reservationId: "rsv_1" }],
+      }),
+    });
+    expect(await answerFromNative(t.ctx, { ...action, action: "answer" })).toEqual({ ok: true });
+    expect(t.order).toEqual([
+      "prejoin:video",
+      "POST /companies/co_1/calls/call_1/answer",
+      "GET /companies/co_1/calls/call_1",
+      "connect:co_1:dev_phone:call_1:video",
+    ]);
+    expect(t.ctx.prejoin).toHaveBeenCalledTimes(1);
+  });
+
+  it("(I2) an unknown answer whose reservation is not ours stops: another device, or still ringing", async () => {
+    for (const [participants, reason] of [
+      [[{ userId: "bob", state: "accepted", deviceId: "dev_web" }], "answered_elsewhere"],
+      [[{ userId: "bob", state: "invited" }], "failed"],
+    ] as const) {
+      resetNativeCalls("logout");
+      const t = answerContext({
+        "POST /companies/co_1/calls/call_1/answer": () => {
+          throw new ApiError(0, "network");
+        },
+        "GET /companies/co_1/calls/call_1": () => ({ call: { id: "call_1", state: "active", phase: "ringing" }, participants }),
+      });
+      const result = await answerFromNative(t.ctx, { ...action, action: "answer" });
+      expect(result).toMatchObject({ ok: false, reason });
+      expect(t.ctx.connect).not.toHaveBeenCalled();
+      expect(t.native.calls).toEqual([`dismiss:call_1:${reason}`]);
+    }
+  });
+
+  it("(I2) releases the reservation when the join fails after /answer", async () => {
+    let report: unknown;
+    const t = answerContext(
+      {
+        "POST /companies/co_1/calls/call_1/answer": () => ({ participant: { reservationId: "rsv_9", deviceId: "dev_phone" } }),
+        "POST /companies/co_1/calls/call_1/participant": (b) => {
+          report = b;
+          return { ok: true };
+        },
+      },
+      { connect: vi.fn(async () => { throw new Error("Could not connect"); }) },
+    );
+    expect(await answerFromNative(t.ctx, { ...action, action: "answer" })).toMatchObject({ ok: false, reason: "failed" });
+    expect(report).toEqual({ deviceId: "dev_phone", reservationId: "rsv_9", seq: 1, event: "left", reason: "error" });
+    expect(t.order.at(-1)).toBe("POST /companies/co_1/calls/call_1/participant");
+    expect(nativeCallMirror.get("call_1")).toBeUndefined();
+  });
+
+  it("an audio call checks the microphone only", async () => {
+    const t = answerContext({ "POST /companies/co_1/calls/call_1/answer": () => ({}) });
+    await answerFromNative(t.ctx, { ...action, kind: "audio", action: "answer" });
+    expect(t.ctx.prejoin).toHaveBeenCalledWith("audio");
+  });
+});
+
 describe("declineFromNative", () => {
   it("stops ringing and declines through T028", async () => {
     const native = fakeNative();

@@ -47,10 +47,17 @@ export function supportsNativeCalls() {
   return nativePlatform() && !isRunningInExpoGo();
 }
 
-export async function answerNativeCall(company: string, device: string, id: string, kind: CallKind) {
+export async function answerNativeCall(
+  company: string,
+  device: string,
+  id: string,
+  kind: CallKind,
+  // T030: the prejoin the caller already ran before /answer (never re-run after it).
+  checked?: Parameters<NonNullable<NativeCallRuntime["connectNativeCall"]>>[4],
+) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind);
+  return connectNativeCall(company, device, id, kind, checked);
 }
 
 export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {

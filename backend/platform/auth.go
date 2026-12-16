@@ -231,10 +231,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) error {
 			if e := revokeSessionCapabilitiesLocked(tx, session.UserID, []string{hash}, SessionRevocationScope{}); e != nil {
 				return e
 			}
-			// T030: sign-out also unregisters the device's push token and its
-			// native call capability, so nothing (no call ring, no ring stop)
-			// can reach it after this session; signing in again registers anew.
-			if e := tx.Model(&CommunicationDevice{}).Where("session_hash=?", hash).Updates(map[string]any{"active": false, "push_token": "", "call_delivery": ""}).Error; e != nil {
+			if e := tx.Model(&CommunicationDevice{}).Where("session_hash=?", hash).Update("active", false).Error; e != nil {
 				return e
 			}
 			return tx.Where("token_hash=?", hash).Delete(&SessionRecord{}).Error

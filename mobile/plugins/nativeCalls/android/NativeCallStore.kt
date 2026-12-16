@@ -16,10 +16,15 @@ data class NativeCall(
   val eventId: String,
   val kind: String,
   val expiresAt: Long,
-  var state: String, // provisional | ringing | answering | active
+  var state: String, // provisional | ringing | answering | connecting | active
   var callerName: String = "",
   var outgoing: Boolean = false,
+  // Answered by Telecom (an accessory) on a locked phone: the app joins after unlock.
+  var awaitingUnlock: Boolean = false,
 )
+
+/** Queued actions the app may still take, and answers that came too late. */
+data class PendingActions(val actions: JSONArray, val expiredAnswers: List<String>)
 
 object NativeCallStore {
   private const val PREFS = "schach.native_calls"
@@ -77,19 +82,24 @@ object NativeCallStore {
     prefs(context).edit().putString(PENDING, next.toString()).apply()
   }
 
-  /** Takes every queued action whose call has not expired. */
-  @Synchronized fun takePending(context: Context): JSONArray {
+  /**
+   * Takes every queued action whose call has not expired. Expired answers are
+   * returned separately so their native call is dismissed, never left behind.
+   */
+  @Synchronized fun takePending(context: Context): PendingActions {
     val queue = JSONArray(prefs(context).getString(PENDING, "[]") ?: "[]")
     prefs(context).edit().putString(PENDING, "[]").apply()
     val now = System.currentTimeMillis()
     val out = JSONArray()
+    val expired = ArrayList<String>()
     for (i in 0 until queue.length()) {
       val action = queue.optJSONObject(i) ?: continue
       val expires = action.optLong("expiresAt", 0)
       // An answer may outlive the ring window by the connect window (T028).
       if (expires == 0L || expires + 30_000 > now) out.put(action)
+      else if (action.optString("action") == "answer") expired.add(action.optString("callId"))
     }
-    return out
+    return PendingActions(out, expired)
   }
 
   /** Sign-out or a hard denial: nothing of the previous scope may remain. */

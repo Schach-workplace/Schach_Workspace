@@ -123,6 +123,9 @@ type Server struct {
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
 
+	// callPushCancelScan is the T030 ring-stop decision cursor.
+	callPushCancelScan callPushCancelCursor
+
 	loginPairs       *attemptLimiter
 	loginAddresses   *attemptLimiter
 	mfaFailures      *attemptLimiter

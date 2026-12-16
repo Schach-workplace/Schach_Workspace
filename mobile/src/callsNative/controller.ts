@@ -90,7 +90,7 @@ async function applyDecision(ctx: NativeCallContext, action: Pick<NativeCallActi
 export interface AnswerContext extends NativeCallContext {
   /** T029.02 prejoin: runs before the reservation, so a blocked device never takes it. */
   prejoin(kind: string): Promise<PrejoinResult>;
-  /** T028 join on this device (connectNativeCall). */
+  /** T028 join on this device (connectNativeCall), with the prejoin already run (never again). */
   connect(companyId: string, deviceId: string, callId: string, kind: string, check: PrejoinResult): Promise<unknown>;
   /** Hands the connection to the call room. */
   setCall(connection: unknown): void;
@@ -98,15 +98,25 @@ export interface AnswerContext extends NativeCallContext {
 
 export type AnswerResult = { ok: true } | { ok: false; reason: NativeDismissReason; message: string };
 
+/** The reservation /answer returned (T028 participant view of this device). */
+interface AnswerReply {
+  participant?: { reservationId?: string; deviceId?: string };
+}
+
 /**
  * Answers from the native surface. Order (fixed): prejoin, then T028's
  * per-user answer reservation (POST /answer with this device), then the join.
  * A blocked prejoin takes no reservation, so the person's other devices keep
- * ringing; a gone invitation is dismissed with its reason.
+ * ringing; a gone invitation is dismissed with its reason. An answer whose
+ * outcome is unknown (cancelled or lost on the way) is resolved by reading
+ * the call: the join continues only if the reservation is this device's. A
+ * join that fails after the reservation releases it (reported as left), so
+ * the person is not held as "answered" on a device that never joined.
  */
 export async function answerFromNative(ctx: AnswerContext, action: NativeCallAction): Promise<AnswerResult> {
   const { callId, companyId } = action;
-  const kind = action.kind ?? "audio";
+  const kind = action.kind === "video" ? "video" : "audio";
+  const base = `/companies/${encodeURIComponent(companyId)}/calls/${encodeURIComponent(callId)}`;
   nativeCallMirror.set({ callId, companyId, state: "answering" });
   const fail = async (reason: NativeDismissReason, message: string): Promise<AnswerResult> => {
     nativeCallMirror.delete(callId);
@@ -120,8 +130,10 @@ export async function answerFromNative(ctx: AnswerContext, action: NativeCallAct
     return fail("failed", e instanceof Error ? e.message : "Workspace could not check the microphone.");
   }
   if (!check.ok) return fail("failed", check.blocking);
+  let reservationId = "";
   try {
-    await ctx.request(`/companies/${encodeURIComponent(companyId)}/calls/${encodeURIComponent(callId)}/answer`, "POST", { deviceId: ctx.deviceId });
+    const reply = await ctx.request<AnswerReply>(`${base}/answer`, "POST", { deviceId: ctx.deviceId, lifecycleReports: true });
+    reservationId = reply?.participant?.reservationId ?? "";
   } catch (e) {
     const reason = dismissReasonForAnswerError(e);
     if (reason)
@@ -129,7 +141,13 @@ export async function answerFromNative(ctx: AnswerContext, action: NativeCallAct
         reason,
         reason === "answered_elsewhere" ? "The call was answered on another device." : "The call is no longer available.",
       );
-    return fail("failed", e instanceof Error ? e.message : "Could not answer the call.");
+    // Unknown outcome (cancelled, network, server error): ask the server.
+    const state = await ctx.request<CallStateView>(base).catch((err) => (dismissReasonForAnswerError(err) ? ("gone" as const) : null));
+    const decision = decideNativeInvitation({ callId, userId: ctx.userId, deviceId: ctx.deviceId, incoming: null, state, now: (ctx.now ?? Date.now)() });
+    if (decision.type === "dismiss") return fail(decision.reason, "The call is no longer available.");
+    if (decision.type !== "answered_here") return fail("failed", e instanceof Error ? e.message : "Could not answer the call.");
+    const mine = state && state !== "gone" ? state.participants.find((p) => p.userId === ctx.userId) : undefined;
+    reservationId = (mine as { reservationId?: string } | undefined)?.reservationId ?? "";
   }
   await ctx.native.markAnswered(callId).catch(() => {});
   try {
@@ -138,8 +156,17 @@ export async function answerFromNative(ctx: AnswerContext, action: NativeCallAct
     ctx.setCall(connection);
     return { ok: true };
   } catch (e) {
+    await releaseReservation(ctx, base, reservationId);
     return fail("failed", e instanceof Error ? e.message : "Could not join the call.");
   }
+}
+
+/** Gives the reservation back after a failed join (first report of the reservation). */
+async function releaseReservation(ctx: NativeCallContext, base: string, reservationId: string) {
+  if (!reservationId) return;
+  await ctx
+    .request(`${base}/participant`, "POST", { deviceId: ctx.deviceId, reservationId, seq: 1, event: "left", reason: "error" })
+    .catch(() => {});
 }
 
 /** Declines from the native surface (T028 /decline); the ring already stopped. */

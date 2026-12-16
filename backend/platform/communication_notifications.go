@@ -424,6 +424,9 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
+			// T030: a native bridge rings a video call as video (Telecom call
+			// type, camera prejoin before the answer).
+			hint.callKind = call.Kind
 			hint.callExpires = now.Add(callRingRemaining(call, now))
 		} else if event.Kind == "message_created" {
 			if event.MessageID == "" {

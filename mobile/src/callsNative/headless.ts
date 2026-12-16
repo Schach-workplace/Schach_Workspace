@@ -29,7 +29,9 @@ function defaultDeps(native: SchachNativeCallsModule): HeadlessDeps {
     native,
     restore: () => client.restore(),
     token: () => client.token,
-    request: (path, method, body) => client.request(path, method, body),
+    // Call paths are contextual and outside the read generation (see requestCall).
+    request: (path, method, body) =>
+      path.startsWith("/companies/") ? client.requestCall(path, method, body) : client.request(path, method, body),
     deviceFor: (userId) => SecureStore.getItemAsync("schach.device." + userId),
     receipt: (companyId, eventId, deviceId) => reportNotificationReceipt(companyId, eventId, deviceId, "displayed"),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -64,7 +66,7 @@ export async function handleNativeCallAction(action: NativeCallAction, deps: Hea
       userId = session?.user?.id ?? "";
       if (!session?.companies?.some((c) => c.id === action.companyId)) {
         nativeCallMirror.delete(action.callId);
-    await deps.native.dismissIncoming(action.callId, "unavailable").catch(() => {});
+        await deps.native.dismissIncoming(action.callId, "unavailable").catch(() => {});
         return;
       }
       break;
@@ -72,7 +74,7 @@ export async function handleNativeCallAction(action: NativeCallAction, deps: Hea
       const status = (e as { status?: unknown } | null)?.status;
       if (status === 401) {
         nativeCallMirror.delete(action.callId);
-    await deps.native.reset("signed_out").catch(() => {});
+        await deps.native.reset("signed_out").catch(() => {});
         return;
       }
       // Offline or the server is unreachable: the provisional ring stays (the

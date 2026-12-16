@@ -56,6 +56,19 @@ func (p *devicePushSender) to(call string) map[string][]string {
 	return out
 }
 
+// kinds lists the call kind of each invitation hint per device, for one call.
+func (p *devicePushSender) kinds(call string) map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := map[string]string{}
+	for _, s := range p.sent {
+		if s.hint.CallID == call && s.hint.callCancel == "" {
+			out[s.device.ID] = s.hint.callKind
+		}
+	}
+	return out
+}
+
 func (p *devicePushSender) reset() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -259,6 +272,10 @@ func TestNativeCallRingStopsWhenAnsweredElsewhere(t *testing.T) {
 			t.Fatalf("device %s pushes %v, want one invite", d, got[d])
 		}
 	}
+	// Fix round 1 (I1): the authorized call's kind reaches the native payload.
+	if kinds := f.sender.kinds(f.call); kinds[f.nativeA] != "video" || kinds[f.nativeB] != "video" {
+		t.Fatal("a video call must ring as video", kinds)
+	}
 	// Still ringing: nothing to stop.
 	f.cancels(t)
 	if n := len(f.cancelRows(t)); n != 0 {
@@ -343,8 +360,10 @@ func TestNativeCallRingStopIsFailClosedForSignedOutDevices(t *testing.T) {
 	f.sender.reset()
 	financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.nativeBC)
 	var signedOut CommunicationDevice
+	// Sign-out (the session revocation, as before T030 for active and the
+	// push token) also unregisters the native call capability.
 	if e := f.s.db.First(&signedOut, "id=?", f.nativeB).Error; e != nil || signedOut.Active || signedOut.PushToken != "" || signedOut.CallDelivery != "" {
-		t.Fatal("sign-out must unregister the push token and the native call capability", signedOut, e)
+		t.Fatal("sign-out must deactivate the device and unregister the native call capability", signedOut, e)
 	}
 	// A phone whose session ended without sign-out (expired, revoked
 	// elsewhere) keeps its capability row: the send-time check denies it.
@@ -392,6 +411,35 @@ func TestNativeCallInvitationFollowsRoomPolicy(t *testing.T) {
 	f.cancels(t)
 	if got := f.sender.to(second); len(got) != 0 {
 		t.Fatal("a person who left the room was sent call pushes", got)
+	}
+}
+
+// Fix round 1: invitations that still ring at the head of the scan must not
+// starve newer ones (the scan walks on with a cursor and starts over).
+func TestNativeCallRingStopScanDoesNotStarve(t *testing.T) {
+	previous := callPushCancelScanLimit
+	callPushCancelScanLimit = 1
+	t.Cleanup(func() { callPushCancelScanLimit = previous })
+	f := newNativeCallFixture(t, "dm")
+	f.deliver(t)
+	// A second, later call in another room; the first one keeps ringing.
+	room := newConversation(t, f.s, f.ownerC, f.cid, []string{f.owner, f.member}, "group")
+	later := financeOK(t, f.s, "POST", f.root+"/conversations/"+room+"/calls", map[string]any{"kind": "audio", "retryKey": "t030-later"}, f.ownerC)["id"].(string)
+	f.deliver(t)
+	if kinds := f.sender.kinds(later); kinds[f.nativeA] != "audio" {
+		t.Fatal("audio call kind", kinds)
+	}
+	f.sender.reset()
+	financeOK(t, f.s, "POST", f.root+"/calls/"+later+"/end", map[string]any{"expectedVersion": 1}, f.ownerC)
+	for range 6 {
+		f.cancels(t)
+	}
+	want := map[string][]string{f.nativeA: {"cancel:cancelled"}, f.nativeB: {"cancel:cancelled"}}
+	if got := f.sender.to(later); !reflect.DeepEqual(got, want) {
+		t.Fatalf("ring stops behind a still ringing call: %v, want %v", got, want)
+	}
+	if got := f.sender.to(f.call); len(got) != 0 {
+		t.Fatal("the first call still rings", got)
 	}
 }
 

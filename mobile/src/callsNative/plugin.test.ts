@@ -97,11 +97,59 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     const engine = kotlin("NativeCallEngine.kt");
     for (const name of ["SchachNativeCallAction", "SchachNativeCallAudio", "SchachNativeCallPending", "android_telecom_v1"]) expect(engine).toContain(`"${name}"`);
     expect(kotlin("SchachCallTaskService.kt")).toContain('TASK = "SchachNativeCall"');
-    expect(readFileSync(path.join(__dirname, "../../index.ts"), "utf8")).toContain('registerHeadlessTask("SchachNativeCall"');
+    const entry = readFileSync(path.join(__dirname, "../../index.ts"), "utf8");
+    expect(entry).toContain('registerHeadlessTask("SchachNativeCall"');
+    // Fix round 1: registered on Android only.
+    expect(entry).toMatch(/if \(Platform\.OS === "android"\)\s*AppRegistry\.registerHeadlessTask/);
   });
 
   it("never holds the microphone while a call only rings", () => {
     const service = kotlin("SchachTelecomCallService.kt");
-    expect(service).toMatch(/ringing -> ServiceInfo\.FOREGROUND_SERVICE_TYPE_PHONE_CALL\r?\n/);
+    // Ringing, connecting and the first start of the active call: phoneCall only.
+    for (const action of ["ACTION_RING", "ACTION_CONNECTING", "ACTION_ONGOING"])
+      expect(service).toMatch(new RegExp(`${action} -> .*withMicrophone = false`));
+    expect(service).not.toMatch(/ACTION_(RING|CONNECTING|ONGOING) -> .*withMicrophone = true/);
+  });
+
+  it("fix round 1 (I5, I8): microphone only from the foreground, and startForeground before any stop", () => {
+    const service = kotlin("SchachTelecomCallService.kt");
+    // The microphone type is added to a running phoneCall service, only for an
+    // active call and only while the app is in the foreground; a refusal keeps
+    // the phoneCall service and asks the person to open the app.
+    expect(service).toMatch(/ACTION_MICROPHONE -> if \(call != null && call\.state == "active"\) addMicrophone\(call\)/);
+    expect(service).toMatch(/if \(microphone \|\| !appInForeground\(this\)\)/);
+    const add = service.slice(service.indexOf("private fun addMicrophone"), service.indexOf("private fun blocked"));
+    expect(add).toContain("blocked(call)");
+    expect(add).not.toContain("stopSelf");
+    // A foreground start for a call that is already gone still calls startForeground first.
+    const placeholder = service.slice(service.indexOf("private fun stopPlaceholder"), service.indexOf("private fun stopIfIdle"));
+    expect(placeholder.indexOf("startForeground")).toBeGreaterThan(-1);
+    expect(placeholder.indexOf("startForeground")).toBeLessThan(placeholder.indexOf("stopIfIdle()"));
+    for (const action of ["ACTION_RING", "ACTION_CONNECTING", "ACTION_ONGOING"])
+      expect(service).toMatch(new RegExp(`${action} -> if \\(call != null\\) start\\(.*\\) else stopPlaceholder\\(\\)`));
+  });
+
+  it("fix round 1 (I3, I4, I9): answer timeout, unlock before media, fixed copy above the keyguard", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    expect(engine).toMatch(/const val ANSWER_TIMEOUT_MS = 30_000L/);
+    expect(engine).toMatch(/scheduleAnswerTimeout\(context\.applicationContext, call\)/);
+    expect(engine).toMatch(/known\.state == "answering"\) dismiss\(context, call\.callId, "failed"\)/);
+    // A Telecom answer on a locked phone waits for unlock before the app joins.
+    expect(engine).toMatch(/call\.awaitingUnlock = fromTelecom && locked\(context\)/);
+    expect(engine).toMatch(/if \(call\.awaitingUnlock\) awaitUnlock\(context\.applicationContext\) else handOver\(context, call\)/);
+    // The connecting notification is on a high-importance channel (full-screen intent allowed).
+    expect(engine).toMatch(/NotificationChannel\(CONNECTING_CHANNEL, "Joining calls", NotificationManager\.IMPORTANCE_HIGH\)/);
+    expect(engine).toMatch(/NotificationCompat\.Builder\(context, CONNECTING_CHANNEL\)/);
+    // Expired queued answers are dismissed, never left ringing or connecting.
+    expect(kotlin("SchachNativeCallsModule.kt")).toContain("NativeCallEngine.dropAnswers(context, pending.expiredAnswers)");
+    // A Telecom disconnect is never turned into a server decline.
+    const disconnect = engine.slice(engine.indexOf("onDisconnect = {"), engine.indexOf("onSetActive"));
+    expect(disconnect).not.toContain("decline(");
+    // Notifications off: no native ring, and a confirm reports false.
+    expect(engine.match(/areNotificationsEnabled\(\)/g)?.length).toBeGreaterThanOrEqual(3);
+    // Startup waits for Telecom's registration before reporting ownership (I7).
+    expect(engine).toMatch(/withTimeoutOrNull\(REGISTER_TIMEOUT_MS\) \{ registered\.await\(\) \} == true/);
+    const activity = kotlin("SchachIncomingCallActivity.kt");
+    expect(activity).toMatch(/NativeCallEngine\.locked\(this@SchachIncomingCallActivity\) -> "Unlock to see who is calling"/);
   });
 });

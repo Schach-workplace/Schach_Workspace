@@ -8,11 +8,14 @@ package __PACKAGE__
 // phoneCall foreground service that keeps the process alive while it rings
 // or talks. The server (T028) decides every outcome; this only mirrors it.
 
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
@@ -22,9 +25,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.telecom.DisconnectCause
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
+import androidx.core.content.ContextCompat
 import androidx.core.telecom.CallAttributesCompat
 import androidx.core.telecom.CallControlScope
 import androidx.core.telecom.CallEndpointCompat
@@ -33,11 +38,13 @@ import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.WritableMap
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** Commands sent into one Telecom call's control scope. */
@@ -52,6 +59,8 @@ object NativeCallEngine {
   const val CAPABILITY = "android_telecom_v1"
   const val RING_CHANNEL = "schach-native-calls"
   const val ONGOING_CHANNEL = "schach-native-call-ongoing"
+  // High importance (a full-screen intent is honoured), silent, alerts once.
+  const val CONNECTING_CHANNEL = "schach-native-call-connecting"
   const val NOTIFICATION_BASE = 4200
   const val ACTION_EVENT = "SchachNativeCallAction"
   const val AUDIO_EVENT = "SchachNativeCallAudio"
@@ -61,6 +70,12 @@ object NativeCallEngine {
   private val main = Handler(Looper.getMainLooper())
   private val commands = HashMap<String, Channel<TelecomCommand>>()
   private val expiries = HashMap<String, Runnable>()
+  private val answerTimeouts = HashMap<String, Runnable>()
+  private val registrations = HashMap<String, CompletableDeferred<Boolean>>()
+
+  /** An answered call must join within this time (unlock, open, reservation, connect). */
+  const val ANSWER_TIMEOUT_MS = 30_000L
+  private const val REGISTER_TIMEOUT_MS = 5_000L
   private var react: WeakReference<ReactApplicationContext>? = null
   private var manager: CallsManager? = null
   private var telecomReady = false
@@ -127,9 +142,12 @@ object NativeCallEngine {
     val context = source.applicationContext
     val now = System.currentTimeMillis()
     if (!NativeCallStore.armed(context) || call.expiresAt <= now) return
+    // Notifications off: nothing native could be seen; the in-app ring (T028)
+    // takes the call in the foreground and history shows it as missed.
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     if (NativeCallStore.get(call.callId) != null || NativeCallStore.wasEnded(context, call.callId, now)) return
     // One call at a time: a second invitation while talking is left to the in-app list.
-    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" }) return
+    if (NativeCallStore.all().any { it.state == "active" || it.state == "answering" || it.state == "connecting" }) return
     NativeCallStore.put(call)
     SchachTelecomCallService.ring(context, call.callId)
     addTelecomCall(context, call, incoming = true)
@@ -141,6 +159,12 @@ object NativeCallEngine {
   fun confirm(context: Context, callId: String, callerName: String, kind: String): Boolean {
     val call = NativeCallStore.get(callId) ?: return false
     if (call.state != "provisional" && call.state != "ringing") return call.state == "answering"
+    // The ring cannot be shown (notifications turned off meanwhile): stop it
+    // and report false so the in-app modal is not suppressed.
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+      dismiss(context, callId, "unavailable")
+      return false
+    }
     call.callerName = callerName.take(80)
     call.state = "ringing"
     notify(context, ringingNotification(context, call))
@@ -154,19 +178,72 @@ object NativeCallEngine {
     finish(context, call, reason)
   }
 
-  /** Answer pressed on the notification, the full-screen activity or by Telecom. */
-  @Suppress("UNUSED_PARAMETER")
+  /**
+   * Answer pressed on the notification, the full-screen activity or by
+   * Telecom (a headset, a car, a watch). The app must still take the server
+   * reservation (T028) before any media. The answer has ANSWER_TIMEOUT_MS to
+   * become the active call; otherwise the Telecom call, the service and the
+   * notification are dismissed. A second answer while one is in progress is
+   * refused with feedback (the other call keeps ringing).
+   */
   fun answering(context: Context, callId: String, fromTelecom: Boolean): NativeCall? {
     val call = NativeCallStore.get(callId) ?: return null
     if (call.state != "provisional" && call.state != "ringing") return if (call.state == "answering") call else null
+    if (NativeCallStore.all().any { it.callId != callId && (it.state == "answering" || it.state == "active") }) {
+      Toast.makeText(context.applicationContext, "Finish the current Workspace call first.", Toast.LENGTH_LONG).show()
+      return null
+    }
     call.state = "answering"
     cancelExpiry(callId)
-    // The ring stops; when Telecom answered (no activity on screen) this
-    // notification is how the person opens the app to finish joining.
-    notify(context, connectingNotification(context, call))
+    scheduleAnswerTimeout(context.applicationContext, call)
+    // Answered by an accessory on a locked phone: Telecom accepted, but the
+    // app (company data, media) only starts after the person unlocks, within
+    // the answer timeout (the same unlock policy as the call screen).
+    call.awaitingUnlock = fromTelecom && locked(context)
+    // The ring stops; this notification (the phoneCall service keeps the
+    // process alive meanwhile) is how the person opens the app to finish
+    // joining, and while locked it asks them to unlock first.
+    SchachTelecomCallService.connecting(context, callId)
+    if (call.awaitingUnlock) awaitUnlock(context.applicationContext) else handOver(context, call)
+    return call
+  }
+
+  private fun handOver(context: Context, call: NativeCall) {
     NativeCallStore.enqueue(context, actionJson("answer", call))
     emit(PENDING_EVENT, Arguments.createMap())
-    return call
+  }
+
+  fun locked(context: Context): Boolean =
+    context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+
+  private var unlockReceiver: BroadcastReceiver? = null
+
+  private fun awaitUnlock(source: Context) {
+    // Registered and unregistered on the application context only.
+    val context = source.applicationContext
+    if (unlockReceiver != null) return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(c: Context, intent: Intent) {
+        stopAwaitingUnlock(context)
+        for (call in NativeCallStore.all().filter { it.state == "answering" && it.awaitingUnlock }) {
+          call.awaitingUnlock = false
+          notify(context, connectingNotification(context, call))
+          handOver(context, call)
+        }
+      }
+    }
+    unlockReceiver = receiver
+    // A system broadcast: delivered to a non-exported receiver too.
+    ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_USER_PRESENT), ContextCompat.RECEIVER_NOT_EXPORTED)
+  }
+
+  private fun stopAwaitingUnlock(context: Context) {
+    val receiver = unlockReceiver ?: return
+    unlockReceiver = null
+    try {
+      context.applicationContext.unregisterReceiver(receiver)
+    } catch (_: Exception) {
+    }
   }
 
   /** Decline pressed: stop ringing now; the app declines with the server. */
@@ -178,6 +255,24 @@ object NativeCallEngine {
     SchachCallTaskService.start(context, action("decline", call))
   }
 
+  /**
+   * A scope denial that keeps the person signed in (T018 "denied"): stop
+   * ringing (fail closed: a ringing call may belong to the company whose
+   * access changed) but stay armed, and never touch a call being answered or
+   * the active call (the call room ends those, LiveKit and Telecom together).
+   */
+  fun dismissRinging(context: Context, reason: String) {
+    for (call in NativeCallStore.all().filter { it.state == "provisional" || it.state == "ringing" }) dismiss(context, call.callId, reason)
+  }
+
+  /** Queued answers that can no longer be taken (expired while JS was not running). */
+  fun dropAnswers(context: Context, callIds: List<String>) {
+    for (callId in callIds) {
+      val call = NativeCallStore.get(callId) ?: continue
+      if (call.state != "active") dismiss(context, callId, "missed")
+    }
+  }
+
   /** The reservation was taken on this device (T028): Telecom answers. */
   fun markAnswered(callId: String) {
     val call = NativeCallStore.get(callId) ?: return
@@ -186,25 +281,49 @@ object NativeCallEngine {
 
   // ---- active ------------------------------------------------------------
 
-  /** The call room starts: adopt the answered call or register a new one. True when Telecom owns audio. */
-  fun startActive(source: Context, callId: String, companyId: String, kind: String, outgoing: Boolean): Boolean {
+  /**
+   * The call room starts: adopt the answered call or register a new one.
+   * Reports true only once Telecom actually registered the call (addCall
+   * entered its control scope); false lets the app fall back to its own
+   * foreground service and LiveKit's AudioSession.
+   */
+  fun startActive(source: Context, callId: String, companyId: String, kind: String, outgoing: Boolean, done: (Boolean) -> Unit) {
     val context = source.applicationContext
     val existing = NativeCallStore.get(callId)
-    if (existing != null && commands.containsKey(callId)) {
-      existing.state = "active"
-      audioOwner = callId
-      SchachTelecomCallService.ongoing(context, callId)
-      return true
+    val adopted = existing != null && commands.containsKey(callId)
+    if (!adopted && telecom(context) == null) {
+      // No Telecom: forget a native incoming call quietly; the app takes over.
+      if (existing != null) quietRemove(context, existing)
+      done(false)
+      return
     }
-    if (telecom(context) == null) return false
-    val call = existing ?: NativeCall(callId, companyId, "", kind, 0, "active", outgoing = outgoing)
-    call.state = "active"
-    NativeCallStore.put(call)
-    audioOwner = callId
-    SchachTelecomCallService.ongoing(context, callId)
-    addTelecomCall(context, call, incoming = !outgoing)
-    if (!outgoing) commands[callId]?.trySend(TelecomCommand.Answer(kind == "video"))
-    return true
+    val call = existing ?: NativeCall(callId, companyId, "", kind, 0, "connecting", outgoing = outgoing)
+    if (!adopted) {
+      NativeCallStore.put(call)
+      addTelecomCall(context, call, incoming = !outgoing)
+    }
+    val registered = registrations[callId]
+    scope.launch {
+      val ok = registered != null && withTimeoutOrNull(REGISTER_TIMEOUT_MS) { registered.await() } == true
+      if (ok && NativeCallStore.get(callId) === call) {
+        cancelAnswerTimeout(callId)
+        call.state = "active"
+        audioOwner = callId
+        SchachTelecomCallService.ongoing(context, callId)
+        if (!adopted && !outgoing) commands[callId]?.trySend(TelecomCommand.Answer(kind == "video"))
+        done(true)
+      } else {
+        disconnect(callId, DisconnectCause.ERROR)
+        NativeCallStore.get(callId)?.let { quietRemove(context, it) }
+        done(false)
+      }
+    }
+  }
+
+  /** The app is in the foreground again: the active call may now add the microphone type. */
+  fun onResume(context: Context) {
+    val owner = audioOwner ?: return
+    SchachTelecomCallService.microphone(context.applicationContext, owner)
   }
 
   fun setActive(callId: String) {
@@ -235,8 +354,12 @@ object NativeCallEngine {
     for (call in NativeCallStore.all()) {
       disconnect(call.callId, DisconnectCause.LOCAL)
       cancelExpiry(call.callId)
+      cancelAnswerTimeout(call.callId)
       NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
+      SchachIncomingCallActivity.close(call.callId)
     }
+    registrations.clear()
+    stopAwaitingUnlock(context.applicationContext)
     NativeCallStore.clear(context)
     audioOwner = null
     SchachTelecomCallService.stop(context)
@@ -248,6 +371,8 @@ object NativeCallEngine {
     val calls = telecom(context) ?: return
     val channel = Channel<TelecomCommand>(Channel.UNLIMITED)
     commands[call.callId] = channel
+    val registered = CompletableDeferred<Boolean>()
+    registrations[call.callId] = registered
     val attributes = CallAttributesCompat(
       displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workspace",
       address = Uri.parse("workspace:call/" + call.callId),
@@ -265,21 +390,30 @@ object NativeCallEngine {
             answering(context, call.callId, fromTelecom = true)
           },
           onDisconnect = { _ ->
-            // Telecom ended the call (OS hang-up): leave through the call room.
+            // Telecom ended the call (the OS, a hang-up from an accessory). The
+            // active call leaves through the call room (reported as left, not
+            // declined); a ringing or answering call only stops here and the
+            // server decides (it rings out as missed). Never a server decline.
+            commands.remove(call.callId)
             val known = NativeCallStore.get(call.callId)
             if (known != null) {
               if (known.state == "active") emit(ACTION_EVENT, actionMap("hangup", known))
-              else if (known.state == "provisional" || known.state == "ringing") decline(context, call.callId)
+              else finish(context, known, "ended")
             }
           },
           onSetActive = {},
           onSetInactive = {},
         ) {
+          registered.complete(true)
           bind(this, call.callId, channel)
         }
       } catch (e: Exception) {
+        registered.complete(false)
         commands.remove(call.callId)
         if (audioOwner == call.callId) audioOwner = null
+      } finally {
+        // Never registered (cancelled before the scope was entered): not owned.
+        registered.complete(false)
       }
     }
   }
@@ -339,10 +473,42 @@ object NativeCallEngine {
 
   // ---- lifecycle helpers -------------------------------------------------
 
-  private fun finish(context: Context, call: NativeCall, reason: String) {
+  /** Forgets a call without telling the app (the app already handles it itself). */
+  private fun quietRemove(context: Context, call: NativeCall) {
     cancelExpiry(call.callId)
+    cancelAnswerTimeout(call.callId)
+    registrations.remove(call.callId)
     NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
     NativeCallStore.remove(context, call.callId)
+    if (audioOwner == call.callId) audioOwner = null
+    SchachIncomingCallActivity.close(call.callId)
+    if (NativeCallStore.all().none { it.awaitingUnlock }) stopAwaitingUnlock(context)
+    if (NativeCallStore.all().isEmpty()) SchachTelecomCallService.stop(context)
+  }
+
+  private fun scheduleAnswerTimeout(context: Context, call: NativeCall) {
+    cancelAnswerTimeout(call.callId)
+    val task = Runnable {
+      val known = NativeCallStore.get(call.callId)
+      // Not joined in time (no unlock, the app never opened, a stuck answer):
+      // dismiss the Telecom call, the service and the notification.
+      if (known != null && known.state == "answering") dismiss(context, call.callId, "failed")
+    }
+    answerTimeouts[call.callId] = task
+    main.postDelayed(task, ANSWER_TIMEOUT_MS)
+  }
+
+  private fun cancelAnswerTimeout(callId: String) {
+    answerTimeouts.remove(callId)?.let { main.removeCallbacks(it) }
+  }
+
+  private fun finish(context: Context, call: NativeCall, reason: String) {
+    cancelExpiry(call.callId)
+    cancelAnswerTimeout(call.callId)
+    registrations.remove(call.callId)
+    NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
+    NativeCallStore.remove(context, call.callId)
+    if (NativeCallStore.all().none { it.awaitingUnlock }) stopAwaitingUnlock(context)
     if (audioOwner == call.callId) {
       audioOwner = null
       available = emptyList()
@@ -394,8 +560,14 @@ object NativeCallEngine {
       lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     }
     val ongoing = NotificationChannel(ONGOING_CHANNEL, "Calls in progress", NotificationManager.IMPORTANCE_LOW)
+    val connecting = NotificationChannel(CONNECTING_CHANNEL, "Joining calls", NotificationManager.IMPORTANCE_HIGH).apply {
+      setSound(null, null)
+      enableVibration(false)
+      lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+    }
     manager.createNotificationChannel(ring)
     manager.createNotificationChannel(ongoing)
+    manager.createNotificationChannel(connecting)
   }
 
   private fun person(call: NativeCall) = Person.Builder()
@@ -426,6 +598,8 @@ object NativeCallEngine {
       .setPublicVersion(public)
       .setOngoing(true)
       .setAutoCancel(false)
+      // Confirming the caller re-posts the ring: do not restart the alert.
+      .setOnlyAlertOnce(true)
       .setTimeoutAfter(maxOf(1_000L, call.expiresAt - System.currentTimeMillis()))
       .setFullScreenIntent(full, true)
       .setContentIntent(full)
@@ -440,18 +614,33 @@ object NativeCallEngine {
     channels(context)
     val id = notificationId(call.callId)
     val open = SchachIncomingCallActivity.answerIntent(context, call.callId, id)
-    return id to NotificationCompat.Builder(context, ONGOING_CHANNEL)
+    return id to NotificationCompat.Builder(context, CONNECTING_CHANNEL)
       .setSmallIcon(android.R.drawable.sym_call_outgoing)
       .setContentTitle("Connecting your Workspace call")
-      .setContentText("Open Workspace to continue")
+      // Fixed copy (no caller name): it can show above the keyguard.
+      .setContentText(if (call.awaitingUnlock) "Unlock your phone to join the call" else "Open Workspace to continue")
       .setCategory(NotificationCompat.CATEGORY_CALL)
+      .setPriority(NotificationCompat.PRIORITY_HIGH)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setTimeoutAfter(ANSWER_TIMEOUT_MS)
       .setContentIntent(open)
       .setFullScreenIntent(open, true)
       .build()
   }
 
-  fun ongoingNotification(context: Context, call: NativeCall): Pair<Int, Notification> {
+  /** Satisfies a foreground start when the call is already gone (stopped at once). */
+  fun placeholderNotification(context: Context): Pair<Int, Notification> {
+    channels(context)
+    return NOTIFICATION_BASE - 1 to NotificationCompat.Builder(context, ONGOING_CHANNEL)
+      .setSmallIcon(android.R.drawable.sym_call_incoming)
+      .setContentTitle("Workspace call")
+      .setOnlyAlertOnce(true)
+      .build()
+  }
+
+  fun ongoingNotification(context: Context, call: NativeCall, microphoneBlocked: Boolean = false): Pair<Int, Notification> {
     channels(context)
     val id = notificationId(call.callId)
     val open = PendingIntent.getActivity(
@@ -461,7 +650,8 @@ object NativeCallEngine {
     return id to NotificationCompat.Builder(context, ONGOING_CHANNEL)
       .setSmallIcon(android.R.drawable.ic_btn_speak_now)
       .setContentTitle("Workspace call in progress")
-      .setContentText("Open Workspace to manage or leave the call")
+      .setContentText(if (microphoneBlocked) "Tap to open Workspace to enable the microphone" else "Open Workspace to manage or leave the call")
+      .setOnlyAlertOnce(true)
       .setCategory(NotificationCompat.CATEGORY_CALL)
       .setOngoing(true)
       .setContentIntent(open)

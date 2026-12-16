@@ -44,8 +44,10 @@ export interface SchachNativeCallsModule {
   capability(): Promise<string>;
   /** Allows invitation pushes to ring (after the device registered the capability). */
   arm(): Promise<void>;
-  /** Disarms, ends every native call, stops ringing and drops queued actions. */
+  /** Sign-out: disarms, ends every native call, stops ringing and drops queued actions. */
   reset(reason: string): Promise<void>;
+  /** A denial that keeps the session: stops ringing only (stays armed; active calls untouched). */
+  dismissRinging(reason: string): Promise<void>;
   /** The server confirmed the invitation: show the caller and keep ringing. False when no longer ringing. */
   confirmIncoming(callId: string, callerName: string, conversationName: string, kind: string): Promise<boolean>;
   /** Stops ringing for a call that is gone (answered elsewhere, cancelled, ...). */
@@ -176,6 +178,9 @@ export function installNativeCallSurface() {
   setNativeCallSurface({
     reset(reason) {
       void module.reset(reason).catch(() => {});
+    },
+    dismissRinging(reason) {
+      void module.dismissRinging(reason).catch(() => {});
     },
   });
 }

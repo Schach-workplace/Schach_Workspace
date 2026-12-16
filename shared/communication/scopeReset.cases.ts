@@ -70,8 +70,13 @@ export function registerScopeResetCases(
   };
   const nativeSurface = {
     armed: false,
+    ringing: false,
     reset() {
       nativeSurface.armed = false;
+      nativeSurface.ringing = false;
+    },
+    dismissRinging() {
+      nativeSurface.ringing = false;
     },
   };
   const typing = new TypingIndicators();
@@ -184,15 +189,17 @@ export function registerScopeResetCases(
       present: () => offlineStore.items().length > 0 || offlineReadable(),
     },
     {
-      // T030: a call the OS call surface shows (ids of company A's call).
-      // The surface itself is told to reset (end, stop ringing, disarm).
+      // T030: a call the OS call surface rings (ids of company A's call).
+      // Logout resets the surface (end, stop ringing, disarm); a denial stops
+      // the ring but keeps the surface armed (see nativeCallMirror.test.ts).
       name: "native_calls",
       seed: () => {
         nativeSurface.armed = true;
+        nativeSurface.ringing = true;
         nativeCalls.setNativeCallSurface(nativeSurface);
         nativeCalls.nativeCallMirror.set({ callId: "call-a", companyId: "company-a", state: "ringing" });
       },
-      present: () => nativeCalls.nativeCallMirror.size() > 0 || nativeSurface.armed,
+      present: () => nativeCalls.nativeCallMirror.size() > 0 || nativeSurface.ringing,
       keepOn: ["company_switch"],
     },
     ...clientStores,

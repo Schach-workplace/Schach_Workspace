@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -180,9 +180,12 @@ export async function connectNativeCall(
   };
   try {
     const connection = await client.request<CallConnection>(
-      `/companies/${company}/calls/${id}/token`, "POST", { deviceId },
+      `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
     );
-    if (connection.call.kind !== kind) prejoin = await prejoinOrThrow(connection.call.kind);
+    // T030: a check passed in ran before /answer and never runs again after
+    // it; a call that turns out to be video then joins audio only.
+    if (connection.call.kind !== kind)
+      prejoin = typeof checked === "object" ? { ...prejoin, audioOnly: true } : await prejoinOrThrow(connection.call.kind);
     check();
     // T030.03: Android Telecom owns audio focus and routing when it accepts
     // the call; otherwise the previous foreground service and AudioSession.
@@ -524,6 +527,10 @@ export function ActiveCall() {
       }, 0);
     };
   }, [reporter]);
+  // T030: a hang-up from the OS call surface leaves like the Leave button.
+  // Stable, so the native session binding is not rebuilt on every render.
+  const leaveRef = useRef<() => void>(() => {});
+  const hangUp = useCallback(() => leaveRef.current(), []);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -534,8 +541,7 @@ export function ActiveCall() {
     void reporter?.report("left", reason);
     w.setCall(null);
   };
-  // T030: a hang-up from the OS call surface leaves like the Leave button.
-  const hangUp = () => leave();
+  leaveRef.current = () => leave();
   async function end() {
     if (ending) return;
     setEnding(true);

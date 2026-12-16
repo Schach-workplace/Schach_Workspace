@@ -207,6 +207,52 @@ export class NativeClient {
       throw Error("Choose a search path.");
     return this.send<T>(path, "GET", undefined, true);
   }
+  /**
+   * T030 native call requests (the incoming list, one call's state, answer,
+   * decline, and the release of a reservation whose join failed). A 403 or 404 here means "this call is gone for you", never a
+   * change of company access, so the global scope reset does not run. They
+   * run in their own abort scope: clearGeneration (the app going to the
+   * background, a company switch) does not cancel an answer in flight; only
+   * the caller's signal or a change of account does. A 401 still ends the
+   * session as everywhere else.
+   */
+  async requestCall<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
+    if (!/^\/companies\/[^/?]+\/calls\/(incoming|[^/?]+(\/(answer|decline|participant))?)$/.test(path))
+      throw Error("Choose a call path.");
+    const { endpoint, token } = this;
+    let response: Response;
+    try {
+      response = await fetch(endpoint + "/api" + path, {
+        method,
+        signal,
+        headers: {
+          Accept: "application/json",
+          ...(token ? { Authorization: "Bearer " + token } : {}),
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw new NativeApiError(0, "network", companyNetworkMessage);
+    }
+    const value = await response.json().catch(() => ({}));
+    if (endpoint !== this.endpoint || token !== this.token)
+      throw new Error("The account changed during the call request.");
+    if (!response.ok) {
+      if (response.status === 401) {
+        this.forgetToken();
+        this.clearGeneration();
+        this.onPolicyChange?.(401);
+      }
+      throw new NativeApiError(
+        response.status,
+        value.error?.code ?? "",
+        value.error?.message ?? "The call is no longer available.",
+      );
+    }
+    return value as T;
+  }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
     return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {

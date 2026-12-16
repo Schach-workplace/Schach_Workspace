@@ -202,10 +202,16 @@ export function dismissReasonForAnswerError(error: unknown): NativeDismissReason
   return undefined;
 }
 
-/** Anything that tears down the OS call surface for the signed-in scope. */
+/** The OS call surface as the scope reset sees it. */
 export interface NativeCallSurface {
-  /** Ends every native call, stops ringing, forgets queued actions and disarms. */
-  reset(reason: "signed_out" | "denied"): void;
+  /** Sign-out: ends every native call, stops ringing, forgets queued actions and disarms. */
+  reset(reason: "signed_out"): void;
+  /**
+   * A denial that keeps the person signed in: stops ringing only. The surface
+   * stays armed (later calls still ring) and a call being answered or the
+   * active call is left alone (its call room ends LiveKit and Telecom together).
+   */
+  dismissRinging(reason: NativeDismissReason): void;
 }
 
 export interface MirroredCall {
@@ -246,11 +252,20 @@ export const nativeCallMirror = {
  * Scope reset (registered as "native_calls"). A company switch keeps native
  * calls: an incoming call belongs to the person across their companies and
  * every answer is re-validated by the server; the active call of the old
- * company already ends through the call room. Logout and a hard denial end
- * every native call, stop ringing and disarm the surface.
+ * company already ends through the call room. Logout ends every native call,
+ * stops ringing and disarms the surface. A denial (access changed, the person
+ * stays signed in) stops ringing, fail closed, but keeps the surface armed and
+ * never tears down a call being answered or the active call: the call room
+ * owns those and ends LiveKit and Telecom together when their access goes.
  */
 export function resetNativeCalls(reason: "logout" | "company_switch" | "denied") {
   if (reason === "company_switch") return;
-  calls.clear();
-  surface?.reset(reason === "logout" ? "signed_out" : "denied");
+  if (reason === "logout") {
+    calls.clear();
+    surface?.reset("signed_out");
+    return;
+  }
+  for (const call of [...calls.values()])
+    if (call.state === "provisional" || call.state === "ringing") calls.delete(call.callId);
+  surface?.dismissRinging("unavailable");
 }
