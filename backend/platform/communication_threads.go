@@ -188,7 +188,8 @@ type threadFacts struct {
 }
 
 func (f *threadFacts) add(sender string, sequence int64, mentions []string) {
-	if sender != "" {
+	// T052: an external author follows no thread (no unread state, no push).
+	if sender != "" && !isExternalGuestID(sender) {
 		f.participated[sender] = true
 		f.own[sender] = max(f.own[sender], sequence)
 	}
@@ -371,7 +372,7 @@ func ensureThread(tx *gorm.DB, cid string, root Message) (CommunicationThread, e
 // touchThreadFollow loads (or starts) a person's row for a thread, applies
 // change and stores it. Callers hold the room row lock.
 func touchThreadFollow(tx *gorm.DB, cid, conversationID, rootID, uid string, change func(*CommunicationThreadFollow)) error {
-	if uid == "" {
+	if uid == "" || isExternalGuestID(uid) {
 		return nil
 	}
 	var row CommunicationThreadFollow

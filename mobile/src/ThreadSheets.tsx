@@ -24,6 +24,7 @@ import {
   type ThreadListRow,
   type ThreadSummary,
 } from "../../shared/communication/threads";
+import { externalAuthorName } from "../../shared/communication/externalChannels";
 import type { Message } from "./Workspace";
 
 type Command = <T>(path: string, method: string, body?: unknown) => Promise<T>;
@@ -268,7 +269,9 @@ export function NativeThreadList({
       {rows.map((item) => {
         const unread = threadUnreadLabel(item.unread);
         const state = followStateLabel(item);
-        const author = names[item.root.senderId] ?? "Company member";
+        const author = item.root.external
+          ? externalAuthorName(item.root.external)
+          : names[item.root.senderId] ?? "Company member";
         const text = preview(item.root);
         return (
           <Pressable

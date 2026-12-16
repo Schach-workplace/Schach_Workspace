@@ -1,4 +1,5 @@
 import type { MessageForward } from "../../shared/communication/scheduling";
+import type { ExternalAuthor } from "../../shared/communication/externalChannels";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -74,6 +75,8 @@ export interface Conversation {
   layout?: "chat" | "forum";
   /** T022.03: the tags a forum offers its topics. */
   forumTags?: string[];
+  /** T052: someone outside the company can read this channel, or is invited. */
+  externalShared?: boolean;
   // post = send; react/removeOwn stay open to readers of announcement
   // channels; call is moderators-only there (T019 review item 6).
   permissions?: RoomPermissions;
@@ -89,6 +92,8 @@ export interface Message {
   format?: string;
   /** T027: the source of a forwarded copy, as this reader may see it. */
   forwardedFrom?: MessageForward;
+  /** T052: the author is an external guest, not a company member. */
+  external?: ExternalAuthor;
   sequence: number;
   revision: number;
   removed: boolean;

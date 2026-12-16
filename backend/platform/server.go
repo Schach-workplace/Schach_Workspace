@@ -155,6 +155,19 @@ type Server struct {
 	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
 	// Tests set it to move a series into the past.
 	meetingClock func() time.Time
+
+	// routeTable lists every registered pattern and whether it is an external
+	// guest surface (T052); the isolation sweep walks it. T037 adds the same
+	// table for meeting guests: on merge keep one table with both markers.
+	routeTable []routeEntry
+	// externalInvites limits external channel invitation attempts per
+	// client address (T052).
+	externalInvites *attemptLimiter
+}
+
+type routeEntry struct {
+	pattern  string
+	external bool
 }
 type apiError struct {
 	Status  int
@@ -237,6 +250,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
 	}
+	// T052: external shared channels, off by default (migration 103).
+	if err := migrateExternalChannels(db); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -315,6 +332,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.externalInvites = newAttemptLimiter(externalInviteAddressLimit)
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -334,7 +352,13 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 
 type endpoint func(http.ResponseWriter, *http.Request) error
 
-func (s *Server) route(pattern string, fn endpoint) {
+// route registers a member (or public) endpoint. Such an endpoint never
+// serves a request that presents an external channel credential (T052: an
+// external guest is denied everywhere except the externalRoute allow-list).
+func (s *Server) route(pattern string, fn endpoint) { s.register(pattern, fn, false) }
+
+func (s *Server) register(pattern string, fn endpoint, external bool) {
+	s.routeTable = append(s.routeTable, routeEntry{pattern: pattern, external: external})
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
@@ -352,6 +376,10 @@ func (s *Server) route(pattern string, fn endpoint) {
 			}
 		}()
 		w = measured
+		if !external && presentsExternalCredential(r) {
+			s.writeError(w, externalNotAllowed())
+			return
+		}
 		if err := fn(w, r); err != nil {
 			if measured.status == 0 {
 				s.writeError(w, err)
@@ -379,6 +407,7 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	s.externalChannelRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

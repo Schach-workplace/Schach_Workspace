@@ -59,6 +59,8 @@ import {
 } from '../../../shared/communication/receipts';
 import ReceiptSettings from './ReceiptSettings';
 import LastSeenSettings from './LastSeenSettings';
+import ExternalGuests, { ExternalAuthorBadge, ExternalChannelBadge, ExternalChannelNotice } from './ExternalGuests';
+import { EXTERNAL_CHANNEL_BADGE, withExternalNames } from '../../../shared/communication/externalChannels';
 import {
   conversationDisplayName,
   conversationParticipantNames,
@@ -852,7 +854,12 @@ function ConnectView({
   const selectedPeerId = chat.members.find((m) => m.userId !== data.me.id)?.userId;
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
-  const names = conversationParticipantNames(conversation, data.people, chat.members);
+  // T052: external authors join the name map already labelled as external.
+  const names = withExternalNames(conversationParticipantNames(conversation, data.people, chat.members), [
+    ...chat.messages,
+    thread?.root,
+    ...(thread?.messages ?? []),
+  ]);
   // T021: rich text is sent only after the server advertised the format.
   const messageFormat = useMessageFormat(workspace.companyId, data.me.id, workspace.mode === 'api');
   // T027: scheduled send and forwarding, offered once the server advertises them.
@@ -1159,7 +1166,10 @@ function ConnectView({
               </span>
               <span className="connect-conversation-copy">
                 <strong>{label(c)}</strong>
-                <small>{roomSubtitle(c)}</small>
+                <small>
+                  {c.externalShared ? `${EXTERNAL_CHANNEL_BADGE} · ` : ''}
+                  {roomSubtitle(c)}
+                </small>
               </span>
               {(attention[c.id]?.unread ?? 0) > 0 && (
                 <span
@@ -1252,7 +1262,9 @@ function ConnectView({
                 {conversation.icon ? <span aria-hidden="true">{conversation.icon}</span> : icon(conversation)}
               </span>
               <div className="connect-heading-copy">
-                <h2>{label(conversation)}</h2>
+                <h2>
+                  {label(conversation)} {conversation.externalShared && <ExternalChannelBadge />}
+                </h2>
                 {conversation.topic && <p className="connect-topic">{conversation.topic}</p>}
                 <p>
                   <LockKeyhole size={12} />
@@ -1500,7 +1512,8 @@ function ConnectView({
                           <Avatar name={author} size="sm" />
                           <div className="connect-message-content">
                             <div className="connect-message-meta">
-                              <strong>{own ? 'You' : author}</strong>
+                              <strong>{own ? 'You' : (m.external?.name ?? author)}</strong>
+                              {m.external && <ExternalAuthorBadge author={m.external} />}
                               <time dateTime={m.createdAt}>
                                 {new Date(m.createdAt).toLocaleTimeString(undefined, {
                                   hour: '2-digit',
@@ -1655,6 +1668,7 @@ function ConnectView({
                 </p>
               ) : (
                 <>
+                  {conversation.externalShared && <ExternalChannelNotice />}
                   <ConversationActivity
                     company={workspace.companyId}
                     userId={data.me.id}
@@ -1924,6 +1938,17 @@ function ConnectView({
             )}
             {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
             <RoomNotificationSettings conversationId={conversation.id} command={chat.command} />
+            {conversation.kind === 'channel' && workspace.mode === 'api' && (
+              <ExternalGuests
+                company={workspace.companyId}
+                conversationId={conversation.id}
+                fullHistoryAllowed={conversation.historyVisibility !== 'from_join'}
+                onChanged={() => {
+                  void chat.refresh();
+                  void chat.refreshList().catch(() => {});
+                }}
+              />
+            )}
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>
@@ -2131,7 +2156,8 @@ function ConnectView({
                     data-thread-reply-id={m.id}
                     className={own ? 'connect-thread-own' : undefined}
                   >
-                    <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
+                    <strong>{own ? 'You' : (m.external?.name ?? names[m.senderId] ?? 'Company member')}</strong>
+                    {m.external && <ExternalAuthorBadge author={m.external} />}
                     {messageText(m) &&
                       (m.removed ? (
                         <p>{messageText(m)}</p>
@@ -2163,6 +2189,7 @@ function ConnectView({
                 No replies yet. Keep this discussion together with a thread reply.
               </p>
             )}
+            {conversation?.externalShared && !disabled && <ExternalChannelNotice />}
             <Composer
               durable={workspace.mode === 'api'}
               scope={{ ...draftScope, threadRootId: thread.root.id }}

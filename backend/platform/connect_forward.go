@@ -44,6 +44,9 @@ type MessageForward struct {
 	SenderID           string `json:"senderId,omitempty"`
 	CreatedAt          string `json:"createdAt,omitempty"`
 	OmittedAttachments int    `json:"omittedAttachments,omitempty"`
+	// External labels a source author from outside the company (T052), only
+	// when the source itself is accessible.
+	External *ExternalAuthor `json:"external,omitempty"`
 }
 
 // projectForwardSources resolves the source reference of every forwarded
@@ -80,6 +83,11 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 			windows[c.ID] = resolveRoomWindow(c, rows[c.ID], banned[c.ID])
 		}
 	}
+	authors := []string{}
+	for _, m := range rows {
+		authors = append(authors, m.ForwardSenderID)
+	}
+	external := externalAuthors(tx, a.CompanyID, authors)
 	out := map[string]*MessageForward{}
 	for _, m := range rows {
 		if m.ForwardConversationID == "" {
@@ -89,6 +97,7 @@ func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) ma
 		if w, ok := windows[m.ForwardConversationID]; ok && w.Allowed && m.ForwardSequence >= w.From {
 			ref.Accessible = true
 			ref.ConversationID, ref.MessageID, ref.SenderID, ref.CreatedAt = m.ForwardConversationID, m.ForwardMessageID, m.ForwardSenderID, m.ForwardCreatedAt
+			ref.External = external[m.ForwardSenderID]
 		}
 		out[m.ID] = ref
 	}

@@ -76,6 +76,9 @@ var OnlineConstraints = []OnlineConstraint{
 	{81, "communication_calls", "communication_calls_phase_check"},
 	{81, "communication_calls", "communication_calls_lifecycle_version_check"},
 	{81, "communication_job_failures", "communication_job_failures_job_check"},
+	// T052 external channels (migration 103): the tenant flag names, widened
+	// with external_channels on T050's existing table.
+	{103, "connect_tenant_features", "connect_tenant_features_feature_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

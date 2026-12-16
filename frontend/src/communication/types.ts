@@ -1,5 +1,6 @@
 import type { MessageImage, MessageRecording } from '../../../shared/communication/media';
 import type { MessageForward } from '../../../shared/communication/scheduling';
+import type { ExternalAuthor } from '../../../shared/communication/externalChannels';
 
 export interface Conversation {
   peerId?: string;
@@ -30,6 +31,8 @@ export interface Conversation {
   layout?: 'chat' | 'forum';
   /** T022: tags a forum offers its topics (absent when none). */
   forumTags?: string[];
+  /** T052: someone outside the company can read this channel, or is invited. */
+  externalShared?: boolean;
   /** Rights for this room from GET /conversations/{id}; the server enforces them. */
   permissions?: RoomPermissions;
 }
@@ -51,6 +54,8 @@ export interface Message {
   format?: string;
   /** T027: the source of a forwarded copy, as this reader may see it. */
   forwardedFrom?: MessageForward;
+  /** T052: the author is an external guest, not a company member. */
+  external?: ExternalAuthor;
   replyToId: string;
   sequence: number;
   revision: number;

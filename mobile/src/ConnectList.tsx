@@ -19,6 +19,7 @@ import {
   type SearchPerson,
   type SearchRoom,
 } from "../../shared/communication/search";
+import { EXTERNAL_CHANNEL_BADGE, externalAuthorName } from "../../shared/communication/externalChannels";
 import { acquireRealtime } from "./realtime";
 import { syncChanges } from "../../shared/communication/receipts";
 import type { RealtimeSync } from "../../shared/communication/realtime";
@@ -419,7 +420,8 @@ function List() {
               ? `${summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
               : "";
           const subtitle =
-            latest || (c.kind === "channel" ? roomSubtitle(c) : conversationType(c));
+            (c.externalShared ? `${EXTERNAL_CHANNEL_BADGE} · ` : "") +
+            (latest || (c.kind === "channel" ? roomSubtitle(c) : conversationType(c)));
           return (
             <Pressable
               key={item.key}
@@ -1218,7 +1220,7 @@ export function SearchSheet({
           // Plain-text snippet (never markup) with matching words marked.
           const snippet = searchSnippet(m.body, m.format, terms);
           const plain = snippet.segments.map((s) => s.text).join("");
-          const sender = people.find((p) => p.id === m.senderId)?.name;
+          const sender = m.external ? externalAuthorName(m.external) : people.find((p) => p.id === m.senderId)?.name;
           const where = roomName(m.conversationId);
           return (
             <Pressable

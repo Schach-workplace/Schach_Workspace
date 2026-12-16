@@ -145,6 +145,11 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 // row lock strength of a write ("UPDATE" for allocation and membership
 // changes, "SHARE" for receipts, T017).
 func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
+	if externalRequest(r) {
+		// T052: an external guest surface. Its grant is the authority, never
+		// a member session the same browser may also hold.
+		return s.externalTransaction(r, readOnly, roomLock, fn)
+	}
 	u, hash, e := s.authenticate(r)
 	if e != nil {
 		return e

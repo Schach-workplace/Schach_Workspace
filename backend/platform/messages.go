@@ -46,6 +46,8 @@ type Message struct {
 	ForwardCreatedAt      string          `json:"-" gorm:"not null;default:''"`
 	ForwardOmittedMedia   int             `json:"-" gorm:"not null;default:0"`
 	ForwardedFrom         *MessageForward `json:"forwardedFrom,omitempty" gorm:"-"`
+	// External labels an author from outside the company (T052).
+	External *ExternalAuthor `json:"external,omitempty" gorm:"-"`
 	// SearchText is the indexed words of the plain text (T023), written by
 	// BeforeSave and never read back or serialized. NULL on rows written
 	// before migration 76 until the search backfill fills them; queries fall
@@ -157,6 +159,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 		}
 	}
 	forwards := projectForwardSources(tx, a, rows)
+	labelExternalAuthors(tx, a.CompanyID, rows)
 	now := time.Now()
 	for i := range rows {
 		m := &rows[i]

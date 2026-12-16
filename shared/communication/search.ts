@@ -16,6 +16,7 @@
 //   GET /companies/{cid}/connect/v2/search/people?q=&limit=&cursor=
 // Cursors are opaque and signed; a 409 refetch_required means "start the
 // search again". Responses carry no totals.
+import type { ExternalAuthor } from "./externalChannels";
 import { messagePlainText } from "./richText";
 
 export const SEARCH_LIMITS = Object.freeze({
@@ -232,6 +233,8 @@ export interface MessageSearchHit {
   hasFile: boolean;
   createdAt: string;
   updatedAt: string;
+  /** T052: the author is an external guest, not a company member. */
+  external?: ExternalAuthor;
 }
 
 export interface SearchRoom {

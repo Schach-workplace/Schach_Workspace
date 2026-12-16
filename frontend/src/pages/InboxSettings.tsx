@@ -8,6 +8,7 @@ import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
+import ExternalChannelsAdmin from '../components/ExternalChannelsAdmin';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
   Bell,
@@ -527,6 +528,9 @@ export function SettingsPage() {
       )}
       {tab === 'workflow' && (
         <>
+          {store.mode === 'api' && store.companyId && canAdmin(data) && (
+            <ExternalChannelsAdmin key={`external:${store.companyId}`} company={store.companyId} />
+          )}
           <Card as="section" className="panel settings-section">
             <div className="section-header">
               <div>

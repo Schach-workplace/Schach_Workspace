@@ -17,6 +17,7 @@ import {
   type ThreadFilter,
   type ThreadListRow,
 } from '../../../shared/communication/threads';
+import { externalAuthorName } from '../../../shared/communication/externalChannels';
 import type { Message } from './types';
 
 type Command = <T>(path: string, body: unknown, method?: string) => Promise<T>;
@@ -141,7 +142,9 @@ export default function ThreadList({
         {rows.map((row) => {
           const unread = threadUnreadLabel(row.unread);
           const state = followStateLabel(row);
-          const author = names[row.root.senderId] ?? 'Company member';
+          const author = row.root.external
+            ? externalAuthorName(row.root.external)
+            : (names[row.root.senderId] ?? 'Company member');
           return (
             <li key={row.rootId}>
               <Button

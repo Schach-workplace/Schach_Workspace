@@ -4,6 +4,8 @@
 // forward's source reference per reader. These helpers only prepare requests
 // and explain answers.
 
+import { externalAuthorName, type ExternalAuthor } from "./externalChannels";
+
 export type ScheduledStatus = "scheduled" | "sent" | "cancelled" | "failed";
 
 export interface ScheduledMessage {
@@ -43,6 +45,8 @@ export interface MessageForward {
   senderId?: string;
   createdAt?: string;
   omittedAttachments?: number;
+  /** T052: the source's author is an external guest. */
+  external?: ExternalAuthor;
 }
 
 export interface ForwardPreview {
@@ -279,7 +283,8 @@ export function scheduleConflictText(code: string | undefined, row?: ScheduledMe
 /** The label of a forwarded copy's source, for one reader. */
 export function forwardSourceText(ref: MessageForward, sourceTitle?: string): string {
   if (!ref.accessible) return "Forwarded from a private conversation";
-  return sourceTitle ? `Forwarded from ${sourceTitle}` : "Forwarded from another conversation";
+  const author = ref.external ? ` · ${externalAuthorName(ref.external)}` : "";
+  return (sourceTitle ? `Forwarded from ${sourceTitle}` : "Forwarded from another conversation") + author;
 }
 
 export function omittedAttachmentsText(n: number | undefined): string {
