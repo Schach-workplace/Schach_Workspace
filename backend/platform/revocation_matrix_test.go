@@ -1383,6 +1383,9 @@ func TestMatrixSocketProbeOutcomes(t *testing.T) {
 //   - guest_rtc: the already issued grant at the transport, and for a deny the
 //     provider removal reached the fake LiveKit (latency recorded);
 //   - guest_redeem: the link's remaining use;
+//   - guest_breakout (T042): the host opens a room and puts the guest in it
+//     with a member; the guest asks for that room's grant, and a grant it got
+//     is refused again for another room;
 //   - member_routes: a guest credential against company data (projects,
 //     tasks, people, finance, reports, conversations, search, notifications,
 //     realtime). It must deny in every row; the full route sweep is
@@ -1399,9 +1402,13 @@ type guestMatrixFixture struct {
 	claims      liveKitClaims
 	transitions time.Time
 	latency     time.Duration
+	// T042: the fixture whose guest is in a breakout room.
+	inBreakout              *guestMatrixFixture
+	breakoutRoom, otherRoom string
+	breakoutGeneration      int64
 }
 
-var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "member_routes"}
+var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_breakout", "member_routes"}
 
 func newGuestMatrixFixture(t *testing.T) *guestMatrixFixture {
 	t.Helper()
@@ -1457,6 +1464,8 @@ func (f *guestMatrixFixture) probe(name string) string {
 		f.s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/redeem", map[string]any{"token": f.token, "displayName": "Second"}, nil)
 		return verdict(st == 200)
+	case "guest_breakout":
+		return f.inBreakout.breakoutVerdict()
 	case "member_routes":
 		root := "/api/companies/" + f.cid
 		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
@@ -1473,9 +1482,42 @@ func (f *guestMatrixFixture) probe(name string) string {
 	return ""
 }
 
+// breakoutVerdict: the room was opened before the transition (openBreakout).
+func (f *guestMatrixFixture) breakoutVerdict() string {
+	ask := func(room string) int {
+		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/breakouts/token", map[string]any{"roomId": room, "generation": f.breakoutGeneration}, f.guestC)
+		return st
+	}
+	if st := ask(f.otherRoom); st == 200 {
+		f.t.Error("guest got a grant for a room it was not put in")
+		return probeAllow
+	}
+	st := ask(f.breakoutRoom)
+	return statusVerdict(st, st == 200)
+}
+
+// openBreakout puts the guest and Alice in a breakout room. The guest's
+// main-call grant ends with the move, so guest_breakout runs on a fixture of
+// its own (inBreakout), next to the one the main-call columns probe.
+func (f *guestMatrixFixture) openBreakout() {
+	f.t.Helper()
+	base := f.root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/breakouts"
+	people := []map[string]any{{"kind": "member", "id": f.alice}, {"kind": "guest", "id": f.guestID}}
+	out := financeOK(f.t, f.s, "POST", base, map[string]any{"expectedVersion": 0, "rooms": []map[string]any{{"name": "With Alice", "people": people}, {"name": "Other"}}}, f.ownerC)
+	rooms := asList(out["breakouts"].(map[string]any)["rooms"])
+	f.breakoutRoom, f.otherRoom = rooms[0].(map[string]any)["id"].(string), rooms[1].(map[string]any)["id"].(string)
+	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=?", f.guestID).Update("breakouts", true)
+	financeOK(f.t, f.s, "POST", base+"/open", map[string]any{"expectedVersion": 1}, f.ownerC)
+	var place ConnectBreakoutAssignment
+	if e := f.s.db.First(&place, "principal_id=?", f.guestID).Error; e != nil || !place.InRoom {
+		f.t.Fatalf("guest not moved: %+v %v", place, e)
+	}
+	f.breakoutGeneration = place.Generation
+}
+
 func TestRevocationMatrixGuest(t *testing.T) {
-	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem"}
-	held := []string{"guest_session", "guest_call_token", "guest_rtc"}
+	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_breakout"}
+	held := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_breakout"}
 	transitions := []struct {
 		name   string
 		apply  func(f *guestMatrixFixture)
@@ -1530,7 +1572,11 @@ func TestRevocationMatrixGuest(t *testing.T) {
 			if _, e := f.s.RunMeetingGuestPresence(f.t.Context(), now); e != nil {
 				f.t.Fatal(e)
 			}
-			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 1 {
+			evicted := 1
+			if f.breakoutRoom != "" {
+				evicted = 0 // T042: this guest has no main-call grant.
+			}
+			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != evicted {
 				f.t.Fatalf("presence job: %d %v", n, e)
 			}
 		}, []string{"guest_session", "guest_redeem"}},
@@ -1546,6 +1592,12 @@ func TestRevocationMatrixGuest(t *testing.T) {
 			f := newGuestMatrixFixture(t)
 			f.transitions = time.Now()
 			tr.apply(f)
+			// T042: the same transition with the guest in a breakout room.
+			b := newGuestMatrixFixture(t)
+			b.openBreakout()
+			b.transitions = time.Now()
+			tr.apply(b)
+			f.inBreakout = b
 			table.WriteString("| guest / " + tr.name + " |")
 			for _, name := range guestMatrixSurfaces {
 				got, want := f.probe(name), verdict(in(name, tr.allows...))
