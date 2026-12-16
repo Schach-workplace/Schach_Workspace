@@ -397,15 +397,32 @@ func TestMeetingCalendarBoundCountsReadableRoomsOnly(t *testing.T) {
 // an error that would fail the whole notification center.
 func TestMeetingReminderCurrentSkipsMissingRows(t *testing.T) {
 	f := newMeetingFixture(t)
+	created := f.create(f.ownerC, map[string]any{"reminderMinutes": 10})
+	o := f.rows(created["id"].(string))[0]
 	event := CommunicationEvent{ID: newID("evt"), CompanyID: f.cid}
-	if e := f.s.db.Create(&ConnectMeetingReminder{ID: newID("mrem"), CompanyID: f.cid, MeetingID: "mtg_gone", OccurrenceID: "mocc_gone", OccurrenceVersion: 1, ConversationID: f.room, EventID: event.ID, CreatedAt: nowString()}).Error; e != nil {
+	if e := f.s.db.Create(&ConnectMeetingReminder{ID: newID("mrem"), CompanyID: f.cid, MeetingID: o.MeetingID, OccurrenceID: o.ID, OccurrenceVersion: o.Version, ConversationID: f.room, EventID: event.ID, CreatedAt: nowString()}).Error; e != nil {
 		t.Fatal(e)
 	}
-	target, current, e := meetingReminderCurrent(f.s.db, event, f.alice, time.Now().UTC())
-	if e != nil || current || target.MeetingID != "mtg_gone" {
-		t.Fatalf("missing rows: %v %v %v", target, current, e)
+	if _, current, e := meetingReminderCurrent(f.s.db, event, f.alice, time.Now().UTC()); e != nil || !current {
+		t.Fatalf("invitee: %v %v", current, e)
+	}
+	// peer is a room member without an invitee row: not current, no error.
+	if target, current, e := meetingReminderCurrent(f.s.db, event, f.peer, time.Now().UTC()); e != nil || current || target.MeetingID != o.MeetingID {
+		t.Fatalf("missing invitee: %v %v %v", target, current, e)
 	}
 	if _, current, e := meetingReminderCurrent(f.s.db, CommunicationEvent{ID: "none", CompanyID: f.cid}, f.alice, time.Now().UTC()); e != nil || current {
 		t.Fatalf("no reminder: %v %v", current, e)
+	}
+	// Orphaned reminder rows (no occurrence, no meeting) cannot exist on
+	// PostgreSQL (foreign keys); SQLite tests do not enforce them, so check
+	// the LEFT JOIN path there.
+	if f.s.db.Dialector.Name() == "sqlite" {
+		gone := CommunicationEvent{ID: newID("evt"), CompanyID: f.cid}
+		if e := f.s.db.Create(&ConnectMeetingReminder{ID: newID("mrem"), CompanyID: f.cid, MeetingID: "mtg_gone", OccurrenceID: "mocc_gone", OccurrenceVersion: 1, ConversationID: f.room, EventID: gone.ID, CreatedAt: nowString()}).Error; e != nil {
+			t.Fatal(e)
+		}
+		if target, current, e := meetingReminderCurrent(f.s.db, gone, f.alice, time.Now().UTC()); e != nil || current || target.MeetingID != "mtg_gone" {
+			t.Fatalf("missing rows: %v %v %v", target, current, e)
+		}
 	}
 }

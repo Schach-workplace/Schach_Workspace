@@ -154,6 +154,7 @@ type matrixFixture struct {
 	eveDevice                   string
 	cursor                      string
 	meeting, meetingOccurrence  string
+	ownMeeting                  string
 	v2, v1                      *v2Client
 	afterSeq                    int64
 	blocked                     bool
@@ -240,6 +241,10 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(2 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "inviteeIds": []string{f.actor}}, f.posterC)
 	f.meeting = meeting["id"].(string)
 	f.meetingOccurrence = asList(meeting["occurrences"])[0].(map[string]any)["id"].(string)
+	// T036 fix 1: the actor's own meeting in the target (no invitees yet),
+	// which the actor manages (POST /invite, same check as PATCH).
+	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
+		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -687,6 +692,16 @@ var matrixSurfaces = []matrixSurface{
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/rsvp", map[string]any{"response": "accepted", "expectedVersion": m.Version}, f.actorC)
 		return verdict(st == 200)
 	}},
+	// T036 fix 1: the actor, as organizer, invites the peer to their own
+	// meeting (POST /invite; PATCH uses the same organizer check).
+	{"meeting_manage", func(f *matrixFixture) string {
+		var m ConnectMeeting
+		if e := f.s.db.First(&m, "id=?", f.ownMeeting).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.ownMeeting+"/invite", map[string]any{"expectedVersion": m.Version, "inviteeIds": []string{f.peer}}, f.actorC)
+		return verdict(st == 200)
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	{"receipts", func(f *matrixFixture) string {
@@ -1002,6 +1017,9 @@ func TestRevocationMatrix(t *testing.T) {
 				// reminds nobody who cannot attend).
 				allowed["meeting_read"] = allowed["receipts"]
 				allowed["meeting_rsvp"] = allowed["call_join"]
+				// Managing one's own meeting needs the same right as joining
+				// the room's calls (an organizer who lost it manages nothing).
+				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
