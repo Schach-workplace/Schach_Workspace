@@ -267,6 +267,10 @@ export interface CallConnection {
   participant?: { reservationId?: string; state?: string };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
+  /** T029.01: ICE routes of the join grant (absent from older servers). */
+  rtc?: unknown;
+  /** T029.02: the prejoin decision (set by the client). */
+  prejoin?: { audioOnly: boolean; warning: string };
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

@@ -12,6 +12,8 @@ import Calls, {
 } from "./Calls";
 const env = vi.hoisted(() => ({
   w: {} as any,
+  // T029: the props LiveKitRoom was last rendered with.
+  roomProps: {} as any,
   requests: [] as { path: string; method?: string; body?: any }[],
   respond: (_path: string, _method?: string): any => ({}),
   mic: { granted: true, canAskAgain: true },
@@ -73,6 +75,8 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-audio", () => ({
   requestRecordingPermissionsAsync: async () => env.mic,
 }));
+// T029.02: the prejoin check reads the network state.
+vi.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: async () => {
@@ -96,7 +100,9 @@ vi.mock("@livekit/react-native", () => ({
     stopAudioSession: async () => {},
     selectAudioOutput: async () => {},
   },
-  LiveKitRoom: ({ children, onConnected }: any) => {
+  LiveKitRoom: (props: any) => {
+    const { children, onConnected } = props;
+    env.roomProps = props;
     useEffect(() => { onConnected?.(); }, [onConnected]);
     return createElement("div", {}, children);
   },
@@ -780,4 +786,47 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   expect(connection.deviceId).toBe("device-7");
   const token = env.requests.find((r) => r.path.endsWith("/token"));
   expect(token?.body).toEqual({ deviceId: "device-7" });
+});
+
+// T029: no false connected label, the grant's ICE routes, audio first, and an
+// actionable connectivity failure that stays on screen (QA-029-02).
+it("says connected only once remote media arrives and joins audio first with the grant routes", async () => {
+  const rtc = { iceServers: [{ urls: ["turns:turn.example.test:443"], username: "1:grant", credential: "c" }], iceTransportPolicy: "all" };
+  workspace({ call: { token: "t", url: "u", canEnd: false, rtc, call: { id: "1", kind: "video", version: 1 } } });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Connecting… · Recording off");
+  expect(env.roomProps.video).toBe(false);
+  expect(env.roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: true, publishDefaults: { videoCodec: "h264", simulcast: true } });
+  expect(env.roomProps.connectOptions.rtcConfig.iceServers).toEqual(rtc.iceServers);
+  await act(async () => env.room.emit("trackSubscribed", { kind: "audio" }, { kind: "audio" }));
+  expect(container.textContent).toContain("Connected · Recording off");
+});
+
+it("explains a connection that never reaches media and keeps the call screen until Leave", async () => {
+  workspace({
+    call: { token: "t", url: "u", canEnd: false, deviceId: "dev", participant: { reservationId: "rsv" }, call: { id: "1", kind: "audio", version: 1 } },
+  });
+  env.respond = () => ({});
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.roomProps.onError(Object.assign(new Error("could not establish pc connection"), { name: "ConnectionError" }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(container.textContent).toMatch(/network seems to block calls/);
+  expect(container.textContent).toContain("Could not connect · Recording off");
+  const left = env.requests.filter((r) => r.path.endsWith("/participant") && r.body?.event === "left");
+  expect(left.map((r) => r.body.reason)).toEqual(["connectivity_failed"]);
+  await act(async () => env.roomProps.onDisconnected());
+  expect(env.w.setCall).not.toHaveBeenCalled();
+});
+
+it("checks the microphone before asking for a join token and joins audio only without a camera", async () => {
+  env.mic = { granted: false, canAskAgain: false };
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio")).rejects.toThrow(/Microphone access is off for Workspace/);
+  expect(env.requests.some((r) => r.path.endsWith("/token"))).toBe(false);
+  env.mic = { granted: true, canAskAgain: true };
+  env.camera = { granted: false, canAskAgain: false };
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "video");
+  expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
 });
