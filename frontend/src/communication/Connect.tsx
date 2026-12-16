@@ -104,6 +104,7 @@ import {
   buildConnectNav,
   channelType,
   roomSubtitle,
+  roomAllows,
   withFavoriteRooms,
 } from '../../../shared/communication/spaces';
 import { useCommunicationReadiness } from './readiness';
@@ -190,8 +191,8 @@ function ConnectView({
   // call, but may react and remove their own earlier messages (the server's
   // announcementAllows policy, reflected through the room permissions).
   const disabled = readOnly || announcementOnly;
-  const canReact = !readOnly && conversation?.permissions?.react !== false;
-  const canRemoveOwn = !readOnly && conversation?.permissions?.removeOwn !== false;
+  const canReact = !readOnly && roomAllows(conversation?.permissions, 'react');
+  const canRemoveOwn = !readOnly && roomAllows(conversation?.permissions, 'removeOwn');
   const navState = useConnectNav(
     workspace.companyId,
     workspace.session?.user.id ?? '',

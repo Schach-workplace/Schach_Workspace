@@ -13,6 +13,7 @@ import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
 import { colors, space } from "./mobileTheme";
 import { useConnectNav } from "./navStore";
+import { CreateSpaceSheet, ManageSpaceSheet } from "./SpaceSheets";
 import {
   buildConnectNav,
   CHANNEL_TYPE_HINTS,
@@ -22,6 +23,7 @@ import {
   compareSpaces,
   flattenNav,
   roomSubtitle,
+  withFavoriteRooms,
   type ChannelType,
   type NavRoom,
   type NavSection,
@@ -92,6 +94,9 @@ function List() {
   // T019: "New channel" from a space or category header preselects it.
   const [target, setTarget] = useState<{ spaceId?: string; categoryId?: string } | null>(null);
   const [search, setSearch] = useState(false);
+  // T019 review item 5: space administration on mobile.
+  const [creatingSpace, setCreatingSpace] = useState(false);
+  const [managing, setManaging] = useState("");
   const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
   // Until the first summary request answers, a missing count is "loading",
   // not "unavailable", and is not announced (T009 minor).
@@ -107,7 +112,12 @@ function List() {
     };
   }, []);
   const { company, foreground, setError } = w;
-  const navState = useConnectNav(company, w.session?.user.id ?? "", foreground);
+  const navState = useConnectNav(
+    company,
+    w.session?.user.id ?? "",
+    foreground,
+    w.conversations as NavConversation[],
+  );
   const reloadNav = navState.reload;
   // Returning to the list (for example after changing a favorite in a
   // room's details) re-reads the navigation snapshot; the first focus is
@@ -122,7 +132,10 @@ function List() {
       void reloadNav().catch(() => {});
     }, [reloadNav]),
   );
-  const conversationIds = w.conversations.map((c) => c.id).join(",");
+  // Favorites past the loaded list pages come from the snapshot (and get
+  // their unread counts like every listed room).
+  const listed = withFavoriteRooms(w.conversations as NavConversation[], navState.nav);
+  const conversationIds = listed.map((c) => c.id).join(",");
   useFocusEffect(
     useCallback(() => {
       if (!company || !foreground || !conversationIds) return;
@@ -211,8 +224,8 @@ function List() {
   const query = q.trim().toLowerCase();
   // Undefined means the count has not loaded: never shown or announced as zero.
   const unread = (id: string): number | undefined => summaries[id]?.unread;
-  const unreadCount = w.conversations.filter((c) => (unread(c.id) ?? 0) > 0).length;
-  const rows = w.conversations.filter(
+  const unreadCount = listed.filter((c) => (unread(c.id) ?? 0) > 0).length;
+  const rows = listed.filter(
     (c) =>
       conversationName(c, w.work?.people ?? [])
         .toLowerCase()
@@ -226,11 +239,12 @@ function List() {
   // so a match is never inside a collapsed section.
   const filtering = !!query || filter !== "all";
   const items = flattenNav(
-    buildConnectNav(rows as NavConversation[], navState.nav, {
+    buildConnectNav(rows, navState.nav, {
       expandAll: filtering,
       hideEmpty: filtering,
     }),
   );
+  const managedSpace = managing ? navState.nav.spaces.find((s) => s.id === managing) : undefined;
   function toggleSection(section: NavSection) {
     void navState
       .toggleSection(section.key, !section.collapsed)
@@ -263,6 +277,15 @@ function List() {
             {`${expanded ? "▾" : "▸"} ${section.icon ? section.icon + " " : ""}${section.title} · ${count}`}
           </Text>
         </Pressable>
+        {section.kind === "space" &&
+          navState.nav.spaces.find((s) => s.id === section.spaceId)?.canManage && (
+            <Action
+              quiet
+              title="Manage"
+              accessibilityLabel={`Manage space ${section.title}`}
+              onPress={() => setManaging(section.spaceId ?? "")}
+            />
+          )}
         {canStartConversation &&
           section.canCreateChannel &&
           (section.kind === "space" || section.kind === "category") && (
@@ -330,6 +353,9 @@ function List() {
                 quiet
                 onPress={() => setSearch(true)}
               />
+              {navState.nav.canCreateSpace && (
+                <Action title="New space" quiet onPress={() => setCreatingSpace(true)} />
+              )}
             </Box>
           </Box>
         }
@@ -474,6 +500,23 @@ function List() {
             void reloadNav().catch(() => {});
             open(id);
           }}
+        />
+      )}
+      {creatingSpace && (
+        <CreateSpaceSheet
+          onClose={() => setCreatingSpace(false)}
+          onCreated={() => {
+            setCreatingSpace(false);
+            void reloadNav().catch(() => {});
+          }}
+        />
+      )}
+      {managedSpace && (
+        <ManageSpaceSheet
+          space={managedSpace}
+          nav={navState.nav}
+          onChanged={() => reloadNav().catch(() => {})}
+          onClose={() => setManaging("")}
         />
       )}
       {search && (

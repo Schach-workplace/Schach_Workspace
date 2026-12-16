@@ -289,4 +289,19 @@ export function registerSpacesCases(it: any, expect: any, spaces: Spaces) {
     expect(company.categories).toEqual([]);
     expect(spaces.placementOptions(NAV_FIXTURE, { kind: "group" }, { manage: true }).placeable).toBe(false);
   });
+
+  it("splits sending from participation in announcement channels (review item 6)", () => {
+    const reader = { post: false, react: true, removeOwn: true, call: false, manage: false, editDetails: false, setPostingPolicy: false };
+    expect(["post", "react", "removeOwn", "call"].map((a) => spaces.roomAllows(reader, a as "post"))).toEqual([
+      false,
+      true,
+      true,
+      false,
+    ]);
+    // A server before the split sends only "post": its answer covers every action.
+    expect(spaces.roomAllows({ post: false }, "react")).toBe(false);
+    expect(spaces.roomAllows({ post: true }, "call")).toBe(true);
+    // No permissions: the server decides.
+    expect(spaces.roomAllows(undefined, "removeOwn")).toBe(true);
+  });
 }

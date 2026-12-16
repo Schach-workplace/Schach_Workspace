@@ -12,6 +12,7 @@ import {
 import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
 import MessageInteractions from "./MessageInteractions";
+import { roomAllows } from "../../shared/communication/spaces";
 export interface Member {
   displayName?: string;
   userId: string;
@@ -42,9 +43,14 @@ export default function ChatControls({
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
     conversation.archived ||
-    conversation.postingBlocked ||
-    // T019: announcement channels (the server's decision).
-    conversation.permissions?.post === false;
+    conversation.postingBlocked;
+  // T019 (review item 6): in an announcement channel readers may not send
+  // (or edit), but may react and remove their own earlier messages. The
+  // server's room permissions decide; older servers omit react/removeOwn.
+  const permissions = conversation.permissions;
+  const canSend = !readOnly && roomAllows(permissions, "post");
+  const canReact = !readOnly && roomAllows(permissions, "react");
+  const canRemoveOwn = !readOnly && roomAllows(permissions, "removeOwn");
   const manage =
     w.work?.me.role !== "viewer" &&
     ["owner", "moderator"].includes(mine?.role ?? "");
@@ -67,7 +73,7 @@ export default function ChatControls({
           <Text style={ui.subtitle}>
             Message revision {message.revision}
           </Text>
-          {message.senderId === w.session?.user.id && !readOnly && (
+          {message.senderId === w.session?.user.id && canSend && (
             <>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
               <TextInput
@@ -88,6 +94,10 @@ export default function ChatControls({
                   )
                 }
               />
+            </>
+          )}
+          {message.senderId === w.session?.user.id && canRemoveOwn && (
+            <>
               <Button
                 title="Remove selected message"
                 onPress={async () => {
@@ -115,8 +125,8 @@ export default function ChatControls({
           <MessageInteractions
             root={root}
             message={message}
-            canReact={!readOnly}
-            canPin={manage && !readOnly}
+            canReact={canReact}
+            canPin={manage && canSend}
           />
           <Box style={connectStyle.field}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>

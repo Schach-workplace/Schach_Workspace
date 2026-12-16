@@ -1,5 +1,6 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
+import type { RoomPermissions } from "../../shared/communication/spaces";
 import {
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
@@ -59,7 +60,9 @@ export interface Conversation {
   icon?: string;
   position?: number;
   postingPolicy?: "open" | "announcement";
-  permissions?: { post: boolean; manage: boolean; editDetails: boolean; setPostingPolicy: boolean };
+  // post = send; react/removeOwn stay open to readers of announcement
+  // channels; call is moderators-only there (T019 review item 6).
+  permissions?: RoomPermissions;
 }
 export interface Message {
   conversationId: string;

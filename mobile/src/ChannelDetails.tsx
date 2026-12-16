@@ -13,6 +13,7 @@ import { useConnectNav } from "./navStore";
 import {
   CHANNEL_TYPE_LABELS,
   channelType,
+  placementOptions,
   type NavRoom,
 } from "../../shared/communication/spaces";
 
@@ -37,8 +38,15 @@ export default function ChannelDetails({
   const permissions = conversation.permissions;
   const canEdit = channel && !!permissions?.editDetails;
   const canPolicy = channel && !!permissions?.setPostingPolicy;
-  const space = nav.nav.spaces.find((s) => s.id === conversation.spaceId);
   const category = nav.nav.categories.find((c) => c.id === conversation.categoryId);
+  // Moving between spaces and categories: the shared helper offers what the
+  // snapshot allows; the server decides.
+  const {
+    placeable,
+    space,
+    spaces: targets,
+    categories: categoryChoices,
+  } = placementOptions(nav.nav, conversation as Conversation & NavRoom, permissions);
   async function save(body: Record<string, unknown>, message: string) {
     if (busy) return;
     setBusy(true);
@@ -149,6 +157,46 @@ export default function ChannelDetails({
             )
           }
         />
+      )}
+      {placeable && targets.length > 0 && (
+        <Box style={connectStyle.field}>
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Space</Text>
+          <Action
+            title="No space (company channels)"
+            selected={!conversation.spaceId}
+            disabled={busy || !conversation.spaceId}
+            onPress={() => void save({ spaceId: "" }, "Channel moved.")}
+          />
+          {targets.map((s) => (
+            <Action
+              key={s.id}
+              title={`Move to ${s.name}`}
+              selected={conversation.spaceId === s.id}
+              disabled={busy || conversation.spaceId === s.id}
+              onPress={() => void save({ spaceId: s.id }, "Channel moved.")}
+            />
+          ))}
+        </Box>
+      )}
+      {placeable && space?.canManage && (
+        <Box style={connectStyle.field}>
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Category</Text>
+          <Action
+            title="Uncategorized"
+            selected={!conversation.categoryId}
+            disabled={busy || !conversation.categoryId}
+            onPress={() => void save({ categoryId: "" }, "Channel moved.")}
+          />
+          {categoryChoices.map((c) => (
+            <Action
+              key={c.id}
+              title={`Move to category ${c.name}`}
+              selected={conversation.categoryId === c.id}
+              disabled={busy || conversation.categoryId === c.id}
+              onPress={() => void save({ categoryId: c.id }, "Channel moved.")}
+            />
+          ))}
+        </Box>
       )}
       {!!saved && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">{saved}</Text>

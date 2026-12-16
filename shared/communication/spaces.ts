@@ -82,6 +82,21 @@ export interface RoomPermissions {
   setPostingPolicy: boolean;
 }
 
+/**
+ * Whether the server's room permissions allow an action (T019 review item 6:
+ * announcement readers may react and remove their own messages but not send).
+ * Servers before the split send only `post`; their answer applies to all.
+ * No permissions at all (older servers, DMs) leaves the decision to the server.
+ */
+export function roomAllows(
+  permissions: Partial<RoomPermissions> | undefined,
+  action: "post" | "react" | "removeOwn" | "call",
+): boolean {
+  if (!permissions) return true;
+  const value = permissions[action] ?? permissions.post;
+  return value !== false;
+}
+
 export const EMPTY_NAV: NavSnapshot = Object.freeze({
   spaces: [],
   categories: [],

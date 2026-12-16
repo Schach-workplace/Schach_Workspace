@@ -3,6 +3,7 @@ import { act, createElement, Children, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import ConnectList from "./ConnectList";
+import ChannelDetails from "./ChannelDetails";
 import { clearNavCache } from "../../shared/communication/spaces";
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
@@ -658,5 +659,221 @@ it("keeps every room listed when the navigation snapshot cannot load (older serv
     ws.conversations = [];
     clearNavCache();
     await act(async () => root.unmount());
+  }
+});
+
+// T019 review item 5 (mobile parity): space administration, channel moves,
+// favorites past the first page and freshness on unknown references. The
+// request shapes come from shared/communication/spaces.ts; the server decides.
+const adminNav = {
+  spaces: [
+    { id: "s1", name: "Project Alpha", kind: "project", position: 0, version: 3, canManage: true, canCreateChannel: true, role: "manager" },
+    { id: "s2", name: "Team Beta", kind: "team", position: 1, version: 1, canManage: true, canCreateChannel: true, role: "manager" },
+  ],
+  categories: [
+    { id: "k1", spaceId: "s1", name: "Design", position: 0, version: 2 },
+    { id: "k2", spaceId: "s1", name: "Build", position: 1, version: 1 },
+  ],
+  favorites: ["far"],
+  favoriteRooms: [{ id: "far", kind: "channel", title: "far-away", public: true }],
+  collapsed: [],
+  canCreateSpace: true,
+};
+async function renderAdmin(
+  conversations: any[] = [{ id: "ui", kind: "channel", title: "UI", public: false, spaceId: "s1", categoryId: "k1" }],
+  navFor: (served: number) => unknown = () => adminNav,
+) {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = conversations;
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  let served = 0;
+  ws.request = vi.fn(async (path: string, method?: string, body?: unknown) => {
+    calls.push({ path, method, body });
+    if (path.endsWith("/connect/v2/nav")) return navFor(++served);
+    if (path.endsWith("/members") && !method) return { members: [{ userId: "v", role: "member" }] };
+    if (path.endsWith("/connect/v2/spaces") && method === "POST") return { space: { id: "s9" } };
+    return { conversations: [] };
+  });
+  const button = (text: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === text);
+  const click = async (text: string) => {
+    const b = button(text);
+    expect(b, text).toBeTruthy();
+    await act(async () => b!.click());
+  };
+  const type = async (label: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
+    expect(input, label).toBeTruthy();
+    await act(async () => {
+      input!.value = value;
+      input!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const writes = () => calls.filter((c) => c.method && c.method !== "GET" && !c.path.includes("/nav/sections"));
+  return {
+    host,
+    root,
+    calls,
+    writes,
+    button,
+    click,
+    type,
+    async done() {
+      ws.request = previous;
+      ws.conversations = [];
+      clearNavCache();
+      await act(async () => root.unmount());
+    },
+  };
+}
+
+it("creates a team space with members from the list (review item 5)", async () => {
+  const view = await renderAdmin();
+  try {
+    await act(async () => view.root.render(<ConnectList />));
+    await view.click("New space");
+    await view.type("Space name", "  Launch crew ");
+    await view.type("Space icon", "🚀");
+    await view.click("Sam");
+    await view.click("Create space");
+    expect(view.writes()).toEqual([
+      {
+        path: "/companies/c/connect/v2/spaces",
+        method: "POST",
+        body: { name: "Launch crew", kind: "team", icon: "🚀", memberIds: ["v"] },
+      },
+    ]);
+    // The snapshot is read again after the space exists.
+    expect(view.calls.filter((c) => c.path.endsWith("/connect/v2/nav")).length).toBeGreaterThanOrEqual(2);
+  } finally {
+    await view.done();
+  }
+});
+
+it("manages a space: rename, categories, managers and archive (review item 5)", async () => {
+  const view = await renderAdmin();
+  try {
+    await act(async () => view.root.render(<ConnectList />));
+    const manage = [...view.host.querySelectorAll("button")].filter((b) => b.textContent === "Manage");
+    expect(manage).toHaveLength(2);
+    await act(async () => manage[0].click());
+    expect(view.calls.some((c) => c.path === "/companies/c/connect/v2/spaces/s1/members" && !c.method)).toBe(true);
+    await view.type("Space name", "Alpha 2");
+    await view.click("Save space");
+    await view.click("Make manager");
+    await view.type("New category", "Ops");
+    await view.click("Add category");
+    // Design (position 0) moves below Build (position 1).
+    await act(async () => [...view.host.querySelectorAll("button")].filter((b) => b.textContent === "Down")[0].click());
+    await act(async () => [...view.host.querySelectorAll("button")].filter((b) => b.textContent === "Delete")[1].click());
+    await view.click("Archive space");
+    expect(view.writes()).toEqual([
+      { path: "/companies/c/connect/v2/spaces/s1", method: "PATCH", body: { expectedVersion: 3, name: "Alpha 2", icon: "" } },
+      { path: "/companies/c/connect/v2/spaces/s1/members", method: "POST", body: { userId: "v", role: "manager", active: true } },
+      { path: "/companies/c/connect/v2/spaces/s1/categories", method: "POST", body: { name: "Ops" } },
+      { path: "/companies/c/connect/v2/spaces/s1/categories/k1", method: "PATCH", body: { expectedVersion: 2, position: 1 } },
+      { path: "/companies/c/connect/v2/spaces/s1/categories/k2", method: "PATCH", body: { expectedVersion: 1, position: 0 } },
+      { path: "/companies/c/connect/v2/spaces/s1/categories/k2?expectedVersion=1", method: "DELETE", body: undefined },
+      { path: "/companies/c/connect/v2/spaces/s1", method: "PATCH", body: { expectedVersion: 3, archived: true } },
+    ]);
+  } finally {
+    await view.done();
+  }
+});
+
+it("offers no space administration when the server does not allow it (review item 5)", async () => {
+  const view = await renderAdmin(undefined, () => ({
+    ...adminNav,
+    canCreateSpace: false,
+    spaces: adminNav.spaces.map((s) => ({ ...s, canManage: false, role: "" })),
+  }));
+  try {
+    await act(async () => view.root.render(<ConnectList />));
+    expect(view.button("New space")).toBeUndefined();
+    expect(view.button("Manage")).toBeUndefined();
+  } finally {
+    await view.done();
+  }
+});
+
+it("lists favorites past the loaded pages and reloads once for an unknown space (review items 7, minor)", async () => {
+  const view = await renderAdmin(
+    [{ id: "ops", kind: "channel", title: "ops", public: true, spaceId: "s3" }],
+    (served) =>
+      served === 1
+        ? adminNav
+        : { ...adminNav, spaces: [...adminNav.spaces, { id: "s3", name: "Gamma", kind: "team", position: 2 }] },
+  );
+  try {
+    await act(async () => view.root.render(<ConnectList />));
+    await act(async () => {});
+    const labels = navLabels(view.host);
+    expect(labels.slice(0, 2)).toEqual(["Favorites, 1 conversation", "far-away, Standard channel"]);
+    expect(labels).toContain("Gamma, 1 conversation");
+    expect(view.calls.filter((c) => c.path.endsWith("/connect/v2/nav"))).toHaveLength(2);
+  } finally {
+    await view.done();
+  }
+});
+
+it("moves a channel between spaces and categories from its details (review item 5)", async () => {
+  const view = await renderAdmin();
+  const changed = vi.fn(async () => {});
+  const conversation = {
+    id: "ui",
+    kind: "channel",
+    title: "UI",
+    public: false,
+    archived: false,
+    version: 7,
+    forwarding: "deny",
+    spaceId: "s1",
+    categoryId: "k1",
+    permissions: { post: true, manage: true, editDetails: true, setPostingPolicy: true },
+  };
+  try {
+    await act(async () => view.root.render(<ChannelDetails conversation={conversation} onChanged={changed} />));
+    await view.click("Move to category Build");
+    await view.click("Uncategorized");
+    await view.click("Move to Team Beta");
+    await view.click("No space (company channels)");
+    const moves = view.writes().filter((c) => c.path === "/companies/c/conversations/ui");
+    expect(moves.map((c) => c.body)).toEqual([
+      { expectedVersion: 7, categoryId: "k2" },
+      { expectedVersion: 7, categoryId: "" },
+      { expectedVersion: 7, spaceId: "s2" },
+      { expectedVersion: 7, spaceId: "" },
+    ]);
+    expect(changed).toHaveBeenCalledTimes(4);
+  } finally {
+    await view.done();
+  }
+});
+
+it("offers no channel move without space management (review item 5)", async () => {
+  const view = await renderAdmin(undefined, () => ({
+    ...adminNav,
+    spaces: adminNav.spaces.map((s) => ({ ...s, canManage: false, role: "" })),
+  }));
+  const conversation = {
+    id: "ui",
+    kind: "channel",
+    title: "UI",
+    public: false,
+    archived: false,
+    version: 7,
+    forwarding: "deny",
+    spaceId: "s1",
+    permissions: { post: true, manage: true, editDetails: true, setPostingPolicy: true },
+  };
+  try {
+    await act(async () => view.root.render(<ChannelDetails conversation={conversation} onChanged={async () => {}} />));
+    expect(view.button("Move to Team Beta")).toBeUndefined();
+    expect(view.button("Uncategorized")).toBeUndefined();
+  } finally {
+    await view.done();
   }
 });
