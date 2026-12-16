@@ -939,6 +939,12 @@ func TestRevocationMatrix(t *testing.T) {
 					r.cells[surface.name] = cell{got, want}
 					if got != want {
 						t.Errorf("%s: %s %s, want %s", transition.name, surface.name, got, want)
+						if surface.name == "v2_socket" {
+							t.Logf("v2 frames since transition (afterSeq %d):", f.afterSeq)
+							for _, fr := range f.v2.snapshot() {
+								t.Logf("  +%dms %s", fr.at.Sub(f.transitioned).Milliseconds(), fr.raw)
+							}
+						}
 					}
 				}
 				rows = append(rows, r)
