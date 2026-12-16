@@ -140,3 +140,35 @@ it('continues an existing guest session after a reload without an invite', async
   expect(await screen.findByText('You are in. Waiting for the organizer to start the meeting…')).toBeTruthy();
   expect(calls[0].url).toBe('/api/meeting-guest/session');
 });
+
+it('T039: a muted guest unmutes only by its own click, through the guest media route', async () => {
+  window.history.replaceState(null, '', '/#/meet');
+  let muted = true;
+  answer = (url) => {
+    if (url.endsWith('/session'))
+      return json({
+        ...sessionBody('admitted', true),
+        moderation: { audioMuted: muted, canUnmute: true, unmuteRequested: true, videoStopped: false, locked: false, ended: false },
+      });
+    if (url.endsWith('/media')) {
+      muted = false;
+      return json({ changed: true });
+    }
+    if (url.endsWith('/call/token'))
+      return json({ token: 'guest-jwt', url: 'wss://x/api/meeting-guest/calls/c/transport', expiresAt: '', call: { id: 'c', kind: 'video', state: 'active', version: 1 } });
+    return json({}, 404);
+  };
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  await screen.findByTestId('livekit');
+  expect(await screen.findByText(/The host asks you to unmute\./)).toBeTruthy();
+  // Nothing was sent on the guest's behalf before it chose to unmute.
+  expect(calls.some((c) => c.url.endsWith('/media'))).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Unmute me' }));
+  await waitFor(() => expect(screen.queryByText(/The host asks you to unmute\./)).toBeNull());
+  expect(calls.find((c) => c.url.endsWith('/media'))).toEqual({
+    url: '/api/meeting-guest/media',
+    method: 'POST',
+    body: { action: 'unmute' },
+  });
+});
