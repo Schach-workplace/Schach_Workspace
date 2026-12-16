@@ -262,6 +262,9 @@ export function registerMeetingCases(it: any, expect: any) {
         { ...base, id: "o3" },
       ],
     }).occurrences;
+    // A held row of the current series: the series is manageable, the row is not.
+    const held = parseCalendar({ occurrences: [{ ...base, id: "o4", canManage: true, canManageOccurrence: false }] }).occurrences[0];
+    expect([held.canManage, held.canManageOccurrence]).toEqual([true, undefined]);
     expect([kept.canManage, kept.canManageOccurrence]).toEqual([undefined, true]);
     // A server without the field: canManage implies managing one occurrence.
     expect([current.canManage, current.canManageOccurrence]).toEqual([true, true]);

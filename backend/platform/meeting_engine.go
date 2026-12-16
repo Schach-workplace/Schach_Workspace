@@ -172,10 +172,10 @@ type seriesEdit struct {
 // it can still be moved, cancelled and answered on its own.
 //
 // The exceptions of the removed future occurrences carry over to the new
-// series by their recurrence wall time (RECURRENCE-ID), as the in-place edit
-// keeps them (carryExceptions): a cancelled meeting stays cancelled, a moved
-// one keeps its time and per-occurrence answers are copied. Exceptions at wall
-// times the new rule does not generate are dropped and audited. Series answers
+// series by the civil date of their slot (carryExceptions): a cancelled
+// meeting stays cancelled, a moved one keeps its time and per-occurrence
+// answers are copied, also when the time of day or zone changes. Exceptions on
+// dates the new rule generates nothing on are dropped and audited. Series answers
 // start again at needs_action (the time or rule changed, as in iTIP).
 func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, history []ConnectMeetingOccurrence, edit seriesEdit, now time.Time) (ConnectMeeting, error) {
 	var next ConnectMeeting
@@ -203,14 +203,26 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 			threshold = o.StartAt
 		}
 	}
-	// Occurrences whose slot (RECURRENCE-ID) is not after the threshold stay
+	// The old series ends at its last held slot at the earliest: a held
+	// meeting may have been moved earlier from a later slot (held on Friday the
+	// 7th for slot Monday the 17th). cutoff is the later of the threshold and
+	// that slot. Occurrences whose slot (RECURRENCE-ID) is not after cutoff stay
 	// with the old series, as in iCalendar (RECURRENCE-ID <= UNTIL belongs to
-	// the old master), even when they were moved to a time after the split.
+	// the old master), even when they were moved to a time after the split;
+	// every new meeting's slot is after cutoff, so no slot is generated twice.
 	oldZone, e := loadMeetingZone(current.TimeZone)
 	if e != nil {
 		return next, e
 	}
-	kept, e := slotsBeforeSplit(tx, current, oldZone, threshold, now)
+	cutoff := threshold
+	for _, o := range history {
+		if w, ok := parseWallTime(o.RecurrenceLocal); ok {
+			if at, _ := resolveWallTime(w, oldZone); at.After(cutoff) {
+				cutoff = at
+			}
+		}
+	}
+	kept, e := slotsBeforeSplit(tx, current, oldZone, cutoff, now)
 	if e != nil {
 		return next, e
 	}
@@ -220,8 +232,8 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		if !ok || w.Year < 2000 {
 			return next, invalid("Choose a valid start (YYYY-MM-DDTHH:MM).")
 		}
-		if at, _ := resolveWallTime(w, zone); !at.After(threshold) {
-			return next, invalid("Choose a start after now and after the meetings that already took place.")
+		if at, _ := resolveWallTime(w, zone); !at.After(cutoff) {
+			return next, invalid("Choose a start after now and after the meetings of this series that already took place or were moved: after " + cutoff.In(zone).Format(wallTimeLayout) + ".")
 		}
 		anchor = w
 	} else {
@@ -235,9 +247,9 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 			rec.ByDay = []string{weekdayCode(from.naive().Weekday())}
 		}
 		found := false
-		horizon := wallFrom(threshold.In(zone)).naive().AddDate(0, 0, maxMeetingSpanDays)
+		horizon := wallFrom(cutoff.In(zone)).naive().AddDate(0, 0, maxMeetingSpanDays)
 		walkRecurrence(from, rec, horizon, func(t time.Time) bool {
-			if at, _ := resolveWallTime(wallFrom(t), zone); at.After(threshold) {
+			if at, _ := resolveWallTime(wallFrom(t), zone); at.After(cutoff) {
 				anchor, found = wallFrom(t), true
 				return false
 			}
@@ -258,7 +270,8 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		return next, e
 	}
 	// End the current series at its last slot before the split: the last held
-	// occurrence, or a later slot that stays with it (kept).
+	// slot, or a later slot that stays with it (kept); all are <= cutoff < the
+	// new anchor.
 	last := history[len(history)-1]
 	keptIDs := []string{}
 	for _, o := range append(append([]ConnectMeetingOccurrence(nil), history...), kept...) {
@@ -419,15 +432,18 @@ func futureExceptions(tx *gorm.DB, m ConnectMeeting, skip []string, now time.Tim
 }
 
 // carryExceptions applies the exceptions of the ended series to the
-// occurrences of the new one with the same recurrence wall time:
+// occurrence of the new one on the same civil date of its slot (each in its
+// series' zone; a rule generates at most one occurrence per date, so a new
+// time of day or zone keeps the exceptions):
 //   - a cancelled occurrence stays cancelled, with no reminder;
 //   - a moved occurrence keeps its moved start and end (and zone), with a
 //     reminder for that time, unless the edit itself set that occurrence's
-//     time: an explicit new first start at its wall time (then it takes the
-//     rule time and its own answers, given for the moved time, are not kept);
+//     time: an explicit new first start on its date (then it takes the new
+//     first start and its own answers, given for the moved time, are not
+//     kept);
 //   - per-occurrence answers are copied for the people still invited.
 //
-// An exception at a wall time the new rule does not generate is dropped and
+// An exception on a date the new rule generates nothing on is dropped and
 // audited (connect_meeting_exception_dropped), as is a move the edit reset.
 func carryExceptions(tx *gorm.DB, a *conversationScope, current, next ConnectMeeting, exceptions []seriesException, people map[string]bool, explicitStart bool, now time.Time) (int, int, error) {
 	if len(exceptions) == 0 {
@@ -437,9 +453,9 @@ func carryExceptions(tx *gorm.DB, a *conversationScope, current, next ConnectMee
 	if e := tx.Where("company_id=? AND meeting_id=?", next.CompanyID, next.ID).Find(&rows).Error; e != nil {
 		return 0, 0, e
 	}
-	byLocal := map[string]ConnectMeetingOccurrence{}
+	byDate := map[string]ConnectMeetingOccurrence{}
 	for _, o := range rows {
-		byLocal[o.RecurrenceLocal] = o
+		byDate[slotDate(o.RecurrenceLocal)] = o
 	}
 	stamp := now.Format(time.RFC3339Nano)
 	carried, dropped := 0, 0
@@ -451,14 +467,14 @@ func carryExceptions(tx *gorm.DB, a *conversationScope, current, next ConnectMee
 	}
 	for _, x := range exceptions {
 		old := x.Occurrence
-		target, found := byLocal[old.RecurrenceLocal]
+		target, found := byDate[slotDate(old.RecurrenceLocal)]
 		if !found {
 			if e := drop(old, len(x.Answers), "not_generated"); e != nil {
 				return 0, 0, e
 			}
 			continue
 		}
-		reset := old.Overridden && old.State != meetingCancelled && explicitStart && old.RecurrenceLocal == next.LocalStart
+		reset := old.Overridden && old.State != meetingCancelled && explicitStart && target.RecurrenceLocal == next.LocalStart
 		updates := map[string]any{}
 		start := target.StartAt
 		if old.Overridden && !reset {
@@ -494,4 +510,12 @@ func carryExceptions(tx *gorm.DB, a *conversationScope, current, next ConnectMee
 		carried++
 	}
 	return carried, dropped, nil
+}
+
+// slotDate is the civil date (YYYY-MM-DD) of a recurrence wall time.
+func slotDate(local string) string {
+	if len(local) < 10 {
+		return local
+	}
+	return local[:10]
 }

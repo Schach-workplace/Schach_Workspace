@@ -45,8 +45,9 @@ type meetingOccurrenceView struct {
 	// CanManageOccurrence: the organizer may still move, cancel or answer this
 	// one occurrence, also in a series that a split ended (an occurrence whose
 	// slot is before the split stays with the old series). Additive: older
-	// clients ignore it and use canManage.
-	CanManageOccurrence bool `json:"canManageOccurrence,omitempty"`
+	// clients ignore it and use canManage. Always present (false for held
+	// rows), so a client can tell it from a server without the field.
+	CanManageOccurrence bool `json:"canManageOccurrence"`
 }
 
 type meetingView struct {
@@ -157,6 +158,7 @@ type calendarRow struct {
 // The caller's calendar: occurrences of meetings they are invited to that
 // overlap the viewer's civil dates, in rooms they can open right now.
 func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
+	now := s.meetingNow()
 	q := r.URL.Query()
 	viewer, e := loadMeetingZone(q.Get("timeZone"))
 	if e != nil {
@@ -238,8 +240,11 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
 			v.Response = effectiveResponse(row.Response, mine, row.ID)
 			v.Title, v.OrganizerID, v.Kind, v.Recurring, v.MeetingVersion, v.MeetingState = row.Title, row.OrganizerID, row.Kind, row.Rrule != "", row.MVersion, row.MeetingState
-			v.CanManageOccurrence = row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
-			v.CanManage = v.CanManageOccurrence && row.NextSeriesID == ""
+			organizer := row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
+			v.CanManage = organizer && row.NextSeriesID == ""
+			// One occurrence can be moved or cancelled only while it is
+			// scheduled and not started (no call): held rows are history.
+			v.CanManageOccurrence = organizer && row.State == meetingScheduled && !occurrenceIsHistory(row.ConnectMeetingOccurrence, now)
 			out = append(out, v)
 		}
 		return nil

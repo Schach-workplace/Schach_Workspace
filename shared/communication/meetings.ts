@@ -491,7 +491,8 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (typeof v.meetingVersion === "number") o.meetingVersion = int(v.meetingVersion);
   if (v.meetingState === "scheduled" || v.meetingState === "cancelled") o.meetingState = v.meetingState;
   if (v.canManage === true) o.canManage = true;
-  if (v.canManageOccurrence === true || v.canManage === true) o.canManageOccurrence = true;
+  // A server without the field: canManage implies managing one occurrence.
+  if (typeof v.canManageOccurrence === "boolean" ? v.canManageOccurrence : v.canManage === true) o.canManageOccurrence = true;
   return o;
 }
 

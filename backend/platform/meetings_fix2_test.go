@@ -445,3 +445,146 @@ func TestMeetingICSGoldenKeptSlotAfterSplit(t *testing.T) {
 		t.Fatalf("golden mismatch:\n%s\nwant:\n%s", doc, want)
 	}
 }
+
+// heldEarlyFromLaterSlot: a weekly Monday series of 6 (first on M); the
+// third slot (M+14) is moved to Friday M+4 14:00 and held; the clock is
+// Saturday M+5. The second slot (M+7) is still to come.
+func (f *meetingFixture) heldEarlyFromLaterSlot(clock *time.Time) (string, time.Time, []ConnectMeetingOccurrence) {
+	f.t.Helper()
+	*clock = time.Now().UTC()
+	f.at(clock)
+	monday := nextMonday(*clock)
+	id := f.weekly(monday, []string{"MO"}, 1, 6)["id"].(string)
+	rows := f.rows(id)
+	early := monday.AddDate(0, 0, 4).Add(4 * time.Hour)
+	financeOK(f.t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+rows[2].ID, map[string]any{"expectedVersion": rows[2].Version, "localStart": early.Format(wallTimeLayout)}, f.ownerC)
+	*clock = monday.AddDate(0, 0, 5)
+	return id, monday, f.rows(id)
+}
+
+// A held meeting moved earlier from a later slot: the old series ends at that
+// slot (UNTIL), the slot is never generated again by the new series, the
+// meeting in between stays with the old series, and COUNT stays exact.
+func TestMeetingSplitAfterMeetingHeldEarlyFromLaterSlot(t *testing.T) {
+	f := newMeetingFixture(t)
+	var clock time.Time
+	id, monday, rows := f.heldEarlyFromLaterSlot(&clock)
+	next := f.splitDuration(id, 45)
+	var old, created ConnectMeeting
+	f.s.db.First(&old, "id=?", id)
+	f.s.db.First(&created, "id=?", next)
+	if old.RRule != "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;UNTIL="+monday.AddDate(0, 0, 14).Format("20060102T150405Z") {
+		t.Fatalf("old rule %s", old.RRule)
+	}
+	// 6 = 2 held + 1 kept (M+7) + 3 new from M+21.
+	if created.RRule != "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3" {
+		t.Fatalf("new rule %s", created.RRule)
+	}
+	newRows := f.rows(next)
+	if len(newRows) != 3 || !newRows[0].StartAt.Equal(monday.AddDate(0, 0, 21)) {
+		t.Fatalf("new rows %+v", newRows)
+	}
+	kept := f.rows(id)[1]
+	if kept.ID != rows[1].ID || kept.State != meetingScheduled || kept.Version != rows[1].Version || kept.ReminderAt == nil {
+		t.Fatalf("meeting between the slots %+v", kept)
+	}
+	var live int64
+	f.s.db.Model(&ConnectMeetingOccurrence{}).Where("meeting_id IN ? AND state<>?", []string{id, next}, meetingRemoved).Count(&live)
+	if live != 6 {
+		t.Fatalf("%d meetings in all", live)
+	}
+	doc := strings.ReplaceAll(f.s.ics(t, f.root+"/meetings/"+next+"/ics", f.aliceC), "\r\n ", "")
+	slot := "RECURRENCE-ID;TZID=UTC:" + icsStamp(monday.AddDate(0, 0, 14))
+	if strings.Count(doc, slot) != 1 || !strings.Contains(doc, slot+"\r\nDTSTART;TZID=UTC:"+icsStamp(monday.AddDate(0, 0, 4).Add(4*time.Hour))) {
+		t.Fatalf("ICS:\n%s", doc)
+	}
+	// Calendar rows: held ones cannot be managed one by one, the kept one can.
+	list := financeOK(t, f.s, "GET", f.root+"/meetings?from="+monday.Format("2006-01-02")+"&to="+monday.AddDate(0, 0, 40).Format("2006-01-02")+"&timeZone=UTC", nil, f.ownerC)
+	for _, o := range occurrencesOf(list) {
+		history := o["id"] == rows[0].ID || o["id"] == rows[2].ID
+		if o["canManageOccurrence"] != !history {
+			t.Errorf("canManageOccurrence of %v (history %v): %v", o["id"], history, o["canManageOccurrence"])
+		}
+	}
+}
+
+// The explicit-start variant: a first start at or before the last held slot
+// is refused; one after it is accepted.
+func TestMeetingSplitExplicitStartAfterLastHeldSlot(t *testing.T) {
+	f := newMeetingFixture(t)
+	var clock time.Time
+	id, monday, _ := f.heldEarlyFromLaterSlot(&clock)
+	for _, start := range []time.Time{monday.AddDate(0, 0, 7), monday.AddDate(0, 0, 14), monday.AddDate(0, 0, 14).Add(-time.Hour)} {
+		if st, b, _ := req(t, f.s, "PATCH", f.root+"/meetings/"+id, map[string]any{"expectedVersion": 1, "localStart": start.Format(wallTimeLayout)}, f.ownerC); st != 422 {
+			t.Fatalf("start %v: %d %v", start, st, b)
+		}
+	}
+	start := monday.AddDate(0, 0, 14).Add(5 * time.Hour)
+	edited := financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id, map[string]any{"expectedVersion": 1, "localStart": start.Format(wallTimeLayout)}, f.ownerC)
+	rows := f.rows(edited["id"].(string))
+	if edited["rrule"] != "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3" || len(rows) != 3 || !rows[0].StartAt.Equal(start) {
+		t.Fatalf("explicit split %v %+v", edited["rrule"], rows)
+	}
+}
+
+// A new time of day keeps the exceptions on their dates: the cancelled
+// meeting stays cancelled, the moved one keeps its moved instant.
+func TestMeetingSplitTimeOfDayChangeKeepsExceptionsByDate(t *testing.T) {
+	f := newMeetingFixture(t)
+	var clock time.Time
+	id, monday, rows := f.runningWeekly(&clock)
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+id+"/cancel", map[string]any{"expectedVersion": rows[2].Version, "occurrenceId": rows[2].ID}, f.ownerC)
+	to := monday.AddDate(0, 0, 22).Add(4 * time.Hour)
+	financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+rows[3].ID, map[string]any{"expectedVersion": rows[3].Version, "localStart": to.Format(wallTimeLayout)}, f.ownerC)
+	start := monday.AddDate(0, 0, 7).Add(5 * time.Hour) // 15:00 from week 2
+	edited := financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id, map[string]any{"expectedVersion": 1, "localStart": start.Format(wallTimeLayout)}, f.ownerC)
+	next := edited["id"].(string)
+	byDate := map[string]ConnectMeetingOccurrence{}
+	for _, o := range f.rows(next) {
+		byDate[o.RecurrenceLocal[:10]] = o
+	}
+	cancelled, moved := byDate[rows[2].RecurrenceLocal[:10]], byDate[rows[3].RecurrenceLocal[:10]]
+	if cancelled.State != meetingCancelled || cancelled.ReminderAt != nil || !strings.HasSuffix(cancelled.RecurrenceLocal, "T15:00") {
+		t.Fatalf("cancelled %+v", cancelled)
+	}
+	if !moved.Overridden || !moved.StartAt.Equal(to) || moved.State != meetingScheduled {
+		t.Fatalf("moved %+v", moved)
+	}
+	if n := len(connectAudits(t, f.s, f.cid, "connect_meeting_exception_dropped")); n != 0 {
+		t.Fatalf("%d drops", n)
+	}
+	doc := strings.ReplaceAll(f.s.ics(t, f.root+"/meetings/"+next+"/ics", f.aliceC), "\r\n ", "")
+	if !strings.Contains(doc, "EXDATE;TZID=UTC:"+icsStamp(monday.AddDate(0, 0, 14).Add(5*time.Hour))) ||
+		!strings.Contains(doc, "RECURRENCE-ID;TZID=UTC:"+icsStamp(monday.AddDate(0, 0, 21).Add(5*time.Hour))+"\r\nDTSTART;TZID=UTC:"+icsStamp(to)) {
+		t.Fatalf("ICS:\n%s", doc)
+	}
+}
+
+// Across a zone change (UTC 10:00 -> Asia/Kolkata 09:00) the exceptions stay
+// on their civil dates; the moved meeting keeps its instant and zone.
+func TestMeetingSplitZoneChangeKeepsExceptionsByDate(t *testing.T) {
+	f := newMeetingFixture(t)
+	var clock time.Time
+	id, monday, rows := f.runningWeekly(&clock)
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+id+"/cancel", map[string]any{"expectedVersion": rows[2].Version, "occurrenceId": rows[2].ID}, f.ownerC)
+	to := monday.AddDate(0, 0, 22).Add(4 * time.Hour)
+	financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+rows[3].ID, map[string]any{"expectedVersion": rows[3].Version, "localStart": to.Format(wallTimeLayout)}, f.ownerC)
+	start := monday.AddDate(0, 0, 7).Format("2006-01-02") + "T09:00"
+	edited := financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id, map[string]any{"expectedVersion": 1, "timeZone": "Asia/Kolkata", "localStart": start}, f.ownerC)
+	next := edited["id"].(string)
+	byDate := map[string]ConnectMeetingOccurrence{}
+	for _, o := range f.rows(next) {
+		byDate[o.RecurrenceLocal[:10]] = o
+	}
+	cancelled, moved := byDate[rows[2].RecurrenceLocal[:10]], byDate[rows[3].RecurrenceLocal[:10]]
+	ist, _ := time.LoadLocation("Asia/Kolkata")
+	if cancelled.State != meetingCancelled || cancelled.TimeZone != "Asia/Kolkata" || !cancelled.StartAt.Equal(time.Date(monday.Year(), monday.Month(), monday.Day()+14, 9, 0, 0, 0, ist)) {
+		t.Fatalf("cancelled %+v", cancelled)
+	}
+	if !moved.Overridden || !moved.StartAt.Equal(to) || moved.TimeZone != "UTC" {
+		t.Fatalf("moved %+v", moved)
+	}
+	if n := len(connectAudits(t, f.s, f.cid, "connect_meeting_exception_dropped")); n != 0 {
+		t.Fatalf("%d drops", n)
+	}
+}
