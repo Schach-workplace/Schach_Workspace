@@ -57,15 +57,19 @@ T033 adds no call or participant state. It reuses T028's reservation (`device_id
 `POST /api/companies/{cid}/calls/{call}/handoff {deviceId}` moves the person's live reservation to another of their active devices. It answers like `/token` plus `handedOff: true|false`.
 
 - **Requirements.** Room `call` permission now, a nonterminal call, the caller's own active device bound to its session (`404` otherwise), and a live reservation of the same person in the current room epoch (`409 handoff_unavailable` otherwise: not in the call, left, declined, or an older room epoch).
+- **Bounds (fix round 1).** A reservation that itself arrived by handoff and has not signalled yet (`accepted`, reason `handoff`, inside the connect window) holds the call like a fresh answer: another device's handoff gets `409 answered_elsewhere`, so of concurrent handoffs exactly one wins. At most `callHandoffLimit` (10) handoffs per person and call in `callHandoffWindow` (10 min), then `429 handoff_limit`.
 - **The claim**, in one transaction under the call and participant row locks:
   - the old device's grants are closed and their provider participants queued for removal;
-  - the reservation gets the new device, a new `rsv_` id and `device_epoch + 1`;
-  - its sequence resets and its state becomes `accepted` (reason `handoff`), inside the connect window;
+  - the reservation is given to the new device by `assignCallReservation`, the same helper `/answer` and takeover use: a new `rsv_` id and `device_epoch + 1`;
+  - its sequence and every per-reservation timestamp reset, and its state becomes `accepted` (reason `handoff`), inside the connect window;
   - history `handoff`, a transition row, audit `connect_call_handed_off` (state, devices and device epochs before and after, provider generation);
   - a new grant for the new device.
 - **No end.** The call phase is settled with `allowEnd=false`, so the move never ends the call.
+- **After the commit (fix round 1).**
+  - The old device's provider participants are removed at once with `RemoveParticipant` (best effort within `callMovedRemoveBudget`, 2 s). The queued job stays the fallback and repeats the removal; a provider that no longer knows the participant answers `not_found`, which counts as done.
+  - The person's own sockets get an ephemeral realtime frame `{"v":2,"type":"call_moved","callId","deviceId","deviceEpoch"}`. It goes through the T025 ephemeral broker path (kind `m`) to the other replicas, and to nobody else. A client that holds the call on another device under a lower epoch ends quietly as moved (`callMovedAway`, `reconnector.movedAway()`), instead of showing "Reconnecting…". A lost frame is covered by the provider removal and the renewal's `handed_off`.
 - **The old device** gets `410 handed_off` on its next report or renewal. This is a terminal reason, not an error. The clients show "This call moved to your other device.", stop reporting, disconnect the room, and offer only Close (no End call). Its `/answer` gets T028's `409 answered_elsewhere` while the new device holds the call. A handoff back (phone to web to phone) bumps the epoch again, and every older grant stays dead.
-- **Retry.** The same device asking again (a retry after the move succeeded) gets a fresh grant on its reservation, `handedOff: false`, and no second audit.
+- **Retry.** The same device asking again (a retry after the move succeeded) is a renewal of its reservation (`renewReservationLocked`, shared with `/renew`): every renewal bound applies (live state, reconnect grace, connect window, renewal limit), and it writes a renewal transition with cause `explicit`. It answers `handedOff: false, renewed: true`, with no handoff audit.
 - **Nobody rings.** No `call_started` or `call_invitation_changed` event; the incoming-call lists of the caller and of both of the person's devices stay empty (asserted).
 - **Web** (`Calls.tsx`): a Join refused with `answered_elsewhere` shows "You are in this call on another device." and **Move call here** (`/handoff` after the T029 prejoin check).
 - **Native** (`Calls.tsx`): the same offer; `connectNativeCall(..., via = "handoff")` reuses the native join path (Android call service, audio session).
@@ -108,7 +112,9 @@ Packet loss after resume is in T029's `communication_call_stats` (same reservati
 - **Additive.** New routes, new optional answer fields (`renewed`, `handedOff`, `participant.deviceEpoch`), new error codes, new columns with defaults, a new table.
   - Older clients never call `/renew` or `/handoff`. They keep T028 behaviour: on a drop they leave, and `/token` on the same live device stays idempotent.
   - An older client whose reservation was handed off sees `410` on its reports, which T028's reporter already treats as gone.
-- **No new realtime frame type, event kind or client scoped store.** The reconnector lives and dies with one call room, like T028's reporter.
+- **One new realtime frame type, `call_moved` (fix round 1),** registered in `REALTIME_V2_FRAME_TYPES` and `realtimeV2FrameTypes` (`TestRealtimeFrameTypesMatchSharedRegistry`). It carries IDs only and goes only to the person's own sockets. No new event kind and no client scoped store: the reconnector lives and dies with one call room, like T028's reporter, and a call screen leases the shared socket only while it listens.
+- **Renewal limit (fix round 1).** `callRenewalLimit` (60) counts the person's renewals in the call in a sliding `callRenewalWindow` (1 h), across reservations, so a handoff (a new reservation) does not reset it.
+- **Revocation release (fix round 1).** `releaseParticipantForGrant` releases the reservation only for a grant of its current device and device epoch. A stale grant denied by its epoch alone (left and answered again before the next token) no longer ends the fresh reservation.
 - **Migration 90** (`backend/migrations` and byte-identical `encore/api/migrations`):
   - the two `device_epoch` columns are added with a constant default and no CHECK. On PostgreSQL 11+ this is a metadata-only change, so nothing needs registering in `online.go`;
   - the new table has inline CHECKs and plain indexes (it is new and empty).
@@ -126,6 +132,15 @@ Packet loss after resume is in T029's `communication_call_stats` (same reservati
 | A grant of the previous reservation on the same device is refused once a new reservation is taken | `TestDeviceEpochFencesAnOlderGrantOfTheSameDevice` |
 | A late provider leave of the renewed grant does not move the device | `TestLateProviderLeaveAfterRenewalIsIgnored` |
 | Retention | `TestCallTransitionRetention` |
+| Fix 1 (I1): the sweep revokes a stale-epoch grant of the same device without releasing its fresh reservation; the current grant still releases on revocation | `TestRevocationSweepKeepsTheFreshReservationOfTheSameDevice` |
+| Fix 1 (I2): the old publisher is removed at once and the job still queued; `call_moved` (IDs only) reaches both of the person's sockets and not the other person's; a provider outage neither fails nor holds the handoff past its budget | `TestHandoffTellsOnlyTheOwnDevicesAtOnce`, `TestExplicitHandoffPhoneToWeb` |
+| Fix 1 (I4): a same-device handoff is a renewal (transition row, grace, limit) and is not audited as a transfer | `TestSameDeviceHandoffIsABoundedRenewal` |
+| Fix 1 (I4): a handoff that is still connecting holds the call; a handoff does not reset the renewal limit; renewals and handoffs age out of their windows; handoff rate limit | `TestHandoffPingPongIsBounded` |
+| Fix 1: a handoff resets the reservation like an answer (sequence, timestamps, epoch) | `TestHandoffResetsTheReservationLikeAnAnswer` |
+| Fix 1: concurrent handoffs from two devices, each retried: exactly one transfer, the other device refused, one active grant, one handoff row and audit | `TestConcurrentHandoffsExactlyOneWins` |
+| Fix 1: renewals racing a handoff: the handoff wins; each renewal happened before it (grant then closed and queued for removal) or answers `handed_off`; renewal rows match the 200 answers | `TestRenewalRacingAHandoff` |
+| Fix 1: first renewal jitter 0..500 ms (and a network change during it renews at once), `movedAway`, `callMovedAway`, the `call_moved` client frame | `callReconnect.cases.ts`, `realtime.cases.ts` |
+| Fix 1: web and native end quietly at once on `call_moved` for another device under a newer epoch, and ignore other calls, their own device and older epochs | `CallRoom.test.tsx`, `mobile/src/Calls.test.tsx` |
 | Migration 90 mirror, model coverage, CHECKs, down/up/down/up on PostgreSQL with a renewal and a handoff in between | `TestMigration90MirrorsAndCoversModels` |
 | Shared state machine (web and native suites): reason mapping, bounded jittered backoff, outcome classes, renewal and rejoin, give-up at the grace, quiet `handed_off`, revoked access, network change retries at once, flapping keeps the window, local leave and closed room, dispose, audio route passthrough; web: disconnect reasons equal the installed livekit-client enum | `callReconnect.cases.ts` (`callReconnect.test.ts` on both clients) |
 | Web room: renew on the same reservation and reconnect with the new token and URL; quiet `handed_off` (no alert, no End, Close only, no `left` report); a final refusal leaves; a local disconnect never renews | `CallRoom.test.tsx` |
@@ -210,5 +225,6 @@ See the task report for the exact commands. Machine: one Windows developer machi
   - `issueCallGrant` replacing the grant block of `callToken`.
 - On this base a `reconnecting` participant past the grace is refused renewal but is moved to `left` only by T028's later expiry worker (fix round 1).
 - **The native client does not send `lossPermille`.** Its stats samples go through the T029 media session; the field is optional.
-- **The old device learns of a handoff only through its transport.** The gateway drops the closed grant within 1 s and the provider removes the participant; its next renewal or report answers `handed_off`. No push or realtime hint is sent, to avoid any event that could re-ring. With T028 fix 1's person-scoped `call_invitation_changed`, a person-only hint could be added at merge.
+- **The old device learns of a handoff through `call_moved` (fix round 1)**, the direct provider removal, and the gateway, which drops the closed grant within 1 s; its next renewal or report answers `handed_off`. The frame is ephemeral (no replay): a device whose socket is down at that moment learns through the transport path.
+- **`handed_off` relies on the 30-day transition table.** `staleOrHandedOff` reads the handoff row; after `callTransitionRetention` a device returning after 30 days gets `stale_reservation`, which clients treat as an expired reconnect (they leave the call screen) instead of the quiet "moved" end.
 - **Renewal covers every joined call; handoff is offered only from the call list.** Renewal applies to every joined call: the web `CallRoom` is used by both `Calls` and `IncomingCallHost`, and the native `ActiveCall` holds every native call. Handoff is offered from the conversation's call list (Join refused with `answered_elsewhere`), not from the ringing UI. A ringing invitation has no live reservation to move.

@@ -112,7 +112,7 @@ func callGrantCurrent(p CommunicationCallParticipant, g CommunicationCallGrant) 
 // transferred to another device, stale_reservation otherwise. It reads the
 // handoff measurement, which is kept for callTransitionRetention (30 days):
 // a device that comes back after that learns stale_reservation instead, which
-// clients treat as the same quiet end of this device's part in the call.
+// clients treat as an expired reconnect rather than the quiet "moved" end.
 func staleOrHandedOff(tx *gorm.DB, callID, userID, reservationID string) error {
 	if reservationID == "" {
 		return staleReservation()
