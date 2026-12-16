@@ -84,12 +84,13 @@ CREATE TABLE connect_call_recording_transitions (
  FOREIGN KEY (company_id,recording_id) REFERENCES connect_call_recordings(company_id,id)
 );
 CREATE INDEX connect_call_recording_transitions_recording ON connect_call_recording_transitions(recording_id,created_at);
--- Durable recording jobs (start, stop, ingest), leased like the call
--- provider jobs. (recording_id, operation) is the idempotency key: a job is
+-- Durable recording jobs, leased like the call provider jobs: start and stop
+-- drive the egress, ingest verifies, scans and stores its output, discard
+-- removes staged and deleted bytes. (recording_id, operation) is the idempotency key: a job is
 -- queued at most once per recording and operation.
 CREATE TABLE connect_call_recording_jobs (
  recording_id varchar(80) NOT NULL,
- operation varchar(16) NOT NULL CHECK (operation IN ('start','stop','ingest')),
+ operation varchar(16) NOT NULL CHECK (operation IN ('start','stop','ingest','discard')),
  company_id varchar(80) NOT NULL,
  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
  lease_until timestamptz,

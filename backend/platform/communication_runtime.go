@@ -145,9 +145,10 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 			_, recordings := s.RunRecordingRetention(c, now())
 			return errors.Join(media, recordings)
 		}},
-		// T044: recording jobs (start, stop, ingest; ingest moves large files)
-		// and the recording reconciler.
-		{"call recording jobs", second, recordingIngestJobDeadline + time.Minute, func(c context.Context) error { return ignore(s.RunRecordingJobs(c)) }},
+		// T044: recorder start and stop, storage of finished outputs (large
+		// files, so a job of its own), and the recording reconciler.
+		{"call recording control", second, 2 * minute, func(c context.Context) error { return ignore(s.RunRecordingControl(c)) }},
+		{"call recording storage", 2 * second, recordingIngestJobDeadline + minute, func(c context.Context) error { return ignore(s.RunRecordingStorage(c)) }},
 		{"call recording reconcile", 5 * second, budget, func(c context.Context) error { return ignore(s.RunRecordingReconcile(c, now())) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())

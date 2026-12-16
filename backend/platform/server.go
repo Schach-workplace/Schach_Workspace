@@ -79,14 +79,16 @@ type Options struct {
 	// closed), the recording retention in days (0: 90), the consent window
 	// of a request (0: two minutes) and the largest stored recording (0:
 	// 8 GiB).
-	RecordingEgress        RecordingEgress
+	RecordingEgress RecordingEgress
+	// RecordingCompanies are the companies approved for recording ("*": all).
+	RecordingCompanies     []string
 	RecordingRetentionDays int
 	RecordingConsentWindow time.Duration
 	RecordingMaxBytes      int64
-	AllowedOrigins     []string
-	TrustedProxies     []netip.Prefix
-	SecureCookies      bool
-	SessionHours       int
+	AllowedOrigins         []string
+	TrustedProxies         []netip.Prefix
+	SecureCookies          bool
+	SessionHours           int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.

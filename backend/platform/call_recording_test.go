@@ -31,6 +31,8 @@ type fakeRecordingEgress struct {
 	outputs   map[string][]byte
 	discarded []string
 	startErr  error
+	// loseAnswer starts the egress but reports an error, once.
+	loseAnswer bool
 }
 
 func newFakeRecordingEgress() *fakeRecordingEgress {
@@ -46,7 +48,20 @@ func (f *fakeRecordingEgress) Start(_ context.Context, request RecordingEgressRe
 	f.started = append(f.started, request)
 	id := "EG_" + request.RecordingID
 	f.status[id] = RecordingEgressStatus{State: egressActive}
+	if f.loseAnswer {
+		f.loseAnswer = false
+		return "", errors.New("answer lost")
+	}
 	return id, nil
+}
+
+func (f *fakeRecordingEgress) Find(_ context.Context, request RecordingEgressRequest) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.status["EG_"+request.RecordingID]; ok {
+		return "EG_" + request.RecordingID, nil
+	}
+	return "", nil
 }
 
 func (f *fakeRecordingEgress) Stop(_ context.Context, id string) error {
@@ -110,18 +125,18 @@ func fakeMP4(payload string) []byte {
 }
 
 type recordingFixture struct {
-	t                         *testing.T
-	s                         *Server
-	egress                    *fakeRecordingEgress
-	store                     *FileMediaStore
-	cid, room, call           string
-	owner, member, peer       string
-	ownerC, memberC, peerC    *http.Cookie
-	eveC                      *http.Cookie
-	otherCID                  string
-	memberDevice, peerDevice  string
-	memberReservation         string
-	root                      string
+	t                        *testing.T
+	s                        *Server
+	egress                   *fakeRecordingEgress
+	store                    *FileMediaStore
+	cid, room, call          string
+	owner, member, peer      string
+	ownerC, memberC, peerC   *http.Cookie
+	eveC                     *http.Cookie
+	otherCID                 string
+	memberDevice, peerDevice string
+	memberReservation        string
+	root                     string
 }
 
 // newRecordingFixture: the owner starts a group call (the host), the member
@@ -138,6 +153,7 @@ func newRecordingFixture(t *testing.T) *recordingFixture {
 	}
 	f.store = store
 	s.opts.MediaStore, s.opts.MediaScanner, s.opts.RecordingEgress = store, cleanTestScanner{}, f.egress
+	s.opts.RecordingCompanies = []string{cid}
 	f.peer = addPerson(t, s, c, cid, "peer@example.com", "member")
 	f.peerC = login(t, s, "peer@example.com")
 	st, other, w := req(t, s, "POST", "/api/companies", map[string]any{"name": "Tenant B", "slug": "tenant-b", "timezone": "UTC", "color": "#6366F1"}, c)
@@ -152,9 +168,18 @@ func newRecordingFixture(t *testing.T) *recordingFixture {
 	f.memberDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Member"}, mc)["id"].(string)
 	f.peerDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Peer"}, f.peerC)["id"].(string)
 	token := financeOK(t, s, "POST", f.root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.memberDevice, "lifecycleReports": true}, mc)
+	f.connected(uid)
 	f.memberReservation = token["participant"].(map[string]any)["reservationId"].(string)
 	financeOK(t, s, "POST", f.root+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.memberDevice, "reservationId": f.memberReservation, "seq": 1, "event": "media_active", "reason": ""}, mc)
 	return f
+}
+
+// connected records what the transport gateway records on an upgrade.
+func (f *recordingFixture) connected(user string) {
+	f.t.Helper()
+	if e := f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND active=?", f.call, user, true).Update("joined_at", time.Now().UTC()).Error; e != nil {
+		f.t.Fatal(e)
+	}
 }
 
 func (f *recordingFixture) start() map[string]any {
@@ -296,7 +321,7 @@ func TestRecordingConsentedArtifactIsPlayableFromProtectedStorage(t *testing.T) 
 	}
 	var jobs []ConnectCallRecordingJob
 	f.s.db.Where("recording_id=?", id).Order("operation").Find(&jobs)
-	if len(jobs) != 3 {
+	if len(jobs) != 4 {
 		t.Fatalf("jobs %+v", jobs)
 	}
 	for _, job := range jobs {
@@ -520,7 +545,7 @@ func TestRecordingEgressCrashFailsExplicitly(t *testing.T) {
 		t.Fatalf("%+v", rec)
 	}
 	status := financeOK(t, f.s, "GET", f.root+"/calls/"+f.call+"/recording", nil, f.ownerC)
-	if status["recording"] != nil || status["canRecord"] != true {
+	if shown, _ := status["recording"].(map[string]any); shown == nil || shown["state"] != recordingFailed || shown["reason"] != "egress_failed" || status["canRecord"] != true {
 		t.Fatalf("status after failure %v", status)
 	}
 	list := financeOK(t, f.s, "GET", f.root+"/conversations/"+f.room+"/recordings", nil, f.ownerC)["recordings"].([]any)
@@ -655,7 +680,6 @@ func TestRecordingEgressWebhook(t *testing.T) {
 	}
 }
 
-
 // A start that keeps failing dead-letters and fails the recording.
 func TestRecordingStartJobDeadLetters(t *testing.T) {
 	f := newRecordingFixture(t)
@@ -734,9 +758,259 @@ func TestMigration96MirrorsAndCoversModels(t *testing.T) {
 	}
 }
 
-// errorCode reads the code of an API error body ({"error":{"code":...}}).
-func errorCode(b map[string]any) string {
-	failure, _ := b["error"].(map[string]any)
-	code, _ := failure["code"].(string)
-	return code
+// Consenting alone never buys playback: a room member who was not in the
+// call may answer the request, but only people who connected may play.
+func TestRecordingConsentWithoutJoiningGivesNoPlayback(t *testing.T) {
+	f := newRecordingFixture(t)
+	id := f.running()
+	if st, b := f.consent(f.peerC, id, "granted"); st != 200 {
+		t.Fatal(st, b)
+	}
+	f.egress.outputs[id+".mp4"] = fakeMP4("private")
+	financeOK(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording/stop", map[string]any{"recordingId": id}, f.ownerC)
+	f.jobs()
+	f.reconcile()
+	f.jobs()
+	if rec := f.rec(id); rec.State != recordingReady {
+		t.Fatalf("%+v", rec)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/recordings/"+id+"/play", nil, f.peerC); st != 404 {
+		t.Fatalf("absent person played: %d", st)
+	}
+	if _, left := f.egress.outputs[id+".mp4"]; left {
+		t.Fatal("staged output kept after storage")
+	}
+}
+
+// E023: recording is enabled only for approved companies.
+func TestRecordingOnlyForApprovedCompanies(t *testing.T) {
+	f := newRecordingFixture(t)
+	f.s.opts.RecordingCompanies = []string{f.otherCID}
+	if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "x"}, f.ownerC); st != 503 || errorCode(b) != "recording_unavailable" {
+		t.Fatalf("%d %v", st, b)
+	}
+}
+
+// A withdrawal before the recorder started captures nothing at all.
+func TestRecordingWithdrawalBeforeStartNeverCaptures(t *testing.T) {
+	f := newRecordingFixture(t)
+	id := f.start()["id"].(string)
+	f.consent(f.memberC, id, "granted")
+	f.consent(f.memberC, id, "declined")
+	f.jobs()
+	f.jobs()
+	if started, _ := f.egress.counts(); started != 0 {
+		t.Fatal("captured after a withdrawal")
+	}
+	if rec := f.rec(id); rec.State != recordingFailed || rec.Reason != "consent_withdrawn" {
+		t.Fatalf("%+v", rec)
+	}
+}
+
+// A start whose answer was lost is adopted, never started twice; and when
+// the recording is stopped first, the orphaned egress is found and stopped.
+func TestRecordingLostStartAnswerLeavesNoOrphanCapture(t *testing.T) {
+	due := func(f *recordingFixture) {
+		f.s.db.Model(&ConnectCallRecordingJob{}).Where("done=?", false).Update("lease_until", nil)
+	}
+	t.Run("retried", func(t *testing.T) {
+		f := newRecordingFixture(t)
+		f.egress.loseAnswer = true
+		id := f.start()["id"].(string)
+		f.consent(f.memberC, id, "granted")
+		f.jobs()
+		due(f)
+		f.jobs()
+		if started, _ := f.egress.counts(); started != 1 {
+			t.Fatalf("egress started %d times", started)
+		}
+		if rec := f.rec(id); rec.State != recordingRecording || rec.EgressID != "EG_"+id {
+			t.Fatalf("%+v", rec)
+		}
+	})
+	t.Run("stopped", func(t *testing.T) {
+		f := newRecordingFixture(t)
+		f.egress.loseAnswer = true
+		id := f.start()["id"].(string)
+		f.consent(f.memberC, id, "granted")
+		f.jobs()
+		f.consent(f.memberC, id, "declined")
+		f.jobs()
+		if _, stopped := f.egress.counts(); stopped != 1 {
+			t.Fatal("orphaned egress keeps capturing")
+		}
+	})
+}
+
+// dripStore serves objects slowly and without seeking.
+type dripStore struct{ MediaStore }
+type dripReader struct{ io.ReadCloser }
+
+func (d dripReader) Read(p []byte) (int, error) {
+	time.Sleep(5 * time.Millisecond)
+	return d.ReadCloser.Read(p[:min(len(p), 64)])
+}
+func (d dripStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
+	r, e := d.MediaStore.Open(ctx, key)
+	if e != nil {
+		return nil, e
+	}
+	return dripReader{r}, nil
+}
+
+// Access is re-checked while a recording streams: removing the viewer cuts
+// the response short.
+func TestRecordingPlaybackStopsWhenAccessEnds(t *testing.T) {
+	f := newRecordingFixture(t)
+	content := fakeMP4(string(bytes.Repeat([]byte("x"), 64<<10)))
+	id := f.ready(content)
+	f.s.opts.MediaStore, f.s.opts.MediaStreamRecheck = dripStore{f.store}, 20*time.Millisecond
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		f.s.db.Model(&ConversationMember{}).Where("company_id=? AND conversation_id=? AND user_id=?", f.cid, f.room, f.member).Update("active", false)
+	}()
+	_, _, w := req(t, f.s, "GET", f.root+"/recordings/"+id+"/play", nil, f.memberC)
+	if w.Body.Len() == 0 || w.Body.Len() >= len(content) {
+		t.Fatalf("streamed %d of %d bytes", w.Body.Len(), len(content))
+	}
+}
+
+// The host may delete; nobody else. Deleting ends access and the bytes.
+func TestRecordingHostDelete(t *testing.T) {
+	f := newRecordingFixture(t)
+	id := f.ready(fakeMP4("delete me"))
+	key := f.rec(id).ArtifactKey
+	if st, _, _ := req(t, f.s, "DELETE", f.root+"/recordings/"+id, nil, f.memberC); st != 403 {
+		t.Fatalf("participant delete %d", st)
+	}
+	if st, _, _ := req(t, f.s, "DELETE", f.root+"/recordings/"+id, nil, f.peerC); st != 404 {
+		t.Fatalf("absent member delete %d", st)
+	}
+	financeOK(t, f.s, "DELETE", f.root+"/recordings/"+id, nil, f.ownerC)
+	if _, e := f.store.Stat(t.Context(), key); !errors.Is(e, os.ErrNotExist) {
+		t.Fatalf("bytes kept: %v", e)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root+"/recordings/"+id+"/play", nil, f.ownerC); st != 404 {
+		t.Fatalf("deleted playable %d", st)
+	}
+}
+
+// The LiveKit adapter speaks the Egress Twirp API (shape only; a real
+// egress run is lab evidence) and keeps file names inside the staging root.
+func TestLiveKitRecordingEgressContract(t *testing.T) {
+	recording := "rec_" + hex.EncodeToString(bytes.Repeat([]byte{7}, 16))
+	calls := map[string]map[string]any{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls[r.URL.Path] = body
+		if _, ok := verifyHS256(r.Header.Get("Authorization")[len("Bearer "):], testLiveKitSecret); !ok {
+			t.Error("unsigned provider call")
+		}
+		switch r.URL.Path {
+		case "/twirp/livekit.Egress/StartRoomCompositeEgress":
+			_, _ = w.Write([]byte(`{"egress_id":"EG_1","status":"EGRESS_STARTING"}`))
+		case "/twirp/livekit.Egress/ListEgress":
+			_, _ = w.Write([]byte(`{"items":[{"egress_id":"EG_1","status":"EGRESS_COMPLETE","file_results":[{"filename":"/out/` + recording + `.mp4","size":"42"}]}]}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	}))
+	defer server.Close()
+	l := &LiveKitRecordingEgress{URL: server.URL, APIKey: testLiveKitKey, APISecret: testLiveKitSecret, OutputDir: "/out", StagingRoot: t.TempDir()}
+	request := RecordingEgressRequest{Room: "room_1", RecordingID: recording, AudioOnly: true}
+	if id, e := l.Start(t.Context(), request); e != nil || id != "EG_1" {
+		t.Fatal(id, e)
+	}
+	start := calls["/twirp/livekit.Egress/StartRoomCompositeEgress"]
+	output := start["file_outputs"].([]any)[0].(map[string]any)
+	if start["room_name"] != "room_1" || start["audio_only"] != true || output["filepath"] != "/out/"+recording+".mp4" {
+		t.Fatalf("%v", start)
+	}
+	if id, e := l.Find(t.Context(), request); e != nil || id != "EG_1" {
+		t.Fatal(id, e)
+	}
+	if st, e := l.Status(t.Context(), "EG_1"); e != nil || st != (RecordingEgressStatus{State: egressComplete, Output: recording + ".mp4", Size: 42}) {
+		t.Fatal(st, e)
+	}
+	if st, e := l.Status(t.Context(), "EG_other"); e != nil || st.State != egressMissing {
+		t.Fatal(st, e)
+	}
+	if e := l.Stop(t.Context(), "EG_1"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := l.OpenOutput(t.Context(), "../secret"); !errors.Is(e, fs.ErrNotExist) {
+		t.Fatal("path escape", e)
+	}
+}
+
+// Recording configuration is off by default and refuses partial setups.
+func TestRecordingConfiguration(t *testing.T) {
+	base := Options{LiveKitURL: "http://livekit:7880", LiveKitAPIKey: testLiveKitKey, LiveKitAPISecret: testLiveKitSecret}
+	set := func(t *testing.T, env map[string]string) (Options, error) {
+		for _, name := range []string{"RECORDING_EGRESS", "RECORDING_STAGING_ROOT", "RECORDING_EGRESS_OUTPUT_DIR", "RECORDING_COMPANY_IDS", "RECORDING_RETENTION_DAYS", "RECORDING_MAX_BYTES"} {
+			t.Setenv(name, env[name])
+		}
+		o := base
+		return o, configureRecording(&o)
+	}
+	t.Run("off", func(t *testing.T) {
+		if o, e := set(t, nil); e != nil || o.RecordingEgress != nil {
+			t.Fatal(o.RecordingEgress, e)
+		}
+	})
+	root := t.TempDir()
+	for name, env := range map[string]map[string]string{
+		"no staging":     {"RECORDING_EGRESS": "livekit", "RECORDING_COMPANY_IDS": "*"},
+		"no companies":   {"RECORDING_EGRESS": "livekit", "RECORDING_STAGING_ROOT": root},
+		"unknown":        {"RECORDING_EGRESS": "cloud"},
+		"long retention": {"RECORDING_RETENTION_DAYS": "91"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, e := set(t, env); e == nil {
+				t.Fatal("accepted")
+			}
+		})
+	}
+	t.Run("livekit", func(t *testing.T) {
+		t.Setenv("RECORDING_EGRESS", "livekit")
+		t.Setenv("RECORDING_STAGING_ROOT", root)
+		t.Setenv("RECORDING_COMPANY_IDS", "cmp_1, cmp_2")
+		o := base
+		if e := configureRecording(&o); e != nil || o.RecordingEgress == nil || len(o.RecordingCompanies) != 2 {
+			t.Fatal(o.RecordingCompanies, e)
+		}
+	})
+}
+
+// PostgreSQL: the checks, the single active recording and the composite
+// company keys hold, and the migration goes down and up again.
+func TestMigration96ConstraintsAndDownUp(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		t.Skip("needs PostgreSQL")
+	}
+	f := newRecordingFixture(t)
+	id := f.start()["id"].(string)
+	refuse := func(what, sql string, args ...any) {
+		t.Helper()
+		if e := f.s.db.Exec(sql, args...).Error; e == nil {
+			t.Fatal("accepted:", what)
+		}
+	}
+	refuse("unknown state", "UPDATE connect_call_recordings SET state='bogus' WHERE id=?", id)
+	refuse("unknown decision", "UPDATE connect_call_recording_consents SET decision='maybe' WHERE recording_id=?", id)
+	refuse("foreign company consent", "UPDATE connect_call_recording_consents SET company_id=? WHERE recording_id=?", f.otherCID, id)
+	refuse("unknown job", "INSERT INTO connect_call_recording_jobs(recording_id,operation,company_id,created_at) VALUES(?,'bogus',?,now())", id, f.cid)
+	refuse("second active recording", `INSERT INTO connect_call_recordings(id,company_id,conversation_id,call_id,requested_by,retry_key,state,consent_deadline_at,requested_at,updated_at)
+		VALUES('rec_second',?,?,?,?,'other','recording',now(),now(),now())`, f.cid, f.room, f.call, f.owner)
+	down, _ := os.ReadFile("../migrations/96_call_recordings.down.sql")
+	up, _ := os.ReadFile("../migrations/96_call_recordings.up.sql")
+	for _, sql := range [][]byte{down, up, down, up} {
+		if e := f.s.db.Exec(string(sql)).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	if view := f.start(); view["state"] != recordingConsentPending {
+		t.Fatal(view)
+	}
 }

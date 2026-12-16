@@ -162,9 +162,9 @@ type matrixFixture struct {
 	// actor consented to, its bytes, and a call the actor hosts.
 	recordingID, actorCall string
 	recordingMedia         []byte
-	ownMeeting                  string
-	v2, v1                      *v2Client
-	afterSeq                    int64
+	ownMeeting             string
+	v2, v1                 *v2Client
+	afterSeq               int64
 	// T027: a room outside every transition where the actor posts, the
 	// actor's own message there, and the actor's schedule in the target.
 	dest, destMsg, scheduledID string
@@ -293,7 +293,11 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// T044: the poster records the call, the actor consents, the recording
 	// is stopped and stored (fake egress, real media pipeline).
 	egress := newFakeRecordingEgress()
-	s.opts.RecordingEgress = egress
+	s.opts.RecordingEgress, s.opts.RecordingCompanies = egress, []string{f.cid}
+	// The actor really was in the call (what the gateway records on join).
+	if e := s.db.Model(&CommunicationCallGrant{}).Where("id=?", f.grantID).Update("joined_at", time.Now().UTC()).Error; e != nil {
+		t.Fatal(e)
+	}
 	f.recordingID = financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-recording"}, f.posterC)["recording"].(map[string]any)["id"].(string)
 	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": f.recordingID, "decision": "granted"}, f.actorC)
 	if _, e := s.RunRecordingJobs(t.Context()); e != nil {
@@ -980,20 +984,6 @@ var matrixSurfaces = []matrixSurface{
 	}},
 }
 
-// t027Mirrors: each T027 surface added after the first review must agree
-// with the surfaces whose authority it shares, in every transition (a
-// mismatch shows as UNEXPECTED); it is allowed when any of them is.
-//   - forward_preview reads the source message: allowed when the actor can
-//     forward it (forward_out) or read it in place (rest_read, e.g. a viewer
-//     who cannot post anywhere still sees the preview text with
-//     allowed:false). A pre-join secret stays hidden (both deny).
-//   - schedule_create and schedule_edit write like rest_write.
-//   - scheduled_list names the room while the actor can still open it:
-//     read it (rest_read) or post in it (rest_write; after a rejoin the
-//     pre-join secret is hidden but the room is open again), or open it as
-//     a discoverable public channel (room_search: after leaving a from_join
-//     channel the non-member reads nothing, but the channel stays listed
-//     and joinable, so naming it on the actor's own schedule leaks nothing).
 // T044 recording surfaces. Each deny must be a non-200 answer: a 200 with
 // the wrong content is reported as an error, not scored as a deny.
 var recordingSurfaces = []matrixSurface{
@@ -1039,6 +1029,20 @@ var recordingSurfaces = []matrixSurface{
 
 func init() { matrixSurfaces = append(matrixSurfaces, recordingSurfaces...) }
 
+// t027Mirrors: each T027 surface added after the first review must agree
+// with the surfaces whose authority it shares, in every transition (a
+// mismatch shows as UNEXPECTED); it is allowed when any of them is.
+//   - forward_preview reads the source message: allowed when the actor can
+//     forward it (forward_out) or read it in place (rest_read, e.g. a viewer
+//     who cannot post anywhere still sees the preview text with
+//     allowed:false). A pre-join secret stays hidden (both deny).
+//   - schedule_create and schedule_edit write like rest_write.
+//   - scheduled_list names the room while the actor can still open it:
+//     read it (rest_read) or post in it (rest_write; after a rejoin the
+//     pre-join secret is hidden but the room is open again), or open it as
+//     a discoverable public channel (room_search: after leaving a from_join
+//     channel the non-member reads nothing, but the channel stays listed
+//     and joinable, so naming it on the actor's own schedule leaks nothing).
 var t027Mirrors = map[string][]string{
 	"forward_preview": {"forward_out", "rest_read"},
 	"schedule_create": {"rest_write"},

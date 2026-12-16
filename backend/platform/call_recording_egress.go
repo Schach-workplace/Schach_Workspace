@@ -25,6 +25,10 @@ import (
 type RecordingEgress interface {
 	// Start begins capturing the room and returns the provider egress id.
 	Start(ctx context.Context, request RecordingEgressRequest) (string, error)
+	// Find returns the egress already started for the request, or "". A
+	// start whose answer was lost is adopted, never started twice: a second
+	// egress would keep capturing with nobody stopping it.
+	Find(ctx context.Context, request RecordingEgressRequest) (string, error)
 	// Stop ends the egress; stopping an egress that already ended is not an
 	// error.
 	Stop(ctx context.Context, egressID string) error
@@ -72,9 +76,10 @@ func liveKitEgressState(raw any) string {
 			return egressActive
 		case "ENDING":
 			return egressEnding
-		case "COMPLETE":
+		case "COMPLETE", "LIMIT_REACHED":
+			// A limit ends the egress with a finished file.
 			return egressComplete
-		case "FAILED", "ABORTED", "LIMIT_REACHED":
+		case "FAILED", "ABORTED":
 			return egressFailed
 		}
 	case float64:
@@ -85,13 +90,17 @@ func liveKitEgressState(raw any) string {
 			return egressActive
 		case 2:
 			return egressEnding
-		case 3:
+		case 3, 6:
 			return egressComplete
-		case 4, 5, 6:
+		case 4, 5:
 			return egressFailed
 		}
+	case nil:
+		// protojson omits the zero value (EGRESS_STARTING).
+		return egressStarting
 	}
-	return egressStarting
+	// An unknown status changes nothing.
+	return ""
 }
 
 // liveKitEgressInfo is the part of a provider EgressInfo this server reads
@@ -201,6 +210,31 @@ func (l *LiveKitRecordingEgress) Start(ctx context.Context, request RecordingEgr
 	return info.id(), nil
 }
 
+// Find looks for an egress of the room that writes this recording's file
+// (the name is the recording's random id).
+func (l *LiveKitRecordingEgress) Find(ctx context.Context, request RecordingEgressRequest) (string, error) {
+	data, e := l.call(ctx, "ListEgress", map[string]any{"roomRecord": true}, map[string]any{"room_name": request.Room})
+	if errors.Is(e, errEgressNotFound) {
+		return "", nil
+	}
+	if e != nil {
+		return "", e
+	}
+	var listed struct {
+		Items []json.RawMessage `json:"items"`
+	}
+	if json.Unmarshal(data, &listed) != nil {
+		return "", errors.New("recording provider answer unreadable")
+	}
+	for _, raw := range listed.Items {
+		var info liveKitEgressInfo
+		if strings.Contains(string(raw), request.RecordingID) && json.Unmarshal(raw, &info) == nil && info.id() != "" && len(info.id()) <= 120 {
+			return info.id(), nil
+		}
+	}
+	return "", nil
+}
+
 func (l *LiveKitRecordingEgress) Stop(ctx context.Context, egressID string) error {
 	_, e := l.call(ctx, "StopEgress", map[string]any{"roomRecord": true}, map[string]any{"egress_id": egressID})
 	if errors.Is(e, errEgressNotFound) {
@@ -275,15 +309,17 @@ func (l *LiveKitRecordingEgress) DiscardOutput(ctx context.Context, name string)
 // configureRecording reads RECORDING_EGRESS (empty or "livekit"),
 // RECORDING_EGRESS_OUTPUT_DIR (the output directory inside the egress
 // service, default /out), RECORDING_STAGING_ROOT (the same volume on this
-// server), RECORDING_RETENTION_DAYS (default 90) and RECORDING_MAX_BYTES.
+// server), RECORDING_COMPANY_IDS (the approved companies, comma separated,
+// or * for all), RECORDING_RETENTION_DAYS (1 to 90, default 90) and
+// RECORDING_MAX_BYTES.
 // LiveKit Egress needs the calling configuration (LIVEKIT_*). Anything
 // inconsistent refuses to start; an empty RECORDING_EGRESS leaves recording
 // unavailable (fail closed).
 func configureRecording(options *Options) error {
 	if raw := strings.TrimSpace(os.Getenv("RECORDING_RETENTION_DAYS")); raw != "" {
 		n, e := strconv.Atoi(raw)
-		if e != nil || n < 1 || n > 3650 {
-			return invalid("RECORDING_RETENTION_DAYS must be between 1 and 3650.")
+		if e != nil || n < 1 || n > maxRecordingRetentionDays {
+			return invalid("RECORDING_RETENTION_DAYS must be between 1 and 90.")
 		}
 		options.RecordingRetentionDays = n
 	}
@@ -311,6 +347,14 @@ func configureRecording(options *Options) error {
 		}
 		if !strings.HasPrefix(output, "/") {
 			return invalid("RECORDING_EGRESS_OUTPUT_DIR must be an absolute path inside the egress service.")
+		}
+		for _, id := range strings.Split(os.Getenv("RECORDING_COMPANY_IDS"), ",") {
+			if id = strings.TrimSpace(id); id != "" {
+				options.RecordingCompanies = append(options.RecordingCompanies, id)
+			}
+		}
+		if len(options.RecordingCompanies) == 0 {
+			return invalid("RECORDING_EGRESS=livekit needs RECORDING_COMPANY_IDS, the companies approved for recording (or *).")
 		}
 		options.RecordingEgress = &LiveKitRecordingEgress{URL: options.LiveKitURL, APIKey: options.LiveKitAPIKey, APISecret: options.LiveKitAPISecret, OutputDir: output, StagingRoot: root}
 		return nil

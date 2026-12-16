@@ -20,8 +20,9 @@ import (
 // ConnectCallRecordingJob is one durable recording job (T044.01), leased
 // like the call provider jobs. (recording_id, operation) is the idempotency
 // key. start and ingest dead-letter after communicationJobMaxAttempts and
-// fail their recording (a terminal, explicit state); stop never gives up,
-// because a running egress must not keep capturing (fail closed).
+// fail their recording (a terminal, explicit state); stop and discard never
+// give up, because a running egress must not keep capturing and deleted
+// bytes must go (fail closed).
 type ConnectCallRecordingJob struct {
 	RecordingID    string `gorm:"primaryKey;size:80"`
 	Operation      string `gorm:"primaryKey;size:16"`
@@ -40,11 +41,19 @@ func (ConnectCallRecordingJob) TableName() string { return "connect_call_recordi
 const (
 	recordingJobDeadline       = 15 * time.Second
 	recordingIngestJobDeadline = 10 * time.Minute
+	recordingJobBatch          = 50
 )
 
 var (
-	errRecordingWaitStart   = errors.New("recording stop waits for its start")
+	errRecordingWait        = errors.New("recording job waits for the recorder")
 	errRecordingUnavailable = errors.New("recording provider unavailable")
+)
+
+// Control jobs (stop first) and storage jobs run in separate workers: moving
+// a large file must never delay the end of a capture.
+var (
+	recordingControlOperations = []string{"stop", "start"}
+	recordingStorageOperations = []string{"ingest", "discard"}
 )
 
 // withRecordingLocked runs fn under the room, call and recording row locks
@@ -122,105 +131,137 @@ func recordingStartBlocker(tx *gorm.DB, call CommunicationCall, rec ConnectCallR
 	return "", nil
 }
 
-// RunRecordingJobs runs leased recording jobs (start, stop, ingest).
+// RunRecordingJobs runs every due recording job once (control, then
+// storage). The worker schedules the two kinds independently.
 func (s *Server) RunRecordingJobs(ctx context.Context) (int, error) {
-	jobs := []ConnectCallRecordingJob{}
-	token := newID("lease")
-	now := time.Now().UTC()
-	until := now.Add(recordingIngestJobDeadline + time.Minute)
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Where("done=? AND dead_lettered_at IS NULL AND (lease_until IS NULL OR lease_until<?)", false, now).Order("created_at,recording_id,operation").Limit(20)
-		if tx.Dialector.Name() == "postgres" {
-			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		}
-		if e := q.Find(&jobs).Error; e != nil {
-			return e
-		}
-		for i := range jobs {
-			if e := tx.Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=?", jobs[i].RecordingID, jobs[i].Operation).
-				Updates(map[string]any{"lease_token": token, "lease_until": until, "attempts": gorm.Expr("attempts+1")}).Error; e != nil {
-				return e
-			}
-			jobs[i].Attempts++
-		}
-		return nil
-	})
-	if e != nil {
-		return 0, e
-	}
+	control, e1 := s.RunRecordingControl(ctx)
+	storage, e2 := s.RunRecordingStorage(ctx)
+	return control + storage, errors.Join(e1, e2)
+}
+
+// RunRecordingControl runs the due stop and start jobs.
+func (s *Server) RunRecordingControl(ctx context.Context) (int, error) {
+	return s.runRecordingOperations(ctx, recordingControlOperations)
+}
+
+// RunRecordingStorage runs the due ingest and discard jobs.
+func (s *Server) RunRecordingStorage(ctx context.Context) (int, error) {
+	return s.runRecordingOperations(ctx, recordingStorageOperations)
+}
+
+func (s *Server) runRecordingOperations(ctx context.Context, operations []string) (int, error) {
 	count := 0
 	var failures []error
-	for i, job := range jobs {
-		if ctx.Err() != nil {
-			s.releaseRecordingJobs(ctx, jobs[i:], token)
-			break
-		}
+	for _, operation := range operations {
 		deadline := recordingJobDeadline
-		if job.Operation == "ingest" {
+		if operation == "ingest" {
 			deadline = recordingIngestJobDeadline
 		}
-		item, cancel := context.WithTimeout(ctx, deadline)
-		var e error
-		switch job.Operation {
-		case "start":
-			e = s.runRecordingStart(item, job)
-		case "stop":
-			e = s.runRecordingStop(item, job)
-		case "ingest":
-			e = s.runRecordingIngest(item, job)
-		default:
-			e = errors.New("unknown recording job")
-		}
-		cancel()
-		if e != nil && ctx.Err() != nil {
-			s.releaseRecordingJobs(ctx, jobs[i:], token)
-			break
-		}
-		finish, done := workerFinishContext(ctx)
-		q := s.db.WithContext(finish).Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND lease_token=?", job.RecordingID, job.Operation, token)
-		if e == nil {
-			if e := q.Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": "", "last_error": ""}).Error; e != nil {
+		for i := 0; i < recordingJobBatch && ctx.Err() == nil; i++ {
+			job, e := s.claimRecordingJob(ctx, operation, deadline)
+			if e != nil {
 				failures = append(failures, e)
-			} else {
+				break
+			}
+			if job == nil {
+				break
+			}
+			item, cancel := context.WithTimeout(ctx, deadline)
+			e = s.runRecordingJob(item, *job)
+			cancel()
+			done, e := s.finishRecordingJob(ctx, *job, e)
+			if e != nil {
+				failures = append(failures, e)
+			}
+			if done {
 				count++
 			}
-			done()
-			continue
 		}
-		class := workerErrorClass(e, "provider")
-		switch {
-		case errors.Is(e, errRecordingWaitStart):
-			class = "waiting"
-			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(2 * time.Second), "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
-		case job.Operation != "stop" && job.Attempts >= communicationJobMaxAttempts:
-			at := time.Now().UTC()
-			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": nil, "dead_lettered_at": at}).Error
-			slog.Warn("recording job dead-lettered", "recording", job.RecordingID, "operation", job.Operation, "class", class)
-			if r := s.failRecordingForJob(finish, job); r != nil {
-				failures = append(failures, r)
-			}
-		default:
-			if errors.Is(e, errRecordingUnavailable) {
-				class = "unavailable"
-			}
-			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(workerRetryDelay(job.Attempts, 2*time.Second, 10*time.Minute))}).Error
-			if job.Operation == "stop" && job.Attempts == communicationCallJobOverdueAttempts {
-				slog.Error("recording stop job overdue", "recording", job.RecordingID, "attempts", job.Attempts, "class", class)
-			}
-		}
-		done()
-		failures = append(failures, e)
 	}
 	return count, errors.Join(failures...)
 }
 
-func (s *Server) releaseRecordingJobs(ctx context.Context, jobs []ConnectCallRecordingJob, token string) {
+// claimRecordingJob leases one due job. Jobs are claimed one at a time, so
+// a lease always covers exactly the job in progress.
+func (s *Server) claimRecordingJob(ctx context.Context, operation string, deadline time.Duration) (*ConnectCallRecordingJob, error) {
+	var claimed *ConnectCallRecordingJob
+	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		now := time.Now().UTC()
+		q := tx.Where("operation=? AND done=? AND dead_lettered_at IS NULL AND (lease_until IS NULL OR lease_until<?)", operation, false, now).Order("created_at,recording_id").Limit(1)
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		var jobs []ConnectCallRecordingJob
+		if e := q.Find(&jobs).Error; e != nil || len(jobs) == 0 {
+			return e
+		}
+		job := jobs[0]
+		until := now.Add(deadline + 30*time.Second)
+		job.LeaseToken, job.LeaseUntil = newID("lease"), &until
+		job.Attempts++
+		claimed = &job
+		return tx.Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=?", job.RecordingID, job.Operation).
+			Updates(map[string]any{"lease_token": job.LeaseToken, "lease_until": until, "attempts": job.Attempts}).Error
+	})
+	return claimed, e
+}
+
+func (s *Server) runRecordingJob(ctx context.Context, job ConnectCallRecordingJob) error {
+	switch job.Operation {
+	case "start":
+		return s.runRecordingStart(ctx, job)
+	case "stop":
+		return s.runRecordingStop(ctx, job)
+	case "ingest":
+		return s.runRecordingIngest(ctx, job)
+	case "discard":
+		return s.runRecordingDiscard(ctx, job)
+	}
+	return errors.New("unknown recording job")
+}
+
+// finishRecordingJob records a job's outcome: done, released (shutdown),
+// waiting, retried with backoff, or dead-lettered with its recording failed.
+func (s *Server) finishRecordingJob(ctx context.Context, job ConnectCallRecordingJob, failure error) (bool, error) {
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
-	for _, job := range jobs {
-		_ = s.db.WithContext(finish).Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND lease_token=?", job.RecordingID, job.Operation, token).
-			Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("CASE WHEN attempts > 0 THEN attempts-1 ELSE 0 END")}).Error
+	now := time.Now().UTC()
+	update := func(columns map[string]any) error {
+		columns["lease_token"] = ""
+		return s.db.WithContext(finish).Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND lease_token=?", job.RecordingID, job.Operation, job.LeaseToken).Updates(columns).Error
 	}
+	switch {
+	case failure == nil:
+		e := update(map[string]any{"done": true, "lease_until": nil, "last_error": ""})
+		return e == nil, e
+	case ctx.Err() != nil:
+		// Shutdown. The attempt stays counted: a start that was cut off may
+		// have reached the provider, and the next attempt must look for it.
+		return false, update(map[string]any{"lease_until": nil})
+	case errors.Is(failure, errRecordingWait):
+		return false, update(map[string]any{"lease_until": now.Add(2 * time.Second), "attempts": job.Attempts - 1, "last_error": "waiting"})
+	}
+	class := workerErrorClass(failure, "provider")
+	if errors.Is(failure, errRecordingUnavailable) {
+		class = "unavailable"
+	}
+	if in(job.Operation, "start", "ingest") && job.Attempts >= communicationJobMaxAttempts {
+		// The recording fails first: a crash in between retries this job.
+		if e := s.failRecordingForJob(finish, job); e != nil {
+			return false, errors.Join(failure, e, update(map[string]any{"lease_until": now.Add(time.Minute), "last_error": class}))
+		}
+		slog.Warn("recording job dead-lettered", "recording", job.RecordingID, "operation", job.Operation, "class", class)
+		return false, errors.Join(failure, update(map[string]any{"lease_until": nil, "dead_lettered_at": now, "last_error": class}))
+	}
+	limit := 10 * time.Minute
+	if job.Operation == "stop" {
+		// A capture that should end is retried often, however long it takes.
+		limit = 30 * time.Second
+	}
+	if job.Attempts == communicationCallJobOverdueAttempts {
+		slog.Error("recording job overdue", "recording", job.RecordingID, "operation", job.Operation, "attempts", job.Attempts, "class", class)
+	}
+	return false, errors.Join(failure, update(map[string]any{"lease_until": now.Add(workerRetryDelay(job.Attempts, 2*time.Second, limit)), "last_error": class}))
 }
 
 // failRecordingForJob gives a recording its terminal failed state when its
@@ -230,24 +271,19 @@ func (s *Server) failRecordingForJob(ctx context.Context, job ConnectCallRecordi
 	if job.Operation == "ingest" {
 		reason = "processing_failed"
 	}
-	var failed ConnectCallRecording
-	e := s.withRecordingLocked(ctx, job.RecordingID, func(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, rec *ConnectCallRecording) error {
+	return s.withRecordingLocked(ctx, job.RecordingID, func(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, rec *ConnectCallRecording) error {
 		moved, e := s.moveRecording(tx, rec, recordingFailed, reason, "worker", time.Now().UTC())
 		if e != nil || !moved {
 			return e
 		}
-		if rec.EgressID != "" && job.Operation == "start" {
-			if e := enqueueRecordingJob(tx, *rec, "stop"); e != nil {
+		if job.Operation == "start" {
+			// A start whose answer was lost may have left an egress running.
+			if e := requeueRecordingStop(tx, *rec); e != nil {
 				return e
 			}
 		}
-		failed = *rec
 		return recordingChanged(tx, scope, *rec)
 	})
-	if e == nil && failed.ID != "" && job.Operation == "ingest" {
-		s.discardRecordingArtifact(ctx, failed)
-	}
-	return e
 }
 
 func (s *Server) runRecordingStart(ctx context.Context, job ConnectCallRecordingJob) error {
@@ -279,9 +315,19 @@ func (s *Server) runRecordingStart(ctx context.Context, job ConnectCallRecording
 	if e != nil || !proceed {
 		return e
 	}
-	id, e := egress.Start(ctx, RecordingEgressRequest{Room: call.Room, RecordingID: rec.ID, AudioOnly: rec.AudioOnly})
-	if e != nil {
-		return e
+	request := RecordingEgressRequest{Room: call.Room, RecordingID: rec.ID, AudioOnly: rec.AudioOnly}
+	id := ""
+	if job.Attempts > 1 {
+		// An earlier attempt may have started the egress without its answer
+		// reaching us: adopt it instead of starting a second one.
+		if id, e = egress.Find(ctx, request); e != nil {
+			return e
+		}
+	}
+	if id == "" {
+		if id, e = egress.Start(ctx, request); e != nil {
+			return e
+		}
 	}
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
@@ -302,12 +348,19 @@ func (s *Server) runRecordingStart(ctx context.Context, job ConnectCallRecording
 			return recordingChanged(tx, scope, *r)
 		default:
 			// Stopped or failed while the provider started: end the egress.
-			return enqueueRecordingJob(tx, *r, "stop")
+			return requeueRecordingStop(tx, *r)
 		}
 	})
 }
 
+// runRecordingStop ends the provider egress. When no egress id was stored
+// it first asks the provider for one (a start whose answer was lost); only
+// when there is none, and no start is in flight, was nothing captured.
 func (s *Server) runRecordingStop(ctx context.Context, job ConnectCallRecordingJob) error {
+	egress := s.opts.RecordingEgress
+	if egress == nil {
+		return errRecordingUnavailable
+	}
 	var rec ConnectCallRecording
 	if e := s.db.WithContext(ctx).First(&rec, "id=?", job.RecordingID).Error; e != nil {
 		return e
@@ -315,18 +368,29 @@ func (s *Server) runRecordingStop(ctx context.Context, job ConnectCallRecordingJ
 	if rec.EgressID == "" {
 		var start ConnectCallRecordingJob
 		e := s.db.WithContext(ctx).First(&start, "recording_id=? AND operation=?", rec.ID, "start").Error
-		if e == nil && !start.Done && start.DeadLetteredAt == nil {
-			return errRecordingWaitStart
-		}
 		if e != nil && e != gorm.ErrRecordNotFound {
 			return e
 		}
-		// The provider never started: nothing was captured.
-		return s.withRecordingLocked(ctx, rec.ID, func(tx *gorm.DB, scope *conversationScope, c *CommunicationCall, r *ConnectCallRecording) error {
-			if r.EgressID != "" {
-				return errRecordingWaitStart
+		if e == nil && !start.Done && start.LeaseToken != "" && start.LeaseUntil != nil && time.Now().Before(*start.LeaseUntil) {
+			return errRecordingWait
+		}
+		var call CommunicationCall
+		if e := s.db.WithContext(ctx).First(&call, "company_id=? AND id=?", rec.CompanyID, rec.CallID).Error; e != nil {
+			return e
+		}
+		found, e := egress.Find(ctx, RecordingEgressRequest{Room: call.Room, RecordingID: rec.ID, AudioOnly: rec.AudioOnly})
+		if e != nil {
+			return e
+		}
+		if e := s.withRecordingLocked(ctx, rec.ID, func(tx *gorm.DB, scope *conversationScope, c *CommunicationCall, r *ConnectCallRecording) error {
+			if r.EgressID == "" && found != "" {
+				r.EgressID = found
+				if e := tx.Model(&ConnectCallRecording{}).Where("id=?", r.ID).UpdateColumn("egress_id", found).Error; e != nil {
+					return e
+				}
 			}
-			if r.State != recordingStopping {
+			rec = *r
+			if r.EgressID != "" || r.State != recordingStopping {
 				return nil
 			}
 			moved, e := s.moveRecording(tx, r, recordingFailed, r.Reason, "worker", time.Now().UTC())
@@ -334,11 +398,9 @@ func (s *Server) runRecordingStop(ctx context.Context, job ConnectCallRecordingJ
 				return e
 			}
 			return recordingChanged(tx, scope, *r)
-		})
-	}
-	egress := s.opts.RecordingEgress
-	if egress == nil {
-		return errRecordingUnavailable
+		}); e != nil || rec.EgressID == "" {
+			return e
+		}
 	}
 	if e := egress.Stop(ctx, rec.EgressID); e != nil {
 		return e
@@ -346,6 +408,50 @@ func (s *Server) runRecordingStop(ctx context.Context, job ConnectCallRecordingJ
 	// Ask the provider for the outcome at the next reconcile pass.
 	return s.db.WithContext(ctx).Model(&ConnectCallRecording{}).Where("id=?", rec.ID).UpdateColumn("egress_checked_at", nil).Error
 }
+
+// runRecordingDiscard removes the bytes a recording may no longer hold: the
+// protected object of a failed, expired or deleted one, and the staged
+// output of any finished one. It waits while the recorder may still write.
+func (s *Server) runRecordingDiscard(ctx context.Context, job ConnectCallRecordingJob) error {
+	var rec ConnectCallRecording
+	if e := s.db.WithContext(ctx).First(&rec, "id=?", job.RecordingID).Error; e != nil {
+		return e
+	}
+	if !in(rec.State, recordingReady, recordingFailed, recordingExpired, recordingDeleted) {
+		return nil
+	}
+	if rec.State != recordingReady && rec.ArtifactKey != "" {
+		if s.opts.MediaStore == nil {
+			return errRecordingUnavailable
+		}
+		if e := s.opts.MediaStore.Delete(withMediaCompany(ctx, rec.CompanyID), rec.ArtifactKey); e != nil {
+			return e
+		}
+	}
+	if s.opts.RecordingEgress == nil {
+		return errRecordingUnavailable
+	}
+	var stopping int64
+	if e := s.db.WithContext(ctx).Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND done=?", rec.ID, "stop", false).Count(&stopping).Error; e != nil {
+		return e
+	}
+	if stopping > 0 {
+		return errRecordingWait
+	}
+	if rec.EgressID != "" && rec.State == recordingFailed {
+		status, e := s.opts.RecordingEgress.Status(ctx, rec.EgressID)
+		if e != nil {
+			return e
+		}
+		if in(status.State, egressStarting, egressActive, egressEnding) {
+			return errRecordingWait
+		}
+	}
+	return s.opts.RecordingEgress.DiscardOutput(ctx, recordingOutputName(rec))
+}
+
+// recordingOutputName is the staged file the recorder writes.
+func recordingOutputName(rec ConnectCallRecording) string { return rec.ID + ".mp4" }
 
 // runRecordingIngest moves a finished egress output into protected storage
 // through the T047 pipeline: the artifact key is committed before any byte,
@@ -377,7 +483,7 @@ func (s *Server) runRecordingIngest(ctx context.Context, job ConnectCallRecordin
 	if rec.State != recordingProcessing {
 		return nil
 	}
-	if rec.EgressOutput != rec.ID+".mp4" {
+	if rec.EgressOutput != recordingOutputName(rec) {
 		return s.failIngest(ctx, rec, "artifact_invalid")
 	}
 	reader, e := egress.OpenOutput(ctx, rec.EgressOutput)
@@ -420,6 +526,12 @@ func (s *Server) runRecordingIngest(ctx context.Context, job ConnectCallRecordin
 	scan, e := store.Open(owned, rec.ArtifactKey)
 	if e != nil {
 		return e
+	}
+	if clam, ok := scanner.(ClamAVScanner); ok {
+		// A recording is far larger than an attachment: its scan may take
+		// the job's remaining time instead of the attachment bound.
+		clam.Timeout = recordingIngestJobDeadline
+		scanner = clam
 	}
 	scanErr := scanner.Scan(ctx, io.LimitReader(scan, size))
 	_ = scan.Close()
@@ -466,13 +578,9 @@ func (s *Server) runRecordingIngest(ctx context.Context, job ConnectCallRecordin
 		return e
 	}
 	if failed != "" {
-		s.discardRecordingArtifact(ctx, rec)
-		return nil
+		s.deleteRecordingBytes(ctx, rec)
 	}
-	if e := egress.DiscardOutput(ctx, rec.EgressOutput); e != nil {
-		slog.Warn("recording staging output not removed", "recording", rec.ID)
-	}
-	return nil
+	return nil // the discard job removes the staged output
 }
 
 type countingWriter struct{ n int64 }
@@ -482,8 +590,8 @@ func (c *countingWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// failIngest fails a processing recording and removes its stored and
-// staged bytes after the commit (access ends first).
+// failIngest fails a processing recording and removes its stored bytes
+// after the commit; the discard job removes the staged output.
 func (s *Server) failIngest(ctx context.Context, rec ConnectCallRecording, reason string) error {
 	e := s.withRecordingLocked(ctx, rec.ID, func(tx *gorm.DB, scope *conversationScope, c *CommunicationCall, r *ConnectCallRecording) error {
 		moved, e := s.moveRecording(tx, r, recordingFailed, reason, "worker", time.Now().UTC())
@@ -495,27 +603,19 @@ func (s *Server) failIngest(ctx context.Context, rec ConnectCallRecording, reaso
 	if e != nil {
 		return e
 	}
-	s.discardRecordingArtifact(ctx, rec)
+	s.deleteRecordingBytes(ctx, rec)
 	return nil
 }
 
-func (s *Server) discardRecordingArtifact(ctx context.Context, rec ConnectCallRecording) {
-	s.deleteRecordingBytes(ctx, rec)
-	if s.opts.RecordingEgress != nil && rec.EgressOutput != "" {
-		if e := s.opts.RecordingEgress.DiscardOutput(ctx, rec.EgressOutput); e != nil {
-			slog.Warn("recording staging output not removed", "recording", rec.ID)
-		}
-	}
-}
-
-// deleteRecordingBytes removes a recording's protected object; a failure is
-// left to media reconciliation (the row no longer authorizes the key).
+// deleteRecordingBytes removes a recording's protected object at once; a
+// failure is left to the recording's discard job (the row no longer
+// authorizes the key).
 func (s *Server) deleteRecordingBytes(ctx context.Context, rec ConnectCallRecording) {
 	if s.opts.MediaStore == nil || rec.ArtifactKey == "" {
 		return
 	}
 	if e := s.opts.MediaStore.Delete(withMediaCompany(ctx, rec.CompanyID), rec.ArtifactKey); e != nil {
-		slog.Warn("recording bytes not deleted; media reconcile removes them", "recording", rec.ID)
+		slog.Warn("recording bytes not deleted; the discard job removes them", "recording", rec.ID)
 	}
 }
 
@@ -582,11 +682,26 @@ func (s *Server) applyRecordingEgressStatus(tx *gorm.DB, rec *ConnectCallRecordi
 // terminal state.
 func (s *Server) RunRecordingReconcile(ctx context.Context, now time.Time) (int, error) {
 	now = now.UTC()
-	var rows []ConnectCallRecording
-	if e := s.db.WithContext(ctx).Where("state IN ?", []string{recordingConsentPending, recordingRequested, recordingRecording, recordingStopping, recordingProcessing}).
-		Order("updated_at,id").Limit(100).Find(&rows).Error; e != nil {
-		return 0, e
+	count := 0
+	var failures []error
+	for after := ""; ctx.Err() == nil; {
+		// Keyset pages: rows that cannot move never starve the others.
+		var rows []ConnectCallRecording
+		if e := s.db.WithContext(ctx).Where("state IN ? AND id>?", []string{recordingConsentPending, recordingRequested, recordingRecording, recordingStopping, recordingProcessing}, after).
+			Order("id").Limit(100).Find(&rows).Error; e != nil {
+			return count, errors.Join(append(failures, e)...)
+		}
+		n, e := s.reconcileRecordings(ctx, rows, now)
+		count, failures = count+n, append(failures, e)
+		if len(rows) < 100 {
+			break
+		}
+		after = rows[len(rows)-1].ID
 	}
+	return count, errors.Join(failures...)
+}
+
+func (s *Server) reconcileRecordings(ctx context.Context, rows []ConnectCallRecording, now time.Time) (int, error) {
 	count := 0
 	var failures []error
 	for _, row := range rows {
@@ -672,9 +787,12 @@ func (s *Server) reconcileRecording(tx *gorm.DB, call CommunicationCall, rec *Co
 		}
 		if status != nil && in(status.State, egressStarting, egressActive) {
 			// Still capturing after a stop: issue the stop again (fail closed).
-			if e := tx.Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND done=?", rec.ID, "stop", true).
-				Updates(map[string]any{"done": false, "attempts": 0, "lease_until": nil}).Error; e != nil {
+			var settled int64
+			if e := tx.Model(&ConnectCallRecordingJob{}).Where("recording_id=? AND operation=? AND done=?", rec.ID, "stop", true).Count(&settled).Error; e != nil {
 				return false, e
+			}
+			if settled > 0 {
+				return false, requeueRecordingStop(tx, *rec)
 			}
 		}
 	case recordingProcessing:

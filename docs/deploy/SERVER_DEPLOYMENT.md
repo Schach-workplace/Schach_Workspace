@@ -308,6 +308,21 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
 6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay with TLS on 443: either LiveKit's own (`turn:` section in `deploy/livekit.yaml`) or an external coturn (`deploy/coturn.example.conf` plus `CALL_TURN_URLS` and `CALL_TURN_SHARED_SECRET` in `.env`). The server refuses to start on an inconsistent relay setting. Ports, choices and checks: [`docs/connect-2.0/lab/RTC_CONNECTIVITY.md`](../connect-2.0/lab/RTC_CONNECTIVITY.md).
 7. Phone browsers must be allowed microphone (and camera) access. Native apps need a development or release build, not Expo Go.
 
+### Call recording (optional, off by default)
+
+Recording needs a LiveKit Egress service and these settings on the backend container. Leave `RECORDING_EGRESS` empty to keep recording unavailable. The server refuses to start on a partial setup.
+
+| Setting | Meaning |
+|---|---|
+| `RECORDING_EGRESS=livekit` | Use LiveKit Egress with the existing `LIVEKIT_*` settings |
+| `RECORDING_COMPANY_IDS` | Companies approved for recording, comma separated, or `*` for all |
+| `RECORDING_STAGING_ROOT` | Private volume shared with the egress service, as mounted in the backend |
+| `RECORDING_EGRESS_OUTPUT_DIR` | The same volume as mounted in the egress service (default `/out`) |
+| `RECORDING_RETENTION_DAYS` | 1 to 90 (default 90) |
+| `RECORDING_MAX_BYTES` | Largest recording kept (default 8 GiB) |
+
+Also required: `MEDIA_ROOT` (or the S3 store), a ClamAV scanner whose `StreamMaxLength` is at least `RECORDING_MAX_BYTES`, and the LiveKit webhook to `/api/internal/connect/livekit/webhook`. A recording larger than the scanner accepts is never made playable.
+
 ## 11. Updating to a new version
 
 Use the deploy script. It refuses local edits on the server, shows the new commits and any database migrations, checks that CI passed (when the GitHub CLI is signed in), backs up and verifies the database, builds while the old version keeps running, then starts the new one and waits for the health check. If a release without migrations fails to start, it puts the previous version back on its own; with migrations it prints the exact restore steps.
