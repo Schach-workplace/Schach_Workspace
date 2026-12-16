@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Calls, {
   ActiveCall,
   callScope,
+  connectNativeCall,
   createPendingCall,
   planCallStart,
   requestCallPermissions,
@@ -35,6 +36,23 @@ const env = vi.hoisted(() => ({
   tracks: [] as any[],
   remoteParticipants: [] as any[],
   restartCamera: vi.fn(async (_options: { facingMode: string }) => {}),
+  // The LiveKit room: lifecycle reports (T028) listen to its events.
+  room: (() => {
+    const listeners = new Map<string, Set<(...args: any[]) => void>>();
+    return {
+      on(event: string, listener: (...args: any[]) => void) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+      },
+      off(event: string, listener: (...args: any[]) => void) {
+        listeners.get(event)?.delete(listener);
+      },
+      emit(event: string, ...args: any[]) {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener(...args);
+      },
+      clear: () => listeners.clear(),
+    };
+  })(),
 }));
 vi.mock("./client", () => ({
   client: {
@@ -63,7 +81,13 @@ vi.mock("expo-image-picker", () => ({
   },
 }));
 vi.mock("livekit-client", () => ({
-  Track: { Source: { Camera: "camera", ScreenShare: "screen" } },
+  Track: { Source: { Camera: "camera", ScreenShare: "screen" }, Kind: { Audio: "audio", Video: "video" } },
+  RoomEvent: {
+    LocalTrackPublished: "localTrackPublished",
+    TrackSubscribed: "trackSubscribed",
+    Reconnecting: "reconnecting",
+    Reconnected: "reconnected",
+  },
 }));
 vi.mock("@livekit/react-native", () => ({
   AudioSession: {
@@ -85,9 +109,7 @@ vi.mock("@livekit/react-native", () => ({
   useTracks: () => env.tracks,
   useRemoteParticipants: () => env.remoteParticipants,
   useLocalParticipant: () => env.participant,
-  useRoomContext: () => ({
-    localParticipant: env.participant.localParticipant,
-  }),
+  useRoomContext: () => env.room,
 }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return env.platform; } },
@@ -243,6 +265,7 @@ beforeEach(() => {
   env.cameraRequests = 0;
   env.tracks = [];
   env.remoteParticipants = [];
+  env.room.clear();
   env.platform = "ios";
   env.participant.isScreenShareEnabled = false;
   env.participant.localParticipant.setScreenShareEnabled.mockReset();
@@ -671,4 +694,90 @@ it("starts the call once a press re-check finds calling available again", async 
   expect(posts()).toHaveLength(1);
   expect(container.textContent).not.toContain("The calling service is not responding right now.");
   vi.restoreAllMocks();
+});
+
+const reports = () =>
+  env.requests.filter((r) => r.path.endsWith("/participant")).map((r) => r.body);
+
+it("reports media, first frames and the leave for this device's reservation (T028)", async () => {
+  vi.useFakeTimers();
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_1", state: "accepted" },
+    call: { id: "call-9", kind: "video", version: 1 },
+  };
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("localTrackPublished");
+    env.room.emit("localTrackPublished");
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    env.room.emit("trackSubscribed", { kind: "video" });
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    env.room.emit("reconnecting");
+    env.room.emit("reconnected");
+  });
+  await press("Leave call");
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(env.requests.filter((r) => r.path.endsWith("/participant")).every(
+    (r) => r.path === "/companies/c/calls/call-9/participant" && r.method === "POST",
+  )).toBe(true);
+  expect(reports()).toEqual([
+    { deviceId: "device", reservationId: "rsv_1", seq: 1, event: "media_active", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 2, event: "first_audio", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 3, event: "first_video", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 4, event: "reconnecting", reason: "network_lost" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 5, event: "media_active", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 6, event: "left", reason: "user_left" },
+  ]);
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  // The call cleared afterwards (unmount) does not report a second leave.
+  workspace({ call: null, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(reports()).toHaveLength(6);
+});
+
+it("reports app_closed when the call is cleared elsewhere and nothing after ending it (T028)", async () => {
+  vi.useFakeTimers();
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_2" },
+    call: { id: "call-8", kind: "audio", version: 3 },
+  };
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  workspace({ call: null, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(reports()).toEqual([
+    { deviceId: "device", reservationId: "rsv_2", seq: 1, event: "left", reason: "app_closed" },
+  ]);
+  env.requests = [];
+  workspace({ call: { ...call }, company: "c" });
+  await render(createElement(ActiveCall));
+  await press("End call for everyone");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(env.requests.map((r) => r.path)).toEqual(["/companies/c/calls/call-8/end"]);
+});
+
+it("sends no reports for a connection without a reservation (older server)", async () => {
+  workspace({ call: { token: "t", url: "u", canEnd: true, call: { id: "1", kind: "audio", version: 1 } } });
+  await render(createElement(ActiveCall));
+  await act(async () => env.room.emit("localTrackPublished"));
+  await press("Leave call");
+  expect(reports()).toEqual([]);
+});
+
+it("keeps the device on the connection the token returns (T028)", async () => {
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", true);
+  expect(connection.deviceId).toBe("device-7");
+  const token = env.requests.find((r) => r.path.endsWith("/token"));
+  expect(token?.body).toEqual({ deviceId: "device-7" });
 });

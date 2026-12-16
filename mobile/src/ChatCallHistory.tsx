@@ -11,6 +11,8 @@ export interface ChatCall {
   id: string;
   kind: CallKind;
   state: string;
+  /** T028 canonical phase; absent on rows written before it. */
+  phase?: string;
   createdBy: string;
   createdAt: string;
   answered?: boolean;

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,13 +13,19 @@ import {
   isTrackReference,
   useLocalParticipant,
   useRemoteParticipants,
+  useRoomContext,
   useTracks,
 } from "@livekit/react-native";
-import { Track } from "livekit-client";
+import { RoomEvent, Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import {
+  CALL_GONE_CODES,
+  createCallReporter,
+  type CallReporter,
+} from "../../shared/communication/callLifecycle";
 import {
   useWorkspace,
   type CallConnection,
@@ -172,7 +178,8 @@ export async function connectNativeCall(
     await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
     await AudioSession.startAudioSession();
     check();
-    return connection;
+    // The token took this device's answer reservation (T028); reports name it.
+    return { ...connection, deviceId };
   } catch (e) {
     stopNativeCall();
     throw e;
@@ -416,6 +423,51 @@ function PrivacyCallState() {
   return null;
 }
 
+const isGone = (e: unknown) => {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && CALL_GONE_CODES.includes(code);
+};
+
+/** The participant reporter for this device's answer reservation (T028). */
+export function callReporterFor(company: string, connection: CallConnection | null) {
+  const reservationId = connection?.participant?.reservationId;
+  if (!connection || !company || !connection.deviceId || !reservationId) return undefined;
+  return createCallReporter(
+    { deviceId: connection.deviceId, reservationId },
+    (body) => client.request(`/companies/${company}/calls/${connection.call.id}/participant`, "POST", body),
+    isGone,
+  );
+}
+
+/**
+ * Reports what this device observes, apart from signaling (which the server
+ * sees at the transport gateway): local media published, the first remote
+ * audio and video track, and reconnects. Mirrors the web CallRoom.
+ */
+function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
+  const room = useRoomContext();
+  useEffect(() => {
+    const published = () => void reporter.report("media_active");
+    const subscribed = (track: { kind?: string }) => {
+      if (track.kind === Track.Kind.Audio) void reporter.report("first_audio");
+      else if (track.kind === Track.Kind.Video) void reporter.report("first_video");
+    };
+    const reconnecting = () => void reporter.report("reconnecting", "network_lost");
+    const reconnected = () => void reporter.report("media_active");
+    room.on(RoomEvent.LocalTrackPublished, published);
+    room.on(RoomEvent.TrackSubscribed, subscribed);
+    room.on(RoomEvent.Reconnecting, reconnecting);
+    room.on(RoomEvent.Reconnected, reconnected);
+    return () => {
+      room.off(RoomEvent.LocalTrackPublished, published);
+      room.off(RoomEvent.TrackSubscribed, subscribed);
+      room.off(RoomEvent.Reconnecting, reconnecting);
+      room.off(RoomEvent.Reconnected, reconnected);
+    };
+  }, [room, reporter]);
+  return null;
+}
+
 export function ActiveCall() {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
@@ -426,13 +478,28 @@ export function ActiveCall() {
   useEffect(() => {
     if (activeID) return stopNativeCall;
   }, [activeID]);
+  // T028: one reporter per reservation; leaving (any way) is reported once.
+  const reporter = useMemo(() => callReporterFor(w.company, w.call), [w.company, w.call]);
+  const live = useRef<CallReporter | undefined>(undefined);
+  useEffect(() => {
+    live.current = reporter;
+    // Deferred so a remount with the same reporter does not read as a leave;
+    // a call cleared elsewhere (sign-out, company switch) reports app_closed.
+    return () => {
+      live.current = undefined;
+      setTimeout(() => {
+        if (live.current !== reporter) void reporter?.report("left", "app_closed");
+      }, 0);
+    };
+  }, [reporter]);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
   const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
   const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
-  const leave = () => {
+  const leave = (reason: "user_left" | "disconnected" = "user_left") => {
+    void reporter?.report("left", reason);
     w.setCall(null);
   };
   async function end() {
@@ -443,6 +510,7 @@ export function ActiveCall() {
       await client.request(`/companies/${w.company}/calls/${connection.call.id}/end`, "POST", {
         expectedVersion: connection.call.version,
       });
+      reporter?.stop();
       leave();
     } catch (e) {
       setError(message(e));
@@ -450,7 +518,7 @@ export function ActiveCall() {
     }
   }
   return (
-    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={leave}>
+    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => leave()}>
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
@@ -458,10 +526,11 @@ export function ActiveCall() {
         audio
         video={video}
         onConnected={() => setConnected(true)}
-        onDisconnected={leave}
+        onDisconnected={() => leave("disconnected")}
         onError={(e) => setError(e.message)}
       >
         <PrivacyCallState />
+        {reporter && <LifecycleEvents reporter={reporter} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
@@ -482,7 +551,7 @@ export function ActiveCall() {
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
-            <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={leave} end={() => void end()} />
+            <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>
