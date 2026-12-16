@@ -59,6 +59,10 @@ type Options struct {
 	// WebPush delivers browser Web Push (T026.02); nil when VAPID keys are
 	// not configured.
 	WebPush *WebPushProvider
+	// VoIPSender delivers iOS PushKit VoIP call pushes (T031); nil when
+	// APNS_VOIP_ENABLED is off. Then nothing is sent and iOS devices keep
+	// their ordinary call alerts.
+	VoIPSender VoIPSender
 
 	LiveKitURL       string
 	LiveKitAPIKey    string
@@ -200,6 +204,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T029.04: call media summary and bounded WebRTC stats (migration 83).
 	if err := db.AutoMigrate(&CommunicationCallMedia{}, &CommunicationCallStat{}); err != nil {
+		return err
+	}
+	// T031: PushKit VoIP registrations and VoIP call pushes (migration 86).
+	if err := db.AutoMigrate(&CommunicationVoIPToken{}, &CommunicationCallVoIPPush{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

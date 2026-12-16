@@ -416,6 +416,13 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			if !eligible {
 				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
+			// T031: an iOS device rung through CallKit (VoIP) gets no second,
+			// ordinary call alert.
+			if voip, e := s.voipRingsDevice(tx, device); e != nil {
+				return e
+			} else if voip {
+				return finishPush(tx, job, token, pushOutcomeSuperseded)
+			}
 			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID

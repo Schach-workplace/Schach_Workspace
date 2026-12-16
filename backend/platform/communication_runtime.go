@@ -92,6 +92,11 @@ func ConfigureCommunication(options *Options) error {
 		return e
 	}
 	options.WebPush = web
+	voip, e := voipFromEnvironment()
+	if e != nil {
+		return e
+	}
+	options.VoIPSender = voip
 	return nil
 }
 
@@ -120,6 +125,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
 		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
+		{"call voip push", second, budget, func(c context.Context) error { return ignore(s.RunCallVoIPPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},

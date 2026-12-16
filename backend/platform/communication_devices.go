@@ -246,6 +246,7 @@ func (s *Server) deviceRoutes() {
 	s.route("GET /api/companies/{cid}/communication/inbox", s.communicationInbox)
 	s.notificationHistoryRoutes()
 	s.notificationRoutes()
+	s.voipRoutes()
 }
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) error {
