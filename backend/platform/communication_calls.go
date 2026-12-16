@@ -160,6 +160,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	token := ""
 	canEnd := false
 	var rtc callRTCGrant
+	var sources []string
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -204,10 +205,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
-		sources := []string{"microphone"}
-		if call.Kind == "video" {
-			sources = append(sources, "camera", "screen_share", "screen_share_audio")
-		}
+		// T032: the grant's publishable sources follow the room policy.
+		sources = callPublishSources(call.Kind, a)
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
@@ -225,7 +224,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true), "rtc": rtc})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true), "rtc": rtc,
+		// T032: the sources this grant may publish (older clients ignore it).
+		"publish": map[string]any{"sources": sources}})
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)

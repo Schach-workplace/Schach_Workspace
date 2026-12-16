@@ -539,7 +539,7 @@ it("switches the published camera both ways and disables the switch while the ca
   expect(button("Switch to rear camera").disabled).toBe(true);
 });
 
-it("shares and stops the Android screen without audio, and prioritizes remote shared content", async () => {
+it("shares and stops the Android screen without audio, keeps a consented share in the background, and prioritizes remote shared content", async () => {
   env.platform = "android";
   env.tracks = [
     { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote-camera", track: {} } },
@@ -549,15 +549,100 @@ it("shares and stops the Android screen without audio, and prioritizes remote sh
   await render(createElement(ActiveCall));
   expect(container.querySelector('[data-track="remote-screen"]')?.getAttribute("data-fit")).toBe("contain");
   expect(container.querySelector('[data-track="remote-camera"]')?.getAttribute("data-z-order")).toBe("1");
+  const share = env.participant.localParticipant.setScreenShareEnabled;
   await press("Share screen");
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, { audio: false });
-  env.participant.isScreenShareEnabled = true;
-  await render(createElement(ActiveCall));
-  await press("Stop sharing screen");
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(false, { audio: false });
+  // T032: readable capture, no audio from phones.
+  expect(share).toHaveBeenCalledWith(
+    true,
+    expect.objectContaining({ audio: false, contentHint: "detail" }),
+    expect.objectContaining({ degradationPreference: "maintain-resolution" }),
+  );
+  expect(container.textContent).toContain("You are sharing your phone screen with everyone in the call.");
+  // T032: the system consent covers the background (the system shows the
+  // capture); the share keeps running and its stop stays in the call.
   env.w.foreground = false;
   await render(createElement(ActiveCall));
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
+  expect(share).toHaveBeenCalledTimes(1);
+  env.w.foreground = true;
+  await render(createElement(ActiveCall));
+  await press("Stop sharing");
+  expect(share).toHaveBeenLastCalledWith(false);
+  expect(container.textContent).not.toContain("You are sharing");
+});
+
+// T032 fix round 1: the native module with Expo's per-event observing (a
+// native source runs while its event has at least one JS listener).
+function installCallMediaModule() {
+  const native = new Map<string, Set<(payload: any) => void>>();
+  const module = {
+    capabilities: () => ({ platform: "android", screenShare: true }),
+    showShareNotice: vi.fn(),
+    hideShareNotice: vi.fn(),
+    allowRotation: vi.fn(),
+    addListener(event: string, fn: (payload: any) => void) {
+      if (!native.has(event)) native.set(event, new Set());
+      native.get(event)!.add(fn);
+      return { remove: () => native.get(event)?.delete(fn) };
+    },
+  };
+  (globalThis as any).expo = { modules: { SchachCallMedia: module } };
+  return {
+    observing: (event: string) => native.get(event)?.size ?? 0,
+    fire: (event: string, payload: unknown = {}) => {
+      for (const fn of [...(native.get(event) ?? [])]) fn(payload);
+    },
+    remove: () => delete (globalThis as any).expo,
+  };
+}
+
+it("keeps the stop-sharing and interruption sources running in the background and stops from the notification", async () => {
+  env.platform = "android";
+  const media = installCallMediaModule();
+  try {
+    workspace({ call: { call: { id: "bg-share", kind: "video" } } });
+    await render(createElement(ActiveCall));
+    const share = env.participant.localParticipant.setScreenShareEnabled;
+    await press("Share screen");
+    expect(media.observing("onRouteChange")).toBe(1);
+    // In the background the controls hide; no native source stops.
+    env.w.foreground = false;
+    await render(createElement(ActiveCall));
+    expect(button("Stop sharing")).toBeTruthy();
+    expect(() => button("Use speaker")).toThrow();
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange"]) expect(media.observing(event)).toBe(1);
+    await act(async () => media.fire("onShareStopRequested"));
+    expect(share).toHaveBeenLastCalledWith(false);
+    // Leaving the call stops every source.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange", "onBroadcast"]) expect(media.observing(event)).toBe(0);
+  } finally {
+    media.remove();
+    env.w.foreground = true;
+  }
+});
+
+it("keeps the microphone muted after an interruption when the person muted it meanwhile", async () => {
+  const media = installCallMediaModule();
+  try {
+    env.participant.isMicrophoneEnabled = true;
+    workspace({ call: { call: { id: "muted", kind: "audio" } } });
+    await render(createElement(ActiveCall));
+    const mic = env.participant.localParticipant.setMicrophoneEnabled;
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "phone_call" }));
+    expect(mic).toHaveBeenLastCalledWith(false);
+    // The person mutes (the button still reads "Mute" in this fake).
+    await press("Mute microphone");
+    mic.mockClear();
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).not.toHaveBeenCalledWith(true);
+    // Without a toggle, the microphone comes back.
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "system" }));
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).toHaveBeenLastCalledWith(true);
+  } finally {
+    media.remove();
+  }
 });
 
 it("does not cancel Android screen capture while the system permission prompt is open", async () => {
@@ -574,7 +659,7 @@ it("does not cancel Android screen capture while the system permission prompt is
   env.w.foreground = true;
   await render(createElement(ActiveCall));
   await act(async () => allow());
-  expect(toggle).toHaveBeenCalledExactlyOnceWith(true, { audio: false });
+  expect(toggle).toHaveBeenCalledExactlyOnceWith(true, expect.objectContaining({ audio: false }), expect.anything());
 });
 
 it("names direct calls by the conversation peer when the stored title is empty", async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from "react-native";
+import { FlatList, Modal, NativeModules, Platform } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
@@ -8,17 +8,20 @@ import { StatusBar } from "expo-status-bar";
 import {
   AudioSession,
   LiveKitRoom,
-  VideoTrack,
-  isTrackReference,
   useLocalParticipant,
-  useRemoteParticipants,
   useRoomContext,
-  useTracks,
 } from "@livekit/react-native";
 import { Track } from "livekit-client";
 import { client } from "./client";
 import { nativePrejoin } from "./callPrejoin";
 import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
+import { NativeCallStage } from "./calls/devices/NativeCallStage";
+import { NativeShareControl } from "./calls/devices/NativeShareControl";
+import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
+import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions";
+import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
+import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
+import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
 import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
@@ -51,8 +54,6 @@ import micIcon from "../assets/tabs/mic.png";
 import micOffIcon from "../assets/tabs/mic-off.png";
 import videoIcon from "../assets/tabs/video.png";
 import videoOffIcon from "../assets/tabs/video-off.png";
-import speakerIcon from "../assets/tabs/speaker.png";
-import headphonesIcon from "../assets/tabs/headphones.png";
 import leaveIcon from "../assets/tabs/log-out.png";
 import endIcon from "../assets/tabs/phone-off.png";
 import switchCameraIcon from "../assets/tabs/switch-camera.png";
@@ -206,49 +207,17 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallVideoFeeds({ facing }: { facing: CameraFacing }) {
-  const remoteParticipants = useRemoteParticipants();
-  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare])
-    .filter(isTrackReference)
-    .filter((track) => !track.publication.isMuted && !!track.publication.track);
-  const primary = tracks.find((track) => !track.participant.isLocal && track.source === Track.Source.ScreenShare) ??
-    tracks.find((track) => !track.participant.isLocal);
-  const previews = tracks.filter((track) => track !== primary);
-  return (
-    <Box accessibilityLabel="Call video feeds" style={callStyles.videoStage}>
-      {primary ? (
-        <VideoTrack
-          trackRef={primary}
-          style={StyleSheet.absoluteFill}
-          objectFit={primary.source === Track.Source.ScreenShare ? "contain" : "cover"}
-        />
-      ) : (
-        <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-          {remoteParticipants.length ? "Their camera is off" : "Waiting for someone to join"}
-        </Text>
-      )}
-      {previews.length > 0 && (
-        <Box style={callStyles.previewTray}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={callStyles.previews}>
-            {previews.map((track) => (
-              <VideoTrack
-                key={track.publication.trackSid}
-                trackRef={track}
-                style={callStyles.secondaryVideo}
-                zOrder={1}
-                objectFit={track.source === Track.Source.ScreenShare ? "contain" : "cover"}
-                mirror={track.participant.isLocal && track.source === Track.Source.Camera && facing === "user"}
-              />
-            ))}
-          </ScrollView>
-        </Box>
-      )}
-    </Box>
-  );
-}
-
-function CallControls({ video, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ video, callId, kind, publish, scope, onNotice, onUserChanged, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
   video: boolean;
+  callId: string;
+  kind: string;
+  /** T032: the grant's publish block. */
+  publish?: unknown;
+  /** T032: where remembered devices are kept (server and user). */
+  scope: string;
+  onNotice: (text: string) => void;
+  /** T032.04: the person toggled the microphone or camera (an interruption does not undo it). */
+  onUserChanged?: (device: "microphone" | "camera") => void;
   connected: boolean;
   canEnd: boolean;
   ending: boolean;
@@ -262,38 +231,15 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
     localParticipant,
     isMicrophoneEnabled,
     isCameraEnabled,
-    isScreenShareEnabled,
     lastMicrophoneError,
     lastCameraError,
   } = useLocalParticipant();
-  const [toggling, setToggling] = useState<"" | "microphone" | "camera" | "switch" | "screen">("");
+  const [toggling, setToggling] = useState<"" | "microphone" | "camera" | "switch">("");
   const [problem, setProblem] = useState("");
-  const shareRequest = useRef(false);
-  const canShare = useRef(false);
-  useEffect(() => {
-    canShare.current = w.foreground && connected;
-    return () => { canShare.current = false; };
-  }, [w.foreground, connected]);
-  const screenShareSupported = video && Platform.OS === "android";
-  async function toggleScreenShare() {
-    if (!screenShareSupported || !canShare.current || shareRequest.current || toggling) return;
-    shareRequest.current = true;
-    setToggling("screen");
-    setProblem("");
-    const start = !isScreenShareEnabled;
-    try {
-      await localParticipant.setScreenShareEnabled(start, { audio: false });
-      if (start && !canShare.current) await localParticipant.setScreenShareEnabled(false);
-    } catch (e) {
-      if (canShare.current) setProblem(`Could not change screen sharing: ${message(e)}`);
-    } finally {
-      shareRequest.current = false;
-      setToggling("");
-    }
-  }
   async function toggle(device: "microphone" | "camera") {
     setToggling(device);
     setProblem("");
+    onUserChanged?.(device);
     try {
       if (device === "microphone")
         await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
@@ -315,6 +261,8 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
     try {
       await camera.restartTrack({ facingMode: next });
       onFacingChange(next);
+      // T032.01: the chosen camera is remembered for the next call.
+      if (scope) callDevicePreferences.set(scope, { facing: next });
     } catch (e) {
       const text = `Could not switch cameras: ${message(e)}`;
       setProblem(text);
@@ -322,11 +270,6 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
     } finally {
       setToggling("");
     }
-  }
-  function output(route: "speaker" | "earpiece") {
-    void AudioSession.selectAudioOutput(route).catch((e) =>
-      w.setError(`Could not change audio output: ${message(e)}`),
-    );
   }
   const deviceError =
     problem ||
@@ -344,15 +287,8 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
           {deviceError}
         </Text>
       )}
-      {screenShareSupported && w.foreground && (
-        <Action
-          title={isScreenShareEnabled ? "Stop sharing screen" : "Share screen"}
-          disabled={!connected || (!!toggling && toggling !== "screen")}
-          selected={isScreenShareEnabled}
-          busy={toggling === "screen"}
-          onPress={() => void toggleScreenShare()}
-        />
-      )}
+      {/* T032.02/.03: grant-aware share with an always-visible stop. */}
+      {video && <NativeShareControl kind={kind} publish={publish} connected={connected} />}
       <Box accessibilityLabel="Active call controls" style={callStyles.callTools}>
         {w.foreground && (
           <>
@@ -384,10 +320,12 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
                 />
               </>
             )}
-            <CallIconButton label="Use speaker" icon={speakerIcon} tone="inCall" onPress={() => output("speaker")} />
-            <CallIconButton label="Use headset / earpiece" icon={headphonesIcon} tone="inCall" onPress={() => output("earpiece")} />
           </>
         )}
+        {/* T032.01/.04: speaker, earpiece, headset and Bluetooth. Mounted for
+            the whole call so headset changes are followed in the background;
+            the buttons show in the foreground only. */}
+        <NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} visible={w.foreground} />
         <CallIconButton
           label="Leave call"
           icon={canEnd ? leaveIcon : endIcon}
@@ -406,22 +344,6 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
       </Box>
     </>
   );
-}
-
-function PrivacyCallState() {
-  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
-  const w = useWorkspace();
-  const report = useEffectEvent((text: string) => w.setError(text));
-  useEffect(() => {
-    if (!w.foreground)
-      void localParticipant.setCameraEnabled(false).catch((e) => report(e.message));
-  }, [w.foreground, localParticipant]);
-  useEffect(() => {
-    // Android's consent activity can temporarily background the app before a track exists.
-    if (!w.foreground && isScreenShareEnabled)
-      void localParticipant.setScreenShareEnabled(false).catch((e) => report(e.message));
-  }, [w.foreground, localParticipant, isScreenShareEnabled]);
-  return null;
 }
 
 const isGone = (e: unknown) => {
@@ -452,6 +374,23 @@ export function ActiveCall() {
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
   const [facing, setFacing] = useState<CameraFacing>("user");
+  // T032.04: the interruption controller, told about the person's own toggles.
+  const interruptions = useRef<InterruptionController | null>(null);
+  // T032: remembered devices (camera facing, audio route) per user here.
+  const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
+  const [deviceNotice, setDeviceNotice] = useState("");
+  const [interruption, setInterruption] = useState<InterruptionState>({ interrupted: false, background: false, notice: "" });
+  useEffect(() => {
+    if (!deviceScope) return;
+    let live = true;
+    void loadNativeDevicePreferences().then(() => {
+      const remembered = callDevicePreferences.get(deviceScope).facing;
+      if (live && remembered) setFacing(remembered);
+    });
+    return () => {
+      live = false;
+    };
+  }, [deviceScope]);
   // T029: media supervision; "Connected" needs remote media, and a media
   // path that never connects is an actionable failure (QA-029-02).
   const media = useNativeCallRoomSetup(w.call?.call.kind ?? "audio", w.call?.rtc);
@@ -533,7 +472,14 @@ export function ActiveCall() {
           onState={setMediaState}
           control={mediaControl}
         />
-        <PrivacyCallState />
+        {/* T032.04: phone calls, Siri, audio focus, background and rotation. */}
+        <NativeCallInterruptions
+          kind={connection.call.kind}
+          foreground={w.foreground}
+          reporter={reporter}
+          controller={interruptions}
+          onState={setInterruption}
+        />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
@@ -544,7 +490,8 @@ export function ActiveCall() {
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {video && w.foreground ? (
-            <CallVideoFeeds facing={facing} />
+            // T032.03: speaker/gallery layouts with pin and share recovery.
+            <NativeCallStage facing={facing} />
           ) : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
@@ -554,9 +501,9 @@ export function ActiveCall() {
             {!!(mediaState.failure || error) && (
               <Text accessibilityRole="alert" style={callStyles.callError}>{mediaState.failure || error}</Text>
             )}
-            {!mediaState.failure && !!(mediaState.notice || connection.prejoin?.warning) && (
+            {!mediaState.failure && !!(interruption.notice || deviceNotice || mediaState.notice || connection.prejoin?.warning) && (
               <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-                {mediaState.notice || connection.prejoin?.warning}
+                {interruption.notice || deviceNotice || mediaState.notice || connection.prejoin?.warning}
               </Text>
             )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
@@ -567,7 +514,7 @@ export function ActiveCall() {
                 remoteMedia: mediaState.remoteMedia,
               })} · Recording off
             </Text>
-            <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>

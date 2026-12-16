@@ -14,6 +14,7 @@ import { clearNavCache } from "./spaces";
 import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
+import { clearCallDevicePreferences } from "./callDevices";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -29,6 +30,7 @@ export const sharedScopeStores = [
   "scheduled_messages",
   "media_uploads",
   "meeting_drafts",
+  "call_devices",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -58,6 +60,13 @@ registerScopeReset("scheduled_messages", () => clearScheduledMessages());
 registerScopeReset("media_uploads", () => mediaUploads.reset());
 // T036: unsent meeting forms (titles, invitees) and their retry keys.
 registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
+// T032.01: remembered microphone, camera, speaker and audio route per user on
+// this device. A device preference, not company data: it survives a company
+// switch and a hard denial; sign-out forgets it (labels can name a person's
+// headset).
+registerScopeReset("call_devices", (reason) => {
+  if (reason === "logout") clearCallDevicePreferences();
+});
 
 export {
   registerScopeReset,

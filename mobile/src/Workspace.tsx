@@ -278,6 +278,8 @@ export interface CallConnection {
   rtc?: unknown;
   /** T029.02: the prejoin decision (set by the client). */
   prejoin?: { audioOnly: boolean; warning: string };
+  /** T032: the sources the grant may publish (absent from older servers). */
+  publish?: unknown;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

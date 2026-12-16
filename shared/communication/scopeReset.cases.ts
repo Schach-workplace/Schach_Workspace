@@ -18,6 +18,7 @@ import { scheduledStore } from "./scheduling";
 import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
 import * as meetings from "./meetings";
+import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -230,6 +231,17 @@ export function registerScopeResetCases(
           () => "retry-a",
         ),
       present: () => meetings.meetingDraftCount() > 0,
+    },
+    {
+      // T032.01: remembered call devices per user on this device.
+      name: "call_devices",
+      keepOn: ["company_switch", "denied"],
+      seed: () => {
+        callDevicePreferences.set(devicePreferenceScope("https://one.test", "user-a"), {
+          audioinput: { deviceId: "mic-a", label: "Alice's headset" },
+        });
+      },
+      present: () => callDevicePreferences.size() > 0,
     },
     ...clientStores,
   ];
