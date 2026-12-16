@@ -132,7 +132,7 @@ Access is re-checked on every guest request (`guestDenial`): guest state live; l
 | Run | Result |
 | --- | --- |
 | Full Go suite, SQLite, Docker `golang:1.26`: `go vet ./... && go test -short -count=1 -timeout 40m ./...` | vet clean; every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg in the image; unrelated to T037) |
-| Guest and meeting tests on PostgreSQL 18.7: the 9 guest tests (`TestMeetingGuest*`, `TestGuest*`, `TestRevocationMatrixGuest`), the 15 T036 `TestMeeting*` tests, `TestCommunicationWorkerJobsAreIndependent` | pass |
+| Guest and meeting tests on PostgreSQL 18.7: the 10 guest tests (7 `TestMeetingGuest*`, 2 `TestGuest*`, `TestRevocationMatrixGuest`), the 15 T036 `TestMeeting*` tests, `TestCommunicationWorkerJobsAreIndependent` | pass |
 | Member `TestRevocationMatrix` (non-short) with the new `meeting_guests` column | pass on SQLite (190 s) and on PostgreSQL 18.7 (452 s); no `UNEXPECTED` cell; `meeting_guests` equals `meeting_read` in every row |
 | `TestRevocationMatrixGuest` | pass on SQLite and PostgreSQL (table above) |
 | Web: `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | clean; 150 files, 972 tests pass (new: `GuestMeeting.test.tsx` 4, `MeetingGuestsPanel.test.tsx` 3, shared `meetingGuests` cases 7) |
