@@ -9,8 +9,16 @@ import { ArrowDown, ArrowUp, Check, Trash2 } from 'lucide-react';
 import { Avatar, Modal } from '../components/UI';
 import type { WorkspaceData } from '../types';
 import {
-  SPACES_PATH,
+  SPACE_KIND_LABELS as KIND_LABELS,
+  categoryDeletePath,
+  categorySwap,
   compareCategories,
+  createSpaceBody,
+  spaceDraftReady,
+  spaceMembersPath,
+  spaceCategoriesPath,
+  spacePath,
+  SPACES_PATH,
   type NavCategory,
   type NavSnapshot,
   type NavSpace,
@@ -29,12 +37,6 @@ function useAlive() {
   }, []);
   return alive;
 }
-
-const KIND_LABELS: Record<SpaceKind, string> = {
-  team: 'Team',
-  project: 'Project',
-  department: 'Department',
-};
 
 export function CreateSpaceDialog({
   data,
@@ -57,23 +59,14 @@ export function CreateSpaceDialog({
   const [error, setError] = useState('');
   const alive = useAlive();
   const people = data.people.filter((p) => p.active && p.id !== data.me.id);
-  const ready =
-    name.trim() !== '' &&
-    (kind !== 'project' || projectId !== '') &&
-    (kind !== 'department' || departmentId !== '');
+  const draft = { kind, name, icon, memberIds: ids, projectId, departmentId };
+  const ready = spaceDraftReady(draft);
   async function create() {
     if (busy || !ready) return;
     setBusy(true);
     setError('');
     try {
-      const result = await command<{ space: NavSpace }>(SPACES_PATH, {
-        name: name.trim(),
-        kind,
-        icon,
-        memberIds: ids,
-        ...(kind === 'project' ? { projectId } : {}),
-        ...(kind === 'department' ? { departmentId } : {}),
-      });
+      const result = await command<{ space: NavSpace }>(SPACES_PATH, createSpaceBody(draft));
       if (alive.current) onCreated(result.space);
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -245,12 +238,16 @@ export function ManageSpaceDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const alive = useAlive();
-  const root = `${SPACES_PATH}/${encodeURIComponent(space.id)}`;
+  const root = spacePath(space.id);
   const categories: NavCategory[] = nav.categories
     .filter((c) => c.spaceId === space.id)
     .sort(compareCategories);
   const loadMembers = async () => {
-    const result = await command<{ members: SpaceMemberRow[] }>(`${root}/members`, undefined, 'GET');
+    const result = await command<{ members: SpaceMemberRow[] }>(
+      spaceMembersPath(space.id),
+      undefined,
+      'GET',
+    );
     if (alive.current) setMembers(Array.isArray(result?.members) ? result.members : []);
   };
   useEffect(() => {
@@ -272,33 +269,51 @@ export function ManageSpaceDialog({
   }
   const personName = (id: string, fallback?: string) =>
     data.people.find((p) => p.id === id)?.name ?? fallback ?? 'Former member';
-  const move = (index: number, delta: number) => {
-    const next = categories[index + delta];
-    const current = categories[index];
-    if (!next) return;
-    // Swap positions; equal positions are separated so the order changes.
-    const a = current.position === next.position ? next.position + delta : next.position;
+  const move = (index: number, delta: -1 | 1) => {
+    const patches = categorySwap(space.id, categories, index, delta);
+    if (!patches.length) return;
     void run(async () => {
-      await command(`${root}/categories/${current.id}`, { expectedVersion: current.version ?? 1, position: a }, 'PATCH');
-      await command(`${root}/categories/${next.id}`, { expectedVersion: next.version ?? 1, position: current.position }, 'PATCH');
+      for (const p of patches) await command(p.path, p.body, 'PATCH');
     });
   };
   return (
-    <Modal open wide title={`Manage ${space.name}`} description="Space details, categories and members." onClose={onClose}>
+    <Modal
+      open
+      wide
+      title={`Manage ${space.name}`}
+      description="Space details, categories and members."
+      onClose={onClose}
+    >
       <div className="connect-dialog-body connect-space-manage">
         <section aria-label="Space details">
           <Label>
             Space name
-            <Input maxLength={80} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+            <Input
+              maxLength={80}
+              value={name}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
           </Label>
           <Label>
             Icon
-            <Input maxLength={12} value={icon} disabled={busy} onChange={(e) => setIcon(e.target.value.trim())} />
+            <Input
+              maxLength={12}
+              value={icon}
+              disabled={busy}
+              onChange={(e) => setIcon(e.target.value.trim())}
+            />
           </Label>
           <Button
             disabled={busy || !name.trim()}
             onClick={() =>
-              void run(() => command(root, { expectedVersion: space.version ?? 1, name: name.trim(), icon }, 'PATCH'))
+              void run(() =>
+                command(
+                  root,
+                  { expectedVersion: space.version ?? 1, name: name.trim(), icon },
+                  'PATCH',
+                ),
+              )
             }
           >
             Save space
@@ -310,7 +325,12 @@ export function ManageSpaceDialog({
             {categories.map((c, i) => (
               <li key={c.id}>
                 <span>{c.name}</span>
-                <Button className="connect-icon" aria-label={`Move ${c.name} up`} disabled={busy || i === 0} onClick={() => move(i, -1)}>
+                <Button
+                  className="connect-icon"
+                  aria-label={`Move ${c.name} up`}
+                  disabled={busy || i === 0}
+                  onClick={() => move(i, -1)}
+                >
                   <ArrowUp size={15} />
                 </Button>
                 <Button
@@ -326,26 +346,31 @@ export function ManageSpaceDialog({
                   aria-label={`Delete category ${c.name}`}
                   disabled={busy}
                   onClick={() =>
-                    void run(() =>
-                      command(`${root}/categories/${c.id}?expectedVersion=${c.version ?? 1}`, undefined, 'DELETE'),
-                    )
+                    void run(() => command(categoryDeletePath(space.id, c), undefined, 'DELETE'))
                   }
                 >
                   <Trash2 size={15} />
                 </Button>
               </li>
             ))}
-            {categories.length === 0 && <li className="connect-hint">No categories yet. Channels show under the space.</li>}
+            {categories.length === 0 && (
+              <li className="connect-hint">No categories yet. Channels show under the space.</li>
+            )}
           </ul>
           <Label>
             New category
-            <Input maxLength={80} value={category} disabled={busy} onChange={(e) => setCategory(e.target.value)} />
+            <Input
+              maxLength={80}
+              value={category}
+              disabled={busy}
+              onChange={(e) => setCategory(e.target.value)}
+            />
           </Label>
           <Button
             disabled={busy || !category.trim()}
             onClick={() =>
               void run(async () => {
-                await command(`${root}/categories`, { name: category.trim() });
+                await command(spaceCategoriesPath(space.id), { name: category.trim() });
                 if (alive.current) setCategory('');
               })
             }
@@ -366,7 +391,7 @@ export function ManageSpaceDialog({
                   disabled={busy}
                   onClick={() =>
                     void run(async () => {
-                      await command(`${root}/members`, {
+                      await command(spaceMembersPath(space.id), {
                         userId: m.userId,
                         role: m.role === 'manager' ? 'member' : 'manager',
                         active: true,
@@ -382,7 +407,11 @@ export function ManageSpaceDialog({
                   aria-label={`Remove ${personName(m.userId, m.displayName)} from the space`}
                   onClick={() =>
                     void run(async () => {
-                      await command(`${root}/members`, { userId: m.userId, role: m.role, active: false });
+                      await command(spaceMembersPath(space.id), {
+                        userId: m.userId,
+                        role: m.role,
+                        active: false,
+                      });
                       await loadMembers();
                     })
                   }
@@ -409,7 +438,11 @@ export function ManageSpaceDialog({
             disabled={busy || !adding}
             onClick={() =>
               void run(async () => {
-                await command(`${root}/members`, { userId: adding, role: 'member', active: true });
+                await command(spaceMembersPath(space.id), {
+                  userId: adding,
+                  role: 'member',
+                  active: true,
+                });
                 if (alive.current) setAdding('');
                 await loadMembers();
               })
@@ -428,7 +461,11 @@ export function ManageSpaceDialog({
             disabled={busy}
             onClick={() =>
               void run(async () => {
-                await command(root, { expectedVersion: space.version ?? 1, archived: true }, 'PATCH');
+                await command(
+                  root,
+                  { expectedVersion: space.version ?? 1, archived: true },
+                  'PATCH',
+                );
                 onClose();
               })
             }

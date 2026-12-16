@@ -26,12 +26,8 @@ export interface Conversation {
   /** Rights for this room from GET /conversations/{id}; the server enforces them. */
   permissions?: RoomPermissions;
 }
-export interface RoomPermissions {
-  post: boolean;
-  manage: boolean;
-  editDetails: boolean;
-  setPostingPolicy: boolean;
-}
+export type { RoomPermissions } from '../../../shared/communication/spaces';
+import type { RoomPermissions } from '../../../shared/communication/spaces';
 export interface Message {
   mediaIds?: string[];
   images?: MessageImage[];

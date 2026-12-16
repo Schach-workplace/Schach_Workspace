@@ -11,8 +11,7 @@ import {
   CHANNEL_TYPE_LABELS,
   EMPTY_NAV,
   channelType,
-  compareCategories,
-  compareSpaces,
+  placementOptions,
   type NavSnapshot,
 } from '../../../shared/communication/spaces';
 import type { Conversation } from './types';
@@ -41,22 +40,26 @@ export default function ChannelDetails({
   const [saved, setSaved] = useState('');
   if (conversation.kind === 'dm') return null;
   const type = channelType(conversation);
-  const space = nav.spaces.find((s) => s.id === conversation.spaceId);
   const category = nav.categories.find((c) => c.id === conversation.categoryId);
-  // Moving needs management of the space (the server also accepts room
-  // managers moving into a space they belong to).
-  const placeable =
-    conversation.kind === 'channel' && (!space || space.canManage) && (permissions?.manage || space?.canManage);
-  const targets = nav.spaces
-    .filter((s) => !s.archived && (s.canManage || (permissions?.manage && s.canCreateChannel)))
-    .sort(compareSpaces);
+  // Shared with mobile: moving needs management of the space (the server
+  // also accepts room managers moving into a space they belong to).
+  const {
+    placeable,
+    spaces: targets,
+    categories: categoryChoices,
+    space,
+  } = placementOptions(nav, conversation, permissions);
   async function save(body: Record<string, unknown>, message: string) {
     if (busy) return;
     setBusy(true);
     setError('');
     setSaved('');
     try {
-      await command(`/conversations/${conversation.id}`, { expectedVersion: conversation.version, ...body }, 'PATCH');
+      await command(
+        `/conversations/${conversation.id}`,
+        { expectedVersion: conversation.version, ...body },
+        'PATCH',
+      );
       setSaved(message);
       onChanged?.();
     } catch (e) {
@@ -97,16 +100,26 @@ export default function ChannelDetails({
           </Label>
           <Label>
             Icon
-            <Input maxLength={12} value={icon} disabled={busy} onChange={(e) => setIcon(e.target.value.trim())} />
+            <Input
+              maxLength={12}
+              value={icon}
+              disabled={busy}
+              onChange={(e) => setIcon(e.target.value.trim())}
+            />
           </Label>
-          <Button disabled={busy} onClick={() => void save({ topic, description, icon }, 'Details saved.')}>
+          <Button
+            disabled={busy}
+            onClick={() => void save({ topic, description, icon }, 'Details saved.')}
+          >
             Save details
           </Button>
         </>
       ) : (
         <>
           {conversation.topic && <p>{conversation.topic}</p>}
-          {conversation.description && <p className="connect-channel-description">{conversation.description}</p>}
+          {conversation.description && (
+            <p className="connect-channel-description">{conversation.description}</p>
+          )}
         </>
       )}
       {canPolicy && (
@@ -114,7 +127,10 @@ export default function ChannelDetails({
           disabled={busy}
           onClick={() =>
             void save(
-              { postingPolicy: conversation.postingPolicy === 'announcement' ? 'open' : 'announcement' },
+              {
+                postingPolicy:
+                  conversation.postingPolicy === 'announcement' ? 'open' : 'announcement',
+              },
               'Posting policy saved.',
             )
           }
@@ -150,14 +166,11 @@ export default function ChannelDetails({
             onValueChange={(value) => void save({ categoryId: value }, 'Channel moved.')}
           >
             <SelectOption value="">Uncategorized</SelectOption>
-            {nav.categories
-              .filter((c) => c.spaceId === space.id)
-              .sort(compareCategories)
-              .map((c) => (
-                <SelectOption key={c.id} value={c.id}>
-                  {c.name}
-                </SelectOption>
-              ))}
+            {categoryChoices.map((c) => (
+              <SelectOption key={c.id} value={c.id}>
+                {c.name}
+              </SelectOption>
+            ))}
           </WorkspaceSelect>
         </Label>
       )}

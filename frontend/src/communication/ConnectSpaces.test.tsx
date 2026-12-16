@@ -205,4 +205,52 @@ describe('Connect spaces and navigation (T019)', () => {
     expect(sectionOrder()).toEqual(['Channels', 'Direct messages']);
     expect(roomOrder()).toEqual(['general', 'news', 'random', 'Alex Kumar']);
   });
+
+  const navCalls = () =>
+    fixture.chat.command.mock.calls.filter((c: unknown[]) => c[0] === '/connect/v2/nav').length;
+
+  it('reloads the snapshot on focus and visibility, at most once per throttle window', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    render(<Connect />);
+    await waitFor(() => expect(navCalls()).toBe(1));
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(navCalls()).toBe(1);
+    now += 16_000;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(navCalls()).toBe(2));
+    window.dispatchEvent(new Event('focus'));
+    expect(navCalls()).toBe(2);
+    now += 16_000;
+    window.dispatchEvent(new Event('focus'));
+    await waitFor(() => expect(navCalls()).toBe(3));
+  });
+
+  it('reloads once when a room points to a space or category the snapshot lacks', async () => {
+    const zeta = { id: 's-zeta', name: 'Zeta', kind: 'department', position: 9, version: 1, canManage: false, canCreateChannel: false, role: '' };
+    fixture.chat.conversations = [...rooms, { ...base, id: 'ops', title: 'ops', kind: 'channel', spaceId: 's-zeta' }];
+    let served = 0;
+    fixture.chat.command = vi.fn(async (path: string) => {
+      if (path !== '/connect/v2/nav') return respond(path);
+      served++;
+      return served === 1 ? { ...nav } : { ...nav, spaces: [...nav.spaces, zeta] };
+    });
+    render(<Connect />);
+    await waitFor(() => expect(sectionOrder()).toContain('Zeta'));
+    expect(navCalls()).toBe(2);
+    expect(roomOrder()).toContain('ops');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(navCalls()).toBe(2);
+  });
+
+  it('lists favorites that are not on the first page of the room list', async () => {
+    const far = { ...base, id: 'far', title: 'far-away', kind: 'channel' };
+    fixture.chat.command = vi.fn(async (path: string) =>
+      path === '/connect/v2/nav' ? { ...nav, favorites: ['dm', 'far'], favoriteRooms: [far] } : respond(path),
+    );
+    render(<Connect />);
+    await waitFor(() => expect(roomOrder()).toContain('far-away'));
+    expect(roomOrder().slice(0, 2).sort()).toEqual(['Alex Kumar', 'far-away']);
+  });
 });

@@ -208,4 +208,85 @@ export function registerSpacesCases(it: any, expect: any, spaces: Spaces) {
     spaces.clearNavCache();
     expect(spaces.readNavCache(a)).toBe(undefined);
   });
+
+  it("drops a snapshot that was requested before a scope reset", () => {
+    const key = spaces.navCacheKey({ serverOrigin: "https://one.test", companyId: "a", userId: "u" });
+    const started = spaces.navScopeGeneration();
+    spaces.clearNavCache(); // logout while the request is in flight
+    expect(spaces.writeNavCache(key, { ...spaces.EMPTY_NAV, favorites: ["late"] }, started)).toBe(false);
+    expect(spaces.readNavCache(key)).toBe(undefined);
+    expect(spaces.writeNavCache(key, spaces.EMPTY_NAV, spaces.navScopeGeneration())).toBe(true);
+    spaces.clearNavCache();
+  });
+
+  it("shows favorites that are not on a loaded list page, never twice", () => {
+    const loaded = NAV_FIXTURE_ROOMS.slice(0, 3);
+    const far = room("r-far", "far away", { kind: "group", public: false });
+    const nav: NavSnapshot = { ...NAV_FIXTURE, favorites: ["r-far", "r-general"], favoriteRooms: [far, loaded[1]] };
+    const rooms = spaces.withFavoriteRooms(loaded, nav);
+    expect(rooms.map((r) => r.id)).toEqual([...loaded.map((r) => r.id), "r-far"]);
+    expect(spaces.buildConnectNav(rooms, nav)[0].rooms.map((r) => r.id)).toEqual(["r-far", "r-general"]);
+    // An unfavorited room in the snapshot (stale copy) is not added.
+    expect(spaces.withFavoriteRooms(loaded, { ...nav, favorites: [] }).length).toBe(3);
+  });
+
+  it("names unknown spaces and categories so the snapshot is reloaded once", () => {
+    expect(spaces.unknownNavRefs(NAV_FIXTURE_ROOMS, NAV_FIXTURE)).toBe(
+      "category:c-gone,category:c-unknown,space:s-unknown",
+    );
+    const known = NAV_FIXTURE_ROOMS.filter((r) => !r.id.startsWith("r-orphan"));
+    expect(spaces.unknownNavRefs(known, NAV_FIXTURE)).toBe("");
+  });
+
+  it("throttles focus reloads", () => {
+    let now = 0;
+    const allow = spaces.navReloadThrottle(1000, () => now);
+    expect(allow()).toBe(true);
+    now = 999;
+    expect(allow()).toBe(false);
+    now = 1000;
+    expect(allow()).toBe(true);
+  });
+
+  it("shapes space administration requests the same way on every client", () => {
+    const draft = { kind: "project" as const, name: "  Apollo ", icon: "🚀", memberIds: ["u2"], projectId: "", departmentId: "d1" };
+    expect(spaces.spaceDraftReady(draft)).toBe(false);
+    expect(spaces.createSpaceBody({ ...draft, projectId: "p1" })).toEqual({
+      name: "Apollo",
+      kind: "project",
+      icon: "🚀",
+      memberIds: ["u2"],
+      projectId: "p1",
+    });
+    expect(spaces.spaceDraftReady({ ...draft, kind: "team" })).toBe(true);
+    expect(spaces.spaceMembersPath("s 1")).toBe("/connect/v2/spaces/s%201/members");
+    expect(spaces.categoryDeletePath("s1", { id: "c1", spaceId: "s1", name: "x", position: 1, version: 3 })).toBe(
+      "/connect/v2/spaces/s1/categories/c1?expectedVersion=3",
+    );
+    const categories = [
+      { id: "c1", spaceId: "s1", name: "a", position: 1, version: 2 },
+      { id: "c2", spaceId: "s1", name: "b", position: 1, version: 5 },
+    ];
+    expect(spaces.categorySwap("s1", categories, 0, 1)).toEqual([
+      { path: "/connect/v2/spaces/s1/categories/c1", body: { expectedVersion: 2, position: 2 } },
+      { path: "/connect/v2/spaces/s1/categories/c2", body: { expectedVersion: 5, position: 1 } },
+    ]);
+    expect(spaces.categorySwap("s1", categories, 1, 1)).toEqual([]);
+  });
+
+  it("offers channel moves only where the snapshot says they may succeed", () => {
+    // In a managed space: every manageable or creatable space, and its categories.
+    const inApollo = spaces.placementOptions(NAV_FIXTURE, { kind: "channel", spaceId: "s-apollo" }, { manage: false });
+    expect(inApollo.placeable).toBe(true);
+    expect(inApollo.spaces.map((s) => s.id)).toEqual(["s-apollo"]);
+    expect(inApollo.categories.map((c) => c.id)).toEqual(["c-planning", "c-delivery", "c-empty"]);
+    // In a space the actor does not manage: nothing to offer.
+    expect(spaces.placementOptions(NAV_FIXTURE, { kind: "channel", spaceId: "s-ops" }, { manage: true }).placeable).toBe(false);
+    // A company channel the actor manages: into spaces it manages or creates in.
+    const company = spaces.placementOptions(NAV_FIXTURE, { kind: "channel" }, { manage: true });
+    expect(company.placeable).toBe(true);
+    expect(company.spaces.map((s) => s.id)).toEqual(["s-apollo", "s-ops"]);
+    expect(company.categories).toEqual([]);
+    expect(spaces.placementOptions(NAV_FIXTURE, { kind: "group" }, { manage: true }).placeable).toBe(false);
+  });
 }

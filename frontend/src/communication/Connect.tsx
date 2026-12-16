@@ -104,6 +104,7 @@ import {
   buildConnectNav,
   channelType,
   roomSubtitle,
+  withFavoriteRooms,
 } from '../../../shared/communication/spaces';
 import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
@@ -179,18 +180,24 @@ function ConnectView({
   const me = chat.members.find((m) => m.userId === data.me.id);
   const conversation = chat.conversation;
   const announcementOnly = conversation?.permissions?.post === false && conversation.postingPolicy === 'announcement';
-  const disabled =
+  const readOnly =
     data.me.role === 'viewer' ||
     !conversation ||
     conversation.archived ||
     conversation.postingBlocked ||
-    me?.role === 'viewer' ||
-    announcementOnly;
+    me?.role === 'viewer';
+  // T019 review item 6: in an announcement channel readers cannot send or
+  // call, but may react and remove their own earlier messages (the server's
+  // announcementAllows policy, reflected through the room permissions).
+  const disabled = readOnly || announcementOnly;
+  const canReact = !readOnly && conversation?.permissions?.react !== false;
+  const canRemoveOwn = !readOnly && conversation?.permissions?.removeOwn !== false;
   const navState = useConnectNav(
     workspace.companyId,
     workspace.session?.user.id ?? '',
     chat.command,
     workspace.mode === 'api',
+    chat.conversations,
   );
   const [spaceDialog, setSpaceDialog] = useState<'create' | { manage: string } | null>(null);
   const [channelTarget, setChannelTarget] = useState<{ spaceId: string; categoryId?: string } | null>(
@@ -606,7 +613,8 @@ function ConnectView({
     ) : (
       <Avatar name={label(c)} />
     );
-  const rows = chat.conversations.filter(
+  // Favorites on a later list page come from the navigation snapshot.
+  const rows = withFavoriteRooms(chat.conversations, navState.nav).filter(
     (c) =>
       label(c).toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
       (filter === 'all' ||
@@ -1521,7 +1529,7 @@ function ConnectView({
             <MessageInteractions
               conversationId={chat.selected}
               message={actionSource}
-              canReact={!disabled}
+              canReact={canReact}
               canPin={!disabled && ['owner', 'moderator'].includes(me?.role ?? '')}
               command={chat.command}
             />
@@ -1578,7 +1586,7 @@ function ConnectView({
                         'Your message',
                         [
                           ['Edit', disabled, () => setEdit(actionSource), Pencil],
-                          ['Remove', disabled, () => setRemove(actionSource), Trash2],
+                          ['Remove', !canRemoveOwn, () => setRemove(actionSource), Trash2],
                         ],
                       ],
                     ]

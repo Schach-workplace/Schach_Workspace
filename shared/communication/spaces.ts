@@ -61,14 +61,32 @@ export interface NavSnapshot {
   spaces: NavSpace[];
   categories: NavCategory[];
   favorites: string[];
+  /**
+   * The favorite rooms themselves (same shape as conversation list rows), so a
+   * favorite past the loaded list pages is still shown. Optional: older
+   * servers do not send it.
+   */
+  favoriteRooms?: NavRoom[];
   collapsed: string[];
   canCreateSpace: boolean;
+}
+
+/** The server's per-room rights (GET /conversations/{id} "permissions"). */
+export interface RoomPermissions {
+  post: boolean;
+  react?: boolean;
+  removeOwn?: boolean;
+  call?: boolean;
+  manage: boolean;
+  editDetails: boolean;
+  setPostingPolicy: boolean;
 }
 
 export const EMPTY_NAV: NavSnapshot = Object.freeze({
   spaces: [],
   categories: [],
   favorites: [],
+  favoriteRooms: [],
   collapsed: [],
   canCreateSpace: false,
 }) as NavSnapshot;
@@ -301,9 +319,147 @@ export function normalizeNav(raw: Partial<NavSnapshot> | null | undefined): NavS
     spaces: Array.isArray(raw?.spaces) ? raw!.spaces : [],
     categories: Array.isArray(raw?.categories) ? raw!.categories : [],
     favorites: Array.isArray(raw?.favorites) ? raw!.favorites : [],
+    favoriteRooms: Array.isArray(raw?.favoriteRooms) ? raw!.favoriteRooms : [],
     collapsed: Array.isArray(raw?.collapsed) ? raw!.collapsed : [],
     canCreateSpace: !!raw?.canCreateSpace,
   };
+}
+
+/**
+ * The loaded rooms plus the favorite rooms the navigation snapshot carries
+ * that are not loaded yet (a favorite on a later list page). A loaded row
+ * always wins over the snapshot's copy.
+ */
+export function withFavoriteRooms<R extends NavRoom>(rooms: readonly R[], nav: NavSnapshot): R[] {
+  const extra = nav.favoriteRooms ?? [];
+  if (!extra.length) return rooms as R[];
+  const known = new Set(rooms.map((r) => r.id));
+  const favorites = new Set(nav.favorites);
+  return [...rooms, ...(extra.filter((r) => favorites.has(r.id) && !known.has(r.id)) as R[])];
+}
+
+/**
+ * A key naming the spaces and categories that rooms point to but the
+ * snapshot does not list ("" when none): a room moved or a space created on
+ * another device. Clients reload the snapshot once per new key.
+ */
+export function unknownNavRefs(rooms: readonly NavRoom[], nav: NavSnapshot): string {
+  const spaces = new Set(nav.spaces.map((s) => s.id));
+  const categories = new Set(nav.categories.map((c) => c.id));
+  const missing = new Set<string>();
+  for (const r of rooms) {
+    if (r.kind !== "channel") continue;
+    if (r.spaceId && !spaces.has(r.spaceId)) missing.add(`space:${r.spaceId}`);
+    if (r.categoryId && !categories.has(r.categoryId)) missing.add(`category:${r.categoryId}`);
+  }
+  return [...missing].sort().join(",");
+}
+
+/** Minimum time between focus or visibility reloads of the snapshot. */
+export const NAV_FOCUS_RELOAD_MS = 15_000;
+
+/**
+ * A throttle for focus-driven reloads: returns true (and records the time)
+ * when at least `interval` passed since the last accepted call.
+ */
+export function navReloadThrottle(interval = NAV_FOCUS_RELOAD_MS, now: () => number = Date.now) {
+  let last = -Infinity;
+  return () => {
+    const t = now();
+    if (t - last < interval) return false;
+    last = t;
+    return true;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Space administration requests (shared by the web dialogs and the mobile
+// sheets). The server decides every right; these only shape the requests.
+
+export const SPACE_KIND_LABELS: Record<SpaceKind, string> = {
+  team: "Team",
+  project: "Project",
+  department: "Department",
+};
+
+export const spacePath = (id: string) => `${SPACES_PATH}/${encodeURIComponent(id)}`;
+export const spaceMembersPath = (id: string) => `${spacePath(id)}/members`;
+export const spaceCategoriesPath = (id: string) => `${spacePath(id)}/categories`;
+export const spaceCategoryPath = (space: string, category: string) =>
+  `${spaceCategoriesPath(space)}/${encodeURIComponent(category)}`;
+export const categoryDeletePath = (space: string, category: NavCategory) =>
+  `${spaceCategoryPath(space, category.id)}?expectedVersion=${category.version ?? 1}`;
+
+export interface SpaceDraft {
+  kind: SpaceKind;
+  name: string;
+  icon: string;
+  memberIds: string[];
+  projectId: string;
+  departmentId: string;
+}
+
+/** Whether a new-space draft can be sent (the server validates again). */
+export function spaceDraftReady(d: SpaceDraft): boolean {
+  return (
+    d.name.trim() !== "" &&
+    (d.kind !== "project" || d.projectId !== "") &&
+    (d.kind !== "department" || d.departmentId !== "")
+  );
+}
+
+/** POST /connect/v2/spaces body for a draft. */
+export function createSpaceBody(d: SpaceDraft): Record<string, unknown> {
+  return {
+    name: d.name.trim(),
+    kind: d.kind,
+    icon: d.icon,
+    memberIds: d.memberIds,
+    ...(d.kind === "project" ? { projectId: d.projectId } : {}),
+    ...(d.kind === "department" ? { departmentId: d.departmentId } : {}),
+  };
+}
+
+/** PATCH bodies (category path and body) that swap a category with its neighbour. */
+export function categorySwap(
+  space: string,
+  categories: readonly NavCategory[],
+  index: number,
+  delta: -1 | 1,
+): { path: string; body: Record<string, unknown> }[] {
+  const current = categories[index];
+  const next = categories[index + delta];
+  if (!current || !next) return [];
+  // Equal positions are separated so the order really changes.
+  const moved = current.position === next.position ? next.position + delta : next.position;
+  return [
+    { path: spaceCategoryPath(space, current.id), body: { expectedVersion: current.version ?? 1, position: moved } },
+    { path: spaceCategoryPath(space, next.id), body: { expectedVersion: next.version ?? 1, position: current.position } },
+  ];
+}
+
+/**
+ * Where a channel may be moved, as far as the snapshot tells: the client only
+ * offers what the server will likely accept, and the server decides.
+ * Moving needs management of the current space, or of the room; a target
+ * space needs management, or room management plus channel creation there.
+ */
+export function placementOptions(
+  nav: NavSnapshot,
+  room: Pick<NavRoom, "kind" | "spaceId">,
+  permissions: Pick<RoomPermissions, "manage"> | undefined,
+): { placeable: boolean; spaces: NavSpace[]; categories: NavCategory[]; space?: NavSpace } {
+  const space = nav.spaces.find((s) => s.id === room.spaceId);
+  const manage = !!permissions?.manage;
+  const placeable = room.kind === "channel" && (!space || !!space.canManage) && (manage || !!space?.canManage);
+  const spaces = nav.spaces
+    .filter((s) => !s.archived && (s.canManage || (manage && s.canCreateChannel)))
+    .sort(compareSpaces);
+  const categories =
+    placeable && space?.canManage
+      ? nav.categories.filter((c) => c.spaceId === space.id).sort(compareCategories)
+      : [];
+  return { placeable, spaces, categories, space };
 }
 
 /** Request paths (relative to /api/companies/{cid}). */
@@ -318,20 +474,35 @@ export const roomPreferencesPath = (id: string) => `/conversations/${encodeURICo
 // scope reset (scopeStores.ts) as "connect_nav".
 
 const navCache = new Map<string, NavSnapshot>();
+// Bumped by every scope reset: a request started before the reset carries
+// the old generation and can no longer refill the cache.
+let navGeneration = 0;
 
 export function navCacheKey(scope: { serverOrigin?: string; companyId: string; userId: string }): string {
   return `${scope.serverOrigin ?? ""}|${scope.companyId}|${scope.userId}`;
+}
+
+/** The current scope generation; capture it before a request. */
+export function navScopeGeneration(): number {
+  return navGeneration;
 }
 
 export function readNavCache(key: string): NavSnapshot | undefined {
   return navCache.get(key);
 }
 
-export function writeNavCache(key: string, nav: NavSnapshot): void {
+/**
+ * Stores a snapshot. With `generation` (captured when the request started),
+ * a write after a scope reset is dropped and false is returned.
+ */
+export function writeNavCache(key: string, nav: NavSnapshot, generation?: number): boolean {
+  if (generation !== undefined && generation !== navGeneration) return false;
   navCache.set(key, nav);
+  return true;
 }
 
 export function clearNavCache(): void {
+  navGeneration++;
   navCache.clear();
 }
 
