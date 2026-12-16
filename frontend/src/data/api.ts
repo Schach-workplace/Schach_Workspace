@@ -21,9 +21,9 @@ export class ApiError extends Error {
 }
 export async function request<T>(
   path: string,
-  options: { method?: string; body?: unknown; signal?: AbortSignal } = {},
+  options: { method?: string; body?: unknown; signal?: AbortSignal; keepalive?: boolean } = {},
 ): Promise<T> {
-  const { method = 'GET', body, signal } = options;
+  const { method = 'GET', body, signal, keepalive } = options;
   const capturedGeneration = businessAttemptGeneration();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (body !== undefined && !(body instanceof FormData))
@@ -36,6 +36,9 @@ export async function request<T>(
       headers,
       body: body instanceof FormData ? body : body !== undefined ? JSON.stringify(body) : undefined,
       signal,
+      // A keepalive request outlives the page (a leave sent on tab close),
+      // with the same cookie authentication as any other request.
+      ...(keepalive ? { keepalive: true } : {}),
     });
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;

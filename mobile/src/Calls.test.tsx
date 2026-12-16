@@ -781,3 +781,49 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   const token = env.requests.find((r) => r.path.endsWith("/token"));
   expect(token?.body).toEqual({ deviceId: "device-7" });
 });
+
+it("reports media_active for a listen-only device that only receives (T028 fix 1)", async () => {
+  vi.useFakeTimers();
+  workspace({
+    call: {
+      token: "t",
+      url: "u",
+      canEnd: true,
+      deviceId: "device",
+      participant: { reservationId: "rsv_3" },
+      call: { id: "call-7", kind: "audio", version: 1 },
+    },
+    company: "c",
+  });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(reports().map((b: any) => `${b.seq}:${b.event}`)).toEqual(["1:media_active", "2:first_audio"]);
+});
+
+it("reports media_active once connected when nothing is published or received (T028 fix 1)", async () => {
+  vi.useFakeTimers();
+  workspace({
+    call: {
+      token: "t",
+      url: "u",
+      canEnd: true,
+      deviceId: "device",
+      participant: { reservationId: "rsv_4" },
+      call: { id: "call-6", kind: "audio", version: 1 },
+    },
+    company: "c",
+  });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("connected");
+    await vi.advanceTimersByTimeAsync(2999);
+  });
+  expect(reports()).toEqual([]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(reports().map((b: any) => `${b.seq}:${b.event}`)).toEqual(["1:media_active"]);
+});

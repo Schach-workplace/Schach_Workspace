@@ -241,10 +241,11 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     }
   }
 
-  const reportCall: CallReport = (callId, body) =>
+  const reportCall: CallReport = (callId, body, options) =>
     communicationRequest(company, `/calls/${encodeURIComponent(callId)}/participant`, {
       method: 'POST',
       body,
+      keepalive: options?.keepalive,
     });
   const video = ring?.kind === 'video';
   return (

@@ -188,3 +188,56 @@ it('does not report without a reservation (older server)', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
   expect(report).not.toHaveBeenCalled();
 });
+
+// Fix round 1: a listen-only (or microphone-denied) device that only receives
+// still reports media_active, so the call becomes active and its reservation
+// is not taken over while the person listens.
+it('reports media_active for a device that only receives', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="bob"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={report}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('trackSubscribed', { kind: 'audio' }));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+  expect(report.mock.calls.map(([, body]) => body.event)).toEqual(['media_active', 'first_audio']);
+});
+
+// Fix round 1: closing the tab sends the leave at once with fetch keepalive
+// instead of waiting behind earlier reports or a timer.
+it('reports the leave with keepalive when the tab closes', async () => {
+  let release: (v: unknown) => void = () => {};
+  const report = vi.fn((_id: string, body: { seq: number }) =>
+    body.seq === 1 ? new Promise((resolve) => (release = resolve)) : Promise.resolve({}),
+  );
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="bob"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={report}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  act(() => {
+    window.dispatchEvent(new Event('pagehide'));
+  });
+  expect(report).toHaveBeenCalledTimes(2);
+  const [, body, options] = report.mock.calls[1] as unknown as [string, { seq: number; event: string; reason: string }, { keepalive?: boolean }];
+  expect([body.seq, body.event, body.reason, options.keepalive]).toEqual([2, 'left', 'app_closed', true]);
+  release({});
+  cleanup();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(report).toHaveBeenCalledTimes(2);
+});

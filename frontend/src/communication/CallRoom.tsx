@@ -14,11 +14,14 @@ import {
   useTracks,
 } from '@livekit/components-react';
 import { Phone } from 'lucide-react';
-import { RoomEvent, Track } from 'livekit-client';
+import { Track } from 'livekit-client';
 import {
   CALL_GONE_CODES,
-  createCallReporter,
+  bindCallLifecycleRoom,
+  callReporterForConnection,
+  createCallReporterLifetime,
   type CallReportBody,
+  type CallReportOptions,
   type CallReporter,
 } from '../../../shared/communication/callLifecycle';
 import { Modal } from '../components/UI';
@@ -52,48 +55,18 @@ export interface CallConnection {
   deviceId?: string;
 }
 
-/** Sends one participant report for the call (T028.02/.03). */
-export type CallReport = (callId: string, body: CallReportBody) => Promise<unknown>;
+/**
+ * Sends one participant report for the call (T028.02/.03). `keepalive`
+ * asks the transport to outlive the page (a leave on tab close).
+ */
+export type CallReport = (callId: string, body: CallReportBody, options?: CallReportOptions) => Promise<unknown>;
 
 const isGone = (e: unknown) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code);
 
-export function callReporterFor(connection: CallConnection, report?: CallReport) {
-  const reservationId = connection.participant?.reservationId;
-  if (!report || !connection.deviceId || !reservationId) return undefined;
-  return createCallReporter(
-    { deviceId: connection.deviceId, reservationId },
-    (body) => report(connection.call.id, body),
-    isGone,
-  );
-}
-
-/**
- * Reports what this device observes, apart from signaling (which the server
- * sees at the transport gateway): local media published, the first remote
- * audio and video track, and reconnects.
- */
+/** Binds the LiveKit room of this call to the shared lifecycle reporter. */
 function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   const room = useMaybeRoomContext();
-  useEffect(() => {
-    if (!room) return;
-    const published = () => void reporter.report('media_active');
-    const subscribed = (track: { kind?: string }) => {
-      if (track.kind === Track.Kind.Audio) void reporter.report('first_audio');
-      else if (track.kind === Track.Kind.Video) void reporter.report('first_video');
-    };
-    const reconnecting = () => void reporter.report('reconnecting', 'network_lost');
-    const reconnected = () => void reporter.report('media_active');
-    room.on(RoomEvent.LocalTrackPublished, published);
-    room.on(RoomEvent.TrackSubscribed, subscribed);
-    room.on(RoomEvent.Reconnecting, reconnecting);
-    room.on(RoomEvent.Reconnected, reconnected);
-    return () => {
-      room.off(RoomEvent.LocalTrackPublished, published);
-      room.off(RoomEvent.TrackSubscribed, subscribed);
-      room.off(RoomEvent.Reconnecting, reconnecting);
-      room.off(RoomEvent.Reconnected, reconnected);
-    };
-  }, [room, reporter]);
+  useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
   return null;
 }
 
@@ -162,22 +135,27 @@ export default function CallRoom({
   const canReport = !!report;
   const reporter = useMemo(
     () =>
-      callReporterFor(
+      callReporterForConnection(
         connection,
-        canReport ? (id, body) => reportRef.current!(id, body) : undefined,
+        canReport ? (id, body, options) => reportRef.current!(id, body, options) : undefined,
+        isGone,
       ),
     [connection, canReport],
   );
-  const active = useRef<CallReporter | undefined>(undefined);
+  const lifetime = useRef(createCallReporterLifetime()).current;
   useEffect(() => {
-    active.current = reporter;
-    // Deferred so a StrictMode remount (same reporter) does not read as a leave.
-    return () => {
-      active.current = undefined;
-      setTimeout(() => {
-        if (active.current !== reporter) void reporter?.report('left', 'app_closed');
-      }, 0);
-    };
+    lifetime.mount(reporter);
+    // Deferred in the shared lifetime so a StrictMode remount is not a leave.
+    return () => lifetime.unmount(reporter);
+  }, [lifetime, reporter]);
+  useEffect(() => {
+    if (!reporter) return;
+    // Closing the tab: the leave goes out at once with fetch keepalive, so
+    // it is not lost with the page (the server would otherwise wait for the
+    // reconnect grace or the provider).
+    const gone = () => void reporter.report('left', 'app_closed', { immediate: true });
+    window.addEventListener('pagehide', gone);
+    return () => window.removeEventListener('pagehide', gone);
   }, [reporter]);
   const leave = (reason: 'user_left' | 'disconnected') => {
     void reporter?.report('left', reason);

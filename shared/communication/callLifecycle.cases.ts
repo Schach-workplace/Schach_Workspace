@@ -5,7 +5,34 @@ export function registerCallLifecycleCases(
   expect: any,
   implementation: typeof import("./callLifecycle"),
 ) {
-  const { callPhase, createCallReporter, isTerminalCallPhase } = implementation;
+  const { callPhase, createCallReporter, isTerminalCallPhase, bindCallLifecycleRoom, callReporterForConnection, createCallReporterLifetime } =
+    implementation;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  function fakeRoom(state?: string) {
+    const listeners = new Map<string, Set<(...args: any[]) => void>>();
+    return {
+      state,
+      on(event: string, listener: (...args: any[]) => void) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+      },
+      off(event: string, listener: (...args: any[]) => void) {
+        listeners.get(event)?.delete(listener);
+      },
+      emit(event: string, ...args: any[]) {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener(...args);
+      },
+      count: () => [...listeners.values()].reduce((n, set) => n + set.size, 0),
+    };
+  }
+  function recorder() {
+    const sent: { body: { seq: number; event: string; reason: string }; keepalive: boolean }[] = [];
+    const reporter = createCallReporter({ deviceId: "dev", reservationId: "rsv" }, async (body, options) => {
+      sent.push({ body, keepalive: !!options.keepalive });
+    });
+    const events = () => sent.map((s) => `${s.body.seq}:${s.body.event}:${s.body.reason}`);
+    return { reporter, sent, events };
+  }
 
   it.each([
     ["a canonical phase", { state: "active", phase: "reconnecting" }, "reconnecting"],
@@ -82,5 +109,83 @@ export function registerCallLifecycleCases(
     await reporter.report("first_audio");
     expect(calls).toBe(2);
     expect(reporter.closed).toBe(false);
+  });
+
+  it("sends a leave at once with keepalive when the page goes away", async () => {
+    let release: () => void = () => {};
+    const sent: string[] = [];
+    const reporter = createCallReporter({ deviceId: "dev", reservationId: "rsv" }, (body, options) => {
+      sent.push(`${body.seq}:${body.event}:${options.keepalive ? "keepalive" : "queued"}`);
+      return body.seq === 1 ? new Promise<void>((resolve) => (release = resolve)) : Promise.resolve();
+    });
+    void reporter.report("media_active");
+    await wait(0);
+    await reporter.report("left", "app_closed", { immediate: true });
+    expect(sent).toEqual(["1:media_active:queued", "2:left:keepalive"]);
+    release();
+    expect(reporter.closed).toBe(true);
+  });
+
+  it("binds a room: media, first frames, reconnects; unbinding removes every listener", async () => {
+    const { reporter, events } = recorder();
+    const room = fakeRoom();
+    const unbind = bindCallLifecycleRoom(room, reporter, 5);
+    room.emit("localTrackPublished");
+    room.emit("trackSubscribed", { kind: "audio" });
+    room.emit("trackSubscribed", { kind: "video" });
+    room.emit("trackSubscribed", { kind: "audio" });
+    room.emit("reconnecting");
+    room.emit("reconnected");
+    await reporter.report("first_video");
+    expect(events()).toEqual(["1:media_active:", "2:first_audio:", "3:first_video:", "4:reconnecting:network_lost", "5:media_active:"]);
+    unbind();
+    expect(room.count()).toBe(0);
+  });
+
+  it("reports media_active for a listen-only device that only receives", async () => {
+    const { reporter, events } = recorder();
+    const room = fakeRoom();
+    bindCallLifecycleRoom(room, reporter, 5);
+    room.emit("trackSubscribed", { kind: "audio" });
+    await reporter.report("first_audio");
+    expect(events()).toEqual(["1:media_active:", "2:first_audio:"]);
+  });
+
+  it("reports media_active after connecting when nothing is published or received", async () => {
+    const { reporter, events } = recorder();
+    const room = fakeRoom("connected");
+    const unbind = bindCallLifecycleRoom(room, reporter, 5);
+    await wait(30);
+    expect(events()).toEqual(["1:media_active:"]);
+    unbind();
+    const second = recorder();
+    const other = fakeRoom();
+    const stop = bindCallLifecycleRoom(other, second.reporter, 5);
+    other.emit("connected");
+    other.emit("reconnecting");
+    await wait(30);
+    expect(second.events()).toEqual(["1:reconnecting:network_lost"]);
+    stop();
+  });
+
+  it("creates a reporter only for a connection with a reservation", () => {
+    const send = async () => undefined;
+    expect(callReporterForConnection({ call: { id: "c" } }, send, () => false)).toBeUndefined();
+    expect(callReporterForConnection({ call: { id: "c" }, deviceId: "d", participant: {} }, send, () => false)).toBeUndefined();
+    expect(callReporterForConnection({ call: { id: "c" }, deviceId: "d", participant: { reservationId: "r" } }, undefined, () => false)).toBeUndefined();
+    expect(callReporterForConnection({ call: { id: "c" }, deviceId: "d", participant: { reservationId: "r" } }, send, () => false)).toBeDefined();
+  });
+
+  it("reports app_closed when a call view unmounts for good, not on a remount", async () => {
+    const { reporter, events } = recorder();
+    const lifetime = createCallReporterLifetime();
+    lifetime.mount(reporter);
+    lifetime.unmount(reporter);
+    lifetime.mount(reporter); // StrictMode remount
+    await wait(5);
+    expect(events()).toEqual([]);
+    lifetime.unmount(reporter);
+    await wait(5);
+    expect(events()).toEqual(["1:left:app_closed"]);
   });
 }

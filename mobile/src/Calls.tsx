@@ -16,14 +16,16 @@ import {
   useRoomContext,
   useTracks,
 } from "@livekit/react-native";
-import { RoomEvent, Track } from "livekit-client";
+import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
   CALL_GONE_CODES,
-  createCallReporter,
+  bindCallLifecycleRoom,
+  callReporterForConnection,
+  createCallReporterLifetime,
   type CallReporter,
 } from "../../shared/communication/callLifecycle";
 import {
@@ -430,41 +432,18 @@ const isGone = (e: unknown) => {
 
 /** The participant reporter for this device's answer reservation (T028). */
 export function callReporterFor(company: string, connection: CallConnection | null) {
-  const reservationId = connection?.participant?.reservationId;
-  if (!connection || !company || !connection.deviceId || !reservationId) return undefined;
-  return createCallReporter(
-    { deviceId: connection.deviceId, reservationId },
-    (body) => client.request(`/companies/${company}/calls/${connection.call.id}/participant`, "POST", body),
+  if (!company) return undefined;
+  return callReporterForConnection(
+    connection,
+    (callId, body) => client.request(`/companies/${company}/calls/${callId}/participant`, "POST", body),
     isGone,
   );
 }
 
-/**
- * Reports what this device observes, apart from signaling (which the server
- * sees at the transport gateway): local media published, the first remote
- * audio and video track, and reconnects. Mirrors the web CallRoom.
- */
+/** Binds the LiveKit room of this call to the shared lifecycle reporter. */
 function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   const room = useRoomContext();
-  useEffect(() => {
-    const published = () => void reporter.report("media_active");
-    const subscribed = (track: { kind?: string }) => {
-      if (track.kind === Track.Kind.Audio) void reporter.report("first_audio");
-      else if (track.kind === Track.Kind.Video) void reporter.report("first_video");
-    };
-    const reconnecting = () => void reporter.report("reconnecting", "network_lost");
-    const reconnected = () => void reporter.report("media_active");
-    room.on(RoomEvent.LocalTrackPublished, published);
-    room.on(RoomEvent.TrackSubscribed, subscribed);
-    room.on(RoomEvent.Reconnecting, reconnecting);
-    room.on(RoomEvent.Reconnected, reconnected);
-    return () => {
-      room.off(RoomEvent.LocalTrackPublished, published);
-      room.off(RoomEvent.TrackSubscribed, subscribed);
-      room.off(RoomEvent.Reconnecting, reconnecting);
-      room.off(RoomEvent.Reconnected, reconnected);
-    };
-  }, [room, reporter]);
+  useEffect(() => bindCallLifecycleRoom(room, reporter), [room, reporter]);
   return null;
 }
 
@@ -480,18 +459,13 @@ export function ActiveCall() {
   }, [activeID]);
   // T028: one reporter per reservation; leaving (any way) is reported once.
   const reporter = useMemo(() => callReporterFor(w.company, w.call), [w.company, w.call]);
-  const live = useRef<CallReporter | undefined>(undefined);
+  const lifetime = useRef(createCallReporterLifetime()).current;
   useEffect(() => {
-    live.current = reporter;
-    // Deferred so a remount with the same reporter does not read as a leave;
-    // a call cleared elsewhere (sign-out, company switch) reports app_closed.
-    return () => {
-      live.current = undefined;
-      setTimeout(() => {
-        if (live.current !== reporter) void reporter?.report("left", "app_closed");
-      }, 0);
-    };
-  }, [reporter]);
+    lifetime.mount(reporter);
+    // A call cleared elsewhere (sign-out, company switch) reports app_closed;
+    // the shared lifetime defers it so a remount is not a leave.
+    return () => lifetime.unmount(reporter);
+  }, [lifetime, reporter]);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";

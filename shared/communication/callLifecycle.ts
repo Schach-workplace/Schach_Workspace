@@ -74,13 +74,31 @@ export interface CallReportBody extends CallReservation {
   reason: ParticipantReportReason;
 }
 
+/** Transport hints for one report (web: fetch keepalive on tab close). */
+export interface CallReportOptions {
+  keepalive?: boolean;
+}
+
 export interface CallReporter {
-  report(event: ParticipantReportEvent, reason?: ParticipantReportReason): Promise<void>;
+  /**
+   * Queues one report. With `immediate`, the report is sent at once with
+   * `keepalive` instead of after the reports before it (the page is going
+   * away); it still takes the next sequence number.
+   */
+  report(
+    event: ParticipantReportEvent,
+    reason?: ParticipantReportReason,
+    options?: { immediate?: boolean },
+  ): Promise<void>;
   /** Stops reporting without sending anything (the call already ended). */
   stop(): void;
   /** True once the device left or the server said the device lost the call. */
   readonly closed: boolean;
+  /** The last state event sent (not first frames), if any. */
+  readonly state: ParticipantReportEvent | undefined;
 }
+
+export type CallReportSend = (body: CallReportBody, options: CallReportOptions) => Promise<unknown>;
 
 /**
  * Sequenced, de-duplicated participant reports for one reservation. Reports
@@ -93,7 +111,7 @@ export interface CallReporter {
  */
 export function createCallReporter(
   reservation: CallReservation,
-  send: (body: CallReportBody) => Promise<unknown>,
+  send: CallReportSend,
   isGone: (error: unknown) => boolean = () => false,
 ): CallReporter {
   let seq = 0;
@@ -101,14 +119,24 @@ export function createCallReporter(
   let state: ParticipantReportEvent | undefined;
   const firsts = new Set<ParticipantReportEvent>();
   let chain: Promise<void> = Promise.resolve();
+  const deliver = async (body: CallReportBody, options: CallReportOptions) => {
+    try {
+      await send(body, options);
+    } catch (error) {
+      if (isGone(error)) closed = true;
+    }
+  };
   const reporter: CallReporter = {
     get closed() {
       return closed;
     },
+    get state() {
+      return state;
+    },
     stop() {
       closed = true;
     },
-    report(event, reason = "") {
+    report(event, reason = "", options = {}) {
       if (closed) return chain;
       if (event === "first_audio" || event === "first_video") {
         if (firsts.has(event)) return chain;
@@ -120,15 +148,130 @@ export function createCallReporter(
       }
       if (event === "left") closed = true;
       const body: CallReportBody = { ...reservation, seq: ++seq, event, reason };
-      chain = chain.then(async () => {
-        try {
-          await send(body);
-        } catch (error) {
-          if (isGone(error)) closed = true;
-        }
-      });
+      if (options.immediate) return deliver(body, { keepalive: true });
+      chain = chain.then(() => deliver(body, {}));
       return chain;
     },
   };
   return reporter;
+}
+
+/** What a client connection carries about this device's reservation. */
+export interface CallConnectionReservation {
+  call: { id: string };
+  deviceId?: string;
+  participant?: { reservationId?: string };
+}
+
+/**
+ * The reporter for a connection, or undefined when the connection has no
+ * reservation (an older server) or the client cannot send reports.
+ */
+export function callReporterForConnection(
+  connection: CallConnectionReservation | null | undefined,
+  send: ((callId: string, body: CallReportBody, options: CallReportOptions) => Promise<unknown>) | undefined,
+  isGone: (error: unknown) => boolean,
+): CallReporter | undefined {
+  const reservationId = connection?.participant?.reservationId;
+  if (!connection || !send || !connection.deviceId || !reservationId) return undefined;
+  const callId = connection.call.id;
+  return createCallReporter(
+    { deviceId: connection.deviceId, reservationId },
+    (body, options) => send(callId, body, options),
+    isGone,
+  );
+}
+
+/** The LiveKit room event names the lifecycle listens to (RoomEvent values). */
+export const CALL_ROOM_EVENTS = {
+  connected: "connected",
+  localTrackPublished: "localTrackPublished",
+  trackSubscribed: "trackSubscribed",
+  reconnecting: "reconnecting",
+  reconnected: "reconnected",
+} as const;
+
+/** The part of a LiveKit Room the lifecycle needs (web and React Native). */
+export interface CallLifecycleRoom {
+  on(event: string, listener: (...args: any[]) => void): unknown;
+  off(event: string, listener: (...args: any[]) => void): unknown;
+  state?: string;
+}
+
+/**
+ * A device that publishes nothing (listen-only, microphone denied) still
+ * takes part once connected: after this delay without any media report it
+ * reports media_active, so the call can become active and the reservation is
+ * not taken over while the person listens.
+ */
+export const LISTEN_ONLY_MEDIA_MS = 3000;
+
+/**
+ * Wires one LiveKit room to the reporter (shared by web and mobile): local
+ * media published, any remote track subscribed (receiving is taking part),
+ * the first remote audio and video track, reconnects, and the listen-only
+ * fallback after connecting. Signaling is not reported here; the server sees
+ * it at the transport gateway. Returns the function that unbinds.
+ */
+export function bindCallLifecycleRoom(
+  room: CallLifecycleRoom,
+  reporter: CallReporter,
+  listenOnlyMs = LISTEN_ONLY_MEDIA_MS,
+): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const clear = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const connected = () => {
+    clear();
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (reporter.state === undefined || reporter.state === "signaling") void reporter.report("media_active");
+    }, listenOnlyMs);
+  };
+  const published = () => void reporter.report("media_active");
+  const subscribed = (track: { kind?: string } | undefined) => {
+    void reporter.report("media_active");
+    if (track?.kind === "audio") void reporter.report("first_audio");
+    else if (track?.kind === "video") void reporter.report("first_video");
+  };
+  const reconnecting = () => {
+    clear();
+    void reporter.report("reconnecting", "network_lost");
+  };
+  const reconnected = () => void reporter.report("media_active");
+  const listeners: [string, (...args: any[]) => void][] = [
+    [CALL_ROOM_EVENTS.connected, connected],
+    [CALL_ROOM_EVENTS.localTrackPublished, published],
+    [CALL_ROOM_EVENTS.trackSubscribed, subscribed],
+    [CALL_ROOM_EVENTS.reconnecting, reconnecting],
+    [CALL_ROOM_EVENTS.reconnected, reconnected],
+  ];
+  for (const [event, listener] of listeners) room.on(event, listener);
+  if (room.state === "connected") connected();
+  return () => {
+    clear();
+    for (const [event, listener] of listeners) room.off(event, listener);
+  };
+}
+
+/**
+ * Reports a leave when a call view goes away without the person leaving
+ * (company switch, sign-out, navigation): unmount is deferred one tick so a
+ * remount with the same reporter (React StrictMode) is not a leave.
+ */
+export function createCallReporterLifetime() {
+  let current: CallReporter | undefined;
+  return {
+    mount(reporter: CallReporter | undefined) {
+      current = reporter;
+    },
+    unmount(reporter: CallReporter | undefined) {
+      current = undefined;
+      setTimeout(() => {
+        if (current !== reporter) void reporter?.report("left", "app_closed");
+      }, 0);
+    },
+  };
 }
