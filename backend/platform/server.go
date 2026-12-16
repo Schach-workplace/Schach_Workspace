@@ -244,6 +244,13 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
 		return err
 	}
+	// T034: voice room definitions, one per channel (migration 85).
+	if err := db.AutoMigrate(&CommunicationVoiceRoom{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS communication_voice_rooms_channel ON communication_voice_rooms(company_id,conversation_id) WHERE state <> 'deleted'").Error; err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}

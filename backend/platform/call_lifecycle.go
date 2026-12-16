@@ -453,7 +453,8 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 	}
 	if allowEnd && present == 0 && reserved {
 		phase, reason := callPhaseEnded, "last_leave"
-		if call.AnsweredAt == nil {
+		// T034: a session is never "cancelled": nobody was rung.
+		if call.AnsweredAt == nil && !callSession(*call) {
 			phase, reason = callPhaseCancelled, "caller_left"
 		}
 		if callPhaseTransitionAllowed(current, phase) {
@@ -595,8 +596,16 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	if creator {
 		action = "connect_call_joined"
 	}
+	if callSession(*call) {
+		action = "connect_huddle_joined"
+	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, action, map[string]any{"state": previous, "takeover": takeover}, map[string]any{"state": participantAccepted, "deviceId": device.ID}); e != nil {
 		return nil, "", e
+	}
+	if callSession(*call) {
+		// T034: joining a huddle or voice room rings and answers nobody; the
+		// room hears the roster change (call_session_changed, room audience).
+		return &p, eventCallSessionChanged, nil
 	}
 	if creator {
 		return &p, "", nil
@@ -726,7 +735,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		participant = p
 		if kind != "" {
-			return appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID)
+			return appendCallEvent(tx, a, kind, call.ID)
 		}
 		return nil
 	})
@@ -814,10 +823,20 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 			return e
 		}
 		kind, e := settleCallPhase(tx, a, &call, true, "client", now)
-		if e != nil || kind == "" {
+		if e != nil {
 			return e
 		}
-		return appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID)
+		if kind != "" {
+			if e := appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID); e != nil {
+				return e
+			}
+		}
+		// T034: a leave changes a session's roster. The last leave ended it
+		// (call_ended already appended).
+		if callSession(call) && input.Event == "left" && call.State == "active" {
+			return appendCallEvent(tx, a, eventCallSessionChanged, call.ID)
+		}
+		return nil
 	})
 	if e != nil {
 		return e

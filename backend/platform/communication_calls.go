@@ -42,6 +42,14 @@ type CommunicationCall struct {
 	LifecycleVersion int64      `json:"lifecycleVersion" gorm:"not null;default:0"`
 	AnsweredAt       *time.Time `json:"answeredAt,omitempty"`
 	ConnectedAt      *time.Time `json:"connectedAt,omitempty"`
+	// T034 (migration 85): a session rings nobody. Mode "" is a ringing call,
+	// "huddle" an ad-hoc session, "voice_room" one generation of a persistent
+	// voice room (see call_sessions.go). All omitted for ringing calls, so
+	// older clients see the same JSON as before.
+	Mode              string `json:"mode,omitempty" gorm:"size:20;not null;default:''"`
+	VoiceRoomID       string `json:"voiceRoomId,omitempty" gorm:"size:80;not null;default:''"`
+	SessionGeneration int64  `json:"sessionGeneration,omitempty" gorm:"not null;default:0"`
+	ThreadRootID      string `json:"threadRootId,omitempty" gorm:"size:80;not null;default:''"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -169,6 +177,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		canEnd = call.CreatedBy == a.UserID || a.canManage()
+		if callSession(call) {
+			// T034: the first joiner of a huddle or voice room does not own it.
+			canEnd = a.canManage()
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
@@ -181,7 +193,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		participant = p
 		if kind != "" {
-			if e := appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID); e != nil {
+			if e := appendCallEvent(tx, a, kind, call.ID); e != nil {
 				return e
 			}
 		}
@@ -416,6 +428,11 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
+		}
+		// T034: a huddle or voice room session belongs to the room; only its
+		// owners and moderators end it for everyone (others leave it).
+		if callSession(call) && !a.canManage() {
+			return denied()
 		}
 		if call.Version != input.ExpectedVersion || call.State != "active" {
 			return conflict()

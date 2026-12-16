@@ -263,7 +263,9 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 	// call open past the ring window until it signals or goes stale.
 	fresh := "NOT EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND p.user_id<>communication_calls.created_by AND p.state=? AND p.reserved_at>?)"
 	args := append([]any{"active", now.Add(-callRingWindow).Format(time.RFC3339Nano), participantAccepted, now.Add(-callConnectWindow)}, failedArgs...)
-	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+fresh+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	// T034: a huddle or voice room session rings nobody, so it is never
+	// missed: it ends through RunCallParticipantExpiry when nobody is present.
+	if e := s.db.WithContext(ctx).Where("mode='' AND state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+fresh+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -333,6 +335,35 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 	return count, errors.Join(failures...)
 }
 
+// sessionAbandonedSQL is the T034 condition on communication_calls for a
+// session (huddle or voice room) nobody is present in, past the connect window
+// after its creation. Its participant clause is the SQL form of the final T028
+// participantPresent (call_lifecycle.go), clause for clause:
+//   - media_active: no held-back provider leave, or one within the grace;
+//   - admitted: always;
+//   - reconnecting: within the reconnect grace;
+//   - connecting: a client without lifecycle reports, or within the connect window;
+//   - accepted: a device reservation within the connect window.
+//
+// Go's now.Sub(t) < d is t > now-d. TestSessionAbandonedSQLMatchesParticipantPresent
+// keeps the two in step.
+func sessionAbandonedSQL(now time.Time) (string, []any) {
+	present := "EXISTS (SELECT 1 FROM communication_call_participants q WHERE q.call_id=communication_calls.id AND (" +
+		"(q.state=? AND (q.provider_left_at IS NULL OR q.provider_left_at>?)) OR " +
+		"q.state=? OR " +
+		"(q.state=? AND q.updated_at>?) OR " +
+		"(q.state=? AND ((q.report_seq=0 AND q.lifecycle_reports=?) OR q.updated_at>?)) OR " +
+		"(q.state=? AND q.device_id<>'' AND q.reserved_at IS NOT NULL AND q.reserved_at>?)))"
+	return "(mode<>'' AND created_at<? AND NOT " + present + ")", []any{
+		now.Add(-callConnectWindow).Format(time.RFC3339Nano),
+		participantMediaActive, now.Add(-callReconnectGrace),
+		participantAdmitted,
+		participantReconnecting, now.Add(-callReconnectGrace),
+		participantConnecting, false, now.Add(-callConnectWindow),
+		participantAccepted, now.Add(-callConnectWindow),
+	}
+}
+
 // RunCallParticipantExpiry ends participations that stopped progressing
 // (T028.04): a device reconnecting for longer than callReconnectGrace is
 // marked left (reconnect_timeout), and a reporting device stuck connecting
@@ -349,10 +380,13 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 	now = now.UTC()
 	failed, failedArgs := jobFailureFilter(jobParticipantExpiry, "communication_calls", now)
 	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND (p.report_seq>0 OR p.lifecycle_reports=?) AND p.updated_at<?) OR (p.state IN ? AND p.provider_left_at<?)))"
-	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow),
-		[]string{participantMediaActive, participantConnecting}, now.Add(-callReconnectGrace)}, failedArgs...)
+	abandoned, abandonedArgs := sessionAbandonedSQL(now)
+	args := append([]any{"active",
+		participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow),
+		[]string{participantMediaActive, participantConnecting}, now.Add(-callReconnectGrace)}, abandonedArgs...)
+	args = append(args, failedArgs...)
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND "+expired+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state=? AND ("+expired+" OR "+abandoned+") AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -382,6 +416,10 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 			for i := range participants {
 				// Re-evaluated under the locks: a report since the scan wins.
 				reason := participantExpiry(participants[i], now)
+				if reason == "" && callSession(call) && participants[i].State == participantAccepted && !participantPresent(participants[i], now) {
+					// T034: a session joiner whose device never connected.
+					reason = "connect_timeout"
+				}
 				if reason == "" {
 					continue
 				}
@@ -393,10 +431,27 @@ func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (i
 					moved++
 				}
 			}
+			scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
+			if callSession(call) {
+				// T034: the session ends once nobody is present (the grace
+				// above has passed); otherwise its roster changed.
+				ended, e := settleSession(tx, scope, &call, "worker", now)
+				if e != nil {
+					return e
+				}
+				if ended && moved == 0 {
+					moved = 1
+				}
+				if ended || moved == 0 {
+					return nil
+				}
+				if e := appendCallEvent(tx, scope, eventCallSessionChanged, call.ID); e != nil {
+					return e
+				}
+			}
 			if moved == 0 {
 				return nil
 			}
-			scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
 			kind, e := settleCallPhase(tx, scope, &call, true, "worker", now)
 			if e != nil || kind == "" {
 				return e
@@ -445,7 +500,8 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 	grace := s.callEmptyGrace()
 	failed, failedArgs := jobFailureFilter(jobCallOccupancy, "communication_calls", now)
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callOccupancyInterval)}, failedArgs...)...).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
+	// T034: a session counts once anybody joined (its starter is not a caller).
+	if e := s.db.WithContext(ctx).Where("state=? AND (occupancy_checked_at IS NULL OR occupancy_checked_at<=?) AND EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND (g.user_id<>communication_calls.created_by OR communication_calls.mode<>'') AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callOccupancyInterval)}, failedArgs...)...).Order("created_at,id").Limit(50).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0

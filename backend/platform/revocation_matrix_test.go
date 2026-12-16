@@ -171,6 +171,10 @@ type matrixFixture struct {
 	blocked      bool
 	transitioned time.Time
 	latency      map[string]time.Duration
+	// T034: a huddle the poster started in the target, joined by the actor.
+	huddle, huddleGrant string
+	huddleIdentity      string
+	huddleClaims        liveKitClaims
 }
 
 const matrixWord = "zirconledger"
@@ -286,6 +290,19 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// which the actor manages (POST /invite, same check as PATCH).
 	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
+	// T034: the poster starts a huddle (it rings nobody) and the actor joins
+	// it on the same device; its grant must follow the call_grant rule.
+	f.huddle = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/huddle", map[string]any{}, f.posterC)["call"].(map[string]any)["id"].(string)
+	huddleToken := financeOK(t, s, "POST", root+"/calls/"+f.huddle+"/token", map[string]any{"deviceId": f.device, "lifecycleReports": true}, f.actorC)["token"].(string)
+	if f.huddleClaims, e = parseCallToken(huddleToken, testLiveKitSecret, testLiveKitKey); e != nil {
+		t.Fatal(e)
+	}
+	f.huddleIdentity = f.huddleClaims.Subject
+	var huddleGrant CommunicationCallGrant
+	if e := s.db.First(&huddleGrant, "call_id=? AND user_id=? AND active=?", f.huddle, f.actor, true).Error; e != nil {
+		t.Fatal(e)
+	}
+	f.huddleGrant = huddleGrant.ID
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -649,6 +666,36 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T034: the actor's huddle grant is a call grant like any other: it
+	// authorizes exactly when call_grant does, and a denied one is evicted
+	// (deactivated, participant left, RemoveParticipant issued).
+	{"huddle_grant", func(f *matrixFixture) string {
+		if e := f.s.authorizeCallGrant(f.t.Context(), f.huddleClaims, f.cid, f.huddle, false); e == nil {
+			return probeAllow
+		}
+		if _, e := f.s.RunCallRevocations(f.t.Context()); e != nil {
+			f.t.Errorf("call revocation sweep: %v", e)
+		}
+		var grant CommunicationCallGrant
+		if e := f.s.db.First(&grant, "id=?", f.huddleGrant).Error; e != nil || grant.Active {
+			f.t.Errorf("denied huddle grant still active: %v %v", grant.Active, e)
+		}
+		var p CommunicationCallParticipant
+		if e := f.s.db.First(&p, "call_id=? AND user_id=?", f.huddle, f.actor).Error; e == nil && in(p.State, liveParticipantStates...) {
+			var call CommunicationCall
+			f.s.db.First(&call, "id=?", f.huddle)
+			if call.State == "active" {
+				f.t.Errorf("denied huddle participant still %s", p.State)
+			}
+		}
+		if _, e := f.s.RunCallCleanup(f.t.Context()); e != nil {
+			f.t.Errorf("call cleanup: %v", e)
+		}
+		if _, ok := f.lk.removedAt(f.huddleIdentity); !ok {
+			f.t.Errorf("RemoveParticipant not issued for the denied huddle grant")
+		}
+		return probeDeny
+	}},
 	{"rest_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", nil, f.actorC)
 		return verdict(st == 200 && matrixMessagesContain(b, f.secretID))
@@ -857,6 +904,37 @@ var matrixSurfaces = []matrixSurface{
 		}
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.ownMeeting+"/invite", map[string]any{"expectedVersion": m.Version, "inviteeIds": []string{f.peer}}, f.actorC)
 		return verdict(st == 200)
+	}},
+	// T034: the room's huddle roster and occupied badge (GET .../huddle) are
+	// shown exactly to readers of the room's current content: a member, or a
+	// reader of a fully public channel. A deny is an access answer that names
+	// no session.
+	{"huddle_roster", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/huddle", nil, f.actorC)
+		if _, shown := b["canJoin"]; st == 200 && shown {
+			return probeAllow
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") || b["session"] != nil || strings.Contains(w.Body.String(), f.huddle) {
+			f.t.Errorf("huddle roster denied by %d with a body that names the session: %s", st, w.Body.String())
+		}
+		return probeDeny
+	}},
+	// T034: joining the room's huddle (POST .../huddle, then the T028 token)
+	// follows exactly the call_join rule. A deny is an access answer.
+	{"huddle_join", func(f *matrixFixture) string {
+		root := "/api/companies/" + f.cid
+		st, b, w := req(f.t, f.s, "POST", root+"/conversations/"+f.target+"/huddle", map[string]any{}, f.actorC)
+		if st == 200 {
+			id := b["call"].(map[string]any)["id"].(string)
+			st, b, w = req(f.t, f.s, "POST", root+"/calls/"+id+"/token", map[string]any{"deviceId": f.device, "lifecycleReports": true}, f.actorC)
+			if st == 200 && b["token"] != nil && b["token"] != "" {
+				return probeAllow
+			}
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") {
+			f.t.Errorf("huddle_join denied by %d, not by access: %s", st, w.Body.String())
+		}
+		return probeDeny
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
@@ -1363,6 +1441,13 @@ func TestRevocationMatrix(t *testing.T) {
 				// is valid and the room notifies it) and the actor may take
 				// part in calls in the room.
 				allowed["call_push"] = allowed["push"] && allowed["call_join"]
+				// T034: a huddle grant is a call grant; joining a huddle is
+				// joining a call; the roster follows the room's current
+				// readers (the receipts rule: a current member, or a reader of
+				// a fully public channel).
+				allowed["huddle_grant"] = allowed["call_grant"]
+				allowed["huddle_join"] = allowed["call_join"]
+				allowed["huddle_roster"] = allowed["receipts"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

@@ -48,6 +48,9 @@ var OnlineIndexes = []OnlineIndex{
 	// backfill walk (platform/communication_threads_backfill.go), summaries
 	// of threads it has not reached yet, and per-thread unread counts.
 	{78, "communication_message_thread_replies", "ON messages (company_id, conversation_id, reply_to_id, sequence) WHERE reply_to_id <> ''", "conversations", "layout"},
+	// T034 huddles and voice rooms (migration 85): the active session of a
+	// room, looked up under the room row lock by every join (call_sessions.go).
+	{85, "communication_calls_active_session", "ON communication_calls (company_id, conversation_id) WHERE state = 'active' AND mode <> ''", "communication_calls", "mode"},
 }
 
 // OnlineConstraint is a constraint a versioned migration adds NOT VALID, so
@@ -79,6 +82,9 @@ var OnlineConstraints = []OnlineConstraint{
 	// T030 native call delivery (migration 84): the call_delivery capability
 	// check on the existing devices table.
 	{84, "communication_devices", "communication_devices_call_delivery_check"},
+	// T034 huddles and voice rooms (migration 85): the session mode check on
+	// the existing calls table ('', huddle, voice_room).
+	{85, "communication_calls", "communication_calls_mode_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

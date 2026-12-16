@@ -162,6 +162,7 @@ import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
+const HuddleCard = lazy(() => import('./Huddle'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | 'threads' | 'scheduled' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
@@ -1365,6 +1366,8 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
+                        companyId={workspace.companyId}
+                        nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
                         report={(id, body, options) =>
                           communicationRequest(
                             workspace.companyId,
@@ -1378,6 +1381,21 @@ function ConnectView({
                     </Suspense>
                   </CollapsibleContent>
                 </Collapsible>
+              ) : conversation && !conversation.archived ? (
+                // T034: readers who may not call here (an announcement
+                // channel) still see the voice room and who is in it.
+                <Suspense fallback={<span />}>
+                  <HuddleCard
+                    key={chat.selected}
+                    conversation={chat.selected}
+                    companyId={workspace.companyId}
+                    revision={chat.callRevision}
+                    command={chat.command}
+                    nameOf={(id) => data.people.find((person) => person.id === id)?.name ?? ''}
+                    userId={data.me.id}
+                    canAct={false}
+                  />
+                </Suspense>
               ) : (
                 <span />
               )}
