@@ -232,7 +232,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       if (!alive.current) return;
       if (e instanceof ApiError && e.code === 'answered_elsewhere') {
         settle(invitation, `The call from ${invitation.callerName} was answered on another device.`);
-      } else if (e instanceof ApiError && GONE.includes(e.status)) {
+      } else if (e instanceof ApiError && GONE.includes(e.status) && e.code !== 'call_full') {
+        // A full call (T041.03) is still on: it keeps ringing and says why.
         settle(invitation, `The call from ${invitation.callerName} is no longer available.`);
       } else {
         setFailure({

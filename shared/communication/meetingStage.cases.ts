@@ -158,7 +158,9 @@ export function registerMeetingStageCases(
     let state = speakers.nextSpeakers(speakers.initialSpeakers, ["a"], 0);
     expect(state.active).toBe("a");
     // Talking over the speaker, a pause and a cough change nothing.
+    state = speakers.nextSpeakers(state, ["b", "a"], 10_000 - wait);
     state = speakers.nextSpeakers(state, ["b", "a"], 10_000);
+    expect(state.active).toBe("a");
     state = speakers.nextSpeakers(state, [], 10_100);
     state = speakers.nextSpeakers(state, ["b"], 10_200);
     state = speakers.nextSpeakers(state, [], 10_600);

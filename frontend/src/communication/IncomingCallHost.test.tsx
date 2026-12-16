@@ -458,6 +458,20 @@ it('stops ringing without joining when another device of the person answered fir
   );
 });
 
+it('says the call is full and lets the person try again when a seat frees (T041.03)', async () => {
+  incoming = [invitation];
+  const full = 'This call is full (25 people). You can join when someone leaves.';
+  answer = async () => {
+    throw new ApiError(full, 409, 'call_full');
+  };
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  expect(await screen.findByText(full)).toBeTruthy();
+  expect(calls('/token')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Answer voice call' })).toBeTruthy();
+});
+
 it('clears a late invitation the caller already cancelled without opening a call', async () => {
   incoming = [invitation];
   token = async () => {
