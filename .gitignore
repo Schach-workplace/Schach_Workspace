@@ -51,3 +51,7 @@ verification/**/logs/
 
 # Local TypeScript incremental compiler cache.
 *.tsbuildinfo
+
+# T055 rehearsal output (dumps, media copies, binaries)
+backend/.rehearsal-out/
+backend/.rehearsal-build/
