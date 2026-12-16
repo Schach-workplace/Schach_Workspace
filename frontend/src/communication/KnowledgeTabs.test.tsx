@@ -292,3 +292,83 @@ it('opens a linked board only when the reader can open its conversation', async 
   expect(onOpenBoard).toHaveBeenCalledWith({ conversationId: 'room-a', boardId: 'brd_1' });
   expect(within(screen.getByRole('group', { name: 'Linked board export' })).getByText("You don't have access to this board, or it is no longer available.")).toBeTruthy();
 });
+
+it('never writes an untouched draft over another edit and refuses a typed one based on the focus-time version', async () => {
+  const server = fakeBoardServer('board');
+  server.apply('bob', 'b0', [{ op: 'set', id: 's1', kind: 'sticky', baseVersion: 0, data: { text: 'first', x: 1, y: 1 } }]);
+  mockApi((method, path) => (path.includes('/exports') ? { status: 200, body: { exports: [] } } : undefined), server);
+  renderTabs({ initialBoardId: 'brd_1' });
+  fireEvent.keyDown(await screen.findByRole('button', { name: 'Sticky note: first' }), { key: 'Enter' });
+  const text = screen.getByLabelText('Text') as HTMLTextAreaElement;
+  fireEvent.focus(text);
+  // Bob changes the text while Alice's field is focused; her poll brings it in.
+  server.apply('bob', 'b1', [{ op: 'set', id: 's1', baseVersion: 1, data: { text: "bob's text" } }]);
+  await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+  await screen.findByRole('button', { name: "Sticky note: bob's text" });
+  expect(text.value).toBe('first');
+  // Leaving the field without typing sends nothing and shows Bob's text.
+  fireEvent.blur(text);
+  await act(async () => new Promise((r) => setTimeout(r, 20)));
+  expect(requests.filter((r) => r.method === 'POST' && r.path.endsWith('/ops'))).toHaveLength(0);
+  expect(text.value).toBe("bob's text");
+  expect(server.state()[0].data.text).toBe("bob's text");
+  // Alice focuses again (version 2), Bob edits again, Alice types and leaves.
+  fireEvent.focus(text);
+  server.apply('bob', 'b2', [{ op: 'set', id: 's1', baseVersion: 2, data: { text: 'bob again' } }]);
+  fireEvent.change(text, { target: { value: "alice's text" } });
+  fireEvent.blur(text);
+  expect(await screen.findByText(/Someone else changed this while you were editing it/)).toBeTruthy();
+  const ops = requests.filter((r) => r.method === 'POST' && r.path.endsWith('/ops'));
+  expect(ops[0].body.ops).toEqual([{ op: 'set', id: 's1', baseVersion: 2, data: { text: "alice's text" } }]);
+  expect(server.state()[0].data.text).toBe('bob again');
+  // "Use my version" is the explicit overwrite.
+  fireEvent.click(screen.getByRole('button', { name: 'Use my version' }));
+  await waitFor(() => expect(server.state()[0].data.text).toBe("alice's text"));
+});
+
+it('commits a pending draft when the editor unmounts', async () => {
+  const server = fakeBoardServer('notes');
+  server.apply('bob', 'b0', [{ op: 'set', id: 'b1', kind: 'block', baseVersion: 0, data: { order: 'i', style: 'p', text: '' } }]);
+  mockApi((method, path) => (path.includes('/exports') ? { status: 200, body: { exports: [] } } : undefined), server);
+  const view = renderTabs({ initialBoardId: 'brd_1' });
+  const block = await screen.findByRole('textbox', { name: 'Block 1 text' });
+  fireEvent.focus(block);
+  fireEvent.change(block, { target: { value: 'typed just before closing' } });
+  view.unmount();
+  await waitFor(() => expect(server.state()[0].data.text).toBe('typed just before closing'));
+});
+
+it('deletes a board and an export the reader may delete', async () => {
+  const server = fakeBoardServer('board');
+  const deleted: string[] = [];
+  mockApi((method, path) => {
+    if (method === 'DELETE') {
+      deleted.push(path);
+      return { status: 200, body: { id: 'x' } };
+    }
+    if (method === 'GET' && path === '/conversations/room-a/boards/brd_1/exports')
+      return {
+        status: 200,
+        body: {
+          exports: [
+            { id: 'ex1', boardId: 'brd_1', conversationId: 'room-a', format: 'json', revision: 0, createdBy: 'u1', createdAt: '', fileName: 'mine.json', size: 1, sha256: 'x', mimeType: 'application/json', state: 'clean', expiresAt: '' },
+            { id: 'ex2', boardId: 'brd_1', conversationId: 'room-a', format: 'json', revision: 0, createdBy: 'u2', createdAt: '', fileName: 'theirs.json', size: 1, sha256: 'x', mimeType: 'application/json', state: 'clean', expiresAt: '' },
+          ],
+        },
+      };
+    if (method === 'GET' && path === '/conversations/room-a/boards') return { status: 200, body: { boards: [], permissions: { edit: true, export: true } } };
+    return undefined;
+  }, server);
+  vi.stubGlobal('confirm', () => true);
+  renderTabs({ initialBoardId: 'brd_1' });
+  await screen.findByRole('link', { name: 'Download mine.json' });
+  // Only one's own export (no manager right) offers delete.
+  expect(screen.queryByRole('button', { name: 'Delete theirs.json' })).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete mine.json' })));
+  await waitFor(() => expect(screen.queryByRole('link', { name: 'Download mine.json' })).toBeNull());
+  expect(deleted).toEqual(['/conversations/room-a/boards/brd_1/exports/ex1']);
+  // The creator deletes the board and returns to the list.
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete this board' })));
+  expect(await screen.findByText('No boards or notes yet.')).toBeTruthy();
+  expect(deleted[1]).toBe('/conversations/room-a/boards/brd_1');
+});

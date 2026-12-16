@@ -27,18 +27,23 @@ import {
   BOARD_ELEMENT_LABELS,
   BOARD_LIMITS,
   BOARD_LINK_DENIED_TEXT,
-  appendOrder,
+  DraftField,
   boardExportDownloadPath,
+  boardExportPath,
   boardExportsPath,
+  boardPath,
+  canDeleteBoard,
+  canDeleteExport,
+  draftGuard,
   boardRefusalText,
   boardReplicas,
   boardTitleProblem,
   boardsPath,
   newBoardKey,
   newElementId,
-  orderBetween,
   type Board,
   type BoardElement,
+  type BoardElementData,
   type BoardElementKind,
   type BoardExport,
   type BoardKind,
@@ -126,40 +131,62 @@ function useLive() {
   return live;
 }
 
-/** A local draft committed on blur and after a pause in typing. */
-function useDraft(value: string, commit: (next: string) => void, delay = 800) {
+/**
+ * A local draft committed on blur, after a pause in typing and on unmount
+ * (shared DraftField): only a draft that differs from what the field showed
+ * when editing began is committed, with the element version from then, so
+ * focusing and leaving a field never writes a stale copy over someone
+ * else's change.
+ */
+function useDraft(
+  value: string,
+  version: number,
+  commit: (next: string, focus: { value: string; version: number }) => void,
+  delay = 800,
+) {
+  const field = useRef<DraftField | null>(null);
+  if (!field.current) field.current = new DraftField(value, version);
   const [draft, setDraft] = useState(value);
-  const focused = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const latest = useRef({ draft: value, value, commit });
-  latest.current = { draft, value, commit };
+  const latest = useRef(commit);
+  latest.current = commit;
   useEffect(() => {
-    // Someone else's change shows unless the reader is typing here.
-    if (!focused.current) setDraft(value);
-  }, [value]);
-  const flush = useCallback(() => {
-    clearTimeout(timer.current);
-    const { draft: d, value: v, commit: c } = latest.current;
-    if (d !== v) c(d);
+    // Someone else's change shows unless the reader is editing here.
+    setDraft(field.current!.sync(value, version));
+  }, [value, version]);
+  const run = useCallback((c: ReturnType<DraftField["end"]>) => {
+    if (c) latest.current(c.value, c.focus);
   }, []);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      // Unmounting (the item was deselected, the sheet closed) commits the
+      // pending edit instead of dropping it.
+      clearTimeout(timer.current);
+      run(field.current!.end());
+    },
+    [run],
+  );
   return {
     value: draft,
-    onFocus: () => {
-      focused.current = true;
-    },
+    onFocus: () => field.current!.begin(),
     onBlur: () => {
-      focused.current = false;
-      flush();
+      clearTimeout(timer.current);
+      run(field.current!.end());
+      setDraft(field.current!.draft);
     },
     onChangeText: (next: string) => {
+      field.current!.edit(next);
       setDraft(next);
-      latest.current.draft = next;
       clearTimeout(timer.current);
-      timer.current = setTimeout(flush, delay);
+      timer.current = setTimeout(() => {
+        run(field.current!.pause());
+        setDraft(field.current!.draft);
+      }, delay);
     },
   };
 }
+
+const showText = (d: BoardElementData) => d.text ?? "";
 
 function Notice({ error, notice }: { error?: string; notice?: string }) {
   return (
@@ -598,12 +625,36 @@ function BoardEditor({
   const denied = replica.state === "denied";
   const editable = replica.loaded && replica.permissions.edit && !denied;
   const error = localError || replica.error;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  async function deleteBoard() {
+    if (deleting) return;
+    setDeleting(true);
+    const r = await transport("DELETE", boardPath(conversationId, boardId));
+    setDeleting(false);
+    setConfirmDelete(false);
+    if (r.status === 200) {
+      replica.reset();
+      onBack();
+    } else {
+      setLocalError(refusal(r, "The board could not be deleted. Check the connection and try again."));
+    }
+  }
+  const deletable = !denied && !!board && canDeleteBoard(board, replica.permissions, userId);
   return (
     <Box style={styles.stack} accessibilityLabel={board ? board.title : "Board"}>
       <Box style={styles.row}>
         <Action title="All boards" onPress={onBack} />
         {!denied && <Action title="Share link" accessibilityLabel="Share link to this board" onPress={() => void shareLink()} />}
+        {deletable && !confirmDelete && <Action title="Delete" accessibilityLabel="Delete this board" onPress={() => setConfirmDelete(true)} />}
       </Box>
+      {deletable && confirmDelete && (
+        <Box style={styles.row} accessibilityLabel="Confirm board deletion">
+          <Text style={ui.subtitle}>Delete it for everyone in this conversation? Its exports are deleted too.</Text>
+          <Action title={deleting ? "Deleting…" : "Delete board"} accessibilityLabel="Confirm delete board" disabled={deleting} onPress={() => void deleteBoard()} />
+          <Action title="Cancel" accessibilityLabel="Cancel delete" onPress={() => setConfirmDelete(false)} />
+        </Box>
+      )}
       <Text accessibilityRole="header" style={ui.title}>
         {board?.title ?? "Board"}
       </Text>
@@ -611,6 +662,12 @@ function BoardEditor({
         {[board ? (board.kind === "notes" ? "Notes" : "Whiteboard") : "", syncText(replica)].filter(Boolean).join(" · ")}
       </Text>
       <Notice error={error} notice={notice} />
+      {replica.conflict && !localError && (
+        <Box style={styles.row} accessibilityLabel="Resolve the conflicting edit">
+          {!replica.conflict.deleted && <Action title="Use my version" onPress={() => change(() => replica.keepMine())} />}
+          <Action title={replica.conflict.deleted ? "OK" : "Keep theirs"} onPress={() => replica.dismissConflict()} />
+        </Box>
+      )}
       {replica.loaded && !editable && !denied && (
         <Text style={styles.readOnly} accessibilityRole="text">
           Read-only: you can view this board but not change it.
@@ -624,6 +681,7 @@ function BoardEditor({
             <BoardItems replica={replica} editable={editable} change={change} />
           )}
           <BoardExports
+            userId={userId}
             replica={replica}
             transport={transport}
             companyId={companyId}
@@ -678,11 +736,7 @@ function BoardItems({ replica, editable, change }: { replica: BoardReplica; edit
     const id = newElementId();
     if (
       change(() =>
-        replica.set(
-          id,
-          { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: "", color: size.color, order: appendOrder(replica.view()) },
-          kind,
-        ),
+        replica.insert(id, kind, { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: "", color: size.color }),
       )
     )
       setSelected(id);
@@ -737,7 +791,9 @@ function ElementInspector({
   onDeleted: () => void;
 }) {
   const label = BOARD_ELEMENT_LABELS[element.kind].toLowerCase();
-  const text = useDraft(element.data.text ?? "", (next) => change(() => replica.set(element.id, { text: next })));
+  const text = useDraft(showText(element.data), element.version, (next, focus) =>
+    change(() => replica.commitDraft(element.id, { text: next }, draftGuard({ value: next, focus }, showText))),
+  );
   const color = element.data.color ?? "";
   const colors_: string[] = [...BOARD_COLORS];
   if (color && !colors_.includes(color)) colors_.push(color);
@@ -791,16 +847,8 @@ function ElementInspector({
 function NotesBlocks({ replica, editable, change }: { replica: BoardReplica; editable: boolean; change: Change }) {
   const blocks = replica.view().filter((e) => e.kind === "block");
   function insertAfter(index: number) {
-    const before = index >= 0 ? blocks[index]?.data.order : undefined;
-    const after = blocks[index + 1]?.data.order;
-    let order: string;
-    try {
-      order = index < 0 || !after ? appendOrder(replica.view()) : orderBetween(before, after);
-    } catch {
-      // Equal keys of concurrent inserts: place it after the earlier one.
-      order = orderBetween(before);
-    }
-    change(() => replica.set(newElementId(), { order, style: "p", text: "" }, "block"));
+    // Ties of concurrent inserts and long keys are respaced (orderAt).
+    change(() => replica.insert(newElementId(), "block", { style: "p", text: "" }, index < 0 ? Number.POSITIVE_INFINITY : index + 1));
   }
   let number = 0;
   return (
@@ -857,7 +905,12 @@ function BlockEditor({
   const n = index + 1;
   const style = block.data.style ?? "p";
   const [picking, setPicking] = useState(false);
-  const text = useDraft(block.data.text ?? "", (next) => change(() => replica.set(block.id, { text: next })), 600);
+  const text = useDraft(
+    showText(block.data),
+    block.version,
+    (next, focus) => change(() => replica.commitDraft(block.id, { text: next }, draftGuard({ value: next, focus }, showText))),
+    600,
+  );
   return (
     <Box style={styles.card}>
       <Box style={styles.row}>
@@ -915,6 +968,7 @@ function BlockEditor({
 // --- Exports -----------------------------------------------------------------------------
 
 function BoardExports({
+  userId,
   replica,
   transport,
   companyId,
@@ -924,6 +978,7 @@ function BoardExports({
   download,
   share,
 }: {
+  userId: string;
   replica: BoardReplica;
   transport: BoardTransport;
   companyId: string;
@@ -971,6 +1026,18 @@ function BoardExports({
     } finally {
       if (live.current) setOpening("");
     }
+  }
+  const [confirming, setConfirming] = useState("");
+  async function remove(x: BoardExport) {
+    if (busy) return;
+    setBusy("delete");
+    setError("");
+    const r = await transport("DELETE", boardExportPath(conversationId, boardId, x.id));
+    if (!live.current) return;
+    setBusy("");
+    setConfirming("");
+    if (r.status === 200 || r.status === 404) setExports((prev) => prev.filter((e) => e.id !== x.id));
+    else setError(refusal(r, "The export could not be deleted. Check the connection and try again."));
   }
   async function shareLink(x: BoardExport) {
     const link = knowledgeLink(origin, companyId, { kind: "export", conversationId, boardId, exportId: x.id });
@@ -1021,6 +1088,15 @@ function BoardExports({
               />
             )}
             <Action title="Share link" accessibilityLabel={`Share link to ${x.fileName}`} onPress={() => void shareLink(x)} />
+            {canDeleteExport(x, replica.permissions, userId) &&
+              (confirming === x.id ? (
+                <>
+                  <Action title="Confirm delete" accessibilityLabel={`Confirm delete ${x.fileName}`} disabled={!!busy} onPress={() => void remove(x)} />
+                  <Action title="Cancel" accessibilityLabel="Cancel delete" onPress={() => setConfirming("")} />
+                </>
+              ) : (
+                <Action title="Delete" accessibilityLabel={`Delete ${x.fileName}`} disabled={!!busy} onPress={() => setConfirming(x.id)} />
+              ))}
           </Box>
         </Box>
       ))}

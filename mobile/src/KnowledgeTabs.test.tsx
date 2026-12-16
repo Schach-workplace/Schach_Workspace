@@ -432,3 +432,83 @@ it("resolves linked file cards with the reader's own access and gates board link
   expect(text()).toContain(BOARD_LINK_DENIED_TEXT);
   expect(button("Open board")).toBeUndefined();
 });
+
+const inputValue = (label: string) => (host.querySelector(`input[aria-label="${label}"]`) as HTMLInputElement | null)?.value;
+async function foreground() {
+  await act(async () => {
+    for (const fn of env.appState.listeners) fn("active");
+  });
+}
+
+it("never writes an untouched draft over another edit and refuses a typed one based on the focus-time version", async () => {
+  const server = fakeBoardServer("board");
+  server.apply("bob", "b0", [{ op: "set", id: "s1", kind: "sticky", baseVersion: 0, data: { text: "first", x: 1, y: 1 } }]);
+  env.server = server;
+  env.route = (_m, path) => (path.endsWith("/exports") ? { status: 200, body: { exports: [] } } : undefined);
+  await mount(tabs({ initialBoardId: "brd_1" }));
+  await waitFor(() => expect(button("Sticky note: first")).toBeTruthy());
+  await press("Sticky note: first");
+  await act(async () => env.inputs.get("Text")!.onFocus!());
+  // Bob changes the text while Alice's field is focused; her poll brings it in.
+  server.apply("bob", "b1", [{ op: "set", id: "s1", baseVersion: 1, data: { text: "bob's text" } }]);
+  await foreground();
+  await waitFor(() => expect(button("Sticky note: bob's text")).toBeTruthy());
+  expect(inputValue("Text")).toBe("first");
+  // Leaving the field without typing sends nothing and shows Bob's text.
+  await act(async () => env.inputs.get("Text")!.onBlur!());
+  await act(async () => new Promise((r) => setTimeout(r, 30)));
+  expect(posts("/ops")).toHaveLength(0);
+  expect(inputValue("Text")).toBe("bob's text");
+  // Alice focuses again (version 2), Bob edits again, Alice types and leaves.
+  await act(async () => env.inputs.get("Text")!.onFocus!());
+  server.apply("bob", "b2", [{ op: "set", id: "s1", baseVersion: 2, data: { text: "bob again" } }]);
+  await act(async () => env.inputs.get("Text")!.onChangeText!("alice's text"));
+  await act(async () => env.inputs.get("Text")!.onBlur!());
+  await waitFor(() => expect(text()).toContain("Someone else changed this while you were editing it"));
+  expect(posts("/ops")[0].body.ops).toEqual([{ op: "set", id: "s1", baseVersion: 2, data: { text: "alice's text" } }]);
+  expect(server.state()[0].data.text).toBe("bob again");
+  await press("Use my version");
+  await waitFor(() => expect(server.state()[0].data.text).toBe("alice's text"));
+});
+
+it("commits a pending draft when the sheet unmounts", async () => {
+  const server = fakeBoardServer("notes");
+  server.apply("bob", "b0", [{ op: "set", id: "b1", kind: "block", baseVersion: 0, data: { order: "i", style: "p", text: "" } }]);
+  env.server = server;
+  env.route = (_m, path) => (path.endsWith("/exports") ? { status: 200, body: { exports: [] } } : undefined);
+  await mount(tabs({ initialBoardId: "brd_1" }));
+  await waitFor(() => expect(env.inputs.get("Block 1 text")).toBeTruthy());
+  await act(async () => env.inputs.get("Block 1 text")!.onFocus!());
+  await act(async () => env.inputs.get("Block 1 text")!.onChangeText!("typed just before closing"));
+  act(() => root!.unmount());
+  root = null;
+  await waitFor(() => expect(server.state()[0].data.text).toBe("typed just before closing"));
+});
+
+it("deletes a board and an export the reader may delete, after a confirmation", async () => {
+  const server = fakeBoardServer("board");
+  env.server = server;
+  const deleted: string[] = [];
+  const x = (id: string, createdBy: string, fileName: string) => ({ id, boardId: "brd_1", conversationId: "room-a", format: "json", revision: 0, createdBy, createdAt: "", fileName, size: 1, sha256: "x", mimeType: "application/json", state: "clean", expiresAt: "" });
+  env.route = (method, path) => {
+    if (method === "DELETE") {
+      deleted.push(path);
+      return { status: 200, body: { id: "x" } };
+    }
+    if (method === "GET" && path.endsWith("/exports")) return { status: 200, body: { exports: [x("ex1", "u1", "mine.json"), x("ex2", "u2", "theirs.json")] } };
+    if (method === "GET" && path === "/conversations/room-a/boards") return { status: 200, body: { boards: [], permissions: { edit: true, export: true } } };
+    return undefined;
+  };
+  await mount(tabs({ initialBoardId: "brd_1" }));
+  await waitFor(() => expect(button("Delete mine.json")).toBeTruthy());
+  expect(button("Delete theirs.json")).toBeUndefined();
+  await press("Delete mine.json");
+  expect(deleted).toEqual([]);
+  await press("Confirm delete mine.json");
+  await waitFor(() => expect(button("Open mine.json")).toBeUndefined());
+  expect(deleted).toEqual(["/conversations/room-a/boards/brd_1/exports/ex1"]);
+  await press("Delete this board");
+  await press("Confirm delete board");
+  await waitFor(() => expect(text()).toContain("No boards or notes yet."));
+  expect(deleted[1]).toBe("/conversations/room-a/boards/brd_1");
+});

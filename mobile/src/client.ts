@@ -310,7 +310,7 @@ export class NativeClient {
    */
   async requestKnowledge(
     companyId: string,
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown,
   ): Promise<{ status: number; body: any }> {

@@ -21,9 +21,14 @@ import {
   BOARD_COLORS,
   BOARD_ELEMENT_LABELS,
   BOARD_LIMITS,
-  appendOrder,
+  DraftField,
   boardExportDownloadPath,
+  boardExportPath,
   boardExportsPath,
+  boardPath,
+  canDeleteBoard,
+  canDeleteExport,
+  draftGuard,
   boardRefusalText,
   boardReplicas,
   boardTitleProblem,
@@ -31,10 +36,10 @@ import {
   BOARD_LINK_DENIED_TEXT,
   newBoardKey,
   newElementId,
-  orderBetween,
   type BlockStyle,
   type Board,
   type BoardElement,
+  type BoardElementData,
   type BoardElementKind,
   type BoardExport,
   type BoardKind,
@@ -122,40 +127,64 @@ function shortDate(value: string) {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString();
 }
 
-/** A local draft committed on blur and after a pause in typing. */
-function useDraft(value: string, commit: (next: string) => void, delay = 800) {
+/**
+ * A local draft committed on blur, after a pause in typing and on unmount
+ * (shared DraftField): only a draft that differs from what the field showed
+ * when editing began is committed, with the element version from then, so
+ * focusing and leaving a field never writes a stale copy over someone
+ * else's change.
+ */
+function useDraft(
+  value: string,
+  version: number,
+  commit: (next: string, focus: { value: string; version: number }) => void,
+  delay = 800,
+) {
+  const field = useRef<DraftField | null>(null);
+  if (!field.current) field.current = new DraftField(value, version);
   const [draft, setDraft] = useState(value);
-  const focused = useRef(false);
   const timer = useRef<number | undefined>(undefined);
-  const latest = useRef({ draft: value, value, commit });
-  latest.current = { draft, value, commit };
+  const latest = useRef(commit);
+  latest.current = commit;
   useEffect(() => {
-    // Someone else's change shows unless the reader is typing here.
-    if (!focused.current) setDraft(value);
-  }, [value]);
-  const flush = useCallback(() => {
-    window.clearTimeout(timer.current);
-    const { draft: d, value: v, commit: c } = latest.current;
-    if (d !== v) c(d);
+    // Someone else's change shows unless the reader is editing here.
+    setDraft(field.current!.sync(value, version));
+  }, [value, version]);
+  const run = useCallback((c: ReturnType<DraftField['end']>) => {
+    if (c) latest.current(c.value, c.focus);
   }, []);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(
+    () => () => {
+      // Unmounting (the item was deselected, the panel closed) commits the
+      // pending edit instead of dropping it.
+      window.clearTimeout(timer.current);
+      run(field.current!.end());
+    },
+    [run],
+  );
   return {
     value: draft,
-    onFocus: () => {
-      focused.current = true;
-    },
+    onFocus: () => field.current!.begin(),
     onBlur: () => {
-      focused.current = false;
-      flush();
+      window.clearTimeout(timer.current);
+      run(field.current!.end());
+      setDraft(field.current!.draft);
     },
     onChange: (e: { target: { value: string } }) => {
+      field.current!.edit(e.target.value);
       setDraft(e.target.value);
-      latest.current.draft = e.target.value;
       window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(flush, delay);
+      timer.current = window.setTimeout(() => {
+        run(field.current!.pause());
+        setDraft(field.current!.draft);
+      }, delay);
     },
   };
 }
+
+const showText = (d: BoardElementData) => d.text ?? '';
+const showX = (d: BoardElementData) => String(d.x ?? 0);
+const showY = (d: BoardElementData) => String(d.y ?? 0);
 
 // --- Panel -------------------------------------------------------------------------
 
@@ -624,6 +653,19 @@ function BoardEditor({
   const denied = replica.state === 'denied';
   const editable = replica.loaded && replica.permissions.edit && !denied;
   const error = localError || replica.error;
+  const [deleting, setDeleting] = useState(false);
+  async function deleteBoard() {
+    if (!board || deleting || !window.confirm(`Delete "${board.title}" for everyone in this conversation? Its exports are deleted too.`)) return;
+    setDeleting(true);
+    const r = await transport('DELETE', boardPath(conversationId, boardId));
+    setDeleting(false);
+    if (r.status === 200) {
+      replica.reset();
+      onBack();
+    } else {
+      setLocalError(refusal(r, 'The board could not be deleted. Check the connection and try again.'));
+    }
+  }
   return (
     <section className="knowledge-editor" aria-label={board ? board.title : 'Board'}>
       <header className="knowledge-editor-head">
@@ -642,11 +684,28 @@ function BoardEditor({
             <Copy size={16} />
           </Button>
         )}
+        {!denied && board && canDeleteBoard(board, replica.permissions, userId) && (
+          <Button type="button" className="knowledge-icon" aria-label="Delete this board" disabled={deleting} onClick={() => void deleteBoard()}>
+            <Trash2 size={16} />
+          </Button>
+        )}
       </header>
       {error && (
-        <p className="knowledge-error" role="alert">
-          {error}
-        </p>
+        <div className="knowledge-error" role="alert">
+          <p>{error}</p>
+          {replica.conflict && !localError && (
+            <div className="knowledge-toolbar">
+              {!replica.conflict.deleted && (
+                <Button type="button" onClick={() => change(() => replica.keepMine())}>
+                  Use my version
+                </Button>
+              )}
+              <Button type="button" onClick={() => replica.dismissConflict()}>
+                {replica.conflict.deleted ? 'OK' : 'Keep theirs'}
+              </Button>
+            </div>
+          )}
+        </div>
       )}
       {notice && (
         <p className="knowledge-notice" role="status">
@@ -666,6 +725,7 @@ function BoardEditor({
             <BoardCanvas replica={replica} editable={editable} change={change} />
           )}
           <BoardExports
+            userId={userId}
             replica={replica}
             transport={transport}
             companyId={companyId}
@@ -719,7 +779,7 @@ function BoardCanvas({ replica, editable, change }: { replica: BoardReplica; edi
     const id = newElementId();
     if (
       change(() =>
-        replica.set(id, { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: '', color: size.color, order: appendOrder(replica.view()) }, kind),
+        replica.insert(id, kind, { x: 40 + n * 24, y: 40 + n * 24, w: size.w, h: size.h, text: '', color: size.color }),
       )
     )
       setSelected(id);
@@ -870,9 +930,15 @@ function ElementInspector({
 }) {
   const id = useId();
   const label = BOARD_ELEMENT_LABELS[element.kind];
-  const text = useDraft(element.data.text ?? '', (next) => change(() => replica.set(element.id, { text: next })));
-  const x = useDraft(String(element.data.x ?? 0), (v) => v.trim() !== '' && Number.isFinite(Number(v)) && change(() => replica.set(element.id, { x: clampCoord(Number(v)) })), 600);
-  const y = useDraft(String(element.data.y ?? 0), (v) => v.trim() !== '' && Number.isFinite(Number(v)) && change(() => replica.set(element.id, { y: clampCoord(Number(v)) })), 600);
+  const text = useDraft(showText(element.data), element.version, (next, focus) =>
+    change(() => replica.commitDraft(element.id, { text: next }, draftGuard({ value: next, focus }, showText))),
+  );
+  const coord = (key: 'x' | 'y', show: (d: BoardElementData) => string) => (v: string, focus: { value: string; version: number }) =>
+    v.trim() !== '' &&
+    Number.isFinite(Number(v)) &&
+    change(() => replica.commitDraft(element.id, { [key]: clampCoord(Number(v)) }, draftGuard({ value: v, focus }, show)));
+  const x = useDraft(showX(element.data), element.version, coord('x', showX), 600);
+  const y = useDraft(showY(element.data), element.version, coord('y', showY), 600);
   const color = element.data.color ?? '';
   const colors: string[] = [...BOARD_COLORS];
   if (color && !colors.includes(color)) colors.push(color);
@@ -926,17 +992,9 @@ function NotesBlocks({ replica, editable, change }: { replica: BoardReplica; edi
   const blocks = replica.view().filter((e) => e.kind === 'block');
   const [focusId, setFocusId] = useState('');
   function insertAfter(index: number) {
-    const before = index >= 0 ? blocks[index]?.data.order : undefined;
-    const after = blocks[index + 1]?.data.order;
-    let order: string;
-    try {
-      order = index < 0 || !after ? appendOrder(replica.view()) : orderBetween(before, after);
-    } catch {
-      // Equal keys of concurrent inserts: place it after the earlier one.
-      order = orderBetween(before);
-    }
+    // Ties of concurrent inserts and long keys are respaced (orderAt).
     const id = newElementId();
-    if (change(() => replica.set(id, { order, style: 'p', text: '' }, 'block'))) setFocusId(id);
+    if (change(() => replica.insert(id, 'block', { style: 'p', text: '' }, index < 0 ? Number.POSITIVE_INFINITY : index + 1))) setFocusId(id);
   }
   let number = 0;
   return (
@@ -1008,7 +1066,12 @@ function BlockEditor({
 }) {
   const n = index + 1;
   const style = block.data.style ?? 'p';
-  const text = useDraft(block.data.text ?? '', (next) => change(() => replica.set(block.id, { text: next })), 600);
+  const text = useDraft(
+    showText(block.data),
+    block.version,
+    (next, focus) => change(() => replica.commitDraft(block.id, { text: next }, draftGuard({ value: next, focus }, showText))),
+    600,
+  );
   return (
     <div className="knowledge-block-edit">
       <select
@@ -1051,6 +1114,7 @@ function BlockEditor({
 // --- Exports -----------------------------------------------------------------------------
 
 function BoardExports({
+  userId,
   replica,
   transport,
   companyId,
@@ -1058,6 +1122,7 @@ function BoardExports({
   boardId,
   origin,
 }: {
+  userId: string;
   replica: BoardReplica;
   transport: BoardTransport;
   companyId: string;
@@ -1094,6 +1159,16 @@ function BoardExports({
     } else {
       setError(refusal(r, 'The export could not be requested. Check the connection and try again.'));
     }
+  }
+  async function remove(x: BoardExport) {
+    if (busy || !window.confirm(`Delete the export "${x.fileName}"?`)) return;
+    setBusy('delete');
+    setError('');
+    const r = await transport('DELETE', boardExportPath(conversationId, boardId, x.id));
+    if (!live.current) return;
+    setBusy('');
+    if (r.status === 200 || r.status === 404) setExports((prev) => prev.filter((e) => e.id !== x.id));
+    else setError(refusal(r, 'The export could not be deleted. Check the connection and try again.'));
   }
   async function copyLink(x: BoardExport) {
     const ok = await copyText(knowledgeLink(origin, companyId, { kind: 'export', conversationId, boardId, exportId: x.id }));
@@ -1149,6 +1224,11 @@ function BoardExports({
               <Button type="button" className="knowledge-icon" aria-label={`Copy link to ${x.fileName}`} onClick={() => void copyLink(x)}>
                 <Copy size={16} />
               </Button>
+              {canDeleteExport(x, replica.permissions, userId) && (
+                <Button type="button" className="knowledge-icon" aria-label={`Delete ${x.fileName}`} disabled={!!busy} onClick={() => void remove(x)}>
+                  <Trash2 size={16} />
+                </Button>
+              )}
             </li>
           ))}
         </ul>
