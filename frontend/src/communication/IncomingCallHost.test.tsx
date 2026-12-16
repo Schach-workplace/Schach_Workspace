@@ -16,6 +16,7 @@ vi.mock('@livekit/components-react', () => ({
   ControlBar: () => null,
   useRemoteParticipants: () => [],
   useIsMuted: () => false,
+  useMaybeRoomContext: () => undefined,
   useTrackRefContext: () => ({}),
   isTrackReference: () => true,
 }));
@@ -78,6 +79,7 @@ const invitation = {
 };
 let incoming: unknown[] = [];
 let token: () => Promise<unknown>;
+let answer: () => Promise<unknown>;
 let decline: () => Promise<unknown>;
 let poll: (path: string, options: { signal?: AbortSignal }) => Promise<unknown>;
 // The call room is lazy-loaded; a cold import can exceed the default 1s under load.
@@ -88,7 +90,14 @@ const calls = (suffix: string) =>
 beforeEach(() => {
   realtime.reset();
   incoming = [];
-  token = async () => ({ token: 'jwt', url: 'wss://rtc.test', call: invitation, canEnd: false });
+  token = async () => ({
+    token: 'jwt',
+    url: 'wss://rtc.test',
+    call: invitation,
+    canEnd: false,
+    participant: { reservationId: 'rsv-1', state: 'accepted' },
+  });
+  answer = async () => ({ call: invitation, participant: { reservationId: 'rsv-1', state: 'accepted' } });
   decline = async () => ({ ok: true, id: 'call-1' });
   poll = async (path) => ({ calls: path === '/companies/c1/calls/incoming' ? incoming : [] });
   request.mockReset();
@@ -96,6 +105,8 @@ beforeEach(() => {
     if (path.endsWith('/calls/incoming')) return poll(path, options);
     if (path === '/devices') return { id: 'device-1' };
     if (path.endsWith('/token')) return token();
+    if (path.endsWith('/answer')) return answer();
+    if (path.endsWith('/participant')) return { duplicate: false };
     if (path.endsWith('/decline')) return decline();
     throw new Error('unexpected ' + path);
   });
@@ -407,6 +418,12 @@ it('answers with this browser device and opens the call from any route', async (
     method: 'POST',
     body: { deviceId: 'device-1' },
   });
+  // T028: the answer reservation is taken before the join token.
+  const order = request.mock.calls.map(([path]) => String(path));
+  expect(order.indexOf('/companies/c1/calls/call-1/answer')).toBeGreaterThan(-1);
+  expect(order.indexOf('/companies/c1/calls/call-1/answer')).toBeLessThan(
+    order.indexOf('/companies/c1/calls/call-1/token'),
+  );
   // While this tab is in a call, a second invitation does not ring over it.
   incoming = [{ ...invitation, id: 'call-2' }];
   hint('call_started');
@@ -414,6 +431,28 @@ it('answers with this browser device and opens the call from any route', async (
   expect(screen.queryByRole('alertdialog')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull());
+  // Leaving is reported once, for this device's reservation.
+  await waitFor(() => expect(calls('/calls/call-1/participant')).toHaveLength(1));
+  expect(calls('/calls/call-1/participant')[0][1]).toMatchObject({
+    method: 'POST',
+    body: { deviceId: 'device-1', reservationId: 'rsv-1', seq: 1, event: 'left', reason: 'user_left' },
+  });
+});
+
+it('stops ringing without joining when another device of the person answered first', async () => {
+  incoming = [invitation];
+  answer = async () => {
+    throw new ApiError('Answered elsewhere.', 409, 'answered_elsewhere');
+  };
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  expect(calls('/token')).toHaveLength(0);
+  expect(screen.queryByRole('dialog', { name: 'Audio call' })).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe(
+    'The call from Alice Example was answered on another device.',
+  );
 });
 
 it('clears a late invitation the caller already cancelled without opening a call', async () => {

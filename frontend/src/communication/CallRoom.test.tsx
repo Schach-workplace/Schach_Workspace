@@ -1,9 +1,30 @@
 // @vitest-environment happy-dom
 import { useEffect } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 let remote: unknown[] = [];
+// A minimal room event emitter for the T028 lifecycle reporter.
+const room = vi.hoisted(() => {
+  const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
+  return {
+    on(event: string, fn: (...args: unknown[]) => void) {
+      if (!listeners.has(event)) listeners.set(event, new Set());
+      listeners.get(event)!.add(fn);
+      return this;
+    },
+    off(event: string, fn: (...args: unknown[]) => void) {
+      listeners.get(event)?.delete(fn);
+      return this;
+    },
+    emit(event: string, ...args: unknown[]) {
+      for (const fn of [...(listeners.get(event) ?? [])]) fn(...args);
+    },
+    reset() {
+      listeners.clear();
+    },
+  };
+});
 vi.mock('@livekit/components-react', () => ({
   LiveKitRoom: ({ children, onConnected }: { children: unknown; onConnected?: () => void }) => {
     useEffect(() => onConnected?.(), []);
@@ -18,6 +39,7 @@ vi.mock('@livekit/components-react', () => ({
   useIsMuted: () => false,
   useTrackRefContext: () => ({}),
   isTrackReference: () => true,
+  useMaybeRoomContext: () => room,
 }));
 
 import { ApiError } from '../data/api';
@@ -27,6 +49,7 @@ import { useWebCallActive } from './callPresence';
 afterEach(() => {
   cleanup();
   remote = [];
+  room.reset();
 });
 
 const call = { id: 'call', kind: 'audio', version: 3, state: 'active', createdBy: 'bob' };
@@ -115,4 +138,53 @@ it('marks this tab as in a call while the room is open', async () => {
   expect(screen.getByText('in a call', { ignore: false })).toBeTruthy();
   rerender(<Presence />);
   expect(screen.getByText('idle')).toBeTruthy();
+});
+
+// T028.03: media-active, first remote audio/video and reconnects are reported
+// for this device's reservation, in order; leaving is reported once.
+it('reports the participant lifecycle of this device', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="bob"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => {
+    room.emit('localTrackPublished');
+    room.emit('trackSubscribed', { kind: 'audio' });
+    room.emit('trackSubscribed', { kind: 'audio' });
+    room.emit('trackSubscribed', { kind: 'video' });
+    room.emit('reconnecting');
+    room.emit('reconnected');
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(6));
+  expect(report.mock.calls.map(([id, body]) => `${id}:${body.seq}:${body.event}:${body.reason}`)).toEqual([
+    'call:1:media_active:',
+    'call:2:first_audio:',
+    'call:3:first_video:',
+    'call:4:reconnecting:network_lost',
+    'call:5:media_active:',
+    'call:6:left:user_left',
+  ]);
+  expect(report.mock.calls.every(([, body]) => body.reservationId === 'rsv-1' && body.deviceId === 'dev-1')).toBe(true);
+  expect(onClose).toHaveBeenCalled();
+});
+
+it('does not report without a reservation (older server)', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  render(
+    <CallRoom connection={connection} name="Alice" userId="bob" onClose={vi.fn()} endCall={vi.fn()} report={report} />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished'));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
+  expect(report).not.toHaveBeenCalled();
 });

@@ -156,10 +156,11 @@ export default function Calls({
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
+    // The token takes this device's answer reservation (T028).
     const result = await command<CallConnection>(`/calls/${id}/token`, {
       deviceId,
     });
-    if (alive.current) setConnection(result);
+    if (alive.current) setConnection({ ...result, deviceId });
   }
   async function joinAdmitted(id: string) {
     if (await admitted()) await join(id);
@@ -200,6 +201,7 @@ export default function Calls({
           onClose={() => leave(connection.call.id)}
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
+          report={(id, body) => command(`/calls/${id}/participant`, body)}
         />
       ) : (
         <>
