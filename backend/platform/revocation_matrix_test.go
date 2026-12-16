@@ -865,12 +865,15 @@ var matrixSurfaces = []matrixSurface{
 //   - schedule_create and schedule_edit write like rest_write.
 //   - scheduled_list names the room while the actor can still open it:
 //     read it (rest_read) or post in it (rest_write; after a rejoin the
-//     pre-join secret is hidden but the room is open again).
+//     pre-join secret is hidden but the room is open again), or open it as
+//     a discoverable public channel (room_search: after leaving a from_join
+//     channel the non-member reads nothing, but the channel stays listed
+//     and joinable, so naming it on the actor's own schedule leaks nothing).
 var t027Mirrors = map[string][]string{
 	"forward_preview": {"forward_out", "rest_read"},
 	"schedule_create": {"rest_write"},
 	"schedule_edit":   {"rest_write"},
-	"scheduled_list":  {"rest_read", "rest_write"},
+	"scheduled_list":  {"rest_read", "rest_write", "room_search"},
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
