@@ -551,8 +551,11 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := requireMeetingOrganizer(a, current); e != nil {
 			return e
 		}
-		if current.State != meetingScheduled {
-			return meetingCancelledError()
+		// The meeting's own lifecycle, as the scheduler defines it for every
+		// organizer write: cancelled (and, with T036's series split, a
+		// superseded series) takes no new links.
+		if e := requireOrganizer(a, current); e != nil {
+			return e
 		}
 		o, e := lockOccurrence(tx, a, current.ID, input.OccurrenceID)
 		if e != nil {
