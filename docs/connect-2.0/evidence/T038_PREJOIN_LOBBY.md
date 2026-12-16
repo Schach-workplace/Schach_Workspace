@@ -141,6 +141,18 @@ The join column is denied wherever `call_join` is, including on archive, announc
 | Web | `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc clean; 154 files, 987 tests pass |
 | Mobile | `npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc clean; 131 files, 1060 tests pass |
 
+Fix round 1 (commit `c0b820b`), rerun after the fixes:
+
+- **Go full suite (SQLite):** vet is clean. Everything passes except the known ffmpeg test.
+- **SQLite, non-short:** `TestRevocationMatrix`, `TestRevocationMatrixGuest` and the route sweep pass.
+- **PostgreSQL 18, migration 91:**
+  - Up, down, then up again: OK.
+  - `turned_away` is present.
+  - The notices table has its three FKs: event, occurrence, and company+meeting.
+- **PostgreSQL 18, tests:** every T038 test, including the new `TestMeetingLobbyTurnedAwayIsSticky`, `TestMeetingCallGateOutlivesTheOccurrence` and `TestMeetingLobbyNoticeUsesItsOwnEvent`, passes. `TestRevocationMatrix` passes with 52 rows, no mismatch and no unexpected cell. `TestRevocationMatrixGuest` passes.
+- **Web:** tsc clean; 155 files and 990 tests pass. This includes `prejoinDevices.test.ts`, which checks that release before resolve stops the tracks, that switching the camera mid-check stops the orphaned stream and closes the AudioContext, and that a late audio-only fallback is stopped.
+- **Mobile:** tsc clean; 132 files and 1064 tests pass, including the new `MeetingLobbySheet.test.tsx` (4 tests).
+
 New client tests:
 
 - `MeetingPrejoin.test.tsx` (4) and `MeetingPrejoinSheet.test.tsx` (4) cover:
