@@ -193,6 +193,9 @@ Results: see "Test runs" below.
 | Mobile `npx tsc --noEmit` and `npx vitest run --maxWorkers=2` | Windows, Node | tsc clean; 132 files, 1133 tests pass |
 | Web `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | Windows, Node | tsc clean; 147 files, 1006 tests pass (no web code changed) |
 | Swift module | — | **not compiled** (no Xcode on this machine) |
+| Fix round 1: `go vet ./platform/`, `go test -run "VoIP\|Migration86" ./platform/` | SQLite | vet clean, pass |
+| Fix round 1: `^TestRevocationMatrix$` without `-short` | SQLite | pass, 0 unexpected cells |
+| Fix round 1: mobile `tsc` and the touched vitest files (callsNative, client, Calls, IncomingCall, scope, ExpoGoStartup) | Windows, Node | tsc clean; 10 files, 133 tests pass |
 
 Matrix rows for the new surfaces: `voip_ring` is allowed exactly where push and call join are (member/admin none, unarchive, room and access epoch, channel, rejoin variants, dm_none) and denied elsewhere; `voip_token` is denied after role change (with or without relogin), logout, DM logout, company departure and account suspension.
 
