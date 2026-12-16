@@ -88,7 +88,7 @@ export default function Calls({
   readiness,
   onRecheck,
   capabilities,
-  prejoin = webPrejoin,
+  prejoin,
 }: {
   conversation: string;
   name?: string;
@@ -159,7 +159,7 @@ export default function Calls({
   async function join(id: string, kind: string) {
     if (browserBlocked) throw new Error(browserBlocked);
     // T029.02: permissions, devices and network before taking the reservation.
-    const check = await prejoin(kind);
+    const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
     if (!check.ok) throw new Error(check.blocking);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);

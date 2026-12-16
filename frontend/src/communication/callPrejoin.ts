@@ -4,7 +4,7 @@ import {
   type PrejoinResult,
   type ProbePeerConnection,
 } from '../../../shared/communication/callMedia';
-import { browserCapabilities } from '../../../shared/communication/readiness';
+import { browserCapabilities, type BrowserCapabilities } from '../../../shared/communication/readiness';
 
 type PrejoinScope = typeof globalThis & {
   navigator?: Navigator;
@@ -42,8 +42,13 @@ async function deviceCounts(scope: PrejoinScope) {
  * cannot tell is "unknown" and never blocks; the decision itself is shared
  * with the native client (evaluatePrejoin).
  */
-export async function webPrejoin(kind: string, scope: PrejoinScope = globalThis as PrejoinScope): Promise<PrejoinResult> {
-  const capabilities = browserCapabilities(scope as never);
+export async function webPrejoin(
+  kind: string,
+  scope: PrejoinScope = globalThis as PrejoinScope,
+  // The page's own capability preflight (T005), when it has one.
+  known?: BrowserCapabilities,
+): Promise<PrejoinResult> {
+  const capabilities = known ?? browserCapabilities(scope as never);
   const [microphone, camera, devices] = await Promise.all([
     permission(scope, 'microphone'),
     kind === 'video' ? permission(scope, 'camera') : Promise.resolve<PrejoinPermission>('unknown'),
