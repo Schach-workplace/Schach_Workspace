@@ -25,7 +25,7 @@ import type { CallMediaSession, CallMediaState } from '../../../shared/communica
 import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
 import { CallShareControl } from '../calls/devices/CallShareControl';
-import { CallStage } from '../calls/devices/CallStage';
+import { CallStage, type CallStageSlots } from '../calls/devices/CallStage';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -94,6 +94,7 @@ export default function CallRoom({
   onDisconnected,
   endCall,
   report,
+  stageSlots,
 }: {
   connection: CallConnection;
   name: string;
@@ -102,6 +103,8 @@ export default function CallRoom({
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
   report?: CallReport;
+  /** T041: host controls, hands and chat on the stage of a meeting's call. */
+  stageSlots?: CallStageSlots;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -236,8 +239,8 @@ export default function CallRoom({
         {reporter && <LifecycleEvents reporter={reporter} />}
         <RemoteCount onChange={onRemote} />
         {video ? (
-          // T032.03: speaker/gallery layouts with pin and share recovery.
-          <CallStage />
+          // T032.03/T041: speaker and gallery views, pin, pages, full screen.
+          <CallStage media={mediaState} slots={stageSlots} />
         ) : (
           <div className="connect-call-audio">
             <span className="connect-call-avatar" aria-hidden="true">

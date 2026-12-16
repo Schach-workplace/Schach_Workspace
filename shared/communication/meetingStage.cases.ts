@@ -10,9 +10,10 @@ export function registerMeetingStageCases(
     layout: typeof import("./callLayout");
     speakers: typeof import("./callSpeakers");
     video: typeof import("./callVideo");
+    stage: typeof import("./callStage");
   },
 ) {
-  const { layout, speakers, video } = modules;
+  const { layout, speakers, video, stage } = modules;
   const key = (n: number, source = "camera") => `p${String(n).padStart(2, "0")}:${source}`;
   function timers() {
     let at = 0;
@@ -122,7 +123,8 @@ export function registerMeetingStageCases(
     expect(people.get(key(0))).toMatchObject({ name: "You", label: "You", local: true, hasVideo: true });
     expect(people.get(key(0, "screen_share"))!.label).toBe("Your screen");
     expect(people.get(key(1, "screen_share"))).toMatchObject({ identity: "p01", name: "Person 1", label: "Person 1's screen" });
-    expect(people.get(key(5))).toMatchObject({ hasVideo: false, label: "Person 5" });
+    expect(people.get(key(5))).toMatchObject({ hasVideo: false, label: "Person 5", micOff: true });
+    expect(people.get(key(1))!.micOff).toBe(false);
     expect(refs.get(key(5))!.publication).toBeUndefined();
     // Not subscribed is not "camera off".
     meeting.people[2].trackPublications.get("p02-camera")!.setSubscribed!(false);
@@ -134,7 +136,7 @@ export function registerMeetingStageCases(
 
   it("sizes pages to the window and keeps the person's view through changes", () => {
     expect(layout.stageSizes(390, 844)).toEqual({ gallery: 4, strip: 3 });
-    expect(layout.stageSizes(844, 390)).toEqual({ gallery: 6, strip: 4 });
+    expect(layout.stageSizes(844, 390)).toEqual({ gallery: 6, strip: 2 });
     expect(layout.stageSizes(800, 900)).toEqual({ gallery: 6, strip: 4 });
     expect(layout.stageSizes(1440, 900)).toEqual({ gallery: 12, strip: 6 });
     let view = layout.stageViewReducer(layout.initialStageView, { type: "mode", mode: "gallery" });
@@ -269,7 +271,32 @@ export function registerMeetingStageCases(
     expect(video.degradedMode({ videoCap: "low", reconnecting: true })).toBe("reconnecting");
     expect(video.degradedMode({ videoCap: "medium" })).toBe("none");
     expect(video.degradedLabel("none")).toBe("");
-    expect(video.degradedLabel("audio_only")).toContain("Audio only");
+    expect(video.degradedLabel("audio_only")).toContain("audio only");
+  });
+
+  it("runs a whole stage from one view: signals, subscriptions, degraded link", () => {
+    const meeting = syntheticMeeting(25);
+    const clock = timers();
+    let signals = stage.noStageSignals;
+    const session = stage.startStageSession(meeting.room, (next) => (signals = next), clock);
+    const model = (view = layout.initialStageView, media = {}, previous?: any) =>
+      stage.stageModel({ refs: meeting.refs(), view, sizes: { gallery: 12, strip: 6 }, signals, media, previous });
+    expect(signals.quality.size).toBe(25);
+    const before = model();
+    meeting.speak("p21");
+    expect(signals.active).toBe("p21");
+    const after = model(undefined, {}, before.layout);
+    expect(after.layout.stage).toBe(key(21));
+    expect(after.count).toBe(25);
+    session.want(after.video.subscribe);
+    clock.advance(video.UNSUBSCRIBE_DELAY_MS);
+    expect(meeting.receiving()).toEqual([...after.video.subscribe].sort());
+    expect(meeting.receiving().length).toBeLessThanOrEqual(7);
+    expect(model(undefined, { videoCap: "low" }, after.layout).video.subscribe.size).toBe(video.WEAK_LINK_VIDEOS);
+    expect(model(undefined, { reconnecting: true }).degraded).toBe("reconnecting");
+    session.stop();
+    expect(clock.pending()).toBe(0);
+    expect(meeting.room.listenerCount()).toBe(0);
   });
 
   it("reads everyone's connection quality from LiveKit's events", () => {

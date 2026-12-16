@@ -24,6 +24,7 @@ export interface SyntheticParticipant {
   isLocal: boolean;
   platform: "web" | "android" | "ios" | "guest";
   connectionQuality: string;
+  isMicrophoneEnabled: boolean;
   trackPublications: Map<string, SyntheticPublication>;
 }
 
@@ -81,6 +82,7 @@ export function syntheticMeeting(size = 25): SyntheticMeeting {
       isLocal: i === 0,
       platform: PLATFORMS[i % PLATFORMS.length],
       connectionQuality: "excellent",
+      isMicrophoneEnabled: i % 3 !== 2,
       trackPublications: new Map(own.map((p) => [p.trackSid, p])),
     };
   });

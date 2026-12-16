@@ -172,8 +172,8 @@ export function degradedMode(state: { reconnecting?: boolean; videoCap?: RemoteV
 /** The stage's label for a degraded mode ("" for none); the call status announces the change. */
 export function degradedLabel(mode: DegradedMode) {
   if (mode === "reconnecting") return "Reconnecting…";
-  if (mode === "audio_only") return "Audio only: your connection is weak";
-  if (mode === "reduced") return "Fewer videos: your connection is weak";
+  if (mode === "audio_only") return "Your connection is weak: audio only";
+  if (mode === "reduced") return "Your connection is weak: less video";
   return "";
 }
 

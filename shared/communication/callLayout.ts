@@ -176,7 +176,8 @@ export function callLayout(input: LayoutInput): CallLayout {
  */
 export function stageSizes(width: number, height: number): { gallery: number; strip: number } {
   if (width < 480) return { gallery: 4, strip: 3 };
-  if (height < 480 || width < 900) return { gallery: 6, strip: 4 };
+  if (height < 480) return { gallery: 6, strip: 2 };
+  if (width < 900) return { gallery: 6, strip: 4 };
   return { gallery: 12, strip: 6 };
 }
 
@@ -221,7 +222,7 @@ export function pageLabel(layout: Pick<CallLayout, "page" | "pages">) {
 /** A LiveKit track reference (or placeholder), as far as a tile needs it. */
 export interface StageRefLike {
   participant: { identity?: string; name?: string };
-  source: string;
+  source: unknown;
   publication?: { isMuted?: boolean; trackSid?: string };
 }
 
@@ -240,6 +241,8 @@ export interface StagePerson {
   local: boolean;
   source: LayoutSource;
   hasVideo: boolean;
+  /** The microphone is known to be off (cameras only). */
+  micOff: boolean;
 }
 
 /**
@@ -257,12 +260,13 @@ export function stageTiles<Ref extends StageRefLike>(refs: readonly Ref[], scree
     const source: LayoutSource = screen ? "screen_share" : "camera";
     const key = tileKey(identity, source);
     if (byKey.has(key)) continue;
-    const local = !!(ref.participant as { isLocal?: boolean }).isLocal;
+    const participant = ref.participant as { isLocal?: boolean; isMicrophoneEnabled?: boolean };
+    const local = !!participant.isLocal;
     const hasVideo = !!ref.publication && !ref.publication.isMuted;
     const name = local ? "You" : ref.participant.name || ref.participant.identity || "Participant";
     const label = !screen ? name : local ? "Your screen" : `${name}'s screen`;
     byKey.set(key, ref);
-    people.set(key, { key, identity, name, label, local, source, hasVideo });
+    people.set(key, { key, identity, name, label, local, source, hasVideo, micOff: !screen && participant.isMicrophoneEnabled === false });
     tiles.push({ key, participant: identity, local, source, hasVideo });
   }
   return { tiles, people, refs: byKey };
