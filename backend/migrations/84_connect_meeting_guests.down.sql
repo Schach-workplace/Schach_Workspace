@@ -1,0 +1,9 @@
+DROP INDEX connect_meeting_guest_grants_active;
+DROP INDEX connect_meeting_guest_grants_call;
+DROP INDEX connect_meeting_guest_grants_guest;
+DROP TABLE connect_meeting_guest_grants;
+DROP INDEX connect_meeting_guests_link;
+DROP INDEX connect_meeting_guests_occurrence;
+DROP TABLE connect_meeting_guests;
+DROP INDEX connect_meeting_guest_links_occurrence;
+DROP TABLE connect_meeting_guest_links;
