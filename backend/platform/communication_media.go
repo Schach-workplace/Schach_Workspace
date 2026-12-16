@@ -191,7 +191,7 @@ func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string
 		return out
 	}
 	for _, m := range visible {
-		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+		reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), m.CompanyID), m.ID)
 		if e == nil {
 			var data []byte
 			data, e = io.ReadAll(io.LimitReader(reader, maxUpload+1))
@@ -377,7 +377,7 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	verifier := &mediaUploadVerifier{source: http.MaxBytesReader(w, r.Body, s.opts.MediaLimitBytes), hash: sha256.New(), expected: reserved}
-	if e = s.opts.MediaStore.Put(r.Context(), reserved.ID, verifier); e != nil {
+	if e = s.opts.MediaStore.Put(withMediaCompany(r.Context(), reserved.CompanyID), reserved.ID, verifier); e != nil {
 		var tooLarge *http.MaxBytesError
 		var rejected *apiError
 		switch {
@@ -460,7 +460,7 @@ func (s *Server) scanAndCommitMedia(w http.ResponseWriter, r *http.Request, cand
 	if candidate.State == "clean" {
 		return ok(w, candidate.ID)
 	}
-	reader, e := s.opts.MediaStore.Open(r.Context(), candidate.ID)
+	reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), candidate.CompanyID), candidate.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return &apiError{409, "media_upload_missing", "The uploaded file is no longer on the server. Send the file again.", nil}
 	}
@@ -567,7 +567,7 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 	fence := s.fenceMediaStream(w, r, m.ID)
 	defer fence.stop()
 	w = fence
-	reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+	reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), m.CompanyID), m.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return mediaUnavailable()
 	}

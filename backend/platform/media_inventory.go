@@ -9,18 +9,30 @@ import (
 const mediaInventoryPage = 500
 const mediaInventorySample = 100
 
+// mediaInventoryHeld bounds the IDs an issue keeps for an applying
+// reconcile; the rest are counted in Omitted and handled by a later run.
+const mediaInventoryHeld = 10000
+
 // MediaInventoryIssue counts one kind of drift and lists up to 100 media IDs.
 // IDs identify rows/objects only; no file names or content are reported.
 type MediaInventoryIssue struct {
 	Count  int      `json:"count"`
 	Sample []string `json:"sample"`
-	// all keeps every ID for an applying reconcile; it is never reported.
+	// Omitted counts IDs beyond mediaInventoryHeld: an applying reconcile
+	// skips them this run (run it again after review).
+	Omitted int `json:"omitted,omitempty"`
+	// all keeps up to mediaInventoryHeld IDs for an applying reconcile; it
+	// is never reported.
 	all []string
 }
 
 func (i *MediaInventoryIssue) add(id string) {
 	i.Count++
-	i.all = append(i.all, id)
+	if len(i.all) < mediaInventoryHeld {
+		i.all = append(i.all, id)
+	} else {
+		i.Omitted++
+	}
 	if len(i.Sample) < mediaInventorySample {
 		i.Sample = append(i.Sample, id)
 	}
@@ -58,7 +70,7 @@ func (s *Server) VerifyMediaInventory(ctx context.Context) (MediaInventoryReport
 	}
 	for after := ""; ; {
 		var rows []CommunicationMedia
-		if e := s.db.WithContext(ctx).Select("id", "size", "sha256", "state").Where("state IN ? AND id>?", []string{"uploaded", "clean", "rejected", "unavailable"}, after).Order("id").Limit(mediaInventoryPage).Find(&rows).Error; e != nil {
+		if e := s.db.WithContext(ctx).Select("id", "company_id", "size", "sha256", "state").Where("state IN ? AND id>?", []string{"uploaded", "clean", "rejected", "unavailable"}, after).Order("id").Limit(mediaInventoryPage).Find(&rows).Error; e != nil {
 			return report, e
 		}
 		for _, row := range rows {
@@ -67,7 +79,8 @@ func (s *Server) VerifyMediaInventory(ctx context.Context) (MediaInventoryReport
 				report.Unavailable++
 				continue
 			}
-			info, e := inventory.Stat(ctx, row.ID)
+			owned := withMediaCompany(ctx, row.CompanyID)
+			info, e := inventory.Stat(owned, row.ID)
 			switch {
 			case errors.Is(e, fs.ErrNotExist):
 				report.Missing.add(row.ID)
@@ -78,7 +91,7 @@ func (s *Server) VerifyMediaInventory(ctx context.Context) (MediaInventoryReport
 				report.SizeMismatch.add(row.ID)
 				continue
 			}
-			digest, e := storedMediaDigest(ctx, s.opts.MediaStore, row.ID, row.Size)
+			digest, e := storedMediaDigest(owned, s.opts.MediaStore, row.ID, row.Size)
 			if e != nil && ctx.Err() != nil {
 				return report, ctx.Err()
 			}

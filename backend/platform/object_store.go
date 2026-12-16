@@ -14,6 +14,26 @@ import (
 	"time"
 )
 
+// mediaCompanyKey carries the owning company of the media key a store call
+// touches (withMediaCompany). A tenant-aware backend (S3) uses it to keep
+// each company's objects under their own key segment; the filesystem store
+// ignores it. Callers that know the row always pass it.
+type mediaCompanyKey struct{}
+
+// withMediaCompany marks ctx with the company that owns the media keys used
+// with it.
+func withMediaCompany(ctx context.Context, companyID string) context.Context {
+	if companyID == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, mediaCompanyKey{}, companyID)
+}
+
+func mediaCompanyFrom(ctx context.Context) string {
+	company, _ := ctx.Value(mediaCompanyKey{}).(string)
+	return company
+}
+
 // T047: private object storage. Every Connect file byte moves through one
 // adapter, MediaStore (Put/Open/Delete), which a backend extends with
 // MediaInventory (reconciliation) and MultipartStore (resumable uploads).

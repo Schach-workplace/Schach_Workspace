@@ -14,16 +14,12 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"os"
 	"time"
 
-	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
+	"schach.local/workspace/backend/cmd/internal/mediatool"
 	"schach.local/workspace/backend/platform"
 )
 
@@ -47,43 +43,15 @@ func run() (bool, error) {
 	flag.Parse()
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	var store platform.MediaStore
-	var err error
-	if *root != "" {
-		if info, e := os.Stat(*root); e != nil || !info.IsDir() {
-			return false, errors.New("media root must be an existing directory")
-		}
-		store, err = platform.NewFileMediaStore(*root)
-	} else {
-		store, err = platform.MediaStoreFromEnvironment(ctx)
-	}
+	store, err := mediatool.Store(ctx, *root)
 	if err != nil {
 		return false, err
 	}
-	var dialector gorm.Dialector
-	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
-		if *file != "" {
-			return false, errors.New("select DATABASE_URL or --db, not both")
-		}
-		dialector = postgres.Open(dsn)
-	} else {
-		if *file == "" {
-			return false, errors.New("DATABASE_URL or explicit --db is required")
-		}
-		if _, err := os.Stat(*file); err != nil {
-			return false, err
-		}
-		dialector = sqlite.Open(*file)
-	}
-	db, err := gorm.Open(dialector, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		return false, errors.New("cannot open selected database")
-	}
-	sqlDB, err := db.DB()
+	db, closeDB, err := mediatool.OpenDatabase(*file)
 	if err != nil {
 		return false, err
 	}
-	defer sqlDB.Close()
+	defer closeDB()
 	s, err := platform.New(db, platform.Options{MediaStore: store})
 	if err != nil {
 		return false, err

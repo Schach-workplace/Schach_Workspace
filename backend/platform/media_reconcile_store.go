@@ -43,16 +43,38 @@ func (s *Server) staleUploadSessions(ctx context.Context, now time.Time, after s
 	return rows, e
 }
 
-// abortUploadSession aborts the backend upload and the session rows.
+// abortUploadSession aborts the backend upload and the session rows, and
+// audits the abort (actor "system").
 func (s *Server) abortUploadSession(ctx context.Context, session CommunicationMediaUpload) error {
 	if store, ok := s.opts.MediaStore.(ObjectStore); ok && session.Backend == store.Backend() {
-		if e := store.AbortMultipart(ctx, session.MediaID, session.BackendUploadID); e != nil {
+		if e := store.AbortMultipart(withMediaCompany(ctx, session.CompanyID), session.MediaID, session.BackendUploadID); e != nil {
 			return e
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return discardUploadRows(tx, CommunicationMedia{ID: session.MediaID, CompanyID: session.CompanyID})
+		if e := discardUploadRows(tx, CommunicationMedia{ID: session.MediaID, CompanyID: session.CompanyID}); e != nil {
+			return e
+		}
+		return connectAudit(tx, session.CompanyID, "system", "media:"+session.MediaID, "connect_media_reconciled", map[string]any{"upload": session.State}, map[string]any{"upload": "aborted", "reason": "stale_session"})
 	})
+}
+
+// abortStaleMultipart aborts a backend multipart upload no open session
+// owns and audits it under the owning company when a row names one.
+func (s *Server) abortStaleMultipart(ctx context.Context, store ObjectStore, upload StaleMultipart) error {
+	var row CommunicationMedia
+	found := s.db.WithContext(ctx).Select("id", "company_id").Where("id = ?", upload.Key).Limit(1).Find(&row).Error == nil && row.CompanyID != ""
+	if found {
+		ctx = withMediaCompany(ctx, row.CompanyID)
+	}
+	if e := store.AbortMultipart(ctx, upload.Key, upload.Handle); e != nil {
+		return e
+	}
+	if !found {
+		slog.Info("communication media reconcile aborted a multipart upload without a media row", "media", upload.Key)
+		return nil
+	}
+	return connectAudit(s.db.WithContext(ctx), row.CompanyID, "system", "media:"+upload.Key, "connect_media_reconciled", map[string]any{"multipart": "open"}, map[string]any{"multipart": "aborted", "reason": "unowned"})
 }
 
 // ownedMultipart reports whether a live, open session owns a backend upload.
@@ -101,7 +123,7 @@ func (s *Server) reconcileMediaUploads(ctx context.Context, now time.Time, resul
 		if owned {
 			continue
 		}
-		if e := store.AbortMultipart(ctx, upload.Key, upload.Handle); e != nil {
+		if e := s.abortStaleMultipart(ctx, store, upload); e != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -138,7 +160,10 @@ type MediaReconcilePlan struct {
 	// AbortMultiparts: backend multipart uploads, older than the safe age,
 	// that no open session owns (media IDs).
 	AbortMultiparts MediaInventoryIssue `json:"abortMultiparts"`
-	Failures        int                 `json:"failures"`
+	// Unverified: rows whose bytes could not be read right now (a transient
+	// store error); nothing is changed for them in this run.
+	Unverified MediaInventoryIssue `json:"unverified"`
+	Failures   int                 `json:"failures"`
 	companies       map[string]string
 	handles         map[string]string
 	sessions        map[string]CommunicationMediaUpload
@@ -171,13 +196,16 @@ func (s *Server) ReconcileMediaStore(ctx context.Context, now time.Time, apply b
 			for _, row := range rows {
 				plan.RowsChecked++
 				plan.companies[row.ID] = row.CompanyID
-				matches, e := s.storedMediaMatches(ctx, inventory, row)
+				check, e := s.checkStoredMedia(ctx, inventory, row)
 				if e != nil {
 					return plan, e
 				}
-				if state == "clean" && !matches {
+				switch {
+				case check == mediaUnverified:
+					plan.Unverified.add(row.ID)
+				case state == "clean" && check == mediaDiffers:
 					plan.MarkUnavailable.add(row.ID)
-				} else if state == "unavailable" && matches {
+				case state == "unavailable" && check == mediaMatches:
 					plan.Restore.add(row.ID)
 				}
 			}
@@ -280,24 +308,41 @@ func (s *Server) ReconcileMediaStore(ctx context.Context, now time.Time, apply b
 	return plan, nil
 }
 
-// storedMediaMatches reports whether the object exists with the recorded
-// size and SHA-256.
-func (s *Server) storedMediaMatches(ctx context.Context, inventory MediaInventory, row CommunicationMedia) (bool, error) {
-	info, e := inventory.Stat(ctx, row.ID)
-	if errors.Is(e, fs.ErrNotExist) {
-		return false, nil
+// mediaCheck is the outcome of comparing stored bytes with a row.
+type mediaCheck int
+
+const (
+	// mediaUnverified: the store could not be read right now; decide nothing.
+	mediaUnverified mediaCheck = iota
+	mediaMatches
+	mediaDiffers
+)
+
+// checkStoredMedia compares the object with the recorded size and SHA-256.
+// Only a missing object or bytes that were fully read and differ count as
+// differing; a transient read or stat error leaves the row unverified, so
+// --apply never marks a healthy file unavailable.
+func (s *Server) checkStoredMedia(ctx context.Context, inventory MediaInventory, row CommunicationMedia) (mediaCheck, error) {
+	owned := withMediaCompany(ctx, row.CompanyID)
+	info, e := inventory.Stat(owned, row.ID)
+	switch {
+	case errors.Is(e, fs.ErrNotExist):
+		return mediaDiffers, nil
+	case e != nil:
+		return mediaUnverified, ctx.Err()
+	case info.Size != row.Size:
+		return mediaDiffers, nil
 	}
-	if e != nil {
-		return false, e
+	digest, e := storedMediaDigest(owned, s.opts.MediaStore, row.ID, row.Size)
+	switch {
+	case errors.Is(e, errStoredMediaSize) || errors.Is(e, fs.ErrNotExist):
+		return mediaDiffers, nil
+	case e != nil:
+		return mediaUnverified, ctx.Err()
+	case digest != row.SHA256:
+		return mediaDiffers, nil
 	}
-	if info.Size != row.Size {
-		return false, nil
-	}
-	digest, e := storedMediaDigest(ctx, s.opts.MediaStore, row.ID, row.Size)
-	if e != nil && ctx.Err() != nil {
-		return false, ctx.Err()
-	}
-	return e == nil && digest == row.SHA256, nil
+	return mediaMatches, nil
 }
 
 // applyAll executes the plan item by item. Every step re-checks its
@@ -322,7 +367,7 @@ func (p *MediaReconcilePlan) applyAll(ctx context.Context, s *Server, inventory 
 		if e := s.db.WithContext(ctx).Model(&CommunicationMedia{}).Where("company_id = ? AND id = ? AND state = ?", p.companies[id], id, "purged").Count(&count).Error; e != nil || count == 0 {
 			continue
 		}
-		if e := s.opts.MediaStore.Delete(ctx, id); e != nil {
+		if e := s.opts.MediaStore.Delete(withMediaCompany(ctx, p.companies[id]), id); e != nil {
 			fail(id, "delete_purged")
 		}
 	}
@@ -341,19 +386,23 @@ func (p *MediaReconcilePlan) applyAll(ctx context.Context, s *Server, inventory 
 			}
 		}
 	}
-	transition(p.MarkUnavailable.all, "clean", "unavailable")
-	// A restore is re-verified at apply time: the bytes must still match.
-	restorable := []string{}
-	for _, id := range p.Restore.all {
-		var row CommunicationMedia
-		if e := s.db.WithContext(ctx).Select("id", "company_id", "size", "sha256").First(&row, "company_id = ? AND id = ? AND state = ?", p.companies[id], id, "unavailable").Error; e != nil {
-			continue
+	// Both directions are re-verified at apply time: only bytes that still
+	// definitely differ (or match) change a row.
+	verified := func(ids []string, state string, want mediaCheck) []string {
+		out := []string{}
+		for _, id := range ids {
+			var row CommunicationMedia
+			if e := s.db.WithContext(ctx).Select("id", "company_id", "size", "sha256").First(&row, "company_id = ? AND id = ? AND state = ?", p.companies[id], id, state).Error; e != nil {
+				continue
+			}
+			if check, e := s.checkStoredMedia(ctx, inventory, row); e == nil && check == want {
+				out = append(out, id)
+			}
 		}
-		if matches, e := s.storedMediaMatches(ctx, inventory, row); e == nil && matches {
-			restorable = append(restorable, id)
-		}
+		return out
 	}
-	transition(restorable, "unavailable", "clean")
+	transition(verified(p.MarkUnavailable.all, "clean", mediaDiffers), "clean", "unavailable")
+	transition(verified(p.Restore.all, "unavailable", mediaMatches), "unavailable", "clean")
 	for _, id := range p.AbortUploads.all {
 		if e := s.abortUploadSession(ctx, p.sessions[id]); e != nil {
 			fail(id, "abort_upload")
@@ -365,7 +414,7 @@ func (p *MediaReconcilePlan) applyAll(ctx context.Context, s *Server, inventory 
 			if owned, e := s.ownedMultipart(ctx, upload, now); e != nil || owned {
 				continue
 			}
-			if e := store.AbortMultipart(ctx, upload.Key, upload.Handle); e != nil {
+			if e := s.abortStaleMultipart(ctx, store, upload); e != nil {
 				fail(id, "abort_multipart")
 			}
 		}

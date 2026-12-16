@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -204,6 +205,94 @@ func TestS3ObjectStoreConformance(t *testing.T) {
 	objectStoreConformance(t, store, mediaMinPartBytes, os.Getenv("MEDIA_S3_TEST_LISTS_UPLOADS") == "true")
 }
 
+// Objects are laid out per company (objects/<company>/<key>); objects of the
+// earlier flat layout are still read, listed, moved and deleted, and a key
+// found by Keys is reachable without its company (row-less reconcile steps).
+func TestS3CompanyLayoutAndFlatLayoutCompatibility(t *testing.T) {
+	store, client, cfg := newTestS3Store(t)
+	ctx := t.Context()
+	tenant := withMediaCompany(ctx, "cmp_alpha")
+	content := []byte("company scoped bytes")
+	key := newID("med")
+	if e := store.Put(tenant, key, bytes.NewReader(content)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := client.StatObject(ctx, cfg.Bucket, "connect/objects/cmp_alpha/"+key, minio.StatObjectOptions{}); e != nil {
+		t.Fatalf("not under the company segment: %v", e)
+	}
+	if d, e := storedMediaDigest(tenant, store, key, int64(len(content))); e != nil || d != sha256Hex(content) {
+		t.Fatalf("tenant read %v", e)
+	}
+	// Written before company segments: read through a company context.
+	flat := newID("med")
+	if e := store.Put(ctx, flat, bytes.NewReader(content)); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := client.StatObject(ctx, cfg.Bucket, "connect/objects/"+flat, minio.StatObjectOptions{}); e != nil {
+		t.Fatalf("flat object %v", e)
+	}
+	if d, e := storedMediaDigest(withMediaCompany(ctx, "cmp_alpha"), store, flat, int64(len(content))); e != nil || d != sha256Hex(content) {
+		t.Fatalf("flat object not read through the company context: %v", e)
+	}
+	if info, e := store.Stat(withMediaCompany(ctx, "cmp_alpha"), flat); e != nil || info.Size != int64(len(content)) {
+		t.Fatalf("flat stat %v", e)
+	}
+	// Listing finds both, and a listed company key is reachable without
+	// its company afterwards.
+	fresh, e := NewS3MediaStore(ctx, cfg)
+	if e != nil {
+		t.Fatal(e)
+	}
+	keys, e := fresh.Keys(ctx, "", 10)
+	if e != nil || len(keys) != 2 {
+		t.Fatalf("keys %v %v", keys, e)
+	}
+	paged, e := fresh.Keys(ctx, keys[0], 10)
+	if e != nil || len(paged) != 1 || paged[0] != keys[1] {
+		t.Fatalf("paged keys %v after %s: %v", paged, keys[0], e)
+	}
+	if _, e := fresh.Stat(ctx, key); e != nil {
+		t.Fatalf("listed company key not found without its company: %v", e)
+	}
+	if e := fresh.MoveAside(ctx, key); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := client.StatObject(ctx, cfg.Bucket, "connect/orphaned/cmp_alpha/"+key, minio.StatObjectOptions{}); e != nil {
+		t.Fatalf("moved aside under the company segment: %v", e)
+	}
+	if e := store.Delete(withMediaCompany(ctx, "cmp_alpha"), flat); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := store.Stat(ctx, flat); !errors.Is(e, fs.ErrNotExist) {
+		t.Fatal("flat object not deleted through the company context")
+	}
+	// Multipart: the handle records the layout it began under, so a flat
+	// session stored before the upgrade still completes.
+	for _, c := range []context.Context{tenant, ctx} {
+		mkey := newID("med")
+		handle, e := store.BeginMultipart(c, mkey)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if (c == tenant) != strings.HasPrefix(handle, "c/cmp_alpha/") {
+			t.Fatalf("handle %q", handle)
+		}
+		etag, e := store.PutPart(ctx, mkey, handle, 1, int64(len(content)), sha256Hex(content), bytes.NewReader(content))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if e := store.CompleteMultipart(ctx, mkey, handle, []CompletedPart{{Number: 1, Size: int64(len(content)), SHA256: sha256Hex(content), ETag: etag}}); e != nil {
+			t.Fatal(e)
+		}
+		if d, e := storedMediaDigest(c, store, mkey, int64(len(content))); e != nil || d != sha256Hex(content) {
+			t.Fatalf("assembled %v", e)
+		}
+	}
+	if _, e := store.Open(withMediaCompany(ctx, "../x"), key); e == nil {
+		t.Fatal("unsafe company segment accepted")
+	}
+}
+
 // The bucket itself verifies the declared part SHA-256 (signed payload
 // hash), so a body that differs is refused even without the local verifier.
 func TestS3RejectsPartWhoseBytesDifferFromDeclaredHash(t *testing.T) {
@@ -215,10 +304,13 @@ func TestS3RejectsPartWhoseBytesDifferFromDeclaredHash(t *testing.T) {
 	}
 	declared := bytes.Repeat([]byte{'a'}, 1024)
 	sent := bytes.Repeat([]byte{'b'}, 1024)
-	name, _ := store.object(key)
-	_, e = store.core.PutObjectPart(t.Context(), store.bucket, name, handle, 1, bytes.NewReader(sent), int64(len(sent)), minio.PutObjectPartOptions{Sha256Hex: sha256Hex(declared), DisableContentSha256: true})
-	if e == nil {
-		t.Fatal("store accepted a part whose bytes differ from the signed SHA-256")
+	name, id, e := store.upload(key, handle)
+	if e != nil {
+		t.Fatal(e)
+	}
+	_, e = store.core.PutObjectPart(t.Context(), store.bucket, name, id, 1, bytes.NewReader(sent), int64(len(sent)), minio.PutObjectPartOptions{Sha256Hex: sha256Hex(declared), DisableContentSha256: true})
+	if code := minio.ToErrorResponse(e).Code; code != "XAmzContentSHA256Mismatch" {
+		t.Fatalf("store verdict %q (%v), want XAmzContentSHA256Mismatch", code, e)
 	}
 	t.Logf("store verdict: %s", minio.ToErrorResponse(e).Code)
 }
@@ -348,7 +440,7 @@ func TestS3ResumableUpload25MiBEndToEnd(t *testing.T) {
 		t.Fatal("not clean")
 	}
 	// The object lives only in the private bucket under the prefix.
-	info, e := client.StatObject(t.Context(), cfg.Bucket, "connect/objects/"+mid, minio.StatObjectOptions{})
+	info, e := client.StatObject(t.Context(), cfg.Bucket, "connect/objects/"+r.cid+"/"+mid, minio.StatObjectOptions{})
 	if e != nil || info.Size != int64(len(content)) {
 		t.Fatalf("bucket object %v %v", info.Size, e)
 	}
@@ -393,4 +485,117 @@ func TestS3ResumableUpload25MiBEndToEnd(t *testing.T) {
 func TestS3RangeSeekIsReauthorizedPerRequest(t *testing.T) {
 	store, _, _ := newTestS3Store(t)
 	rangeSeekScenario(t, store, mediaMinPartBytes)
+}
+
+// fakeS3Bucket answers the startup privacy probes of one bucket like an
+// S3-compatible provider would; each probe returns status and body.
+type fakeS3Bucket struct {
+	policy, acl, block func() (int, string)
+}
+
+func s3ErrorBody(code string) string {
+	return `<?xml version="1.0" encoding="UTF-8"?><Error><Code>` + code + `</Code><Message>fake</Message></Error>`
+}
+
+func (f fakeS3Bucket) serve(t *testing.T) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		query := r.URL.Query()
+		var status int
+		var body string
+		switch {
+		case r.Method == http.MethodHead:
+			w.WriteHeader(http.StatusOK)
+			return
+		case query.Has("policy"):
+			status, body = f.policy()
+		case query.Has("acl"):
+			status, body = f.acl()
+		case query.Has("publicAccessBlock"):
+			status, body = f.block()
+		default:
+			status, body = http.StatusNotImplemented, s3ErrorBody("NotImplemented")
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL
+}
+
+const privateACL = `<AccessControlPolicy><Owner><ID>o</ID></Owner><AccessControlList><Grant><Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CanonicalUser"><ID>o</ID></Grantee><Permission>FULL_CONTROL</Permission></Grant></AccessControlList></AccessControlPolicy>`
+
+func groupACL(group string) string {
+	return `<AccessControlPolicy><AccessControlList><Grant><Grantee xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Group"><URI>http://acs.amazonaws.com/groups/global/` + group + `</URI></Grantee><Permission>READ</Permission></Grant></AccessControlList></AccessControlPolicy>`
+}
+
+func blockXML(all bool) string {
+	last := "true"
+	if !all {
+		last = "false"
+	}
+	return `<PublicAccessBlockConfiguration><BlockPublicAcls>true</BlockPublicAcls><IgnorePublicAcls>true</IgnorePublicAcls><BlockPublicPolicy>true</BlockPublicPolicy><RestrictPublicBuckets>` + last + `</RestrictPublicBuckets></PublicAccessBlockConfiguration>`
+}
+
+func answer(status int, body string) func() (int, string) {
+	return func() (int, string) { return status, body }
+}
+
+// Fix round 1: the bucket must be provably private, or startup refuses.
+func TestS3PrivacyChecksFailClosed(t *testing.T) {
+	noPolicy := answer(http.StatusNotFound, s3ErrorBody("NoSuchBucketPolicy"))
+	private := answer(http.StatusOK, privateACL)
+	blocked := answer(http.StatusOK, blockXML(true))
+	notImplemented := answer(http.StatusNotImplemented, s3ErrorBody("NotImplemented"))
+	denied := answer(http.StatusForbidden, s3ErrorBody("AccessDenied"))
+	cases := []struct {
+		name   string
+		bucket fakeS3Bucket
+		skip   bool
+		refuse string
+	}{
+		{"private bucket", fakeS3Bucket{noPolicy, private, blocked}, false, ""},
+		{"private policy", fakeS3Bucket{answer(200, `{"Statement":[{"Effect":"Allow","Principal":{"AWS":["arn:aws:iam::1:role/app"]}}]}`), private, blocked}, false, ""},
+		{"provider without ACL and Public Access Block APIs", fakeS3Bucket{noPolicy, notImplemented, notImplemented}, false, ""},
+		{"unreadable policy", fakeS3Bucket{denied, private, blocked}, false, "policy could not be read"},
+		{"public policy", fakeS3Bucket{answer(200, `{"Statement":[{"Effect":"Allow","Principal":"*"}]}`), private, blocked}, false, "policy grants public access"},
+		{"ACL grants AllUsers", fakeS3Bucket{noPolicy, answer(200, groupACL("AllUsers")), blocked}, false, "AllUsers or AuthenticatedUsers"},
+		{"ACL grants AuthenticatedUsers", fakeS3Bucket{noPolicy, answer(200, groupACL("AuthenticatedUsers")), blocked}, false, "AllUsers or AuthenticatedUsers"},
+		{"unreadable ACL", fakeS3Bucket{noPolicy, denied, blocked}, false, "ACL could not be read"},
+		{"unparsable ACL", fakeS3Bucket{noPolicy, answer(200, "<not-xml"), blocked}, false, "ACL could not be parsed"},
+		{"no Public Access Block", fakeS3Bucket{noPolicy, private, answer(404, s3ErrorBody("NoSuchPublicAccessBlockConfiguration"))}, false, "no Public Access Block"},
+		{"Public Access Block partly off", fakeS3Bucket{noPolicy, private, answer(200, blockXML(false))}, false, "must have BlockPublicAcls"},
+		{"unreadable Public Access Block", fakeS3Bucket{noPolicy, private, denied}, false, "Public Access Block could not be read"},
+		{"opt-out with an unreadable policy", fakeS3Bucket{denied, denied, denied}, true, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			cfg := S3Config{Endpoint: c.bucket.serve(t), AllowHTTP: true, Bucket: "media", AccessKeyID: "k", SecretAccessKey: "s", PathStyle: true, SkipPublicCheck: c.skip}
+			store, e := NewS3MediaStore(t.Context(), cfg)
+			if c.refuse == "" {
+				if e != nil || store == nil {
+					t.Fatalf("refused: %v", e)
+				}
+				return
+			}
+			if e == nil || store != nil || !strings.Contains(e.Error(), c.refuse) {
+				t.Fatalf("got %v, want a refusal containing %q", e, c.refuse)
+			}
+		})
+	}
+	// The opt-out is read from CONNECT_S3_SKIP_PUBLIC_CHECK only when it is
+	// exactly true.
+	t.Setenv("CONNECT_S3_SKIP_PUBLIC_CHECK", "yes")
+	if s3ConfigFromEnvironment().SkipPublicCheck {
+		t.Fatal("opt-out accepted a value other than true")
+	}
+	t.Setenv("CONNECT_S3_SKIP_PUBLIC_CHECK", "true")
+	if !s3ConfigFromEnvironment().SkipPublicCheck {
+		t.Fatal("opt-out not read")
+	}
 }

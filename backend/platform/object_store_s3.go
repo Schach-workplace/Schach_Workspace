@@ -5,20 +5,26 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/minio/minio-go/v7/pkg/encrypt"
+	"github.com/minio/minio-go/v7/pkg/signer"
 )
 
 // S3Config configures the S3-compatible backend (T047.01). It is read from
@@ -43,11 +49,18 @@ type S3Config struct {
 	SpoolDir string
 	// PathStyle forces path-style bucket addressing (most S3-compatible stores).
 	PathStyle bool
+	// SkipPublicCheck (CONNECT_S3_SKIP_PUBLIC_CHECK=true) skips the startup
+	// privacy checks for a provider that does not implement the bucket
+	// policy, ACL or Public Access Block APIs. It is logged as an error on
+	// every start; the operator then owns proving the bucket private.
+	SkipPublicCheck bool
 }
 
 // S3MediaStore keeps every object private in one bucket under Prefix:
-// committed objects at <prefix>objects/<key>, objects moved aside by the
-// reconciler at <prefix>orphaned/<key>. Multipart uploads are native S3
+// committed objects at <prefix>objects/<company>/<key>, objects moved aside
+// by the reconciler at <prefix>orphaned/<company>/<key>. Objects written
+// before the company segment existed (<prefix>objects/<key>) are still read,
+// moved and deleted. Multipart uploads are native S3
 // multipart uploads; every part is sent with its declared SHA-256 as the
 // signed payload hash, so the store itself rejects a body that differs.
 type S3MediaStore struct {
@@ -57,9 +70,19 @@ type S3MediaStore struct {
 	prefix string
 	sse    encrypt.ServerSide
 	spool  string
+	// located remembers the company segment of keys listed by Keys, so a
+	// reconcile step on a row-less object (no company known) still finds it.
+	located sync.Map
+	count   atomic.Int64
 }
 
-var s3PrefixPattern = regexp.MustCompile(`^([A-Za-z0-9_.-]+/)*$`)
+var (
+	s3PrefixPattern  = regexp.MustCompile(`^([A-Za-z0-9_.-]+/)*$`)
+	s3CompanyPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,80}$`)
+)
+
+// s3LocatedLimit bounds the key -> company memory of one inventory walk.
+const s3LocatedLimit = 200000
 
 const s3SpoolPrefix = "schach-media-spool-"
 
@@ -134,16 +157,148 @@ func NewS3MediaStore(ctx context.Context, cfg S3Config) (*S3MediaStore, error) {
 	if !exists {
 		return nil, errors.New("media bucket does not exist")
 	}
-	policy, e := client.GetBucketPolicy(bounded, cfg.Bucket)
-	switch {
-	case e != nil:
-		// Reading the policy may itself be denied to a least-privilege key;
-		// the bucket must then be verified private by the operator (lab item).
-		slog.Warn("media bucket policy could not be read; verify the bucket blocks public access", "code", minio.ToErrorResponse(e).Code)
-	case bucketPolicyIsPublic(policy):
-		return nil, errors.New("media bucket policy grants public access; Connect media must stay private")
+	if cfg.SkipPublicCheck {
+		slog.Error("CONNECT_S3_SKIP_PUBLIC_CHECK=true: the media bucket's policy, ACL and Public Access Block were NOT verified; the operator must prove the bucket private", "bucket", cfg.Bucket)
+		return store, nil
+	}
+	if e := verifyS3BucketPrivate(bounded, client, cfg); e != nil {
+		return nil, e
 	}
 	return store, nil
+}
+
+// verifyS3BucketPrivate fails closed unless the bucket is provably private:
+// the policy must be readable and grant nothing to every principal; where
+// the provider implements them, the bucket ACL must grant nothing to the
+// AllUsers or AuthenticatedUsers groups and the bucket's Public Access Block
+// must have all four settings on. A provider that answers NotImplemented
+// for the ACL or Public Access Block API is logged and accepted (the policy
+// check still applies); any other failure to read refuses to start.
+func verifyS3BucketPrivate(ctx context.Context, client *minio.Client, cfg S3Config) error {
+	policy, e := client.GetBucketPolicy(ctx, cfg.Bucket)
+	if e != nil {
+		return errors.New("media bucket policy could not be read (" + minio.ToErrorResponse(e).Code + "); grant s3:GetBucketPolicy or set CONNECT_S3_SKIP_PUBLIC_CHECK=true for a provider without it")
+	}
+	if bucketPolicyIsPublic(policy) {
+		return errors.New("media bucket policy grants public access; Connect media must stay private")
+	}
+	status, code, body, e := s3BucketSubresource(ctx, client, cfg, "acl")
+	switch {
+	case e != nil:
+		return errors.New("media bucket ACL could not be read: " + e.Error())
+	case status == http.StatusOK:
+		public, e := bucketACLIsPublic(body)
+		if e != nil {
+			return errors.New("media bucket ACL could not be parsed")
+		}
+		if public {
+			return errors.New("media bucket ACL grants access to AllUsers or AuthenticatedUsers; Connect media must stay private")
+		}
+	case s3NotImplemented(status, code):
+		slog.Warn("media bucket ACL API not implemented by this provider; ACL check skipped", "code", code)
+	default:
+		return errors.New("media bucket ACL could not be read (" + code + "); grant s3:GetBucketAcl or set CONNECT_S3_SKIP_PUBLIC_CHECK=true for a provider without it")
+	}
+	status, code, body, e = s3BucketSubresource(ctx, client, cfg, "publicAccessBlock")
+	switch {
+	case e != nil:
+		return errors.New("media bucket Public Access Block could not be read: " + e.Error())
+	case status == http.StatusOK:
+		on, e := publicAccessBlockOn(body)
+		if e != nil {
+			return errors.New("media bucket Public Access Block could not be parsed")
+		}
+		if !on {
+			return errors.New("media bucket Public Access Block must have BlockPublicAcls, IgnorePublicAcls, BlockPublicPolicy and RestrictPublicBuckets on")
+		}
+	case code == "NoSuchPublicAccessBlockConfiguration":
+		return errors.New("media bucket has no Public Access Block; turn on all four Block Public Access settings for the bucket")
+	case s3NotImplemented(status, code):
+		slog.Warn("media bucket Public Access Block API not implemented by this provider; check skipped", "code", code)
+	default:
+		return errors.New("media bucket Public Access Block could not be read (" + code + "); grant s3:GetBucketPublicAccessBlock or set CONNECT_S3_SKIP_PUBLIC_CHECK=true for a provider without it")
+	}
+	return nil
+}
+
+func s3NotImplemented(status int, code string) bool {
+	return code == "NotImplemented" || code == "XNotImplemented" || status == http.StatusNotImplemented
+}
+
+// s3BucketSubresource sends a signed GET for a bucket subresource that
+// minio-go does not expose (?acl, ?publicAccessBlock) and returns the HTTP
+// status, the S3 error code (if any) and the body (at most 1 MiB).
+func s3BucketSubresource(ctx context.Context, client *minio.Client, cfg S3Config, subresource string) (int, string, []byte, error) {
+	endpoint := client.EndpointURL()
+	target := url.URL{Scheme: endpoint.Scheme, Host: endpoint.Host, Path: "/" + cfg.Bucket + "/", RawQuery: subresource + "="}
+	if !cfg.PathStyle && strings.HasSuffix(endpoint.Hostname(), "amazonaws.com") {
+		target.Host, target.Path = cfg.Bucket+"."+endpoint.Host, "/"
+	}
+	request, e := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if e != nil {
+		return 0, "", nil, e
+	}
+	request.Header.Set("X-Amz-Content-Sha256", "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+	region := cfg.Region
+	if region == "" {
+		region = "us-east-1"
+	}
+	signed := signer.SignV4(*request, cfg.AccessKeyID, cfg.SecretAccessKey, cfg.SessionToken, region)
+	response, e := http.DefaultClient.Do(signed)
+	if e != nil {
+		return 0, "", nil, errors.New("request failed")
+	}
+	defer response.Body.Close()
+	body, e := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+	if e != nil {
+		return 0, "", nil, e
+	}
+	code := ""
+	if response.StatusCode != http.StatusOK {
+		var failure struct{ Code string }
+		_ = xml.Unmarshal(body, &failure)
+		code = failure.Code
+		if code == "" {
+			code = strconv.Itoa(response.StatusCode)
+		}
+	}
+	return response.StatusCode, code, body, nil
+}
+
+// bucketACLIsPublic reports a grant to the AllUsers or AuthenticatedUsers
+// group.
+func bucketACLIsPublic(body []byte) (bool, error) {
+	var acl struct {
+		Grants []struct {
+			Grantee struct {
+				URI string `xml:"URI"`
+			} `xml:"Grantee"`
+		} `xml:"AccessControlList>Grant"`
+	}
+	if e := xml.Unmarshal(body, &acl); e != nil {
+		return false, e
+	}
+	for _, grant := range acl.Grants {
+		uri := strings.TrimSpace(grant.Grantee.URI)
+		if strings.HasSuffix(uri, "/global/AllUsers") || strings.HasSuffix(uri, "/global/AuthenticatedUsers") {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// publicAccessBlockOn reports all four Block Public Access settings on.
+func publicAccessBlockOn(body []byte) (bool, error) {
+	var block struct {
+		BlockPublicAcls       bool
+		IgnorePublicAcls      bool
+		BlockPublicPolicy     bool
+		RestrictPublicBuckets bool
+	}
+	if e := xml.Unmarshal(body, &block); e != nil {
+		return false, e
+	}
+	return block.BlockPublicAcls && block.IgnorePublicAcls && block.BlockPublicPolicy && block.RestrictPublicBuckets, nil
 }
 
 // bucketPolicyIsPublic reports an Allow statement for every principal.
@@ -189,11 +344,42 @@ func bucketPolicyIsPublic(policy string) bool {
 
 func (s *S3MediaStore) Backend() string { return "s3" }
 
-func (s *S3MediaStore) object(key string) (string, error) {
+// names returns the object name for key and, when it differs, the name the
+// key had before company segments (read, move and delete fall back to it).
+func (s *S3MediaStore) names(ctx context.Context, key string) (string, string, error) {
 	if !mediaKeyPattern.MatchString(key) {
-		return "", errors.New("invalid media key")
+		return "", "", errors.New("invalid media key")
 	}
-	return s.prefix + "objects/" + key, nil
+	legacy := s.prefix + "objects/" + key
+	company := mediaCompanyFrom(ctx)
+	if company == "" {
+		if found, ok := s.located.Load(key); ok {
+			company = found.(string)
+		}
+	}
+	if company == "" {
+		return legacy, "", nil
+	}
+	if !s3CompanyPattern.MatchString(company) {
+		return "", "", errors.New("invalid media company")
+	}
+	return s.prefix + "objects/" + company + "/" + key, legacy, nil
+}
+
+// object is the name new bytes are written under.
+func (s *S3MediaStore) object(ctx context.Context, key string) (string, error) {
+	name, _, e := s.names(ctx, key)
+	return name, e
+}
+
+// remember records where Keys found a key (bounded).
+func (s *S3MediaStore) remember(key, company string) {
+	if _, loaded := s.located.Swap(key, company); !loaded && s.count.Add(1) > s3LocatedLimit {
+		s.located.Clear()
+		s.count.Store(0)
+		s.located.Store(key, company)
+		s.count.Store(1)
+	}
 }
 
 func s3Missing(e error) bool {
@@ -206,7 +392,7 @@ func s3Missing(e error) bool {
 // instead of EOF) is sent, with its SHA-256 as the signed payload hash, so
 // the object becomes visible atomically and only with verified bytes.
 func (s *S3MediaStore) Put(ctx context.Context, key string, reader io.Reader) error {
-	name, e := s.object(key)
+	name, e := s.object(ctx, key)
 	if e != nil {
 		return e
 	}
@@ -255,10 +441,18 @@ func (i s3FileInfo) Sys() any           { return nil }
 func (o *s3Object) Stat() (fs.FileInfo, error) { return s3FileInfo{o.info}, nil }
 
 func (s *S3MediaStore) Open(ctx context.Context, key string) (io.ReadCloser, error) {
-	name, e := s.object(key)
+	name, legacy, e := s.names(ctx, key)
 	if e != nil {
 		return nil, e
 	}
+	reader, e := s.open(ctx, name)
+	if errors.Is(e, fs.ErrNotExist) && legacy != "" {
+		return s.open(ctx, legacy)
+	}
+	return reader, e
+}
+
+func (s *S3MediaStore) open(ctx context.Context, name string) (io.ReadCloser, error) {
 	object, e := s.client.GetObject(ctx, s.bucket, name, minio.GetObjectOptions{})
 	if e != nil {
 		return nil, e
@@ -274,16 +468,21 @@ func (s *S3MediaStore) Open(ctx context.Context, key string) (io.ReadCloser, err
 	return &s3Object{Object: object, info: info}, nil
 }
 
+// Delete removes the key under both layouts.
 func (s *S3MediaStore) Delete(ctx context.Context, key string) error {
-	name, e := s.object(key)
+	name, legacy, e := s.names(ctx, key)
 	if e != nil {
 		return e
 	}
-	e = s.client.RemoveObject(ctx, s.bucket, name, minio.RemoveObjectOptions{})
-	if e != nil && s3Missing(e) {
-		return nil
+	for _, object := range []string{name, legacy} {
+		if object == "" {
+			continue
+		}
+		if e := s.client.RemoveObject(ctx, s.bucket, object, minio.RemoveObjectOptions{}); e != nil && !s3Missing(e) {
+			return e
+		}
 	}
-	return e
+	return nil
 }
 
 func (s *S3MediaStore) Keys(ctx context.Context, after string, limit int) ([]string, error) {
@@ -292,16 +491,30 @@ func (s *S3MediaStore) Keys(ctx context.Context, after string, limit int) ([]str
 	prefix := s.prefix + "objects/"
 	options := minio.ListObjectsOptions{Prefix: prefix, Recursive: true, MaxKeys: limit}
 	if after != "" {
-		options.StartAfter = prefix + after
+		// Keys are listed in object-name order; resume after the name the
+		// previous page ended on.
+		if name, _, e := s.names(ctx, after); e == nil {
+			options.StartAfter = name
+		}
 	}
 	keys := []string{}
 	for object := range s.client.ListObjects(listing, s.bucket, options) {
 		if object.Err != nil {
 			return nil, object.Err
 		}
-		key := strings.TrimPrefix(object.Key, prefix)
-		if !mediaKeyPattern.MatchString(key) || key <= after {
+		relative := strings.TrimPrefix(object.Key, prefix)
+		key, company := relative, ""
+		if i := strings.IndexByte(relative, '/'); i >= 0 {
+			key, company = relative[i+1:], relative[:i]
+			if !s3CompanyPattern.MatchString(company) {
+				continue
+			}
+		}
+		if !mediaKeyPattern.MatchString(key) || key == after {
 			continue
+		}
+		if company != "" {
+			s.remember(key, company)
 		}
 		keys = append(keys, key)
 		if len(keys) >= limit {
@@ -312,10 +525,18 @@ func (s *S3MediaStore) Keys(ctx context.Context, after string, limit int) ([]str
 }
 
 func (s *S3MediaStore) Stat(ctx context.Context, key string) (MediaObjectInfo, error) {
-	name, e := s.object(key)
+	name, legacy, e := s.names(ctx, key)
 	if e != nil {
 		return MediaObjectInfo{}, e
 	}
+	info, e := s.stat(ctx, name)
+	if errors.Is(e, fs.ErrNotExist) && legacy != "" {
+		return s.stat(ctx, legacy)
+	}
+	return info, e
+}
+
+func (s *S3MediaStore) stat(ctx context.Context, name string) (MediaObjectInfo, error) {
 	info, e := s.client.StatObject(ctx, s.bucket, name, minio.StatObjectOptions{})
 	if e != nil {
 		if s3Missing(e) {
@@ -329,11 +550,20 @@ func (s *S3MediaStore) Stat(ctx context.Context, key string) (MediaObjectInfo, e
 // MoveAside copies the object under orphaned/ and then removes it, so an
 // interrupted move leaves a copy, never nothing.
 func (s *S3MediaStore) MoveAside(ctx context.Context, key string) error {
-	name, e := s.object(key)
+	name, legacy, e := s.names(ctx, key)
 	if e != nil {
 		return e
 	}
-	_, e = s.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: s.bucket, Object: s.prefix + "orphaned/" + key}, minio.CopySrcOptions{Bucket: s.bucket, Object: name})
+	e = s.moveAside(ctx, name)
+	if errors.Is(e, fs.ErrNotExist) && legacy != "" {
+		return s.moveAside(ctx, legacy)
+	}
+	return e
+}
+
+func (s *S3MediaStore) moveAside(ctx context.Context, name string) error {
+	destination := s.prefix + "orphaned/" + strings.TrimPrefix(name, s.prefix+"objects/")
+	_, e := s.client.CopyObject(ctx, minio.CopyDestOptions{Bucket: s.bucket, Object: destination}, minio.CopySrcOptions{Bucket: s.bucket, Object: name})
 	if e != nil {
 		if s3Missing(e) {
 			return fs.ErrNotExist
@@ -367,26 +597,50 @@ func (s *S3MediaStore) RemoveStaleQuarantine(ctx context.Context, cutoff time.Ti
 	return removed, ctx.Err()
 }
 
+// BeginMultipart starts a native multipart upload. The returned handle
+// names the layout it was begun under: "c/<company>/<uploadId>" for the
+// company layout, a bare upload ID for the earlier flat layout (sessions
+// stored before the company segment keep working).
 func (s *S3MediaStore) BeginMultipart(ctx context.Context, key string) (string, error) {
-	name, e := s.object(key)
+	name, legacy, e := s.names(ctx, key)
 	if e != nil {
 		return "", e
 	}
-	return s.core.NewMultipartUpload(ctx, s.bucket, name, minio.PutObjectOptions{ContentType: "application/octet-stream", ServerSideEncryption: s.sse})
+	id, e := s.core.NewMultipartUpload(ctx, s.bucket, name, minio.PutObjectOptions{ContentType: "application/octet-stream", ServerSideEncryption: s.sse})
+	if e != nil || legacy == "" {
+		return id, e
+	}
+	company := strings.TrimSuffix(strings.TrimPrefix(name, s.prefix+"objects/"), "/"+key)
+	return "c/" + company + "/" + id, nil
+}
+
+// upload resolves a handle to the object name and the store's upload ID.
+func (s *S3MediaStore) upload(key, handle string) (string, string, error) {
+	if !mediaKeyPattern.MatchString(key) || handle == "" {
+		return "", "", errors.New("invalid media upload")
+	}
+	if rest, ok := strings.CutPrefix(handle, "c/"); ok {
+		company, id, found := strings.Cut(rest, "/")
+		if !found || id == "" || !s3CompanyPattern.MatchString(company) {
+			return "", "", errors.New("invalid media upload")
+		}
+		return s.prefix + "objects/" + company + "/" + key, id, nil
+	}
+	return s.prefix + "objects/" + key, handle, nil
 }
 
 func (s *S3MediaStore) PutPart(ctx context.Context, key, handle string, number int, size int64, sha256Hex string, body io.Reader) (string, error) {
-	name, e := s.object(key)
+	name, id, e := s.upload(key, handle)
 	if e != nil {
 		return "", e
 	}
-	if handle == "" || number < 1 || size < 1 {
+	if number < 1 || size < 1 {
 		return "", errors.New("invalid media part")
 	}
 	// The declared digest is the signed payload hash: the store recomputes it
 	// and rejects the part (XAmzContentSHA256Mismatch) if the bytes differ.
 	// The local verifier stops a wrong body before it is fully sent.
-	part, e := s.core.PutObjectPart(ctx, s.bucket, name, handle, number, newPartVerifier(body, size, sha256Hex), size, minio.PutObjectPartOptions{Sha256Hex: sha256Hex, DisableContentSha256: true})
+	part, e := s.core.PutObjectPart(ctx, s.bucket, name, id, number, newPartVerifier(body, size, sha256Hex), size, minio.PutObjectPartOptions{Sha256Hex: sha256Hex, DisableContentSha256: true})
 	if e != nil {
 		if errors.Is(e, ErrPartChecksum) || minio.ToErrorResponse(e).Code == "XAmzContentSHA256Mismatch" || strings.Contains(e.Error(), ErrPartChecksum.Error()) {
 			return "", ErrPartChecksum
@@ -397,7 +651,7 @@ func (s *S3MediaStore) PutPart(ctx context.Context, key, handle string, number i
 }
 
 func (s *S3MediaStore) CompleteMultipart(ctx context.Context, key, handle string, parts []CompletedPart) error {
-	name, e := s.object(key)
+	name, id, e := s.upload(key, handle)
 	if e != nil {
 		return e
 	}
@@ -408,19 +662,19 @@ func (s *S3MediaStore) CompleteMultipart(ctx context.Context, key, handle string
 		}
 		complete[i] = minio.CompletePart{PartNumber: p.Number, ETag: p.ETag}
 	}
-	_, e = s.core.CompleteMultipartUpload(ctx, s.bucket, name, handle, complete, minio.PutObjectOptions{})
+	_, e = s.core.CompleteMultipartUpload(ctx, s.bucket, name, id, complete, minio.PutObjectOptions{})
 	return e
 }
 
 func (s *S3MediaStore) AbortMultipart(ctx context.Context, key, handle string) error {
-	name, e := s.object(key)
-	if e != nil {
-		return e
-	}
 	if handle == "" {
 		return nil
 	}
-	e = s.core.AbortMultipartUpload(ctx, s.bucket, name, handle)
+	name, id, e := s.upload(key, handle)
+	if e != nil {
+		return e
+	}
+	e = s.core.AbortMultipartUpload(ctx, s.bucket, name, id)
 	if e != nil && s3Missing(e) {
 		return nil
 	}
@@ -436,11 +690,18 @@ func (s *S3MediaStore) StaleMultiparts(ctx context.Context, cutoff time.Time, li
 		if upload.Err != nil {
 			return nil, upload.Err
 		}
-		key := strings.TrimPrefix(upload.Key, prefix)
+		key, handle := strings.TrimPrefix(upload.Key, prefix), upload.UploadID
+		if i := strings.IndexByte(key, '/'); i >= 0 {
+			company := key[:i]
+			if key = key[i+1:]; !s3CompanyPattern.MatchString(company) {
+				continue
+			}
+			handle = "c/" + company + "/" + upload.UploadID
+		}
 		if !mediaKeyPattern.MatchString(key) || !upload.Initiated.Before(cutoff) {
 			continue
 		}
-		out = append(out, StaleMultipart{Key: key, Handle: upload.UploadID})
+		out = append(out, StaleMultipart{Key: key, Handle: handle})
 		if len(out) >= limit {
 			break
 		}
@@ -463,6 +724,7 @@ func s3ConfigFromEnvironment() S3Config {
 		KMSKeyID:        os.Getenv("MEDIA_S3_KMS_KEY_ID"),
 		SpoolDir:        os.Getenv("MEDIA_S3_SPOOL_DIR"),
 		PathStyle:       strings.EqualFold(os.Getenv("MEDIA_S3_PATH_STYLE"), "true"),
+		SkipPublicCheck: strings.EqualFold(os.Getenv("CONNECT_S3_SKIP_PUBLIC_CHECK"), "true"),
 	}
 }
 

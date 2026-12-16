@@ -112,6 +112,7 @@ func mediaUploadAudit(tx *gorm.DB, m CommunicationMedia, actor, action string, b
 // Concurrent first parts race on the session primary key; the loser aborts
 // its own backend upload and uses the winner's.
 func (s *Server) openMediaUpload(ctx context.Context, store ObjectStore, m CommunicationMedia) (CommunicationMediaUpload, error) {
+	ctx = withMediaCompany(ctx, m.CompanyID)
 	handle, e := store.BeginMultipart(ctx, m.ID)
 	if e != nil {
 		return CommunicationMediaUpload{}, e
@@ -143,6 +144,29 @@ func (s *Server) openMediaUpload(ctx context.Context, store ObjectStore, m Commu
 
 func mediaPartRejected() error {
 	return &apiError{Status: 422, Code: "media_part_checksum", Message: "This part does not match its size or SHA-256. Send the part again."}
+}
+
+// mediaPartInterrupted is retryable: the client sent less than the part
+// (a dropped connection or a cancelled request), so nothing was judged.
+func mediaPartInterrupted() error {
+	return &apiError{Status: 408, Code: "media_upload_incomplete", Message: "The part was interrupted. Resume the upload."}
+}
+
+// partBody counts what the client actually sent and keeps the first read
+// error, so an interrupted body is told apart from a checksum mismatch.
+type partBody struct {
+	source io.Reader
+	read   int64
+	failed error
+}
+
+func (b *partBody) Read(p []byte) (int, error) {
+	n, e := b.source.Read(p)
+	b.read += int64(n)
+	if e != nil && e != io.EOF && b.failed == nil {
+		b.failed = e
+	}
+	return n, e
 }
 
 func (s *Server) putMediaPart(w http.ResponseWriter, r *http.Request) error {
@@ -204,15 +228,22 @@ func (s *Server) putMediaPart(w http.ResponseWriter, r *http.Request) error {
 		s.auditPartRejected(r.Context(), m, number, "size")
 		return mediaPartRejected()
 	}
-	etag, e := store.PutPart(r.Context(), m.ID, session.BackendUploadID, number, size, declared, http.MaxBytesReader(w, r.Body, size))
+	body := &partBody{source: http.MaxBytesReader(w, r.Body, size)}
+	etag, e := store.PutPart(withMediaCompany(r.Context(), m.CompanyID), m.ID, session.BackendUploadID, number, size, declared, body)
 	if e != nil {
 		var tooLarge *http.MaxBytesError
 		switch {
-		case errors.Is(e, ErrPartChecksum) || errors.As(e, &tooLarge):
+		case errors.As(e, &tooLarge) || errors.As(body.failed, &tooLarge):
+			s.auditPartRejected(r.Context(), m, number, "size")
+			return mediaPartRejected()
+		case r.Context().Err() != nil || body.failed != nil || body.read < size || errors.Is(e, io.ErrUnexpectedEOF):
+			// Checked before the checksum: a short body also fails the
+			// hash, but it is an interruption to resume, not a refusal.
+			s.auditPartAborted(r.Context(), m, number, body.read)
+			return mediaPartInterrupted()
+		case errors.Is(e, ErrPartChecksum):
 			s.auditPartRejected(r.Context(), m, number, "checksum")
 			return mediaPartRejected()
-		case r.Context().Err() != nil || errors.Is(e, io.ErrUnexpectedEOF):
-			return &apiError{Status: 400, Code: "media_upload_incomplete", Message: "The part was interrupted. Resume the upload."}
 		}
 		return e
 	}
@@ -248,6 +279,13 @@ func (s *Server) putMediaPart(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) auditPartRejected(ctx context.Context, m CommunicationMedia, number int, reason string) {
 	if e := mediaUploadAudit(s.db.WithContext(context.WithoutCancel(ctx)), m, m.UserID, "connect_media_part_rejected", nil, map[string]any{"part": number, "reason": reason}); e != nil {
 		slog.Warn("media part rejection audit failed", "media", m.ID)
+	}
+}
+
+// auditPartAborted records an interrupted part (nothing was kept).
+func (s *Server) auditPartAborted(ctx context.Context, m CommunicationMedia, number int, received int64) {
+	if e := mediaUploadAudit(s.db.WithContext(context.WithoutCancel(ctx)), m, m.UserID, "connect_media_part_aborted", nil, map[string]any{"part": number, "received": received}); e != nil {
+		slog.Warn("media part interruption audit failed", "media", m.ID)
 	}
 }
 
@@ -295,7 +333,7 @@ func (s *Server) mediaUploadStatus(w http.ResponseWriter, r *http.Request) error
 // verifyStoredMedia re-reads a committed object and checks it against the
 // reservation: exact size, exact SHA-256 and an allowed content type.
 func verifyStoredMedia(ctx context.Context, store MediaStore, m CommunicationMedia) (string, error) {
-	reader, e := store.Open(ctx, m.ID)
+	reader, e := store.Open(withMediaCompany(ctx, m.CompanyID), m.ID)
 	if e != nil {
 		return "", e
 	}
@@ -362,10 +400,11 @@ func (s *Server) completeMediaUpload(w http.ResponseWriter, r *http.Request) err
 		return e
 	}
 	if m.State == "reserved" {
-		if e := store.CompleteMultipart(r.Context(), m.ID, session.BackendUploadID, parts); e != nil {
+		owned := withMediaCompany(r.Context(), m.CompanyID)
+		if e := store.CompleteMultipart(owned, m.ID, session.BackendUploadID, parts); e != nil {
 			// A retry after a crash between assembly and commit finds the
 			// object already assembled; anything else is a storage failure.
-			if _, statErr := store.Stat(r.Context(), m.ID); statErr != nil {
+			if _, statErr := store.Stat(owned, m.ID); statErr != nil {
 				slog.Error("media multipart completion failed", "company", m.CompanyID, "media", m.ID)
 				return &apiError{Status: 503, Code: "media_store_unavailable", Message: "The file could not be assembled right now. Retry completing the upload."}
 			}
@@ -406,6 +445,7 @@ func (s *Server) completeMediaUpload(w http.ResponseWriter, r *http.Request) err
 		})
 		if e != nil {
 			s.purgeRevokedUpload(r.Context(), m, e)
+			s.discardIfCancelled(r.Context(), m, session)
 			return e
 		}
 		m.State, m.MimeType = "uploaded", kind
@@ -440,6 +480,7 @@ func mediaQuotaHolds(tx *gorm.DB, s *Server, companyID, userID string, extra int
 // resetMediaUpload discards an assembled object that failed verification
 // and the upload session, so the next part starts a new session.
 func (s *Server) resetMediaUpload(ctx context.Context, store ObjectStore, m CommunicationMedia, session CommunicationMediaUpload, reason string) {
+	ctx = withMediaCompany(ctx, m.CompanyID)
 	if e := store.Delete(ctx, m.ID); e != nil {
 		slog.Warn("rejected media object not deleted; reconcile removes it", "media", m.ID)
 	}
@@ -488,7 +529,17 @@ func (s *Server) purgeRevokedUpload(ctx context.Context, m CommunicationMedia, c
 	if e != nil || !purged {
 		return
 	}
-	s.discardMediaBytes(ctx, m.ID, session)
+	s.discardMediaBytes(ctx, m, session)
+}
+
+// discardIfCancelled removes bytes this completion assembled after a cancel
+// purged the row and discarded its (then still unassembled) bytes, so a
+// cancel racing a completion never leaves a purged row's object behind.
+func (s *Server) discardIfCancelled(ctx context.Context, m CommunicationMedia, session CommunicationMediaUpload) {
+	var current CommunicationMedia
+	if e := s.db.WithContext(context.WithoutCancel(ctx)).Select("id", "company_id", "state").First(&current, "company_id=? AND id=?", m.CompanyID, m.ID).Error; e == nil && current.State == "purged" {
+		s.discardMediaBytes(context.WithoutCancel(ctx), m, session)
+	}
 }
 
 // discardUploadRows aborts an upload session and drops its part records.
@@ -501,11 +552,12 @@ func discardUploadRows(tx *gorm.DB, m CommunicationMedia) error {
 
 // discardMediaBytes removes the object and any multipart parts after the
 // purge committed. A failure leaves bytes the reconciler removes later.
-func (s *Server) discardMediaBytes(ctx context.Context, id string, session CommunicationMediaUpload) {
+func (s *Server) discardMediaBytes(ctx context.Context, m CommunicationMedia, session CommunicationMediaUpload) {
 	if s.opts.MediaStore == nil {
 		return
 	}
-	item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+	id := m.ID
+	item, cancel := context.WithTimeout(withMediaCompany(ctx, m.CompanyID), communicationJobItemDeadline)
 	defer cancel()
 	if store, ok := s.opts.MediaStore.(ObjectStore); ok && session.MediaID != "" && session.Backend == store.Backend() {
 		if e := store.AbortMultipart(item, id, session.BackendUploadID); e != nil {
@@ -555,7 +607,7 @@ func (s *Server) abortMediaUpload(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	if purged {
-		s.discardMediaBytes(r.Context(), m.ID, session)
+		s.discardMediaBytes(r.Context(), m, session)
 	}
 	return ok(w, m.ID)
 }
@@ -563,6 +615,7 @@ func (s *Server) abortMediaUpload(w http.ResponseWriter, r *http.Request) error 
 // abortPurgedUpload is the expiry cleanup's companion: once a row is purged,
 // its open session is aborted and its parts dropped.
 func (s *Server) abortPurgedUpload(ctx context.Context, row CommunicationMedia) error {
+	ctx = withMediaCompany(ctx, row.CompanyID)
 	var session CommunicationMediaUpload
 	e := s.db.WithContext(ctx).First(&session, "media_id=? AND company_id=?", row.ID, row.CompanyID).Error
 	if e == gorm.ErrRecordNotFound {
