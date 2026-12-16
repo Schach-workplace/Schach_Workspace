@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -67,6 +68,11 @@ func (f *automationFixture) mint(sa string, body map[string]any) (string, string
 // hook submits an inbound form with a service-account token.
 func hook(t *testing.T, s *Server, cid, wf, token, key string, body any) (int, map[string]any) {
 	t.Helper()
+	return hookWith(t, s, cid, wf, token, key, body, nil)
+}
+
+func hookWith(t *testing.T, s *Server, cid, wf, token, key string, body any, headers map[string]string) (int, map[string]any) {
+	t.Helper()
 	raw, _ := json.Marshal(body)
 	r := httptest.NewRequest("POST", "/api/companies/"+cid+"/connect/v2/automation/hooks/"+wf, bytes.NewReader(raw))
 	r.Header.Set("Content-Type", "application/json")
@@ -75,6 +81,9 @@ func hook(t *testing.T, s *Server, cid, wf, token, key string, body any) (int, m
 	}
 	if key != "" {
 		r.Header.Set("Idempotency-Key", key)
+	}
+	for k, v := range headers {
+		r.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, r)
@@ -682,5 +691,36 @@ func TestMigration95MirrorsAndCoversModels(t *testing.T) {
 				t.Errorf("%s.%s is not created by migration 95", statement.Schema.Table, field.DBName)
 			}
 		}
+	}
+}
+
+// QA-050-02 across systems: a form submitted by a webhook receiver that is
+// itself reacting to an automation carries X-Schach-Automation-Depth; at
+// the depth limit the run is recorded as suppressed and does nothing.
+func TestFormHookDepthHeaderStopsAutomationChains(t *testing.T) {
+	f := newAutomationFixture(t)
+	f.enable("workflow_automation")
+	sa := f.serviceAccount([]string{f.room}, []string{"message.post"})
+	wf := f.workflow(map[string]any{"name": "Form", "serviceAccountId": sa, "trigger": "form.submitted", "actions": []any{map[string]any{"type": "message.post", "body": "Form {{form.topic}}"}}})["id"].(string)
+	_, secret := f.mint(sa, map[string]any{"name": "Forms", "roomIds": []string{f.room}, "actions": []string{"message.post"}, "expiresInDays": 30})
+	body := map[string]any{"fields": map[string]any{"topic": "chain"}}
+	if st, _ := hookWith(t, f.s, f.cid, wf, secret, "depth-bad", body, map[string]string{"X-Schach-Automation-Depth": "-1"}); st != 422 {
+		t.Fatal("negative depth", st)
+	}
+	st, b := hookWith(t, f.s, f.cid, wf, secret, "depth-limit", body, map[string]string{"X-Schach-Automation-Depth": strconv.Itoa(automationMaxDepth)})
+	if st != 202 || b["status"] != runSuppressed {
+		t.Fatal("depth limit", st, b)
+	}
+	st, b = hookWith(t, f.s, f.cid, wf, secret, "depth-one", body, map[string]string{"X-Schach-Automation-Depth": "1"})
+	if st != 202 || b["status"] != runQueued {
+		t.Fatal("depth below the limit", st, b)
+	}
+	f.runAll()
+	var run ConnectWorkflowRun
+	if e := f.s.db.First(&run, "id=?", b["runId"]).Error; e != nil || run.Depth != 1 || run.Status != runSucceeded {
+		t.Fatal("depth run", run, e)
+	}
+	if n := countRows(t, f.s.db, &Message{}, "company_id=? AND conversation_id=? AND body=?", f.cid, f.room, "Form chain"); n != 1 {
+		t.Fatal("suppressed run posted", n)
 	}
 }
