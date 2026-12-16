@@ -195,7 +195,9 @@ func classifyDown(version int, name, sql string) DownClass {
 			}
 			continue
 		}
-		if !schemaOnlyRe.MatchString(stmt) {
+		// DROP TYPE, DOMAIN, FUNCTION or VIEW ... CASCADE can take columns
+		// with it, so a cascade is never schema-only.
+		if !schemaOnlyRe.MatchString(stmt) || (strings.HasPrefix(strings.ToUpper(stmt), "DROP ") && strings.HasSuffix(strings.ToUpper(stmt), " CASCADE")) {
 			unclassified(stmt)
 		}
 	}

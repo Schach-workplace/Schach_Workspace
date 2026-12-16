@@ -130,11 +130,11 @@ func TestUnregisteredNotValidConstraintsAreReported(t *testing.T) {
 }
 
 func TestClassifyDownIsFailClosedForUnknownStatements(t *testing.T) {
-	got := classifyDown(9, "9_x.down.sql", "DROP INDEX a;\nSELECT purge_everything();\nALTER TABLE rooms RENAME TO old_rooms;\nALTER TABLE rooms ALTER COLUMN title SET DEFAULT '', DROP CONSTRAINT c;\nDO $$ BEGIN RAISE NOTICE 'x;y'; END $$;\nDROP SEQUENCE s;")
+	got := classifyDown(9, "9_x.down.sql", "DROP INDEX a;\nSELECT purge_everything();\nALTER TABLE rooms RENAME TO old_rooms;\nALTER TABLE rooms ALTER COLUMN title SET DEFAULT '', DROP CONSTRAINT c;\nDO $$ BEGIN RAISE NOTICE 'x;y'; END $$;\nDROP SEQUENCE s;\nDROP TYPE mood CASCADE;")
 	if !got.Lossy {
 		t.Fatal("unknown statements counted as harmless")
 	}
-	want := []string{"SELECT purge_everything()", "ALTER TABLE rooms RENAME TO old_rooms", "DO $$ BEGIN RAISE NOTICE 'x;y'; END $$", "DROP SEQUENCE s"}
+	want := []string{"SELECT purge_everything()", "ALTER TABLE rooms RENAME TO old_rooms", "DO $$ BEGIN RAISE NOTICE 'x;y'; END $$", "DROP SEQUENCE s", "DROP TYPE mood CASCADE"}
 	if !reflect.DeepEqual(got.Unclassified, want) {
 		t.Fatalf("%q", got.Unclassified)
 	}

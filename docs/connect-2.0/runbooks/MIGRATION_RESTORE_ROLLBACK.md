@@ -56,7 +56,7 @@
 8. **The object store is clean.** `cmd/media-reconcile` (a dry run) reports no `markUnavailable` and no `unverified`.
 9. **No row violates a registered `NOT VALID` constraint.** `VALIDATE CONSTRAINT` (step 5) fails on a violating row. Re-running `cmd/migrate` cannot fix that: it reports "constraint X on T has violating rows — fix the rows; this is not resumable by re-running". The steps after it still run, and then it exits 1.
    - Where the constraints already exist, count the violations first, on a replica or the primary. This applies to a database that already applied 72, 77 or 78 and left them `NOT VALID` (an Encore deployment, staging, a lab).
-   - On a database at 65 the columns arrive with valid defaults, so these counts are 0 by construction. Run the queries after the upgrade if `cmd/migrate` reports a violation.
+   - On a database at 65 these counts are 0 by construction: `format` arrives with a valid default, and `push_provider` already satisfies a narrower check. `messages.format` does not exist before 72, so its query would fail there. Run the queries after the upgrade if `cmd/migrate` reports a violation.
 
    The three constraints newly registered by T055:
 

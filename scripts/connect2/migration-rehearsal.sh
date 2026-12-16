@@ -47,7 +47,8 @@ for _ in $(seq 1 30); do
 done
 
 echo "Building backend/cmd/migration-rehearsal ..."
-docker run --rm -e CGO_ENABLED=0 \
+# shellcheck disable=SC2086 # REHEARSAL_BUILD_ARGS is a word list, e.g. "--memory=4g --cpus=6"
+docker run --rm ${REHEARSAL_BUILD_ARGS:-} -e CGO_ENABLED=0 \
   -v "$host_root:/src" -v schach-gomod:/go/pkg/mod -v schach-gocache:/root/.cache/go-build \
   -w /src/backend golang:1.26 go build -o /src/backend/.rehearsal-build/migration-rehearsal ./cmd/migration-rehearsal
 cp "$root/backend/.rehearsal-build/migration-rehearsal" "$out/bin/migration-rehearsal"
