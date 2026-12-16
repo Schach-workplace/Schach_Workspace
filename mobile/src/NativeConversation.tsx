@@ -113,6 +113,7 @@ import {
 import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
 import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ChannelDetails from "./ChannelDetails";
+import CallRecordings from "./CallRecordings";
 import {
   CHANNEL_TYPE_LABELS,
   channelType,
@@ -1599,6 +1600,8 @@ function ConversationContent() {
               await history();
             }}
           />
+          {/* T044: this room's call recordings (hidden on older servers and when none). */}
+          <CallRecordings company={w.company} conversationId={conversation.id} />
           <ChatControls
             conversation={conversation}
             members={members}

@@ -1,0 +1,84 @@
+// T044: the recording consent sheet, in the call and before joining. Two
+// explicit choices; nothing is recorded with this person without "granted".
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Box, Text } from "./GluestackUI";
+import { Action } from "./ConnectUI";
+import {
+  RECORDING_RETENTION_DAYS,
+  type CallRecordingStatus,
+  type CallRecordingView,
+} from "../../shared/communication/callRecording";
+import type { RecordingConsentAnswer, RecordingConsentAsk } from "./callRecordingClient";
+import { colors, space, typeScale } from "./mobileTheme";
+
+export function RecordingConsentSheet({ view, joining, busy, onAnswer }: {
+  view: CallRecordingView;
+  /** Shown before joining: declining keeps the person out of the call. */
+  joining?: boolean;
+  busy?: boolean;
+  onAnswer: (decision: "granted" | "declined") => void;
+}) {
+  const running = view.state === "recording" || view.state === "requested";
+  return (
+    <Box accessibilityViewIsModal style={style.sheet}>
+      <Text accessibilityRole="header" style={style.title}>
+        {running ? "This call is being recorded" : "The host wants to record this call"}
+      </Text>
+      <Text style={style.text}>Nothing is recorded until everyone in the call consents.</Text>
+      <Text style={style.text}>
+        {joining
+          ? "If you decline, you will not join while the call is recorded."
+          : "If you decline while it is waiting, the recording is cancelled for everyone. Declining later stops it."}
+      </Text>
+      <Text style={style.text}>
+        Recordings are private to the host and the people who consented, and are deleted after {RECORDING_RETENTION_DAYS} days.
+      </Text>
+      <Box style={style.actions}>
+        <Action title="Consent to recording" primary disabled={busy} onPress={() => onAnswer("granted")} />
+        <Action title="Decline" disabled={busy} onPress={() => onAnswer("declined")} />
+      </Box>
+    </Box>
+  );
+}
+
+/**
+ * The consent step of joining (prejoin): `ask` shows the sheet in this
+ * screen and resolves with the person's answer; leaving the screen
+ * dismisses it without a decision.
+ */
+export function useRecordingConsentPrompt() {
+  const pending = useRef<((answer: RecordingConsentAnswer) => void) | null>(null);
+  const [view, setView] = useState<CallRecordingView | null>(null);
+  const ask: RecordingConsentAsk = useCallback(
+    (status: CallRecordingStatus) =>
+      new Promise<RecordingConsentAnswer>((resolve) => {
+        pending.current?.("dismissed");
+        pending.current = resolve;
+        setView(status.recording);
+      }),
+    [],
+  );
+  const answer = useCallback((value: RecordingConsentAnswer) => {
+    const resolve = pending.current;
+    pending.current = null;
+    setView(null);
+    resolve?.(value);
+  }, []);
+  useEffect(
+    () => () => {
+      const resolve = pending.current;
+      pending.current = null;
+      resolve?.("dismissed");
+    },
+    [],
+  );
+  const sheet = view ? <RecordingConsentSheet view={view} joining onAnswer={answer} /> : null;
+  return { ask, sheet };
+}
+
+const style = {
+  sheet: { padding: space.lg, gap: space.sm, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  title: { color: colors.text, fontSize: typeScale.title, fontWeight: "700" },
+  text: { color: colors.secondary, fontSize: typeScale.support },
+  actions: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
+} as const;

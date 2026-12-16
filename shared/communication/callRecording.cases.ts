@@ -3,7 +3,7 @@
 export function registerCallRecordingCases(it: any, expect: any, implementation: typeof import("./callRecording")) {
   const { recordingBanner, recordingNeedsConsent, recordingActive, isRecordingConsentRequired, recordingDaysLeft, readRecording, recordingPaths, recordingStateLabel } =
     implementation;
-  const base = {
+  const base: import("./callRecording").CallRecordingView = {
     id: "rec_1",
     callId: "call_1",
     conversationId: "room_1",
@@ -19,7 +19,7 @@ export function registerCallRecordingCases(it: any, expect: any, implementation:
     capturing: false,
     canStop: false,
     canPlay: false,
-  } as const;
+  };
 
   it("asks for consent only while a recording waits or runs and the viewer has not answered", () => {
     expect(recordingNeedsConsent({ ...base })).toBe(true);

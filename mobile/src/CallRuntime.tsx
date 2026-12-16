@@ -6,6 +6,7 @@ import { EmptyState, ScreenHeading, StatusNotice } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
 import type { CallKind } from "./Calls";
 import type { PrejoinResult } from "../../shared/communication/callMedia";
+import type { RecordingConsentAsk } from "./callRecordingClient";
 
 // Expo Go does not contain LiveKit's native WebRTC modules. Never evaluate
 // either module there, including when the root active-call host is mounted.
@@ -67,10 +68,18 @@ export async function prejoinNativeCall(kind: CallKind): Promise<PrejoinResult> 
 }
 
 /** Joins an answered call; `checked` is the prejoin result already obtained, so the person is not prompted twice. */
-export async function answerNativeCall(company: string, device: string, id: string, kind: CallKind, checked?: PrejoinResult) {
+export async function answerNativeCall(
+  company: string,
+  device: string,
+  id: string,
+  kind: CallKind,
+  checked?: PrejoinResult,
+  /** T044: asks for recording consent when the token waits for it. */
+  consent?: RecordingConsentAsk,
+) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind, checked ?? false);
+  return connectNativeCall(company, device, id, kind, checked ?? false, consent);
 }
 
 export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {

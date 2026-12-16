@@ -1,4 +1,5 @@
 import type { MessageForward } from "../../shared/communication/scheduling";
+import type { CallRecordingView } from "../../shared/communication/callRecording";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -280,6 +281,8 @@ export interface CallConnection {
   prejoin?: { audioOnly: boolean; warning: string };
   /** T032: the sources the grant may publish (absent from older servers). */
   publish?: unknown;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: CallRecordingView | null;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

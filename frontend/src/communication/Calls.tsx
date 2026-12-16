@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
@@ -14,12 +14,19 @@ import {
   type BrowserCapabilities,
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
+import { Modal } from '../components/UI';
+import { readRecording, type CallRecordingView } from '../../../shared/communication/callRecording';
+import { joinWithRecordingConsent, recordingApi, type ConsentAnswer } from './callRecordingClient';
+import { consentTitle, RecordingConsentContent } from './CallRecordingControls';
+import CallRecordings from './CallRecordings';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
   createdAt?: string;
   answered?: boolean;
   declined?: boolean;
+  /** T044: the call's pending or running recording (absent from older servers). */
+  recording?: unknown;
 }
 
 // Newest first, as the server orders them; enough to call someone back.
@@ -90,6 +97,7 @@ export default function Calls({
   capabilities,
   report,
   prejoin,
+  companyId,
 }: {
   conversation: string;
   name?: string;
@@ -106,7 +114,23 @@ export default function Calls({
   report?: CallReport;
   /** T029.02 prejoin check (injectable for tests). */
   prejoin?: (kind: string) => Promise<PrejoinResult>;
+  /**
+   * T044: the company, enabling call recording (status, controls, consent
+   * before joining and the room's recordings). Without it, as before.
+   */
+  companyId?: string;
 }) {
+  const recordings = useMemo(() => (companyId ? recordingApi(companyId) : undefined), [companyId]);
+  const [consentAsk, setConsentAsk] = useState<{
+    view: CallRecordingView;
+    resolve: (answer: ConsentAnswer) => void;
+  } | null>(null);
+  const askConsent = (view: CallRecordingView) =>
+    new Promise<ConsentAnswer>((resolve) => setConsentAsk({ view, resolve }));
+  const answerConsent = (answer: ConsentAnswer) => {
+    consentAsk?.resolve(answer);
+    setConsentAsk(null);
+  };
   const userId = useSignedInUserId();
   const noticeId = useId();
   // Checked before any capture or token request so an insecure origin or a
@@ -173,10 +197,20 @@ export default function Calls({
     if (!alive.current) return;
     // The token takes this device's answer reservation (T028); this client
     // sends lifecycle reports, so the server bounds its connecting state.
-    const result = await command<CallConnection>(`/calls/${id}/token`, {
-      deviceId,
-      lifecycleReports: true,
-    });
+    // T044: a recording waiting for this person's consent is answered first
+    // (prejoin when the row shows it, or after a 409 on the token).
+    const known = readRecording(available.find((call) => call.id === id)?.recording);
+    const result = await joinWithRecordingConsent(
+      () =>
+        command<CallConnection>(`/calls/${id}/token`, {
+          deviceId,
+          lifecycleReports: true,
+        }),
+      recordings,
+      id,
+      askConsent,
+      known,
+    );
     if (alive.current)
       setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
@@ -220,6 +254,7 @@ export default function Calls({
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
+          recording={recordings && { api: recordings, revision }}
         />
       ) : (
         <>
@@ -285,7 +320,13 @@ export default function Calls({
             disabled={busy || !!browserBlocked}
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
           />
+          {recordings && <CallRecordings conversation={conversation} api={recordings} revision={revision} />}
         </>
+      )}
+      {consentAsk && (
+        <Modal open title={consentTitle(consentAsk.view)} onClose={() => answerConsent('dismissed')}>
+          <RecordingConsentContent joining onDecide={answerConsent} />
+        </Modal>
       )}
       {error && !connection && (
         <p role="alert" className="connect-error">

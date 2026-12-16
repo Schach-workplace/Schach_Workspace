@@ -13,6 +13,7 @@ import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
 import { colors, space, typeScale } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
+import { useRecordingConsentPrompt } from "./RecordingConsent";
 import phoneIcon from "../assets/tabs/phone.png";
 import videoIcon from "../assets/tabs/video.png";
 import endIcon from "../assets/tabs/phone-off.png";
@@ -48,6 +49,8 @@ function IncomingCallHost() {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const acting = useRef(false);
+  // T044: a recorded call asks for consent on this screen before joining.
+  const recordingConsent = useRecordingConsentPrompt();
   const dismissed = useRef(new Set<string>());
   const alive = useRef(true);
   const ring = w.foreground && !w.call ? calls[0] : undefined;
@@ -128,7 +131,7 @@ function IncomingCallHost() {
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then join on this device.
         await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
-        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check);
+        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check, recordingConsent.ask);
         if (alive.current) w.setCall(connection);
       } else {
         await client.request(`/companies/${w.company}/calls/${invitation.id}/decline`, "POST");
@@ -163,6 +166,7 @@ function IncomingCallHost() {
           <Text style={style.name}>{invitation.callerName}</Text>
           {!!invitation.conversationName && <Text style={style.meta}>{invitation.conversationName}</Text>}
         </Box>
+        {recordingConsent.sheet}
         {failure?.callId === invitation.id && <Text style={style.error} accessibilityRole="alert">{failure.message}</Text>}
         <Box style={style.controls}>
           <Box style={style.choice}>

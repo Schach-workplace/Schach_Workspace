@@ -1374,6 +1374,7 @@ function ConnectView({
                         }
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
+                        companyId={workspace.mode === 'api' ? workspace.companyId : undefined}
                       />
                     </Suspense>
                   </CollapsibleContent>
