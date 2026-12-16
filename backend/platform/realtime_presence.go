@@ -729,8 +729,18 @@ func (g *realtimeGateway) presenceConsumerStarted() {
 // unknown again until the next consumer has started and warmed up, so a
 // snapshot in between reports unknown rather than a false offline. No socket
 // has a roster at either point, so nothing needs re-sending. Callers hold g.mu.
+//
+// The cached aggregates (presenceState.status) are forgotten as well: devices
+// expire while no sweep runs, so a cached "online" can outlive its last
+// device, and the peers' answer to the next consumer's request (the same
+// device, online again) would then look like no change and reach watchers
+// only when the warm-up ends, possibly after it expired again. With nothing
+// cached, the next recompute always announces the current status.
 func (g *realtimeGateway) resetRemoteKnownLocked() {
 	g.presenceRemoteKnown = !g.broker.configured()
+	for _, state := range g.presence {
+		state.status = ""
+	}
 }
 
 // setRemoteKnownLocked records a change of remoteKnown and re-sends every
