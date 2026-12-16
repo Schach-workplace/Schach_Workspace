@@ -17,7 +17,7 @@ The acceptance target comes from [04_DELIVERY_AND_GATES](../04_DELIVERY_AND_GATE
 | Area | Change | Files |
 |---|---|---|
 | v1 stream (gap found by the matrix) | The legacy per-room stream records the room epoch and the company access epoch when it opens. If either changes, it sends `refetch_required` and closes with 1008. Before this, a v1 stream opened before a room-epoch or access-epoch bump kept delivering hints. | `communication_stream.go` |
-| v2 gateway | A per-connection authority check (`RealtimeOptions.AuthorityInterval`, default 1 s) re-checks session, account and company access epoch for every connection, including sockets with no room subscription. Logout used to take up to the 5 s room revalidation; it now takes about 1 s. One pass reads sessions, users and the (company, user) memberships of all connected companies together: 3 queries per pass whatever the number of companies (chunked at 500 IDs). After two consecutive failed passes it fails closed and closes the connections it could not confirm. | `realtime_gateway.go` |
+| v2 gateway | A per-connection authority check (`RealtimeOptions.AuthorityInterval`, default 1 s) re-checks session, account and company access epoch for every connection, including sockets with no room subscription. Logout used to take up to the 5 s room revalidation; it now takes about 1 s. One pass reads sessions, users and the (company, user) memberships of all connected companies together: 3 queries per pass whatever the number of companies. Lookups are chunked at 500 IDs, and memberships are read by user chunk only, so more than 500 connected companies add no queries. After two consecutive failed passes it fails closed: every subscription ends and queued hints are dropped. The socket closes with 1012 (Service Restart) and no `revoked` frame, so clients take the spread drain reconnect (0.5–5 s), keep their cursors and do not refetch everything against a recovering database. A real revocation keeps 1008 plus `revoked`. | `realtime_gateway.go` |
 | Media in flight (gap 2) | After authorization, `serveCommunicationMedia` wraps the writer in `mediaStreamFence`. Every `Options.MediaStreamRecheck` (default 1 s) it re-runs the read authorization and media eligibility. On a denial it stops writing (32 KiB chunks) and sets the write deadline to now, so a blocked write ends too. A database error is retried, but 3 consecutive failed rechecks cut the stream (fail closed). A failed session lookup is already answered as 401 by `authenticate`, so it ends the stream at the next recheck. | `communication_media.go`, `server.go` |
 | Call grants | Removing a member, demoting them to viewer, or archiving the room now deactivates the room's active grants in the same transaction and queues `RemoveParticipant`. Before this, the 1 s sweep was the only path. | `call_jobs.go` (`revokeRoomCallGrantsLocked`), `conversations.go` |
 | Call proxy log | `httputil.ReverseProxy` errors used to go to the standard logger, and that text can contain the upstream URL. They now log only the fixed line `call transport proxy error`. | `communication_calls.go` |
@@ -373,6 +373,26 @@ Runs:
 
 - Web: `npx tsc --noEmit -p .` is clean; `npx vitest run` gives 124 files and 702 tests passed.
 - Mobile: `npx tsc --noEmit` is clean; `npm test` gives 107 files and 795 tests passed.
+
+### Review round 2: failing closed without a reconnect storm (2026-12-16)
+
+**Change.** A failed authority pass now closes sockets with 1012 and no `revoked` frame (`unavailableConn`), and memberships are read per user chunk only. Earlier numbers in this section still hold; this round re-ran only the code it touched.
+
+**Covering tests.** Both Go tests below fail against the previous gateway code: there the close code was 1008, and the load took 4 queries for 502 companies instead of 3.
+- `TestRealtimeAuthorityFailsClosedWhenTheDatabaseFails` asserts:
+  - close code 1012;
+  - no `revoked` frame;
+  - no connection left registered.
+- `TestRealtimeAuthorityLoadIgnoresCompanyChunks`: 3 queries for 1 company and 3 for 502 companies.
+- Shared client case "treats an authority-outage close (1012, no revoked frame) as a drain": the reconnect is spread (2.75 s at random 0.5), no `refetch_required` hint is sent, and the room resumes `after: 7`.
+
+**Go runs.** Each ran `-v -run "TestRealtime|TestAccessEpoch|TestRevocation|TestMatrixSocketProbe|TestMediaStreamFence|TestCrossTenantIDs" ./platform/`, with 75 tests and subtests passing and 0 cells `UNEXPECTED`:
+- SQLite, after `go vet ./platform/` came back clean: `ok … platform 208.7s`.
+- PostgreSQL 18 (`t018-pg` on `t018-net`, removed afterwards): `ok … platform 200.0s`.
+
+**Web and mobile.**
+- Web: tsc clean; 124 files and 703 tests passed.
+- Mobile: tsc clean; 107 files and 796 tests passed.
 
 ## Follow-ups (out of scope for T018)
 

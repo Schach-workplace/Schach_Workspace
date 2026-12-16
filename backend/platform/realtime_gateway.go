@@ -525,6 +525,23 @@ func (g *realtimeGateway) revokeConn(c *gatewayConn) {
 	g.closeWith(c, websocket.StatusPolicyViolation, "Refresh current access.", false, gatewayFrame{data: frameRevokedAll})
 }
 
+// unavailableConn ends a connection whose authority could not be confirmed
+// because the database failed, not because access was revoked. Its
+// subscriptions end at once (fail closed: nothing more is delivered), queued
+// hints are discarded, but there is no revoked frame and the close is 1012
+// Service Restart: clients take the drain path, spreading their reconnect
+// over a few seconds and resuming from their cursors instead of all
+// re-reading every room at once against a recovering database. Access is
+// checked again from scratch when they reconnect.
+func (g *realtimeGateway) unavailableConn(c *gatewayConn) {
+	g.mu.Lock()
+	for room := range c.subs {
+		g.detach(c, room)
+	}
+	g.mu.Unlock()
+	g.closeWith(c, websocket.StatusServiceRestart, "Realtime authority unavailable.", false)
+}
+
 func (g *realtimeGateway) writeLoop(c *gatewayConn) {
 	defer close(c.done)
 	defer c.cancel()
@@ -986,6 +1003,9 @@ func (g *realtimeGateway) apply(company string, actions []gatewayAction, revokeC
 // before the gateway fails closed and ends every connection it could not
 // check. At the default 1 s interval that is about 2 s, the stream
 // invalidation target; clients reconnect and are re-authorized from scratch.
+// Those closes use unavailableConn (1012, no revoked frame), so a database
+// outage does not look like a revocation and does not trigger a refetch
+// storm; 1008 with the revoked frame stays reserved for real revocations.
 const authorityFailureLimit = 2
 
 // authorityChunk bounds the IN lists of one authority query.
@@ -1014,7 +1034,6 @@ func (g *realtimeGateway) checkConnectionAuthority(ctx context.Context) {
 		authority, e = loadConnectionAuthority(tx, conns)
 		return e
 	})
-	revoke := map[string]map[*gatewayConn]bool{}
 	if e != nil {
 		if ctx.Err() != nil {
 			return
@@ -1027,20 +1046,18 @@ func (g *realtimeGateway) checkConnectionAuthority(ctx context.Context) {
 		// Fail closed: authority could not be confirmed for too long.
 		slog.Error("realtime authority unavailable; closing connections", "connections", len(conns))
 		for _, c := range conns {
+			g.unavailableConn(c)
+		}
+		return
+	}
+	g.authorityFailures = 0
+	revoke := map[string]map[*gatewayConn]bool{}
+	for _, c := range conns {
+		if !authority.valid(c) {
 			if revoke[c.companyID] == nil {
 				revoke[c.companyID] = map[*gatewayConn]bool{}
 			}
 			revoke[c.companyID][c] = true
-		}
-	} else {
-		g.authorityFailures = 0
-		for _, c := range conns {
-			if !authority.valid(c) {
-				if revoke[c.companyID] == nil {
-					revoke[c.companyID] = map[*gatewayConn]bool{}
-				}
-				revoke[c.companyID][c] = true
-			}
 		}
 	}
 	for company, set := range revoke {
@@ -1064,7 +1081,7 @@ func loadConnectionAuthority(tx *gorm.DB, conns []*gatewayConn) (connectionAutho
 	for _, c := range conns {
 		userSet[c.userID], hashSet[c.sessionHash], companySet[c.companyID] = true, true, true
 	}
-	users, hashes, companies := setKeys(userSet), setKeys(hashSet), setKeys(companySet)
+	users, hashes := setKeys(userSet), setKeys(hashSet)
 	for _, chunk := range chunkStrings(hashes, authorityChunk) {
 		var sessions []SessionRecord
 		if e := tx.Where("token_hash IN ?", chunk).Find(&sessions).Error; e != nil {
@@ -1082,14 +1099,15 @@ func loadConnectionAuthority(tx *gorm.DB, conns []*gatewayConn) (connectionAutho
 		for _, u := range people {
 			a.users[u.ID] = u
 		}
-		// One query for every connected company: the rows outside the
-		// connected (company, user) pairs are simply not looked up.
-		for _, companyChunk := range chunkStrings(companies, authorityChunk) {
-			var memberships []Membership
-			if e := tx.Where("user_id IN ? AND company_id IN ?", chunk, companyChunk).Find(&memberships).Error; e != nil {
-				return a, e
-			}
-			for _, m := range memberships {
+		// One membership query per user chunk, whatever the number of
+		// connected companies (idx_memberships_user_id); memberships in
+		// companies nobody is connected to are dropped here.
+		var memberships []Membership
+		if e := tx.Where("user_id IN ?", chunk).Find(&memberships).Error; e != nil {
+			return a, e
+		}
+		for _, m := range memberships {
+			if companySet[m.CompanyID] {
 				a.memberships[membershipKey(m.CompanyID, m.UserID)] = m
 			}
 		}

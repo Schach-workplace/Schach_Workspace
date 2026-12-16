@@ -248,6 +248,32 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     }
   });
 
+  it("treats an authority-outage close (1012, no revoked frame) as a drain: spread reconnect, no refetch", () => {
+    // T018 N1: when the server cannot confirm access (database outage) it
+    // closes every socket with 1012. Clients must not all re-read every room
+    // and reconnect at once against the recovering database.
+    const { sockets, timers, connection, hello, socket } = setup();
+    const a: RealtimeHint[] = [];
+    const all: RealtimeHint[] = [];
+    connection.subscribe("a", (hint: RealtimeHint) => a.push(hint));
+    connection.onHint((hint: RealtimeHint) => all.push(hint));
+    hello();
+    socket().receive({ type: "ready", conversationId: "a", eventSequence: 7 });
+    const before = { a: a.length, all: all.length };
+    socket().drop(1012);
+    expect(connection.status).toBe("closed");
+    expect(a.slice(before.a).some((hint) => hint.kind === "refetch_required")).toBe(false);
+    expect(all.slice(before.all).some((hint) => hint.kind === "refetch_required")).toBe(false);
+    // random 0.5 spreads the first reconnect to 2.75 s, not the 0.5–1 s of a reset backoff.
+    timers.advance(2749);
+    expect(sockets.length).toBe(1);
+    timers.advance(1);
+    expect(sockets.length).toBe(2);
+    hello();
+    // The cursor survives: the room resumes instead of being re-read.
+    expect(socket().sent).toEqual([{ type: "subscribe", inbox: true, rooms: [{ id: "a", after: 7 }] }]);
+  });
+
   it("turns a connection-wide refetch, a revoked room and a policy close into per-room refetches", () => {
     const { sockets, timers, connection, hello, socket } = setup();
     const a: RealtimeHint[] = [];

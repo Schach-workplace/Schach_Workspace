@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"gorm.io/gorm"
 )
 
@@ -123,6 +124,40 @@ func TestRealtimeAuthorityPassQueriesDoNotGrowWithCompanies(t *testing.T) {
 	}
 }
 
+// The membership read is one query per user chunk: more than one chunk of
+// connected companies (authorityChunk) adds no queries.
+func TestRealtimeAuthorityLoadIgnoresCompanyChunks(t *testing.T) {
+	s, _, cid, _, uid, _ := conversationFixture(t)
+	probe := installDBProbe(t, s.db)
+	count := func(conns []*gatewayConn) (int64, connectionAuthority) {
+		probe.queries.Store(0)
+		probe.counting.Store(true)
+		defer probe.counting.Store(false)
+		a, e := loadConnectionAuthority(s.db, conns)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return probe.queries.Load(), a
+	}
+	real := &gatewayConn{companyID: cid, userID: uid, sessionHash: "h"}
+	one, a := count([]*gatewayConn{real})
+	if _, ok := a.memberships[membershipKey(cid, uid)]; !ok {
+		t.Fatal("membership of the connected company not loaded")
+	}
+	conns := []*gatewayConn{real}
+	for i := 0; i <= authorityChunk; i++ {
+		conns = append(conns, &gatewayConn{companyID: fmt.Sprint("absent-", i), userID: uid, sessionHash: "h"})
+	}
+	many, a := count(conns)
+	t.Logf("authority load: %d queries for 1 company, %d for %d companies", one, many, len(conns))
+	if many != one {
+		t.Fatalf("authority queries grew with company chunks: %d for 1 company, %d for %d", one, many, len(conns))
+	}
+	if _, ok := a.memberships[membershipKey(cid, uid)]; !ok || len(a.memberships) != 1 {
+		t.Fatalf("memberships %v, want only the connected company's", a.memberships)
+	}
+}
+
 func TestRealtimeAuthorityFailsClosedWhenTheDatabaseFails(t *testing.T) {
 	f := realtimeFixture(t, quietGateway)
 	probe := installDBProbe(t, f.s.db)
@@ -143,6 +178,28 @@ func TestRealtimeAuthorityFailsClosedWhenTheDatabaseFails(t *testing.T) {
 	case <-socket.closed:
 	case <-time.After(3 * time.Second):
 		t.Fatal("socket stayed open after authority could not be confirmed twice")
+	}
+	// An outage is not a revocation: 1012 sends clients down the spread
+	// drain reconnect, and without a revoked frame they do not re-read every
+	// room at once against a recovering database.
+	if status := socket.waitClosed(time.Second); status != websocket.StatusServiceRestart {
+		t.Fatalf("fail-closed close code %d, want %d (Service Restart)", status, websocket.StatusServiceRestart)
+	}
+	for _, frame := range socket.snapshot() {
+		if frame.body["type"] == "revoked" {
+			t.Fatalf("fail-closed close sent a revoked frame: %s", frame.raw)
+		}
+	}
+	for deadline := time.Now().Add(2 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		g.mu.Lock()
+		remaining := len(g.conns)
+		g.mu.Unlock()
+		if remaining == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d connections still registered after failing closed", remaining)
+		}
 	}
 	// Recovery: a new socket survives a good check, and the failure count resets.
 	again := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
