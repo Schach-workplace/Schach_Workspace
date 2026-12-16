@@ -102,6 +102,13 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 		if e := enqueueCallJob(tx, calls[g.CompanyID+":"+g.CallID], "RemoveParticipant", g.Identity); e != nil {
 			return e
 		}
+		// T034: the device's participation ends with its session, as with
+		// every other grant revocation (releaseParticipantForGrant), so a
+		// signed-out person leaves a huddle roster at once and an empty
+		// session ends at the next participant-expiry sweep.
+		if e := releaseParticipantForGrant(tx, g, "access_revoked", time.Now().UTC()); e != nil {
+			return e
+		}
 	}
 	return nil
 }

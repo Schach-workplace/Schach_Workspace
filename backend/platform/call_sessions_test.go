@@ -12,16 +12,16 @@ import (
 // of the given kind; Eve is a company member outside it. Each person has one
 // web device.
 type sessionFixture struct {
-	s                        *Server
-	cid, conv, root          string
-	alice, bob, carol, eve   string
-	aliceC, bobC, carolC     *http.Cookie
-	eveC                     *http.Cookie
-	aliceD, bobD, carolD     string
-	eveD                     string
-	lk                       *fakeLiveKit
-	seq                      map[string]int64
-	reservations             map[string]string
+	s                      *Server
+	cid, conv, root        string
+	alice, bob, carol, eve string
+	aliceC, bobC, carolC   *http.Cookie
+	eveC                   *http.Cookie
+	aliceD, bobD, carolD   string
+	eveD                   string
+	lk                     *fakeLiveKit
+	seq                    map[string]int64
+	reservations           map[string]string
 }
 
 func newSessionFixture(t *testing.T, kind string) *sessionFixture {
@@ -49,7 +49,9 @@ func newSessionFixture(t *testing.T, kind string) *sessionFixture {
 }
 
 func (f *sessionFixture) huddlePath() string { return f.root + "/conversations/" + f.conv + "/huddle" }
-func (f *sessionFixture) roomPath() string   { return f.root + "/conversations/" + f.conv + "/voice-room" }
+func (f *sessionFixture) roomPath() string {
+	return f.root + "/conversations/" + f.conv + "/voice-room"
+}
 
 // start ensures the room's session and returns its call.
 func (f *sessionFixture) start(t *testing.T, c *http.Cookie, body map[string]any) (int, map[string]any) {
@@ -682,5 +684,23 @@ func TestCallSessionsMigration89DownUp(t *testing.T) {
 	}
 	if e := f.s.db.Exec(string(up)).Error; e != nil {
 		t.Fatal(e)
+	}
+}
+
+// Signing out ends the device's session grants and its participation at
+// once (T018 session revocation), so the person leaves the roster.
+func TestHuddleSignOutLeavesTheRoster(t *testing.T) {
+	f := newSessionFixture(t, "group")
+	call, _ := f.mustStart(t, f.aliceC)
+	f.join(t, call, f.aliceC, f.aliceD)
+	f.join(t, call, f.bobC, f.bobD)
+	financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.bobC)
+	var p CommunicationCallParticipant
+	f.s.db.First(&p, "call_id=? AND user_id=?", call, f.bob)
+	if p.State != participantLeft || p.Reason != "access_revoked" {
+		t.Fatalf("signed-out participant %+v", p)
+	}
+	if _, _, users := f.view(t, f.aliceC); !sameUsers(users, f.alice) {
+		t.Fatalf("roster after sign-out %v", users)
 	}
 }
