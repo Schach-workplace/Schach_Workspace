@@ -164,30 +164,23 @@ The four call columns agree in every row:
 
 Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents' Docker test runs active at the same time.
 
-### Go (SQLite in memory)
+### Fix round 1 (final code)
 
-- Full suite at `2d63d79` (before the legacy-answer fix `614ba33`): `go vet ./... && go test -short -count=1 -timeout 40m ./...`. Every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`, fails the same way on the base).
-- T028 and every call-related test at the final code: `go vet ./platform/ && go test -short -count=1 -v -run "Call|Lifecycle|Answer|Participant|Decline|Missed|Occupancy|LiveKit|Incoming|EventKind|Reservation|Provider|Migration80" ./platform/`: `ok … platform 76.8s`, 57 top-level tests pass (the 13 T028 tests, the existing call, gateway, webhook, incoming-call and missed-call tests, and the event-kind registry parity test).
-- Revocation matrix at `2d63d79`: see above.
+- **Go, SQLite, full suite**: `go vet ./... && go test -short -count=1 -timeout 40m ./...`. Every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`; fails the same way on the base).
+- **Go, SQLite, revocation matrix**: `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket" ./platform/`: `ok … 151.4s`, no unexpected cell, no `call_report` deny that was not an access answer.
+- **Go, PostgreSQL 18** (network `t028-net`, container `t028-pg` (`postgres:18`), both removed afterwards; `TEST_DATABASE_URL=postgres://postgres:…@t028-pg:5432/schach?sslmode=disable`, each test in its own schema with the SQL migrations including 80): `go test -count=1 -v -run "Call|Lifecycle|Answer|Participant|Decline|Missed|Occupancy|LiveKit|Incoming|EventKind|Reservation|Provider|Migration80|TestRevocationMatrix|TestMatrixSocket" ./platform/`: `ok … 872.8s`, 63 top-level tests pass, including the five new fix-round tests and `TestRevocationMatrix` (420.4 s, 52 rows, **0 cells `UNEXPECTED`**). `TestCallLifecycleMigration80DownUp` with the added `NOT VALID` assertion and `TestLegacyRingingCallIsAnsweredThroughTheLifecycle` were rerun afterwards: both pass.
+- **Web**: `npx tsc --noEmit -p .` clean; `npx vitest run --maxWorkers=2`: 145 files, 970 tests passed (new: listen-only `media_active`, keepalive leave on `pagehide`, shared binding/lifetime cases).
+- **Mobile**: `npx tsc --noEmit` clean; `npx vitest run --maxWorkers=2`: 126 files, 1059 tests passed (new: listen-only after subscribe, listen-only after 3 s connected, shared cases).
 
-### Go (PostgreSQL 18, disposable container on a private Docker network)
+### Before fix round 1 (`95ed757`)
 
-- Network `t028-net` and container `t028-pg` (`postgres:18`), both removed afterwards. `TEST_DATABASE_URL=postgres://postgres:…@t028-pg:5432/schach?sslmode=disable`; each test gets its own schema with the SQL migrations, including 80, applied.
-- The same targeted run as above at the final code: `ok … platform 586.9s`, 57 top-level tests pass, including `TestCallLifecycleMigration80DownUp` (down, up, constraint checks, answer, down, up).
-- The first PostgreSQL run found a real defect: answering a call written before migration 80 (empty phase) failed with 500, because `answered_at` was set before the phase moved and the derived phase was already `connecting`. Fixed in `614ba33` (the phase moves first) with `TestLegacyRingingCallIsAnsweredThroughTheLifecycle`, which fails on SQLite without the fix.
-- Revocation matrix: see above.
-- `TestNativeVersionedUpgradeRunner` fails on this branch alone with `noncontiguous migration version 80`: migrations 78 (T022) and 79 (T027) are not on this branch. It passes once those are merged before T028 (expected; reported as a concern, not fixed by renumbering).
+- Go SQLite full suite at `2d63d79`: all pass except `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg). Targeted call set 57/57 on SQLite and PostgreSQL. Matrix 0 unexpected on both.
+- The first PostgreSQL run found a real defect: answering a call written before migration 80 (empty phase) failed with 500, because `answered_at` was set before the phase moved. Fixed in `614ba33` with `TestLegacyRingingCallIsAnsweredThroughTheLifecycle`.
+- Web 962/962; mobile 1049/1051 (two load timeouts, both files 68/68 when rerun serially).
 
-### Web
+### Known PostgreSQL gap
 
-- `npx tsc --noEmit -p .`: clean.
-- `npx vitest run --maxWorkers=2`: 145 files, 962 tests passed. New or changed: `CallRoom.test.tsx` (lifecycle reports, no report without a reservation), `IncomingCallHost.test.tsx` (`/answer` before `/token`, `answered_elsewhere` dismissal, leave report), `callLifecycle.test.ts` (shared reporter cases), `callHistory` shared cases (`Cancelled`, `Failed`, phase-derived labels).
-
-### Mobile
-
-- `npx tsc --noEmit`: clean.
-- `npx vitest run --maxWorkers=2`: 126 files, 1049 of 1051 tests passed. The two failures were 5 s timeouts under load: the known flake `NativeConversation` "selects at most 100 of 125" and `client.test.ts` "sends additive evidence as multipart". Both files rerun serially: 68 of 68 passed.
-- New or changed: `Calls.test.tsx` (sequenced reports for media, first audio/video, reconnect and leave; `app_closed` when the call is cleared elsewhere; nothing after ending; no reports without a reservation; the device id kept on the connection), `IncomingCall.test.tsx` (`/answer` with this device before joining; `answered_elsewhere` and `call_expired` stop ringing and are not re-rung by a later poll), `callLifecycle.test.ts` (shared reporter cases).
+- `TestNativeVersionedUpgradeRunner` fails on this branch alone with `noncontiguous migration version 80`: migrations 78 (T022) and 79 (T027) are not on this branch. It passes once those are merged before T028 (expected; not fixed by renumbering).
 
 ## Pending lab evidence (not done, not claimed)
 
@@ -197,11 +190,12 @@ These need real devices and services and were **not** run:
 - QA-028-02 on real hardware: answer after the ring expired, and while the provider (LiveKit) is unreachable.
 - E012, E013, E015 on real LiveKit credentials, a TURN server and real networks (Wi-Fi to cellular, loss).
 - Push-woken answer on Android (FCM) and iOS (APNs/CallKit) with the app in the background.
-- Decoded first-frame timing (T029.04) instead of the subscription-level `first_audio`/`first_video` used here.
+- Decoded first-frame timing (T029.04). For T028.03 the controller accepted "remote track subscribed" as first frame.
 
 ## Known gaps and follow-ups
 
-- Older mobile builds do not call `/answer` and do not report; their token still takes the reservation, they stay `connecting`, and their other devices stop ringing on the next poll. Their reservation can be taken over by another device after 30 s without signaling.
-- Older clients learn about the new control kinds by full resync; their stop-ringing falls back to the 15 s poll while the socket is open.
+- Older mobile builds do not call `/answer` and do not report; their token still takes the reservation, they stay `connecting` (exempt from the time-based expiry; provider occupancy decides), and their other devices stop ringing on the next poll. Their reservation can be taken over by another device after 30 s without progress.
+- Older clients learn about the new control kinds by full resync; after fix round 1 that is at most one room-wide resync per call (first `active`), plus one per answer or decline on the person's own devices. Their stop-ringing falls back to the 15 s poll while the socket is open.
+- Two provider events of one device within the same provider second are applied in arrival order (LiveKit `createdAt` has second resolution).
 - The `failed` phase is reserved for T029/T033 (media failure, transfer).
 - Migration numbers 78 and 79 belong to T022 and T027, which are not merged here. The native versioned upgrade runner expects contiguous numbers, so on this branch alone it sees a gap before 80; this resolves when T022 and T027 merge.
