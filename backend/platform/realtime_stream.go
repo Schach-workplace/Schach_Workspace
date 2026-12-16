@@ -132,12 +132,12 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	g.enqueue(c, gatewayFrame{data: g.helloFrame()})
 	// T025: a new live device; last seen is stored only for people who share it.
 	g.presenceConnected(c)
-	s.recordLastSeen(c.companyID, c.userID, time.Now())
+	s.recordLastSeen(c, time.Now())
 	g.readLoop(c)
 	cancel()
 	<-c.done
 	ws.CloseNow()
-	s.recordLastSeen(c.companyID, c.userID, time.Now())
+	s.recordLastSeen(c, time.Now())
 	return nil
 }
 

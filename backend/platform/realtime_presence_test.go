@@ -1238,9 +1238,11 @@ func TestTypingDenialsAreCachedAndGapIsPerPerson(t *testing.T) {
 		t.Fatalf("10 denied starts made %d authorization reads, want 1 (cached)", n)
 	}
 	// The room's budget is intact: the member's starts go through.
+	// The first device's start is delivered before the second device sends,
+	// so the first device owns the indicator (checked by the unsubscribe below).
 	first.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
-	second.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
 	owner.waitFor(isTyping(room, f.uid, "start"), 2*time.Second)
+	second.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
 	time.Sleep(300 * time.Millisecond)
 	if n := owner.count(isTyping(room, f.uid, "start"), 0); n != 1 {
 		t.Fatalf("two devices within the gap forwarded %d starts, want 1", n)

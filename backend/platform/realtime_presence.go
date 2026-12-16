@@ -915,10 +915,19 @@ type CommunicationPresenceSetting struct {
 }
 
 // recordLastSeen stores the time a device of the user was last connected,
-// only for users who share last seen.
-func (s *Server) recordLastSeen(company, user string, at time.Time) {
+// only for users who share last seen. A socket whose owner does not share it
+// (kept current by presencePreferenceChanged) causes no write at all; the
+// WHERE clause still guards a concurrent opt-out.
+func (s *Server) recordLastSeen(c *gatewayConn, at time.Time) {
+	g := s.realtime
+	g.mu.Lock()
+	shares := c.shareLastSeen
+	g.mu.Unlock()
+	if !shares {
+		return
+	}
 	stamp := at.UTC().Format(time.RFC3339Nano)
-	if e := s.db.Model(&CommunicationPresenceSetting{}).Where("company_id = ? AND user_id = ? AND share_last_seen = ?", company, user, true).Update("last_seen_at", stamp).Error; e != nil {
+	if e := s.db.Model(&CommunicationPresenceSetting{}).Where("company_id = ? AND user_id = ? AND share_last_seen = ?", c.companyID, c.userID, true).Update("last_seen_at", stamp).Error; e != nil {
 		slog.Warn("realtime last seen not recorded", "error_class", "database")
 	}
 }
