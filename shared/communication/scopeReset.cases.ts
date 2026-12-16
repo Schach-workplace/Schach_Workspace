@@ -31,6 +31,8 @@ export function registerScopeResetCases(
     drafts: typeof import("./drafts");
     attempts: typeof import("../business/attempts");
     exports: typeof import("./exportSelection");
+    /** T019: the navigation snapshot cache. */
+    spaces?: typeof import("./spaces");
   },
   clientStores: ScopeStoreProbe[],
 ) {
@@ -75,6 +77,19 @@ export function registerScopeResetCases(
         }),
       present: () => shared.exports.recallExportRetryKey("company-a:room-a") !== null,
     },
+    ...(shared.spaces
+      ? [
+          {
+            name: "connect_nav",
+            seed: () =>
+              shared.spaces!.writeNavCache(
+                shared.spaces!.navCacheKey({ companyId: "company-a", userId: "user-a" }),
+                { ...shared.spaces!.EMPTY_NAV, favorites: ["room-a"] },
+              ),
+            present: () => shared.spaces!.navCacheSize() > 0,
+          },
+        ]
+      : []),
     ...clientStores,
   ];
   const seedAll = () => {
@@ -103,7 +118,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

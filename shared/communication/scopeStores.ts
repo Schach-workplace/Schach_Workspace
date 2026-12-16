@@ -5,9 +5,10 @@ import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
 import { registerScopeReset } from "./scopeReset";
+import { clearNavCache } from "./spaces";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys"];
+export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "connect_nav"];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -15,6 +16,8 @@ registerScopeReset("drafts", () => clearAllDrafts());
 registerScopeReset("business_attempts", () => clearAllBusinessAttempts());
 // Frozen export keys are scoped by company and conversation ID.
 registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
+// T019: the last navigation snapshot (space and category names, favorites).
+registerScopeReset("connect_nav", () => clearNavCache());
 
 export {
   registerScopeReset,
