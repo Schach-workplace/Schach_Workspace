@@ -64,6 +64,9 @@ export const REALTIME_V2_FRAME_TYPES = [
   "presence",
   "presence_subscribe",
   "typing",
+  // T039: a meeting moderation action that affects this user (ids and an
+  // action only; the state is re-read over HTTP).
+  "moderation",
 ] as const;
 
 /** Inbox projections derived from a registered event (message_created + mention). */

@@ -29,6 +29,7 @@ import {
   type GuestCallConnection,
   type GuestSession,
 } from '../../../shared/communication/meetingGuests';
+import { moderationPaths } from '../../../shared/communication/meetingModeration';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 
@@ -183,6 +184,21 @@ export default function GuestMeetingPage({
     }
   }
 
+  // T039: the guest lifts a host's restriction on itself (consent); the
+  // server answers whether the audio lock allows it.
+  async function restore(action: 'unmute' | 'start_video') {
+    setBusy(true);
+    setError('');
+    try {
+      await call(moderationPaths.guestMedia, { action });
+      await refresh();
+    } catch (e) {
+      setError(errorText(e, 'That did not work. Retry.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function leave() {
     setBusy(true);
     try {
@@ -287,6 +303,26 @@ export default function GuestMeetingPage({
             onError={(e) => setError(e.message)}
           >
             <RoomAudioRenderer />
+            {session?.moderation?.audioMuted && (
+              <p className="guest-meeting-moderation" role="status">
+                {session.moderation.unmuteRequested ? 'The host asks you to unmute.' : 'The host muted you.'}{' '}
+                {session.moderation.canUnmute ? (
+                  <Button className="button button-primary" disabled={busy} onClick={() => void restore('unmute')}>
+                    Unmute me
+                  </Button>
+                ) : (
+                  'The host has not allowed participants to unmute.'
+                )}
+              </p>
+            )}
+            {session?.moderation?.videoStopped && (
+              <p className="guest-meeting-moderation" role="status">
+                The host stopped your video.{' '}
+                <Button className="button button-secondary" disabled={busy} onClick={() => void restore('start_video')}>
+                  Start my video
+                </Button>
+              </p>
+            )}
             <GuestStage video={connection.call.kind === 'video'} />
             <ControlBar
               variation="minimal"

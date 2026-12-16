@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
+import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -103,6 +104,7 @@ export function MeetingAgenda({
   onChanged,
   onOpenRoom,
   now = () => Date.now(),
+  userId = '',
 }: {
   company: string;
   zone: string;
@@ -111,11 +113,15 @@ export function MeetingAgenda({
   onChanged: () => void;
   onOpenRoom: (conversationId: string) => void;
   now?: () => number;
+  /** T039: the viewer, for their own moderation frames and actions. */
+  userId?: string;
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   // T037: the occurrence whose guests (lobby and links) are open.
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  // T039: the occurrence whose host controls are open.
+  const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice('');
@@ -204,6 +210,14 @@ export function MeetingAgenda({
                   >
                     Guests
                   </Button>
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setControlsFor(o)}
+                  >
+                    People &amp; controls
+                  </Button>
                   {o.canManage && (
                     <>
                       {o.recurring && (
@@ -263,6 +277,11 @@ export function MeetingAgenda({
             occurrenceId={guestsFor.id}
             canManage={!!guestsFor.canManage}
           />
+        </Modal>
+      )}
+      {controlsFor && (
+        <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>
+          <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
         </Modal>
       )}
     </div>

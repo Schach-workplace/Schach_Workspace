@@ -9,6 +9,8 @@
 // guest waits in the lobby until the organizer admits it, and only then may
 // it ask for a call grant.
 
+import { parseGuestModeration, type GuestModeration } from "./meetingModeration";
+
 export type GuestState = "waiting" | "admitted" | "removed" | "left" | "ended";
 export type GuestLinkState = "active" | "revoked" | "expired" | "used_up";
 
@@ -69,6 +71,8 @@ export interface GuestSession {
     callKind?: "audio" | "video";
   };
   pollAfterMs: number;
+  /** T039: the guest's own moderation state (absent from older servers). */
+  moderation?: GuestModeration;
 }
 
 export interface GuestCallConnection {
@@ -293,6 +297,7 @@ export function parseGuestSession(raw: unknown): GuestSession | null {
       ...(m.callKind === "audio" || m.callKind === "video" ? { callKind: m.callKind } : {}),
     },
     pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : GUEST_LOBBY_POLL_MS,
+    ...(v.moderation && typeof v.moderation === "object" ? { moderation: parseGuestModeration(v.moderation) } : {}),
   };
 }
 

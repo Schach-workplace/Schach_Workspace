@@ -68,6 +68,15 @@ export interface RealtimeSync {
   receiptRevision: number;
 }
 
+/** T039: a meeting moderation action that affects this user. */
+export interface RealtimeModeration {
+  revision: number;
+  action: string;
+  meetingId: string;
+  occurrenceId: string;
+  callId: string;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -143,6 +152,7 @@ export class RealtimeConnection {
   private readonly rooms = new Map<string, Room>();
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
+  private readonly moderationListeners = new Set<(moderation: RealtimeModeration) => void>();
   private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
@@ -269,6 +279,12 @@ export class RealtimeConnection {
   onSync(listener: (sync: RealtimeSync) => void): () => void {
     this.syncListeners.add(listener);
     return () => this.syncListeners.delete(listener);
+  }
+
+  /** Meeting moderation actions that affect this user (T039). */
+  onModeration(listener: (moderation: RealtimeModeration) => void): () => void {
+    this.moderationListeners.add(listener);
+    return () => this.moderationListeners.delete(listener);
   }
 
   /** The latest sync revisions seen on this connection, if any. */
@@ -422,6 +438,14 @@ export class RealtimeConnection {
         const sync = { readRevision, receiptRevision };
         this.lastSync = sync;
         for (const listener of [...this.syncListeners]) listener(sync);
+        return;
+      }
+      case "moderation": {
+        const revision = Number(frame.revision);
+        const str = (v: unknown) => (typeof v === "string" ? v : "");
+        if (!Number.isSafeInteger(revision) || !str(frame.action) || !str(frame.meetingId) || !str(frame.occurrenceId)) return;
+        const moderation = { revision, action: str(frame.action), meetingId: str(frame.meetingId), occurrenceId: str(frame.occurrenceId), callId: str(frame.callId) };
+        for (const listener of [...this.moderationListeners]) listener(moderation);
         return;
       }
       case "presence":

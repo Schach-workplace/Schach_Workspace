@@ -13,6 +13,7 @@ import { useWorkspace } from "./Workspace";
 import { client, NativeApiError } from "./client";
 import { shareDocument } from "./shareDocument";
 import MeetingGuestsSheet from "./MeetingGuestsSheet";
+import MeetingModerationSheet from "./MeetingModerationSheet";
 import { copy as copyStyle } from "./copy";
 import {
   MEETING_REMINDER_CHOICES,
@@ -78,6 +79,8 @@ export default function MeetingsSection({
   const [scheduling, setScheduling] = useState(false);
   // T037: the occurrence whose guests (lobby and links) are open.
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  // T039: the occurrence whose people and host controls are open.
+  const [controlsFor, setControlsFor] = useState<MeetingOccurrence | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -191,6 +194,7 @@ export default function MeetingsSection({
                       />
                     )}
                     <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />
+                    <Action title="People & controls" disabled={!!busy} onPress={() => setControlsFor(o)} />
                     {o.canManage && o.recurring && (
                       <Action
                         title="Cancel this one"
@@ -248,6 +252,16 @@ export default function MeetingsSection({
           title={guestsFor.title ?? "Meeting"}
           canManage={!!guestsFor.canManage}
           onClose={() => setGuestsFor(null)}
+        />
+      )}
+      {controlsFor && (
+        <MeetingModerationSheet
+          company={company}
+          meetingId={controlsFor.meetingId}
+          occurrenceId={controlsFor.id}
+          title={controlsFor.title ?? "Meeting"}
+          userId={w.session?.user.id ?? ""}
+          onClose={() => setControlsFor(null)}
         />
       )}
       {scheduling && (
