@@ -271,3 +271,17 @@ it("dismisses an invitation that expired before the answer (QA-028-02)", async (
   expect(errors).toEqual(["The call from Alice is no longer available."]);
   expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
 });
+
+it("leaves incoming calls to CallKit on an iPhone that rings through it (T031)", async () => {
+  const { setIosCallKitMode } = await import("./callsNative/iosCallKitState");
+  setIosCallKitMode(true);
+  try {
+    await act(async () => root.render(createElement(IncomingCall)));
+    await tick(0);
+    expect(polls()).toBe(0);
+  } finally {
+    act(() => setIosCallKitMode(false));
+  }
+  await tick(0);
+  expect(polls()).toBe(1);
+});

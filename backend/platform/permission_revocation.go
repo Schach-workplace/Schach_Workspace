@@ -92,6 +92,10 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash IN ?", uid, hashes).Updates(map[string]any{"active": false, "push_token": "", "call_delivery": ""}).Error; e != nil {
 			return e
 		}
+		// T031: a revoked session's PushKit VoIP registrations go with it.
+		if e := revokeVoIPTokens(tx, uid, hashes); e != nil {
+			return e
+		}
 	}
 	for _, g := range grants {
 		res := tx.Model(&CommunicationCallGrant{}).Where("id=? AND active=?", g.ID, true).Update("active", false)

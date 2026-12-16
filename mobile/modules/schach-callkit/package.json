@@ -1,0 +1,6 @@
+{
+  "name": "schach-callkit",
+  "version": "1.0.0",
+  "private": true,
+  "description": "T031: iOS CallKit provider, PushKit VoIP token lifecycle and CallKit audio session handoff to LiveKit WebRTC (local Expo module, autolinked from ./modules)."
+}

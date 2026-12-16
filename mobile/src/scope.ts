@@ -6,6 +6,7 @@ import { clearCaptures } from "./capture";
 import { resetRealtime } from "./realtime";
 import { applyAppBadge } from "./appBadge";
 import { installNativeCallSurface } from "./callsNative/bridge";
+import { resetIosCallKit } from "./callsNative/iosCallKitState";
 
 export {
   registerScopeReset,
@@ -32,3 +33,8 @@ registerScopeReset("app_badge", () => applyAppBadge(0));
 // T030: the Android call surface ends its calls, stops ringing and disarms on
 // sign-out and a hard denial ("native_calls", shared/communication/scopeStores).
 installNativeCallSurface();
+
+// T031: iOS CallKit. Sign-out ends every CallKit call and stops VoIP pushes;
+// a switch or a denial keeps ringing invitations (each is revalidated with the
+// server, and the app's own active call ends with the switch already).
+registerScopeReset("ios_callkit", (reason) => resetIosCallKit(reason));

@@ -11,6 +11,7 @@ import { FeedbackProvider } from "../FeedbackBanner";
 import { ActiveCall } from "../CallRuntime";
 import IncomingCall from "../IncomingCall";
 import NativeCallHost from "../callsNative/NativeCallHost";
+import IosCallKitHost from "../callsNative/IosCallKitHost";
 import WelcomeScreen, { StartupIllustration } from "../WelcomeScreen";
 import { colors } from "../mobileTheme";
 
@@ -98,7 +99,10 @@ function WorkspaceRoutes() {
       </Box>
       <ActiveCall />
       <IncomingCall />
+      {/* T030: Android Telecom (renders nothing without the native module). */}
       <NativeCallHost />
+      {/* T031: iOS CallKit/PushKit (renders nothing without the native module). */}
+      <IosCallKitHost />
     </FeedbackProvider>
   );
 }

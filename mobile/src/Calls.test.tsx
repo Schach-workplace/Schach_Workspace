@@ -1147,3 +1147,23 @@ it("hides push-to-talk for ordinary calls and on unsupported platforms", async (
   expect(container.textContent).toContain("Huddle");
   expect(container.textContent).not.toContain("Push to talk");
 });
+
+// T031 fix round 1: a start the server refused (503) never reached CallKit,
+// so LiveKit's audio session is stopped even while CallKit owns another call.
+it("stops the audio session when the join is refused, whatever CallKit owns (T031)", async () => {
+  const { AudioSession } = await import("@livekit/react-native");
+  const stop = vi.spyOn(AudioSession, "stopAudioSession");
+  const { setActiveIosCallKit } = await import("./callsNative/iosCallKitState");
+  setActiveIosCallKit({ ownsAudio: () => true } as never);
+  env.respond = (path) => {
+    if (path.endsWith("/token")) throw Object.assign(new Error("Calling is not configured."), { status: 503 });
+    return {};
+  };
+  try {
+    await expect(connectNativeCall("c", "device-7", "call-1", "audio", true)).rejects.toThrow("Calling is not configured.");
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    setActiveIosCallKit(undefined);
+    stop.mockRestore();
+  }
+});

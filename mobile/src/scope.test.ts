@@ -14,6 +14,7 @@ vi.mock("./capture", () => ({
 
 import * as implementation from "./scope";
 import { appBadge, applyAppBadge, shownAppBadge } from "./appBadge";
+import { iosCallKitSnapshot, setIosCallKitMode, setIosCallKitRinging } from "./callsNative/iosCallKitState";
 
 appBadge.set = async () => {};
 import * as drafts from "../../shared/communication/drafts";
@@ -43,5 +44,15 @@ registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports:
     name: "app_badge",
     seed: () => applyAppBadge(4),
     present: () => shownAppBadge() !== 0,
+  },
+  // T031: CallKit presentation and ringing invitations end on sign-out only.
+  {
+    name: "ios_callkit",
+    keepOn: ["company_switch", "denied"],
+    seed: () => {
+      setIosCallKitMode(true);
+      setIosCallKitRinging(1);
+    },
+    present: () => iosCallKitSnapshot().mode || iosCallKitSnapshot().ringing > 0,
   },
 ]);

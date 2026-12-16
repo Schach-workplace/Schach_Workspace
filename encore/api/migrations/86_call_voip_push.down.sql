@@ -1,0 +1,2 @@
+DROP TABLE communication_call_voip_pushes;
+DROP TABLE communication_voip_tokens;
