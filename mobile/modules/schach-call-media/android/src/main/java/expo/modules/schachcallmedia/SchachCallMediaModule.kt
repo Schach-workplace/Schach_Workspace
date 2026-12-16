@@ -1,0 +1,208 @@
+package expo.modules.schachcallmedia
+
+// T032 (Connect 2.0): call media events for Workspace calls on Android.
+//  - onInterruption: a phone call (audio mode leaves MODE_IN_COMMUNICATION,
+//    API 31+) or the system silencing this app's recording (another app took
+//    the microphone, API 29+). LiveKit's AudioSwitch keeps owning audio
+//    focus; this module only observes, it never requests focus.
+//  - onRouteChange: a Bluetooth or wired headset connected or disconnected.
+//  - onShareStopRequested: "Stop sharing" on the sharing notification.
+//  - allowRotation: lets the call screen rotate while a call shows video.
+// The MediaProjection foreground service itself is react-native-webrtc's
+// MediaProjectionService, enabled by @livekit/react-native-expo-plugin
+// (enableScreenShareService) and checked by plugins/withScreenShare.js.
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.content.ContextCompat
+import androidx.core.os.bundleOf
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+
+private const val SHARE_CHANNEL = "schach-screen-share"
+private const val SHARE_NOTICE_ID = 4108
+private const val ACTION_STOP_SHARE = "com.schachengineers.workspace.STOP_SCREEN_SHARE"
+private const val PROJECTION_SERVICE = "com.oney.WebRTCModule.MediaProjectionService"
+private const val LIVEKIT_SHARE_KEY = "io.livekit.reactnative.expo.ENABLE_SCREEN_SHARE_SERVICE"
+
+class SchachCallMediaModule : Module() {
+  private val main = Handler(Looper.getMainLooper())
+  private var observing = false
+  private var initialDevices = true
+  private var silenced = false
+  private var inPhoneCall = false
+  private var modeListener: AudioManager.OnModeChangedListener? = null
+  private var stopReceiver: BroadcastReceiver? = null
+
+  private val context: Context?
+    get() = appContext.reactContext?.applicationContext
+
+  private val audio: AudioManager?
+    get() = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+
+  override fun definition() = ModuleDefinition {
+    Name("SchachCallMedia")
+    Events("onInterruption", "onRouteChange", "onShareStopRequested", "onBroadcast")
+
+    OnStartObserving { startObserving() }
+    OnStopObserving { stopObserving() }
+    OnDestroy {
+      stopObserving()
+      hideShareNotice()
+      allowRotation(false)
+    }
+
+    Function("capabilities") {
+      mapOf("platform" to "android", "screenShare" to screenShareAvailable(), "sdk" to Build.VERSION.SDK_INT)
+    }
+    Function("showShareNotice") { title: String -> showShareNotice(title) }
+    Function("hideShareNotice") { hideShareNotice() }
+    Function("allowRotation") { allowed: Boolean -> allowRotation(allowed) }
+  }
+
+  private fun port(type: Int): String = when (type) {
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bluetooth"
+    AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER -> "bluetooth"
+    AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET -> "headset"
+    else -> "other"
+  }
+
+  private val deviceCallback = object : AudioDeviceCallback() {
+    override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>) {
+      // Registration reports the devices already connected: not a change.
+      if (initialDevices) {
+        initialDevices = false
+        return
+      }
+      emitRoutes("connected", added)
+    }
+
+    override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>) = emitRoutes("disconnected", removed)
+  }
+
+  private fun emitRoutes(reason: String, devices: Array<out AudioDeviceInfo>) {
+    devices.filter { it.isSink }.map { port(it.type) }.filter { it != "other" }.distinct().forEach {
+      sendEvent("onRouteChange", bundleOf("reason" to reason, "port" to it))
+    }
+  }
+
+  private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
+    override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+      val now = configs.any { it.isClientSilenced }
+      if (now == silenced) return
+      silenced = now
+      if (now) sendEvent("onInterruption", bundleOf("type" to "began", "cause" to "audio_focus"))
+      else if (!inPhoneCall) sendEvent("onInterruption", bundleOf("type" to "ended", "shouldResume" to true))
+    }
+  }
+
+  private fun modeChanged(mode: Int) {
+    val phone = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE ||
+      (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mode == AudioManager.MODE_CALL_SCREENING)
+    if (phone == inPhoneCall) return
+    inPhoneCall = phone
+    if (phone) sendEvent("onInterruption", bundleOf("type" to "began", "cause" to "phone_call"))
+    else sendEvent("onInterruption", bundleOf("type" to "ended", "shouldResume" to true))
+  }
+
+  private fun startObserving() {
+    if (observing) return
+    val manager = audio ?: return
+    observing = true
+    initialDevices = true
+    manager.registerAudioDeviceCallback(deviceCallback, main)
+    manager.registerAudioRecordingCallback(recordingCallback, main)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val listener = AudioManager.OnModeChangedListener { mode -> main.post { modeChanged(mode) } }
+      modeListener = listener
+      manager.addOnModeChangedListener(ContextCompat.getMainExecutor(context!!), listener)
+    }
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(ctx: Context?, intent: Intent?) {
+        if (intent?.action == ACTION_STOP_SHARE) sendEvent("onShareStopRequested", bundleOf())
+      }
+    }
+    stopReceiver = receiver
+    ContextCompat.registerReceiver(context!!, receiver, IntentFilter(ACTION_STOP_SHARE), ContextCompat.RECEIVER_NOT_EXPORTED)
+  }
+
+  private fun stopObserving() {
+    if (!observing) return
+    observing = false
+    audio?.let { manager ->
+      manager.unregisterAudioDeviceCallback(deviceCallback)
+      manager.unregisterAudioRecordingCallback(recordingCallback)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) modeListener?.let { manager.removeOnModeChangedListener(it) }
+    }
+    modeListener = null
+    stopReceiver?.let { receiver -> runCatching { context?.unregisterReceiver(receiver) } }
+    stopReceiver = null
+  }
+
+  /** The projection service is declared and LiveKit enables it at startup. */
+  private fun screenShareAvailable(): Boolean {
+    val ctx = context ?: return false
+    return runCatching {
+      ctx.packageManager.getServiceInfo(ComponentName(ctx, PROJECTION_SERVICE), 0)
+      val meta = ctx.packageManager.getApplicationInfo(ctx.packageName, PackageManager.GET_META_DATA).metaData
+      meta?.getBoolean(LIVEKIT_SHARE_KEY, false) == true
+    }.getOrDefault(false)
+  }
+
+  /**
+   * An ongoing notice with "Stop sharing", so the sharer can stop from any
+   * app. Without the notification permission the system projection chip and
+   * the in-app banner remain.
+   */
+  private fun showShareNotice(title: String) {
+    val ctx = context ?: return
+    val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
+    manager.createNotificationChannel(NotificationChannel(SHARE_CHANNEL, "Screen sharing", NotificationManager.IMPORTANCE_LOW))
+    val stop = PendingIntent.getBroadcast(
+      ctx, 0, Intent(ACTION_STOP_SHARE).setPackage(ctx.packageName),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+    val open = launch?.let { PendingIntent.getActivity(ctx, 1, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
+    val notice = Notification.Builder(ctx, SHARE_CHANNEL)
+      .setContentTitle(title)
+      .setContentText("Everyone in the call can see your screen.")
+      .setSmallIcon(android.R.drawable.ic_menu_share)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setContentIntent(open)
+      .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Stop sharing", stop).build())
+      .build()
+    runCatching { manager.notify(SHARE_NOTICE_ID, notice) }
+  }
+
+  private fun hideShareNotice() {
+    context?.getSystemService(NotificationManager::class.java)?.cancel(SHARE_NOTICE_ID)
+  }
+
+  private fun allowRotation(allowed: Boolean) {
+    val activity: Activity = appContext.currentActivity ?: return
+    activity.runOnUiThread {
+      activity.requestedOrientation =
+        if (allowed) ActivityInfo.SCREEN_ORIENTATION_FULL_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+  }
+}

@@ -125,6 +125,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-asset",
     "expo-image",
     "./plugins/withCallService",
+    // T032.02: screen sharing (Android projection checks, iOS broadcast extension).
+    "./plugins/withScreenShare",
     "@react-native-community/datetimepicker",
     [
       "expo-image-picker",
