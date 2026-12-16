@@ -99,6 +99,25 @@ func newMatrixLiveKit(t *testing.T) *matrixLiveKit {
 	return f
 }
 
+// T039 helpers.
+func (f *matrixFixture) moderationPath() string {
+	return "/api/companies/" + f.cid + "/meetings/" + f.meeting + "/occurrences/" + f.meetingOccurrence + "/moderation"
+}
+
+func meOfMatrix(b map[string]any) map[string]any {
+	if m, ok := b["moderation"].(map[string]any); ok {
+		if me, ok := m["me"].(map[string]any); ok {
+			return me
+		}
+	}
+	return map[string]any{}
+}
+
+// matrixNewMembership lists the transitions after which the actor holds a
+// new room membership (a new epoch): a co-host role granted under the old
+// one is gone (T039).
+var matrixNewMembership = map[string]bool{}
+
 // removedAt reports when the provider first received RemoveParticipant for identity.
 func (f *matrixLiveKit) removedAt(identity string) (time.Time, bool) {
 	f.mu.Lock()
@@ -248,6 +267,8 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	if e := s.db.Create(&ConnectMeetingGuest{ID: f.meetingGuest, CompanyID: f.cid, MeetingID: f.meeting, OccurrenceID: f.meetingOccurrence, ConversationID: f.target, LinkID: link, DisplayName: "Matrix Guest", SessionHash: meetingGuestHash(guestSessionPrefix, newID("raw")), State: guestWaiting, Version: 1, CreatedAt: time.Now().UTC()}).Error; e != nil {
 		t.Fatal(e)
 	}
+	// T039: the organizer makes the actor a co-host of that occurrence.
+	financeOK(t, s, "POST", root+"/meetings/"+f.meeting+"/occurrences/"+f.meetingOccurrence+"/moderation", map[string]any{"action": "promote_cohost", "targetKind": "member", "targetId": f.actor}, f.posterC)
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -648,6 +669,56 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T039: the occurrence's moderation state is read like the meeting.
+	{"meeting_moderation", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", f.moderationPath(), nil, f.actorC)
+		return verdict(st == 200 && b["occurrenceId"] == f.meetingOccurrence && b["me"] != nil)
+	}},
+	// T039: the actor acts as the co-host the organizer made them (an
+	// idempotent unlock: allowed means the co-host authority still holds).
+	{"meeting_moderate", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", f.moderationPath(), map[string]any{"action": "lock", "locked": false}, f.actorC)
+		if st == 200 && meOfMatrix(b)["role"] != "cohost" {
+			f.t.Errorf("moderated without the co-host role: %v", b)
+		}
+		return verdict(st == 200)
+	}},
+	// T039: the actor lifts a restriction on their own media (consent).
+	{"meeting_self_media", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", f.moderationPath(), map[string]any{"action": "unmute_self"}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T039: the actor tries to take the series from an organizer who is
+	// still there: never allowed, whatever the actor's state.
+	{"meeting_organizer", func(f *matrixFixture) string {
+		var m ConnectMeeting
+		if e := f.s.db.First(&m, "id=?", f.meeting).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/organizer", map[string]any{"userId": f.actor, "expectedVersion": m.Version}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T039: a moderation notice for the actor reaches their v2 socket as a
+	// "moderation" frame only while they can read the meeting's room.
+	{"moderation_frame", func(f *matrixFixture) string {
+		action := "matrix_" + newID("p")[:12]
+		if e := f.s.db.Transaction(func(tx *gorm.DB) error {
+			return queueModerationNotices(tx, f.cid, f.target, []string{f.actor}, f.meeting, f.meetingOccurrence, "", action, time.Now().UTC())
+		}); e != nil {
+			f.t.Fatal(e)
+		}
+		f.s.realtime.publishUser(f.cid, f.actor)
+		deadline := time.Now().Add(1500 * time.Millisecond)
+		for time.Now().Before(deadline) {
+			for _, frame := range f.v2.snapshot() {
+				if frame.body["type"] == "moderation" && frame.body["action"] == action {
+					return probeAllow
+				}
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		return probeDeny
+	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
@@ -1021,6 +1092,16 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
 				// T037: the lobby list follows the meeting read.
 				allowed["meeting_guests"] = allowed["meeting_read"]
+				// T039: the moderation state is read like the meeting; a
+				// person's own media and the moderation frame follow the right
+				// to join the room's calls and the live socket; the co-host
+				// role also needs the membership it was granted under; nobody
+				// takes a meeting from an organizer who is still there.
+				allowed["meeting_moderation"] = allowed["meeting_read"]
+				allowed["meeting_self_media"] = allowed["call_join"]
+				allowed["meeting_moderate"] = allowed["call_join"] && !matrixNewMembership[transition.name]
+				allowed["moderation_frame"] = allowed["v2_socket"] && allowed["meeting_read"]
+				allowed["meeting_organizer"] = false
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
