@@ -27,6 +27,14 @@ import {
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
+import {
+  pushToTalkMicrophone,
+  usePushToTalk,
+  usePushToTalkKeyboard,
+  usePushToTalkState,
+  webPushToTalkInputs,
+} from './pushToTalk';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -42,6 +50,11 @@ export interface CallSummary {
   /** T028 canonical phase and end reason (absent from older servers). */
   phase?: string;
   endReason?: string;
+  /** T034: "huddle" or "voice_room" for a session that rang nobody. */
+  mode?: string;
+  voiceRoomId?: string;
+  sessionGeneration?: number;
+  threadRootId?: string;
 }
 
 export interface CallConnection {
@@ -97,6 +110,48 @@ function CallVideoTile() {
     );
   }
   return <ParticipantTile />;
+}
+
+/**
+ * Push-to-talk for a huddle or voice room (T034.04), shown only where the
+ * platform supports it. The microphone switch goes through the T032 seam
+ * (pushToTalkMicrophone).
+ */
+function PushToTalk({ inputs }: { inputs: PushToTalkInput[] }) {
+  const room = useMaybeRoomContext();
+  const microphone = useMemo(() => (room ? pushToTalkMicrophone(room.localParticipant) : undefined), [room]);
+  const controller = usePushToTalk(microphone);
+  const { enabled, talking } = usePushToTalkState(controller);
+  usePushToTalkKeyboard(controller, inputs.includes('keyboard'));
+  if (!controller) return null;
+  return (
+    <div className="connect-ptt" role="group" aria-label="Push to talk">
+      <label className="connect-hint">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => void controller.setEnabled(e.target.checked, true)}
+        />{' '}
+        Push to talk{inputs.includes('keyboard') ? ' (hold Space)' : ''}
+      </label>
+      {enabled && inputs.includes('hold_button') && (
+        <Button
+          type="button"
+          className={`button button-small ${talking ? 'button-primary' : 'button-secondary'}`}
+          aria-pressed={talking}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            void controller.press();
+          }}
+          onPointerUp={() => void controller.release()}
+          onPointerCancel={() => void controller.release()}
+          onLostPointerCapture={() => void controller.release()}
+        >
+          {talking ? 'Talking…' : 'Hold to talk'}
+        </Button>
+      )}
+    </div>
+  );
 }
 
 function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
@@ -171,8 +226,12 @@ export default function CallRoom({
   }, []);
   useEffect(() => holdWebCall(), []);
   const video = connection.call.kind === 'video';
-  const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
-  const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
+  // T034: a huddle or voice room session rings nobody and belongs to the
+  // room: it never shows Ringing, and only the server's canEnd offers End.
+  const session = isSessionCall(connection.call);
+  const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
+  const ringing = !session && connected && !!userId && connection.call.createdBy === userId && !joined;
+  const pushToTalk = useMemo(() => (session ? webPushToTalkInputs() : []), [session]);
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -202,7 +261,7 @@ export default function CallRoom({
   return (
     <Modal
       open
-      title={video ? 'Video call' : 'Audio call'}
+      title={session ? (connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
       className="connect-call-screen"
@@ -235,6 +294,7 @@ export default function CallRoom({
             </span>
           </div>
         )}
+        {pushToTalk.length > 0 && <PushToTalk inputs={pushToTalk} />}
         <ControlBar
           variation="minimal"
           controls={{
@@ -263,7 +323,7 @@ export default function CallRoom({
             className="button button-secondary"
             onClick={() => leave('user_left')}
           >
-            Leave call
+            {session ? 'Leave' : 'Leave call'}
           </Button>
           {canEnd && (
             <Button

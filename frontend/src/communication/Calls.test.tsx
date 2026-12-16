@@ -20,15 +20,14 @@ it('retries a lost call acknowledgement with the same key and kind',async()=>{
 
 it('updates the join button when an open conversation receives call changes', async () => {
   const call = { id: 'call', kind: 'audio', version: 1, state: 'active' };
-  const command = vi.fn()
-    .mockResolvedValueOnce({ calls: [] })
-    .mockResolvedValueOnce({ calls: [call] })
-    .mockResolvedValueOnce({ calls: [{ ...call, state: 'ended' }] });
-  const { rerender } = render(<Calls conversation="private" revision={0} command={command} />);
-  await waitFor(() => expect(command).toHaveBeenCalledTimes(1));
-  rerender(<Calls conversation="private" revision={1} command={command} />);
+  // T034: the huddle card reads its own state; only the call list is sequenced.
+  const lists = [{ calls: [] }, { calls: [call] }, { calls: [{ ...call, state: 'ended' }] }];
+  const command = vi.fn(async (path: string) => (path.endsWith('/huddle') ? { voiceRoom: null, session: null, canJoin: false, canManage: false } : lists.shift()));
+  const { rerender } = render(<Calls conversation="private" revision={0} command={command as never} />);
+  await waitFor(() => expect(command.mock.calls.filter(([path]) => path.endsWith('/calls'))).toHaveLength(1));
+  rerender(<Calls conversation="private" revision={1} command={command as never} />);
   await screen.findByRole('button', { name: 'Join audio call' });
-  rerender(<Calls conversation="private" revision={2} command={command} />);
+  rerender(<Calls conversation="private" revision={2} command={command as never} />);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Join audio call' })).toBeNull());
 });
 
@@ -82,4 +81,25 @@ it('opens video on a dedicated screen and lets guests leave without ending the c
   fireEvent.click(screen.getByRole('button', { name: 'Leave call' }));
   expect(screen.queryByRole('dialog', { name: 'Video call' })).toBeNull();
   expect(command.mock.calls.some(([path]) => path.endsWith('/end'))).toBe(false);
+});
+
+it('joins the room huddle without ringing and never lists a session as a ringing call (T034)', async () => {
+  const session = { id: 'huddle1', kind: 'audio', version: 1, state: 'active', mode: 'huddle' };
+  const paths: string[] = [];
+  const command = vi.fn(async (path: string, body?: unknown, method?: string) => {
+    paths.push(`${method ?? 'POST'} ${path}`);
+    if (path.endsWith('/huddle') && method === 'GET') return { voiceRoom: null, session: null, canJoin: true, canManage: false };
+    if (path.endsWith('/huddle')) return { call: session, created: true, voiceRoom: null };
+    if (path.endsWith('/token')) return { token: 'test', url: 'ws://localhost', call: session, canEnd: false, participant: { reservationId: 'rsv' } };
+    return { calls: [session] };
+  });
+  render(<Calls conversation="room" command={command as never} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Start huddle' }));
+  await screen.findByRole('dialog', { name: 'Huddle' });
+  expect(paths).toContain('POST /conversations/room/huddle');
+  expect(paths).toContain('POST /calls/huddle1/token');
+  expect(paths.some((p) => p.endsWith('/conversations/room/calls') && p.startsWith('POST'))).toBe(false);
+  expect(screen.queryByRole('button', { name: /End/ })).toBeNull();
+  expect(screen.queryByText('Ringing…')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Join audio call' })).toBeNull();
 });
