@@ -141,14 +141,52 @@ Two new columns in `backend/platform/revocation_matrix_test.go`. Both must be al
 
 Results (`go test -count=1 -v -run "^TestRevocationMatrix$" ./platform/`, no `-short`):
 
-- SQLite: `--- PASS: TestRevocationMatrix (336.81s)`. 52 rows, **0 cells `UNEXPECTED`**. `call_join` / `call_renew` / `call_handoff`: 19 rows allow/allow/allow, 33 rows deny/deny/deny.
-- PostgreSQL 18: see "Test results".
+- SQLite (at `a8103fa`; later commits change no access path): `--- PASS: TestRevocationMatrix (336.81s)`. 52 rows, **0 cells `UNEXPECTED`**. `call_join` / `call_renew` / `call_handoff`: 19 rows allow/allow/allow, 33 rows deny/deny/deny.
+- PostgreSQL 18 (disposable `t033-pg` on the private network `t033-net`, both removed afterwards): `--- PASS: TestRevocationMatrix (1198.67s)`. 52 rows, **0 cells `UNEXPECTED`**, with the same 19 allow / 33 deny agreement.
 
 ## Test results
 
 See the task report for the exact commands. Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents' Docker runs active at the same time.
 
-RESULTS_PLACEHOLDER
+### Go (SQLite in memory)
+
+- **Full suite at `17c527e`:** `go vet ./... && go test -short -count=1 -timeout 50m ./...`.
+  - Vet is clean.
+  - Every package passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`; success and cancel subtests). `platform` took 1739 s.
+- **T033 tests:** `go test -short -count=1 -v -run "Renewal|Handoff|DeviceEpoch|LateProviderLeave|CallTransition|Migration90" ./platform/`. All 11 pass; they are also part of the full run above.
+- **Revocation matrix:** see above.
+- **gofmt:** the T033 files are clean. `gofmt -d` still reports two unrelated pre-existing spots, left untouched to avoid merge noise:
+  - a doc comment with `''` in `call_lifecycle_test.go`;
+  - T029's `CallRTC` field alignment in `server.go`.
+
+### Go (PostgreSQL 18, disposable container on a private Docker network)
+
+- **Round 1** (`go test -count=1 -v -run "^(<T033 tests>|TestCall.*|TestAnswer.*|TestReservationFenceAndStaleTakeover|TestProviderParticipantEventsAndBotOccupancy|TestLastLeave.*|TestParticipantStates.*|TestLegacyRinging.*|TestDecodedFirstFramesAreRecordedOnce|TestConnectivityFailure.*|TestRelayCredentialsRequireCallAccess|TestDeclineGroupLocalAndDirectEnds|TestMissedSweeper.*)$" ./platform/`):
+  - 42 top-level tests, 41 pass.
+  - The failure was real: `TestCallLifecycleMigration80DownUp` (T028) takes migration 80 down and up on a schema where 90 is applied. 80 down drops the participant table, so `device_epoch` was missing and the next answer failed with 500.
+  - Fixed in `17c527e`: the test re-adds the migration-90 column after re-creating 80, read from the 90 file (`restoreParticipantColumnsAfter80`). In production 90 would be taken down first.
+- **Round 2** at `17c527e`: `go test -count=1 -v -run "^(TestCallLifecycleMigration80DownUp|TestMigration90MirrorsAndCoversModels|<T033 tests>|TestReservationFenceAndStaleTakeover|TestRevocationMatrix)$" ./platform/`. `ok … platform 1605.3s`; all 13 top-level tests pass, including:
+  - `TestMigration90MirrorsAndCoversModels`: CHECKs refuse an unknown kind and a loss over 1000, down/up/down/up, and a renewal and a handoff on the re-created schema;
+  - `TestCallLifecycleMigration80DownUp`;
+  - the matrix.
+
+### Web
+
+- `npx tsc --noEmit -p .`: clean.
+- `npx vitest run --maxWorkers=2` at `17c527e`: 148 files, 1031 tests passed.
+- New or changed:
+  - `callReconnect.test.ts`: 11 shared cases, plus the livekit-client `DisconnectReason` parity check;
+  - `CallRoom.test.tsx`: renew and reconnect; quiet `handed_off`; final refusal and local leave;
+  - `Calls.test.tsx`: Move call here.
+
+### Mobile
+
+- `npx tsc --noEmit`: clean.
+- `npx vitest run --maxWorkers=2` at `17c527e`: 129 files, 1115 tests passed.
+  - The first full run at `e25801e` had one failure in a new test: a deferred `app_closed` report of the previous test's reservation leaked into its report list. The assertions are now scoped by reservation (`17c527e`).
+- New or changed:
+  - `callReconnect.test.ts`: the shared cases;
+  - `Calls.test.tsx`: renew on the same reservation; quiet `handed_off`; Move call here through `/handoff`.
 
 ## Pending lab evidence (not done, not claimed)
 
