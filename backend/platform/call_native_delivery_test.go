@@ -346,15 +346,29 @@ func TestNativeCallRingStopIsFailClosedForSignedOutDevices(t *testing.T) {
 	if e := f.s.db.First(&signedOut, "id=?", f.nativeB).Error; e != nil || signedOut.Active || signedOut.PushToken != "" || signedOut.CallDelivery != "" {
 		t.Fatal("sign-out must unregister the push token and the native call capability", signedOut, e)
 	}
+	// A phone whose session ended without sign-out (expired, revoked
+	// elsewhere) keeps its capability row: the send-time check denies it.
+	var other CommunicationDevice
+	if e := f.s.db.First(&other, "id=?", f.nativeA).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.db.Where("token_hash=?", other.SessionHash).Delete(&SessionRecord{}).Error; e != nil {
+		t.Fatal(e)
+	}
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {
 		t.Fatal("answer on web", st)
 	}
 	f.cancels(t)
 	got := f.sender.to(f.call)
-	if !reflect.DeepEqual(got, map[string][]string{f.nativeA: {"cancel:answered_elsewhere"}}) {
-		t.Fatal("a signed-out phone must receive nothing", got)
+	if len(got) != 0 {
+		t.Fatal("phones without a valid session must receive nothing", got)
 	}
-	if row := f.cancelRows(t)[f.nativeB]; row.Outcome != pushOutcomeDenied || !row.Done {
+	if row := f.cancelRows(t)[f.nativeA]; row.Outcome != pushOutcomeDenied || !row.Done {
+		t.Fatal("ring stop for an ended session", row)
+	}
+	// Sign-out cleared the capability, so the phone is not even a candidate;
+	// a row created before sign-out would be denied at send time.
+	if row, ok := f.cancelRows(t)[f.nativeB]; ok && (row.Outcome != pushOutcomeDenied || !row.Done) {
 		t.Fatal("signed-out ring stop outcome", row)
 	}
 }

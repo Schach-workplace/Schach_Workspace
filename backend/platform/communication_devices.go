@@ -331,7 +331,7 @@ func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) error {
 		if current.SessionHash != device.SessionHash {
 			return conflict()
 		}
-		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash=?", u.ID, current.SessionHash).Updates(map[string]any{"active": false, "push_token": ""}).Error; e != nil {
+		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash=?", u.ID, current.SessionHash).Updates(map[string]any{"active": false, "push_token": "", "call_delivery": ""}).Error; e != nil {
 			return e
 		}
 		return tx.Where("token_hash=? AND user_id=?", current.SessionHash, u.ID).Delete(&SessionRecord{}).Error
