@@ -252,3 +252,13 @@ A rolled-back transaction can leave an entry behind. That frame only makes clien
 **7. (Optional) Removed lines — not done.** `removed` still lists the most recent removed seqs at or below the reader's cursor, up to one page (200). A client holding an older line that was removed after more than 200 newer removals keeps showing it until it reloads the view. Documented; a cursor-scoped list was not worth the extra API surface for this edge.
 
 Migration 93 is unchanged.
+
+### Follow-up test results
+
+| Command | Result |
+| --- | --- |
+| `go vet ./platform/` (code at `d4740b7`) | clean |
+| All `TestMeeting*`, `TestMigration93*`, `TestRevocationMatrixGuest` and `TestRealtimeV2*` (SQLite, without `-short`, `d4740b7`) | 60 passed, none failed or skipped (164 s) |
+| All 22 T040 tests on PostgreSQL 18 (own container, removed afterwards, `d4740b7`) | 22 passed (505 s) |
+| Web: `npx tsc --noEmit -p .`; `MeetingLivePanel` tests; full vitest suite | clean; 8 passed; 153 files / 992 tests passed |
+| Mobile: `npx tsc --noEmit`; `MeetingLiveSheet` tests; full vitest suite | clean; 4 passed; 131 files / 1,063 tests passed |
