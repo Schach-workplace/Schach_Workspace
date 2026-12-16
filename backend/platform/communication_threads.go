@@ -440,6 +440,34 @@ func threadFollowers(tx *gorm.DB, companyID, conversationID, rootID string) ([]s
 	return out, nil
 }
 
+// followedThreadRoots is the batched follow-row form of isThreadFollower for
+// callers that already apply the room window themselves (T026's inbox scope:
+// current epochs, T020 delivery, history floor). For each live root in
+// roots it says whether userID's thread row follows (explicit follow, or no
+// explicit choice and authored, replied or mentioned). It does not re-check
+// the window; callers without their own scope must use isThreadFollower.
+// T026's followedThreads is meant to delegate here when T022 is merged.
+func followedThreadRoots(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(roots) == 0 {
+		return out, nil
+	}
+	var rows []CommunicationThreadFollow
+	if e := tx.Table("communication_thread_follows AS f").
+		Select("f.*").
+		Joins("JOIN messages m ON m.company_id = f.company_id AND m.id = f.root_id AND m.conversation_id = f.conversation_id").
+		Where("f.company_id = ? AND f.conversation_id = ? AND f.user_id = ? AND f.root_id IN ? AND m.removed = ?", companyID, conversationID, userID, roots, false).
+		Find(&rows).Error; e != nil {
+		return map[string]bool{}, e
+	}
+	for _, row := range rows {
+		if row.follows() {
+			out[row.RootID] = true
+		}
+	}
+	return out, nil
+}
+
 // ThreadSummary is a thread as one reader may see it.
 type ThreadSummary struct {
 	RootID            string   `json:"rootId"`

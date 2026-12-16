@@ -313,6 +313,22 @@ func TestThreadFollowPredicate(t *testing.T) {
 	if !f.follows(room, root, f.founder) {
 		t.Fatal("explicit follow not reflected in the predicate")
 	}
+	// The batched follow-row form (for T026's followedThreads after merge).
+	for uid, want := range map[string]bool{f.founder: true, f.carol: true, f.bo: true, f.owner: true} {
+		got, e := followedThreadRoots(f.s.db, f.cid, room, uid, []string{root, "missing"})
+		if e != nil || got[root] != want || got["missing"] {
+			t.Fatal("followedThreadRoots", uid, got, e)
+		}
+	}
+	if st, _ := f.follow(f.ownerC, room, root, false); st != 200 {
+		t.Fatal("owner unfollow", st)
+	}
+	if got, _ := followedThreadRoots(f.s.db, f.cid, room, f.owner, []string{root}); got[root] {
+		t.Fatal("followedThreadRoots ignores an explicit unfollow")
+	}
+	if st, _ := f.follow(f.ownerC, room, root, true); st != 200 {
+		t.Fatal("owner follow", st)
+	}
 	// Removal from the room: no longer a follower, everything is not_found.
 	f.setMember(room, f.bo, "member", false)
 	if f.follows(room, root, f.bo) || sameIDs(f.followers(room, root), f.owner, f.bo, f.carol, f.founder) {
@@ -351,6 +367,9 @@ func TestThreadFollowPredicate(t *testing.T) {
 	financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+room+"/messages/"+root, map[string]any{"expectedRevision": m.Revision, "removed": true}, f.ownerC)
 	if f.follows(room, root, f.owner) || len(f.followers(room, root)) != 0 {
 		t.Fatal("a removed root still has followers")
+	}
+	if got, _ := followedThreadRoots(f.s.db, f.cid, room, f.owner, []string{root}); got[root] {
+		t.Fatal("followedThreadRoots follows a removed root")
 	}
 	if st, _ := f.thread(f.ownerC, room, root); st != 404 {
 		t.Fatal("removed root thread", st)
