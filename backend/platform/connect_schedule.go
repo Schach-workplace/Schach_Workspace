@@ -72,35 +72,38 @@ const (
 
 // ConnectScheduledMessage is one scheduled send (migration 79).
 type ConnectScheduledMessage struct {
-	ID              string     `json:"id" gorm:"primaryKey;size:80"`
-	CompanyID       string     `json:"-" gorm:"size:80;not null;uniqueIndex:connect_scheduled_messages_client,priority:1;index:connect_scheduled_messages_sender,priority:1"`
-	ConversationID  string     `json:"conversationId" gorm:"size:80;not null"`
-	SenderID        string     `json:"-" gorm:"size:80;not null;uniqueIndex:connect_scheduled_messages_client,priority:2;index:connect_scheduled_messages_sender,priority:2"`
-	ClientMessageID string     `json:"clientMessageId" gorm:"size:100;not null;uniqueIndex:connect_scheduled_messages_client,priority:3"`
-	RequestHash     string     `json:"-" gorm:"not null;default:''"`
-	Body            string     `json:"body" gorm:"not null;default:''"`
-	Format          string     `json:"format,omitempty" gorm:"not null;default:''"`
-	MentionIDs      []string   `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
-	MentionAll      bool       `json:"mentionAll" gorm:"not null;default:false"`
-	ReplyToID       string     `json:"replyToId" gorm:"size:80;not null;default:''"`
-	SendAt          time.Time  `json:"sendAt" gorm:"not null;index:connect_scheduled_messages_due"`
-	TimeZone        string     `json:"timeZone" gorm:"size:64;not null"`
-	LocalTime       string     `json:"localTime" gorm:"size:16;not null"`
-	Status          string     `json:"status" gorm:"size:20;not null;index:connect_scheduled_messages_sender,priority:3"`
-	Version         int64      `json:"version" gorm:"not null;default:1"`
-	FailureReason   string     `json:"failureReason,omitempty" gorm:"size:40;not null;default:''"`
-	MessageID       string     `json:"messageId,omitempty" gorm:"size:80;not null;default:''"`
-	Dismissed       bool       `json:"-" gorm:"not null;default:false"`
-	MembershipEpoch int64      `json:"-" gorm:"not null;default:0"`
-	AccessEpoch     int64      `json:"-" gorm:"not null;default:0"`
-	LeaseToken      string     `json:"-" gorm:"size:80;not null;default:''"`
-	LeaseUntil      *time.Time `json:"-"`
-	Attempts        int        `json:"-" gorm:"not null;default:0"`
-	DeadLetteredAt  *time.Time `json:"-"`
-	LastError       string     `json:"-" gorm:"size:40;not null;default:''"`
-	CreatedAt       time.Time  `json:"createdAt" gorm:"not null"`
-	UpdatedAt       time.Time  `json:"updatedAt" gorm:"not null"`
-	FinishedAt      *time.Time `json:"finishedAt,omitempty"`
+	ID              string    `json:"id" gorm:"primaryKey;size:80"`
+	CompanyID       string    `json:"-" gorm:"size:80;not null;uniqueIndex:connect_scheduled_messages_client,priority:1;index:connect_scheduled_messages_sender,priority:1"`
+	ConversationID  string    `json:"conversationId" gorm:"size:80;not null"`
+	SenderID        string    `json:"-" gorm:"size:80;not null;uniqueIndex:connect_scheduled_messages_client,priority:2;index:connect_scheduled_messages_sender,priority:2"`
+	ClientMessageID string    `json:"clientMessageId" gorm:"size:100;not null;uniqueIndex:connect_scheduled_messages_client,priority:3"`
+	RequestHash     string    `json:"-" gorm:"not null;default:''"`
+	Body            string    `json:"body" gorm:"not null;default:''"`
+	Format          string    `json:"format,omitempty" gorm:"not null;default:''"`
+	MentionIDs      []string  `json:"mentionIds" gorm:"serializer:json;type:jsonb"`
+	MentionAll      bool      `json:"mentionAll" gorm:"not null;default:false"`
+	ReplyToID       string    `json:"replyToId" gorm:"size:80;not null;default:''"`
+	SendAt          time.Time `json:"sendAt" gorm:"not null;index:connect_scheduled_messages_due"`
+	TimeZone        string    `json:"timeZone" gorm:"size:64;not null"`
+	LocalTime       string    `json:"localTime" gorm:"size:16;not null"`
+	Status          string    `json:"status" gorm:"size:20;not null;index:connect_scheduled_messages_sender,priority:3"`
+	Version         int64     `json:"version" gorm:"not null;default:1"`
+	FailureReason   string    `json:"failureReason,omitempty" gorm:"size:40;not null;default:''"`
+	MessageID       string    `json:"messageId,omitempty" gorm:"size:80;not null;default:''"`
+	Dismissed       bool      `json:"-" gorm:"not null;default:false"`
+	MembershipEpoch int64     `json:"-" gorm:"not null;default:0"`
+	// AccessEpochGranted is a snapshot of the sender's company access epoch
+	// when scheduled or last edited (a read of memberships.access_epoch,
+	// never a write to it): dispatch fails if it moved.
+	AccessEpochGranted int64      `json:"-" gorm:"column:access_epoch;not null;default:0"`
+	LeaseToken         string     `json:"-" gorm:"size:80;not null;default:''"`
+	LeaseUntil         *time.Time `json:"-"`
+	Attempts           int        `json:"-" gorm:"not null;default:0"`
+	DeadLetteredAt     *time.Time `json:"-"`
+	LastError          string     `json:"-" gorm:"size:40;not null;default:''"`
+	CreatedAt          time.Time  `json:"createdAt" gorm:"not null"`
+	UpdatedAt          time.Time  `json:"updatedAt" gorm:"not null"`
+	FinishedAt         *time.Time `json:"finishedAt,omitempty"`
 }
 
 // resolveScheduleTime turns a local wall time ("2006-01-02T15:04") in an IANA
@@ -283,7 +286,7 @@ func (s *Server) createScheduledMessage(w http.ResponseWriter, r *http.Request) 
 			return invalid("You can have at most 100 scheduled messages. Send or cancel some first.")
 		}
 		loc, _ := time.LoadLocation(input.TimeZone)
-		result = ConnectScheduledMessage{ID: newID("sch"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: hash, Body: input.Body, Format: input.Format, MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, ReplyToID: input.ReplyToID, SendAt: at, TimeZone: input.TimeZone, LocalTime: at.In(loc).Format("2006-01-02T15:04"), Status: scheduleScheduled, Version: 1, MembershipEpoch: a.Epoch, AccessEpoch: a.AccessEpoch, CreatedAt: now, UpdatedAt: now}
+		result = ConnectScheduledMessage{ID: newID("sch"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: hash, Body: input.Body, Format: input.Format, MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, ReplyToID: input.ReplyToID, SendAt: at, TimeZone: input.TimeZone, LocalTime: at.In(loc).Format("2006-01-02T15:04"), Status: scheduleScheduled, Version: 1, MembershipEpoch: a.Epoch, AccessEpochGranted: a.AccessEpoch, CreatedAt: now, UpdatedAt: now}
 		if e := checkScheduledContent(tx, a, &result); e != nil {
 			return e
 		}
@@ -423,7 +426,7 @@ func (s *Server) editScheduledMessage(w http.ResponseWriter, r *http.Request) er
 		if e := checkScheduledContent(tx, a, &next); e != nil {
 			return e
 		}
-		next.Version, next.UpdatedAt, next.MembershipEpoch, next.AccessEpoch = row.Version+1, now, a.Epoch, a.AccessEpoch
+		next.Version, next.UpdatedAt, next.MembershipEpoch, next.AccessEpochGranted = row.Version+1, now, a.Epoch, a.AccessEpoch
 		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ?", row.ID, scheduleScheduled, row.Version).Select("body", "format", "mention_ids", "mention_all", "send_at", "time_zone", "local_time", "version", "updated_at", "membership_epoch", "access_epoch").Updates(&next)
 		if res.Error != nil {
 			return res.Error
@@ -676,7 +679,7 @@ func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string,
 			}
 			return e
 		}
-		if scope.AccessEpoch != row.AccessEpoch || scope.Epoch != row.MembershipEpoch {
+		if scope.AccessEpoch != row.AccessEpochGranted || scope.Epoch != row.MembershipEpoch {
 			return scheduleVerdict{scheduleReasonAccessChanged}
 		}
 		if !scope.canPost() {

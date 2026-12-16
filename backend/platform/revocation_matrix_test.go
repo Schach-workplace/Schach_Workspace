@@ -158,9 +158,9 @@ type matrixFixture struct {
 	// T027: a room outside every transition where the actor posts, the
 	// actor's own message there, and the actor's schedule in the target.
 	dest, destMsg, scheduledID string
-	blocked                     bool
-	transitioned                time.Time
-	latency                     map[string]time.Duration
+	blocked                    bool
+	transitioned               time.Time
+	latency                    map[string]time.Duration
 }
 
 const matrixWord = "zirconledger"
