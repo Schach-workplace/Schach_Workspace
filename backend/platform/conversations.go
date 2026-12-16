@@ -129,12 +129,8 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 			}
 			c.SpaceID = strPtr(v.Space.ID)
 			if input.CategoryID != "" {
-				var n int64
-				if e := tx.Model(&ConnectCategory{}).Where("company_id = ? AND space_id = ? AND id = ?", a.CompanyID, v.Space.ID, input.CategoryID).Count(&n).Error; e != nil {
+				if e := lockPlacementCategory(tx, a.CompanyID, v.Space.ID, input.CategoryID); e != nil {
 					return e
-				}
-				if n == 0 {
-					return invalid("Choose a category of this space.")
 				}
 				c.CategoryID = strPtr(input.CategoryID)
 			}
@@ -179,6 +175,51 @@ func (a *conversationScope) projectDMPeer(c *Conversation, peerID string) {
 	}
 }
 
+// projectListRows projects DM peers and block state onto already-authorized
+// list rows (the conversation list and the T019 favorite rooms). The caller
+// has loaded the company directory.
+func (a *conversationScope) projectListRows(tx *gorm.DB, rows []Conversation) error {
+	// Only project peers for DMs in this already-authorized company page.
+	dmIDs := []string{}
+	for _, row := range rows {
+		if row.Kind == "dm" {
+			dmIDs = append(dmIDs, row.ID)
+		}
+	}
+	if len(dmIDs) == 0 {
+		return nil
+	}
+	var peers []ConversationMember
+	if e := tx.Where("company_id = ? AND conversation_id IN ? AND user_id <> ? AND active = ?", a.CompanyID, dmIDs, a.UserID, true).Find(&peers).Error; e != nil {
+		return e
+	}
+	peerByConversation := map[string]string{}
+	for _, peer := range peers {
+		peerByConversation[peer.ConversationID] = peer.UserID
+	}
+	var blocks []CommunicationBlock
+	if e := tx.Where("company_id=? AND (user_id=? OR blocked_user_id=?)", a.CompanyID, a.UserID, a.UserID).Find(&blocks).Error; e != nil {
+		return e
+	}
+	blockedPeers := map[string]bool{}
+	ownBlocks := map[string]bool{}
+	for _, block := range blocks {
+		if block.UserID == a.UserID {
+			blockedPeers[block.BlockedUserID], ownBlocks[block.BlockedUserID] = true, true
+		} else {
+			blockedPeers[block.UserID] = true
+		}
+	}
+	for i := range rows {
+		if peerID := peerByConversation[rows[i].ID]; peerID != "" {
+			a.projectDMPeer(&rows[i], peerID)
+			rows[i].PostingBlocked = blockedPeers[peerID]
+			rows[i].BlockedByYou = ownBlocks[peerID]
+		}
+	}
+	return nil
+}
+
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error {
 	rows := []Conversation{}
 	cursor := ""
@@ -206,42 +247,8 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 		if hasMore {
 			rows = rows[:100]
 		}
-		// Only project peers for DMs in this already-authorized company page.
-		dmIDs := []string{}
-		for _, row := range rows {
-			if row.Kind == "dm" {
-				dmIDs = append(dmIDs, row.ID)
-			}
-		}
-		if len(dmIDs) > 0 {
-			var peers []ConversationMember
-			if e := tx.Where("company_id = ? AND conversation_id IN ? AND user_id <> ? AND active = ?", a.CompanyID, dmIDs, a.UserID, true).Find(&peers).Error; e != nil {
-				return e
-			}
-			peerByConversation := map[string]string{}
-			for _, peer := range peers {
-				peerByConversation[peer.ConversationID] = peer.UserID
-			}
-			var blocks []CommunicationBlock
-			if e := tx.Where("company_id=? AND (user_id=? OR blocked_user_id=?)", a.CompanyID, a.UserID, a.UserID).Find(&blocks).Error; e != nil {
-				return e
-			}
-			blockedPeers := map[string]bool{}
-			ownBlocks := map[string]bool{}
-			for _, block := range blocks {
-				if block.UserID == a.UserID {
-					blockedPeers[block.BlockedUserID], ownBlocks[block.BlockedUserID] = true, true
-				} else {
-					blockedPeers[block.UserID] = true
-				}
-			}
-			for i := range rows {
-				if peerID := peerByConversation[rows[i].ID]; peerID != "" {
-					a.projectDMPeer(&rows[i], peerID)
-					rows[i].PostingBlocked = blockedPeers[peerID]
-					rows[i].BlockedByYou = ownBlocks[peerID]
-				}
-			}
+		if e := a.projectListRows(tx, rows); e != nil {
+			return e
 		}
 		if len(rows) > 0 {
 			last := rows[len(rows)-1]
@@ -321,6 +328,9 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 	if in.PostingPolicy != nil && *in.PostingPolicy != postingOpen && *in.PostingPolicy != postingAnnouncement {
 		return invalid("Choose open or announcement posting.")
 	}
+	if in.Position != nil && !validPosition(*in.Position) {
+		return invalidPosition()
+	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		c := a.Conversation
 		details := in.Topic != nil || in.Description != nil || in.Icon != nil
@@ -360,6 +370,24 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		}
 		if in.ExpectedVersion != a.Version {
 			return conflict()
+		}
+		before := roomPlacement{SpaceID: c.SpaceID, CategoryID: c.CategoryID, Position: c.Position}
+		if !(sameRef(before.SpaceID, next.SpaceID) && sameRef(before.CategoryID, next.CategoryID) && before.Position == next.Position) {
+			if e := connectAudit(tx, a.CompanyID, a.UserID, "room:"+c.ID, "connect_room_placed", placementAudit(before), placementAudit(next)); e != nil {
+				return e
+			}
+		}
+		if in.PostingPolicy != nil && *in.PostingPolicy != c.PostingPolicy {
+			if e := connectAudit(tx, a.CompanyID, a.UserID, "room:"+c.ID, "connect_room_posting_policy", c.PostingPolicy, *in.PostingPolicy); e != nil {
+				return e
+			}
+			// Calls in an announcement channel are for owners and moderators:
+			// readers' grants end in this commit (RemoveParticipant queued).
+			if *in.PostingPolicy == postingAnnouncement {
+				if e := revokeReaderCallGrantsLocked(tx, a.CompanyID, c.ID); e != nil {
+					return e
+				}
+			}
 		}
 		c.SpaceID, c.CategoryID, c.Position = next.SpaceID, next.CategoryID, next.Position
 		if in.Topic != nil {

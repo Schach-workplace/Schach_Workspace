@@ -15,7 +15,7 @@ CREATE TABLE connect_spaces (
  department_id varchar(80),
  icon varchar(32) NOT NULL DEFAULT '',
  description text NOT NULL DEFAULT '' CHECK (length(description) <= 500),
- position bigint NOT NULL DEFAULT 0,
+ position bigint NOT NULL DEFAULT 0 CHECK (position BETWEEN -2147483648 AND 2147483647),
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  archived boolean NOT NULL DEFAULT false,
  created_by varchar(80) NOT NULL,
@@ -46,7 +46,7 @@ CREATE TABLE connect_categories (
  company_id varchar(80) NOT NULL,
  space_id varchar(80) NOT NULL,
  name text NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 80),
- position bigint NOT NULL DEFAULT 0,
+ position bigint NOT NULL DEFAULT 0 CHECK (position BETWEEN -2147483648 AND 2147483647),
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  created_by varchar(80) NOT NULL,
  created_at text NOT NULL,
@@ -60,7 +60,7 @@ ALTER TABLE conversations ADD COLUMN category_id varchar(80);
 ALTER TABLE conversations ADD COLUMN topic text NOT NULL DEFAULT '' CHECK (length(topic) <= 250);
 ALTER TABLE conversations ADD COLUMN description text NOT NULL DEFAULT '' CHECK (length(description) <= 1000);
 ALTER TABLE conversations ADD COLUMN icon varchar(32) NOT NULL DEFAULT '';
-ALTER TABLE conversations ADD COLUMN position bigint NOT NULL DEFAULT 0;
+ALTER TABLE conversations ADD COLUMN position bigint NOT NULL DEFAULT 0 CHECK (position BETWEEN -2147483648 AND 2147483647);
 ALTER TABLE conversations ADD COLUMN posting_policy varchar(20) NOT NULL DEFAULT 'open' CHECK (posting_policy IN ('open','announcement'));
 ALTER TABLE conversations ADD CONSTRAINT conversation_space FOREIGN KEY (company_id,space_id) REFERENCES connect_spaces(company_id,id);
 ALTER TABLE conversations ADD CONSTRAINT conversation_category FOREIGN KEY (company_id,space_id,category_id) REFERENCES connect_categories(company_id,space_id,id);
@@ -73,12 +73,13 @@ CREATE TABLE connect_room_preferences (
  user_id varchar(80) NOT NULL,
  conversation_id varchar(80) NOT NULL,
  favorite boolean NOT NULL DEFAULT false,
- favorite_position bigint NOT NULL DEFAULT 0 CHECK (favorite_position >= 0),
+ favorite_position bigint NOT NULL DEFAULT 0 CHECK (favorite_position BETWEEN 0 AND 2147483647),
  updated_at text NOT NULL,
  PRIMARY KEY (company_id,user_id,conversation_id),
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id),
  FOREIGN KEY (company_id,user_id) REFERENCES memberships(company_id,user_id)
 );
+CREATE INDEX connect_room_preferences_conversation ON connect_room_preferences(company_id,conversation_id);
 CREATE TABLE connect_nav_sections (
  company_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,

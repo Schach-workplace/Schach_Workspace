@@ -153,11 +153,25 @@ func (s *Server) RunCallRevocations(ctx context.Context) (int, error) {
 // next revocation sweep. The caller holds the room row lock; this follows the
 // sweep's order (room, grant, job).
 func revokeRoomCallGrantsLocked(tx *gorm.DB, cid, conversation, user string) error {
-	var grants []CommunicationCallGrant
 	q := tx.Where("company_id=? AND conversation_id=? AND active=?", cid, conversation, true)
 	if user != "" {
 		q = q.Where("user_id=?", user)
 	}
+	return revokeCallGrantsLocked(tx, cid, q)
+}
+
+// revokeReaderCallGrantsLocked ends the active grants of everyone who is not
+// an active owner or moderator of the room, in the transaction that made it
+// an announcement channel (T019 review, item 3): calls there are for owners
+// and moderators only. Same commit, same RemoveParticipant job path.
+func revokeReaderCallGrantsLocked(tx *gorm.DB, cid, conversation string) error {
+	q := tx.Where("company_id=? AND conversation_id=? AND active=? AND user_id NOT IN (SELECT cm.user_id FROM conversation_members cm WHERE cm.company_id=? AND cm.conversation_id=? AND cm.active=? AND cm.role IN ?)",
+		cid, conversation, true, cid, conversation, true, []string{"owner", "moderator"})
+	return revokeCallGrantsLocked(tx, cid, q)
+}
+
+func revokeCallGrantsLocked(tx *gorm.DB, cid string, q *gorm.DB) error {
+	var grants []CommunicationCallGrant
 	if e := q.Order("call_id,id").Find(&grants).Error; e != nil {
 		return e
 	}

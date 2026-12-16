@@ -71,7 +71,7 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 	}
 	id := ""
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
+		if !a.can(roomCall) {
 			return denied()
 		}
 		var existing CommunicationCall
@@ -130,7 +130,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	token := ""
 	canEnd := false
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
+		if !a.can(roomCall) {
 			return denied()
 		}
 		if e := tx.First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
@@ -237,7 +237,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if e != nil {
 			return e
 		}
-		if !scope.Conversation.Public && scope.Epoch != grant.MemberEpoch || !scope.canPost() {
+		if !scope.Conversation.Public && scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
 			return denied()
 		}
 		var device CommunicationDevice

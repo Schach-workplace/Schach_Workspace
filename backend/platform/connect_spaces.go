@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
@@ -33,10 +34,10 @@ const (
 	spaceRoleManager = "manager"
 	spaceRoleMember  = "member"
 
-	maxSpaceSeedMembers   = 1000
-	maxSpaceCategories    = 100
-	maxNavCollapsed = 300
-	maxNavFavorites       = 500
+	maxSpaceSeedMembers = 1000
+	maxSpaceCategories  = 100
+	maxNavCollapsed     = 300
+	maxNavFavorites     = 500
 )
 
 type ConnectSpace struct {
@@ -76,9 +77,9 @@ type ConnectCategory struct {
 }
 
 type ConnectRoomPreference struct {
-	CompanyID        string `gorm:"primaryKey;size:80"`
+	CompanyID        string `gorm:"primaryKey;size:80;index:connect_room_preferences_conversation,priority:1"`
 	UserID           string `gorm:"primaryKey;size:80"`
-	ConversationID   string `gorm:"primaryKey;size:80"`
+	ConversationID   string `gorm:"primaryKey;size:80;index:connect_room_preferences_conversation,priority:2"`
 	Favorite         bool
 	FavoritePosition int64
 	UpdatedAt        string
@@ -221,6 +222,120 @@ func validIcon(s string) bool {
 	return true
 }
 
+// Positions are bounded to a 32-bit range (also a CHECK in migration 72), so
+// every client can hold them exactly.
+const (
+	minPosition = -1 << 31
+	maxPosition = 1<<31 - 1
+)
+
+func validPosition(p int64) bool { return p >= minPosition && p <= maxPosition }
+
+func invalidPosition() error {
+	return invalid("A position is a whole number between -2147483648 and 2147483647.")
+}
+
+// nextPosition is one after the current maximum, refused at the bound.
+func nextPosition(max int64) (int64, error) {
+	if max >= maxPosition {
+		return 0, invalid("The order is full. Move some items to lower positions first.")
+	}
+	return max + 1, nil
+}
+
+// connectAudit records one Connect administration change through the
+// company activity log (audit), with before and after values as JSON. The
+// rows carry a "connect:<subject>" key in task_id so the workspace activity
+// feed (which every company viewer and leader reads) never lists them: a
+// detail can name private room IDs or spaces the reader cannot see.
+func connectAudit(tx *gorm.DB, cid, actor, subject, action string, before, after any) error {
+	detail, e := json.Marshal(map[string]any{"subject": subject, "before": before, "after": after})
+	if e != nil {
+		return e
+	}
+	return audit(tx, cid, "connect:"+subject, actor, action, string(detail))
+}
+
+func placementAudit(p roomPlacement) map[string]any {
+	out := map[string]any{"spaceId": nil, "categoryId": nil, "position": p.Position}
+	if p.SpaceID != nil {
+		out["spaceId"] = *p.SpaceID
+	}
+	if p.CategoryID != nil {
+		out["categoryId"] = *p.CategoryID
+	}
+	return out
+}
+
+func spaceAudit(sp ConnectSpace) map[string]any {
+	return map[string]any{"name": sp.Name, "icon": sp.Icon, "description": sp.Description, "position": sp.Position, "archived": sp.Archived}
+}
+
+// lockPlacementCategory share-locks a category a room is being placed in, so
+// a concurrent delete either waits for the placement (and then moves the
+// room to uncategorized) or wins first (and the placement is refused).
+func lockPlacementCategory(tx *gorm.DB, cid, spaceID, id string) error {
+	var c ConnectCategory
+	if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND space_id = ? AND id = ?", cid, spaceID, id).Limit(1).Find(&c).Error; e != nil {
+		return e
+	}
+	if c.ID == "" {
+		return invalid("Choose a category of this space.")
+	}
+	return nil
+}
+
+// constraintConflict maps a unique or foreign-key violation from a lost race
+// (two creates for one project, a delete against a concurrent move) to 409
+// instead of a server error.
+func constraintConflict(e error) error {
+	if e == nil {
+		return nil
+	}
+	if errors.Is(e, gorm.ErrDuplicatedKey) || errors.Is(e, gorm.ErrForeignKeyViolated) {
+		return &apiError{409, "conflict", "This changed at the same time. Reload and try again.", nil}
+	}
+	text := e.Error()
+	for _, marker := range []string{"SQLSTATE 23505", "SQLSTATE 23503", "UNIQUE constraint failed", "FOREIGN KEY constraint failed"} {
+		if strings.Contains(text, marker) {
+			return &apiError{409, "conflict", "This changed at the same time. Reload and try again.", nil}
+		}
+	}
+	return e
+}
+
+// spaceExistsOnRace: two concurrent creates (or unarchives) for one project
+// or department pass the count check; the partial unique index refuses the
+// second, which is the same 409 the count check gives.
+func spaceExistsOnRace(e error) error {
+	if e == nil {
+		return nil
+	}
+	if text := e.Error(); errors.Is(e, gorm.ErrDuplicatedKey) || strings.Contains(text, "SQLSTATE 23505") || strings.Contains(text, "UNIQUE constraint failed") {
+		return &apiError{409, "space_exists", "This project or department already has a space.", nil}
+	}
+	return constraintConflict(e)
+}
+
+// revokeCompanySpaceRoles deletes every space role of a departing person
+// (T019 review, item 2) and audits each manager role it ends. It runs inside
+// the departure transaction (revokeCompanyConversations).
+func revokeCompanySpaceRoles(tx *gorm.DB, cid, uid string) error {
+	var rows []ConnectSpaceMember
+	if e := tx.Where("company_id = ? AND user_id = ?", cid, uid).Order("space_id").Find(&rows).Error; e != nil {
+		return e
+	}
+	for _, m := range rows {
+		if m.Role != spaceRoleManager {
+			continue
+		}
+		if e := connectAudit(tx, cid, "system:company_departure", "space:"+m.SpaceID, "connect_space_manager_revoked", map[string]any{"userId": uid, "role": m.Role}, map[string]any{"userId": uid, "role": "", "reason": "company_departure"}); e != nil {
+			return e
+		}
+	}
+	return tx.Where("company_id = ? AND user_id = ?", cid, uid).Delete(&ConnectSpaceMember{}).Error
+}
+
 func strPtr(s string) *string { return &s }
 
 func sameRef(a, b *string) bool {
@@ -359,11 +474,26 @@ func (s *Server) connectNav(w http.ResponseWriter, r *http.Request) error {
 			Order("p.favorite_position, p.conversation_id").Limit(maxNavFavorites).Pluck("p.conversation_id", &favorites).Error; e != nil {
 			return e
 		}
+		// The favorite rooms themselves (same projection as the conversation
+		// list), so a favorite past the first list page is still shown.
+		favoriteRooms := []Conversation{}
+		if len(favorites) > 0 {
+			if e := a.loadCompanyDirectory(tx); e != nil {
+				return e
+			}
+			if e := conversationListQuery(tx, a.CompanyID, a.UserID).Where("id IN ?", favorites).Order("created_at,id").Find(&favoriteRooms).Error; e != nil {
+				return e
+			}
+			if e := a.projectListRows(tx, favoriteRooms); e != nil {
+				return e
+			}
+		}
 		collapsed := []string{}
 		if e := tx.Model(&ConnectNavSection{}).Where("company_id = ? AND user_id = ? AND collapsed = ?", a.CompanyID, a.UserID, true).Order("section_key").Limit(maxNavCollapsed).Pluck("section_key", &collapsed).Error; e != nil {
 			return e
 		}
 		out["spaces"], out["categories"], out["favorites"], out["collapsed"] = views, categories, favorites, collapsed
+		out["favoriteRooms"] = favoriteRooms
 		out["canCreateSpace"] = canCreateAnySpace(a.CompanyRole)
 		return nil
 	})
@@ -484,8 +614,13 @@ func (s *Server) createSpace(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Model(&ConnectSpace{}).Select("COALESCE(MAX(position), 0) AS p").Where("company_id = ?", a.CompanyID).Scan(&position).Error; e != nil {
 			return e
 		}
-		sp.Position = position.P + 1
+		if sp.Position, e = nextPosition(position.P); e != nil {
+			return e
+		}
 		if e := tx.Create(&sp).Error; e != nil {
+			return e
+		}
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "space:"+sp.ID, "connect_space_created", nil, map[string]any{"name": sp.Name, "kind": sp.Kind, "projectId": sp.ProjectID, "departmentId": sp.DepartmentID, "icon": sp.Icon, "position": sp.Position}); e != nil {
 			return e
 		}
 		// Seeded project or department people join only while they are
@@ -523,7 +658,7 @@ func (s *Server) createSpace(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	})
 	if e != nil {
-		return e
+		return spaceExistsOnRace(e)
 	}
 	return respond(w, 200, map[string]any{"ok": true, "id": view.ID, "space": view})
 }
@@ -593,6 +728,9 @@ func (s *Server) patchSpace(w http.ResponseWriter, r *http.Request) error {
 			sp.Description = *input.Description
 		}
 		if input.Position != nil {
+			if !validPosition(*input.Position) {
+				return invalidPosition()
+			}
 			sp.Position = *input.Position
 		}
 		if input.Archived != nil && *input.Archived != sp.Archived {
@@ -617,12 +755,15 @@ func (s *Server) patchSpace(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Save(&sp).Error; e != nil {
 			return e
 		}
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "space:"+sp.ID, "connect_space_updated", spaceAudit(v.Space), spaceAudit(sp)); e != nil {
+			return e
+		}
 		v.Space = sp
 		view = v.view()
 		return nil
 	})
 	if e != nil {
-		return e
+		return spaceExistsOnRace(e)
 	}
 	return respond(w, 200, map[string]any{"ok": true, "space": view})
 }
@@ -688,12 +829,26 @@ func (s *Server) changeSpaceMember(w http.ResponseWriter, r *http.Request) error
 			return e
 		}
 		if old.Role == spaceRoleManager && (!input.Active || input.Role != spaceRoleManager) {
+			// Only managers who are still active company members count.
 			var managers int64
-			if e := tx.Model(&ConnectSpaceMember{}).Where("company_id = ? AND space_id = ? AND role = ? AND user_id <> ?", a.CompanyID, v.Space.ID, spaceRoleManager, input.UserID).Count(&managers).Error; e != nil {
+			if e := tx.Model(&ConnectSpaceMember{}).Where("company_id = ? AND space_id = ? AND role = ? AND user_id <> ? AND EXISTS (SELECT 1 FROM memberships m WHERE m.company_id = connect_space_members.company_id AND m.user_id = connect_space_members.user_id AND m.active = ?)", a.CompanyID, v.Space.ID, spaceRoleManager, input.UserID, true).Count(&managers).Error; e != nil {
 				return e
 			}
 			if managers == 0 {
 				return invalid("Add another space manager first.")
+			}
+		}
+		nextRole := ""
+		if input.Active {
+			nextRole = input.Role
+		}
+		if (old.Role == spaceRoleManager) != (nextRole == spaceRoleManager) {
+			action := "connect_space_manager_granted"
+			if old.Role == spaceRoleManager {
+				action = "connect_space_manager_revoked"
+			}
+			if e := connectAudit(tx, a.CompanyID, a.UserID, "space:"+v.Space.ID, action, map[string]any{"userId": input.UserID, "role": old.Role}, map[string]any{"userId": input.UserID, "role": nextRole}); e != nil {
+				return e
 			}
 		}
 		if !input.Active {
@@ -732,6 +887,9 @@ func (s *Server) createCategory(w http.ResponseWriter, r *http.Request) error {
 	if !validLine(input.Name, 80, false) {
 		return invalid("A category name up to 80 characters is required.")
 	}
+	if input.Position != nil && !validPosition(*input.Position) {
+		return invalidPosition()
+	}
 	var category ConnectCategory
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		v, e := loadSpaceAccess(tx, a, r.PathValue("sid"), true)
@@ -754,11 +912,16 @@ func (s *Server) createCategory(w http.ResponseWriter, r *http.Request) error {
 		if stats.N >= maxSpaceCategories {
 			return invalid("A space holds at most 100 categories.")
 		}
-		category = ConnectCategory{ID: newID("cat"), CompanyID: a.CompanyID, SpaceID: v.Space.ID, Name: input.Name, Position: stats.P + 1, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString()}
+		category = ConnectCategory{ID: newID("cat"), CompanyID: a.CompanyID, SpaceID: v.Space.ID, Name: input.Name, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString()}
 		if input.Position != nil {
 			category.Position = *input.Position
+		} else if category.Position, e = nextPosition(stats.P); e != nil {
+			return e
 		}
-		return tx.Create(&category).Error
+		if e := tx.Create(&category).Error; e != nil {
+			return e
+		}
+		return connectAudit(tx, a.CompanyID, a.UserID, "space:"+v.Space.ID, "connect_category_created", nil, map[string]any{"categoryId": category.ID, "name": category.Name, "position": category.Position})
 	})
 	if e != nil {
 		return e
@@ -801,6 +964,7 @@ func (s *Server) patchCategory(w http.ResponseWriter, r *http.Request) error {
 		if input.ExpectedVersion != category.Version {
 			return conflict()
 		}
+		before := map[string]any{"categoryId": category.ID, "name": category.Name, "position": category.Position}
 		if input.Name != nil {
 			name := strings.TrimSpace(*input.Name)
 			if !validLine(name, 80, false) {
@@ -809,10 +973,16 @@ func (s *Server) patchCategory(w http.ResponseWriter, r *http.Request) error {
 			category.Name = name
 		}
 		if input.Position != nil {
+			if !validPosition(*input.Position) {
+				return invalidPosition()
+			}
 			category.Position = *input.Position
 		}
 		category.Version++
-		return tx.Save(&category).Error
+		if e := tx.Save(&category).Error; e != nil {
+			return e
+		}
+		return connectAudit(tx, a.CompanyID, a.UserID, "space:"+v.Space.ID, "connect_category_updated", before, map[string]any{"categoryId": category.ID, "name": category.Name, "position": category.Position})
 	})
 	if e != nil {
 		return e
@@ -828,7 +998,7 @@ func (s *Server) deleteCategory(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return invalid("expectedVersion is required.")
 	}
-	moved := []string{}
+	moved, published := []string{}, []string{}
 	cid := r.PathValue("cid")
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		v, e := loadSpaceAccess(tx, a, r.PathValue("sid"), true)
@@ -838,17 +1008,25 @@ func (s *Server) deleteCategory(w http.ResponseWriter, r *http.Request) error {
 		if !v.canManage() {
 			return denied()
 		}
-		category, e := loadCategory(tx, a, v.Space.ID, r.PathValue("cat"))
+		catID := r.PathValue("cat")
+		// Lock order (conversation, then dependent record): the rooms first,
+		// then the category, as a placement does (room lock, then a share
+		// lock on the category). A placement that committed first is moved
+		// here; one that commits later finds no category (422); a placement
+		// that holds the category share lock makes the delete fail with a
+		// foreign-key conflict (409), never a deadlock.
+		var rooms []Conversation
+		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND space_id = ? AND category_id = ?", a.CompanyID, v.Space.ID, catID).Order("id").Find(&rooms).Error; e != nil {
+			return e
+		}
+		category, e := loadCategory(tx, a, v.Space.ID, catID)
 		if e != nil {
 			return e
 		}
 		if expected != category.Version {
 			return conflict()
 		}
-		var rooms []Conversation
-		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND space_id = ? AND category_id = ?", a.CompanyID, v.Space.ID, category.ID).Order("id").Find(&rooms).Error; e != nil {
-			return e
-		}
+		all := []string{}
 		for _, c := range rooms {
 			if e := tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(map[string]any{"category_id": nil, "version": c.Version + 1}).Error; e != nil {
 				return e
@@ -856,15 +1034,33 @@ func (s *Server) deleteCategory(w http.ResponseWriter, r *http.Request) error {
 			if e := appendCommunicationEvent(tx, &conversationScope{CompanyID: a.CompanyID, UserID: a.UserID, Conversation: c}, eventPolicyChanged, "", 0); e != nil {
 				return e
 			}
-			moved = append(moved, c.ID)
+			all = append(all, c.ID)
 		}
-		return tx.Delete(&category).Error
+		if e := tx.Delete(&category).Error; e != nil {
+			return e
+		}
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "space:"+v.Space.ID, "connect_category_deleted", map[string]any{"categoryId": category.ID, "name": category.Name, "position": category.Position, "rooms": all}, nil); e != nil {
+			return e
+		}
+		published = all
+		// The answer names only rooms the actor can see: a private room in
+		// the category moves too, but its ID is not disclosed (review item 1).
+		if len(all) > 0 {
+			args := append([]any{a.CompanyID, all}, visibleRoomArgs(a.UserID)...)
+			if e := tx.Table("conversations AS c").Where("c.company_id = ? AND c.id IN ? AND "+visibleRoomSQL, args...).Order("c.id").Pluck("c.id", &moved).Error; e != nil {
+				return e
+			}
+		}
+		return nil
 	})
 	if e != nil {
-		return e
+		return constraintConflict(e)
 	}
-	for _, id := range moved {
+	for _, id := range published {
 		s.realtime.publish(cid, id)
+	}
+	if moved == nil {
+		moved = []string{}
 	}
 	return respond(w, 200, map[string]any{"ok": true, "moved": moved})
 }
@@ -918,6 +1114,9 @@ func (s *Server) patchRoomPreferences(w http.ResponseWriter, r *http.Request) er
 func roomPermissions(a *conversationScope) map[string]bool {
 	return map[string]bool{
 		"post":             a.canPost(),
+		"react":            a.can(roomReact),
+		"removeOwn":        a.can(roomRemoveOwn),
+		"call":             a.can(roomCall),
 		"manage":           a.canManage(),
 		"editDetails":      canEditRoomDetails(a),
 		"setPostingPolicy": canSetPostingPolicy(a),
@@ -977,12 +1176,8 @@ func resolvePlacement(tx *gorm.DB, a *conversationScope, current, next roomPlace
 		}
 		target = v
 		if next.CategoryID != nil {
-			var n int64
-			if e := tx.Model(&ConnectCategory{}).Where("company_id = ? AND space_id = ? AND id = ?", a.CompanyID, v.Space.ID, *next.CategoryID).Count(&n).Error; e != nil {
+			if e := lockPlacementCategory(tx, a.CompanyID, v.Space.ID, *next.CategoryID); e != nil {
 				return e
-			}
-			if n == 0 {
-				return invalid("Choose a category of this space.")
 			}
 		}
 	}

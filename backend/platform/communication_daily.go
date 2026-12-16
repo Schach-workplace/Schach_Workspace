@@ -136,7 +136,7 @@ func (s *Server) reactCommunication(w http.ResponseWriter, r *http.Request) erro
 		return invalid("Choose an available reaction.")
 	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
+		if !a.can(roomReact) {
 			return denied()
 		}
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))

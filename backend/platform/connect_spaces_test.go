@@ -11,7 +11,7 @@ import (
 // favorites and collapsed navigation. QA-019-01 / QA-019-02.
 
 func spacesRoot(cid string) string { return "/api/companies/" + cid + "/connect/v2/spaces" }
-func navPath(cid string) string     { return "/api/companies/" + cid + "/connect/v2/nav" }
+func navPath(cid string) string    { return "/api/companies/" + cid + "/connect/v2/nav" }
 func roomPath(cid, id string) string {
 	return "/api/companies/" + cid + "/conversations/" + id
 }
@@ -567,7 +567,10 @@ func TestSpacePermissionMatrix(t *testing.T) {
 		run  func(t *testing.T, f *fixture) int
 	}
 	probes := []probe{
-		{"nav", func(t *testing.T, f *fixture) int { st, _, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC); return st }},
+		{"nav", func(t *testing.T, f *fixture) int {
+			st, _, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC)
+			return st
+		}},
 		{"favorite_visible", func(t *testing.T, f *fixture) int {
 			st, b, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC)
 			if st != 200 {
@@ -695,6 +698,14 @@ func TestSpacePermissionMatrix(t *testing.T) {
 		{"member", "member", "company_departure", func(t *testing.T, f *fixture) {
 			financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": false}, f.ownerC)
 		}, none("unauth")},
+		// Review item 2: deactivate, reactivate and sign in again. No space
+		// role comes back (the manager row ended with the departure), and
+		// private room access needs a new invitation.
+		{"member", "manager", "departure_reactivation", func(t *testing.T, f *fixture) {
+			financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": false}, f.ownerC)
+			financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": true}, f.ownerC)
+			relogin(t, f)
+		}, same(outsider, map[string]string{"favorite_visible": "hidden", "private_metadata_read": "hidden", "favorite_write": "hidden"})},
 		{"member", "member", "logout", func(t *testing.T, f *fixture) {
 			financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 		}, none("unauth")},
@@ -750,12 +761,12 @@ func TestSpacePlacementConstraintsOnPostgres(t *testing.T) {
 	for name, stmt := range map[string][]any{
 		"category of another space": {"UPDATE conversations SET space_id = ?, category_id = ? WHERE id = ?", two, catOne, room},
 		"category without space":    {"UPDATE conversations SET space_id = NULL, category_id = ? WHERE id = ?", catOne, room},
-		"group in a space":           {"UPDATE conversations SET space_id = ? WHERE id = ?", one, group},
-		"announcement group":         {"UPDATE conversations SET posting_policy = 'announcement' WHERE id = ?", group},
-		"unknown posting policy":     {"UPDATE conversations SET posting_policy = 'moderated' WHERE id = ?", room},
-		"cross-company space":        {"UPDATE conversations SET space_id = ? WHERE id = ?", foreign, room},
-		"long topic":                 {"UPDATE conversations SET topic = repeat('t', 251) WHERE id = ?", room},
-		"team space with project":    {"UPDATE connect_spaces SET project_id = ? WHERE id = ?", project, one},
+		"group in a space":          {"UPDATE conversations SET space_id = ? WHERE id = ?", one, group},
+		"announcement group":        {"UPDATE conversations SET posting_policy = 'announcement' WHERE id = ?", group},
+		"unknown posting policy":    {"UPDATE conversations SET posting_policy = 'moderated' WHERE id = ?", room},
+		"cross-company space":       {"UPDATE conversations SET space_id = ? WHERE id = ?", foreign, room},
+		"long topic":                {"UPDATE conversations SET topic = repeat('t', 251) WHERE id = ?", room},
+		"team space with project":   {"UPDATE connect_spaces SET project_id = ? WHERE id = ?", project, one},
 	} {
 		if e := s.db.Exec(stmt[0].(string), stmt[1:]...).Error; e == nil {
 			t.Errorf("%s accepted by the schema", name)

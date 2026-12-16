@@ -239,19 +239,63 @@ func (a *conversationScope) loadCompanyDirectory(tx *gorm.DB) error {
 	a.activeCompanyUsers, a.companyUsers = active, current
 	return nil
 }
-func (a *conversationScope) canPost() bool {
-	// T019.03: an announcement channel accepts posts from its owner and
-	// moderators only; everyone else with access reads.
-	if a.Conversation.PostingPolicy == postingAnnouncement && !a.canManage() {
-		return false
+
+// roomAction is one kind of contribution to a room, as the posting policy
+// sees it (T019.03).
+type roomAction int
+
+const (
+	// roomSend: new messages, thread replies, edits, media, record and
+	// structured responses, bundles and conversions.
+	roomSend roomAction = iota
+	// roomReact: adding or removing a reaction.
+	roomReact
+	// roomRemoveOwn: removing one's own earlier message.
+	roomRemoveOwn
+	// roomCall: starting, joining or being rung for a call.
+	roomCall
+)
+
+// announcementAllows is the announcement-channel policy, a product decision
+// kept in this one place (T019 review, item 6). Owners and moderators may do
+// everything. Readers may react and remove their own earlier messages; they
+// may not send and may not start, join or be rung for calls.
+func announcementAllows(action roomAction, moderator bool) bool {
+	if moderator {
+		return true
 	}
+	return action == roomReact || action == roomRemoveOwn
+}
+
+// canParticipate is the base rule for any contribution: not a viewer, not
+// archived and not blocked.
+func (a *conversationScope) canParticipate() bool {
 	return a.Role != "viewer" && !a.Conversation.Archived && !a.Blocked
 }
+
+// can reports whether the actor may perform action in this room.
+func (a *conversationScope) can(action roomAction) bool {
+	if !a.canParticipate() {
+		return false
+	}
+	if a.Conversation.PostingPolicy == postingAnnouncement {
+		return announcementAllows(action, a.canManage())
+	}
+	return true
+}
+
+// canPost is can(roomSend): the default for every contribution site.
+func (a *conversationScope) canPost() bool   { return a.can(roomSend) }
 func (a *conversationScope) canManage() bool { return in(a.Role, "owner", "moderator") }
 
 // Company departure closes private history intervals. Reactivation cannot restore
 // access to old private content; a conversation owner must explicitly re-invite.
 func revokeCompanyConversations(tx *gorm.DB, cid, uid string) error {
+	// T019: space roles end with the company membership, in this commit, so a
+	// reactivated person regains no space (manager) rights.
+	if e := revokeCompanySpaceRoles(tx, cid, uid); e != nil {
+		return e
+	}
 	var rows []Conversation
 	if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?)", cid, uid, true).Order("id").Find(&rows).Error; e != nil {
 		return e
