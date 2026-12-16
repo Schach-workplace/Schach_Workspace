@@ -2,6 +2,8 @@
 // state machine (backend/platform/call_lifecycle.go) is authoritative; this
 // module only reads its phases and sends sequenced participant reports.
 
+import type { CallStatsSample } from "./callMedia";
+
 export type CallPhase =
   | "ringing"
   | "connecting"
@@ -21,7 +23,11 @@ export type ParticipantReportEvent =
   | "first_audio"
   | "first_video"
   | "reconnecting"
-  | "left";
+  | "left"
+  // T029.04: decoded first frames (once each) and bounded stats samples.
+  | "first_audio_decoded"
+  | "first_video_decoded"
+  | "stats";
 
 export type ParticipantReportReason =
   | ""
@@ -31,7 +37,9 @@ export type ParticipantReportReason =
   | "app_closed"
   | "error"
   | "permission_denied"
-  | "call_ended";
+  | "call_ended"
+  // T029: no direct or relay media route could be established.
+  | "connectivity_failed";
 
 /** Error codes meaning this device can no longer act on the call. */
 export const CALL_GONE_CODES: readonly string[] = [
@@ -72,10 +80,20 @@ export interface CallReportBody extends CallReservation {
   seq: number;
   event: ParticipantReportEvent;
   reason: ParticipantReportReason;
+  /** T029.04: only with event "stats". */
+  stats?: CallStatsSample;
 }
 
+/** Observations reported at most once per reservation. */
+const ONCE_EVENTS: readonly ParticipantReportEvent[] = [
+  "first_audio",
+  "first_video",
+  "first_audio_decoded",
+  "first_video_decoded",
+];
+
 export interface CallReporter {
-  report(event: ParticipantReportEvent, reason?: ParticipantReportReason): Promise<void>;
+  report(event: ParticipantReportEvent, reason?: ParticipantReportReason, stats?: CallStatsSample): Promise<void>;
   /** Stops reporting without sending anything (the call already ended). */
   stop(): void;
   /** True once the device left or the server said the device lost the call. */
@@ -108,9 +126,11 @@ export function createCallReporter(
     stop() {
       closed = true;
     },
-    report(event, reason = "") {
+    report(event, reason = "", stats) {
       if (closed) return chain;
-      if (event === "first_audio" || event === "first_video") {
+      if (event === "stats") {
+        if (!stats) return chain;
+      } else if (ONCE_EVENTS.includes(event)) {
         if (firsts.has(event)) return chain;
         firsts.add(event);
       } else if (event === state) {
@@ -120,6 +140,7 @@ export function createCallReporter(
       }
       if (event === "left") closed = true;
       const body: CallReportBody = { ...reservation, seq: ++seq, event, reason };
+      if (event === "stats") body.stats = stats;
       chain = chain.then(async () => {
         try {
           await send(body);
