@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata"
 
@@ -92,6 +93,19 @@ type Server struct {
 	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// searchIndexed is set once the search backfill has found no row left
+	// to fill (T023); until then message search also matches unfilled rows
+	// on their body.
+	searchIndexed         atomic.Bool
+	searchBackfillChecked atomic.Int64
+	// searchBackfillMu serializes this process's backfill batches and guards
+	// searchBackfillCursor, the last id of the current pass ("" between
+	// passes).
+	searchBackfillMu     sync.Mutex
+	searchBackfillCursor string
+	// searchBackfillAfterRead, when set (tests), runs between a batch's read
+	// and its write, inside the batch transaction.
+	searchBackfillAfterRead func()
 	// replayKey signs communication replay cursors (T016).
 	replayKey []byte
 	// receiptPeers coalesces "receipts changed" hints to other participants

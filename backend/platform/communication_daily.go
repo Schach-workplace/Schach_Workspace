@@ -4,7 +4,6 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -24,38 +23,7 @@ type CommunicationReaction struct {
 	Emoji          string `json:"emoji" gorm:"primaryKey;size:20"`
 }
 
-func (s *Server) searchCommunication(w http.ResponseWriter, r *http.Request) error {
-	text := strings.TrimSpace(r.URL.Query().Get("q"))
-	if !clean(text, 200) {
-		return invalid("Search requires 1–200 characters.")
-	}
-	rows := []Message{}
-	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		query := tx.Table("messages AS m").Select("m.*").Joins("JOIN conversations c ON c.company_id=m.company_id AND c.id=m.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.user_id=?", a.UserID).
-			Where("m.company_id=? AND m.removed=? AND ("+publicFullReadSQL("c", "?")+" OR (cm.active=? AND m.sequence >= cm.history_from_sequence))", a.CompanyID, false, true, a.UserID, true)
-		if tx.Dialector.Name() == "postgres" {
-			query = query.Where("to_tsvector('simple',m.body) @@ websearch_to_tsquery('simple',?)", text)
-		} else {
-			escaped := strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(strings.ToLower(text))
-			query = query.Where("lower(m.body) LIKE ? ESCAPE '\\'", "%"+escaped+"%")
-		}
-		if e := query.Order("m.created_at DESC,m.id").Limit(100).Find(&rows).Error; e != nil {
-			return e
-		}
-		for i, m := range rows {
-			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
-			if e != nil {
-				return e
-			}
-			rows[i] = projectMessage(tx, scope, m)
-		}
-		return nil
-	})
-	if e != nil {
-		return e
-	}
-	return respond(w, 200, map[string]any{"messages": rows})
-}
+// searchCommunication (legacy A20) lives in communication_search.go (T023).
 func (s *Server) saveCommunicationMessage(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Saved    bool   `json:"saved"`
@@ -191,6 +159,7 @@ func (s *Server) readCommunication(w http.ResponseWriter, r *http.Request) error
 }
 func (s *Server) dailyCommunicationRoutes() {
 	s.route("GET /api/companies/{cid}/communication/search", s.searchCommunication)
+	s.searchRoutes()
 	s.route("GET /api/companies/{cid}/communication/saved", s.listSavedCommunication)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/save", s.saveCommunicationMessage)
 	s.route("POST /api/companies/{cid}/conversations/{id}/messages/{mid}/reactions", s.reactCommunication)

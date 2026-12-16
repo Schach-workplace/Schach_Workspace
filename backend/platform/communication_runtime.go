@@ -99,7 +99,12 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 	now := func() time.Time { return time.Now().UTC() }
 	ignore := func(_ int, e error) error { return e }
 	const second, minute, budget = time.Second, time.Minute, 30 * time.Second
+	// T023: concurrent search index builds run once, outside every job budget.
+	indexes := make(chan struct{})
+	go func() { defer close(indexes); s.buildSearchIndexes(ctx) }()
+	defer func() { <-indexes }()
 	runWorkerJobs(ctx, []workerJob{
+		{"search backfill", second / 2, budget, func(c context.Context) error { return ignore(s.RunSearchBackfillFor(c, searchBackfillTick)) }},
 		{"communication outbox", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationOutbox(c, 100)) }},
 		{"email outbox", second, budget, func(c context.Context) error { return ignore(s.RunEmailOutbox(c, 20)) }},
 		{"call revocation", second, budget, func(c context.Context) error { return ignore(s.RunCallRevocations(c)) }},
