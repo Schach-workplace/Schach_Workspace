@@ -33,11 +33,11 @@ Backward compatibility:
 |---|---|
 | Create a space | Leadership (founder, CEO, admin): any kind. Head: their own department's space, a project space for projects they own or that belong to their department, or a team space. Manager: a project space for projects they own or belong to, or a team space. Others: 403. A viewer: never. |
 | See a space | Leadership; space members; anyone who can see a room in it. Only managers see archived spaces. Anyone else gets 404. |
-| Manage a space (rename, icon, members, categories, archive) | Leadership or a space manager, never a company viewer. Changing a space's position needs leadership. The last manager cannot be removed. |
+| Manage a space (rename, icon, members, categories, archive) | Leadership or a space manager, never a company viewer. Changing a space's position needs leadership. The last manager cannot be removed; only managers who are still active company members count. Leaving the company deletes all of the person's space roles in the same transaction, so reactivation brings none back. |
 | Create a channel in a space | A manager, or a member of an active space. Never a viewer. |
 | Edit topic, description or icon | A room owner or moderator, or leadership on a channel. Never a viewer; never in DMs. |
 | Set the posting policy | The room owner or leadership, channels only. |
-| Post in an announcement channel | Room owners and moderators only. This covers messages, media, reactions, record responses and calls. |
+| Send in an announcement channel | Room owners and moderators only: new messages, media, thread replies, edits and record responses. Calls are moderators-only too. Readers may still react and remove their own earlier messages (see the decision below). |
 | Favorite or collapse | The user, only for rooms they can see. A foreign or invisible room returns 404. |
 
 ## T019 permission matrix (`TestSpacePermissionMatrix`)
@@ -64,6 +64,7 @@ Verdicts: `allow` = 200, `deny` = 403, `hidden` = 404 (or not listed), `unauth` 
 | member / member / role_change_relogin (→ viewer) | allow | allow | allow | deny | deny | deny | allow | deny | deny | deny | allow | hidden | hidden | hidden |
 | admin / – / role_change_relogin (→ member) | allow | allow | deny | deny | deny | deny | allow | deny | deny | deny | allow | hidden | hidden | hidden |
 | member / member / company_departure | unauth ×14 |
+| member / manager / departure_reactivation | allow | hidden | deny | deny | deny | deny | hidden | deny | deny | deny | hidden | hidden | hidden | hidden |
 | member / member / logout | unauth ×14 |
 
 Result: `T019 permission matrix (0 unexpected cells)`.
@@ -72,7 +73,7 @@ Reading the matrix:
 
 - **Announcement posting.** Admin's `announcement_post` is `deny` because only room owners and moderators post there; company leadership is not enough.
 - **Role changes.** A company role change revokes the user's sessions, so the user must log in again (`role_change` → `unauth`). After logging in, they get the new role's rights (`role_change_relogin`).
-- **Company departure.** A departed user cannot log in again.
+- **Company departure.** A departed user cannot log in again. In `departure_reactivation` the space manager leaves the company, is reactivated and logs in again. No space right returns (`space_read` and `space_write` are `deny`), and the private channel and its favorite are gone (`hidden`), so the result is the same as for an outsider.
 
 ## Order rules (identical on web and mobile)
 
@@ -146,6 +147,68 @@ The new mobile tests are in two files.
 
 `NativeConversation.test.tsx`:
 - the announcement read-only notice, with no call controls, when the server denies posting.
+
+## Review fixes (2026-12-16)
+
+Review commits: `f29f47a` (backend and encore migration), `ee4261c` (shared and web), `f4cec8c` (mobile), and a final docs commit.
+
+### Decision: sending vs. participating in announcement channels (the user may revisit)
+
+The policy lives in one small function, `announcementAllows(action, moderator)` in `backend/platform/communication_access.go`. Every check goes through `conversationScope.can(action)`.
+
+| Action (`roomAction`) | Announcement reader | Owner / moderator |
+|---|---|---|
+| `roomSend`: new messages, media, thread replies, edits, record responses | no | yes |
+| `roomReact`: reactions | **yes** | yes |
+| `roomRemoveOwn`: remove one's own earlier message | **yes** | yes |
+| `roomCall`: start, join or get a token for a call | no | yes |
+
+- Outside announcement channels every action needs only `canParticipate()`: not a viewer, the room is not archived, and the user is not blocked.
+- `GET /conversations/{id}` permissions now carry `react`, `removeOwn` and `call` next to `post`.
+- Both clients read them through the shared `roomAllows(permissions, action)`. An older server sends only `post`, and that value then applies to every action.
+
+To change the decision, edit `announcementAllows` and the expectations in `TestAnnouncementSwitchFencesReadersAndKeepsParticipation` and in `spaces.cases.ts`.
+
+### What changed
+
+| Review item | Fix | Covering test |
+|---|---|---|
+| 1. Private room IDs leaked by category delete | The response lists only rooms the actor can see (`visibleRoomSQL`); every room is still moved and published. | `TestCategoryDeleteNamesOnlyVisibleRooms` |
+| 2. Space roles survived departure | `revokeCompanyConversations` calls `revokeCompanySpaceRoles` in the departure transaction, which audits manager rows and deletes the person's `connect_space_members` rows. The last-manager count ignores inactive company members. | `TestDepartureEndsSpaceRoles`; matrix row `departure_reactivation` |
+| 3. Readers stayed in calls after a switch to announcement | The PATCH that sets `announcement` calls `revokeReaderCallGrantsLocked` in the same commit. That ends every active grant of a non-owner and non-moderator and queues `RemoveParticipant` through the existing fail-closed call-job path. `policy_changed` bumps the room version, so replay cursors get 409. | `TestAnnouncementSwitchFencesReadersAndKeepsParticipation`; T018 matrix rows `channel` and `announcement` (below) |
+| 4. Audits | `connectAudit` writes an `Activity` row with JSON `{subject, before, after}` for: space create, update and archive; manager grant and revoke (also on departure); category create, update and delete; room placement; posting policy. `task_id` is `connect:<subject>`, so these rows stay out of the workspace activity feed. | `TestSpaceAdministrationIsAudited`, which also checks that the feed shows none of them |
+| 5. Mobile parity | `mobile/src/SpaceSheets.tsx` adds: create space (kind, project or department, name, icon, members); manage space (rename and icon, categories add, move and delete, members make manager or member, remove and add, archive). The list adds "New space" (when `canCreateSpace`) and "Manage" on managed space headers. `ChannelDetails` moves a channel between spaces and categories (`placementOptions`). All request shapes come from the shared helpers. | `ConnectList.test.tsx` (6 new tests), `ChatControls.test.tsx` (3) |
+| 6. Split of `canPost` | See the decision above. Web and mobile: readers of an announcement channel see reactions and "Remove" on their own messages, but no composer, edit or call controls. | Go test above; `ChatControls.test.tsx`; shared case "splits sending from participation" |
+| 7. Web nav freshness | `navStore.ts` reloads on `focus` and `visibilitychange` (throttled to 15 s, `navReloadThrottle`), and once per new set of unknown space or category references (`unknownNavRefs`). Mobile reloads when the app returns to the foreground (the hook's `enabled` follows it) and on unknown references. | `ConnectSpaces.test.tsx` (2 new), `ConnectList.test.tsx` |
+| Minor: favorites past the first page | `GET /connect/v2/nav` returns `favoriteRooms` (list projection), and both clients merge them in (`withFavoriteRooms`). Mobile also asks attention for them. | `TestNavCarriesFavoriteRoomsBeyondTheFirstPage` (101 groups); web and mobile list tests |
+| Minor: races | Unique and FK violations map to 409 (`constraintConflict`; `space_exists` for a duplicate project or department space). Placement locks the category `FOR SHARE`, and category delete locks its rooms and then the category `FOR UPDATE`. | `TestSpaceRacesAnswerConflict` (mapper), `TestSpaceRacesOnPostgres` (two real races) |
+| Minor: bounded positions | ±2^31 in validation (`validPosition`, 422) and in both copies of migration 72 (`CHECK … BETWEEN -2147483648 AND 2147483647`; `favorite_position` 0…2^31−1). `nextPosition` answers 422 at the bound. | `TestPositionsAreBounded`; migration runner tests |
+| Minor: index | `connect_room_preferences_conversation (company_id, conversation_id)` in both migration copies (byte-identical, `cmp`) and in the GORM tags. | migration runner tests |
+| Minor: cache after scope reset | `clearNavCache` increments a scope generation. `writeNavCache(key, nav, generation)` refuses a write from an older generation, so a request in flight during logout or a company switch neither refills the cache nor reaches the screen (web and mobile). | shared case "generation guard" |
+| Minor: M3 note | One dated line under T020 in `milestones/M3.md`. | – |
+
+### T018 revocation matrix: new rows (PostgreSQL 18)
+
+`revocation_matrix_test.go` gains two transitions: `channel` (the room relabelled as a channel) and `announcement` (a channel switched to announcement by its owner).
+
+| actor / transition | v2_socket | v1_stream | push | call_grant | rest_read | replay_cursor | search | media | seen_by | rest_write | call_join | receipts | deny latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| member / channel | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | |
+| member / announcement | allow | allow | allow | deny | allow | deny | allow | allow | deny | deny | deny | allow | rtc_eviction_pipeline 10 ms |
+| admin / channel | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | |
+| admin / announcement | allow | allow | allow | deny | allow | deny | allow | allow | deny | deny | deny | allow | rtc_eviction_pipeline 5 ms |
+
+`seen_by` is `deny` in both rows because channels never show seen-by (T017.03).
+
+### Review test runs
+
+| Command | Result |
+|---|---|
+| Full Go suite in Docker (`go vet ./... && go test -short -count=1 -timeout 40m ./...`) on `f4cec8c` | `vet` clean. Only `TestIntelligenceVoiceBoundsAndCleanup` fails (known ffmpeg failure); `platform` ran in 456 s. |
+| T019 and review tests on PostgreSQL 18 (`-run "TestSpace\|TestChannelMetadata\|TestAnnouncement\|TestPrivateIDsAndSpaces\|TestCategoryDelete\|TestDeparture\|TestNavCarries\|TestPositions"`, plus migration runner and departure tests) | `ok platform 188.5s`. T019 matrix: 0 unexpected cells. |
+| T018 `TestRevocationMatrix` on PostgreSQL 18 (not `-short`) | The new `channel` and `announcement` rows pass. One run had a single `member/room_epoch` `v2_socket` timing miss; four reruns of `room_epoch` passed (`ok 30.6s`). Final run of both matrices on `f4cec8c` (`go test -count=1 -run "TestRevocationMatrix|TestSpacePermissionMatrix" -v ./platform/` against PostgreSQL 18): `ok platform 151.5s`, every row passes, T019 matrix 0 unexpected cells. |
+| `cd frontend && npx tsc --noEmit -p . && npx vitest run` | tsc clean. 126 files: 729 of 731 passed. The 2 failures (`ui.test.tsx` notifications, `GoalRecovery.test.tsx`) are timeouts under load in files that T019 does not touch; both files pass when run alone (13 of 13). `src/communication` after the last change: 36 files, 258 tests passed. |
+| `cd mobile && npx tsc --noEmit && npm test` | clean; 109 files, 828 tests passed |
 
 ## Pending lab and device items (not executed)
 
