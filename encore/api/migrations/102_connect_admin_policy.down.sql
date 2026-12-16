@@ -1,0 +1,10 @@
+DROP INDEX IF EXISTS connect_message_retention_rooms;
+DELETE FROM communication_job_failures WHERE job LIKE 'retention\_%';
+ALTER TABLE communication_job_failures DROP CONSTRAINT IF EXISTS communication_job_failures_job_check;
+ALTER TABLE communication_job_failures ADD CONSTRAINT communication_job_failures_job_check CHECK (job IN ('missed_calls','call_occupancy','media_cleanup','participant_expiry')) NOT VALID;
+DROP TABLE connect_audit_exports;
+DROP TABLE connect_retention_cursors;
+DROP TABLE connect_retention_ledger;
+DROP TABLE connect_retention_holds;
+DROP TABLE connect_room_policies;
+DROP TABLE connect_company_policies;

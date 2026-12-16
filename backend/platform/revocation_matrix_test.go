@@ -169,7 +169,9 @@ type matrixFixture struct {
 	// must not send it first).
 	editID       string
 	blocked      bool
-	transitioned time.Time
+	// T051: an export request of the owner, and one approved for the actor.
+	pendingExport, approvedExport string
+	transitioned                  time.Time
 	latency      map[string]time.Duration
 }
 
@@ -291,6 +293,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatalf("replay cursor %d %q", st, cursor)
 	}
 	f.cursor = cursor
+	f.seedExports()
 	// The secret message's pushes are queued (inbox rows exist) but not sent.
 	if _, e := s.RunCommunicationOutbox(t.Context(), 100); e != nil {
 		t.Fatal(e)
@@ -954,6 +957,92 @@ var matrixSurfaces = []matrixSurface{
 		f.t.Errorf("own schedule missing from the list: %v", b)
 		return probeDeny
 	}},
+	// T051: what retention applies to the target, for its current readers.
+	{"retention_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/retention", nil, f.actorC)
+		return f.accessVerdict("retention_read", st, b["conversationId"] == f.target)
+	}},
+	// T051: an administrator who can open the target lengthens its retention
+	// (never a DM; its own version is read from the row, so a deny is an
+	// access answer and not a stale version).
+	{"retention_write", func(f *matrixFixture) string {
+		if f.target == f.dm {
+			return f.adminProbe("retention_write", "PATCH", "/conversations/"+f.dest+"/retention", map[string]any{"expectedVersion": f.roomPolicyVersion(f.dest), "messageRetentionDays": 400})
+		}
+		return f.adminProbe("retention_write", "PATCH", "/conversations/"+f.target+"/retention", map[string]any{"expectedVersion": f.roomPolicyVersion(f.target), "messageRetentionDays": 400})
+	}},
+	// T051: the company policy dashboard, a policy change, a hold and the
+	// audit export need company leadership under a valid session; the room
+	// and its membership do not matter.
+	{"policy_read", func(f *matrixFixture) string {
+		return f.adminProbe("policy_read", "GET", "/connect/v2/policy", nil)
+	}},
+	{"policy_write", func(f *matrixFixture) string {
+		p, e := companyPolicy(f.s.db, f.cid)
+		if e != nil {
+			f.t.Fatal(e)
+		}
+		return f.adminProbe("policy_write", "PATCH", "/connect/v2/policy", map[string]any{"expectedVersion": p.Version, "guestLinkMaxUses": 10})
+	}},
+	{"retention_hold", func(f *matrixFixture) string {
+		return f.adminProbe("retention_hold", "POST", "/connect/v2/policy/holds", map[string]any{"reason": "Matrix hold", "kind": "files"})
+	}},
+	{"audit_export_request", func(f *matrixFixture) string {
+		return f.adminProbe("audit_export_request", "POST", "/connect/v2/policy/audit-exports", exportBody("matrix-export"))
+	}},
+	// The actor decides another administrator's request, and downloads the
+	// one that was approved for them before the transition.
+	{"audit_export_approve", func(f *matrixFixture) string {
+		return f.adminProbe("audit_export_approve", "POST", "/connect/v2/policy/audit-exports/"+f.pendingExport+"/approve", map[string]any{})
+	}},
+	{"audit_export_download", func(f *matrixFixture) string {
+		return f.adminProbe("audit_export_download", "POST", "/connect/v2/policy/audit-exports/"+f.approvedExport+"/download", map[string]any{})
+	}},
+}
+
+// t051AdminSurfaces need company leadership and a valid session only.
+var t051AdminSurfaces = []string{"policy_read", "policy_write", "retention_hold", "audit_export_request", "audit_export_approve", "audit_export_download"}
+
+// accessVerdict: allowed on 200 with the expected content; any other answer
+// must be an access denial, not a validation or conflict error.
+func (f *matrixFixture) accessVerdict(surface string, st int, content bool) string {
+	if st == 200 && content {
+		return probeAllow
+	}
+	if !in(strconv.Itoa(st), "401", "403", "404") {
+		f.t.Errorf("%s denied by %d, not by access", surface, st)
+	}
+	return probeDeny
+}
+
+func (f *matrixFixture) adminProbe(surface, method, path string, body any) string {
+	st, _, _ := req(f.t, f.s, method, "/api/companies/"+f.cid+path, body, f.actorC)
+	return f.accessVerdict(surface, st, true)
+}
+
+func (f *matrixFixture) roomPolicyVersion(room string) int64 {
+	p, e := roomPolicy(f.s.db, f.cid, room)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	return p.Version
+}
+
+// seedExports stores one export waiting for a second administrator and one
+// approved for the actor, as the API would have left them.
+func (f *matrixFixture) seedExports() {
+	f.t.Helper()
+	now := time.Now().UTC()
+	until := now.Add(time.Hour)
+	f.pendingExport, f.approvedExport = newID("aexp"), newID("aexp")
+	row := ConnectAuditExport{ID: f.pendingExport, CompanyID: f.cid, RequestedBy: f.owner, RetryKey: "matrix-pending", RequestHash: "x", Purpose: "Matrix", RangeFrom: now.AddDate(0, 0, -1), RangeTo: now, State: exportPending, RequestedAt: now, DecideBy: until}
+	if e := f.s.db.Create(&row).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	row.ID, row.RequestedBy, row.RetryKey, row.State, row.DecidedBy, row.DecidedAt, row.ExpiresAt = f.approvedExport, f.actor, "matrix-approved", exportApproved, f.owner, &now, &until
+	if e := f.s.db.Create(&row).Error; e != nil {
+		f.t.Fatal(e)
+	}
 }
 
 // t027Mirrors: each T027 surface added after the first review must agree
@@ -996,6 +1085,16 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
 		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
 		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
+		// T051: policy, retention, holds and exports, under both paths.
+		{"GET", root + "/conversations/" + f.target + "/retention"},
+		{"GET", other + "/conversations/" + f.target + "/retention"},
+		{"POST", root + "/conversations/" + f.target + "/retention/preview"},
+		{"POST", other + "/conversations/" + f.target + "/retention/preview"},
+		{"GET", root + "/connect/v2/policy"},
+		{"POST", root + "/connect/v2/policy/preview"},
+		{"GET", root + "/connect/v2/policy/audit-exports"},
+		{"POST", root + "/connect/v2/policy/audit-exports/" + f.pendingExport + "/approve"},
+		{"POST", root + "/connect/v2/policy/audit-exports/" + f.approvedExport + "/download"},
 	}
 	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
 	for _, p := range probes {
@@ -1313,6 +1412,16 @@ func TestRevocationMatrix(t *testing.T) {
 				// the room's calls (an organizer who lost it manages nothing).
 				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
+				// T051: the room's retention is readable with current access
+				// to the room (like its receipts). The company surfaces follow
+				// the actor's company role now and a valid session; changing
+				// the target's retention needs both.
+				admin := role == "admin" && !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
+				allowed["retention_read"] = allowed["receipts"]
+				for _, name := range t051AdminSurfaces {
+					allowed[name] = admin
+				}
+				allowed["retention_write"] = admin && (allowed["receipts"] || transition.dm)
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

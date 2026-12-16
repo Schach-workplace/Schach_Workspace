@@ -155,6 +155,11 @@ type Server struct {
 	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
 	// Tests set it to move a series into the past.
 	meetingClock func() time.Time
+
+	// T051: content types added to the retention registry at run time and
+	// smaller run bounds; both are set by tests only.
+	extraRetention  []retentionSource
+	retentionBounds *retentionBounds
 }
 type apiError struct {
 	Status  int
@@ -235,6 +240,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
+		return err
+	}
+	// T051: admin policy, retention holds and audit exports (migration 102).
+	if err := db.AutoMigrate(connectPolicyModels()...); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

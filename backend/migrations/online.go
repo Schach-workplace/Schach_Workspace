@@ -48,6 +48,9 @@ var OnlineIndexes = []OnlineIndex{
 	// backfill walk (platform/communication_threads_backfill.go), summaries
 	// of threads it has not reached yet, and per-thread unread counts.
 	{78, "communication_message_thread_replies", "ON messages (company_id, conversation_id, reply_to_id, sequence) WHERE reply_to_id <> ''", "conversations", "layout"},
+	// T051 retention (migration 102): the oldest content of each room, for the
+	// retention job's per-room cutoffs (platform/connect_retention.go).
+	{102, "connect_message_retention_rooms", "ON messages (conversation_id, substr(created_at,1,19), id) WHERE NOT content_purged", "connect_company_policies", "company_id"},
 }
 
 // OnlineConstraint is a constraint a versioned migration adds NOT VALID, so
@@ -76,6 +79,13 @@ var OnlineConstraints = []OnlineConstraint{
 	{81, "communication_calls", "communication_calls_phase_check"},
 	{81, "communication_calls", "communication_calls_lifecycle_version_check"},
 	{81, "communication_job_failures", "communication_job_failures_job_check"},
+	// T051 admin policy (migration 102). It also replaces the job check of
+	// communication_job_failures again (same name, listed above) by a format
+	// check, NOT VALID; ApplyOnline validates whichever is in place.
+	{102, "connect_company_policies", "connect_company_policies_company"},
+	{102, "connect_room_policies", "connect_room_policies_room"},
+	{102, "connect_retention_holds", "connect_retention_holds_company"},
+	{102, "connect_audit_exports", "connect_audit_exports_company"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

@@ -85,7 +85,8 @@ func (s *Server) exportSelectedCommunication(w http.ResponseWriter, r *http.Requ
 		return appendCommunicationEvent(tx, a, "selected_content_exported", "", 0)
 	})
 	if e != nil {
-		return e
+		// T051 (QA-051-02): a refused export of private content is audited.
+		return s.auditContentExportDenial(r, e)
 	}
 	return respond(w, 200, map[string]any{"auditId": audit.ID, "exportedAt": audit.CreatedAt, "messages": rows, "notice": "This is an independent selected copy. It does not include media bytes, historical revisions or private content outside your current history window. Exported copies cannot be recalled by membership removal."})
 }
