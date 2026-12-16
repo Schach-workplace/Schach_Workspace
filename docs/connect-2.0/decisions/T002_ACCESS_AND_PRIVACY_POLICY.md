@@ -64,3 +64,17 @@ Everything not explicitly allowed below is denied.
   - Web and mobile offer the choice in a direct message's settings, off by default, with the reciprocity explained.
 - **Typing** is shown only to current members of the room who have it open, never to the typist's own devices. It is not shown in rooms with more than 100 active members. A person who may not post (viewer, archived room, blocked DM) cannot send it.
 - **Guests.** Guests do not exist yet. Guest exclusion from presence and typing moves forward with receipts to [T037](../milestones/M5.md#t037) and [T052](../milestones/M7.md#t052).
+
+## Product owner decisions (2026-12-16): M5–M7 data processing and rollout
+
+These are decisions by the product owner, made on 2026-12-16.
+
+- **Meeting chat retention ([T040](../milestones/M5.md#t040)).** Meeting chat is kept exactly as long as the channel's own messages, under the per-channel retention the admin sets. No separate meeting retention exists. Guests lose read access when they leave or when the meeting ends; the 15-minute grace applies.
+- **Live captions and transcripts ([T045](../milestones/M6.md#t045)).** Captions and transcripts use the self-hosted Whisper engine already used for voice notes. Meeting audio never leaves company infrastructure. Cloud speech services are not approved.
+- **Meeting recap and action items ([T046](../milestones/M6.md#t046)).**
+  - Recaps use the existing self-hosted Ollama model, so transcripts stay on company infrastructure.
+  - A person previews every recap before it is posted or turned into tasks.
+  - Cloud LLMs are not approved.
+- **External shared channels ([T052](../milestones/M7.md#t052)) and the calendar connector ([T050](../milestones/M7.md#t050)).**
+  - Both are built and tested, but ship switched off behind tenant flags.
+  - An admin may switch them on only after the security review, and for the calendar connector also the OAuth review.
