@@ -62,7 +62,6 @@ final class SchachCallKitController: NSObject {
 
   private let lock = NSLock()
   private var snapshotToken: [String: Any]?
-  private var snapshotManagesAudio = false
 
   private override init() {
     let configuration = CXProviderConfiguration()
@@ -102,9 +101,17 @@ final class SchachCallKitController: NSObject {
     return snapshotToken
   }
 
-  var managesAudio: Bool {
-    lock.lock(); defer { lock.unlock() }
-    return snapshotManagesAudio
+  /// The server reported the registered token retired (APNs Unregistered):
+  /// recreate the registry so PushKit hands over its current token.
+  func refreshVoIP() {
+    onMain {
+      guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+      self.registry?.desiredPushTypes = []
+      self.registry = nil
+      self.lock.lock(); self.snapshotToken = nil; self.lock.unlock()
+      self.startRegistry()
+      if let token = self.registry?.pushToken(for: .voIP) { self.publish(token: token) }
+    }
   }
 
   /// Live events go to JavaScript from now on. Events queued before stay
@@ -148,15 +155,38 @@ final class SchachCallKitController: NSObject {
 
   private func publish(token: Data) {
     let hex = token.map { String(format: "%02x", $0) }.joined()
-    #if DEBUG
-    let environment = "sandbox"
-    #else
-    let environment = "production"
-    #endif
-    let registration: [String: Any] = ["token": hex, "environment": environment]
+    let registration: [String: Any] = ["token": hex, "environment": Self.apnsEnvironment]
     lock.lock(); snapshotToken = registration; lock.unlock()
     emit("voipToken", registration)
   }
+
+  /// The APNs environment of this build's push entitlement, read from the
+  /// embedded provisioning profile (development and ad-hoc/enterprise
+  /// builds carry one). App Store and TestFlight builds have no embedded
+  /// profile and always use production. If a profile exists but cannot be
+  /// read, the build configuration decides (Debug: sandbox). The server
+  /// retries a BadDeviceToken once in the other environment and stores the
+  /// one that worked, so a wrong guess heals on the first ring.
+  static let apnsEnvironment: String = {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else {
+      return "production"
+    }
+    if let data = try? Data(contentsOf: url),
+       let text = String(data: data, encoding: .isoLatin1),
+       let start = text.range(of: "<?xml"),
+       let end = text.range(of: "</plist>", range: start.upperBound..<text.endIndex),
+       let plistData = String(text[start.lowerBound..<end.upperBound]).data(using: .isoLatin1),
+       let plist = try? PropertyListSerialization.propertyList(from: plistData, options: [], format: nil) as? [String: Any],
+       let entitlements = plist["Entitlements"] as? [String: Any],
+       let aps = entitlements["aps-environment"] as? String {
+      return aps == "production" ? "production" : "sandbox"
+    }
+    #if DEBUG
+    return "sandbox"
+    #else
+    return "production"
+    #endif
+  }()
 
   // MARK: reporting
 
@@ -288,7 +318,6 @@ final class SchachCallKitController: NSObject {
   private func track(_ call: Call) {
     calls[call.callId] = call
     callIds[call.uuid] = call.callId
-    refreshAudioSnapshot()
   }
 
   private func forget(_ callId: String, ended wasEnded: Bool) {
@@ -300,8 +329,6 @@ final class SchachCallKitController: NSObject {
       ended.append(callId)
       if ended.count > 64 { ended.removeFirst(ended.count - 64) }
     }
-    refreshAudioSnapshot()
-    if calls.isEmpty { releaseManualAudio() }
   }
 
   private func scheduleExpiry(_ callId: String, at expiresAt: Double) {
@@ -343,7 +370,6 @@ final class SchachCallKitController: NSObject {
       self.answerTimers.removeValue(forKey: callId)?.cancel()
       guard let action = self.pendingAnswers.removeValue(forKey: callId) else { return }
       self.calls[callId]?.phase = .active
-      self.refreshAudioSnapshot()
       action.fulfill()
     }
   }
@@ -404,36 +430,33 @@ final class SchachCallKitController: NSObject {
     }
   }
 
-  // MARK: audio session (CallKit owns activation; LiveKit WebRTC follows)
+  // MARK: audio session
+  //
+  // @livekit/react-native-webrtc 144 creates its peer connection factory with
+  // the AVAudioEngine audio device module (WebRTCModule.m,
+  // LKRTCAudioDeviceModuleTypeAudioEngine). Its engine is gated by "engine
+  // availability" (AudioDeviceModule.setEngineAvailability in JavaScript), not
+  // by LKRTCAudioSession.useManualAudio/isAudioEnabled, which only drive the
+  // legacy VoiceProcessingIO module. The handoff is therefore:
+  // 1. answer action: configure the category (never activate; CallKit does),
+  //    and JavaScript sets engine availability to none so the engine cannot
+  //    start (and activate the session itself) before CallKit activates it;
+  // 2. didActivate: LKRTCAudioSession.audioSessionDidActivate (what
+  //    RTCAudioSession.audioSessionDidActivate does in WebRTCModule), then
+  //    JavaScript restores engine availability (input and output);
+  // 3. didDeactivate: audioSessionDidDeactivate, and JavaScript sets
+  //    availability to none while a CallKit call is still live (interruption),
+  //    or back to the default when no call is left.
+  // Unverified on a device: see docs/connect-2.0/lab/IOS_CALLKIT.md.
 
-  private func refreshAudioSnapshot() {
-    let owns = calls.values.contains { $0.phase == .answering || $0.phase == .active || $0.phase == .outgoing }
-    lock.lock(); snapshotManagesAudio = owns; lock.unlock()
-  }
-
-  private func configureAudio(video: Bool, manual: Bool) {
+  private func configureAudio(video: Bool) {
     #if canImport(LiveKitWebRTC)
     let rtc = LKRTCAudioSession.sharedInstance()
-    if manual {
-      // WebRTC must not start audio before CallKit activates the session.
-      rtc.useManualAudio = true
-      rtc.isAudioEnabled = false
-    }
     rtc.lockForConfiguration()
     defer { rtc.unlockForConfiguration() }
     #endif
     let options: AVAudioSession.CategoryOptions = video ? [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker] : [.allowBluetooth, .allowBluetoothA2DP]
     try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: video ? .videoChat : .voiceChat, options: options)
-  }
-
-  private func releaseManualAudio() {
-    #if canImport(LiveKitWebRTC)
-    let rtc = LKRTCAudioSession.sharedInstance()
-    if rtc.useManualAudio {
-      rtc.isAudioEnabled = false
-      rtc.useManualAudio = false
-    }
-    #endif
   }
 
   // MARK: helpers
@@ -496,8 +519,7 @@ extension SchachCallKitController: CXProviderDelegate {
     expiry.removeValue(forKey: callId)?.cancel()
     call.phase = .answering
     calls[callId] = call
-    refreshAudioSnapshot()
-    configureAudio(video: call.kind == "video", manual: true)
+    configureAudio(video: call.kind == "video")
     // JavaScript prejoins, takes T028's answer reservation, then fulfils or
     // fails the action. A silent JavaScript side fails it after a bound.
     pendingAnswers[callId] = action
@@ -528,7 +550,7 @@ extension SchachCallKitController: CXProviderDelegate {
     }
     // The app already joined (LiveKit activated audio itself); CallKit takes
     // the session over and reports activation below.
-    configureAudio(video: call.kind == "video", manual: false)
+    configureAudio(video: call.kind == "video")
     provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
     action.fulfill()
   }
@@ -548,9 +570,7 @@ extension SchachCallKitController: CXProviderDelegate {
 
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
     #if canImport(LiveKitWebRTC)
-    let rtc = LKRTCAudioSession.sharedInstance()
-    rtc.audioSessionDidActivate(audioSession)
-    rtc.isAudioEnabled = true
+    LKRTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
     emit("audioActivated", ["handledNatively": true])
     #else
     emit("audioActivated", ["handledNatively": false])
@@ -559,9 +579,7 @@ extension SchachCallKitController: CXProviderDelegate {
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
     #if canImport(LiveKitWebRTC)
-    let rtc = LKRTCAudioSession.sharedInstance()
-    rtc.audioSessionDidDeactivate(audioSession)
-    rtc.isAudioEnabled = false
+    LKRTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
     emit("audioDeactivated", ["handledNatively": true])
     #else
     emit("audioDeactivated", ["handledNatively": false])

@@ -20,7 +20,9 @@ import {
   answerFailureReason,
   decideFromCallView,
   decideFromError,
+  outcomeUnknown,
   parseInvitation,
+  reservationHeld,
   type CallKitInvitation,
   type CallView,
   type CxEndedReason,
@@ -30,8 +32,11 @@ import { setIosCallKitMode, setIosCallKitRinging } from "./iosCallKitState";
 
 export interface IosCallKitApi {
   callState(companyId: string, callId: string): Promise<CallView>;
-  answer(companyId: string, callId: string, deviceId: string): Promise<unknown>;
+  /** T028 answer reservation; the reply's participant carries the reservation id. */
+  answer(companyId: string, callId: string, deviceId: string): Promise<{ participant?: { reservationId?: string } } | unknown>;
   decline(companyId: string, callId: string): Promise<unknown>;
+  /** Gives a reservation back (the person hung up while /answer was in flight). */
+  release(companyId: string, callId: string, deviceId: string, reservationId: string): Promise<unknown>;
   registerVoip(deviceId: string, token: string, environment: string): Promise<unknown>;
   unregisterVoip(deviceId: string): Promise<unknown>;
 }
@@ -58,6 +63,13 @@ export interface IosCallKitHooks {
   notify(message: string): void;
   /** Fallback when the native side could not hand audio to WebRTC itself. */
   rtcAudio?(active: boolean): void;
+  /**
+   * WebRTC's audio engine availability (@livekit/react-native-webrtc
+   * AudioDeviceModule.setEngineAvailability): off from a CallKit answer until
+   * CallKit activates the audio session, so the engine never activates it
+   * first; back on with the activation, and after the last CallKit call.
+   */
+  engine?(available: boolean): void;
   now?(): number;
   setTimer?(run: () => void, ms: number): unknown;
   clearTimer?(timer: unknown): void;
@@ -93,7 +105,13 @@ export class IosCallKitCoordinator {
   private subscriptions: Array<{ remove(): void }> = [];
   private muteListeners = new Map<string, Set<(muted: boolean) => void>>();
   private device = "";
+  private user = "";
   private registered = "";
+  /** The server has no VoIP route (older server) or refuses this device: stop for this session. */
+  private voipUnsupported = false;
+  /** Calls whose audio session CallKit owns (answered through CallKit); bounded. */
+  private audioOwned: string[] = [];
+  private engineHeld = false;
   private activeId: string | undefined;
   private stopped = false;
 
@@ -158,8 +176,14 @@ export class IosCallKitCoordinator {
       case "voipTokenInvalidated":
         return this.tokenInvalidated();
       case "audioActivated":
+        if (body.handledNatively === false) this.hooks.rtcAudio?.(true);
+        this.setEngine(true);
+        return;
       case "audioDeactivated":
-        if (body.handledNatively === false) this.hooks.rtcAudio?.(name === "audioActivated");
+        if (body.handledNatively === false) this.hooks.rtcAudio?.(false);
+        // An interruption (another call) while a CallKit call is live holds
+        // the engine until CallKit activates the session again.
+        this.setEngine(!this.answeredCallLive());
         return;
     }
   }
@@ -177,6 +201,24 @@ export class IosCallKitCoordinator {
     this.ended.push(callId);
     if (this.ended.length > 64) this.ended.splice(0, this.ended.length - 64);
     this.publishRinging();
+    if (!this.answeredCallLive()) this.setEngine(true);
+  }
+
+  /** A call answered through CallKit is being set up or running. */
+  private answeredCallLive() {
+    for (const tracked of this.calls.values()) if (tracked.phase === "answering" || tracked.phase === "active") return true;
+    return false;
+  }
+
+  private setEngine(available: boolean) {
+    if (available === !this.engineHeld) return;
+    this.engineHeld = !available;
+    this.hooks.engine?.(available);
+  }
+
+  /** CallKit owns this call's audio session (LiveKit must not stop it). */
+  ownsAudio(callId: string) {
+    return this.audioOwned.includes(callId);
   }
 
   private publishRinging() {
@@ -239,6 +281,10 @@ export class IosCallKitCoordinator {
     tracked.timer = undefined;
     tracked.phase = "answering";
     this.publishRinging();
+    this.audioOwned.push(callId);
+    if (this.audioOwned.length > 16) this.audioOwned.splice(0, this.audioOwned.length - 16);
+    // CallKit activates the audio session; WebRTC's engine waits for it.
+    this.setEngine(false);
     const fail = (reason: CxEndedReason, message: string) => {
       if (this.calls.get(callId) === tracked) {
         this.native.failAnswer(callId, reason);
@@ -257,18 +303,35 @@ export class IosCallKitCoordinator {
     // A blocked device never takes the reservation: the person's other
     // devices keep ringing.
     if (!prejoin.ok) return fail(CX_ENDED.failed, prejoin.blocking);
+    let reservation = "";
     try {
-      await this.api.answer(invitation.companyId, callId, invitation.deviceId);
+      const reply = (await this.api.answer(invitation.companyId, callId, invitation.deviceId)) as {
+        participant?: { reservationId?: unknown };
+      } | null;
+      reservation = typeof reply?.participant?.reservationId === "string" ? reply.participant.reservationId : "";
     } catch (error) {
-      return fail(answerFailureReason(error), answerFailureMessage(error, invitation.callerName));
+      if (!outcomeUnknown(error)) return fail(answerFailureReason(error), answerFailureMessage(error, invitation.callerName));
+      // The answer may have reached the server (cancelled, timed out, network
+      // lost): continue only if this device holds the reservation now.
+      let held = "";
+      try {
+        held = reservationHeld(await this.api.callState(invitation.companyId, callId), invitation.deviceId);
+      } catch {
+        held = "";
+      }
+      if (!held) return fail(CX_ENDED.failed, answerFailureMessage(error, invitation.callerName));
+      reservation = held === "reserved" ? "" : held;
     }
-    if (this.calls.get(callId) !== tracked) return;
+    // Hung up, or the native answer timeout ended the call, while /answer was
+    // in flight: give the reservation back so the person's other devices and
+    // the caller do not wait for T028's takeover window.
+    if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation);
     // CallKit now activates the audio session (handed to WebRTC natively).
     this.native.fulfillAnswer(callId);
     tracked.phase = "active";
     try {
       const connection = await this.hooks.connect(invitation, prejoin);
-      if (this.calls.get(callId) !== tracked) return;
+      if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation);
       this.activeId = callId;
       this.hooks.setCall(connection);
     } catch (error) {
@@ -276,8 +339,15 @@ export class IosCallKitCoordinator {
         this.native.reportEnded(callId, CX_ENDED.failed);
         this.untrack(callId);
       }
+      void this.release(invitation, reservation);
       this.hooks.notify(answerFailureMessage(error, invitation.callerName));
     }
+  }
+
+  /** Leaves a reserved call this device will not join (T028 "left" report). */
+  private async release(invitation: CallKitInvitation, reservation: string) {
+    if (!reservation || !this.hooks.signedIn()) return;
+    await this.api.release(invitation.companyId, invitation.callId, invitation.deviceId, reservation).catch(() => {});
   }
 
   /** CallKit ended the call: the person declined, hung up, or it expired. */
@@ -359,18 +429,27 @@ export class IosCallKitCoordinator {
     }
   }
 
-  /** Signed in with a registered device: turn PushKit on and register. */
-  async registerVoip(deviceId: string) {
+  /**
+   * Signed in with a registered device: turn PushKit on and register. A new
+   * sign-in (another person, or the same person again) forgets the previous
+   * registration memo and any "unsupported" verdict.
+   */
+  async registerVoip(deviceId: string, userId = "") {
     if (!deviceId) return;
-    if (this.device !== deviceId) this.registered = "";
+    if (this.device !== deviceId || this.user !== userId) {
+      this.registered = "";
+      this.voipUnsupported = false;
+    }
     this.device = deviceId;
+    this.user = userId;
+    if (this.voipUnsupported) return;
     if (!this.native.isVoIPEnabled()) this.native.enableVoIP();
     await this.registerToken();
   }
 
   private async registerToken() {
     const registration = this.native.voipRegistration();
-    if (!registration || !this.device || !this.hooks.signedIn()) return;
+    if (!registration || !this.device || !this.hooks.signedIn() || this.voipUnsupported) return;
     const key = `${this.device}:${registration.token}`;
     if (key === this.registered) return;
     try {
@@ -379,8 +458,22 @@ export class IosCallKitCoordinator {
       setIosCallKitMode(true);
     } catch (error) {
       const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
-      // The server has no VoIP credentials: keep the in-app ringing.
-      if (status === 503 || code === "voip_unavailable") setIosCallKitMode(false);
+      if (status === 404) {
+        // An older server without the route, or a device not bound to this
+        // session: stop trying for this session; the in-app ringing stays.
+        this.registered = "";
+        this.voipUnsupported = true;
+        setIosCallKitMode(false);
+      } else if (status === 410 || code === "voip_token_retired") {
+        // APNs reported the token unregistered: PushKit hands over its
+        // current token ("voipToken" event), which registers again.
+        this.registered = "";
+        setIosCallKitMode(false);
+        this.native.refreshVoIP();
+      } else if (status === 503 || code === "voip_unavailable") {
+        // The server has no VoIP credentials: keep the in-app ringing.
+        setIosCallKitMode(false);
+      }
     }
   }
 
@@ -396,7 +489,9 @@ export class IosCallKitCoordinator {
     for (const callId of [...this.calls.keys()]) this.untrack(callId);
     this.native.signOut();
     this.device = "";
+    this.user = "";
     this.registered = "";
+    this.voipUnsupported = false;
     this.activeId = undefined;
     setIosCallKitMode(false);
     setIosCallKitRinging(0);

@@ -29,7 +29,7 @@ APNS_VOIP_ENABLED=true
 
 - The VoIP topic is `APNS_BUNDLE_ID` + `.voip`. It is derived, not configured.
 - `APNS_VOIP_ENABLED=true` with a missing or unreadable key makes the server refuse to start. That is intended (fail closed). Check `docker compose logs app` for `APNS_VOIP_ENABLED` if it does not start.
-- Each token carries its own environment (`sandbox` for a development build, `production` for an ad-hoc, TestFlight or App Store build). `APNS_SANDBOX` does not affect VoIP pushes.
+- Each token carries its own environment, which the app reads from the `aps-environment` entitlement of its embedded provisioning profile (`sandbox` for a development build, `production` for ad-hoc; App Store and TestFlight builds have no embedded profile and report `production`). On `BadDeviceToken` the server retries once in the other environment and stores the one that worked. `APNS_SANDBOX` does not affect VoIP pushes.
 - Without `APNS_VOIP_ENABLED`, `PUT /api/devices/{device}/voip` answers 503 `voip_unavailable`; the app then keeps its in-app ringing and ordinary call alerts. Run test 6.8 in this state once.
 
 ## 3. Provisioned build (T031.04)
@@ -140,9 +140,32 @@ For each test write: date, build, iOS version, device, lock state, Focus state, 
 
 Repeat 6.1 with a TestFlight or ad-hoc build. Expected: `environment = production` and the call rings. A wrong environment shows `ring_outcome = gone` and the token row removed.
 
+### 6.10a Token state after APNs errors (fix round 1)
+
+1. Edit the iPhone's row to the wrong environment: `UPDATE communication_voip_tokens SET environment='production' WHERE device_id='<iPhone A>'` on a development build. Call the person.
+2. Expected: the call rings; the row's `environment` is back to `sandbox` and `status = active` (the server retried in the other environment).
+3. Uninstall the app on iPhone A (its token becomes unregistered at APNs after a while), call again. Expected: `ring_outcome = gone`, the row has `status = retired` and stays; ordinary alerts would go to the device again. Reinstall and sign in: a new token registers (`status = active`).
+
 ### 6.10 E012 and E013 iPhone legs
 
 Run the iPhone legs of E012 (one-to-one call, incoming on a locked phone) and E013 (group call, several devices of the same person) with the steps above as the incoming-call part. Record the media checks as in the E012/E013 scripts.
+
+### 6.11 Duplicate report of the same call (fix round 1, to confirm)
+
+1. App open in the foreground on iPhone A (its poll reports rings to CallKit), then lock it at once.
+2. Caller calls. The poll and the VoIP push both report the same call; the second report reuses the call's UUID.
+3. Expected: one system call UI only, and the app keeps receiving VoIP pushes afterwards (call again 2 minutes later: it rings). If the second call does not ring, iOS treated the duplicate report as a PushKit violation: record it as a failure.
+
+### 6.12 Audio engine handoff (fix round 1)
+
+1. Answer a call from the lock screen (6.1). Expected: two-way audio within about 5 s, and no "audio session activation failed" in the device log (Console app, filter `com.livekit.react-native-webrtc` and `SchachCallKit`).
+2. During the call, receive a regular phone call and decline it, or let Siri interrupt. Expected: Workspace audio returns afterwards.
+3. After hanging up, start an in-app call (not through CallKit's lock screen). Expected: audio works (engine availability was restored).
+
+### 6.13 Microphone prompt while locked
+
+1. Fresh install, never grant the microphone, sign in, lock the phone.
+2. Call the person and answer from the lock screen. Expected: the answer cannot complete (the permission prompt cannot show while locked); after about 20 s CallKit ends the call as failed, no reservation is taken (the person's web client keeps ringing), and the app explains it when opened.
 
 ## 7. Failure notes for the tester
 

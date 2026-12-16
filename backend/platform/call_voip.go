@@ -67,9 +67,21 @@ type CommunicationVoIPToken struct {
 	SessionHash string    `gorm:"size:64;not null;index:communication_voip_tokens_user,priority:2"`
 	Token       string    `gorm:"size:64;not null;uniqueIndex:communication_voip_tokens_token"`
 	Environment string    `gorm:"size:12;not null"`
-	CreatedAt   time.Time `gorm:"not null"`
-	UpdatedAt   time.Time `gorm:"not null"`
+	// Status is voipTokenActive, voipTokenSuspect or voipTokenRetired.
+	Status        string    `gorm:"size:12;not null;default:active"`
+	BadTokenCount int       `gorm:"not null;default:0"`
+	CreatedAt     time.Time `gorm:"not null"`
+	UpdatedAt     time.Time `gorm:"not null"`
 }
+
+// VoIP token states (migration 86). Only APNs Unregistered (410) or a second
+// consecutive BadDeviceToken retires a token; one BadDeviceToken (often an
+// environment mismatch) only makes it suspect.
+const (
+	voipTokenActive  = "active"
+	voipTokenSuspect = "suspect"
+	voipTokenRetired = "retired"
+)
 
 func (CommunicationVoIPToken) TableName() string { return "communication_voip_tokens" }
 
@@ -122,10 +134,40 @@ func (p VoIPPush) Payload() map[string]any {
 }
 
 // VoIPSender delivers one VoIP push to one PushKit token. It returns
-// ErrPushDeviceGone for a token the provider no longer accepts and
-// ErrPushExpired when the ring ended before the send.
+// ErrPushDeviceGone for a token the provider reports unregistered (410),
+// ErrVoIPBadDeviceToken for a token the provider calls invalid for the
+// environment it was sent to, and ErrPushExpired when the ring ended before
+// the send.
 type VoIPSender interface {
 	SendVoIP(ctx context.Context, token CommunicationVoIPToken, push VoIPPush) error
+}
+
+// ErrVoIPBadDeviceToken is APNs BadDeviceToken. It usually means the token
+// was sent to the wrong environment (sandbox vs production), so it never
+// deletes a token on first sight.
+var ErrVoIPBadDeviceToken = errors.New("VoIP push token rejected for this environment")
+
+// voipEnvironments is implemented by senders that know which APNs
+// environments they can reach; the worker retries a BadDeviceToken once
+// against the other environment only when the sender can reach it.
+type voipEnvironments interface {
+	HasVoIPEnvironment(environment string) bool
+}
+
+func otherVoIPEnvironment(environment string) string {
+	if environment == "sandbox" {
+		return "production"
+	}
+	return "sandbox"
+}
+
+// isUniqueViolation reports a unique index conflict (PostgreSQL or SQLite).
+func isUniqueViolation(e error) bool {
+	if e == nil {
+		return false
+	}
+	text := e.Error()
+	return errors.Is(e, gorm.ErrDuplicatedKey) || strings.Contains(text, "SQLSTATE 23505") || strings.Contains(text, "UNIQUE constraint failed")
 }
 
 func (s *Server) voipRoutes() {
@@ -172,29 +214,55 @@ func (s *Server) registerVoIPToken(w http.ResponseWriter, r *http.Request) error
 	if s.opts.VoIPSender == nil {
 		return &apiError{Status: 503, Code: "voip_unavailable", Message: "Call alerts through the iPhone call screen are not set up on this server."}
 	}
-	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		device, e := voipDevice(tx, u.ID, hash, r.PathValue("device"))
-		if e != nil {
-			return e
-		}
-		if device.Platform != "ios" {
-			return invalid("VoIP call alerts are only for iOS devices.")
-		}
-		// A token belongs to one registration: a reinstall, another account on
-		// the same phone or a rotation retires every other holder at once.
-		if e := tx.Where("token=? AND device_id<>?", token, device.ID).Delete(&CommunicationVoIPToken{}).Error; e != nil {
-			return e
-		}
-		now := time.Now().UTC()
-		row := CommunicationVoIPToken{DeviceID: device.ID, UserID: u.ID, SessionHash: hash, Token: token, Environment: input.Environment, CreatedAt: now, UpdatedAt: now}
-		var existing CommunicationVoIPToken
-		if e := tx.First(&existing, "device_id=?", device.ID).Error; e == nil {
-			row.CreatedAt = existing.CreatedAt
-		} else if e != gorm.ErrRecordNotFound {
-			return e
-		}
-		return tx.Save(&row).Error
-	})
+	register := func() error {
+		return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+			device, e := voipDevice(tx, u.ID, hash, r.PathValue("device"))
+			if e != nil {
+				return e
+			}
+			if device.Platform != "ios" {
+				return invalid("VoIP call alerts are only for iOS devices.")
+			}
+			// APNs said this token is unregistered: the app must ask PushKit
+			// for its current token instead of registering the dead one again.
+			var retired int64
+			if e := tx.Model(&CommunicationVoIPToken{}).Where("token=? AND status=?", token, voipTokenRetired).Count(&retired).Error; e != nil {
+				return e
+			}
+			if retired > 0 {
+				return &apiError{Status: 410, Code: "voip_token_retired", Message: "This call alert registration is no longer valid. The app requests a new one."}
+			}
+			// A token belongs to one registration: a reinstall, another account on
+			// the same phone or a rotation retires every other holder at once.
+			if e := tx.Where("token=? AND device_id<>?", token, device.ID).Delete(&CommunicationVoIPToken{}).Error; e != nil {
+				return e
+			}
+			now := time.Now().UTC()
+			row := CommunicationVoIPToken{DeviceID: device.ID, UserID: u.ID, SessionHash: hash, Token: token, Environment: input.Environment, Status: voipTokenActive, CreatedAt: now, UpdatedAt: now}
+			var existing CommunicationVoIPToken
+			if e := tx.First(&existing, "device_id=?", device.ID).Error; e == nil {
+				row.CreatedAt = existing.CreatedAt
+				// The same token in the same environment keeps its delivery
+				// record (a suspect token stays suspect until a push succeeds).
+				if existing.Token == token && existing.Environment == input.Environment && existing.SessionHash == hash {
+					row.Status, row.BadTokenCount = existing.Status, existing.BadTokenCount
+				}
+			} else if e != gorm.ErrRecordNotFound {
+				return e
+			}
+			return tx.Save(&row).Error
+		})
+	}
+	// Two devices registering the same token at once (account switch on one
+	// phone) race on the unique token index: the loser retries once, then
+	// answers 409, never 500.
+	e = register()
+	if isUniqueViolation(e) {
+		e = register()
+	}
+	if isUniqueViolation(e) {
+		return constraintConflict(e)
+	}
 	if e != nil {
 		return e
 	}
@@ -231,14 +299,15 @@ func revokeVoIPTokens(tx *gorm.DB, userID string, hashes []string) error {
 }
 
 // voipRingsDevice reports whether device rings through CallKit: VoIP sending
-// is configured and the device holds a VoIP token of its current session. Its
-// ordinary call alert is then superseded (one ringing surface per device).
+// is configured and the device holds an active VoIP token of its current
+// session. Its ordinary call alert is then superseded (one ringing surface per
+// device). A suspect token (one BadDeviceToken) keeps the ordinary alert.
 func (s *Server) voipRingsDevice(tx *gorm.DB, device CommunicationDevice) (bool, error) {
 	if s.opts.VoIPSender == nil || device.Platform != "ios" {
 		return false, nil
 	}
 	var n int64
-	e := tx.Model(&CommunicationVoIPToken{}).Where("device_id=? AND user_id=? AND session_hash=?", device.ID, device.UserID, device.SessionHash).Count(&n).Error
+	e := tx.Model(&CommunicationVoIPToken{}).Where("device_id=? AND user_id=? AND session_hash=? AND status=?", device.ID, device.UserID, device.SessionHash, voipTokenActive).Count(&n).Error
 	return n > 0, e
 }
 
@@ -280,7 +349,7 @@ func (s *Server) queueVoIPRings(ctx context.Context, now time.Time) error {
 		Select("c.id AS call_id, c.company_id AS company_id, c.created_at AS created_at, v.device_id AS device_id, ca.user_id AS user_id").
 		Joins("JOIN communication_events e ON e.company_id=c.company_id AND e.call_id=c.id AND e.kind='call_started'").
 		Joins("JOIN communication_audiences ca ON ca.event_id=e.id AND ca.user_id<>c.created_by").
-		Joins("JOIN communication_voip_tokens v ON v.user_id=ca.user_id").
+		Joins("JOIN communication_voip_tokens v ON v.user_id=ca.user_id AND v.status<>?", voipTokenRetired).
 		Joins("JOIN communication_devices d ON d.id=v.device_id AND d.user_id=v.user_id AND d.session_hash=v.session_hash AND d.active=? AND d.platform='ios'", true).
 		Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).
 		Joins("LEFT JOIN communication_call_voip_pushes p ON p.call_id=c.id AND p.device_id=v.device_id").
@@ -351,15 +420,20 @@ func (s *Server) sendVoIPRings(ctx context.Context, now time.Time) (int, error) 
 		if !ok {
 			continue
 		}
-		bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
-		e = s.opts.VoIPSender.SendVoIP(bounded, send.token, send.push)
-		cancel()
+		e = s.sendVoIP(ctx, send.token, send.push)
 		switch {
 		case e == nil:
 			failures = append(failures, s.finishVoIPRing(ctx, job, lease, voipOutcomeAccepted))
 			sent++
 		case errors.Is(e, ErrPushDeviceGone):
 			failures = append(failures, s.retireVoIPToken(ctx, send.token), s.finishVoIPRing(ctx, job, lease, voipOutcomeGone))
+		case errors.Is(e, ErrVoIPBadDeviceToken):
+			retired, markErr := s.markVoIPTokenBad(ctx, send.token)
+			outcome := voipOutcomeFailed
+			if retired {
+				outcome = voipOutcomeGone
+			}
+			failures = append(failures, markErr, s.finishVoIPRing(ctx, job, lease, outcome))
 		case errors.Is(e, ErrPushExpired):
 			failures = append(failures, s.finishVoIPRing(ctx, job, lease, voipOutcomeExpired))
 		default:
@@ -389,7 +463,7 @@ func (s *Server) authorizeVoIPRing(ctx context.Context, job CommunicationCallVoI
 			return e
 		}
 		var token CommunicationVoIPToken
-		if e := tx.First(&token, "device_id=? AND user_id=? AND session_hash=?", device.ID, job.UserID, device.SessionHash).Error; e != nil {
+		if e := tx.First(&token, "device_id=? AND user_id=? AND session_hash=? AND status<>?", device.ID, job.UserID, device.SessionHash, voipTokenRetired).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
 				return finish(voipOutcomeGone)
 			}
@@ -536,12 +610,70 @@ func (s *Server) releaseVoIPLease(ctx context.Context, job CommunicationCallVoIP
 	_ = s.db.WithContext(finish).Model(&CommunicationCallVoIPPush{}).Where("call_id=? AND device_id=? AND lease_token=?", job.CallID, job.DeviceID, lease).Updates(map[string]any{"lease_until": nil, "lease_token": ""}).Error
 }
 
-// retireVoIPToken deletes a token the provider rejected, only if it is still
-// the same token (a newer registration is never cleared by an old answer).
+// sendVoIP sends one push. A BadDeviceToken is retried once against the
+// other APNs environment when the sender can reach it (a development build
+// registered as production, or the reverse); when that succeeds, the token's
+// environment is corrected. Any success clears a suspect mark.
+func (s *Server) sendVoIP(ctx context.Context, token CommunicationVoIPToken, push VoIPPush) error {
+	bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
+	e := s.opts.VoIPSender.SendVoIP(bounded, token, push)
+	cancel()
+	used := token
+	if errors.Is(e, ErrVoIPBadDeviceToken) {
+		if envs, ok := s.opts.VoIPSender.(voipEnvironments); ok && envs.HasVoIPEnvironment(otherVoIPEnvironment(token.Environment)) {
+			used.Environment = otherVoIPEnvironment(token.Environment)
+			bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
+			e = s.opts.VoIPSender.SendVoIP(bounded, used, push)
+			cancel()
+		}
+	}
+	if e == nil && (token.Status != voipTokenActive || token.BadTokenCount != 0 || used.Environment != token.Environment) {
+		finish, cancel := workerFinishContext(ctx)
+		defer cancel()
+		if err := s.db.WithContext(finish).Model(&CommunicationVoIPToken{}).Where("device_id=? AND token=? AND session_hash=? AND status<>?", token.DeviceID, token.Token, token.SessionHash, voipTokenRetired).
+			Updates(map[string]any{"status": voipTokenActive, "bad_token_count": 0, "environment": used.Environment, "updated_at": time.Now().UTC()}).Error; err != nil {
+			slog.Warn("VoIP token state not updated", "device", token.DeviceID, "class", workerErrorClass(err, "database"))
+		}
+	}
+	return e
+}
+
+// markVoIPTokenBad records a BadDeviceToken: the first makes the token
+// suspect (its device gets its ordinary call alert again), a second
+// consecutive one retires it. It reports whether the token is now retired.
+func (s *Server) markVoIPTokenBad(ctx context.Context, token CommunicationVoIPToken) (bool, error) {
+	finish, cancel := workerFinishContext(ctx)
+	defer cancel()
+	retired := false
+	e := s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
+		var current CommunicationVoIPToken
+		if e := tx.First(&current, "device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).Error; e != nil {
+			if e == gorm.ErrRecordNotFound {
+				return nil
+			}
+			return e
+		}
+		count := min(current.BadTokenCount+1, 10)
+		status := voipTokenSuspect
+		if current.Status != voipTokenActive {
+			status = voipTokenRetired
+		}
+		retired = status == voipTokenRetired
+		return tx.Model(&CommunicationVoIPToken{}).Where("device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).
+			Updates(map[string]any{"status": status, "bad_token_count": count, "updated_at": time.Now().UTC()}).Error
+	})
+	return retired, e
+}
+
+// retireVoIPToken marks a token APNs reported unregistered (410), only if it
+// is still the same token (a newer registration is never touched by an old
+// answer). The row stays so that registering the dead token again answers 410
+// and the app asks PushKit for its current token.
 func (s *Server) retireVoIPToken(ctx context.Context, token CommunicationVoIPToken) error {
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
-	return s.db.WithContext(finish).Where("device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).Delete(&CommunicationVoIPToken{}).Error
+	return s.db.WithContext(finish).Model(&CommunicationVoIPToken{}).Where("device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).
+		Updates(map[string]any{"status": voipTokenRetired, "updated_at": time.Now().UTC()}).Error
 }
 
 // voipCancelDecision says whether a rung device must stop ringing now: ""
@@ -657,7 +789,7 @@ func (s *Server) sendVoIPCancels(ctx context.Context, now time.Time) (int, error
 				}
 				return e
 			}
-			if e := tx.First(&token, "device_id=? AND user_id=? AND session_hash=?", device.ID, job.UserID, device.SessionHash).Error; e != nil {
+			if e := tx.First(&token, "device_id=? AND user_id=? AND session_hash=? AND status<>?", device.ID, job.UserID, device.SessionHash, voipTokenRetired).Error; e != nil {
 				if e == gorm.ErrRecordNotFound {
 					return nil
 				}
@@ -687,9 +819,14 @@ func (s *Server) sendVoIPCancels(ctx context.Context, now time.Time) (int, error
 			failures = append(failures, e)
 			continue
 		}
-		bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
-		e = s.opts.VoIPSender.SendVoIP(bounded, token, VoIPPush{Type: "cancel", CallID: job.CallID, CompanyID: job.CompanyID, DeviceID: job.DeviceID, Reason: reason, ExpiresAt: job.ExpiresAt})
-		cancel()
+		e = s.sendVoIP(ctx, token, VoIPPush{Type: "cancel", CallID: job.CallID, CompanyID: job.CompanyID, DeviceID: job.DeviceID, Reason: reason, ExpiresAt: job.ExpiresAt})
+		if errors.Is(e, ErrVoIPBadDeviceToken) {
+			retired, markErr := s.markVoIPTokenBad(ctx, token)
+			failures = append(failures, markErr)
+			if retired {
+				e = ErrPushDeviceGone
+			}
+		}
 		switch {
 		case e == nil:
 			_, e = set(map[string]any{"cancel_outcome": voipOutcomeAccepted, "cancelled_at": time.Now().UTC(), "lease_until": nil, "lease_token": ""}, lease)

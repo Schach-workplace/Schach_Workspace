@@ -40,8 +40,8 @@ export interface IosCallKitNative {
   startOutgoingCall(callId: string, kind: string, displayName: string): void;
   reportOutgoingConnected(callId: string): void;
   setMuted(callId: string, muted: boolean): void;
-  /** CallKit owns the audio session for a call (LiveKit must not toggle it). */
-  managesAudio(): boolean;
+  /** The server retired the registered token: ask PushKit for its current one. */
+  refreshVoIP(): void;
   /** Ends every CallKit call and stops VoIP pushes (sign-out). */
   signOut(): void;
   addListener(event: IosCallKitEventName, listener: (body: Record<string, unknown>) => void): { remove(): void };

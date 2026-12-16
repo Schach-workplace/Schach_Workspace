@@ -126,6 +126,16 @@ func (p *APNSVoIPSender) resetProviderToken() {
 	p.mu.Unlock()
 }
 
+// HasVoIPEnvironment reports whether the sender can reach an APNs
+// environment ("sandbox" or "production").
+func (p *APNSVoIPSender) HasVoIPEnvironment(environment string) bool {
+	if p == nil {
+		return false
+	}
+	_, ok := p.hosts[environment]
+	return ok
+}
+
 // SendVoIP posts one VoIP push. A ring expires with its ring window
 // (apns-expiration), and the ring and cancel of a call share a collapse id.
 func (p *APNSVoIPSender) SendVoIP(ctx context.Context, token CommunicationVoIPToken, push VoIPPush) error {
@@ -175,11 +185,18 @@ func (p *APNSVoIPSender) SendVoIP(ctx context.Context, token CommunicationVoIPTo
 	}
 	_ = json.Unmarshal(raw, &failure)
 	switch {
-	case response.StatusCode == http.StatusGone, in(failure.Reason, "BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic"):
+	// Only "unregistered" (410) means the token is dead.
+	case response.StatusCode == http.StatusGone, failure.Reason == "Unregistered":
 		return ErrPushDeviceGone
+	// Usually the wrong environment for this token: the worker retries the
+	// other one and never deletes the token on first sight.
+	case failure.Reason == "BadDeviceToken":
+		return ErrVoIPBadDeviceToken
 	case in(failure.Reason, "ExpiredProviderToken", "InvalidProviderToken"):
 		p.resetProviderToken()
 	}
+	// DeviceTokenNotForTopic and the rest are server-side (topic, key) or
+	// transient: retried, and never held against the token.
 	return errors.New("VoIP push provider rejected the push")
 }
 

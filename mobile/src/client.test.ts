@@ -484,3 +484,70 @@ it.each([
     clearAllBusinessAttempts();
   },
 );
+describe("T031 CallKit requests", () => {
+  function signedIn() {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    return c;
+  }
+  it("answers 403/404 in place: an older server, an unbound device or another company's call", async () => {
+    const c = signedIn();
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response("{}", { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ call: { id: "call_1" } }))));
+    await expect(c.requestCallKit("/devices/dev_1/voip", "PUT", { token: "a" })).rejects.toMatchObject({ status: 404 });
+    await expect(c.requestCallKit("/companies/other/calls/call_1")).rejects.toMatchObject({ status: 403, code: "forbidden" });
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    expect(c.generation).toBe(0);
+    await expect(c.requestCallKit("/companies/other/calls/call_1")).resolves.toEqual({ call: { id: "call_1" } });
+  });
+  it("still ends the session on 401", async () => {
+    const c = signedIn();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 401 })));
+    await expect(c.requestCallKit("/companies/co/calls/call_1/answer", "POST", {})).rejects.toMatchObject({ status: 401 });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(401);
+    expect(c.token).toBe("");
+  });
+  it("survives the app leaving the foreground (CallKit UI) but not sign-out", async () => {
+    const c = signedIn();
+    const pending: Array<(r: Response) => void> = [];
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      pending.push(resolve);
+      init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+    })));
+    const answer = c.requestCallKit<{ ok: boolean }>("/companies/co/calls/call_1/answer", "POST", { deviceId: "dev" });
+    const ordinary = c.request("/companies/co/conversations");
+    c.clearGeneration();
+    await expect(ordinary).rejects.toBeDefined();
+    pending[0](new Response(JSON.stringify({ ok: true })));
+    await expect(answer).resolves.toEqual({ ok: true });
+    const late = c.requestCallKit("/companies/co/calls/call_1/token", "POST", {});
+    c.forgetToken();
+    await expect(late).rejects.toMatchObject({ status: 0, code: "cancelled" });
+  });
+  it("reports a lost or timed-out request as unknown (status 0)", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = signedIn();
+      vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      })));
+      const answer = c.requestCallKit("/companies/co/calls/call_1/answer", "POST", {});
+      const check = expect(answer).rejects.toMatchObject({ status: 0, code: "cancelled" });
+      await vi.advanceTimersByTimeAsync(20000);
+      await check;
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Network request failed")));
+      await expect(c.requestCallKit("/companies/co/calls/call_1")).rejects.toMatchObject({ status: 0, code: "network" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("only allows CallKit paths", async () => {
+    const c = signedIn();
+    await expect(c.requestCallKit("/companies/co/conversations")).rejects.toThrow("Choose a CallKit path.");
+    await expect(c.requestCallKit("/devices/../voip")).rejects.toThrow("Choose a CallKit path.");
+  });
+});

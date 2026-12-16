@@ -147,9 +147,10 @@ export async function requestCallPermissions(kind: string) {
     );
 }
 
-function stopNativeCall() {
-  // T031: CallKit deactivates the audio session of a CallKit call itself.
-  if (!iosCallKitOwnsAudio()) void AudioSession.stopAudioSession().catch(() => {});
+function stopNativeCall(callId?: string) {
+  // T031: CallKit deactivates the audio session of a call it answered itself;
+  // every other call (and a start the server refused) stops it here.
+  if (!iosCallKitOwnsAudio(callId)) void AudioSession.stopAudioSession().catch(() => {});
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
@@ -505,7 +506,7 @@ export function ActiveCall() {
   failedRef.current = !!mediaState.failure;
   const activeID = w.call?.call.id;
   useEffect(() => {
-    if (activeID) return stopNativeCall;
+    if (activeID) return () => stopNativeCall(activeID);
   }, [activeID]);
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // T031: a call answered through CallKit carries its own company.

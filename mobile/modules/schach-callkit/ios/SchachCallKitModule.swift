@@ -75,8 +75,8 @@ public class SchachCallKitModule: Module {
       SchachCallKitController.shared.setMuted(callId, muted: muted)
     }
 
-    Function("managesAudio") { () -> Bool in
-      SchachCallKitController.shared.managesAudio
+    Function("refreshVoIP") {
+      SchachCallKitController.shared.refreshVoIP()
     }
 
     Function("signOut") {

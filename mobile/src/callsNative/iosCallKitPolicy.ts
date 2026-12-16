@@ -123,6 +123,28 @@ export function decideFromError(error: unknown): Revalidation {
   return { action: "retry" };
 }
 
+/**
+ * The request's effect on the server is unknown: it was cancelled, timed out
+ * or lost the network (client.requestCallKit rejects those with status 0).
+ */
+export function outcomeUnknown(error: unknown) {
+  const { status } = errorFacts(error);
+  return status === 0;
+}
+
+/**
+ * The reservation this device holds for the call, from T028's call view, or
+ * "" when it holds none. Used when an /answer was sent but its answer was
+ * lost: the device continues only if its reservation is in place.
+ */
+export function reservationHeld(view: CallView, deviceId: string) {
+  const phase = phaseOf(view.call);
+  if (["ended", "cancelled", "failed", "missed", "declined"].includes(phase)) return "";
+  const self = (view.participants ?? []).find((p) => "deviceId" in p);
+  if (!self || self.deviceId !== deviceId || !ANSWERED.includes(String(self.state ?? ""))) return "";
+  return typeof self.reservationId === "string" && self.reservationId ? self.reservationId : "reserved";
+}
+
 /** Why T028's answer reservation was refused, as a CallKit end reason. */
 export function answerFailureReason(error: unknown): CxEndedReason {
   const { code, status } = errorFacts(error);

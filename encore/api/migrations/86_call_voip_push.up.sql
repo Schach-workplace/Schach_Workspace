@@ -5,6 +5,10 @@
 -- belongs to; revoking that session (sign-out, role change, departure,
 -- device revocation) deletes it. A token belongs to one registration: a
 -- rotated or reinstalled token retires every other row holding it.
+-- status: 'active' rings through CallKit and supersedes the device's ordinary
+-- call alert; 'suspect' after one APNs BadDeviceToken (still rung, ordinary
+-- alert kept); 'retired' after APNs Unregistered/410 or a second consecutive
+-- BadDeviceToken (never rung; registering the same token again answers 410).
 -- communication_call_voip_pushes records one ring per call and device and the
 -- optional cancel that stops it (answered or declined on another device,
 -- caller cancelled, access lost). Fixed outcome classes only; no content.
@@ -15,6 +19,8 @@ CREATE TABLE communication_voip_tokens (
  session_hash varchar(64) NOT NULL,
  token varchar(64) NOT NULL CHECK (token ~ '^[0-9a-f]{64}$'),
  environment varchar(12) NOT NULL CHECK (environment IN ('sandbox','production')),
+ status varchar(12) NOT NULL DEFAULT 'active' CHECK (status IN ('active','suspect','retired')),
+ bad_token_count integer NOT NULL DEFAULT 0 CHECK (bad_token_count BETWEEN 0 AND 10),
  created_at timestamptz NOT NULL,
  updated_at timestamptz NOT NULL
 );

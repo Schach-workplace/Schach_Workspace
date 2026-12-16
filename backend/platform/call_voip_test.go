@@ -26,16 +26,35 @@ import (
 	"time"
 )
 
-// fakeVoIP records VoIP pushes per device; fail maps a device to an error.
+// fakeVoIP records VoIP pushes per device; fail maps a device (or
+// "device:environment") to an error; environments lists the APNs
+// environments it can reach (none: no retry in the other environment).
 type fakeVoIP struct {
-	mu   sync.Mutex
-	sent map[string][]VoIPPush
-	fail map[string]error
+	mu           sync.Mutex
+	sent         map[string][]VoIPPush
+	fail         map[string]error
+	environments []string
+	attempts     []string
+}
+
+func (f *fakeVoIP) HasVoIPEnvironment(environment string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, env := range f.environments {
+		if env == environment {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *fakeVoIP) SendVoIP(_ context.Context, token CommunicationVoIPToken, push VoIPPush) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.attempts = append(f.attempts, token.DeviceID+":"+token.Environment)
+	if e := f.fail[token.DeviceID+":"+token.Environment]; e != nil {
+		return e
+	}
 	if e := f.fail[token.DeviceID]; e != nil {
 		return e
 	}
@@ -83,6 +102,29 @@ func (f *voipFixture) run(t *testing.T, now time.Time) {
 	if _, e := f.s.RunCallVoIPPush(t.Context(), now); e != nil {
 		t.Fatal(e)
 	}
+}
+
+func (f *voipFixture) tokenRow(t *testing.T) CommunicationVoIPToken {
+	t.Helper()
+	var tok CommunicationVoIPToken
+	if e := f.s.db.First(&tok, "device_id=?", f.ios).Error; e != nil {
+		t.Fatal(e)
+	}
+	return tok
+}
+
+// ringsThroughVoIP: the iPhone's ordinary call alert is superseded.
+func (f *voipFixture) ringsThroughVoIP(t *testing.T) bool {
+	t.Helper()
+	var device CommunicationDevice
+	if e := f.s.db.First(&device, "id=?", f.ios).Error; e != nil {
+		t.Fatal(e)
+	}
+	ok, e := f.s.voipRingsDevice(f.s.db, device)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return ok
 }
 
 func (f *voipFixture) row(t *testing.T) CommunicationCallVoIPPush {
@@ -176,6 +218,42 @@ func TestVoIPTokenRegistrationLifecycle(t *testing.T) {
 	financeOK(t, s, "POST", "/api/devices/"+phone+"/revoke", map[string]any{}, third)
 	if count("device_id=?", phone) != 0 {
 		t.Fatal("device revocation kept the VoIP token")
+	}
+}
+
+// Two registrations of one phone (account switch) sending the same token at
+// once race on the unique token index: never a server error, one holder.
+func TestVoIPConcurrentSameTokenRegistration(t *testing.T) {
+	s, _, _, _, _, mc := conversationFixture(t)
+	s.opts.VoIPSender = &fakeVoIP{}
+	other := login(t, s, "member@example.com")
+	a := financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "ios", "name": "A"}, mc)["id"].(string)
+	b := financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "ios", "name": "B"}, other)["id"].(string)
+	body := map[string]any{"token": voipToken("9a"), "environment": "production"}
+	for round := 0; round < 5; round++ {
+		var wg sync.WaitGroup
+		statuses := make([]int, 2)
+		for i, target := range []struct {
+			device string
+			cookie *http.Cookie
+		}{{a, mc}, {b, other}} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				statuses[i], _, _ = req(t, s, "PUT", "/api/devices/"+target.device+"/voip", body, target.cookie)
+			}()
+		}
+		wg.Wait()
+		for _, st := range statuses {
+			if st != 200 && st != 409 {
+				t.Fatalf("concurrent registration answered %v", statuses)
+			}
+		}
+		var n int64
+		s.db.Model(&CommunicationVoIPToken{}).Where("token=?", voipToken("9a")).Count(&n)
+		if n != 1 {
+			t.Fatalf("token held by %d registrations", n)
+		}
 	}
 }
 
@@ -404,10 +482,82 @@ func TestVoIPProviderFailures(t *testing.T) {
 		f := newVoIPFixture(t, "dm")
 		f.voip.fail = map[string]error{f.ios: ErrPushDeviceGone}
 		f.run(t, time.Now())
-		var n int64
-		f.s.db.Model(&CommunicationVoIPToken{}).Where("device_id=?", f.ios).Count(&n)
-		if n != 0 || f.row(t).RingOutcome != voipOutcomeGone {
-			t.Fatalf("gone token kept %d %+v", n, f.row(t))
+		if tok := f.tokenRow(t); tok.Status != voipTokenRetired || f.row(t).RingOutcome != voipOutcomeGone {
+			t.Fatalf("unregistered token not retired %+v %+v", tok, f.row(t))
+		}
+		if f.ringsThroughVoIP(t) {
+			t.Fatal("retired token still supersedes the ordinary call alert")
+		}
+		// The dead token cannot be registered again; the app asks PushKit for
+		// its current token, which registers normally.
+		if st, b, _ := req(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "production"}, f.iosC); st != 410 || errorCode(b) != "voip_token_retired" {
+			t.Fatalf("retired token re-registered: %d %v", st, b)
+		}
+		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": voipToken("ef"), "environment": "production"}, f.iosC)
+		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.Token != voipToken("ef") || !f.ringsThroughVoIP(t) {
+			t.Fatalf("new token not active %+v", tok)
+		}
+	})
+	t.Run("bad_device_token_suspect_then_retired", func(t *testing.T) {
+		f := newVoIPFixture(t, "dm")
+		f.voip.fail = map[string]error{f.ios: ErrVoIPBadDeviceToken}
+		f.run(t, time.Now())
+		// First BadDeviceToken: kept, suspect, and the device's ordinary call
+		// alert is no longer superseded.
+		if tok := f.tokenRow(t); tok.Status != voipTokenSuspect || tok.BadTokenCount != 1 || f.row(t).RingOutcome != voipOutcomeFailed {
+			t.Fatalf("first BadDeviceToken %+v %+v", tok, f.row(t))
+		}
+		if f.ringsThroughVoIP(t) {
+			t.Fatal("suspect token still supersedes the ordinary call alert")
+		}
+		// Re-registering the same token does not wash the mark out.
+		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "production"}, f.iosC)
+		if f.tokenRow(t).Status != voipTokenSuspect {
+			t.Fatal("re-registration cleared the suspect mark")
+		}
+		// The next push: still rung (suspect), a second consecutive
+		// BadDeviceToken retires it.
+		f.s.db.Where("device_id=?", f.ios).Delete(&CommunicationCallVoIPPush{})
+		f.run(t, time.Now())
+		if tok := f.tokenRow(t); tok.Status != voipTokenRetired || f.row(t).RingOutcome != voipOutcomeGone {
+			t.Fatalf("second BadDeviceToken %+v %+v", tok, f.row(t))
+		}
+		if n := len(f.voip.attempts); n != 2 {
+			t.Fatalf("attempts %v", f.voip.attempts)
+		}
+	})
+	t.Run("success_clears_suspect", func(t *testing.T) {
+		f := newVoIPFixture(t, "dm")
+		f.voip.fail = map[string]error{f.ios: ErrVoIPBadDeviceToken}
+		f.run(t, time.Now())
+		f.voip.fail = nil
+		f.s.db.Where("device_id=?", f.ios).Delete(&CommunicationCallVoIPPush{})
+		f.run(t, time.Now())
+		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.BadTokenCount != 0 || f.row(t).RingOutcome != voipOutcomeAccepted || !f.ringsThroughVoIP(t) {
+			t.Fatalf("success did not clear the mark %+v %+v", tok, f.row(t))
+		}
+	})
+	t.Run("bad_device_token_retries_other_environment", func(t *testing.T) {
+		f := newVoIPFixture(t, "dm")
+		f.voip.environments = []string{"sandbox", "production"}
+		// A development build registered as production: only sandbox works.
+		f.voip.fail = map[string]error{f.ios + ":production": ErrVoIPBadDeviceToken}
+		f.run(t, time.Now())
+		tok := f.tokenRow(t)
+		if f.row(t).RingOutcome != voipOutcomeAccepted || tok.Environment != "sandbox" || tok.Status != voipTokenActive {
+			t.Fatalf("other environment not used %+v %+v", tok, f.row(t))
+		}
+		if strings.Join(f.voip.attempts, ",") != f.ios+":production,"+f.ios+":sandbox" || len(f.voip.pushes(f.ios)) != 1 {
+			t.Fatalf("attempts %v", f.voip.attempts)
+		}
+	})
+	t.Run("bad_device_token_in_both_environments", func(t *testing.T) {
+		f := newVoIPFixture(t, "dm")
+		f.voip.environments = []string{"sandbox", "production"}
+		f.voip.fail = map[string]error{f.ios: ErrVoIPBadDeviceToken}
+		f.run(t, time.Now())
+		if tok := f.tokenRow(t); tok.Status != voipTokenSuspect || tok.Environment != "production" || len(f.voip.attempts) != 2 {
+			t.Fatalf("both environments %+v %v", tok, f.voip.attempts)
 		}
 	})
 	t.Run("expired_before_send", func(t *testing.T) {
@@ -541,13 +691,22 @@ func TestAPNSVoIPSender(t *testing.T) {
 		want   error
 	}{
 		{410, `{"reason":"Unregistered"}`, ErrPushDeviceGone},
-		{400, `{"reason":"BadDeviceToken"}`, ErrPushDeviceGone},
-		{400, `{"reason":"DeviceTokenNotForTopic"}`, ErrPushDeviceGone},
+		{410, `{}`, ErrPushDeviceGone},
+		{400, `{"reason":"BadDeviceToken"}`, ErrVoIPBadDeviceToken},
+		{400, `{"reason":"DeviceTokenNotForTopic"}`, nil},
 	} {
 		status, reply = c.status, c.reply
-		if e := sender.SendVoIP(t.Context(), token, push); !errors.Is(e, c.want) {
+		e := sender.SendVoIP(t.Context(), token, push)
+		if c.want != nil && !errors.Is(e, c.want) {
 			t.Fatalf("%d %s: %v", c.status, c.reply, e)
 		}
+		// Server-side problems are never held against the token.
+		if c.want == nil && (e == nil || errors.Is(e, ErrPushDeviceGone) || errors.Is(e, ErrVoIPBadDeviceToken)) {
+			t.Fatalf("%d %s: %v", c.status, c.reply, e)
+		}
+	}
+	if !sender.HasVoIPEnvironment("sandbox") || !sender.HasVoIPEnvironment("production") || sender.HasVoIPEnvironment("other") {
+		t.Fatal("environments")
 	}
 	status, reply = 403, `{"reason":"ExpiredProviderToken"}`
 	if e := sender.SendVoIP(t.Context(), token, push); e == nil || errors.Is(e, ErrPushDeviceGone) {
@@ -649,6 +808,9 @@ func TestCallVoIPMigration86DownUp(t *testing.T) {
 	}
 	if e := f.s.db.Exec("INSERT INTO communication_voip_tokens(device_id,user_id,session_hash,token,environment,created_at,updated_at) VALUES(?,?,'h','NOT-HEX','production',now(),now())", f.ios, f.member).Error; e == nil {
 		t.Fatal("malformed VoIP token accepted")
+	}
+	if e := f.s.db.Exec("INSERT INTO communication_voip_tokens(device_id,user_id,session_hash,token,environment,status,created_at,updated_at) VALUES(?,?,'h',?,'production','lost',now(),now())", f.ios, f.member, voipToken("77")).Error; e == nil {
+		t.Fatal("unknown VoIP token status accepted")
 	}
 	if e := f.s.db.Exec("INSERT INTO communication_call_voip_pushes(call_id,device_id,company_id,user_id,expires_at,ring_outcome,created_at) VALUES(?,?,?,?,now(),'sent',now())", f.call, f.ios, f.cid, f.member).Error; e == nil {
 		t.Fatal("unknown ring outcome accepted")

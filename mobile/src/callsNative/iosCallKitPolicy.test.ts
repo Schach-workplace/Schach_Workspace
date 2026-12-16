@@ -116,3 +116,25 @@ describe("cancel pushes and answer failures", () => {
     expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workspace to answer calls.");
   });
 });
+
+describe("fix round 1: unknown answer outcome", () => {
+  it("treats only status 0 (cancelled, timed out, network) as unknown", async () => {
+    const { outcomeUnknown } = await import("./iosCallKitPolicy");
+    expect(outcomeUnknown({ status: 0, code: "cancelled" })).toBe(true);
+    expect(outcomeUnknown(new TypeError("Network request failed"))).toBe(true);
+    expect(outcomeUnknown({ status: 409, code: "answered_elsewhere" })).toBe(false);
+    expect(outcomeUnknown({ status: 410 })).toBe(false);
+  });
+  it("finds this device's reservation only while the call is live", async () => {
+    const { reservationHeld } = await import("./iosCallKitPolicy");
+    const view = (phase: string, state: string, deviceId: string) => ({
+      call: { id: "c", phase },
+      participants: [{ userId: "alice", state: "media_active" }, { userId: "bob", state, deviceId, reservationId: "rsv_1" }],
+    });
+    expect(reservationHeld(view("connecting", "accepted", "dev"), "dev")).toBe("rsv_1");
+    expect(reservationHeld(view("active", "media_active", "dev"), "dev")).toBe("rsv_1");
+    expect(reservationHeld(view("connecting", "accepted", "web"), "dev")).toBe("");
+    expect(reservationHeld(view("ringing", "invited", ""), "dev")).toBe("");
+    expect(reservationHeld(view("ended", "left", "dev"), "dev")).toBe("");
+  });
+});

@@ -45,6 +45,10 @@ No Android code was touched (T030 owns it). There is no shared `callsNative/inde
 - `PUT /api/devices/{device}/voip` `{token, environment}`: 64 hex characters (lowercased), environment `sandbox` or `production`, else 422. The device must belong to the caller, be bound to the caller's session, be active and be `ios`. Answers 503 `voip_unavailable` when the server has no VoIP sender, so the app keeps its in-app ringing.
 - The same token registered on another device row is retired (reinstall or account switch on the same phone). A rotated token replaces the device's row (one row per device).
 - `DELETE /api/devices/{device}/voip`: idempotent. The app calls it when PushKit invalidates the token.
+- **Token state** (`status`, fix round 1): `active` rings through CallKit and supersedes the device's ordinary call alert. One APNs `BadDeviceToken` makes it `suspect`: it keeps its row, is still rung, and its device gets the ordinary call alert again. A later successful push makes it `active` again; a second consecutive `BadDeviceToken` retires it. APNs `Unregistered` (410) retires it at once. A `retired` row is never rung, and registering the same token again answers 410 `voip_token_retired`; the app then asks PushKit for its current token (`refreshVoIP`). `DeviceTokenNotForTopic` and other errors are server-side or transient: retried, never held against the token.
+- **Environment**: the app reads `aps-environment` from the embedded provisioning profile (development and ad-hoc builds carry one; App Store and TestFlight builds have none and use `production`; an unreadable profile falls back to the build configuration, Debug = `sandbox`). On `BadDeviceToken` the server retries once in the other environment when its sender can reach it, and stores the environment that worked.
+- **Concurrent registration** of one token from two registrations (account switch on one phone) races on the unique token index: the server retries once, then answers 409, never 500.
+- **Client handling**: 404 (an older server without the route, or a device not bound to this session) stops registration for the rest of the session with no scope reset; 410 clears the registration memo and refreshes the PushKit token; 503 keeps the in-app ringing. A new sign-in clears the memo and the "unsupported" verdict.
 - VoIP tokens are stored apart from regular APNs tokens (`communication_voip_tokens`), with the session hash of the registering session.
 - **Sign-out and revocation:** `revokeSessionCapabilitiesLocked` deletes the VoIP tokens of every revoked session (logout, role change, company departure, suspension, device revoke). On the phone, the scope reset `ios_callkit` (reason `logout`) ends every CallKit call, sets `desiredPushTypes = []`, drops the registry and clears the token. A company switch or a hard denial keeps ringing invitations: each is revalidated with the server.
 - Rows are also checked at send time: a token whose session is gone or whose device is inactive is never used.
@@ -68,17 +72,18 @@ The worker `call voip push` (every second, with the other communication jobs) qu
 
 | Situation | `ring_outcome` | Ordinary call alert |
 |---|---|---|
-| Delivered to APNs | `accepted` | superseded for this device |
+| Delivered to APNs | `accepted` | superseded for this device (decided independently of the ring: see below) |
 | Workspace DND active | `suppressed_dnd` | suppressed by T026 as before |
 | Device quiet or conversation muted | `quiet` | as T026 decides |
 | Notification level policy says no | `suppressed_policy` | as T026 decides |
 | Left, removed, banned, signed out, announcement member (only moderators start calls there) | no row or `denied` | none |
-| APNs 410 / BadDeviceToken / Unregistered / DeviceTokenNotForTopic | `gone`, token deleted | already superseded (see gaps) |
+| APNs 410 / Unregistered | `gone`, token `retired` | sent again from the next call (may already be superseded for this one, see gaps) |
+| APNs BadDeviceToken (after the other-environment retry) | `failed`, token `suspect`; a second consecutive one: `gone`, token `retired` | sent again from the next call |
 | APNs expired / ring over | `expired` | — |
 | Transient error | retried, at most 3 attempts, then `failed` | — |
 | Server without VoIP sender | no rows | sent as before (older behaviour) |
 
-An iOS device with a VoIP token never gets a second, ordinary call alert for the same call (`authorizeCommunicationPush` finishes it as `superseded`), so a call never rings twice. Older builds without a VoIP token keep their existing ringing (additive, backward compatible).
+The ordinary call alert is superseded (`authorizeCommunicationPush` finishes it as `superseded`) whenever the device holds an **active** VoIP token of its current session and the server can send VoIP pushes, whatever the VoIP ring's own outcome for that call (DND, quiet, policy or a provider failure included: those rules apply to the ordinary alert in the same way). So a call never rings twice on one device. A `suspect` or `retired` token, or a server without VoIP credentials, keeps the ordinary alert. Older builds without a VoIP token keep their existing ringing (additive, backward compatible).
 
 ### Cancel pushes
 
@@ -86,7 +91,7 @@ After a ring was accepted and before the ring expires, the worker sends one `can
 
 ## Report then revalidate (T031.02)
 
-- Native: `pushRegistry(_:didReceiveIncomingPushWith:)` reports the call to `CXProvider` before calling the completion handler, every time. Duplicate pushes (push and poll racing) report the tracked UUID again; CallKit's "already exists" answer counts as reported. A ring already past its expiry is reported and ended as unanswered. A cancel for a ringing call ends it with the server's reason; a cancel for an unknown call is reported and ended; a cancel for the call the device answered is ignored.
+- Native: `pushRegistry(_:didReceiveIncomingPushWith:)` reports the call to `CXProvider` before calling the completion handler, every time. Duplicate pushes (push and poll racing) report the tracked UUID again; CallKit's "already exists" answer counts as reported. That iOS accepts this re-report as satisfying the PushKit rule (no app termination) is to be confirmed in the lab (6.11). A ring already past its expiry is reported and ended as unanswered. A cancel for a ringing call ends it with the server's reason; a cancel for an unknown call is reported and ended; a cancel for the call the device answered is ignored.
 - Events that arrive before JavaScript runs (cold launch from a push) are queued natively (at most 64) and drained after the coordinator subscribed to every event.
 - JavaScript (`IosCallKitCoordinator`) revalidates with `GET /api/companies/{company}/calls/{call}` at once and every 4 s while ringing. `decideFromCallView` maps T028 state to an end reason:
 
@@ -105,12 +110,28 @@ After a ring was accepted and before the ring expires, the worker sends one `can
 
 Order, following the T029 review (prejoin before `/answer`):
 
-1. CallKit `CXAnswerCallAction`: the native side configures `AVAudioSession` (play and record, voice or video chat, Bluetooth) with WebRTC in manual audio mode and holds the action (20 s timeout).
+1. CallKit `CXAnswerCallAction`: the native side configures the `AVAudioSession` category (play and record, voice or video chat, Bluetooth; never activates it) and holds the action (20 s timeout). JavaScript sets WebRTC's audio engine availability to none (below).
 2. JS prejoin (`T029` native prejoin: microphone permission, camera for video, network). Blocked → `action.fail()`, CallKit ends as failed, the reservation is **not** taken, the person's other devices keep ringing, Workspace shows why.
-3. `POST /answer` (T028 reservation, exactly one device wins). 409 `answered_elsewhere` → ends as `answeredElsewhere`; 410 / `call_ended` / `call_expired` → ends, never joins and never mints a token.
-4. `action.fulfill()`. CallKit activates the audio session; `didActivate` hands it to WebRTC (`LKRTCAudioSession.audioSessionDidActivate`, `isAudioEnabled = true`).
-5. `POST /token` and LiveKit join through the existing `setCall` path. LiveKit's own `AudioSession.startAudioSession` is not called for CallKit calls (`iosCallKitOwnsAudio`), and `stopAudioSession` is skipped when CallKit owns it.
-6. Join failure → `reportEnded(failed)` and a message.
+3. `POST /answer` (T028 reservation, exactly one device wins; body `{deviceId, lifecycleReports: true}`). 409 `answered_elsewhere` → ends as `answeredElsewhere`; 410 / `call_ended` / `call_expired` → ends, never joins and never mints a token. An answer whose reply was lost (cancelled, timed out, network: status 0) is **unknown**, not failed: the app re-reads `GET /calls/{call}` and continues only if this device holds the reservation.
+4. If the person hung up, or the native 20 s answer timeout ended the call, while `/answer` was in flight, the reservation is given back at once (`POST /participant` `left`/`user_left`), so the caller and the person's other devices do not wait for T028's 30 s takeover.
+5. `action.fulfill()`. CallKit activates the audio session (see "Audio session").
+6. `POST /token` (`lifecycleReports: true`) and LiveKit join through the existing `setCall` path. LiveKit's `AudioSession.startAudioSession` is not called for CallKit calls, and `stopAudioSession` is skipped for a call CallKit answered (`iosCallKitOwnsAudio(callId)`); every other call, and a start or join the server refused (for example 503), stops it as before.
+7. Join failure → `reportEnded(failed)`, the reservation is released, and a message.
+
+All CallKit requests (call state, answer, decline, release, join token, VoIP registration) go through `client.requestCallKit`: a 403/404 is answered in place and never resets the app's scope (an older server, an unbound device, or a call in another company than the selected one), and they run in their own abort scope. CallKit's screens move the app out of "active", and `Workspace` aborts every ordinary request then (`clearGeneration`); CallKit requests survive that and end only on sign-out, an account change or their own 20 s timeout. A 401 still ends the session.
+
+### Audio session
+
+`@livekit/react-native-webrtc` 144 creates its peer connection factory with the **AVAudioEngine** audio device module (`WebRTCModule.m`: `LKRTCAudioDeviceModuleTypeAudioEngine`). Its engine is gated by engine availability (`AudioDeviceModule.setEngineAvailability`, `WebRTCModule+RTCAudioDeviceModule.m`), not by `LKRTCAudioSession.useManualAudio`/`isAudioEnabled`, which drive only the legacy VoiceProcessingIO module (the first version used those; fix round 1 removed them). With `registerGlobals()` the engine configures and activates the session natively when it enables (`AudioDeviceModuleObserver willEnableEngine`, automatic session configuration). The handoff is:
+
+| Moment | Native (Swift) | JavaScript (`IosCallKitCoordinator` → `AudioDeviceModule`) |
+|---|---|---|
+| CallKit answer action | set the category only | `setEngineAvailability(none)`: the engine cannot start, so it cannot activate the session before CallKit does |
+| `provider(_:didActivate:)` | `LKRTCAudioSession.audioSessionDidActivate` (what `RTCAudioSession.audioSessionDidActivate` does; LiveKit's README asks for it with CallKit) | `setEngineAvailability(default)`: the engine starts on the session CallKit activated |
+| `provider(_:didDeactivate:)` | `LKRTCAudioSession.audioSessionDidDeactivate` | `none` while a CallKit-answered call is still live (an interruption), else `default` |
+| Answer failed or call ended | — | `default` once no CallKit-answered call is left |
+
+If the native module was built without `LiveKitWebRTC`, the events say `handledNatively: false` and JavaScript calls `RTCAudioSession.audioSessionDidActivate/Deactivate` itself. Calls the app started or joined itself are registered with CallKit after the server accepted them and keep the engine available (their audio was already running). None of this has run on a device (lab 6.1, 6.12).
 
 End and mute:
 
@@ -128,6 +149,10 @@ The session token is now saved with `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY` (`clie
 - iOS Focus is applied by iOS to CallKit calls, not by the app: with Focus on, the call is still reported (required), and iOS silences it unless the Focus allows calls from everyone or allows the app. Calls use a generic handle, so contact-based Focus rules and "Silence unknown callers" treat them as unknown callers. This needs confirming on devices (lab 6.6).
 - CallKit is not permitted in apps distributed in the China mainland storefront. This build has no storefront check (see concerns).
 
+### Microphone permission while locked
+
+If the microphone permission was never granted, the prejoin check after a lock-screen answer needs the system prompt, which cannot appear while the phone is locked. The answer action then waits until the native 20 s timeout fails it (CallKit ends the call as failed, no reservation is taken, the person's other devices keep ringing). The person sees the reason in the app later. Documented, not changed; to observe in the lab (6.13).
+
 ## Tests
 
 Backend (`backend/platform/call_voip_test.go`, fake APNs, SQLite and PostgreSQL):
@@ -136,7 +161,8 @@ Backend (`backend/platform/call_voip_test.go`, fake APNs, SQLite and PostgreSQL)
 - `TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload`: exact payload keys, no content, ordinary alert superseded only for the VoIP device (Android and web keep theirs), caller excluded.
 - `TestVoIPRingFollowsPolicy`: DND, muted room, quiet device, removed from room, answered on web first, signed out, announcement member.
 - `TestVoIPCancelStopsRingingOnlyWhereNeeded`: answered elsewhere, answered here (skipped), answered here then left, caller cancelled, declined on web (group and direct), removed while ringing, still ringing (no cancel), ring expired.
-- `TestVoIPProviderFailures`: gone (token deleted), expired, transient → failed after 3 attempts, unconfigured server keeps the ordinary alert.
+- `TestVoIPProviderFailures`: Unregistered retires the token (kept, never rung, ordinary alert back, re-registering it answers 410, a new token registers); BadDeviceToken makes it suspect (ordinary alert back, re-registration keeps the mark), a second consecutive one retires it; a success clears the mark; the other environment is tried once and stored when it works; both environments bad → suspect; expired; transient → failed after 3 attempts; unconfigured server keeps the ordinary alert.
+- `TestVoIPConcurrentSameTokenRegistration`: two registrations sending one token at once never get a 5xx and leave one holder.
 - `TestAPNSVoIPSender`: headers, path, ES256 JWT verified with the public key, token caching and reset, sandbox host, error mapping.
 - `TestVoIPFromEnvironmentFailsClosed`: unset/false → off; true with anything missing → error; other values → error.
 - `TestCallVoIPMigration86DownUp`: mirror check, and on PostgreSQL down/up and CHECK constraints.
@@ -145,7 +171,10 @@ Backend (`backend/platform/call_voip_test.go`, fake APNs, SQLite and PostgreSQL)
 Mobile (vitest, fake native module):
 
 - `iosCallKitPolicy.test.ts`: invitation parsing, every revalidation outcome, error mapping, answer failure reasons and messages.
-- `iosCallKitCoordinator.test.ts`: subscribe-then-drain on cold launch; end reasons from revalidation; retry; signed out; expiry; cancel push; answer order (prejoin → reserve → fulfill → join); blocked prejoin takes no reservation; lost race; late answer never joins; join failure; revalidation racing an answer; decline vs expiry; CallKit End and app Leave; outgoing calls; mute both ways without loops; audio handoff fallback; polled rings deduped; VoIP registration, rotation, 503, invalidation; sign-out vs company switch.
+- `iosCallKitCoordinator.test.ts`: subscribe-then-drain on cold launch; end reasons from revalidation; retry; signed out; expiry; cancel push; answer order (prejoin → reserve → fulfill → join); blocked prejoin takes no reservation; lost race; late answer never joins; join failure; revalidation racing an answer; decline vs expiry; CallKit End and app Leave; outgoing calls; mute both ways without loops; audio handoff fallback; polled rings deduped; VoIP registration, rotation, 503, invalidation; sign-out vs company switch. Fix round 1: an answer with a lost reply continues only when the reservation is ours; a hang-up during `/answer` releases the reservation; a failed join releases it; engine availability held from answer to activation, held again on interruption, restored after the call or a failed answer; app-started calls never CallKit-owned; 404 stops registration for the session (a new sign-in resumes); 410 refreshes the PushKit token.
+- `IosCallKitHost.test.ts`: every CallKit request goes through `requestCallKit` (never the ordinary scope), answer and token bodies carry `lifecycleReports: true`, the join keeps the call's company, the prejoin adapter.
+- `client.test.ts` (T031 CallKit requests): 403/404 answered in place without a scope reset, 401 still ends the session, the AppState abort (`clearGeneration`) spares CallKit requests while sign-out cancels them, timeout and network as status 0, path allowlist.
+- `Calls.test.tsx`: a refused join stops LiveKit's audio session even while CallKit owns another call.
 - `IosCallKitRoomBridge.test.ts`: event names match `livekit-client`, mute and media bridged, cleanup.
 - `withCallKitPlugin.test.ts`: background mode and entitlement helpers, plugin registered.
 - `scope.test.ts`: `ios_callkit` probe (kept on company switch and denial, cleared on every other reason).
@@ -176,13 +205,13 @@ All of these need a provisioned build and real iPhones, and were **not** run. Pr
 - QA-031-01: answer a real VoIP call on a locked iPhone, remote audio and CallKit state matching (lab 6.1).
 - QA-031-02: cancelled before a late push, answered or declined elsewhere, no ghost join, signed out (lab 6.2 to 6.4, 6.7).
 - E012 and E013 iPhone legs (lab 6.10).
+- Fix round 1 items: environment from the provisioning profile and the other-environment retry (lab 6.10a), duplicate-UUID re-report not counted as a PushKit violation (6.11), the AVAudioEngine handoff through engine availability (6.12), the microphone prompt while locked ending at the 20 s timeout (6.13).
 - Push-to-ring latency and cold-launch timing.
 
 ## Known gaps and follow-ups
 
-- If APNs answers `gone` for the VoIP token, that call's ordinary alert was already superseded for the device; the next call uses the ordinary alert (the token row is gone). The in-app poll still finds the call when the app is open.
+- If APNs answers `Unregistered` or a first `BadDeviceToken` for the VoIP token, that call's ordinary alert may already have been superseded for the device (both workers run every second, independently); from the next call the ordinary alert is sent. The in-app poll still finds the call when the app is open.
 - The first call after upgrading, on a phone that stayed locked since the upgrade, can fail to answer: the old keychain item is not readable while locked. One unlocked start fixes it.
-- A join that fails after the reservation leaves the reservation to T028's 30 s takeover window.
 - No storefront check for the China mainland, where CallKit is not allowed.
 - Registration is not written to the company audit log (like device registration); every ring and cancel has a per-row outcome in `communication_call_voip_pushes`, pruned after 24 h.
 - Migration number 86 is provisional; the controller renumbers at merge.

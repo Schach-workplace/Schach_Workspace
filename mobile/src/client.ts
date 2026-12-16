@@ -46,6 +46,10 @@ export class NativeApiError extends Error {
 }
 const key = "schach.session";
 const endpointKey = "schach.endpoint";
+/** T031: the only paths iOS CallKit requests may use. */
+const callKitPath =
+  /^\/(devices\/[A-Za-z0-9_-]{1,100}\/voip|companies\/[A-Za-z0-9_-]{1,100}\/calls\/[A-Za-z0-9_-]{1,100}(\/(answer|decline|token|participant))?)$/;
+export const callKitRequestMs = 20000;
 export class NativeClient {
   endpoint = "";
   token = "";
@@ -53,6 +57,7 @@ export class NativeClient {
   generation = 0;
   onPolicyChange: ((status: number) => void) | undefined;
   private requests = new Set<AbortController>();
+  private callKitRequests = new Set<AbortController>();
   private privateCancellations = new Set<() => void>();
   registerCancellation(cancel: () => void) {
     this.privateCancellations.add(cancel);
@@ -187,6 +192,8 @@ export class NativeClient {
   /** The server ended this session (revoked, expired or signed out
    * elsewhere): drop the stored token so it is not restored on next launch. */
   forgetToken() {
+    for (const request of this.callKitRequests) request.abort();
+    this.callKitRequests.clear();
     this.token = "";
     this.userId = "";
     this.vault = this.vault
@@ -227,6 +234,66 @@ export class NativeClient {
     if (!/^\/companies\/[^/?]+\/connect\/v2\/search\/(messages|rooms|people)(\?|$)/.test(path))
       throw Error("Choose a search path.");
     return this.send<T>(path, "GET", undefined, true);
+  }
+  /**
+   * T031: requests for iOS CallKit (VoIP registration, the call a push names,
+   * answer, decline, join token, releasing a reservation). They differ from
+   * ordinary requests in two ways:
+   * - 403 and 404 are answered in place and never reset the app's scope: an
+   *   older server without the VoIP route, a device not bound to this session
+   *   or a call in another company than the selected one says nothing about
+   *   the selected company's access. A 401 still ends the session.
+   * - CallKit's own screens move the app out of "active", which aborts every
+   *   ordinary request (clearGeneration). These run in their own abort scope,
+   *   ended only by sign-out or an account change, and time out on their own.
+   * A request that was cancelled, timed out or lost the network rejects with
+   * status 0: its effect on the server is unknown.
+   */
+  async requestCallKit<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+    if (!callKitPath.test(path)) throw Error("Choose a CallKit path.");
+    const { token, endpoint } = this;
+    if (!token) throw new NativeApiError(401, "unauthenticated", "Sign in to Workspace to answer calls.");
+    const abort = new AbortController();
+    this.callKitRequests.add(abort);
+    const timer = setTimeout(() => abort.abort(), callKitRequestMs);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(endpoint + "/api" + path, {
+          method,
+          signal: abort.signal,
+          headers: {
+            Accept: "application/json",
+            Authorization: "Bearer " + token,
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch {
+        if (abort.signal.aborted) throw new NativeApiError(0, "cancelled", "The request was cancelled.");
+        throw new NativeApiError(0, "network", companyNetworkMessage);
+      }
+      const value = await response.json().catch(() => ({}));
+      if (token !== this.token || endpoint !== this.endpoint)
+        throw new NativeApiError(0, "account_changed", "The account changed during call setup.");
+      if (abort.signal.aborted) throw new NativeApiError(0, "cancelled", "The request was cancelled.");
+      if (!response.ok) {
+        if (response.status === 401) {
+          this.forgetToken();
+          this.clearGeneration();
+          this.onPolicyChange?.(401);
+        }
+        throw new NativeApiError(
+          response.status,
+          value.error?.code ?? "",
+          value.error?.message ?? "The call is not available.",
+        );
+      }
+      return value as T;
+    } finally {
+      clearTimeout(timer);
+      this.callKitRequests.delete(abort);
+    }
   }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;

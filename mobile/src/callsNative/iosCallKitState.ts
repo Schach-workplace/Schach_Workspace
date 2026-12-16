@@ -57,13 +57,13 @@ export function activeIosCallKitCoordinator() {
   return active;
 }
 
-/** CallKit owns the audio session of the current call (LiveKit must not toggle it). */
-export function iosCallKitOwnsAudio() {
-  try {
-    return iosCallKitNative()?.managesAudio() ?? false;
-  } catch {
-    return false;
-  }
+/**
+ * CallKit owns the audio session of this call (answered through CallKit):
+ * LiveKit's AudioSession must not stop it. Any other call, and a call that
+ * failed before CallKit took it, is LiveKit's to stop.
+ */
+export function iosCallKitOwnsAudio(callId: string | undefined) {
+  return !!callId && (active?.ownsAudio(callId) ?? false);
 }
 
 /**
