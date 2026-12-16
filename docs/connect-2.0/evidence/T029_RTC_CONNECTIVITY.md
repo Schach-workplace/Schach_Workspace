@@ -90,6 +90,7 @@ Results (both runs: `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSo
 
 - SQLite: `--- PASS: TestRevocationMatrix (130.16s)`, 52 rows, **0 cells `UNEXPECTED`**; `call_stats` equals `call_join` in every row (19 allow, the rest deny, as for T028's call columns).
 - PostgreSQL 18 (disposable `t029-pg` on the private network `t029-net`, both removed afterwards): `--- PASS: TestRevocationMatrix (391.41s)`, 52 rows, **0 cells `UNEXPECTED`**.
+- Fix round 1 (HEAD `8947d81`, with the unlocked stats pre-check and the shared probe helper): SQLite `--- PASS: TestRevocationMatrix (226.68s)`, PostgreSQL 18 `--- PASS: TestRevocationMatrix (514.96s)`; both 52 rows, **0 cells `UNEXPECTED`**, `call_stats` equal to `call_join` in every row (19 allow).
 
 Relay credentials have no column of their own: they exist only inside a successful `call_join` answer (minted in the same transaction), and `TestRelayCredentialsRequireCallAccess` checks that an outsider and a removed member get 404 with no `rtc` block and no issuance audit.
 
@@ -102,11 +103,13 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 - Full suite at `e890442`: `go vet ./... && go test -short -count=1 -timeout 40m ./...`. Every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`).
 - New tests (`call_rtc_test.go`, `call_media_stats_test.go`): `TestCallRTCConfigFromEnvironment` (valid, default and 17 refused configurations, no secret echo), `TestCallTokenDeliversShortLivedRelayCredentials` (HMAC, expiry, opaque username, audit without credential, relay policy), `TestCallTokenWithoutRelayKeepsProviderICE`, `TestRelayCredentialsRequireCallAccess`, `TestDecodedFirstFramesAreRecordedOnce`, `TestCallStatsAreBoundedPrivateAndRateLimited` (closed vocabulary, ranges 422, unknown/address fields 400, interval and cap throttling, other device 409, not in the call view), `TestCallMediaSummaryFollowsTheReservation`, `TestConnectivityFailureFailsAnUnconnectedDirectCall`, `TestConnectivityFailureDoesNotFailAConnectedOrGroupCall`, `TestCallStatsRetention`, `TestCallMediaMigration83DownUp` (mirror byte-identical).
 - Revocation matrix: see above.
+- Fix round 1, full suite at `8947d81`: `go vet ./...` clean; every package passes except the same known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg). New or changed: `TestCallRTCConfigFromEnvironment` (12 h default and 1–24 h bounds with both ends accepted, 3599/86401/non-number/overflow `18446751274` refused, STUN without TURN refused, IPv6 literals with and without port accepted, bare IPv6 / bracketed name / bracketed IPv4 / unclosed bracket refused, media flags default off, explicit, and refused when not `true`/`false`), `TestCallTokenWithoutRelayKeepsProviderICE` (`rtc.media` delivered off, then on), `TestCallStatsAreBoundedPrivateAndRateLimited` (a throttled or capped sample leaves `report_seq` unchanged; the early answer still refuses another device with 409).
 
 ### Go (PostgreSQL 18)
 
 - `go test -short -count=1 -v -run "RTC|Relay|Decoded|CallStats|CallMedia|Connectivity|Call|Lifecycle|Answer|Participant|Decline|Missed|Occupancy|LiveKit|Incoming|EventKind|Reservation|Provider|Migration80|Migration83|NativeVersioned" ./platform/ ./migrations/`: 68 top-level tests pass, including every T029 test and `TestCallMediaMigration83DownUp` (down, up, CHECK constraints refuse an unknown candidate type and a negative RTT, reports work, down, up), and all T028 call tests.
 - One failure, expected on this branch: `TestNativeVersionedUpgradeRunner` with `noncontiguous migration version 80` (78/79 and 81/82 belong to other tasks; 83 renumbers at merge).
+- Fix round 1 at `8947d81`, same command: 68 top-level tests pass (every T029 test included), the same single expected `TestNativeVersionedUpgradeRunner` failure.
 
 ### Web
 
@@ -114,6 +117,7 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 - `npx vitest run --maxWorkers=2` at `c8120c1`: 147 files, 1006 tests passed. The first full run found two real regressions (call-room mocks without `useMaybeRoomContext`; the prejoin ignoring the page's injected capability preflight), fixed in `c8120c1`.
 - New: `callMedia.test.ts` (34 shared cases plus an SDK enum check), `callPrejoin.test.ts`, `CallRoom.test.tsx` (audio-first and adaptive options, grant ICE routes, older server, audio-only notice, actionable failure kept on screen and reported once; "Connected" now needs remote media), `Calls.test.tsx` (blocking prejoin requests no token; audio-only join), `IncomingCallHost.test.tsx` (blocked microphone: no `/answer`, no `/token`), mobile `IncomingCall.test.tsx` (prejoin runs before `/answer` and its result is reused; blocked microphone: no `/answer`, no `/token`, still ringing).
 - After the reporter alignment `28a0110`: `tsc` clean, `callMedia.test.ts` and `callLifecycle.test.ts` 44/44.
+- Fix round 1 at `1085df3` (later commits change only docs): `tsc` clean; 147 files, 1014 tests passed. New or changed: shared cases for gated dynacast/codec preference, relay-only `rtcConfig` (STUN-only grant ignored), microphone count only after permission, fallback wait from the signal connection, one camera retry, remount takeover, decode back-off and per-kind polling, `mountCallMedia`; `CallRoom.test.tsx` (default options have `dynacast: false` and no simulcast/codec override, dynacast on only from the grant, `connect` false after a failure); `callPrejoin.test.ts` (no microphone listed before permission does not block).
 
 ### Mobile
 
@@ -121,6 +125,7 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 - `npx vitest run --maxWorkers=2` at `c8120c1`: 128 files, 1091 tests passed (no flake this time).
 - New: `callMedia.test.ts` (same shared cases), `callPrejoin.test.ts`, `Calls.test.tsx` (status needs remote media, audio first with grant routes and H.264 on iOS, actionable failure kept on screen, microphone checked before the token, audio-only video join).
 - After `28a0110`: `tsc` clean, `callMedia.test.ts` and `callLifecycle.test.ts` 43/43.
+- Fix round 1 at `1085df3`: `tsc` clean; 128 files, 1100 tests passed. New or changed: `IncomingCall.test.tsx` (prejoin before `/answer`, its result reused; blocked microphone: no `/answer`, no `/token`, still ringing), `Calls.test.tsx` (`requestCallPermissions` is the prejoin: denied camera joins audio only; default room options without dynacast or H.264; `connect` false after a failure), the same shared cases.
 
 ## Pending lab evidence (not done, not claimed)
 
@@ -138,6 +143,7 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 - When LiveKit's embedded TURN is used, the failure message cannot know a relay was offered (it suggests enabling one).
 - On one host, TURN/TLS cannot share 443 with the HTTPS proxy; a second address or name is needed.
 - Native microphone presence is not counted (react-native-webrtc does not list microphones reliably).
+- Decoded first-frame times are upper bounds within the poll interval (1 s, 2 s, then 4 s) since the decode poll backs off.
 - Migration 83 assumes 81 (T047) and 82 (T036) land first; the controller renumbers at merge.
 
 ## Merge notes (T028 fix round `95ed757..60a576f`)
