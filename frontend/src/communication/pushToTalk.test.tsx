@@ -12,7 +12,7 @@ describe('web push-to-talk', () => {
   });
 
   it('holds Space to talk and releases on blur, never inside a text field', async () => {
-    const setMicrophoneEnabled = vi.fn(async () => undefined);
+    const setMicrophoneEnabled = vi.fn(async (_enabled: boolean) => undefined);
     const controller = createPushToTalkController(pushToTalkMicrophone({ setMicrophoneEnabled }));
     await controller.setEnabled(true);
     const { unmount } = renderHook(() => usePushToTalkKeyboard(controller, true));
