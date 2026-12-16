@@ -6,10 +6,11 @@ import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { registerScopeReset } from "./scopeReset";
+import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities", "connect_nav"];
+export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities", "connect_nav", "recent_searches"];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -21,6 +22,8 @@ registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
 registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 // T019: the last navigation snapshot (space and category names, favorites).
 registerScopeReset("connect_nav", () => clearNavCache());
+// T023: recent search queries (the user's own words) per company and user.
+registerScopeReset("recent_searches", () => clearRecentSearches());
 
 export {
   registerScopeReset,

@@ -36,6 +36,10 @@ type Message struct {
 	Removed         bool               `json:"removed"`
 	CreatedAt       string             `json:"createdAt"`
 	UpdatedAt       string             `json:"updatedAt"`
+	// SearchText is the indexed words of the plain text (T023), written by
+	// BeforeSave and never read back or serialized. NULL on rows written
+	// before migration 75; queries fall back to the body for those.
+	SearchText string `json:"-" gorm:"column:search_text;->:false;<-"`
 }
 type MessageRevision struct {
 	CompanyID      string `json:"-"`
