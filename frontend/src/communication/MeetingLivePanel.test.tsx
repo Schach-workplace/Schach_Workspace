@@ -140,9 +140,15 @@ it('lets a host remove a chat line and drops lines the server lists as removed',
   const t = transport(view({ canHost: true }));
   render(<MeetingLivePanel transport={t} target={target} />);
   const button = await screen.findByRole('button', { name: 'Remove message from Alice' });
+  // Removal asks first: Cancel posts nothing and brings the button back.
+  fireEvent.click(button);
+  expect(screen.getByText(/Remove this message for everyone\?/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(t.posts.some((p) => p.path.endsWith('/remove'))).toBe(false);
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove message from Alice' }));
   // The re-read after the removal lists the line as removed.
   t.set(view({ canHost: true, chat: [], removed: [1] }));
-  fireEvent.click(button);
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm remove' }));
   await waitFor(() => expect(t.posts.some((p) => p.path === '/companies/c1/meetings/m1/occurrences/o1/chat/c1/remove')).toBe(true));
   await waitFor(() => expect(screen.queryByText('Agenda first')).toBeNull());
   expect(screen.getByText('Hello')).toBeTruthy();

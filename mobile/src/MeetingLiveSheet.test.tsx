@@ -171,7 +171,13 @@ it("pauses polling in the background, stops after a 404, and lets a host remove 
   await act(async () => {
     await vi.advanceTimersByTimeAsync(10);
   });
+  // Removal asks first: Cancel posts nothing.
   await act(async () => button("Remove message from Sam (guest)")!.click());
+  expect(container.textContent).toContain("Remove this message for everyone?");
+  await act(async () => button("Cancel")!.click());
+  expect(posts().map((c) => c[0])).not.toContain("/companies/c1/meetings/m1/occurrences/o1/chat/c1/remove");
+  await act(async () => button("Remove message from Sam (guest)")!.click());
+  await act(async () => button("Confirm remove")!.click());
   expect(posts().map((c) => c[0])).toContain("/companies/c1/meetings/m1/occurrences/o1/chat/c1/remove");
   // A 404: one read, then none.
   h.request.mockReset();

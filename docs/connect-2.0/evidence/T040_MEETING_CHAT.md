@@ -226,3 +226,29 @@ Review verdict: Needs fixes. Every item is addressed below. The migration is sti
 | Web: `npx tsc --noEmit -p .`, plus `MeetingLivePanel`, `meetingLive` (shared cases) and `GuestMeeting` tests | clean; 21 tests passed |
 | Mobile: `npx tsc --noEmit`, plus `MeetingLiveSheet`, `meetingLive` (shared cases) and `MeetingsSection` tests | clean; 17 tests passed |
 
+
+## Follow-up (after re-review)
+
+**1. A full → from_join switch keeps granted meeting chat (T002.01).** `memberChatWindow` used to apply the time rule to every from_join member, so a member who could read the whole meeting chat under full history lost it on the switch. Now it uses the history floor as granted, the same rule messages use. The switch sets every current member's floor to 1. In a from_join channel, a floor of 1 counts as a full grant when the channel's visibility changed during the member's current interval (`historyGrantedFull`: an audited `connect_room_history_visibility` row at or after the interval's join time, written in the same commit as the change). Otherwise the floor of 1 comes from joining an empty from_join channel, and the time rule still applies. A missing or unreadable audit row reads as "no change" (fails closed). Test: `TestMeetingChatKeepsHistoryGrantedBeforeFromJoin`.
+- Members present at the switch, including one who joined after the meeting under full history, keep the line.
+- A joiner after the switch (floor also 1, in a channel with no messages) reads nothing.
+- A leave and rejoin after the switch reads nothing.
+
+**2. Remove asks first.** On the web panel and the mobile sheet, the host's "Remove" control opens an inline confirmation ("Remove this message for everyone?", with Confirm remove and Cancel). Only Confirm posts. The mobile sheet already had the control; it now has the same confirmation. Tests: `MeetingLivePanel.test.tsx`, `MeetingLiveSheet.test.tsx` (Cancel posts nothing; Confirm posts the remove route).
+
+**3. Hands frame after the commit on guest endings.** `lowerEndedGuestHandsLocked` (called by `endGuestsLocked`) records each changed occurrence on a per-request or per-run collector on the transaction context (`withMeetingHandFrames` / `noteMeetingHandFrame`). The owner sends the frames after its commits (`sendMeetingHandFrames`). Paths covered:
+- link revocation (`revokeGuestLink`);
+- a redeem that replaces a guest session (`endReplacedGuestSession`);
+- T037's revocation job (`RunMeetingGuestRevocations`). It installs the collector for the whole run, so every `endGuestsLocked` reached through its context is covered too, including T037's later denial paths once merged, provided they use the run's context. When the job ends the grant of a guest who is still admitted with a raised hand, it also notes that occurrence: the guest stops counting (item 4).
+
+A rolled-back transaction can leave an entry behind. That frame only makes clients read again. Guest leave and host remove still send their own frame. Tests: `TestMeetingLinkRevocationSendsHandsFrame`, `TestMeetingGuestHandStaleWhenHostUnavailable`.
+
+**4. Denied but still admitted guests are stale.** `staleMeetingHands` (used by `handViews` and by the sweep) treats every guest hand as stale when T037's `occurrenceDenial` denies the occurrence (for example `host_unavailable`). It also treats a guest as admitted only if its row is admitted and `guestRecordDenial` (state, link revoked) is empty. Test: `TestMeetingGuestHandStaleWhenHostUnavailable`. The organizer becomes a room viewer: both guest hands leave the view at once, and the sweep lowers exactly those two (not the admitted member's).
+
+**5. Members who are not admitted poll slowly.** While live, `pollAfterMs` is 2 s only for an admitted member. A member who is not admitted (viewer, announcement reader, and so on) gets 15 s (`meetingSlowPollMs`), the same as before the meeting. `TestMeetingChatHistoryWindowFailsClosed` asserts it for a viewer.
+
+**6. The hand sweep survives a broken occurrence.** `RunMeetingHandSweep` logs `meeting hand sweep skipped an occurrence` (the occurrence id and `error_class=database`, no data) and goes on. It stops only when its context ends. Test: `TestMeetingHandSweepSkipsABrokenOccurrence`, where a hand whose occurrence cannot be loaded sorts first and the real occurrence is still swept.
+
+**7. (Optional) Removed lines — not done.** `removed` still lists the most recent removed seqs at or below the reader's cursor, up to one page (200). A client holding an older line that was removed after more than 200 newer removals keeps showing it until it reloads the view. Documented; a cursor-scoped list was not worth the extra API surface for this edge.
+
+Migration 93 is unchanged.

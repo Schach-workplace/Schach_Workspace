@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strconv"
@@ -64,10 +65,10 @@ const (
 	maxMeetingPolls        = 20
 	maxMeetingPollAudience = 1000
 	// pollAfterMs in the live view: how often a client without a socket
-	// re-reads it. Live: every 2 s; before the meeting: every 15 s; after it:
-	// 0 (read once, do not poll).
-	meetingLivePollMs     = 2000
-	meetingUpcomingPollMs = 15000
+	// re-reads it. Live and admitted: every 2 s; before the meeting, or live
+	// but not admitted: every 15 s; after it: 0 (read once, do not poll).
+	meetingLivePollMs = 2000
+	meetingSlowPollMs = 15000
 )
 
 // meetingRetentionPage is how many rooms one retention query pages through.
@@ -326,6 +327,10 @@ type chatWindow struct {
 //   - everything in a public channel with full history (every reader sees
 //     all of its history), and on a first membership whose window starts at
 //     the room's first message (a private room's new member, T002.01);
+//   - everything for a member of a from_join channel whose floor is 1
+//     because the channel switched from full history while they were a
+//     member (T002.01: the switch never revokes visible history; the same
+//     floor the member's messages use, historyGrantedFull);
 //   - otherwise only lines posted inside the CURRENT membership interval:
 //     RoomSequence >= its first readable sequence - 1 (the room's last
 //     message when the window opened) AND created_at >= its join time. Both
@@ -363,7 +368,39 @@ func memberChatWindow(tx *gorm.DB, a *conversationScope) (chatWindow, error) {
 	if e != nil {
 		return chatWindow{none: true}, nil
 	}
+	if fromJoin && a.HistoryFromSequence <= 1 {
+		// T002.01: full -> from_join never revokes history a member could
+		// already see; the switch resets every current member's floor to 1.
+		// A floor of 1 in a from_join channel is such a full grant when the
+		// channel's visibility changed during the member's current interval
+		// (so it was full while they were a member); otherwise it is a join
+		// into an empty from_join channel and the time rule below applies.
+		full, e := historyGrantedFull(tx, c, since)
+		if e != nil {
+			return chatWindow{}, e
+		}
+		if full {
+			return chatWindow{all: true}, nil
+		}
+	}
 	return chatWindow{fromSequence: max(a.HistoryFromSequence-1, 0), since: since}, nil
+}
+
+// historyGrantedFull: whether public channel c's history visibility changed
+// at or after since (its audited connect_room_history_visibility rows, written
+// in the same commit as each change). An unreadable time counts as no change
+// (fail closed).
+func historyGrantedFull(tx *gorm.DB, c Conversation, since time.Time) (bool, error) {
+	var rows []Activity
+	if e := tx.Select("created_at").Where("company_id=? AND task_id=? AND action=?", c.CompanyID, "connect:room:"+c.ID, "connect_room_history_visibility").Order("created_at DESC").Limit(1000).Find(&rows).Error; e != nil {
+		return false, e
+	}
+	for _, row := range rows {
+		if at, e := time.Parse(time.RFC3339Nano, row.CreatedAt); e == nil && !at.Before(since) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func validMeetingChatBody(body string) error {
@@ -594,8 +631,11 @@ func loadMeetingHands(tx *gorm.DB, o ConnectMeetingOccurrence) ([]ConnectMeeting
 
 // staleMeetingHands: the raised hands (by participant key) whose person is no
 // longer admitted: a member who left, was removed or lost call rights
-// (meetingAdmittedMembers), a guest who left, was removed or is not admitted.
-func staleMeetingHands(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence, hands []ConnectMeetingHand) (map[string]bool, error) {
+// (meetingAdmittedMembers); a guest who left, was removed or is not
+// admitted, or who is still "admitted" but denied by T037 right now
+// (guestRecordDenial: its link revoked; occurrenceDenial: e.g.
+// host_unavailable while the organizer lost authority).
+func staleMeetingHands(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOccurrence, hands []ConnectMeetingHand, now time.Time) (map[string]bool, error) {
 	members, guests := []string{}, []string{}
 	for _, h := range hands {
 		if h.ParticipantKind == meetingPartMember {
@@ -610,12 +650,31 @@ func staleMeetingHands(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence, 
 	}
 	admittedGuests := map[string]bool{}
 	if len(guests) > 0 {
-		var rows []ConnectMeetingGuest
-		if e := tx.Select("id").Where("company_id=? AND occurrence_id=? AND state=? AND id IN ?", o.CompanyID, o.ID, guestAdmitted, guests).Find(&rows).Error; e != nil {
+		denied, e := occurrenceDenial(tx, m, o, now)
+		if e != nil {
 			return nil, e
 		}
+		var rows []ConnectMeetingGuest
+		if denied == "" {
+			if e := tx.Where("company_id=? AND occurrence_id=? AND state=? AND id IN ?", o.CompanyID, o.ID, guestAdmitted, guests).Find(&rows).Error; e != nil {
+				return nil, e
+			}
+		}
+		links := map[string]ConnectMeetingGuestLink{}
 		for _, g := range rows {
-			admittedGuests[g.ID] = true
+			if _, ok := links[g.LinkID]; ok {
+				continue
+			}
+			var link ConnectMeetingGuestLink
+			if e := tx.Where("company_id=? AND id=?", g.CompanyID, g.LinkID).Limit(1).Find(&link).Error; e != nil {
+				return nil, e
+			}
+			links[g.LinkID] = link
+		}
+		for _, g := range rows {
+			if guestRecordDenial(&guestContext{Guest: g, Link: links[g.LinkID]}) == "" {
+				admittedGuests[g.ID] = true
+			}
 		}
 	}
 	stale := map[string]bool{}
@@ -630,12 +689,12 @@ func staleMeetingHands(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence, 
 // handViews builds the queue for viewer v (one names read for the page). A
 // hand whose person is no longer admitted is not shown, even before the
 // sweep lowers it.
-func handViews(tx *gorm.DB, c Conversation, o ConnectMeetingOccurrence, v liveViewer) ([]meetingHandView, error) {
+func handViews(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOccurrence, v liveViewer) ([]meetingHandView, error) {
 	all, e := loadMeetingHands(tx, o)
 	if e != nil {
 		return nil, e
 	}
-	stale, e := staleMeetingHands(tx, c, o, all)
+	stale, e := staleMeetingHands(tx, c, m, o, all, time.Now().UTC())
 	if e != nil {
 		return nil, e
 	}
@@ -753,11 +812,13 @@ func (s *Server) loadMeetingLiveView(tx *gorm.DB, m ConnectMeeting, o ConnectMee
 	out := meetingLiveView{OccurrenceID: o.ID, State: meetingLiveState(m, o, now), Admitted: admitted, Chat: []meetingChatView{}, Hands: []meetingHandView{}, Polls: []meetingPollView{}, Reactions: []meetingReactionView{},
 		ReactionEmoji: meetingReactionEmoji, RetentionDays: int(s.meetingChatRetention(c) / (24 * time.Hour)), ChatCursor: q.chatAfter, Removed: []int64{}}
 	out.Live = out.State == "live"
-	switch out.State {
-	case "live":
+	switch {
+	case out.State == "live" && admitted:
 		out.PollAfterMs = meetingLivePollMs
-	case "upcoming":
-		out.PollAfterMs = meetingUpcomingPollMs
+	case out.State == "live" || out.State == "upcoming":
+		// Before the meeting, and for a member who is not admitted to it
+		// (nothing of the live meeting changes for them): slowly.
+		out.PollAfterMs = meetingSlowPollMs
 	}
 	out.Me.Kind, out.Me.Key = v.p.Kind, v.p.key()
 	if v.window != nil && v.window.none {
@@ -798,7 +859,7 @@ func (s *Server) loadMeetingLiveView(tx *gorm.DB, m ConnectMeeting, o ConnectMee
 		out.ChatCursor = row.Seq
 	}
 	if out.Live && admitted {
-		if out.Hands, e = handViews(tx, c, o, v); e != nil {
+		if out.Hands, e = handViews(tx, c, m, o, v); e != nil {
 			return out, e
 		}
 		reactions, cursor := s.meetingReactions.since(o.ID, q.reactionAfter, now)
@@ -947,7 +1008,7 @@ func sweepMeetingHandsLocked(tx *gorm.DB, c Conversation, m ConnectMeeting, o Co
 	if meetingLiveState(m, o, now) != "live" {
 		return systemLowerHandsLocked(tx, o, hands, "meeting_over", now)
 	}
-	stale, e := staleMeetingHands(tx, c, o, hands)
+	stale, e := staleMeetingHands(tx, c, m, o, hands, now)
 	if e != nil {
 		return 0, e
 	}
@@ -974,8 +1035,62 @@ func lowerEndedGuestHandsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state
 		if _, e := systemLowerHandsLocked(tx, ConnectMeetingOccurrence{ID: g.OccurrenceID, CompanyID: g.CompanyID}, hands, "guest_"+state, now); e != nil {
 			return e
 		}
+		noteMeetingHandFrame(tx, ConnectMeetingOccurrence{ID: g.OccurrenceID, CompanyID: g.CompanyID, ConversationID: g.ConversationID})
 	}
 	return nil
+}
+
+// meetingHandFrames collects, for one request or one job run, the
+// occurrences whose hand queue changed inside a transaction that cannot send
+// the frame itself (endGuestsLocked has no server and runs before the
+// commit). The owner installs it on the context the transactions use
+// (withMeetingHandFrames) and sends the frames once its commits are done
+// (sendMeetingHandFrames), so socket members never keep a stale queue until
+// their next slow poll. A rolled back transaction can leave an entry behind;
+// that frame only makes clients read again.
+type meetingHandFrames struct {
+	mu   sync.Mutex
+	list []ConnectMeetingOccurrence
+}
+
+type meetingHandFramesKey struct{}
+
+func withMeetingHandFrames(ctx context.Context) (context.Context, *meetingHandFrames) {
+	f := &meetingHandFrames{}
+	return context.WithValue(ctx, meetingHandFramesKey{}, f), f
+}
+
+// noteMeetingHandFrame records o on the collector of tx's context, if any.
+func noteMeetingHandFrame(tx *gorm.DB, o ConnectMeetingOccurrence) {
+	if tx == nil || tx.Statement == nil || tx.Statement.Context == nil {
+		return
+	}
+	f, ok := tx.Statement.Context.Value(meetingHandFramesKey{}).(*meetingHandFrames)
+	if !ok {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, seen := range f.list {
+		if seen.ID == o.ID && seen.CompanyID == o.CompanyID {
+			return
+		}
+	}
+	f.list = append(f.list, o)
+}
+
+// sendMeetingHandFrames sends one hands frame per collected occurrence.
+func (s *Server) sendMeetingHandFrames(f *meetingHandFrames) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	list := f.list
+	f.list = nil
+	f.mu.Unlock()
+	for _, o := range list {
+		s.meetingLiveChanged(o, "hands", nil)
+	}
 }
 
 // guestHasRaisedHand: whether guest g has a raised hand (the guest leave and
@@ -1024,7 +1139,12 @@ func (s *Server) RunMeetingHandSweep(ctx context.Context) (int, error) {
 				return e
 			})
 			if e != nil {
-				return total, e
+				// One broken occurrence must not stop the sweep of the others.
+				if ctx.Err() != nil {
+					return total, ctx.Err()
+				}
+				slog.Warn("meeting hand sweep skipped an occurrence", "occurrence", k.OccurrenceID, "error_class", "database")
+				continue
 			}
 			if n > 0 {
 				total += n
@@ -1355,7 +1475,7 @@ func (s *Server) raiseMeetingHand(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return false, e
 		}
-		hands, e = handViews(tx, a.Conversation, o, liveViewer{p: p})
+		hands, e = handViews(tx, a.Conversation, m, o, liveViewer{p: p})
 		return raised, e
 	})
 	if e != nil {
@@ -1379,7 +1499,7 @@ func (s *Server) lowerMeetingHand(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return false, e
 		}
-		hands, e = handViews(tx, a.Conversation, o, liveViewer{p: p})
+		hands, e = handViews(tx, a.Conversation, m, o, liveViewer{p: p})
 		return n > 0, e
 	})
 	if e != nil {
@@ -1679,7 +1799,7 @@ func (s *Server) guestRaiseMeetingHand(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return false, e
 		}
-		hands, e = handViews(tx, c, gc.Occurrence, liveViewer{p: p, guest: true})
+		hands, e = handViews(tx, c, gc.Meeting, gc.Occurrence, liveViewer{p: p, guest: true})
 		return raised, e
 	})
 	if e != nil {
@@ -1703,7 +1823,7 @@ func (s *Server) guestLowerMeetingHand(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return false, e
 		}
-		hands, e = handViews(tx, c, gc.Occurrence, liveViewer{p: p, guest: true})
+		hands, e = handViews(tx, c, gc.Meeting, gc.Occurrence, liveViewer{p: p, guest: true})
 		return n > 0, e
 	})
 	if e != nil {

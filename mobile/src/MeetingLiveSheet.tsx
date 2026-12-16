@@ -65,6 +65,8 @@ export default function MeetingLiveSheet({
   const [question, setQuestion] = useState("");
   const [options, setOptions] = useState("");
   const [busy, setBusy] = useState("");
+  // The line a host asked to remove: removal waits for a second, explicit step.
+  const [confirmRemove, setConfirmRemove] = useState("");
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [stopped, setStopped] = useState(false);
@@ -263,13 +265,22 @@ export default function MeetingLiveSheet({
             return (
               <Box key={l.id} style={copyStyle.stack}>
                 <Text style={copyStyle.text}>{`${author}: ${l.body}`}</Text>
-                {view.canHost && view.live && (
-                  <Action
-                    title="Remove"
-                    accessibilityLabel={`Remove message from ${author}`}
-                    disabled={!!busy}
-                    onPress={() => void act("remove" + l.id, () => post(meetingLivePaths.removeLine(company, meetingId, occurrenceId, l.id), {}))}
-                  />
+                {view.canHost && view.live && confirmRemove !== l.id && (
+                  <Action title="Remove" accessibilityLabel={`Remove message from ${author}`} disabled={!!busy} onPress={() => setConfirmRemove(l.id)} />
+                )}
+                {view.canHost && view.live && confirmRemove === l.id && (
+                  <Box style={copyStyle.stack}>
+                    <Text style={copyStyle.text}>Remove this message for everyone?</Text>
+                    <Action
+                      title="Confirm remove"
+                      disabled={!!busy}
+                      onPress={() => {
+                        setConfirmRemove("");
+                        void act("remove" + l.id, () => post(meetingLivePaths.removeLine(company, meetingId, occurrenceId, l.id), {}));
+                      }}
+                    />
+                    <Action title="Cancel" onPress={() => setConfirmRemove("")} />
+                  </Box>
                 )}
               </Box>
             );

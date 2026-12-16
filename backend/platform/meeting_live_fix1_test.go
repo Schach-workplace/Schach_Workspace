@@ -54,7 +54,7 @@ func TestMeetingChatHistoryWindowFailsClosed(t *testing.T) {
 	financeOK(t, f.s, "POST", f.base+"/hands/raise", map[string]any{}, f.aliceC)
 	// A viewer during the meeting: no chat, hands or polls, and no writes.
 	b := f.live(f.bobC)
-	if b["admitted"] != false || len(asList(b["chat"])) != 0 || len(asList(b["hands"])) != 0 || len(asList(b["polls"])) != 0 || b["pollAfterMs"] != float64(meetingLivePollMs) {
+	if b["admitted"] != false || len(asList(b["chat"])) != 0 || len(asList(b["hands"])) != 0 || len(asList(b["polls"])) != 0 || b["pollAfterMs"] != float64(meetingSlowPollMs) {
 		t.Fatalf("viewer during the meeting %v", b)
 	}
 	if st, b := f.say(f.bobC, "b1", "hi"); st != 403 || errorCode(b) != "meeting_not_admitted" {
@@ -112,7 +112,7 @@ func TestMeetingLiveUpcomingPollsSlowly(t *testing.T) {
 	f := newLiveFixture(t)
 	other := f.create(f.ownerC, map[string]any{"localStart": wallIn(3*time.Hour, "UTC"), "durationMinutes": 30})
 	b := financeOK(t, f.s, "GET", f.root+"/meetings/"+other["id"].(string)+"/occurrences/"+occurrencesOf(other)[0]["id"].(string)+"/live", nil, f.aliceC)
-	if b["state"] != "upcoming" || b["pollAfterMs"] != float64(meetingUpcomingPollMs) || len(asList(b["chat"])) != 0 {
+	if b["state"] != "upcoming" || b["pollAfterMs"] != float64(meetingSlowPollMs) || len(asList(b["chat"])) != 0 {
 		t.Fatalf("upcoming view %v", b)
 	}
 }

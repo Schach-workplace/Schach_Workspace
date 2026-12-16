@@ -90,6 +90,8 @@ export function MeetingLivePanel({
   const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState('');
+  // The line a host asked to remove: removal waits for a second, explicit step.
+  const [confirmRemove, setConfirmRemove] = useState('');
   const [stopped, setStopped] = useState(false);
   const [reads, setReads] = useState(0);
   const [socketOpen, setSocketOpen] = useState(false);
@@ -349,17 +351,38 @@ export function MeetingLivePanel({
             {chat.map((l) => (
               <li key={l.id} className={l.mine ? 'mine' : undefined}>
                 <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>: <span>{l.body}</span>
-                {view.canHost && view.live && routes.removeLine(l.id) && (
+                {view.canHost && view.live && routes.removeLine(l.id) && confirmRemove !== l.id && (
                   <Button
                     variant="secondary"
                     size="workspace"
                     className="button button-secondary"
                     disabled={!!busy}
                     aria-label={`Remove message from ${l.mine ? 'you' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'a member'}`}
-                    onClick={() => void act('remove' + l.id, () => transport.post(routes.removeLine(l.id), {}))}
+                    onClick={() => setConfirmRemove(l.id)}
                   >
                     Remove
                   </Button>
+                )}
+                {view.canHost && view.live && routes.removeLine(l.id) && confirmRemove === l.id && (
+                  <span role="group" aria-label="Confirm removal">
+                    {' '}
+                    Remove this message for everyone?{' '}
+                    <Button
+                      variant="secondary"
+                      size="workspace"
+                      className="button button-secondary"
+                      disabled={!!busy}
+                      onClick={() => {
+                        setConfirmRemove('');
+                        void act('remove' + l.id, () => transport.post(routes.removeLine(l.id), {}));
+                      }}
+                    >
+                      Confirm remove
+                    </Button>{' '}
+                    <Button variant="secondary" size="workspace" className="button button-secondary" onClick={() => setConfirmRemove('')}>
+                      Cancel
+                    </Button>
+                  </span>
                 )}
               </li>
             ))}
