@@ -336,8 +336,11 @@ function Media({
         </Box>
       )}
       {transfer && <AttachmentProgress transfer={transfer} />}
-      {transfer?.stage === "uploading" && !!uploadKey && (
+      {(transfer?.stage === "uploading" || progress?.phase === "waiting") && !!uploadKey && (
         <>
+          {progress?.phase === "waiting" && (
+            <Text style={copyStyle.text}>Waiting for the connection. The upload resumes automatically.</Text>
+          )}
           {!!progress?.size && (
             <Text style={copyStyle.text}>
               {Math.round((progress.sentBytes / progress.size) * 100)}% sent

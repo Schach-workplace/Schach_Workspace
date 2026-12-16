@@ -8,6 +8,8 @@ import { communicationRequest } from './api';
 import {
   mediaUploads,
   sha256Hex,
+  uploadProbeIntervalMs,
+  uploadsWaiting,
   type UploadSource,
   type UploadTransport,
 } from '../../../shared/communication/resumableUpload';
@@ -66,14 +68,30 @@ export function webUploadTransport(company: string, file: File): UploadTransport
   };
 }
 
-let listening = false;
+let stopListening: (() => void) | null = null;
 
-/** Resumes waiting uploads when the browser is back online or visible. */
-export function listenForUploadResume() {
-  if (listening || typeof window === 'undefined') return;
-  listening = true;
-  window.addEventListener('online', () => mediaUploads.resumeAll());
-  document.addEventListener('visibilitychange', () => {
+/**
+ * Resumes waiting uploads when the browser is back online or the tab is
+ * visible, and probes every uploadProbeIntervalMs while visible (a server
+ * outage fires no "online" event). Returns a stop function (tests).
+ */
+export function listenForUploadResume(): () => void {
+  if (stopListening) return stopListening;
+  if (typeof window === 'undefined') return () => undefined;
+  const resume = () => mediaUploads.resumeAll();
+  const visible = () => {
     if (document.visibilityState === 'visible') mediaUploads.resumeAll();
-  });
+  };
+  window.addEventListener('online', resume);
+  document.addEventListener('visibilitychange', visible);
+  const probe = setInterval(() => {
+    if (document.visibilityState !== 'hidden' && uploadsWaiting(mediaUploads)) mediaUploads.resumeAll();
+  }, uploadProbeIntervalMs);
+  stopListening = () => {
+    window.removeEventListener('online', resume);
+    document.removeEventListener('visibilitychange', visible);
+    clearInterval(probe);
+    stopListening = null;
+  };
+  return stopListening;
 }

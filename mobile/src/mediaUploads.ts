@@ -12,6 +12,8 @@ import { client } from "./client";
 import {
   mediaUploads,
   sha256Hex,
+  uploadProbeIntervalMs,
+  uploadsWaiting,
   type UploadSource,
   type UploadTransport,
 } from "../../shared/communication/resumableUpload";
@@ -52,17 +54,36 @@ export function nativeUploadTransport(company: string, conversation: string, fil
   };
 }
 
-let listening = false;
+let stopListening: (() => void) | null = null;
 
-/** Resumes waiting uploads when the app comes back to the foreground. */
-export function listenForUploadResume() {
-  if (listening) return;
+/**
+ * Resumes waiting uploads when the app comes back to the foreground, and
+ * probes every uploadProbeIntervalMs while it is active (React Native fires
+ * no network event without a NetInfo module). Returns a stop function.
+ */
+export function listenForUploadResume(): () => void {
+  if (stopListening) return stopListening;
+  let subscription: { remove(): void } | undefined;
   try {
-    AppState.addEventListener("change", (state) => {
+    subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") mediaUploads.resumeAll();
     });
-    listening = true;
   } catch {
-    // No app state source (a test renderer): uploads still retry on a timer.
+    // No app state source (a test renderer): the probe below still runs.
   }
+  const probe = setInterval(() => {
+    let state: string | null | undefined;
+    try {
+      state = AppState.currentState;
+    } catch {
+      state = undefined;
+    }
+    if ((state ?? "active") === "active" && uploadsWaiting(mediaUploads)) mediaUploads.resumeAll();
+  }, uploadProbeIntervalMs);
+  stopListening = () => {
+    subscription?.remove();
+    clearInterval(probe);
+    stopListening = null;
+  };
+  return stopListening;
 }

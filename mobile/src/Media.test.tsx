@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Media from "./Media";
 import { captureOwner, clearCaptures, setCaptureContext } from "./capture";
+import { mediaUploads, UploadCancelledError } from "../../shared/communication/resumableUpload";
 const env = vi.hoisted(() => ({
   owner: null as any,
   captureImage: vi.fn(),
@@ -313,4 +314,44 @@ it("cancels an upload in flight and asks the server to discard it", async () => 
   expect(env.putPart.mock.calls.some(([, path]) => path.endsWith("/parts/3"))).toBe(false);
   expect(container.querySelector('[accessibilityRole="alert"], [role="alert"]')).toBeNull();
   expect(titles()).toContain("Send selected media");
+});
+
+it("keeps an upload that lost the connection waiting and resumes it when the app is back", async () => {
+  await render();
+  multipartServer();
+  const originalSleep = mediaUploads.sleep;
+  mediaUploads.sleep = (ms, signal, wake) =>
+    ms !== null
+      ? Promise.resolve()
+      : new Promise<void>((resolve, reject) => {
+          wake(resolve);
+          signal.addEventListener("abort", () => reject(new UploadCancelledError()), { once: true });
+        });
+  let online = false;
+  env.putPart.mockImplementation((_company: string, path: string) =>
+    path.endsWith("/parts/2") && !online
+      ? Promise.reject(Object.assign(new Error("Network request failed"), { status: 0 }))
+      : Promise.resolve(),
+  );
+  try {
+    env.document.mockResolvedValue({ canceled: false, assets: [{ uri: "file", name: "notes.txt", mimeType: "text/plain" }] });
+    await act(async () => button("Choose file").click());
+    await act(async () => button("Send selected media").click());
+    for (let i = 0; i < 50 && !container.textContent?.includes("Waiting for the connection"); i++) {
+      await act(async () => new Promise((r) => setTimeout(r, 2)));
+    }
+    expect(container.textContent).toContain("Waiting for the connection. The upload resumes automatically.");
+    expect(titles()).toContain("Cancel upload");
+    expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(false);
+    online = true;
+    await act(async () => mediaUploads.resumeAll());
+    for (let i = 0; i < 50 && !env.request.mock.calls.some(([path]) => path.endsWith("/messages")); i++) {
+      await act(async () => new Promise((r) => setTimeout(r, 2)));
+    }
+    const message = env.request.mock.calls.find(([path]) => path.endsWith("/messages"));
+    expect(message?.[2]).toMatchObject({ mediaIds: ["m1"] });
+    expect(env.request.mock.calls.filter(([path, method]) => path.endsWith("/media") && method === "POST")).toHaveLength(1);
+  } finally {
+    mediaUploads.sleep = originalSleep;
+  }
 });

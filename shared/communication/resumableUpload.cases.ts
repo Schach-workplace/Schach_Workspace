@@ -2,6 +2,7 @@
 import {
   ResumableUploads,
   UploadCancelledError,
+  uploadRetryDelays,
   sha256Hex,
   type UploadScope,
   type UploadSource,
@@ -140,8 +141,16 @@ export function fakeMediaServer(options: { multipart?: boolean; partSize?: numbe
 const network = () => Object.assign(new TypeError("Failed to fetch"), { status: 0 });
 
 export function registerResumableUploadCases(it: any, expect: any) {
+  // Backoff waits end at once; a wait for the network (null) still needs
+  // resumeAll(), as in the app.
   const immediate = (uploads: ResumableUploads) => {
-    uploads.sleep = async () => undefined;
+    uploads.sleep = (ms, signal, wake) =>
+      ms !== null
+        ? Promise.resolve()
+        : new Promise<void>((resolve, reject) => {
+            wake(resolve);
+            signal.addEventListener("abort", () => reject(new UploadCancelledError()), { once: true });
+          });
     return uploads;
   };
   const until = async (check: () => boolean) => {
@@ -178,19 +187,77 @@ export function registerResumableUploadCases(it: any, expect: any) {
     expect(server.media.get(id)!.state).toBe("clean");
   });
 
-  it("keeps a failed upload resumable under the same key without a new reservation", async () => {
+  it("after a round of retries waits for the network, and resumeAll revives it without a new reservation", async () => {
     const server = fakeMediaServer();
     const uploads = immediate(new ResumableUploads());
-    server.fault(/parts\/3$/, network, 10);
-    await expect(uploads.start(scope, bytesSource("notes.txt", 40), { key: "k3", transport: server.transport, sha256 })).rejects.toThrow();
-    expect(uploads.get("k3")?.phase).toBe("failed");
+    server.fault(/parts\/3$/, network, 100);
+    let settled = false;
+    const running = uploads.start(scope, bytesSource("notes.txt", 40), { key: "k3", transport: server.transport, sha256 });
+    running.then(
+      () => (settled = true),
+      () => (settled = true),
+    );
+    const part3 = () => server.calls.filter((c) => c.endsWith("/parts/3")).length;
+    // One round: the first try plus one retry per backoff, then no timer.
+    await until(() => part3() === 1 + uploadRetryDelays.length && uploads.get("k3")?.phase === "waiting");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(part3()).toBe(1 + uploadRetryDelays.length);
+    expect(settled).toBe(false);
     expect(uploads.get("k3")?.sentBytes).toBe(32);
+    // Still offline: a wake runs one more capped round, then waits again.
+    uploads.resumeAll();
+    await until(() => part3() === 2 * (1 + uploadRetryDelays.length) && uploads.get("k3")?.phase === "waiting");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(part3()).toBe(2 * (1 + uploadRetryDelays.length));
+    // Back online.
     server.clearFaults();
-    const id = await uploads.start(scope, bytesSource("notes.txt", 40), { key: "k3", transport: server.transport, sha256 });
+    uploads.resumeAll();
+    const id = await running;
     expect(server.media.get(id)!.state).toBe("clean");
     expect(server.calls.filter((c) => c === "POST /conversations/room-a/media")).toHaveLength(1);
     expect(server.calls.filter((c) => c.endsWith("/parts/1"))).toHaveLength(1);
     expect(server.calls.filter((c) => c.endsWith("/parts/2"))).toHaveLength(1);
+  });
+
+  it("a waiting upload can still be cancelled", async () => {
+    const server = fakeMediaServer();
+    const uploads = immediate(new ResumableUploads());
+    server.fault(/parts\/2$/, network, 100);
+    const running = uploads.start(scope, bytesSource("notes.txt", 40), { key: "k3c", transport: server.transport, sha256 });
+    await until(() => uploads.get("k3c")?.phase === "waiting" && server.calls.filter((c) => c.endsWith("/parts/2")).length === 1 + uploadRetryDelays.length);
+    await uploads.cancel("k3c");
+    await expect(running).rejects.toBeInstanceOf(UploadCancelledError);
+    expect(server.media.get("med-1")!.state).toBe("purged");
+  });
+
+  for (const status of [400, 403, 404, 409, 413, 422]) {
+    it(`fails at once without waiting on HTTP ${status}`, async () => {
+      const server = fakeMediaServer();
+      const uploads = immediate(new ResumableUploads());
+      server.fault(/parts\/1$/, () => new HttpError(status, `Refused ${status}`));
+      await expect(uploads.start(scope, bytesSource("notes.txt", 40), { key: `kf${status}`, transport: server.transport, sha256 })).rejects.toThrow(`Refused ${status}`);
+      expect(server.calls.filter((c) => c.endsWith("/parts/1"))).toHaveLength(1);
+      expect(uploads.get(`kf${status}`)?.phase).toBe("failed");
+      uploads.resumeAll();
+      await new Promise((r) => setTimeout(r, 10));
+      expect(server.calls.filter((c) => c.endsWith("/parts/1"))).toHaveLength(1);
+    });
+  }
+
+  it("cancel before the reservation answers discards the reservation once its ID arrives", async () => {
+    const server = fakeMediaServer();
+    const uploads = immediate(new ResumableUploads());
+    server.block(/\/media$/);
+    const running = uploads.start(scope, bytesSource("notes.txt", 40), { key: "k9", transport: server.transport, sha256 });
+    await until(server.blockedNow);
+    const cancelled = uploads.cancel("k9");
+    await expect(running).rejects.toBeInstanceOf(UploadCancelledError);
+    server.release();
+    await cancelled;
+    expect(server.calls).toContain("POST /conversations/room-a/media/med-1/abort");
+    expect(server.media.get("med-1")!.state).toBe("purged");
+    expect(server.calls.filter((c) => c.startsWith("PUT"))).toHaveLength(0);
+    expect(uploads.size()).toBe(0);
   });
 
   it("fails at once on a refusal that a retry cannot fix", async () => {

@@ -3,6 +3,7 @@ import { StrictMode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import MediaComposer from './MediaComposer';
+import { mediaUploads, UploadCancelledError } from '../../../shared/communication/resumableUpload';
 const request = vi.hoisted(() => vi.fn());
 vi.mock('./api', () => ({ communicationRequest: request }));
 afterEach(() => {
@@ -163,4 +164,42 @@ it('cancels an upload in flight and asks the server to discard it', async () => 
   expect(screen.queryByRole('alert')).toBeNull();
   expect(screen.getByRole('button', { name: 'Send selected media' })).toBeTruthy();
   expect((fetch as unknown as { mock: { calls: string[][] } }).mock.calls.some(([url]) => url.endsWith('/parts/3'))).toBe(false);
+});
+
+it('keeps an upload that lost the connection waiting and resumes it when the browser is back online', async () => {
+  multipartServer();
+  const originalSleep = mediaUploads.sleep;
+  mediaUploads.sleep = (ms, signal, wake) =>
+    ms !== null
+      ? Promise.resolve()
+      : new Promise<void>((resolve, reject) => {
+          wake(resolve);
+          signal.addEventListener('abort', () => reject(new UploadCancelledError()), { once: true });
+        });
+  let online = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      url.endsWith('/parts/2') && !online ? Promise.reject(new TypeError('Failed to fetch')) : Promise.resolve({ ok: true }),
+    ),
+  );
+  try {
+    const send = vi.fn().mockResolvedValue({});
+    render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} />);
+    fireEvent.change(screen.getByLabelText('Attach media'), {
+      target: { files: [new File(['twelve bytes'], 'notes.txt', { type: 'text/plain' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send selected media' }));
+    await screen.findByText('Waiting for the connection. The upload resumes automatically.');
+    expect(screen.getByRole('button', { name: 'Cancel upload' })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+    online = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+    expect(send.mock.calls[0][1]).toEqual(['m1']);
+    expect(request.mock.calls.filter((c) => c[1].endsWith('/media'))).toHaveLength(1);
+  } finally {
+    mediaUploads.sleep = originalSleep;
+  }
 });

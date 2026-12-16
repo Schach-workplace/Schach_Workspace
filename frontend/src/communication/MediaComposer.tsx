@@ -366,7 +366,10 @@ export default function MediaComposer({
             aria-label={attachmentTransferLabel(transfer)}
             value={progress && progress.size > 0 ? Math.round((progress.sentBytes / progress.size) * 100) : undefined}
           />
-          {transfer.stage === 'uploading' && uploadKey && (
+          {progress?.phase === 'waiting' && (
+            <small>Waiting for the connection. The upload resumes automatically.</small>
+          )}
+          {(transfer.stage === 'uploading' || progress?.phase === 'waiting') && uploadKey && (
             <Button type="button" onClick={() => void mediaUploads.cancel(uploadKey)}>
               Cancel upload
             </Button>

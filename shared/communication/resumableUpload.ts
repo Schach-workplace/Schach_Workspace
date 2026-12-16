@@ -11,6 +11,13 @@
 // forgets every entry, so no part of company A's file is sent under company
 // B's scope. Abandoned server-side uploads expire and are reconciled by the
 // server (T047.04).
+//
+// Retryable failures (network, timeouts, throttling, 5xx) never end an
+// upload: after a short backoff (uploadRetryDelays) the entry waits, without
+// a timer, until resumeAll() (back online, tab visible, app active) starts a
+// new round. Refusals a retry cannot fix (checksum, quota, 403, 404, 409)
+// fail at once. The queue lives in memory only: a page reload or an app
+// restart loses it, and the server expires the abandoned reservation.
 
 /** Which room a file is uploaded to, and as whom. */
 export type UploadScope = {
@@ -80,7 +87,10 @@ export class UploadCancelledError extends Error {
   }
 }
 
-/** Waits before automatic retries (1, 2, 5 and 10 seconds). */
+/**
+ * Waits before automatic retries in one round (1, 2, 5 and 10 seconds).
+ * After the round the upload waits for resumeAll() with no timer.
+ */
 export const uploadRetryDelays = [1000, 2000, 5000, 10000];
 
 function statusOf(error: unknown): number {
@@ -109,6 +119,8 @@ type Entry = UploadSnapshot & {
   uploadedWhole?: boolean;
   controller?: AbortController;
   wake?: () => void;
+  /** The reservation request in flight; cancel waits for its ID. */
+  reserving?: Promise<Reservation>;
   options?: UploadOptions;
   running?: Promise<string>;
 };
@@ -117,10 +129,13 @@ export class ResumableUploads {
   private entries = new Map<string, Entry>();
   private listeners = new Set<() => void>();
   private snapshotCache: UploadSnapshot[] = [];
-  /** Injected for tests. */
-  sleep = (ms: number, signal: AbortSignal, wake: (resolve: () => void) => void) =>
+  /**
+   * Waits `ms`, or with `ms` null until woken (resumeAll); rejects when the
+   * upload is cancelled. Injected for tests.
+   */
+  sleep = (ms: number | null, signal: AbortSignal, wake: (resolve: () => void) => void) =>
     new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, ms);
+      const timer = ms === null ? undefined : setTimeout(resolve, ms);
       wake(() => {
         clearTimeout(timer);
         resolve();
@@ -204,17 +219,24 @@ export class ResumableUploads {
         if (signal.aborted || error instanceof UploadCancelledError) {
           throw error instanceof UploadCancelledError ? error : new UploadCancelledError();
         }
-        if (!retryableUploadError(error) || attempt >= uploadRetryDelays.length) {
+        if (!retryableUploadError(error)) {
           this.set(entry, { phase: "failed", error: (error as Error).message });
           throw error;
         }
-        // Best effort: wait, or resume at once when the client is back
-        // online or in the foreground (resumeAll).
+        // Best effort: back off within a round, then wait with no timer
+        // until the client is back online or in the foreground (resumeAll),
+        // which starts a new round. Either wait ends early on resumeAll.
+        const delay = attempt < uploadRetryDelays.length ? uploadRetryDelays[attempt] : null;
         this.set(entry, { phase: "waiting", error: (error as Error).message });
-        await this.sleep(uploadRetryDelays[attempt++], signal, (wake) => {
-          entry.wake = wake;
+        let woken = false;
+        await this.sleep(delay, signal, (wake) => {
+          entry.wake = () => {
+            woken = true;
+            wake();
+          };
         });
         entry.wake = undefined;
+        attempt = woken ? 0 : attempt + 1;
       }
     }
   }
@@ -226,12 +248,18 @@ export class ResumableUploads {
       this.set(entry, { phase: "preparing" });
       if (!entry.sha256) entry.sha256 = await options.sha256(await source.read(0, source.size));
       if (signal.aborted) throw new UploadCancelledError();
-      const reserved = await transport.json<Reservation>(
+      // The reservation is not aborted with the upload: a cancel that lands
+      // while it is in flight waits for its ID and discards it (cancel).
+      const reserving = transport.json<Reservation>(
         root,
         "POST",
         { clientUploadId: entry.key, fileName: source.name, size: source.size, sha256: entry.sha256 },
-        signal,
+        new AbortController().signal,
       );
+      entry.reserving = reserving;
+      reserving.catch(() => undefined);
+      const reserved = await abortable(reserving, signal);
+      entry.reserving = undefined;
       entry.mediaId = reserved.id;
       entry.multipart = reserved.multipart ?? null;
     }
@@ -295,13 +323,21 @@ export class ResumableUploads {
     entry.controller?.abort();
     this.entries.delete(key);
     this.set(entry, { phase: "cancelled" });
-    if (entry.mediaId && entry.options) {
-      const root = `/conversations/${encodeURIComponent(entry.scope.conversationId)}/media/${encodeURIComponent(entry.mediaId)}`;
+    let mediaId = entry.mediaId;
+    if (!mediaId && entry.reserving) {
+      // Cancelled before the reservation answered: discard it once it does.
+      mediaId = await entry.reserving.then((r) => r.id).catch(() => undefined);
+    }
+    if (mediaId && entry.options) {
+      const root = `/conversations/${encodeURIComponent(entry.scope.conversationId)}/media/${encodeURIComponent(mediaId)}`;
       await entry.options.transport.json(`${root}/abort`, "POST", {}, new AbortController().signal).catch(() => undefined);
     }
   }
 
-  /** Resumes every upload waiting for a retry (back online, foreground). */
+  /**
+   * Resumes every upload waiting for a retry (back online, foreground); one
+   * waiting for the network starts a new round of retries.
+   */
   resumeAll() {
     for (const entry of this.entries.values()) entry.wake?.();
   }
@@ -319,6 +355,25 @@ export class ResumableUploads {
   }
 }
 
+/** Rejects with UploadCancelledError when `signal` aborts first. */
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new UploadCancelledError());
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new UploadCancelledError());
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
 function sameScope(a: UploadScope, b: UploadScope) {
   return (
     a.serverOrigin === b.serverOrigin &&
@@ -326,6 +381,18 @@ function sameScope(a: UploadScope, b: UploadScope) {
     a.userId === b.userId &&
     a.conversationId === b.conversationId
   );
+}
+
+/**
+ * How often the clients probe the server for uploads waiting for the network
+ * while in the foreground: a server outage or a captive network fires no
+ * "online" event, so this is the slow end of the backoff.
+ */
+export const uploadProbeIntervalMs = 30000;
+
+/** True when some upload waits for the network. */
+export function uploadsWaiting(uploads: ResumableUploads) {
+  return uploads.snapshot().some((entry) => entry.phase === "waiting");
 }
 
 /** The one queue both clients use. */
