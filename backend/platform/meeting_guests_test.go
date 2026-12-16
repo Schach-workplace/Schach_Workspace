@@ -498,3 +498,42 @@ func TestMeetingGuestBeforeJoinWindowKeepsTheLink(t *testing.T) {
 		t.Fatalf("early redeem consumed the link")
 	}
 }
+
+// The guest's signalling goes only through the guest transport, and only
+// with a guest grant: a member token is refused there, a guest token is
+// refused at the member transport, and a removed guest's token is refused.
+func TestMeetingGuestTransportGate(t *testing.T) {
+	f := newGuestFixture(t)
+	lk := newMatrixLiveKit(t)
+	configureTestLiveKit(f.s, lk.server.URL)
+	token, _ := f.issue(nil)
+	gC, g := f.redeem(token, "Gate")
+	callID := f.startCall()
+	gid := f.guestID(g)
+	f.admit(gid)
+	_, joined, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, gC)
+	guestToken := joined["token"].(string)
+	device := financeOK(t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Owner"}, f.ownerC)["id"].(string)
+	memberToken := financeOK(t, f.s, "POST", f.root+"/calls/"+callID+"/token", map[string]any{"deviceId": device}, f.ownerC)["token"].(string)
+	gate := func(path, jwt string) int {
+		w := rawRequest(t, f.s, "GET", path+"/rtc?access_token="+jwt, nil, nil, nil)
+		return w.Code
+	}
+	guestPath := "/api/meeting-guest/calls/" + callID + "/transport"
+	memberPath := f.root + "/calls/" + callID + "/transport"
+	before := lk.transports.Load()
+	gate(guestPath, guestToken)
+	if lk.transports.Load() != before+1 {
+		t.Fatalf("admitted guest did not reach the provider")
+	}
+	if st := gate(guestPath, memberToken); st < 400 || lk.transports.Load() != before+1 {
+		t.Fatalf("member token on guest transport: %d", st)
+	}
+	if st := gate(memberPath, guestToken); st < 400 || lk.transports.Load() != before+1 {
+		t.Fatalf("guest token on member transport: %d", st)
+	}
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+f.meeting+"/guests/"+gid+"/remove", map[string]any{}, f.ownerC)
+	if st := gate(guestPath, guestToken); st < 400 || lk.transports.Load() != before+1 {
+		t.Fatalf("removed guest transport: %d", st)
+	}
+}
