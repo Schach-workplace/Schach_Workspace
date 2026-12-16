@@ -23,12 +23,19 @@ import (
 //   - everything written through slog and the standard logger;
 //   - every response body of an error, diagnostic or listing request;
 //   - every frame of the v2 gateway and v1 stream;
-//   - every column of every table, except the one column whose job is to
-//     hold a credential (communication_devices.push_token).
+//   - every column of every table, except the columns whose job is to hold
+//     a credential: communication_devices.push_token (the scan's control)
+//     and email_outbox.body (an invitation or reset mail must carry its
+//     link until it is sent; purging sent bodies is a recorded follow-up).
+//
+// Each credential is matched whole, URL-encoded, and by a 16-character
+// prefix (of the random part: for dotted tokens such as JWTs and replay
+// cursors, the last segment), so a truncated or escaped copy is caught too.
 //
 // Responses that exist to hand a credential to its owner (the call token
-// response, the sync page that issues a replay cursor, the login cookie) are
-// not scanned: the credential is their payload.
+// response, the sync page that issues a replay cursor, the MFA setup and
+// confirm answers, the login cookie) are not scanned: the credential is
+// their payload.
 
 type lockedLog struct {
 	mu  sync.Mutex
@@ -103,7 +110,17 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 	see("gateway_foreign_origin", rawRequest(t, s, "GET", transport+url.QueryEscape(f.token), nil, map[string]string{"Origin": "https://evil.example"}, f.actorC))
 	see("gateway_tampered_token", rawRequest(t, s, "GET", transport+url.QueryEscape(f.token+"x"), nil, nil, f.actorC))
 	see("gateway_wrong_call", rawRequest(t, s, "GET", root+"/calls/call_missing/transport/rtc?access_token="+url.QueryEscape(f.token), nil, nil, f.actorC))
+	// Authorized: proxied to the provider, which cuts the body short, so the
+	// reverse proxy logs through callProxyLog. Then an unreachable provider
+	// (the proxy's error handler).
 	see("gateway_proxied", rawRequest(t, s, "GET", transport+url.QueryEscape(f.token), nil, nil, f.actorC))
+	if f.lk.transports.Load() == 0 {
+		t.Fatal("the transport request never reached the provider")
+	}
+	providerURL := s.opts.LiveKitURL
+	s.opts.LiveKitURL = "http://127.0.0.1:1"
+	see("gateway_unreachable", rawRequest(t, s, "GET", transport+url.QueryEscape(f.token), nil, nil, f.actorC))
+	s.opts.LiveKitURL = providerURL
 	see("webhook_participant_token", rawRequest(t, s, "POST", liveKitWebhookPath, strings.NewReader(`{"event":"room_finished"}`), map[string]string{"Authorization": f.token, "Content-Type": "application/webhook+json"}, nil))
 
 	// Push tokens: registration and listing never echo them.
@@ -145,6 +162,52 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 		t.Fatal(e)
 	}
 	s.logRealtimeStats()
+
+	// Account credentials: an MFA secret and recovery codes (the peer), a
+	// password-reset token (Eve) and an invitation token, each through its
+	// failure paths.
+	mailer := &captureMailer{}
+	s.opts.Mailer, s.opts.PublicBaseURL = mailer, "https://work.example.test"
+	s.opts.MFAEncryptionKey = []byte("0123456789abcdef0123456789abcdef")
+	setup := financeOK(t, s, "POST", "/api/auth/mfa/setup", map[string]any{"password": strongPassword}, f.peerC)
+	mfaSecret := setup["secret"].(string)
+	decoded, e := mfaSecretEncoding.DecodeString(mfaSecret)
+	if e != nil {
+		t.Fatal(e)
+	}
+	counter := time.Now().Unix() / 30
+	confirmed := financeOK(t, s, "POST", "/api/auth/mfa/confirm", map[string]any{"code": totpCode(decoded, counter-1, 6)}, f.peerC)
+	recovery := []string{}
+	for _, code := range confirmed["recoveryCodes"].([]any) {
+		recovery = append(recovery, code.(string))
+	}
+	see("mfa_wrong_code", rawRequest(t, s, "POST", "/api/auth/login", strings.NewReader(`{"email":"peer@example.com","password":"`+strongPassword+`","code":"000000"}`), json, nil))
+	see("mfa_wrong_recovery", rawRequest(t, s, "POST", "/api/auth/login", strings.NewReader(`{"email":"peer@example.com","password":"`+strongPassword+`","recoveryCode":"`+recovery[0]+`x"}`), json, nil))
+	see("mfa_recovery_login", rawRequest(t, s, "POST", "/api/auth/login", strings.NewReader(`{"email":"peer@example.com","password":"`+strongPassword+`","recoveryCode":"`+recovery[1]+`"}`), json, nil))
+	see("mfa_recovery_replay", rawRequest(t, s, "POST", "/api/auth/login", strings.NewReader(`{"email":"peer@example.com","password":"`+strongPassword+`","recoveryCode":"`+recovery[1]+`"}`), json, nil))
+	if st, _, w := req(t, s, "POST", "/api/auth/password-reset/request", map[string]any{"email": "eve@example.com"}, nil); st != 202 {
+		t.Fatal(st, w.Body.String())
+	}
+	resetToken := deliveredToken(t, s, mailer)
+	see("reset_weak_password", rawRequest(t, s, "POST", "/api/auth/password-reset/confirm", strings.NewReader(`{"token":"`+resetToken+`","password":"short"}`), json, nil))
+	see("reset_tampered", rawRequest(t, s, "POST", "/api/auth/password-reset/confirm", strings.NewReader(`{"token":"`+resetToken+`0","password":"`+strongPassword+`"}`), json, nil))
+	if st, _, w := req(t, s, "POST", root+"/invitations", map[string]any{"email": "invitee@example.com", "role": "member"}, f.ownerC); st != 200 && st != 201 {
+		t.Fatal(st, w.Body.String())
+	}
+	if _, e := s.RunEmailOutbox(t.Context(), 20); e != nil {
+		t.Fatal(e)
+	}
+	mailer.mu.Lock()
+	invite := invitationLinkPattern.FindStringSubmatch(mailer.sent[len(mailer.sent)-1].Body)
+	mailer.mu.Unlock()
+	if invite == nil {
+		t.Fatal("no invitation link")
+	}
+	inviteToken := invite[1]
+	see("invite_preview", rawRequest(t, s, "POST", "/api/invitations/preview", strings.NewReader(`{"token":"`+inviteToken+`"}`), json, nil))
+	see("invite_join_weak", rawRequest(t, s, "POST", "/api/invitations/join", strings.NewReader(`{"token":"`+inviteToken+`","name":"Invitee","password":"short"}`), json, nil))
+	see("invite_tampered", rawRequest(t, s, "POST", "/api/invitations/preview", strings.NewReader(`{"token":"`+inviteToken+`0"}`), json, nil))
+	see("invitation_list", rawRequest(t, s, "GET", root+"/invitations", nil, nil, f.ownerC))
 	time.Sleep(200 * time.Millisecond) // let background log lines land
 
 	// The credentials, whole and by JWT signature (a partial log would
@@ -161,6 +224,10 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 	if parts := strings.Split(f.token, "."); len(parts) == 3 {
 		secrets["participant JWT signature"] = parts[2]
 	}
+	secrets["MFA secret"], secrets["reset token"], secrets["invitation token"] = mfaSecret, resetToken, inviteToken
+	for i, code := range recovery {
+		secrets[fmt.Sprint("recovery code ", i)] = code
+	}
 	f.lk.mu.Lock()
 	for i, bearer := range f.lk.bearers {
 		secrets[fmt.Sprint("provider admin JWT ", i)] = bearer
@@ -169,16 +236,37 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 	if len(f.lk.bearers) == 0 {
 		t.Fatal("the provider was never called; the scenario did not exercise admin tokens")
 	}
+	// Variants: whole, URL-encoded, and a 16-character prefix of the random
+	// part (the last segment of a dotted token, whose header or claims
+	// prefix is shared by every token of its kind).
+	variants := map[string]map[string]bool{}
+	for name, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		set := map[string]bool{secret: true, url.QueryEscape(secret): true, url.PathEscape(secret): true}
+		random := secret
+		if parts := strings.Split(secret, "."); len(parts) > 1 {
+			random = parts[len(parts)-1]
+		}
+		if len(random) > 16 {
+			set[random[:16]] = true
+		}
+		variants[name] = set
+	}
 	scan := func(where, text string) {
 		t.Helper()
-		for name, secret := range secrets {
-			if secret != "" && strings.Contains(text, secret) {
-				t.Errorf("%s contains the %s", where, name)
+		for name, set := range variants {
+			for variant := range set {
+				if strings.Contains(text, variant) {
+					t.Errorf("%s contains the %s (%d of %d characters)", where, name, len(variant), len(secrets[name]))
+					break
+				}
 			}
 		}
 	}
 	logged := logs.String()
-	for _, line := range []string{"communication push intent dead-lettered", "communication worker backlog"} {
+	for _, line := range []string{"communication push intent dead-lettered", "communication worker backlog", "call transport proxy error"} {
 		if !strings.Contains(logged, line) {
 			t.Fatalf("expected log line %q was not captured:\n%s", line, logged)
 		}
@@ -204,6 +292,10 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 		}
 		for _, row := range rows {
 			for column, value := range row {
+				if table == "email_outbox" && column == "body" {
+					// Mail bodies carry their link until sent (see above).
+					continue
+				}
 				if table == "communication_devices" && column == "push_token" {
 					// The one column whose job is to hold the push token. It
 					// is the scan's control: the dump must see it there.

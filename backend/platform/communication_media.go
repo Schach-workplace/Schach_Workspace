@@ -614,6 +614,10 @@ type mediaStreamFence struct {
 
 const mediaStreamChunk = 32 << 10
 
+// mediaStreamFailureLimit is how many consecutive rechecks may fail with a
+// database error before the stream is cut.
+const mediaStreamFailureLimit = 3
+
 func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media string) *mediaStreamFence {
 	every := s.opts.MediaStreamRecheck
 	if every <= 0 {
@@ -625,6 +629,7 @@ func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media 
 	go func() {
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
+		failures := 0
 		for {
 			select {
 			case <-ctx.Done():
@@ -642,12 +647,21 @@ func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media 
 				return
 			}
 			var api *apiError
-			if errors.As(e, &api) {
-				f.revoked.Store(true)
-				_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
-				return
+			if e == nil {
+				failures = 0
+				continue
 			}
-			// A database error is not a revocation; the next tick retries.
+			// A database error is not a revocation, so it is retried, but
+			// access that cannot be confirmed for mediaStreamFailureLimit
+			// checks in a row ends the stream (fail closed).
+			if !errors.As(e, &api) {
+				if failures++; failures < mediaStreamFailureLimit {
+					continue
+				}
+			}
+			f.revoked.Store(true)
+			_ = http.NewResponseController(w).SetWriteDeadline(time.Now())
+			return
 		}
 	}()
 	return f

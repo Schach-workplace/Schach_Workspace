@@ -250,21 +250,25 @@ type realtimeGateway struct {
 	// beforeWrite is a test hook that runs before every socket write.
 	beforeWrite atomic.Pointer[func()]
 
-	mu    sync.Mutex
-	conns map[uint64]*gatewayConn
-	rooms map[roomKey]map[uint64]*gatewayConn
-	dirty map[roomKey]bool
-	users map[userKey]map[uint64]*gatewayConn
+	// authorityFailures counts consecutive failed authority checks; it is
+	// only touched inside a pass (passMu).
+	authorityFailures int
+
+	mu       sync.Mutex
+	conns    map[uint64]*gatewayConn
+	rooms    map[roomKey]map[uint64]*gatewayConn
+	dirty    map[roomKey]bool
+	users    map[userKey]map[uint64]*gatewayConn
 	// dirtyUsers have a read-sync change to compare (T017.04).
 	dirtyUsers map[userKey]bool
 	nextID     uint64
-	nextGen    uint64
-	running    bool
-	stopRun    context.CancelFunc
-	draining   bool
-	handlers   sync.WaitGroup
-	runners    sync.WaitGroup
-	wake       chan struct{}
+	nextGen  uint64
+	running  bool
+	stopRun  context.CancelFunc
+	draining bool
+	handlers sync.WaitGroup
+	runners  sync.WaitGroup
+	wake     chan struct{}
 }
 
 func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
@@ -978,40 +982,126 @@ func (g *realtimeGateway) apply(company string, actions []gatewayAction, revokeC
 	}
 }
 
+// authorityFailureLimit is how many consecutive authority checks may fail
+// before the gateway fails closed and ends every connection it could not
+// check. At the default 1 s interval that is about 2 s, the stream
+// invalidation target; clients reconnect and are re-authorized from scratch.
+const authorityFailureLimit = 2
+
+// authorityChunk bounds the IN lists of one authority query.
+const authorityChunk = 500
+
 // checkConnectionAuthority closes every connection whose session, account or
-// company membership is no longer current (T018). It reads only sessions,
-// users and memberships (three queries per company), so it can run every
-// second; rooms are left to the dispatcher and the full revalidation.
+// company membership is no longer current (T018). It reads sessions, users
+// and the (company, user) memberships of all connected companies together:
+// the query count grows with the number of connections per chunk, never with
+// the number of companies, so the pass stays short under passMu. Rooms are
+// left to the dispatcher and the full revalidation.
 func (g *realtimeGateway) checkConnectionAuthority(ctx context.Context) {
 	g.mu.Lock()
-	all := map[string][]subRef{}
+	conns := make([]*gatewayConn, 0, len(g.conns))
 	for _, c := range g.conns {
-		all[c.companyID] = append(all[c.companyID], subRef{conn: c})
+		conns = append(conns, c)
 	}
 	g.mu.Unlock()
-	for company, refs := range all {
-		var authority gatewayAuthority
-		e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
-			var e error
-			authority, e = loadGatewayAuthority(tx, company, refs)
-			return e
-		})
-		if e != nil {
-			if ctx.Err() == nil {
-				slog.Warn("realtime authority check failed; retrying", "error", e)
-			}
-			continue
+	if len(conns) == 0 {
+		g.authorityFailures = 0
+		return
+	}
+	var authority connectionAuthority
+	e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
+		var e error
+		authority, e = loadConnectionAuthority(tx, conns)
+		return e
+	})
+	revoke := map[string]map[*gatewayConn]bool{}
+	if e != nil {
+		if ctx.Err() != nil {
+			return
 		}
-		revoke := map[*gatewayConn]bool{}
-		for _, ref := range refs {
-			if !authority.connValid(ref.conn) {
-				revoke[ref.conn] = true
-			}
+		g.authorityFailures++
+		if g.authorityFailures < authorityFailureLimit {
+			slog.Warn("realtime authority check failed; retrying", "error_class", "database")
+			return
 		}
-		if len(revoke) > 0 {
-			g.apply(company, nil, revoke)
+		// Fail closed: authority could not be confirmed for too long.
+		slog.Error("realtime authority unavailable; closing connections", "connections", len(conns))
+		for _, c := range conns {
+			if revoke[c.companyID] == nil {
+				revoke[c.companyID] = map[*gatewayConn]bool{}
+			}
+			revoke[c.companyID][c] = true
+		}
+	} else {
+		g.authorityFailures = 0
+		for _, c := range conns {
+			if !authority.valid(c) {
+				if revoke[c.companyID] == nil {
+					revoke[c.companyID] = map[*gatewayConn]bool{}
+				}
+				revoke[c.companyID][c] = true
+			}
 		}
 	}
+	for company, set := range revoke {
+		g.apply(company, nil, set)
+	}
+}
+
+// connectionAuthority is the session, account and company-membership state of
+// a set of connections, read in one snapshot.
+type connectionAuthority struct {
+	sessions    map[string]SessionRecord
+	users       map[string]User
+	memberships map[string]Membership // company + "\x00" + user
+}
+
+func membershipKey(company, user string) string { return company + "\x00" + user }
+
+func loadConnectionAuthority(tx *gorm.DB, conns []*gatewayConn) (connectionAuthority, error) {
+	a := connectionAuthority{sessions: map[string]SessionRecord{}, users: map[string]User{}, memberships: map[string]Membership{}}
+	userSet, hashSet, companySet := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, c := range conns {
+		userSet[c.userID], hashSet[c.sessionHash], companySet[c.companyID] = true, true, true
+	}
+	users, hashes, companies := setKeys(userSet), setKeys(hashSet), setKeys(companySet)
+	for _, chunk := range chunkStrings(hashes, authorityChunk) {
+		var sessions []SessionRecord
+		if e := tx.Where("token_hash IN ?", chunk).Find(&sessions).Error; e != nil {
+			return a, e
+		}
+		for _, s := range sessions {
+			a.sessions[s.TokenHash] = s
+		}
+	}
+	for _, chunk := range chunkStrings(users, authorityChunk) {
+		var people []User
+		if e := tx.Where("id IN ?", chunk).Find(&people).Error; e != nil {
+			return a, e
+		}
+		for _, u := range people {
+			a.users[u.ID] = u
+		}
+		// One query for every connected company: the rows outside the
+		// connected (company, user) pairs are simply not looked up.
+		for _, companyChunk := range chunkStrings(companies, authorityChunk) {
+			var memberships []Membership
+			if e := tx.Where("user_id IN ? AND company_id IN ?", chunk, companyChunk).Find(&memberships).Error; e != nil {
+				return a, e
+			}
+			for _, m := range memberships {
+				a.memberships[membershipKey(m.CompanyID, m.UserID)] = m
+			}
+		}
+	}
+	return a, nil
+}
+
+// valid mirrors gatewayAuthority.connValid for the connection's own company.
+func (a connectionAuthority) valid(c *gatewayConn) bool {
+	session, ok := a.sessions[c.sessionHash]
+	m, member := a.memberships[membershipKey(c.companyID, c.userID)]
+	return ok && validCurrentSession(session, a.users[c.userID]) && member && m.Active && m.AccessEpoch == c.accessEpoch
 }
 
 // revalidate re-authorizes every subscription (so a revoked one is told

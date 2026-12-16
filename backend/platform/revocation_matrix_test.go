@@ -40,6 +40,10 @@ type matrixLiveKit struct {
 	// bearer token (the redaction test checks it goes nowhere).
 	fail    atomic.Bool
 	bearers []string
+	// transports counts proxied call-transport requests (/rtc). The fake
+	// answers them with a body cut short, so the reverse proxy reaches its
+	// own error logging (the redaction test checks that path).
+	transports atomic.Int64
 }
 
 type matrixProviderCall struct {
@@ -51,6 +55,19 @@ func newMatrixLiveKit(t *testing.T) *matrixLiveKit {
 	t.Helper()
 	f := &matrixLiveKit{}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/rtc" {
+			f.transports.Add(1)
+			w.Header().Set("Content-Length", "4096")
+			w.WriteHeader(200)
+			_, _ = w.Write([]byte("partial"))
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			if conn, _, e := http.NewResponseController(w).Hijack(); e == nil {
+				_ = conn.Close()
+			}
+			return
+		}
 		op := strings.TrimPrefix(r.URL.Path, "/twirp/livekit.RoomService/")
 		if op == r.URL.Path || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 			http.Error(w, "unexpected provider call", 400)
@@ -138,6 +155,7 @@ type matrixFixture struct {
 	cursor                      string
 	v2, v1                      *v2Client
 	afterSeq                    int64
+	blocked                     bool
 	transitioned                time.Time
 	latency                     map[string]time.Duration
 }
@@ -195,6 +213,15 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
 	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID}}, f.posterC)["message"].(map[string]any)
 	f.secretID = msg["id"].(string)
+	// The other participants read the secret, so seen-by holds positions
+	// that a later membership interval must not reveal (clamped to 0).
+	head := f.conversationHead()
+	for _, reader := range []*http.Cookie{f.ownerC, f.peerC} {
+		if reader == f.ownerC && dm {
+			continue
+		}
+		financeOK(t, s, "POST", root+"/conversations/"+f.target+"/read", map[string]any{"sequence": head}, reader)
+	}
 	f.call = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix"}, f.posterC)["id"].(string)
 	token := financeOK(t, s, "POST", root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)["token"].(string)
 	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
@@ -245,6 +272,23 @@ func (f *matrixFixture) conversationVersion(id string) int64 {
 	return c.Version
 }
 
+func (f *matrixFixture) conversationHead() int64 {
+	var c Conversation
+	if e := f.s.db.First(&c, "company_id=? AND id=?", f.cid, f.target).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	return c.NextSequence
+}
+
+// historyFloor is the actor's first visible sequence in the target now.
+func (f *matrixFixture) historyFloor() int64 {
+	var m ConversationMember
+	if e := f.s.db.Where("company_id=? AND conversation_id=? AND user_id=?", f.cid, f.target, f.actor).First(&m).Error; e != nil {
+		return 0
+	}
+	return m.HistoryFromSequence
+}
+
 func (f *matrixFixture) setRoomMember(active bool) {
 	f.t.Helper()
 	financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/members", map[string]any{"expectedVersion": f.conversationVersion(f.target), "userId": f.actor, "role": "member", "active": active}, f.ownerC)
@@ -281,10 +325,28 @@ func (f *matrixFixture) postAfter() {
 	f.afterSeq = event.Sequence
 }
 
+// Probe outcomes. A live socket has a third outcome, silent: neither the
+// post-transition hint nor an eviction arrived. Silent never satisfies a deny
+// (the subscription may still be open behind a delivery filter) and never
+// satisfies an allow when a new event was posted.
+const (
+	probeAllow  = "allow"
+	probeDeny   = "deny"
+	probeSilent = "silent"
+)
+
+func verdict(allowed bool) string {
+	if allowed {
+		return probeAllow
+	}
+	return probeDeny
+}
+
 // probeSocket reports whether c, opened before the transition, still delivers
-// the post-transition event. A revoked frame or a close is a deny; its delay
-// from the committed transition is recorded under name.
-func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[string]any) bool, revoked func(map[string]any) bool) bool {
+// the post-transition event (allow), was evicted by a revoked frame or a close
+// with no hint (deny; its delay from the committed transition is recorded
+// under name), or did neither (silent).
+func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[string]any) bool, revoked func(map[string]any) bool) string {
 	wait := 2500 * time.Millisecond
 	if f.afterSeq < 0 {
 		wait = 1500 * time.Millisecond
@@ -310,7 +372,7 @@ func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[stri
 			ended = time.Now()
 		}
 		if hinted {
-			return true
+			return probeAllow
 		}
 		if !ended.IsZero() {
 			f.latency[name] = ended.Sub(f.transitioned)
@@ -318,15 +380,20 @@ func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[stri
 			time.Sleep(150 * time.Millisecond)
 			for _, frame := range c.snapshot() {
 				if f.afterSeq >= 0 && hint(frame.body) {
-					return true
+					return probeAllow
 				}
 			}
-			return false
+			return probeDeny
 		}
 		if time.Now().After(deadline) {
-			// Silent: no revocation and no delivery. Without a new event the
-			// subscription is still open (allow); with one, nothing arrived.
-			return f.afterSeq < 0
+			// No revocation and no delivery. Without a new event to deliver
+			// (the room refused the post) an unevicted subscription is still
+			// open, which is the allowed state; with one, the hint went
+			// missing on a socket that was never evicted.
+			if f.afterSeq < 0 {
+				return probeAllow
+			}
+			return probeSilent
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -373,13 +440,13 @@ func matrixMessagesContain(b map[string]any, id string) bool {
 
 type matrixSurface struct {
 	name  string
-	probe func(f *matrixFixture) bool
+	probe func(f *matrixFixture) string
 }
 
 // The order matters: live surfaces first (they observe the transition), then
 // stale credentials, then fresh reads, then writes (which create state).
 var matrixSurfaces = []matrixSurface{
-	{"v2_socket", func(f *matrixFixture) bool {
+	{"v2_socket", func(f *matrixFixture) string {
 		return f.probeSocket("v2_socket", f.v2,
 			func(m map[string]any) bool {
 				return m["type"] == "hint" && m["conversationId"] == f.target && m["eventSequence"] == float64(f.afterSeq)
@@ -388,7 +455,7 @@ var matrixSurfaces = []matrixSurface{
 				return m["type"] == "revoked" && (m["conversationId"] == nil || m["conversationId"] == f.target)
 			})
 	}},
-	{"v1_stream", func(f *matrixFixture) bool {
+	{"v1_stream", func(f *matrixFixture) string {
 		return f.probeSocket("v1_stream", f.v1,
 			func(m map[string]any) bool {
 				return m["kind"] == "changed" && m["eventSequence"] == float64(f.afterSeq)
@@ -401,7 +468,7 @@ var matrixSurfaces = []matrixSurface{
 	// Pushes are collapsed per room to the newest event, so the probe also
 	// checks the invariant that matters in every row: each delivered push
 	// names an event the actor could read at send time, under a valid session.
-	{"push", func(f *matrixFixture) bool {
+	{"push", func(f *matrixFixture) string {
 		if _, e := f.s.RunCommunicationOutbox(f.t.Context(), 100); e != nil {
 			f.t.Fatal(e)
 		}
@@ -415,12 +482,12 @@ var matrixSurfaces = []matrixSurface{
 				delivered = true
 			}
 		}
-		return delivered
+		return verdict(delivered)
 	}},
-	{"call_grant", func(f *matrixFixture) bool {
+	{"call_grant", func(f *matrixFixture) string {
 		started := time.Now()
 		if e := f.s.authorizeCallGrant(f.t.Context(), f.claims, f.cid, f.call, false); e == nil {
-			return true
+			return probeAllow
 		}
 		// Denied: RTC eviction must follow. The grant is deactivated (in the
 		// revoking transaction or by the sweep) and RemoveParticipant issued.
@@ -439,39 +506,83 @@ var matrixSurfaces = []matrixSurface{
 		} else {
 			f.latency["rtc_eviction_pipeline"] = at.Sub(started)
 		}
-		return false
+		return probeDeny
 	}},
-	{"rest_read", func(f *matrixFixture) bool {
+	{"rest_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", nil, f.actorC)
-		return st == 200 && matrixMessagesContain(b, f.secretID)
+		return verdict(st == 200 && matrixMessagesContain(b, f.secretID))
 	}},
-	{"replay_cursor", func(f *matrixFixture) bool {
+	{"replay_cursor", func(f *matrixFixture) string {
 		st, _, _, _ := syncPage(f.s, f.actorC, f.cid, f.target, f.cursor)
-		return st == 200
+		return verdict(st == 200)
 	}},
-	{"search", func(f *matrixFixture) bool {
+	{"search", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/communication/search?q="+url.QueryEscape(f.word), nil, f.actorC)
-		return st == 200 && matrixMessagesContain(b, f.secretID)
+		return verdict(st == 200 && matrixMessagesContain(b, f.secretID))
 	}},
-	{"media", func(f *matrixFixture) bool {
+	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
-		return st == 200 && w.Body.String() == string(f.media)
+		return verdict(st == 200 && w.Body.String() == string(f.media))
 	}},
-	{"seen_by", func(f *matrixFixture) bool {
-		st, _, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/receipts", nil, f.actorC)
-		return st == 200
+	// Seen-by is allowed only when it actually lists the other participants.
+	// An "unavailable" answer is a deny; a blocked DM must say why and list
+	// nobody; and every listed position must be clamped to the actor's
+	// current history window (0 for anything before it).
+	{"seen_by", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/receipts", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		members, _ := b["members"].([]any)
+		if b["available"] != true {
+			if len(members) != 0 {
+				f.t.Errorf("unavailable seen-by still lists members: %s", w.Body.String())
+			}
+			if f.blocked && b["reason"] != "blocked" {
+				f.t.Errorf("blocked DM seen-by reason %v, want blocked", b["reason"])
+			}
+			return probeDeny
+		}
+		if f.blocked {
+			f.t.Errorf("blocked DM still offers seen-by: %s", w.Body.String())
+		}
+		if len(members) == 0 {
+			return probeDeny
+		}
+		floor := f.historyFloor()
+		for _, raw := range members {
+			m := raw.(map[string]any)
+			for _, field := range []string{"read", "delivered"} {
+				if v := int64(m[field].(float64)); v != 0 && v < floor {
+					f.t.Errorf("seen-by %s=%d for %v is before the actor's window %d", field, v, m["userId"], floor)
+				}
+			}
+		}
+		return probeAllow
 	}},
-	{"rest_write", func(f *matrixFixture) bool {
+	{"rest_write", func(f *matrixFixture) string {
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-write", "body": "Actor write"}, f.actorC)
-		return st == 200
+		return verdict(st == 200)
 	}},
-	{"call_join", func(f *matrixFixture) bool {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)
-		return st == 200
+	{"call_join", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)
+		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
 	}},
-	{"receipts", func(f *matrixFixture) bool {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/connect/v2/receipts", map[string]any{"deviceId": f.device, "conversationId": f.target, "applied": 1}, f.actorC)
-		return st == 200
+	// Receipts: the actor's own device records the current head. Allowed only
+	// when the answer echoes it and the stored watermark holds it.
+	{"receipts", func(f *matrixFixture) string {
+		head := f.conversationHead()
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/connect/v2/receipts", map[string]any{"deviceId": f.device, "conversationId": f.target, "applied": head}, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		var stored DeviceRoomReceipt
+		e := f.s.db.Where("company_id=? AND conversation_id=? AND user_id=? AND device_id=?", f.cid, f.target, f.actor, f.device).Order("epoch DESC").First(&stored).Error
+		if b["applied"] != float64(head) || e != nil || stored.AppliedSequence != head {
+			f.t.Errorf("receipt accepted but not recorded: %s stored=%d err=%v", w.Body.String(), stored.AppliedSequence, e)
+			return probeDeny
+		}
+		return probeAllow
 	}},
 }
 
@@ -548,12 +659,16 @@ var matrixTransitions = []matrixTransition{
 	{"dm_none", true, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// Blocking keeps the DM readable but ends posting and calling, from
 	// either side (T002.04 addendum: a blocked DM also shows no seen-by).
+	// Seen-by is unavailable (reason "blocked", nobody listed) for both
+	// sides; the actor's own device watermark is still recorded.
 	{"dm_blocked_by_peer", true, func(f *matrixFixture) {
+		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "seen_by", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts")},
 	{"dm_blocked_by_actor", true, func(f *matrixFixture) {
+		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.peer, "blocked": true}, f.actorC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "seen_by", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts")},
 	{"dm_logout", true, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 	}, allowing()},
@@ -562,9 +677,10 @@ var matrixTransitions = []matrixTransition{
 // TestRevocationMatrix runs every transition for a member and an admin and
 // prints the result table (with deny latencies) used in the T018 evidence.
 func TestRevocationMatrix(t *testing.T) {
+	skipTimingInShort(t)
 	type cell struct {
-		allowed  bool
-		expected bool
+		got      string
+		expected string
 	}
 	type row struct {
 		name    string
@@ -590,10 +706,10 @@ func TestRevocationMatrix(t *testing.T) {
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
-					got := surface.probe(f)
-					r.cells[surface.name] = cell{got, allowed[surface.name]}
-					if got != allowed[surface.name] {
-						t.Errorf("%s: %s allowed=%v, want %v", transition.name, surface.name, got, allowed[surface.name])
+					got, want := surface.probe(f), verdict(allowed[surface.name])
+					r.cells[surface.name] = cell{got, want}
+					if got != want {
+						t.Errorf("%s: %s %s, want %s", transition.name, surface.name, got, want)
 					}
 				}
 				rows = append(rows, r)
@@ -614,12 +730,9 @@ func TestRevocationMatrix(t *testing.T) {
 		table.WriteString("| " + r.name + " |")
 		for _, s := range matrixSurfaces {
 			c := r.cells[s.name]
-			mark := "deny"
-			if c.allowed {
-				mark = "allow"
-			}
-			if c.allowed != c.expected {
-				mark += " (UNEXPECTED)"
+			mark := c.got
+			if c.got != c.expected {
+				mark += " (UNEXPECTED, want " + c.expected + ")"
 			}
 			table.WriteString(" " + mark + " |")
 		}
@@ -632,4 +745,40 @@ func TestRevocationMatrix(t *testing.T) {
 		table.WriteString(" " + strings.Join(parts, ", ") + " |\n")
 	}
 	t.Log(table.String())
+}
+
+// The matrix must not score a socket that was never evicted as a deny, even
+// when its delivery filter drops the hint (review I1).
+func TestMatrixSocketProbeOutcomes(t *testing.T) {
+	isHint := func(m map[string]any) bool { return m["type"] == "hint" }
+	isRevoked := func(m map[string]any) bool { return m["type"] == "revoked" }
+	cases := []struct {
+		name     string
+		afterSeq int64
+		frames   []map[string]any
+		closed   bool
+		want     string
+	}{
+		{"hint delivered", 7, []map[string]any{{"type": "hint"}}, false, probeAllow},
+		{"revoked frame", 7, []map[string]any{{"type": "revoked"}}, false, probeDeny},
+		{"closed", 7, nil, true, probeDeny},
+		{"hint after revocation", 7, []map[string]any{{"type": "revoked"}, {"type": "hint"}}, false, probeAllow},
+		{"silent with a new event", 7, []map[string]any{{"type": "pong"}}, false, probeSilent},
+		{"silent with no new event", -1, nil, false, probeAllow},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := &matrixFixture{t: t, afterSeq: c.afterSeq, latency: map[string]time.Duration{}, transitioned: time.Now().Add(-time.Millisecond)}
+			client := &v2Client{t: t, closed: make(chan struct{}), notify: make(chan struct{}, 1)}
+			for _, body := range c.frames {
+				client.frames = append(client.frames, v2Frame{at: time.Now(), body: body})
+			}
+			if c.closed {
+				close(client.closed)
+			}
+			if got := f.probeSocket("probe", client, isHint, isRevoked); got != c.want {
+				t.Fatalf("got %s, want %s", got, c.want)
+			}
+		})
+	}
 }

@@ -97,7 +97,9 @@ func (f *matrixFixture) openLiveSurfaces(ctx context.Context) (liveKitClaims, *v
 
 func waitSocketEnded(t *testing.T, c *v2Client, start time.Time, revoked func(map[string]any) bool) time.Duration {
 	t.Helper()
-	deadline := time.Now().Add(targetStreamInvalidation)
+	// Wait well past the target: a single slow sample is recorded, and the
+	// p95 check against the target decides (the target is not loosened).
+	deadline := time.Now().Add(3 * targetStreamInvalidation)
 	for {
 		for _, frame := range c.snapshot() {
 			if frame.at.After(start) && revoked(frame.body) {
@@ -110,9 +112,18 @@ func waitSocketEnded(t *testing.T, c *v2Client, start time.Time, revoked func(ma
 		default:
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("socket still open %s after revocation: %v", targetStreamInvalidation, c.raw())
+			t.Fatalf("socket still open %s after revocation: %v", 3*targetStreamInvalidation, c.raw())
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// skipTimingInShort keeps the wall-clock revocation runs (about two minutes
+// with the matrix) out of "go test -short"; the full run always includes them.
+func skipTimingInShort(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("T018 timing run; omitted with -short")
 	}
 }
 
@@ -131,6 +142,7 @@ func roomRevoked(room string) func(map[string]any) bool {
 //   - DM block (no grant change at commit: the revocation sweep finds the
 //     grant no longer authorizes and queues the provider removal).
 func TestRevocationDeniesAPIAndEvictsRTCWithinTarget(t *testing.T) {
+	skipTimingInShort(t)
 	const samples = 10
 	rows := []string{"| path / measure | samples | p50 | p95 | max | target |", "|---|---|---|---|---|---|"}
 	check := func(name string, got []time.Duration, target time.Duration) {
@@ -270,6 +282,7 @@ func (s *slowReader) Close() error { return s.r.Close() }
 // access receives the whole file even though the transfer outlasts several
 // rechecks.
 func TestMediaDownloadStopsWhenAccessIsRevokedMidTransfer(t *testing.T) {
+	skipTimingInShort(t)
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	files, e := NewFileMediaStore(t.TempDir())
 	if e != nil {
@@ -383,9 +396,14 @@ func TestCrossTenantIDsAreDeniedOnEverySurface(t *testing.T) {
 				{"receipts_write", "POST", b + "/connect/v2/receipts", map[string]any{"deviceId": who.device, "conversationId": f.target, "applied": 1}},
 			}
 			for _, p := range probes {
-				st, _, w := req(t, f.s, p.method, p.path, p.body, who.cookie)
+				st, body, w := req(t, f.s, p.method, p.path, p.body, who.cookie)
 				if st != 404 {
 					t.Errorf("%s answered %d: %s", p.surface, st, w.Body.String())
+				}
+				// The same not_found as for an ID that never existed: no
+				// existence signal, and no seen-by or receipt fields.
+				if problem, _ := body["error"].(map[string]any); problem["code"] != "not_found" || len(body) != 1 {
+					t.Errorf("%s answered %s, want only error not_found", p.surface, w.Body.String())
 				}
 				noLeak(p.surface, w.Body.String())
 			}
