@@ -21,9 +21,10 @@ import (
 // call it can join again from the lobby.
 //
 // T037 fix 2: the check fails closed. A guest already marked alone for
-// guestAloneWindow is evicted at the next check whatever the provider
-// answers (an error included), and guestPresenceMaxFailures checks in a row
-// that the provider leaves unanswered evict the call's guests too.
+// guestAloneWindow is evicted at the next check unless the provider then
+// answers that a member is in the room: an empty or guest-only room, or no
+// answer, evicts it. guestPresenceMaxFailures checks in a row that the
+// provider leaves unanswered evict the call's guests too.
 
 const (
 	// guestPresenceInterval is how often one call's room is asked.
@@ -67,12 +68,12 @@ func (s *Server) meetingCallHasMember(ctx context.Context, room string) (bool, e
 }
 
 // RunMeetingGuestPresence checks, at most every guestPresenceInterval per
-// call, the rooms that have joined guests. Guests marked alone for
-// guestAloneWindow lose their grant (with provider removal) before the room
-// is asked. A room with a member then clears the guests' alone mark and
-// failure count; a room without one marks them (and evicts those now past
-// the window); an unanswered query counts a failure, and
-// guestPresenceMaxFailures in a row evict.
+// call, the rooms that have joined guests. A room with a member clears the
+// guests' alone mark and failure count. A room without one (empty or guests
+// only) marks them and evicts (grant ended, provider removal queued) those
+// marked for guestAloneWindow. An unanswered query counts a failure and
+// evicts those already past the window, and guestPresenceMaxFailures
+// failures in a row evict.
 func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (int, error) {
 	if !s.callsConfigured() {
 		return 0, nil
@@ -112,7 +113,6 @@ func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (in
 			}
 		}
 		overdue := now.Add(-guestAloneWindow)
-		evict("alone_since IS NOT NULL AND alone_since<=?", overdue)
 		var call CommunicationCall
 		e := s.db.WithContext(ctx).Where("id=?", callID).Limit(1).Find(&call).Error
 		present := false
@@ -127,7 +127,7 @@ func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (in
 				failures = append(failures, e)
 				continue
 			}
-			evict("presence_failures>=?", guestPresenceMaxFailures)
+			evict("presence_failures>=? OR (alone_since IS NOT NULL AND alone_since<=?)", guestPresenceMaxFailures, overdue)
 			continue
 		}
 		if present {

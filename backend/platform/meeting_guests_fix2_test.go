@@ -137,7 +137,9 @@ func TestMeetingGuestHostReaddedOldGuestStaysOut(t *testing.T) {
 	if row := f.guestRow(f.guestID(a)); row.State != guestRemoved || row.EndReason != "host_unavailable" {
 		t.Fatalf("requesting guest not ended: %+v", row)
 	}
-	// The quiet guest made no request: the revocation job ends it.
+	// The quiet guest made no request: the revocation job's sweep ends it
+	// once its last check is guestSweepInterval old.
+	f.s.db.Model(&ConnectMeetingGuest{}).Where("id=?", f.guestID(q)).Update("checked_at", time.Now().UTC().Add(-guestSweepInterval))
 	if _, e := f.s.RunMeetingGuestRevocations(t.Context()); e != nil {
 		t.Fatal(e)
 	}
@@ -326,5 +328,136 @@ func TestMigration84MirrorsAndCoversModels(t *testing.T) {
 				t.Errorf("%s.%s is not created by migration 84", statement.Schema.Table, field.DBName)
 			}
 		}
+	}
+}
+
+// Follow-up: the sweep re-checks a live guest at most every
+// guestSweepInterval and writes checked_at only for the guests it checks.
+func TestMeetingGuestSweepIsThrottled(t *testing.T) {
+	f := newGuestFixture(t)
+	token, _ := f.issue(map[string]any{"maxUses": 2})
+	_, a := f.redeem(token, "Due")
+	_, b := f.redeem(token, "Fresh")
+	t0 := time.Now().UTC().Truncate(time.Second)
+	f.s.db.Model(&ConnectMeetingGuest{}).Where("id=?", f.guestID(a)).Update("checked_at", t0.Add(-guestSweepInterval))
+	f.s.db.Model(&ConnectMeetingGuest{}).Where("id=?", f.guestID(b)).Update("checked_at", t0.Add(-time.Second))
+	if _, e := f.s.sweepMeetingGuests(t.Context(), t0); e != nil {
+		t.Fatal(e)
+	}
+	checked := func(id string) time.Time { return f.guestRow(id).CheckedAt.UTC() }
+	if !checked(f.guestID(a)).Equal(t0) {
+		t.Fatalf("due guest not checked: %v", checked(f.guestID(a)))
+	}
+	if !checked(f.guestID(b)).Equal(t0.Add(-time.Second)) {
+		t.Fatalf("guest checked a second ago was checked again: %v", checked(f.guestID(b)))
+	}
+	// The host goes; a tick under guestSweepInterval later checks neither.
+	f.s.db.Model(&ConversationMember{}).Where("conversation_id=? AND user_id=?", f.room, f.owner).Update("active", false)
+	if n, e := f.s.sweepMeetingGuests(t.Context(), t0.Add(5*time.Second)); e != nil || n != 0 {
+		t.Fatalf("second tick within the interval: %d %v", n, e)
+	}
+	if !checked(f.guestID(a)).Equal(t0) || f.guestRow(f.guestID(a)).State != guestWaiting {
+		t.Fatalf("guest re-checked within the interval: %+v", f.guestRow(f.guestID(a)))
+	}
+	// Once due (the fresh one first), both are ended.
+	if n, e := f.s.sweepMeetingGuests(t.Context(), t0.Add(guestSweepInterval)); e != nil || n != 2 {
+		t.Fatalf("tick after the interval: %d %v", n, e)
+	}
+	for _, id := range []string{f.guestID(a), f.guestID(b)} {
+		if row := f.guestRow(id); row.State != guestRemoved || row.EndReason != "host_unavailable" {
+			t.Fatalf("guest not ended: %+v", row)
+		}
+	}
+}
+
+// Follow-up: an admitted guest in the call that makes no request is ended
+// for good by the revocation job's grant path alone (its sweep is not due):
+// grant ended, RemoveParticipant queued, guest removed with the reason.
+func TestMeetingGuestJobEndsQuietJoinedGuest(t *testing.T) {
+	cases := []struct {
+		name, reason string
+		apply        func(f *guestFixture, linkID string)
+	}{
+		{"occurrence_cancelled", "meeting_cancelled", func(f *guestFixture, _ string) {
+			f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Update("state", meetingCancelled)
+		}},
+		{"link_revoked", "link_revoked", func(f *guestFixture, linkID string) {
+			f.s.db.Model(&ConnectMeetingGuestLink{}).Where("id=?", linkID).Update("revoked_at", time.Now().UTC())
+		}},
+		{"host_unavailable", "host_unavailable", func(f *guestFixture, _ string) {
+			f.s.db.Model(&ConversationMember{}).Where("conversation_id=? AND user_id=?", f.room, f.owner).Update("active", false)
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newGuestFixture(t)
+			_, gid, callID, claims := f.admittedWithGrant("Quiet")
+			var link ConnectMeetingGuestLink
+			f.s.db.Model(&ConnectMeetingGuest{}).Select("link_id").Where("id=?", gid).Scan(&link.ID)
+			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", gid, true).Updates(map[string]any{"joined_at": time.Now().UTC(), "checked_at": time.Now().UTC().Add(-time.Minute)})
+			c.apply(f, link.ID)
+			if _, e := f.s.RunMeetingGuestRevocations(t.Context()); e != nil {
+				t.Fatal(e)
+			}
+			if row := f.guestRow(gid); row.State != guestRemoved || row.EndReason != c.reason {
+				t.Fatalf("quiet guest after the job: %+v", row)
+			}
+			var live int64
+			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", gid, true).Count(&live)
+			if live != 0 {
+				t.Fatalf("grant still active")
+			}
+			var job CommunicationCallJob
+			if e := f.s.db.First(&job, "call_id=? AND operation=? AND identity=?", callID, "RemoveParticipant", claims.Subject).Error; e != nil {
+				t.Fatalf("no provider removal queued: %v", e)
+			}
+		})
+	}
+}
+
+// Follow-up: leaving after a final denial answers 401 and still clears the
+// guest cookie.
+func TestMeetingGuestLeaveAfterDenialClearsCookie(t *testing.T) {
+	f := newGuestFixture(t)
+	token, _ := f.issue(nil)
+	gC, _ := f.redeem(token, "Leaver")
+	f.s.db.Model(&ConversationMember{}).Where("conversation_id=? AND user_id=?", f.room, f.owner).Update("active", false)
+	st, b, w := guestReq(t, f.s, "POST", "/api/meeting-guest/leave", map[string]any{}, gC)
+	if st != 401 || errorCode(b) != "guest_session_ended" {
+		t.Fatalf("leave after the denial: %d %v", st, b)
+	}
+	cleared := false
+	for _, c := range w.Result().Cookies() {
+		if c.Name == guestCookieName && c.Value == "" && c.MaxAge < 0 {
+			cleared = true
+		}
+	}
+	if !cleared {
+		t.Fatalf("guest cookie not cleared: %v", w.Result().Cookies())
+	}
+}
+
+// Follow-up: a guest alone past the window is not evicted when the provider
+// answers that a member is back.
+func TestMeetingGuestAloneButMemberBackIsKept(t *testing.T) {
+	f := newGuestFixture(t)
+	_, gid, callID, claims := f.admittedWithGrant("Kept")
+	f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", gid, true).Update("joined_at", time.Now().UTC())
+	f.lk.listOnly(claims.Subject)
+	now := time.Now().UTC()
+	if n, e := f.s.RunMeetingGuestPresence(t.Context(), now); e != nil || n != 0 {
+		t.Fatalf("first check: %d %v", n, e)
+	}
+	f.lk.only.Store(nil) // a member is in the room again
+	if n, e := f.s.RunMeetingGuestPresence(t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 0 {
+		t.Fatalf("member back: evicted %d %v", n, e)
+	}
+	if e := f.s.authorizeMeetingGuestGrant(t.Context(), claims, callID, false); e != nil {
+		t.Fatalf("guest lost media with a member in the room: %v", e)
+	}
+	var g ConnectMeetingGuestGrant
+	f.s.db.First(&g, "guest_id=? AND active=?", gid, true)
+	if g.AloneSince != nil {
+		t.Fatalf("alone mark not cleared")
 	}
 }

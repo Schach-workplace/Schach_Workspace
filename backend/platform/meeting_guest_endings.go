@@ -122,14 +122,20 @@ func endGuestsWhere(tx *gorm.DB, column, id, reason string) error {
 	return nil
 }
 
+// guestSweepInterval is how often the sweep re-checks one live guest. A
+// guest's own requests and its grant's re-authorization are checked (and
+// persisted) at once; the sweep only bounds guests that do neither.
+const guestSweepInterval = 10 * time.Second
+
 // sweepMeetingGuests is the revocation job's pass over live guests (with or
-// without a call grant), oldest check first: each one whose access is gone
-// is ended for good (finalizeGuestDenial), so a guest that makes no request
-// is ended too, before the condition can be undone.
-func (s *Server) sweepMeetingGuests(ctx context.Context) (int, error) {
-	now := time.Now().UTC()
+// without a call grant) not checked for guestSweepInterval, oldest check
+// first: each one whose access is gone is ended for good
+// (finalizeGuestDenial), so a guest that makes no request is ended too.
+// Only the guests it checks get a new checked_at.
+func (s *Server) sweepMeetingGuests(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC()
 	var guests []ConnectMeetingGuest
-	if e := s.db.WithContext(ctx).Where("state IN ?", []string{guestWaiting, guestAdmitted}).Order("checked_at,id").Limit(200).Find(&guests).Error; e != nil {
+	if e := s.db.WithContext(ctx).Where("state IN ? AND checked_at<=?", []string{guestWaiting, guestAdmitted}, now.Add(-guestSweepInterval)).Order("checked_at,id").Limit(200).Find(&guests).Error; e != nil {
 		return 0, e
 	}
 	if len(guests) == 0 {
