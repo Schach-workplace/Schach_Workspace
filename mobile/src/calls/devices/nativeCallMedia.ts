@@ -25,6 +25,8 @@ export interface CallMediaNativeModule {
   showShareNotice(title: string): void;
   hideShareNotice(): void;
   allowRotation(allowed: boolean): void;
+  /** iOS only (T032 fix round 1); absent on Android and older builds. */
+  currentAudioOutput?(): string;
   addListener(event: CallMediaEvent, listener: (payload: any) => void): Subscription;
 }
 
@@ -43,15 +45,80 @@ export function nativeCallMediaCapabilities(): CallMediaCapabilities {
   }
 }
 
+interface Channel {
+  module: CallMediaNativeModule;
+  native: Subscription;
+  listeners: Set<(payload: any) => void>;
+}
+
+// One native subscription per event, shared by every JS listener: the native
+// source of an event (the "Stop sharing" receiver, interruption and route
+// listeners) starts with the first listener and stops after the last one,
+// whatever other events' listeners do.
+const channels = new Map<CallMediaEvent, Channel>();
+
 /** Subscribes to one native event; a no-op without the module. */
 export function onCallMediaEvent(event: CallMediaEvent, listener: (payload: any) => void): () => void {
   const module = callMediaModule();
   if (!module?.addListener) return () => {};
+  let channel = channels.get(event);
+  if (channel && channel.module !== module) {
+    // A reloaded module: the old subscription belongs to the old one.
+    channels.delete(event);
+    channel = undefined;
+  }
+  if (!channel) {
+    const listeners = new Set<(payload: any) => void>();
+    try {
+      const native = module.addListener(event, (payload) => {
+        for (const fn of [...listeners]) {
+          try {
+            fn(payload);
+          } catch {
+            /* One listener failing does not stop the others. */
+          }
+        }
+      });
+      channel = { module, native, listeners };
+      channels.set(event, channel);
+    } catch {
+      return () => {};
+    }
+  }
+  const own = channel;
+  own.listeners.add(listener);
+  let removed = false;
+  return () => {
+    if (removed) return;
+    removed = true;
+    own.listeners.delete(listener);
+    if (own.listeners.size || channels.get(event) !== own) return;
+    channels.delete(event);
+    try {
+      own.native.remove();
+    } catch {
+      /* Already gone with the module. */
+    }
+  };
+}
+
+/** For tests: drop every shared subscription. */
+export function resetCallMediaChannelsForTest() {
+  channels.clear();
+}
+
+/** For tests: the events with a native subscription now. */
+export function callMediaChannelsForTest() {
+  return [...channels.entries()].map(([event, channel]) => ({ event, listeners: channel.listeners.size }));
+}
+
+/** iOS: the output the system uses now (undefined on Android and older builds). */
+export function currentAudioOutput(): string | undefined {
   try {
-    const subscription = module.addListener(event, listener);
-    return () => subscription.remove();
+    const value = callMediaModule()?.currentAudioOutput?.();
+    return typeof value === "string" ? value : undefined;
   } catch {
-    return () => {};
+    return undefined;
   }
 }
 

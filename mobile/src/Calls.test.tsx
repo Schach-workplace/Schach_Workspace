@@ -572,6 +572,81 @@ it("shares and stops the Android screen without audio, keeps a consented share i
   expect(container.textContent).not.toContain("You are sharing");
 });
 
+// T032 fix round 1: the native module with Expo's per-event observing (a
+// native source runs while its event has at least one JS listener).
+function installCallMediaModule() {
+  const native = new Map<string, Set<(payload: any) => void>>();
+  const module = {
+    capabilities: () => ({ platform: "android", screenShare: true }),
+    showShareNotice: vi.fn(),
+    hideShareNotice: vi.fn(),
+    allowRotation: vi.fn(),
+    addListener(event: string, fn: (payload: any) => void) {
+      if (!native.has(event)) native.set(event, new Set());
+      native.get(event)!.add(fn);
+      return { remove: () => native.get(event)?.delete(fn) };
+    },
+  };
+  (globalThis as any).expo = { modules: { SchachCallMedia: module } };
+  return {
+    observing: (event: string) => native.get(event)?.size ?? 0,
+    fire: (event: string, payload: unknown = {}) => {
+      for (const fn of [...(native.get(event) ?? [])]) fn(payload);
+    },
+    remove: () => delete (globalThis as any).expo,
+  };
+}
+
+it("keeps the stop-sharing and interruption sources running in the background and stops from the notification", async () => {
+  env.platform = "android";
+  const media = installCallMediaModule();
+  try {
+    workspace({ call: { call: { id: "bg-share", kind: "video" } } });
+    await render(createElement(ActiveCall));
+    const share = env.participant.localParticipant.setScreenShareEnabled;
+    await press("Share screen");
+    expect(media.observing("onRouteChange")).toBe(1);
+    // In the background the controls hide; no native source stops.
+    env.w.foreground = false;
+    await render(createElement(ActiveCall));
+    expect(button("Stop sharing")).toBeTruthy();
+    expect(() => button("Use speaker")).toThrow();
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange"]) expect(media.observing(event)).toBe(1);
+    await act(async () => media.fire("onShareStopRequested"));
+    expect(share).toHaveBeenLastCalledWith(false);
+    // Leaving the call stops every source.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange", "onBroadcast"]) expect(media.observing(event)).toBe(0);
+  } finally {
+    media.remove();
+    env.w.foreground = true;
+  }
+});
+
+it("keeps the microphone muted after an interruption when the person muted it meanwhile", async () => {
+  const media = installCallMediaModule();
+  try {
+    env.participant.isMicrophoneEnabled = true;
+    workspace({ call: { call: { id: "muted", kind: "audio" } } });
+    await render(createElement(ActiveCall));
+    const mic = env.participant.localParticipant.setMicrophoneEnabled;
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "phone_call" }));
+    expect(mic).toHaveBeenLastCalledWith(false);
+    // The person mutes (the button still reads "Mute" in this fake).
+    await press("Mute microphone");
+    mic.mockClear();
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).not.toHaveBeenCalledWith(true);
+    // Without a toggle, the microphone comes back.
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "system" }));
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).toHaveBeenLastCalledWith(true);
+  } finally {
+    media.remove();
+  }
+});
+
 it("does not cancel Android screen capture while the system permission prompt is open", async () => {
   env.platform = "android";
   let allow = () => {};

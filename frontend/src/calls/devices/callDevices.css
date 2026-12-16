@@ -20,4 +20,6 @@
 .connect-call-device { display: grid; gap: 0.25rem; font-size: 0.85rem; }
 .connect-call-device select { font: inherit; padding: 0.3rem; }
 .connect-call-controls { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.5rem; }
+/* LiveKit ControlBar's own device menus: devices are chosen in "Audio and video settings" (remembered per person). */
+.connect-call-controls .lk-button-group-menu { display: none; }
 @media (max-width: 640px) { .connect-call-strip .connect-call-tile { flex-basis: 7rem; } }

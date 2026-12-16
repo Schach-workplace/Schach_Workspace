@@ -235,9 +235,14 @@ export function initialRoute(
   kind: string,
   outputs: readonly string[],
   chosen?: NativeAudioRoute,
+  /** iOS: the output the system uses now (see iosOutputIsPrivate). */
+  active?: string,
 ): NativeAudioRoute {
   const options = routeOptions(platform, outputs).map((option) => option.route);
   if (platform === "ios") {
+    // A headset, Bluetooth or AirPlay output the system already uses wins
+    // over the loudspeaker default and over a remembered speaker choice.
+    if (iosOutputIsPrivate(active)) return "default";
     if (chosen && options.includes(chosen)) return chosen;
     return kind === "video" ? "force_speaker" : "default";
   }
@@ -283,6 +288,33 @@ export function routeAfterOutputsChanged(input: {
     route: next,
     notice: `${ROUTE_LABEL[current]} disconnected. Call audio now plays through the ${ROUTE_LABEL[next].toLowerCase()}.`,
   };
+}
+
+/** iOS output ports that are not the phone's own speaker or earpiece. */
+const IOS_PRIVATE_OUTPUTS = ["bluetooth", "headset", "airplay", "car"];
+
+/** The iOS system output is a headset, Bluetooth, AirPlay or the car. */
+export function iosOutputIsPrivate(port?: string) {
+  return !!port && IOS_PRIVATE_OUTPUTS.includes(port);
+}
+
+/**
+ * The route the speaker button shows after iOS changed the output itself
+ * (a headset connected or was removed): the loudspeaker only when the
+ * system plays through it now, the system route otherwise. Without the
+ * current output (older builds), a new headset means the system route and a
+ * removal keeps the shown route.
+ */
+export function iosRouteAfterChange(input: {
+  reason: string;
+  port: string;
+  output?: string;
+  current?: NativeAudioRoute;
+}): NativeAudioRoute | undefined {
+  const { reason, port, output, current } = input;
+  if (output) return output === "speaker" ? "force_speaker" : "default";
+  if (reason === "connected" && (port === "bluetooth" || port === "headset")) return "default";
+  return current;
 }
 
 /** A route change reported by iOS (the system decides the route itself). */
@@ -410,6 +442,24 @@ export function createCallDevicePreferences(): CallDevicePreferenceStore {
 /** The process-wide store (registered with the scope reset as "call_devices"). */
 export const callDevicePreferences = createCallDevicePreferences();
 
+/**
+ * Remembers a device the person picked (the in-call settings, or T038's
+ * pre-join device picker), so the next call and a device-list change keep
+ * it instead of reverting to an older choice.
+ */
+export function saveCallDeviceChoice(scope: string, kind: CallDeviceKind, choice: { deviceId: string; label?: string }) {
+  if (!scope || !choice.deviceId) return;
+  callDevicePreferences.set(scope, { [kind]: { deviceId: choice.deviceId, label: choice.label ?? "" } });
+}
+
+/** LiveKit components' own unscoped device choices (saveUserChoices), from before T032. */
+export const LIVEKIT_LEGACY_CHOICES_KEY = "lk-user-choices";
+
 export function clearCallDevicePreferences() {
   callDevicePreferences.clear();
+  try {
+    (globalThis as { localStorage?: Storage }).localStorage?.removeItem(LIVEKIT_LEGACY_CHOICES_KEY);
+  } catch {
+    /* No browser storage (native) or storage blocked. */
+  }
 }

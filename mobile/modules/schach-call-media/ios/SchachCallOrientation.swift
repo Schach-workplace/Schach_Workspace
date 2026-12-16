@@ -9,7 +9,7 @@ import UIKit
 enum SchachCallOrientation {
   private(set) static var allowed = false
 
-  static func allow(_ value: Bool) {
+  @MainActor static func allow(_ value: Bool) {
     guard allowed != value else { return }
     allowed = value
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

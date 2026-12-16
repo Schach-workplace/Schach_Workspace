@@ -61,7 +61,15 @@ function escapeXml(value) {
   return String(value).replace(/[<>&'"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' })[c]);
 }
 
-function extensionInfoPlist(ids, version = '1.0.0') {
+/**
+ * The extension's Info.plist. App Store Connect requires an extension's
+ * CFBundleVersion (and short version) to match the app's: both come from the
+ * app config (ios.buildNumber when set; EAS remote versioning writes the
+ * build number into every target's Info.plist at build time, and the
+ * fallback follows the extension target's CURRENT_PROJECT_VERSION, copied
+ * from the app target in addExtensionTarget).
+ */
+function extensionInfoPlist(ids, version = '1.0.0', buildNumber) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -74,7 +82,7 @@ function extensionInfoPlist(ids, version = '1.0.0') {
   <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
   <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
   <key>CFBundleShortVersionString</key><string>${escapeXml(version)}</string>
-  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundleVersion</key><string>${buildNumber ? escapeXml(buildNumber) : '$(CURRENT_PROJECT_VERSION)'}</string>
   <key>RTCAppGroupIdentifier</key><string>${escapeXml(ids.appGroup)}</string>
   <key>NSExtension</key>
   <dict>
@@ -144,8 +152,22 @@ function quoted(value) {
   return `"${value}"`;
 }
 
+/** The app target's CURRENT_PROJECT_VERSION (the build number Xcode uses for the app). */
+function appProjectVersion(project) {
+  const configurations = project.pbxXCBuildConfigurationSection();
+  for (const [, target] of Object.entries(project.pbxNativeTargetSection())) {
+    if (typeof target !== 'object' || !target.productType?.includes('com.apple.product-type.application')) continue;
+    const list = project.pbxXCConfigurationList()[target.buildConfigurationList];
+    for (const ref of list?.buildConfigurations ?? []) {
+      const value = configurations[ref.value]?.buildSettings?.CURRENT_PROJECT_VERSION;
+      if (value !== undefined && value !== null && value !== '') return String(value);
+    }
+  }
+  return undefined;
+}
+
 /** Adds the extension target to the Xcode project once (idempotent). */
-function addExtensionTarget(project, ids, deploymentTarget) {
+function addExtensionTarget(project, ids, deploymentTarget, versions = {}) {
   if (project.pbxTargetByName(ids.name) || project.pbxTargetByName(quoted(ids.name))) return project;
   // The xcode library expects these sections to exist (a new project may lack some).
   const objects = project.hash.project.objects;
@@ -167,6 +189,9 @@ function addExtensionTarget(project, ids, deploymentTarget) {
   project.addBuildPhase([], 'PBXResourcesBuildPhase', 'Resources', target.uuid);
   project.addBuildPhase(['ReplayKit.framework'], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid);
   const configurations = project.pbxXCBuildConfigurationSection();
+  // The extension's versions follow the app's (required for App Store upload).
+  const build = String(versions.buildNumber || appProjectVersion(project) || '1');
+  const marketing = String(versions.version || '1.0');
   const listId = target.pbxNativeTarget.buildConfigurationList;
   const list = project.pbxXCConfigurationList()[listId];
   for (const ref of list.buildConfigurations) {
@@ -182,8 +207,8 @@ function addExtensionTarget(project, ids, deploymentTarget) {
       CODE_SIGN_STYLE: 'Automatic',
       SKIP_INSTALL: 'YES',
       APPLICATION_EXTENSION_API_ONLY: 'YES',
-      MARKETING_VERSION: '1.0',
-      CURRENT_PROJECT_VERSION: '1',
+      MARKETING_VERSION: marketing,
+      CURRENT_PROJECT_VERSION: build,
     });
   }
   return project;
@@ -212,13 +237,16 @@ const withScreenShare = (config, options = {}) => {
       await fs.mkdir(target, { recursive: true });
       for (const file of SOURCES)
         await fs.copyFile(path.join(__dirname, 'screenShare', 'ios', file), path.join(target, file));
-      await fs.writeFile(path.join(target, 'Info.plist'), extensionInfoPlist(ids, c.version));
+      await fs.writeFile(path.join(target, 'Info.plist'), extensionInfoPlist(ids, c.version, c.ios?.buildNumber));
       await fs.writeFile(path.join(target, `${ids.name}.entitlements`), extensionEntitlements(ids));
       return c;
     },
   ]);
   return withXcodeProject(config, (c) => {
-    addExtensionTarget(c.modResults, ids, options.deploymentTarget || '16.4');
+    addExtensionTarget(c.modResults, ids, options.deploymentTarget || '16.4', {
+      version: c.version,
+      buildNumber: c.ios?.buildNumber,
+    });
     return c;
   });
 };

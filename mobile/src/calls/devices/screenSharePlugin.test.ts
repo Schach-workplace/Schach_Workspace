@@ -73,6 +73,7 @@ const PBXPROJ = `// !$*UTF8*$!
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CURRENT_PROJECT_VERSION = 42;
 				PRODUCT_NAME = Workspace;
 			};
 			name = Debug;
@@ -136,6 +137,9 @@ describe("withScreenShare", () => {
     expect(info).toContain("<string>RPBroadcastProcessModeSampleBuffer</string>");
     expect(info).toContain("<key>RTCAppGroupIdentifier</key><string>group.com.schachengineers.workspace</string>");
     expect(info).toContain("<string>1.2.3</string>");
+    // The extension's build number follows the app's.
+    expect(info).toContain("<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>");
+    expect(helpers.extensionInfoPlist(ids, "1.2.3", "57")).toContain("<key>CFBundleVersion</key><string>57</string>");
     expect(helpers.extensionEntitlements(ids)).toContain("<string>group.com.schachengineers.workspace</string>");
   });
 
@@ -187,7 +191,19 @@ describe("withScreenShare", () => {
       expect(s.CODE_SIGN_ENTITLEMENTS).toBe('"WorkspaceScreenShare/WorkspaceScreenShare.entitlements"');
       expect(s.INFOPLIST_FILE).toBe('"WorkspaceScreenShare/Info.plist"');
       expect(s.APPLICATION_EXTENSION_API_ONLY).toBe("YES");
+      // Without ios.buildNumber: the app target's build number and default marketing version.
+      expect(s.CURRENT_PROJECT_VERSION).toBe("42");
+      expect(s.MARKETING_VERSION).toBe("1.0");
     }
+    // With the app config's versions.
+    const other = xcode.project(file);
+    other.parseSync();
+    helpers.addExtensionTarget(other, ids, "16.4", { version: "1.4.0", buildNumber: "77" });
+    const versions = Object.values(other.pbxXCBuildConfigurationSection())
+      .filter((c: any) => typeof c === "object" && c.buildSettings?.PRODUCT_BUNDLE_IDENTIFIER)
+      .map((c: any) => [c.buildSettings.MARKETING_VERSION, c.buildSettings.CURRENT_PROJECT_VERSION]);
+    expect(versions.length).toBeGreaterThan(0);
+    for (const v of versions) expect(v).toEqual(["1.4.0", "77"]);
     const serialized = project.writeSync();
     expect(serialized).toContain("SampleHandler.swift in Sources");
     expect(serialized).toContain("ReplayKit.framework");

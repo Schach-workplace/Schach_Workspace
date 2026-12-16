@@ -48,7 +48,7 @@ export function NativeShareControl({
   const [state, setState] = useState<ShareState>({ status: "idle", notice: "" });
   const [Picker, setPicker] = useState<ComponentType<any> | null>(null);
   const pickerRef = useRef<unknown>(null);
-  const broadcast = useRef<{ resolve: () => void; reject: (e: Error) => void } | null>(null);
+  const broadcast = useRef<{ resolve: () => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> } | null>(null);
   // Read once per call screen (iOS looks into the app bundle).
   const [native] = useState(() => nativeCallMediaCapabilities());
   const capability = screenShareCapability({
@@ -90,17 +90,18 @@ export function NativeShareControl({
           // The person chooses Workspace in the system picker; wait for the
           // extension to start before publishing anything.
           const started = new Promise<void>((resolve, reject) => {
-            broadcast.current = { resolve, reject };
-            setTimeout(
+            const timer = setTimeout(
               () => reject(Object.assign(new Error("Screen sharing was cancelled."), { name: "AbortError" })),
               BROADCAST_START_TIMEOUT_MS,
             );
+            broadcast.current = { resolve, reject, timer };
           });
           const tag = (ReactNative as { findNodeHandle?: (ref: unknown) => number | null }).findNodeHandle?.(pickerRef.current);
           await (ReactNative.NativeModules as any).ScreenCapturePickerViewManager?.show?.(tag);
           try {
             await started;
           } finally {
+            if (broadcast.current) clearTimeout(broadcast.current.timer);
             broadcast.current = null;
           }
           await publishScreen();
@@ -133,6 +134,12 @@ export function NativeShareControl({
       room?.off?.("localTrackUnpublished", unpublished);
       offStop();
       offBroadcast();
+      // A picker still open: no 60 s timer left behind, nothing published later.
+      const pending = broadcast.current;
+      if (pending) {
+        clearTimeout(pending.timer);
+        pending.reject(Object.assign(new Error("Screen sharing was cancelled."), { name: "AbortError" }));
+      }
       // Leaving the call, signing out or switching company ends the share.
       void controller.revoke();
       callMediaCall("hideShareNotice");

@@ -5,6 +5,7 @@ import { AudioSession } from "@livekit/react-native";
 import {
   callDevicePreferences,
   initialRoute,
+  iosRouteAfterChange,
   iosRouteNotice,
   routeAfterOutputsChanged,
   routeLabel,
@@ -12,7 +13,7 @@ import {
   type NativeAudioRoute,
 } from "../../../../shared/communication/callDevices";
 import { CallIconButton } from "../../ConnectPresentation";
-import { loadNativeDevicePreferences, onCallMediaEvent } from "./nativeCallMedia";
+import { currentAudioOutput, loadNativeDevicePreferences, onCallMediaEvent } from "./nativeCallMedia";
 import speakerIcon from "../../../assets/tabs/speaker.png";
 import headphonesIcon from "../../../assets/tabs/headphones.png";
 
@@ -32,18 +33,23 @@ type Session = typeof AudioSession & {
  * back to the loudspeaker on its own. iOS lets the app choose only the
  * speaker or the system route, so it offers the system route picker for
  * headsets and AirPlay and explains route changes. The last manual choice
- * is remembered per user on this device.
+ * is remembered per user on this device. It stays mounted for the whole
+ * call (route changes are followed in the background too); `visible` only
+ * hides the buttons.
  */
 export function NativeAudioRoutes({
   callId,
   kind,
   scope,
   onNotice,
+  visible = true,
 }: {
   callId: string;
   kind: string;
   scope: string;
   onNotice: (text: string) => void;
+  /** The buttons are shown (the app is in the foreground). */
+  visible?: boolean;
 }) {
   const platform = Platform.OS === "ios" ? "ios" : "android";
   const session = AudioSession as Session;
@@ -95,7 +101,9 @@ export function NativeAudioRoutes({
         return;
       }
       const chosen = scope ? callDevicePreferences.get(scope).route : undefined;
-      await select(initialRoute(platform, kind, list, chosen));
+      // iOS: a headset, Bluetooth or AirPlay output in use is kept.
+      const active = platform === "ios" ? currentAudioOutput() : undefined;
+      await select(initialRoute(platform, kind, list, chosen, active));
     })();
     return () => {
       live = false;
@@ -107,8 +115,18 @@ export function NativeAudioRoutes({
     () =>
       onCallMediaEvent("onRouteChange", async (event: { reason?: string; port?: string }) => {
         if (platform === "ios") {
-          const text = iosRouteNotice(event?.reason ?? "", event?.port ?? "");
+          const reason = event?.reason ?? "";
+          const port = event?.port ?? "";
+          const text = iosRouteNotice(reason, port);
           if (text) onNotice(text);
+          // iOS chose the output itself: show what plays now (no new selection).
+          const shown = iosRouteAfterChange({ reason, port, output: currentAudioOutput(), current: current.current.route });
+          if (shown && shown !== current.current.route) {
+            current.current.route = shown;
+            appliedRoutes.delete(callId);
+            appliedRoutes.set(callId, shown);
+            setRoute(shown);
+          }
           return;
         }
         const previous = current.current.outputs;
@@ -126,7 +144,7 @@ export function NativeAudioRoutes({
         });
         if (change && (await select(change.route))) onNotice(change.notice);
       }),
-    [kind, platform, read, scope, select, onNotice],
+    [callId, kind, platform, read, scope, select, onNotice],
   );
 
   const choose = async (next: NativeAudioRoute) => {
@@ -136,6 +154,7 @@ export function NativeAudioRoutes({
   const options = routeOptions(platform, outputs.length ? outputs : platform === "ios" ? ["default", "force_speaker"] : ["speaker", "earpiece"]);
   const speaker: NativeAudioRoute = platform === "ios" ? "force_speaker" : "speaker";
   const onSpeaker = route === speaker;
+  if (!visible) return null;
   return (
     <>
       <CallIconButton

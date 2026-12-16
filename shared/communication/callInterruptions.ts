@@ -38,8 +38,14 @@ export interface InterruptionController {
   handle(event: InterruptionEvent): Promise<void>;
   /** The app or tab moved to the foreground (true) or background (false). */
   foreground(visible: boolean): Promise<void>;
-  /** The person toggled the microphone or camera themselves. */
+  /** The person toggled the microphone or camera themselves (call it from the toggles). */
   userChanged(device: "microphone" | "camera"): void;
+  /**
+   * The camera state changed; while in the background a camera that came on
+   * (for example a delayed camera start) is turned off again and comes back
+   * in the foreground.
+   */
+  cameraChanged(): Promise<void>;
   state(): InterruptionState;
 }
 
@@ -56,6 +62,21 @@ export function interruptionNotice(cause: InterruptionCause) {
 export const RESUMED_NOTICE = "Your microphone is back on.";
 export const NOT_RESUMED_NOTICE = "The interruption ended. Unmute when you are ready to talk.";
 export const CAMERA_PAUSED_NOTICE = "Your camera is paused while Workspace is in the background.";
+export const PUSH_TO_TALK_NOTICE = "The interruption ended. Your microphone stays off until you hold to talk.";
+
+/** What the controller needs of the T028 participant reporter. */
+export type InterruptionReporter = Pick<CallReporter, "report">;
+
+export interface InterruptionOptions {
+  /**
+   * The reporter of the current reservation, injected as is (T028's reporter
+   * or a getter returning the current one), read when reporting.
+   */
+  reporter?: InterruptionReporter | (() => InterruptionReporter | undefined);
+  /** Push to talk is on: an interruption never ends with an open microphone. */
+  pushToTalk?: () => boolean;
+  onState: (state: InterruptionState) => void;
+}
 
 /**
  * Pauses and restores media around interruptions. The camera is turned off
@@ -64,7 +85,7 @@ export const CAMERA_PAUSED_NOTICE = "Your camera is paused while Workspace is in
  */
 export function createInterruptionController(
   target: InterruptionTarget,
-  options: { reporter?: CallReporter; onState: (state: InterruptionState) => void },
+  options: InterruptionOptions,
 ): InterruptionController {
   const current: InterruptionState = { interrupted: false, background: false, notice: "" };
   let micBefore = false;
@@ -80,8 +101,9 @@ export function createInterruptionController(
       return false;
     }
   };
+  const reporter = () => (typeof options.reporter === "function" ? options.reporter() : options.reporter);
   const reassert = () => {
-    if (target.connected()) void options.reporter?.report("media_active");
+    if (target.connected()) void reporter()?.report("media_active");
   };
   return {
     state: () => ({ ...current }),
@@ -106,12 +128,21 @@ export function createInterruptionController(
       current.interrupted = false;
       let notice = "";
       if (micBefore && !micTouched) {
-        if (event.shouldResume && (await quietly(() => target.setMicrophoneEnabled(true)))) notice = RESUMED_NOTICE;
+        if (options.pushToTalk?.()) notice = PUSH_TO_TALK_NOTICE;
+        else if (event.shouldResume && (await quietly(() => target.setMicrophoneEnabled(true)))) notice = RESUMED_NOTICE;
         else notice = NOT_RESUMED_NOTICE;
       }
       current.notice = current.background ? CAMERA_PAUSED_NOTICE : notice;
       emit();
       reassert();
+    },
+    async cameraChanged() {
+      if (!current.background || !target.cameraEnabled()) return;
+      // The call wanted the camera (it came on by itself): back in the foreground.
+      if (!cameraTouched) cameraBefore = true;
+      current.notice = CAMERA_PAUSED_NOTICE;
+      emit();
+      await quietly(() => target.setCameraEnabled(false));
     },
     async foreground(visible) {
       if (visible === !current.background) return;

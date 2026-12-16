@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RoomEvent } from 'livekit-client';
+import { readFileSync } from 'node:fs';
 
 const env = vi.hoisted(() => {
   const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
@@ -141,6 +142,37 @@ it('falls back when the microphone in use is unplugged and explains a denied per
   // Audio call: no camera choice.
   fireEvent.click(screen.getByRole('button', { name: 'Audio and video settings' }));
   expect(screen.queryByLabelText('Camera')).toBeNull();
+});
+
+it('keeps a device picked outside the settings across a device-list change and hides LiveKit\'s own menu', async () => {
+  deviceList.push(device('usb-2', 'audioinput', 'USB microphone'));
+  localStorage.setItem(
+    WEB_DEVICE_STORAGE_KEY,
+    JSON.stringify({ [`${location.origin}|u1`]: { audioinput: { deviceId: 'mic-1', label: 'Built-in microphone' } } }),
+  );
+  localStorage.setItem('lk-user-choices', JSON.stringify({ audioDeviceId: 'usb-2' }));
+  render(<CallDeviceControls userId="u1" video />);
+  await waitFor(() => expect(env.room.switchActiveDevice).toHaveBeenCalledWith('audioinput', 'mic-1'));
+  await waitFor(() => expect(deviceChange).toBeDefined());
+  // Picked somewhere else in the call (LiveKit's device menu): remembered.
+  env.room.active.audioinput = 'usb-2';
+  act(() => env.room.emit('activeDeviceChanged', 'audioinput', 'usb-2'));
+  // LiveKit returning to the system default is not a choice.
+  act(() => env.room.emit('activeDeviceChanged', 'videoinput', 'default'));
+  expect(callDevicePreferences.get(`${location.origin}|u1`)).toEqual({
+    audioinput: { deviceId: 'usb-2', label: 'USB microphone' },
+  });
+  (env.room.switchActiveDevice as ReturnType<typeof vi.fn>).mockClear();
+  deviceList.push(device('cam-2', 'videoinput', 'USB camera'));
+  await act(async () => deviceChange!());
+  await act(async () => {});
+  expect(env.room.switchActiveDevice).not.toHaveBeenCalledWith('audioinput', 'mic-1');
+  expect(env.room.active.audioinput).toBe('usb-2');
+  // LiveKit's unscoped choices from before T032 go at sign-out.
+  resetConnectScope('logout');
+  expect(localStorage.getItem('lk-user-choices')).toBeNull();
+  const css = readFileSync(`${process.cwd()}/src/calls/devices/callDevices.css`, 'utf8');
+  expect(css).toMatch(/\.connect-call-controls \.lk-button-group-menu \{ display: none; \}/);
 });
 
 it('offers no screen share when the grant does not allow it', () => {

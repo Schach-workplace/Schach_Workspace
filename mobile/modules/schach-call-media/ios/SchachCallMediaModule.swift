@@ -12,22 +12,30 @@ import ExpoModulesCore
 import UIKit
 
 public class SchachCallMediaModule: Module {
-  private var observers: [NSObjectProtocol] = []
+  private var interruptionObserver: NSObjectProtocol?
+  private var routeObserver: NSObjectProtocol?
   private var darwinNames: [String] = []
 
   public func definition() -> ModuleDefinition {
     Name("SchachCallMedia")
     Events("onInterruption", "onRouteChange", "onShareStopRequested", "onBroadcast")
 
-    OnStartObserving {
-      self.startObserving()
-    }
-    OnStopObserving {
-      self.stopObserving()
-    }
+    // One native source per event: Expo calls these after the first JS
+    // listener of that event is added and after its last one is removed,
+    // so one component unsubscribing (the call controls in the background)
+    // never stops another event's source.
+    OnStartObserving("onInterruption") { self.startInterruptions() }
+    OnStopObserving("onInterruption") { self.stopInterruptions() }
+    OnStartObserving("onRouteChange") { self.startRoutes() }
+    OnStopObserving("onRouteChange") { self.stopRoutes() }
+    OnStartObserving("onBroadcast") { self.startBroadcast() }
+    OnStopObserving("onBroadcast") { self.stopBroadcast() }
     OnDestroy {
-      self.stopObserving()
-      SchachCallOrientation.allow(false)
+      self.stopInterruptions()
+      self.stopRoutes()
+      self.stopBroadcast()
+      // UIKit (the orientation update) only on the main thread.
+      Task { @MainActor in SchachCallOrientation.allow(false) }
     }
 
     Function("capabilities") { () -> [String: Any] in
@@ -36,8 +44,13 @@ public class SchachCallMediaModule: Module {
     // iOS shows its own red recording indicator with a stop control.
     Function("showShareNotice") { (_: String) in }
     Function("hideShareNotice") {}
+    // The output the system uses now ("speaker", "earpiece", "headset",
+    // "bluetooth", "airplay", "car" or "other"), for the speaker button.
+    Function("currentAudioOutput") { () -> String in
+      SchachCallMediaModule.port(AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType)
+    }
     Function("allowRotation") { (allowed: Bool) in
-      DispatchQueue.main.async { SchachCallOrientation.allow(allowed) }
+      Task { @MainActor in SchachCallOrientation.allow(allowed) }
     }
   }
 
@@ -58,42 +71,62 @@ public class SchachCallMediaModule: Module {
     case .some(.headphones), .some(.usbAudio), .some(.headsetMic): return "headset"
     case .some(.builtInSpeaker): return "speaker"
     case .some(.builtInReceiver): return "earpiece"
+    case .some(.airPlay): return "airplay"
+    case .some(.carAudio): return "car"
     default: return "other"
     }
   }
 
-  private func startObserving() {
-    guard observers.isEmpty else { return }
-    let center = NotificationCenter.default
-    observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+  private func startInterruptions() {
+    guard interruptionObserver == nil else { return }
+    interruptionObserver = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+    ) { [weak self] note in
       self?.interruption(note)
-    })
-    observers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
-      self?.routeChange(note)
-    })
-    if let group = Bundle.main.object(forInfoDictionaryKey: "RTCAppGroupIdentifier") as? String, !group.isEmpty {
-      darwinNames = ["\(group).broadcast.started", "\(group).broadcast.stopped"]
-      let observer = Unmanaged.passUnretained(self).toOpaque()
-      for name in darwinNames {
-        CFNotificationCenterAddObserver(
-          CFNotificationCenterGetDarwinNotifyCenter(), observer,
-          { _, observer, name, _, _ in
-            guard let observer = observer, let name = name?.rawValue as String? else { return }
-            let module = Unmanaged<SchachCallMediaModule>.fromOpaque(observer).takeUnretainedValue()
-            DispatchQueue.main.async { module.broadcast(name) }
-          },
-          name as CFString, nil, .deliverImmediately)
-      }
     }
   }
 
-  private func stopObserving() {
-    observers.forEach { NotificationCenter.default.removeObserver($0) }
-    observers.removeAll()
-    if !darwinNames.isEmpty {
-      CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
-      darwinNames.removeAll()
+  private func stopInterruptions() {
+    if let observer = interruptionObserver { NotificationCenter.default.removeObserver(observer) }
+    interruptionObserver = nil
+  }
+
+  private func startRoutes() {
+    guard routeObserver == nil else { return }
+    routeObserver = NotificationCenter.default.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { [weak self] note in
+      self?.routeChange(note)
     }
+  }
+
+  private func stopRoutes() {
+    if let observer = routeObserver { NotificationCenter.default.removeObserver(observer) }
+    routeObserver = nil
+  }
+
+  private func startBroadcast() {
+    guard darwinNames.isEmpty,
+      let group = Bundle.main.object(forInfoDictionaryKey: "RTCAppGroupIdentifier") as? String, !group.isEmpty
+    else { return }
+    darwinNames = ["\(group).broadcast.started", "\(group).broadcast.stopped"]
+    let observer = Unmanaged.passUnretained(self).toOpaque()
+    for name in darwinNames {
+      CFNotificationCenterAddObserver(
+        CFNotificationCenterGetDarwinNotifyCenter(), observer,
+        { _, observer, name, _, _ in
+          guard let observer = observer, let name = name?.rawValue as String? else { return }
+          let module = Unmanaged<SchachCallMediaModule>.fromOpaque(observer).takeUnretainedValue()
+          DispatchQueue.main.async { module.broadcast(name) }
+        },
+        name as CFString, nil, .deliverImmediately)
+    }
+  }
+
+  private func stopBroadcast() {
+    guard !darwinNames.isEmpty else { return }
+    CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque())
+    darwinNames.removeAll()
   }
 
   private func interruption(_ note: Notification) {

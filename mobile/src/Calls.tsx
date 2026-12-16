@@ -23,7 +23,7 @@ import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
 import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions";
 import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
 import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
-import type { InterruptionState } from "../../shared/communication/callInterruptions";
+import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
 import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
@@ -219,7 +219,7 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallControls({ video, callId, kind, publish, scope, onNotice, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ video, callId, kind, publish, scope, onNotice, onUserChanged, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
   video: boolean;
   callId: string;
   kind: string;
@@ -228,6 +228,8 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, connected
   /** T032: where remembered devices are kept (server and user). */
   scope: string;
   onNotice: (text: string) => void;
+  /** T032.04: the person toggled the microphone or camera (an interruption does not undo it). */
+  onUserChanged?: (device: "microphone" | "camera") => void;
   connected: boolean;
   canEnd: boolean;
   ending: boolean;
@@ -249,6 +251,7 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, connected
   async function toggle(device: "microphone" | "camera") {
     setToggling(device);
     setProblem("");
+    onUserChanged?.(device);
     try {
       if (device === "microphone")
         await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
@@ -329,10 +332,12 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, connected
                 />
               </>
             )}
-            {/* T032.01/.04: speaker, earpiece, headset and Bluetooth. */}
-            <NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} />
           </>
         )}
+        {/* T032.01/.04: speaker, earpiece, headset and Bluetooth. Mounted for
+            the whole call so headset changes are followed in the background;
+            the buttons show in the foreground only. */}
+        <NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} visible={w.foreground} />
         <CallIconButton
           label="Leave call"
           icon={canEnd ? leaveIcon : endIcon}
@@ -404,6 +409,8 @@ export function ActiveCall() {
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
   const [facing, setFacing] = useState<CameraFacing>("user");
+  // T032.04: the interruption controller, told about the person's own toggles.
+  const interruptions = useRef<InterruptionController | null>(null);
   // T032: remembered devices (camera facing, audio route) per user here.
   const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
   const [deviceNotice, setDeviceNotice] = useState("");
@@ -509,6 +516,7 @@ export function ActiveCall() {
           kind={connection.call.kind}
           foreground={w.foreground}
           reporter={reporter}
+          controller={interruptions}
           onState={setInterruption}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
@@ -545,7 +553,7 @@ export function ActiveCall() {
                 remoteMedia: mediaState.remoteMedia,
               })} · Recording off
             </Text>
-            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>

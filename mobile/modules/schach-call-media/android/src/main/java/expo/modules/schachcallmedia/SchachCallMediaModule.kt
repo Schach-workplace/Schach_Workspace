@@ -28,6 +28,7 @@ import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -40,13 +41,16 @@ private const val SHARE_CHANNEL = "schach-screen-share"
 private const val SHARE_NOTICE_ID = 4108
 private const val ACTION_STOP_SHARE = "com.schachengineers.workspace.STOP_SCREEN_SHARE"
 private const val PROJECTION_SERVICE = "com.oney.WebRTCModule.MediaProjectionService"
+private const val PROJECTION_CHANNEL = "OngoingConferenceChannel"
 private const val LIVEKIT_SHARE_KEY = "io.livekit.reactnative.expo.ENABLE_SCREEN_SHARE_SERVICE"
 
 class SchachCallMediaModule : Module() {
   private val main = Handler(Looper.getMainLooper())
-  private var observing = false
+  private var routesObserved = false
+  private var interruptionsObserved = false
   private var initialDevices = true
   private var silenced = false
+  private val ownSessions = mutableMapOf<Int, Boolean>()
   private var inPhoneCall = false
   private var modeListener: AudioManager.OnModeChangedListener? = null
   private var stopReceiver: BroadcastReceiver? = null
@@ -61,10 +65,22 @@ class SchachCallMediaModule : Module() {
     Name("SchachCallMedia")
     Events("onInterruption", "onRouteChange", "onShareStopRequested", "onBroadcast")
 
-    OnStartObserving { startObserving() }
-    OnStopObserving { stopObserving() }
+    // One native source per event. Expo calls these when the first JS
+    // listener of that event is added and after its last one is removed, so
+    // the call controls unmounting in the background (no more route
+    // listener) never stops the "Stop sharing" receiver or the interruption
+    // listeners. The JS side (nativeCallMedia.ts) also keeps a single native
+    // subscription per event.
+    OnStartObserving("onRouteChange") { startRoutes() }
+    OnStopObserving("onRouteChange") { stopRoutes() }
+    OnStartObserving("onInterruption") { startInterruptions() }
+    OnStopObserving("onInterruption") { stopInterruptions() }
+    OnStartObserving("onShareStopRequested") { startStopReceiver() }
+    OnStopObserving("onShareStopRequested") { stopStopReceiver() }
     OnDestroy {
-      stopObserving()
+      stopRoutes()
+      stopInterruptions()
+      stopStopReceiver()
       hideShareNotice()
       allowRotation(false)
     }
@@ -106,7 +122,16 @@ class SchachCallMediaModule : Module() {
   private val recordingCallback = object : AudioManager.AudioRecordingCallback() {
     override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
-      val now = configs.any { it.isClientSilenced }
+      // Only the call's own recording counts. Android reports other apps'
+      // recordings too (anonymized, without their uid), so the call's
+      // sessions are learned by id: a voice-communication recording first
+      // seen while not silenced is ours (the call opens its microphone in
+      // the foreground); one first seen already silenced is another app's.
+      for (config in configs) {
+        if (config.clientAudioSource != MediaRecorder.AudioSource.VOICE_COMMUNICATION) continue
+        ownSessions.getOrPut(config.clientAudioSessionId) { !config.isClientSilenced }
+      }
+      val now = configs.any { it.isClientSilenced && ownSessions[it.clientAudioSessionId] == true }
       if (now == silenced) return
       silenced = now
       if (now) sendEvent("onInterruption", bundleOf("type" to "began", "cause" to "audio_focus"))
@@ -116,43 +141,66 @@ class SchachCallMediaModule : Module() {
 
   private fun modeChanged(mode: Int) {
     val phone = mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_RINGTONE ||
-      (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && mode == AudioManager.MODE_CALL_SCREENING)
+      (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
     if (phone == inPhoneCall) return
     inPhoneCall = phone
     if (phone) sendEvent("onInterruption", bundleOf("type" to "began", "cause" to "phone_call"))
     else sendEvent("onInterruption", bundleOf("type" to "ended", "shouldResume" to true))
   }
 
-  private fun startObserving() {
-    if (observing) return
+  private fun startRoutes() {
+    if (routesObserved) return
     val manager = audio ?: return
-    observing = true
+    routesObserved = true
     initialDevices = true
     manager.registerAudioDeviceCallback(deviceCallback, main)
+  }
+
+  private fun stopRoutes() {
+    if (!routesObserved) return
+    routesObserved = false
+    audio?.unregisterAudioDeviceCallback(deviceCallback)
+  }
+
+  private fun startInterruptions() {
+    if (interruptionsObserved) return
+    val manager = audio ?: return
+    val ctx = context ?: return
+    interruptionsObserved = true
+    silenced = false
+    inPhoneCall = false
+    ownSessions.clear()
     manager.registerAudioRecordingCallback(recordingCallback, main)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
       val listener = AudioManager.OnModeChangedListener { mode -> main.post { modeChanged(mode) } }
       modeListener = listener
-      manager.addOnModeChangedListener(ContextCompat.getMainExecutor(context!!), listener)
+      manager.addOnModeChangedListener(ContextCompat.getMainExecutor(ctx), listener)
     }
+  }
+
+  private fun stopInterruptions() {
+    if (!interruptionsObserved) return
+    interruptionsObserved = false
+    audio?.let { manager ->
+      manager.unregisterAudioRecordingCallback(recordingCallback)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) modeListener?.let { manager.removeOnModeChangedListener(it) }
+    }
+    modeListener = null
+  }
+
+  private fun startStopReceiver() {
+    if (stopReceiver != null) return
+    val ctx = context ?: return
     val receiver = object : BroadcastReceiver() {
       override fun onReceive(ctx: Context?, intent: Intent?) {
         if (intent?.action == ACTION_STOP_SHARE) sendEvent("onShareStopRequested", bundleOf())
       }
     }
     stopReceiver = receiver
-    ContextCompat.registerReceiver(context!!, receiver, IntentFilter(ACTION_STOP_SHARE), ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(ctx, receiver, IntentFilter(ACTION_STOP_SHARE), ContextCompat.RECEIVER_NOT_EXPORTED)
   }
 
-  private fun stopObserving() {
-    if (!observing) return
-    observing = false
-    audio?.let { manager ->
-      manager.unregisterAudioDeviceCallback(deviceCallback)
-      manager.unregisterAudioRecordingCallback(recordingCallback)
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) modeListener?.let { manager.removeOnModeChangedListener(it) }
-    }
-    modeListener = null
+  private fun stopStopReceiver() {
     stopReceiver?.let { receiver -> runCatching { context?.unregisterReceiver(receiver) } }
     stopReceiver = null
   }
@@ -175,14 +223,22 @@ class SchachCallMediaModule : Module() {
   private fun showShareNotice(title: String) {
     val ctx = context ?: return
     val manager = ctx.getSystemService(NotificationManager::class.java) ?: return
-    manager.createNotificationChannel(NotificationChannel(SHARE_CHANNEL, "Screen sharing", NotificationManager.IMPORTANCE_LOW))
+    // One notice, not two: when react-native-webrtc's projection service
+    // notification id can be read, this notice replaces its content on the
+    // service's channel (the service removes it when the projection stops).
+    // Otherwise a separate notice is shown next to the service's own.
+    val serviceId = projectionNoticeId()
+    val channel = if (serviceId != null && manager.getNotificationChannel(PROJECTION_CHANNEL) != null) PROJECTION_CHANNEL else SHARE_CHANNEL
+    if (channel == SHARE_CHANNEL) {
+      manager.createNotificationChannel(NotificationChannel(SHARE_CHANNEL, "Screen sharing", NotificationManager.IMPORTANCE_LOW))
+    }
     val stop = PendingIntent.getBroadcast(
       ctx, 0, Intent(ACTION_STOP_SHARE).setPackage(ctx.packageName),
       PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
     val open = launch?.let { PendingIntent.getActivity(ctx, 1, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
-    val notice = Notification.Builder(ctx, SHARE_CHANNEL)
+    val notice = Notification.Builder(ctx, channel)
       .setContentTitle(title)
       .setContentText("Everyone in the call can see your screen.")
       .setSmallIcon(android.R.drawable.ic_menu_share)
@@ -191,11 +247,23 @@ class SchachCallMediaModule : Module() {
       .setContentIntent(open)
       .addAction(Notification.Action.Builder(null as android.graphics.drawable.Icon?, "Stop sharing", stop).build())
       .build()
-    runCatching { manager.notify(SHARE_NOTICE_ID, notice) }
+    shownNoticeId = if (channel == PROJECTION_CHANNEL) serviceId!! else SHARE_NOTICE_ID
+    runCatching { manager.notify(shownNoticeId, notice) }
   }
 
+  private var shownNoticeId = SHARE_NOTICE_ID
+
+  /** MediaProjectionService.NOTIFICATION_ID (package-private, chosen at random per process). */
+  private fun projectionNoticeId(): Int? = runCatching {
+    Class.forName(PROJECTION_SERVICE).getDeclaredField("NOTIFICATION_ID").apply { isAccessible = true }.getInt(null)
+  }.getOrNull()
+
   private fun hideShareNotice() {
-    context?.getSystemService(NotificationManager::class.java)?.cancel(SHARE_NOTICE_ID)
+    val manager = context?.getSystemService(NotificationManager::class.java) ?: return
+    // The service's own notification cannot be cancelled while it runs; it
+    // goes with the service. A separate notice is cancelled here.
+    if (shownNoticeId == SHARE_NOTICE_ID) manager.cancel(SHARE_NOTICE_ID)
+    shownNoticeId = SHARE_NOTICE_ID
   }
 
   private fun allowRotation(allowed: Boolean) {

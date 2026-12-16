@@ -8,6 +8,7 @@ import {
   deviceProblemMessage,
   devicesOf,
   nextDeviceAction,
+  saveCallDeviceChoice,
   speakerSelectionNote,
   type CallDeviceInfo,
   type CallDeviceKind,
@@ -47,6 +48,9 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
   const kindsKey = kinds.join(',');
   const scope = userId ? devicePreferenceScope(globalThis.location?.origin ?? '', userId) : '';
   const first = useRef(true);
+  // Switches this component makes itself (remembered device, fallback).
+  const switching = useRef(0);
+  const devicesRef = useRef<CallDeviceInfo[]>([]);
 
   const readActive = useCallback(() => {
     const next: Partial<Record<CallDeviceKind, string>> = {};
@@ -58,6 +62,7 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
   const switchTo = useCallback(
     async (kind: CallDeviceKind, deviceId: string) => {
       if (!room?.switchActiveDevice) return false;
+      switching.current += 1;
       try {
         await room.switchActiveDevice(kind, deviceId);
         return true;
@@ -65,6 +70,7 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
         if (kind !== 'audiooutput') setProblem(deviceProblemMessage(kind, classifyMediaError(error), 'web'));
         return false;
       } finally {
+        switching.current -= 1;
         readActive();
       }
     },
@@ -73,6 +79,7 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
 
   const refresh = useCallback(async () => {
     const list = await listWebDevices();
+    devicesRef.current = list;
     setDevices(list);
     const current = readActive();
     const prefs = scope ? callDevicePreferences.get(scope) : {};
@@ -99,7 +106,17 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
       const which: 'audioinput' | 'videoinput' = kind === 'videoinput' ? 'videoinput' : 'audioinput';
       setProblem(deviceProblemMessage(which, classifyMediaError(error), 'web'));
     };
-    const changed = () => readActive();
+    // A device picked elsewhere in the call (LiveKit's own device menu, if a
+    // layout shows one) is remembered too, so the next device-list change
+    // does not switch back to an older choice. LiveKit's own return to the
+    // system default ("default") is not a choice.
+    const changed = (kind?: unknown, deviceId?: unknown) => {
+      readActive();
+      if (switching.current || !scope || typeof deviceId !== 'string' || !deviceId || deviceId === 'default') return;
+      if (kind !== 'audioinput' && kind !== 'videoinput' && kind !== 'audiooutput') return;
+      const device = devicesOf(kind, devicesRef.current).find((item) => item.deviceId === deviceId);
+      if (device) saveCallDeviceChoice(scope, kind, device);
+    };
     const published = () => setProblem('');
     room.on(DEVICE_ROOM_EVENTS.MediaDevicesError, failed);
     room.on(DEVICE_ROOM_EVENTS.ActiveDeviceChanged, changed);
@@ -111,15 +128,14 @@ export function CallDeviceControls({ userId, video }: { userId: string; video: b
       room.off(DEVICE_ROOM_EVENTS.ActiveDeviceChanged, changed);
       room.off(DEVICE_ROOM_EVENTS.LocalTrackPublished, published);
     };
-  }, [room, refresh, readActive]);
+  }, [room, refresh, readActive, scope]);
 
   async function choose(kind: CallDeviceKind, deviceId: string) {
     setProblem('');
     setNotice('');
     if (!(await switchTo(kind, deviceId))) return;
-    const list = devicesOf(kind, devices);
-    const device = list.find((item) => item.deviceId === deviceId);
-    if (scope) callDevicePreferences.set(scope, { [kind]: { deviceId, label: device?.label ?? '' } });
+    const device = devicesOf(kind, devices).find((item) => item.deviceId === deviceId);
+    saveCallDeviceChoice(scope, kind, { deviceId, label: device?.label });
   }
 
   if (!room) return null;

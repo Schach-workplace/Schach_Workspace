@@ -48,7 +48,11 @@ const env = vi.hoisted(() => {
       showShareNotice: vi.fn(),
       hideShareNotice: vi.fn(),
       allowRotation: vi.fn(),
+      output: undefined as string | undefined,
+      currentAudioOutput: () => env.module.output as string,
+      addCalls: 0,
       addListener(event: string, fn: (payload: any) => void) {
+        env.module.addCalls += 1;
         if (!native.has(event)) native.set(event, new Set());
         native.get(event)!.add(fn);
         return { remove: () => native.get(event)?.delete(fn) };
@@ -116,7 +120,7 @@ import { NativeShareControl } from "./NativeShareControl";
 import { NativeAudioRoutes } from "./NativeAudioRoutes";
 import { NativeCallInterruptions } from "./NativeCallInterruptions";
 import { NativeCallStage } from "./NativeCallStage";
-import { resetNativeDevicePreferencesForTest } from "./nativeCallMedia";
+import { onCallMediaEvent, resetCallMediaChannelsForTest, resetNativeDevicePreferencesForTest } from "./nativeCallMedia";
 import { callDevicePreferences } from "../../../../shared/communication/callDevices";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -130,6 +134,9 @@ beforeEach(() => {
   env.outputs = ["speaker", "earpiece"];
   env.module.caps = { platform: "android", screenShare: true };
   env.native.clear();
+  resetCallMediaChannelsForTest();
+  env.module.output = undefined;
+  env.module.addCalls = 0;
   env.room.clear();
   env.participant.isMicrophoneEnabled = true;
   env.participant.isCameraEnabled = true;
@@ -322,4 +329,111 @@ it("pins a tile, recovers when a pinned share stops and switches to the gallery"
   expect(container.textContent).toContain("The pinned video ended.");
   await press("Gallery view");
   expect(container.querySelectorAll("[data-track]").length).toBe(2);
+});
+
+it("keeps one native subscription per event, so one listener leaving never stops another's source", async () => {
+  const seen: string[] = [];
+  const offA = onCallMediaEvent("onRouteChange", () => seen.push("a"));
+  const offB = onCallMediaEvent("onRouteChange", () => seen.push("b"));
+  const offStop = onCallMediaEvent("onShareStopRequested", () => seen.push("stop"));
+  expect(env.native.get("onRouteChange")?.size).toBe(1);
+  expect(env.module.addCalls).toBe(2);
+  env.fire("onRouteChange");
+  expect(seen).toEqual(["a", "b"]);
+  // The route listener of the call controls goes (the app went to the background).
+  offA();
+  offA();
+  expect(env.native.get("onRouteChange")?.size).toBe(1);
+  expect(env.native.get("onShareStopRequested")?.size).toBe(1);
+  env.fire("onShareStopRequested");
+  expect(seen).toContain("stop");
+  offB();
+  expect(env.native.get("onRouteChange")?.size).toBe(0);
+  expect(env.native.get("onShareStopRequested")?.size).toBe(1);
+  offStop();
+  expect(env.native.get("onShareStopRequested")?.size).toBe(0);
+  // A new listener subscribes natively again.
+  const again = onCallMediaEvent("onRouteChange", () => {});
+  expect(env.native.get("onRouteChange")?.size).toBe(1);
+  again();
+});
+
+it("keeps an iOS headset, Bluetooth or AirPlay output and shows the output iOS chose after a change", async () => {
+  env.platform = "ios";
+  env.outputs = ["default", "force_speaker"];
+  env.module.output = "bluetooth";
+  // A remembered speaker does not override a headset in use either.
+  callDevicePreferences.set("s|u2", { route: "force_speaker" });
+  await render(createElement(NativeAudioRoutes, { callId: "c3", kind: "video", scope: "s|u2", onNotice: () => {} }));
+  for (let i = 0; i < 5 && !env.selectAudioOutput.mock.calls.length; i++) await act(() => new Promise((r) => setTimeout(r, 10)));
+  expect(env.selectAudioOutput).toHaveBeenLastCalledWith("default");
+  expect(button("Use speaker")).toBeTruthy();
+  // The headset is removed and iOS plays through the speaker: the button follows.
+  env.selectAudioOutput.mockClear();
+  env.module.output = "speaker";
+  await act(async () => env.fire("onRouteChange", { reason: "disconnected", port: "bluetooth" }));
+  expect(button("Turn speaker off")).toBeTruthy();
+  expect(container.textContent).toContain("Audio: Speaker");
+  // A headset connects while the speaker was forced: iOS moves to the headset.
+  env.module.output = "headset";
+  await act(async () => env.fire("onRouteChange", { reason: "connected", port: "headset" }));
+  expect(button("Use speaker")).toBeTruthy();
+  expect(container.textContent).toContain("Audio: Phone or headset");
+  expect(env.selectAudioOutput).not.toHaveBeenCalled();
+  // Hidden in the background, still following changes.
+  await render(createElement(NativeAudioRoutes, { callId: "c3", kind: "video", scope: "s|u2", onNotice: () => {}, visible: false }));
+  expect(container.textContent).toBe("");
+  env.module.output = "speaker";
+  await act(async () => env.fire("onRouteChange", { reason: "disconnected", port: "headset" }));
+  await render(createElement(NativeAudioRoutes, { callId: "c3", kind: "video", scope: "s|u2", onNotice: () => {}, visible: true }));
+  expect(button("Turn speaker off")).toBeTruthy();
+});
+
+it("turns off a camera that comes on in the background, restores it in the foreground and passes the injected reporter and push to talk", async () => {
+  const sent: string[] = [];
+  const reporter = { report: async (event: string) => void sent.push(event) };
+  const controller = { current: null as any };
+  env.participant.isCameraEnabled = false;
+  const props = { kind: "video", reporter, controller, onState: () => {} };
+  await render(createElement(NativeCallInterruptions, { ...props, foreground: true }));
+  expect(controller.current).not.toBeNull();
+  await render(createElement(NativeCallInterruptions, { ...props, foreground: false }));
+  expect(env.participant.localParticipant.setCameraEnabled).not.toHaveBeenCalled();
+  // A delayed camera start while in the background.
+  env.participant.isCameraEnabled = true;
+  await render(createElement(NativeCallInterruptions, { ...props, foreground: false }));
+  expect(env.participant.localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(false);
+  await render(createElement(NativeCallInterruptions, { ...props, foreground: true }));
+  expect(env.participant.localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(true);
+  // Push to talk: an interruption ends with the microphone off.
+  await render(createElement(NativeCallInterruptions, { ...props, foreground: true, pushToTalk: true }));
+  await act(async () => env.fire("onInterruption", { type: "began", cause: "system" }));
+  await act(async () => env.fire("onInterruption", { type: "ended", shouldResume: true }));
+  expect(env.participant.localParticipant.setMicrophoneEnabled).toHaveBeenLastCalledWith(false);
+  expect(sent).toEqual(["media_active", "media_active"]);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  expect(controller.current).toBeNull();
+});
+
+it("clears the iOS broadcast wait when the call screen goes away", async () => {
+  vi.useFakeTimers();
+  try {
+    env.platform = "ios";
+    env.module.caps = { platform: "ios", screenShare: true };
+    const share = env.participant.localParticipant.setScreenShareEnabled;
+    await render(createElement(NativeShareControl, { kind: "video", connected: true }));
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+    await press("Share screen");
+    expect(vi.getTimerCount()).toBe(1);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => env.fire("onBroadcast", { state: "started" }));
+    expect(share).not.toHaveBeenCalledWith(true, expect.anything(), expect.anything());
+  } finally {
+    vi.useRealTimers();
+  }
 });

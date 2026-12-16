@@ -133,6 +133,31 @@ export function registerCallDeviceCases(
     expect(devices.initialRoute("android", "video", ["speaker", "earpiece"])).toBe("speaker");
     expect(devices.initialRoute("ios", "video", ["default", "force_speaker"])).toBe("force_speaker");
     expect(devices.initialRoute("ios", "audio", ["default", "force_speaker"], "force_speaker")).toBe("force_speaker");
+    // iOS: a headset, Bluetooth or AirPlay output in use is kept, even for video or a remembered speaker.
+    for (const port of ["headset", "bluetooth", "airplay", "car"])
+      expect(devices.initialRoute("ios", "video", ["default", "force_speaker"], "force_speaker", port)).toBe("default");
+    expect(devices.initialRoute("ios", "video", ["default", "force_speaker"], undefined, "earpiece")).toBe("force_speaker");
+    expect(devices.initialRoute("ios", "video", ["default", "force_speaker"], undefined, "speaker")).toBe("force_speaker");
+  });
+
+  it("shows the iOS output the system chose after a headset connects or is removed", () => {
+    expect(devices.iosRouteAfterChange({ reason: "connected", port: "bluetooth", output: "bluetooth", current: "force_speaker" })).toBe("default");
+    expect(devices.iosRouteAfterChange({ reason: "disconnected", port: "headset", output: "speaker", current: "default" })).toBe("force_speaker");
+    expect(devices.iosRouteAfterChange({ reason: "disconnected", port: "headset", output: "earpiece", current: "force_speaker" })).toBe("default");
+    // Older builds without the current output.
+    expect(devices.iosRouteAfterChange({ reason: "connected", port: "headset", current: "force_speaker" })).toBe("default");
+    expect(devices.iosRouteAfterChange({ reason: "disconnected", port: "headset", current: "force_speaker" })).toBe("force_speaker");
+  });
+
+  it("saves a device picked anywhere so a device-list change does not revert it", () => {
+    devices.callDevicePreferences.clear();
+    devices.saveCallDeviceChoice("https://one.test|u9", "audioinput", { deviceId: "usb-2", label: "USB mic" });
+    devices.saveCallDeviceChoice("", "audioinput", { deviceId: "x" });
+    devices.saveCallDeviceChoice("https://one.test|u9", "videoinput", { deviceId: "" });
+    const prefs = devices.callDevicePreferences.get("https://one.test|u9");
+    expect(prefs).toEqual({ audioinput: { deviceId: "usb-2", label: "USB mic" } });
+    expect(devices.nextDeviceAction("audioinput", "usb-2", [mic("default", "Default"), mic("usb-2", "USB mic")], prefs.audioinput).type).toBe("keep");
+    devices.callDevicePreferences.clear();
   });
 
   it("follows a Bluetooth headset that connects or disconnects during a call", () => {
@@ -399,6 +424,29 @@ export function registerCallDeviceCases(
     expect(sent).toEqual([]);
   });
 
+  it("takes the reporter as injected and keeps push to talk muted after an interruption", async () => {
+    const { t, target } = fakeTarget();
+    const first = fakeReporter();
+    const second = fakeReporter();
+    let current: any = first.reporter;
+    let ptt = true;
+    const c = interruptions.createInterruptionController(target, { reporter: () => current, pushToTalk: () => ptt, onState: () => {} });
+    await c.handle({ type: "began", cause: "phone_call" });
+    await c.handle({ type: "ended", shouldResume: true });
+    expect(t.mic).toBe(false);
+    expect(c.state().notice).toBe(interruptions.PUSH_TO_TALK_NOTICE);
+    expect(first.sent).toEqual(["media_active"]);
+    // A new reservation's reporter is used from then on; push to talk off restores.
+    current = second.reporter;
+    ptt = false;
+    t.mic = true;
+    await c.handle({ type: "began", cause: "system" });
+    await c.handle({ type: "ended", shouldResume: true });
+    expect(t.mic).toBe(true);
+    expect(second.sent).toEqual(["media_active"]);
+    expect(first.sent).toEqual(["media_active"]);
+  });
+
   it("pauses the camera in the background and restores it unless the person changed it", async () => {
     const { t, target } = fakeTarget();
     const c = interruptions.createInterruptionController(target, { onState: () => {} });
@@ -419,6 +467,23 @@ export function registerCallDeviceCases(
     await d.foreground(false);
     await d.foreground(true);
     expect(other.t.log).toEqual([]);
+  });
+
+  it("turns off a camera that comes on in the background and brings it back in the foreground", async () => {
+    const { t, target } = fakeTarget();
+    t.camera = false;
+    const c = interruptions.createInterruptionController(target, { onState: () => {} });
+    await c.cameraChanged();
+    expect(t.log).toEqual([]);
+    await c.foreground(false);
+    // For example a delayed camera start while the app is in the background.
+    t.camera = true;
+    await c.cameraChanged();
+    expect(t.camera).toBe(false);
+    expect(c.state().notice).toBe(interruptions.CAMERA_PAUSED_NOTICE);
+    await c.foreground(true);
+    expect(t.camera).toBe(true);
+    expect(c.state().notice).toBe("");
   });
 
   it("knows the orientation and when the call screen may rotate", () => {
