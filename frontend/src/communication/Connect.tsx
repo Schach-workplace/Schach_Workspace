@@ -104,7 +104,7 @@ import ConversationExport from './ConversationExport';
 import ConnectNav from './ConnectNav';
 import { useConnectNav } from './navStore';
 import { CreateSpaceDialog, ManageSpaceDialog } from './SpaceDialogs';
-import { Star } from 'lucide-react';
+import { Clock, Star } from 'lucide-react';
 import {
   CHANNEL_TYPE_LABELS,
   buildConnectNav,
@@ -125,6 +125,7 @@ import {
   omittedAttachmentsText,
   scheduleRequest,
   scheduledCreatePath,
+  scheduledRoomLabel,
   scheduledStore,
   type ScheduledMessage,
 } from '../../../shared/communication/scheduling';
@@ -138,7 +139,7 @@ import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
-type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | null;
+type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'scheduled' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
@@ -904,6 +905,17 @@ function ConnectView({
             <Bookmark size={17} />
             Saved and reminders
           </Button>
+          {capabilities?.scheduledSend && (
+            <Button
+              onClick={() => {
+                setPanel('scheduled');
+                void schedules.reload().catch(() => {});
+              }}
+            >
+              <Clock size={17} />
+              Scheduled messages{schedules.rows.length ? ` (${schedules.rows.length})` : ''}
+            </Button>
+          )}
         </footer>
       </aside>
       <section className="connect-chat" aria-label="Conversation history">
@@ -1267,6 +1279,17 @@ function ConnectView({
                   )}
                 </CollapsibleContent>
               </Collapsible>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={chat.selected}
+                  format={messageFormat}
+                  command={chat.command}
+                  reload={schedules.reload}
+                  editable={!disabled}
+                />
+              )}
               {disabled ? (
                 <p className="connect-readonly">
                   <LockKeyhole size={16} />
@@ -1288,16 +1311,6 @@ function ConnectView({
                     names={names}
                     peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
                   />
-                  {capabilities?.scheduledSend && (
-                    <ScheduledMessages
-                      storeKey={schedules.key}
-                      rows={schedules.rows}
-                      conversationId={chat.selected}
-                      format={messageFormat}
-                      command={chat.command}
-                      reload={schedules.reload}
-                    />
-                  )}
                   <Composer
                     onSchedule={
                       capabilities?.scheduledSend
@@ -1457,6 +1470,30 @@ function ConnectView({
             />
           ) : null;
         })()}
+      {panel === 'scheduled' && (
+        <Modal
+          open
+          title="Scheduled messages"
+          description="Your pending and failed scheduled messages in every conversation. Only you see them."
+          onClose={() => setPanel(null)}
+        >
+          <div className="connect-dialog-body">
+            <ScheduledMessages
+              storeKey={schedules.key}
+              rows={schedules.rows}
+              command={chat.command}
+              reload={schedules.reload}
+              editable={false}
+              roomLabel={(row) => scheduledRoomLabel(row, roomTitle(row.conversationId))}
+              onOpenRoom={(row) => {
+                setPanel(null);
+                chat.select(row.conversationId);
+              }}
+              emptyText="No scheduled or failed messages."
+            />
+          </div>
+        </Modal>
+      )}
       {(panel === 'search' || panel === 'saved') && (
         <Modal
           open

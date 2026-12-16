@@ -1633,7 +1633,7 @@ function ConversationContent() {
           message={forwarding}
           sourceConversationId={conversation.id}
           sourceTitle={conversationName(conversation, w.work?.people ?? [])}
-          rooms={w.conversations.filter((c) => c.id !== conversation.id)}
+          rooms={w.conversations}
           label={(room) => conversationName(room, w.work?.people ?? [])}
           onClose={() => setForwarding(null)}
           onForwarded={(destination) => {

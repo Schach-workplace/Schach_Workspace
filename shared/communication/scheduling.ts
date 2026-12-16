@@ -28,6 +28,11 @@ export interface ScheduledMessage {
   createdAt: string;
   updatedAt: string;
   finishedAt?: string;
+  /**
+   * Only in the sender's list: false when the sender can no longer open the
+   * room. The row then carries nothing of the room beyond their own text.
+   */
+  roomAccessible?: boolean;
 }
 
 /** The source reference of a forwarded copy, as this reader may see it. */
@@ -231,10 +236,15 @@ export function scheduleEditRequest(
 ) {
   const out: Record<string, unknown> = { expectedVersion: row.version };
   if (change.body !== undefined && change.body !== row.body) out.body = change.body;
-  if (change.local !== undefined && change.zone !== undefined && (change.local !== row.localTime || change.zone !== row.timeZone)) {
+  const repeated = !!change.choice?.sendAt && change.choice.candidates.length > 1;
+  const wallChanged =
+    change.local !== undefined && change.zone !== undefined && (change.local !== row.localTime || change.zone !== row.timeZone);
+  // The same wall time in a repeated hour, but the other occurrence chosen.
+  const foldChanged = repeated && Date.parse(change.choice!.sendAt!) !== Date.parse(row.sendAt);
+  if (change.local !== undefined && change.zone !== undefined && (wallChanged || foldChanged)) {
     out.localTime = change.local;
     out.timeZone = change.zone;
-    if (change.choice && change.choice.candidates.length > 1 && change.choice.sendAt) out.sendAt = change.choice.sendAt;
+    if (repeated) out.sendAt = change.choice!.sendAt;
   }
   return out;
 }
@@ -247,7 +257,8 @@ const FAILURES: Record<string, string> = {
   account_inactive: "Not sent: your account or company membership was not active at the scheduled time.",
   access_changed: "Not sent: your access to this conversation changed after you scheduled it. Schedule it again if it still applies.",
   reply_unavailable: "Not sent: the message it replies to is no longer available.",
-  mention_unavailable: "Not sent: someone it mentions is no longer a participant, or a group mention was sent too recently.",
+  mention_unavailable: "Not sent: someone it mentions is no longer a participant.",
+  rejected: "Not sent: the server no longer accepts this message as written. Copy the text and send it again.",
   conflict: "Not sent: another message already used this message's ID.",
   delivery_failed: "Not sent: the server could not deliver it after several attempts.",
 };
@@ -298,10 +309,18 @@ export function forwardPreviewNotes(preview: ForwardPreview): string[] {
 }
 
 /** Rooms offered as forward destinations: ones the user may post in. */
+/**
+ * Rooms a message can be forwarded to, the same on web and mobile: never the
+ * source room itself, nor rooms that cannot take a post right now. (The
+ * server decides again.)
+ */
 export function forwardDestinations<T extends { id: string; archived?: boolean; postingBlocked?: boolean; permissions?: { post?: boolean } }>(
   rooms: readonly T[],
+  sourceConversationId: string,
 ): T[] {
-  return rooms.filter((room) => !room.archived && !room.postingBlocked && room.permissions?.post !== false);
+  return rooms.filter(
+    (room) => room.id !== sourceConversationId && !room.archived && !room.postingBlocked && room.permissions?.post !== false,
+  );
 }
 
 // --- The sender's pending schedules (scope-reset store) ---------------------
@@ -375,4 +394,24 @@ export function clearScheduledMessages() {
 /** The pending and failed schedules of one room, in time order. */
 export function roomSchedules(rows: readonly ScheduledMessage[], conversationId: string): ScheduledMessage[] {
   return rows.filter((r) => r.conversationId === conversationId);
+}
+
+export const LOST_ROOM_LABEL = "a conversation you no longer have access to";
+
+/**
+ * Where a schedule goes, for the cross-room list. A room the server marks as
+ * no longer accessible is never named (even if a stale local list still has
+ * it); an accessible room the device has not loaded is "a conversation".
+ */
+export function scheduledRoomLabel(row: ScheduledMessage, title: string | undefined): string {
+  if (row.roomAccessible === false) return LOST_ROOM_LABEL;
+  return title || "a conversation";
+}
+
+/** All pending and failed schedules across rooms, failed first, then by time. */
+export function scheduledOverview(rows: readonly ScheduledMessage[]): ScheduledMessage[] {
+  return rows
+    .filter((r) => r.status === "scheduled" || r.status === "failed")
+    .slice()
+    .sort((a, b) => (a.status === b.status ? Date.parse(a.sendAt) - Date.parse(b.sendAt) : a.status === "failed" ? -1 : 1));
 }

@@ -57,10 +57,10 @@ export default function ForwardDialog({
   commandRef.current = command;
   const options = useMemo(
     () =>
-      forwardDestinations(rooms).filter((room) =>
+      forwardDestinations(rooms, sourceConversationId).filter((room) =>
         label(room).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
       ),
-    [rooms, label, query],
+    [rooms, sourceConversationId, label, query],
   );
   useEffect(() => {
     setPreview(null);

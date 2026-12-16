@@ -19,6 +19,7 @@ import {
   localTimeIn,
   resolveSchedule,
   roomSchedules,
+  scheduledOverview,
   scheduleConflictText,
   scheduleEditRequest,
   scheduleFailureText,
@@ -279,7 +280,12 @@ export function useScheduledMessages(companyId: string, userId: string, command:
   return { key, rows, reload };
 }
 
-/** The room's pending and failed schedules, above the composer. */
+/**
+ * The sender's pending and failed schedules: of one room (above the
+ * composer, also when the room is read-only, so a failure reason and Cancel
+ * stay reachable), or of every room (the "Scheduled messages" overview, with
+ * conversationId omitted). Cancel and dismiss need no room access.
+ */
 export function ScheduledMessages({
   storeKey,
   rows,
@@ -287,19 +293,30 @@ export function ScheduledMessages({
   format,
   command,
   reload,
+  editable = true,
+  roomLabel,
+  onOpenRoom,
+  emptyText,
 }: {
   storeKey: string;
   rows: readonly ScheduledMessage[];
-  conversationId: string;
+  /** One room's list; omitted for the overview of every room. */
+  conversationId?: string;
   format?: string;
   command: Command;
   reload: () => Promise<void>;
+  /** False where the sender cannot post (edit would be refused). */
+  editable?: boolean;
+  /** Overview: where each schedule goes (never names a lost room). */
+  roomLabel?: (row: ScheduledMessage) => string;
+  onOpenRoom?: (row: ScheduledMessage) => void;
+  emptyText?: string;
 }) {
-  const mine = roomSchedules(rows, conversationId);
+  const mine = conversationId ? roomSchedules(rows, conversationId) : scheduledOverview(rows);
   const device = useMemo(() => deviceTimeZone(), []);
   const [editing, setEditing] = useState<ScheduledMessage | null>(null);
   const [notice, setNotice] = useState('');
-  if (!mine.length && !notice && !editing) return null;
+  if (!mine.length && !notice && !editing) return emptyText ? <p className="connect-scheduled-empty">{emptyText}</p> : null;
   async function lostRace(e: unknown) {
     if (e instanceof ApiError && e.status === 409) {
       setNotice(scheduleConflictText(e.code));
@@ -313,6 +330,7 @@ export function ScheduledMessages({
       <ul>
         {mine.map((row) => (
           <li key={row.id} className={row.status === 'failed' ? 'connect-scheduled-failed' : undefined}>
+            {roomLabel && <p className="connect-scheduled-room">To {roomLabel(row)}</p>}
             <p className="connect-scheduled-text">{messagePreview(row.body, { format: row.format }, 120) || 'Message'}</p>
             {row.status === 'failed' ? (
               <p role="alert">{scheduleFailureText(row.failureReason)}</p>
@@ -325,9 +343,11 @@ export function ScheduledMessages({
             <div className="connect-scheduled-actions">
               {row.status === 'scheduled' ? (
                 <>
-                  <Button type="button" onClick={() => setEditing(row)}>
-                    Edit
-                  </Button>
+                  {editable && (
+                    <Button type="button" onClick={() => setEditing(row)}>
+                      Edit
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     onClick={() => {
@@ -367,6 +387,11 @@ export function ScheduledMessages({
                   </Button>
                 </>
               )}
+              {onOpenRoom && row.roomAccessible !== false && (
+                <Button type="button" onClick={() => onOpenRoom(row)}>
+                  Open conversation
+                </Button>
+              )}
             </div>
           </li>
         ))}
@@ -380,7 +405,7 @@ export function ScheduledMessages({
           onSave={async (body) => {
             try {
               const answer = await command<{ scheduledMessage: ScheduledMessage }>(
-                scheduledEditPath(conversationId, editing.id),
+                scheduledEditPath(editing.conversationId, editing.id),
                 body,
                 'PATCH',
               );

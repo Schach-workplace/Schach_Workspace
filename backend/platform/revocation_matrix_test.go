@@ -692,15 +692,21 @@ var matrixSurfaces = []matrixSurface{
 }
 
 // t027Mirrors: each T027 surface added after the first review must agree
-// with the surface whose authority it shares, in every transition (a
-// mismatch shows as UNEXPECTED). Preview reads the source like forward_out;
-// create and edit write like rest_write; the list names the room only
-// while it is readable (rest_read).
-var t027Mirrors = map[string]string{
-	"forward_preview": "forward_out",
-	"schedule_create": "rest_write",
-	"schedule_edit":   "rest_write",
-	"scheduled_list":  "rest_read",
+// with the surfaces whose authority it shares, in every transition (a
+// mismatch shows as UNEXPECTED); it is allowed when any of them is.
+//   - forward_preview reads the source message: allowed when the actor can
+//     forward it (forward_out) or read it in place (rest_read, e.g. a viewer
+//     who cannot post anywhere still sees the preview text with
+//     allowed:false). A pre-join secret stays hidden (both deny).
+//   - schedule_create and schedule_edit write like rest_write.
+//   - scheduled_list names the room while the actor can still open it:
+//     read it (rest_read) or post in it (rest_write; after a rejoin the
+//     pre-join secret is hidden but the room is open again).
+var t027Mirrors = map[string][]string{
+	"forward_preview": {"forward_out", "rest_read"},
+	"schedule_create": {"rest_write"},
+	"schedule_edit":   {"rest_write"},
+	"scheduled_list":  {"rest_read", "rest_write"},
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
@@ -974,9 +980,11 @@ func TestRevocationMatrix(t *testing.T) {
 				for _, name := range transition.allows(role) {
 					allowed[name] = true
 				}
-				for mirror, base := range t027Mirrors {
-					if allowed[base] {
-						allowed[mirror] = true
+				for mirror, bases := range t027Mirrors {
+					for _, base := range bases {
+						if allowed[base] {
+							allowed[mirror] = true
+						}
 					}
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}

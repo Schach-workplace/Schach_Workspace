@@ -197,7 +197,7 @@ export function ForwardSheet({
   const [busy, setBusy] = useState(false);
   // One client ID per sheet: a retry after a lost answer is the same forward.
   const clientMessageId = useRef(Crypto.randomUUID()).current;
-  const options = forwardDestinations(rooms).filter((room) =>
+  const options = forwardDestinations(rooms, sourceConversationId).filter((room) =>
     label(room).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
   function choose(room: Conversation) {

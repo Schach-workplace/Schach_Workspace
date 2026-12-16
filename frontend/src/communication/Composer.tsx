@@ -200,7 +200,8 @@ export default function Composer({
       return {
         clientMessageId: businessKey(),
         body,
-        replyToId: reply?.id ?? '',
+        // As on mobile: the chosen reply, else the open thread's root.
+        replyToId: reply?.id ?? scope.threadRootId ?? '',
         mentionIds: mentions,
         mentionAll: all,
         ...(format ? { format } : {}),
@@ -217,28 +218,10 @@ export default function Composer({
       onSubmit={(e) => {
         e.preventDefault();
         if (!draft.trim() || busy || disabled) return;
-        try {
-          // T021: rich text is sent only when the server advertised it;
-          // hidden controls are removed and the server's rule checked first.
-          const body = format ? sanitizeRichInput(draft) : draft;
-          const problem = pending ? '' : messageBodyProblem(body, format ?? '');
-          if (problem) {
-            writeDraft(scope, { error: problem });
-            return;
-          }
-          void submit(
-            pending ?? {
-              clientMessageId: businessKey(),
-              body,
-              replyToId: reply?.id ?? '',
-              mentionIds: mentions,
-              mentionAll: all,
-              ...(format ? { format } : {}),
-            },
-          );
-        } catch {
-          writeDraft(scope, { error: 'Could not prepare this message. Your draft is still here.' });
-        }
+        // A retry sends its frozen payload; a new send is built once, the
+        // same way as a scheduled one (prepare).
+        const input = pending ?? prepare();
+        if (input) void submit(input);
       }}
     >
       {reply && (

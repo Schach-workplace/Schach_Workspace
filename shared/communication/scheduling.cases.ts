@@ -82,6 +82,41 @@ export function registerSchedulingCases(it: any, expect: any, s: Scheduling) {
       localTime: "2027-03-14T10:00",
       timeZone: "Asia/Kolkata",
     });
+    // Same wall time in a repeated hour, the other occurrence chosen: sent.
+    const fold = {
+      ...row,
+      sendAt: "2027-11-07T05:30:00Z",
+      timeZone: "America/New_York",
+      localTime: "2027-11-07T01:30",
+    };
+    const choice = s.resolveSchedule("2027-11-07T01:30", "America/New_York", Date.parse("2027-06-01T00:00:00Z"), "2027-11-07T06:30:00.000Z");
+    expect(choice.candidates.length).toBe(2);
+    expect(s.scheduleEditRequest(fold, { local: "2027-11-07T01:30", zone: "America/New_York", choice })).toEqual({
+      expectedVersion: 3,
+      localTime: "2027-11-07T01:30",
+      timeZone: "America/New_York",
+      sendAt: choice.sendAt,
+    });
+    // The same occurrence again: nothing to change.
+    const same = s.resolveSchedule("2027-11-07T01:30", "America/New_York", Date.parse("2027-06-01T00:00:00Z"), "2027-11-07T05:30:00.000Z");
+    expect(s.scheduleEditRequest(fold, { local: "2027-11-07T01:30", zone: "America/New_York", choice: same })).toEqual({
+      expectedVersion: 3,
+    });
+  });
+
+  it("never names a room the sender lost, and orders the overview", () => {
+    const base = { id: "x", conversationId: "r", clientMessageId: "c", body: "b", mentionIds: [], mentionAll: false, replyToId: "", timeZone: "UTC", localTime: "", version: 1, createdAt: "", updatedAt: "" };
+    expect(s.scheduledRoomLabel({ ...base, sendAt: "", status: "scheduled", roomAccessible: false }, "#secret")).toBe(s.LOST_ROOM_LABEL);
+    expect(s.scheduledRoomLabel({ ...base, sendAt: "", status: "scheduled", roomAccessible: true }, "#design")).toBe("#design");
+    expect(s.scheduledRoomLabel({ ...base, sendAt: "", status: "scheduled" }, undefined)).toBe("a conversation");
+    const rows = [
+      { ...base, id: "late", sendAt: "2027-02-01T00:00:00Z", status: "scheduled" as const },
+      { ...base, id: "done", sendAt: "2027-01-01T00:00:00Z", status: "sent" as const },
+      { ...base, id: "soon", sendAt: "2027-01-02T00:00:00Z", status: "scheduled" as const },
+      { ...base, id: "failed", sendAt: "2027-03-01T00:00:00Z", status: "failed" as const },
+    ];
+    expect(s.scheduledOverview(rows).map((r) => r.id)).toEqual(["failed", "soon", "late"]);
+    expect(s.scheduleFailureText("rejected")).toMatch(/no longer accepts/);
   });
 
   it("explains failures and lost races without guessing", () => {
@@ -104,12 +139,16 @@ export function registerSchedulingCases(it: any, expect: any, s: Scheduling) {
     expect(notes.join(" ")).toMatch(/1 attachment will not be forwarded/);
     expect(notes.join(" ")).toMatch(/private conversation/);
     expect(
-      s.forwardDestinations([
-        { id: "a" },
-        { id: "b", archived: true },
-        { id: "c", postingBlocked: true },
-        { id: "d", permissions: { post: false } },
-      ]).map((r) => r.id),
+      s.forwardDestinations(
+        [
+          { id: "a" },
+          { id: "b", archived: true },
+          { id: "c", postingBlocked: true },
+          { id: "d", permissions: { post: false } },
+          { id: "source" },
+        ],
+        "source",
+      ).map((r) => r.id),
     ).toEqual(["a"]);
   });
 
