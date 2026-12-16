@@ -130,83 +130,89 @@ E025 run on MinIO (log of `TestS3ResumableUpload25MiBEndToEnd`): 26,214,400-byte
 
 ## Revocation matrix
 
-Two columns were added to `backend/platform/revocation_matrix_test.go`:
+Columns added to `backend/platform/revocation_matrix_test.go` (fix round 1 split the upload column into a read, a write and a cancel):
 
 - `media_seek`: a `Range: bytes=8-15` preview of a WAV attached to the secret message; allowed exactly when `media` is allowed, and then returns `206` with the exact bytes.
-- `upload_resume`: the actor reserved a 24-byte file with 16-byte parts and sent part 1 **before** the transition; after it, `GET parts`, `PUT parts/2` and `complete` must succeed exactly when `rest_write` is allowed (and then the media is `clean`).
+- `upload_status`: the actor reserved a 24-byte file with 16-byte parts and sent part 1 **before** the transition; after it, `GET parts` must list exactly part 1. A read of the actor's own pending upload.
+- `upload_resume`: writing to that upload (`PUT parts/2`, then `complete`, which scans and makes it `clean`) succeeds exactly when `rest_write` is allowed.
+- `upload_abort`: a second pending upload of the actor, reserved before the transition; `POST abort` must answer 200 and purge it.
 
-Cross-tenant probes now include `parts`, `complete`, `abort` and ranged `preview`.
+`upload_status` and `upload_abort` follow the **room scope** (a valid session and membership or the public-channel scope, never a ban), which is exactly the `room_search` rule, not the posting rule: a member of an archived room, an announcement room or a blocked DM can still see and cancel their own pending upload and release its quota without being able to post; removal, leaving a private room, a ban, logout, company departure, suspension, role change (before re-login) and an invite revocation deny both. The invariant in the test is `upload_status = upload_abort = room_search`. Both act only on the actor's own reservation; no room content is exposed.
 
-Result: **0 unexpected cells on both PostgreSQL 18 and SQLite** (`TestRevocationMatrix`, PostgreSQL 955 s, SQLite 189 s). Every cell of the two databases is identical (diffed, latency column excluded). Table from the PostgreSQL run (the last column is the measured deny latency for the live channels):
+Cross-tenant probes include `parts`, `complete`, `abort` and ranged `preview`.
 
-| actor / transition | v2_socket | v1_stream | push | notify_open | call_grant | rest_read | replay_cursor | search | search_v2 | room_search | media | media_seek | upload_resume | seen_by | rest_write | call_join | receipts | cross_tenant | deny latency |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| member / none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
-| member / role_change | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 171 ms, v1_stream 1012 ms, rtc_eviction_pipeline 36 ms |
-| member / role_change_relogin | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | deny | allow | deny | deny | allow | deny | v2_socket 97 ms, v1_stream 1022 ms, rtc_eviction_pipeline 33 ms |
-| member / archive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | deny | allow | deny | deny | allow | deny | rtc_eviction_pipeline 37 ms |
-| member / unarchive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | rtc_eviction_pipeline 21 ms |
-| member / removal | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 108 ms, v1_stream 1045 ms, rtc_eviction_pipeline 74 ms |
-| member / room_epoch | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | deny | v2_socket 114 ms, v1_stream 1007 ms, rtc_eviction_pipeline 26 ms |
-| member / access_epoch | deny | deny | allow | deny | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 298 ms, v1_stream 1009 ms |
-| member / logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 78 ms, v1_stream 1017 ms, rtc_eviction_pipeline 27 ms |
-| member / company_departure | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 164 ms, v1_stream 1022 ms, rtc_eviction_pipeline 22 ms |
-| member / account_suspension | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 92 ms, v1_stream 1009 ms, rtc_eviction_pipeline 72 ms |
-| member / channel | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny |  |
-| member / announcement | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 48 ms |
-| member / leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 82 ms, v1_stream 1017 ms, rtc_eviction_pipeline 19 ms |
-| member / invite_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | deny | v2_socket 62 ms, v1_stream 1026 ms, rtc_eviction_pipeline 29 ms |
-| member / invite_revoked | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 57 ms, v1_stream 1013 ms, rtc_eviction_pipeline 14 ms |
-| member / public_ban | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 91 ms, v1_stream 1014 ms, rtc_eviction_pipeline 25 ms |
-| member / public_unban | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | v2_socket 107 ms, v1_stream 1007 ms, rtc_eviction_pipeline 14 ms |
-| member / public_leave | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | v2_socket 96 ms, v1_stream 1008 ms, rtc_eviction_pipeline 18 ms |
-| member / public_rejoin | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 85 ms, v1_stream 1006 ms, rtc_eviction_pipeline 20 ms |
-| member / from_join_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | deny | v2_socket 97 ms, v1_stream 1009 ms, rtc_eviction_pipeline 18 ms |
-| member / from_join_leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 118 ms, v1_stream 1009 ms, rtc_eviction_pipeline 28 ms |
-| member / dm_none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
-| member / dm_blocked_by_peer | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 63 ms |
-| member / dm_blocked_by_actor | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 89 ms |
-| member / dm_logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 79 ms, v1_stream 1035 ms, rtc_eviction_pipeline 128 ms |
-| admin / none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
-| admin / role_change | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 90 ms, v1_stream 1022 ms, rtc_eviction_pipeline 30 ms |
-| admin / role_change_relogin | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 169 ms, v1_stream 1018 ms, rtc_eviction_pipeline 45 ms |
-| admin / archive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | deny | allow | deny | deny | allow | deny | rtc_eviction_pipeline 44 ms |
-| admin / unarchive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | rtc_eviction_pipeline 62 ms |
-| admin / removal | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 126 ms, v1_stream 1058 ms, rtc_eviction_pipeline 55 ms |
-| admin / room_epoch | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | deny | v2_socket 146 ms, v1_stream 1037 ms, rtc_eviction_pipeline 52 ms |
-| admin / access_epoch | deny | deny | allow | deny | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 55 ms, v1_stream 1009 ms |
-| admin / logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 86 ms, v1_stream 1016 ms, rtc_eviction_pipeline 16 ms |
-| admin / company_departure | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 152 ms, v1_stream 1020 ms, rtc_eviction_pipeline 11 ms |
-| admin / account_suspension | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 64 ms, v1_stream 1017 ms, rtc_eviction_pipeline 39 ms |
-| admin / channel | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny |  |
-| admin / announcement | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 15 ms |
-| admin / leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 472 ms, v1_stream 1027 ms, rtc_eviction_pipeline 23 ms |
-| admin / invite_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | deny | v2_socket 138 ms, v1_stream 1008 ms, rtc_eviction_pipeline 19 ms |
-| admin / invite_revoked | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 60 ms, v1_stream 1019 ms, rtc_eviction_pipeline 8 ms |
-| admin / public_ban | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 82 ms, v1_stream 1018 ms, rtc_eviction_pipeline 20 ms |
-| admin / public_unban | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | v2_socket 75 ms, v1_stream 1009 ms, rtc_eviction_pipeline 18 ms |
-| admin / public_leave | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | v2_socket 92 ms, v1_stream 1011 ms, rtc_eviction_pipeline 25 ms |
-| admin / public_rejoin | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 77 ms, v1_stream 1010 ms, rtc_eviction_pipeline 13 ms |
-| admin / from_join_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | deny | v2_socket 75 ms, v1_stream 1018 ms, rtc_eviction_pipeline 9 ms |
-| admin / from_join_leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 66 ms, v1_stream 1008 ms, rtc_eviction_pipeline 10 ms |
-| admin / dm_none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
-| admin / dm_blocked_by_peer | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 53 ms |
-| admin / dm_blocked_by_actor | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | deny | deny | deny | deny | allow | deny | rtc_eviction_pipeline 41 ms |
-| admin / dm_logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 54 ms, v1_stream 1003 ms, rtc_eviction_pipeline 9 ms |
+Result (fix round 1): **0 unexpected cells on both PostgreSQL 18 and SQLite** (`TestRevocationMatrix`, PostgreSQL 506 s, SQLite 155 s); the cells of the two databases are identical (diffed, latency column excluded). Table from the PostgreSQL run (the last column is the measured deny latency for the live channels):
+
+| actor / transition | v2_socket | v1_stream | push | notify_open | call_grant | rest_read | replay_cursor | search | search_v2 | room_search | media | media_seek | upload_status | upload_resume | upload_abort | seen_by | rest_write | call_join | receipts | cross_tenant | deny latency |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| member / none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
+| member / role_change | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 53 ms, v1_stream 1021 ms, rtc_eviction_pipeline 7 ms |
+| member / role_change_relogin | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | allow | deny | deny | allow | deny | v2_socket 91 ms, v1_stream 1018 ms, rtc_eviction_pipeline 8 ms |
+| member / archive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | allow | deny | deny | allow | deny | rtc_eviction_pipeline 43 ms |
+| member / unarchive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | rtc_eviction_pipeline 16 ms |
+| member / removal | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 49 ms, v1_stream 1025 ms, rtc_eviction_pipeline 12 ms |
+| member / room_epoch | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 53 ms, v1_stream 1009 ms, rtc_eviction_pipeline 8 ms |
+| member / access_epoch | deny | deny | allow | deny | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 40 ms, v1_stream 1008 ms |
+| member / logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 50 ms, v1_stream 1021 ms, rtc_eviction_pipeline 7 ms |
+| member / company_departure | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 74 ms, v1_stream 1009 ms, rtc_eviction_pipeline 8 ms |
+| member / account_suspension | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 39 ms, v1_stream 1006 ms, rtc_eviction_pipeline 29 ms |
+| member / channel | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny |  |
+| member / announcement | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 8 ms |
+| member / leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 58 ms, v1_stream 1018 ms, rtc_eviction_pipeline 22 ms |
+| member / invite_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 72 ms, v1_stream 1008 ms, rtc_eviction_pipeline 9 ms |
+| member / invite_revoked | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 137 ms, v1_stream 1031 ms, rtc_eviction_pipeline 49 ms |
+| member / public_ban | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 53 ms, v1_stream 1013 ms, rtc_eviction_pipeline 9 ms |
+| member / public_unban | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | v2_socket 64 ms, v1_stream 1008 ms, rtc_eviction_pipeline 12 ms |
+| member / public_leave | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | v2_socket 70 ms, v1_stream 1007 ms, rtc_eviction_pipeline 12 ms |
+| member / public_rejoin | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 75 ms, v1_stream 1007 ms, rtc_eviction_pipeline 6 ms |
+| member / from_join_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 57 ms, v1_stream 1008 ms, rtc_eviction_pipeline 16 ms |
+| member / from_join_leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | deny | allow | deny | deny | deny | deny | deny | v2_socket 49 ms, v1_stream 1004 ms, rtc_eviction_pipeline 10 ms |
+| member / dm_none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
+| member / dm_blocked_by_peer | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 37 ms |
+| member / dm_blocked_by_actor | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 48 ms |
+| member / dm_logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 65 ms, v1_stream 1016 ms, rtc_eviction_pipeline 10 ms |
+| admin / none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
+| admin / role_change | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 97 ms, v1_stream 1019 ms, rtc_eviction_pipeline 11 ms |
+| admin / role_change_relogin | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 84 ms, v1_stream 1017 ms, rtc_eviction_pipeline 6 ms |
+| admin / archive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | allow | deny | deny | allow | deny | rtc_eviction_pipeline 12 ms |
+| admin / unarchive | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | rtc_eviction_pipeline 14 ms |
+| admin / removal | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 57 ms, v1_stream 1020 ms, rtc_eviction_pipeline 13 ms |
+| admin / room_epoch | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 62 ms, v1_stream 1006 ms, rtc_eviction_pipeline 18 ms |
+| admin / access_epoch | deny | deny | allow | deny | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 65 ms, v1_stream 1007 ms |
+| admin / logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 51 ms, v1_stream 1009 ms, rtc_eviction_pipeline 16 ms |
+| admin / company_departure | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 103 ms, v1_stream 1018 ms, rtc_eviction_pipeline 33 ms |
+| admin / account_suspension | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 42 ms, v1_stream 1017 ms, rtc_eviction_pipeline 129 ms |
+| admin / channel | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny |  |
+| admin / announcement | allow | allow | allow | allow | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 8 ms |
+| admin / leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 51 ms, v1_stream 1021 ms, rtc_eviction_pipeline 14 ms |
+| admin / invite_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | allow | allow | allow | allow | deny | v2_socket 44 ms, v1_stream 1008 ms, rtc_eviction_pipeline 23 ms |
+| admin / invite_revoked | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 53 ms, v1_stream 1024 ms, rtc_eviction_pipeline 22 ms |
+| admin / public_ban | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 64 ms, v1_stream 1010 ms, rtc_eviction_pipeline 16 ms |
+| admin / public_unban | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | v2_socket 114 ms, v1_stream 1006 ms, rtc_eviction_pipeline 14 ms |
+| admin / public_leave | deny | deny | deny | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | v2_socket 66 ms, v1_stream 1006 ms, rtc_eviction_pipeline 12 ms |
+| admin / public_rejoin | deny | deny | allow | deny | deny | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 64 ms, v1_stream 1008 ms, rtc_eviction_pipeline 19 ms |
+| admin / from_join_rejoin | deny | deny | allow | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | allow | allow | deny | allow | allow | allow | deny | v2_socket 88 ms, v1_stream 1007 ms, rtc_eviction_pipeline 8 ms |
+| admin / from_join_leave | deny | deny | deny | deny | deny | deny | deny | deny | deny | allow | deny | deny | allow | deny | allow | deny | deny | deny | deny | deny | v2_socket 70 ms, v1_stream 1008 ms, rtc_eviction_pipeline 7 ms |
+| admin / dm_none | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | allow | deny |  |
+| admin / dm_blocked_by_peer | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 53 ms |
+| admin / dm_blocked_by_actor | allow | allow | allow | allow | deny | allow | allow | allow | allow | allow | allow | allow | allow | deny | allow | deny | deny | deny | allow | deny | rtc_eviction_pipeline 70 ms |
+| admin / dm_logout | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | deny | v2_socket 79 ms, v1_stream 1012 ms, rtc_eviction_pipeline 18 ms |
 
 ## Test results
 
+Fix round 1 runs (the first-round runs are superseded):
+
 | Suite | Command | Result |
 | --- | --- | --- |
-| Go, full (SQLite) | Docker `golang:1.26`: `go vet ./... && go test -short -count=1 -timeout 40m ./...` | vet clean; all packages pass except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg in the image; unrelated to T047); `platform` 1232 s |
-| Revocation matrix, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run TestRevocationMatrix -v ./platform/` | PASS, 0 unexpected cells (955 s) |
-| Revocation matrix, SQLite | same without `TEST_DATABASE_URL` | PASS, 0 unexpected cells (189 s), cells identical to PostgreSQL |
-| S3 backend (MinIO) | `MEDIA_S3_TEST_ENDPOINT/…ACCESS_KEY/…SECRET` set to a throwaway MinIO; `go test -run 'S3' ./platform/` | PASS: conformance, signed part hash rejection, fail-closed configuration, public/missing bucket refusal, 25 MiB E025 flow, range seek re-authorization |
-| Migrations, PostgreSQL 18 | `psql` 1 to 77 plus 81, then 81 down and up | OK |
-| Web | `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc clean; 145 files, 953 tests pass |
-| Mobile | `npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc clean; 126 files, 1038 tests pass |
+| Go, full (SQLite) | Docker `golang:1.26`: `go vet ./... && go test -short -count=1 -timeout 40m ./...` | vet clean; all packages pass except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg in the image; same failure message as before T047); `platform` 1262 s |
+| T047 tests, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run 'Multipart\|Reconcile\|MediaInventory\|ObjectStore\|MediaRange\|MediaCleanup\|LegacyUpload\|Migration81' ./platform/` | PASS (33 tests, S3 conformance skipped without MinIO env) |
+| Revocation matrix, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run '^TestRevocationMatrix$' -v ./platform/` | PASS, 0 unexpected cells (506 s) |
+| Revocation matrix, SQLite | same without `TEST_DATABASE_URL` | PASS, 0 unexpected cells (155 s), cells identical to PostgreSQL |
+| S3 backend (MinIO, `minio/minio`) | `MEDIA_S3_TEST_ENDPOINT/…ACCESS_KEY/…SECRET` set to a throwaway MinIO; `go test -run 'S3\|ObjectStore' -v ./platform/` | PASS: conformance, company layout and flat-layout compatibility, signed part hash rejection (`XAmzContentSHA256Mismatch` asserted), fail-closed configuration, privacy checks (fake provider, 13 cases), public/missing bucket refusal, 25 MiB E025 flow (SHA-256 `5a5a80e7…6f1f18`, clean assets 1, orphans 0), range seek re-authorization |
+| Web | `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc clean; 146 files, 964 tests pass |
+| Mobile | `npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc clean; 127 files, 1049 tests pass |
 
-Mutation check: three deliberate mutations of the multipart verification code each made the targeted multipart tests fail; the mutations were reverted.
+Mutation checks (fix round 1): dropping `X-Part-SHA256` from the CORS header list, removing the cancel-race cleanup, and treating a transient read error as a mismatch each made the corresponding new test fail; all mutations were reverted. First-round mutation checks on the multipart verification code still apply.
 
 ## Pending lab items (not run, not claimed)
 
@@ -214,6 +220,7 @@ Mutation check: three deliberate mutations of the multipart verification code ea
 - SSE-KMS with a real KMS key (`MEDIA_S3_SSE=aws:kms`); only configuration validation is tested.
 - Bucket lifecycle rule `AbortIncompleteMultipartUpload` on AWS. MinIO lists incomplete uploads only by exact object name, so the prefix sweep (`StaleMultiparts`) returns nothing there and MinIO's own expiry cleans up; the per-session abort path is tested on MinIO.
 - ClamAV with production signatures and a real unsafe fixture (EICAR in an isolated scanner); tests use the scanner adapter with a deterministic reject verdict.
-- Physical iOS and Android devices: interrupted upload across app suspension, network change and app restart; OS background transfer sessions (iOS background `URLSession`, Android WorkManager) are not implemented, resume is best effort while the process runs and on next foreground.
+- Physical iOS and Android devices: interrupted upload across app suspension and network change (an app restart loses the in-memory queue by design, see Resume and cancel); OS background transfer sessions (iOS background `URLSession`, Android WorkManager) are not implemented, resume is best effort while the process runs and on the next foreground.
+- Real cloud bucket privacy checks: account-level vs bucket-level Block Public Access, `GetBucketAcl` on buckets with ACLs disabled (Object Ownership: bucket owner enforced), and the `CONNECT_S3_SKIP_PUBLIC_CHECK` path on a provider without these APIs.
 - Real browsers (Safari, Firefox, Chrome) for `Blob.slice` + Web Crypto on large files.
 - F247 automatic server-side compression is not part of the T047 subtasks and was not implemented.
