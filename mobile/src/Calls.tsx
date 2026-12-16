@@ -219,8 +219,9 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallControls({ video, kind, publish, scope, onNotice, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ video, callId, kind, publish, scope, onNotice, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
   video: boolean;
+  callId: string;
   kind: string;
   /** T032: the grant's publish block. */
   publish?: unknown;
@@ -329,7 +330,7 @@ function CallControls({ video, kind, publish, scope, onNotice, connected, canEnd
               </>
             )}
             {/* T032.01/.04: speaker, earpiece, headset and Bluetooth. */}
-            <NativeAudioRoutes kind={kind} scope={scope} onNotice={onNotice} />
+            <NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} />
           </>
         )}
         <CallIconButton
@@ -544,7 +545,7 @@ export function ActiveCall() {
                 remoteMedia: mediaState.remoteMedia,
               })} · Recording off
             </Text>
-            <CallControls video={video} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>

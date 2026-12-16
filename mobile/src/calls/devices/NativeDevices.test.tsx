@@ -239,7 +239,7 @@ it("shows the Android stop notice while sharing and stops from it", async () => 
 it("starts on a Bluetooth headset, falls back to the earpiece when it disconnects and remembers a manual choice", async () => {
   env.outputs = ["speaker", "earpiece", "bluetooth"];
   const notices: string[] = [];
-  await render(createElement(NativeAudioRoutes, { kind: "audio", scope: "s|u1", onNotice: (t: string) => notices.push(t) }));
+  await render(createElement(NativeAudioRoutes, { callId: "c1", kind: "audio", scope: "s|u1", onNotice: (t: string) => notices.push(t) }));
   await flush();
   expect(env.selectAudioOutput).toHaveBeenLastCalledWith("bluetooth");
   env.outputs = ["speaker", "earpiece"];
@@ -255,13 +255,21 @@ it("starts on a Bluetooth headset, falls back to the earpiece when it disconnect
   await flush();
   expect(env.selectAudioOutput).toHaveBeenLastCalledWith("speaker");
   expect(callDevicePreferences.get("s|u1").route).toBe("speaker");
+  // Back from the background: the controls remount and keep the choice.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  env.selectAudioOutput.mockClear();
+  await render(createElement(NativeAudioRoutes, { callId: "c1", kind: "audio", scope: "s|u1", onNotice: () => {} }));
+  await flush();
+  expect(env.selectAudioOutput).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Audio: Speaker");
 });
 
 it("offers the iOS route picker and explains headset changes", async () => {
   env.platform = "ios";
   env.outputs = ["default", "force_speaker"];
   const notices: string[] = [];
-  await render(createElement(NativeAudioRoutes, { kind: "video", scope: "", onNotice: (t: string) => notices.push(t) }));
+  await render(createElement(NativeAudioRoutes, { callId: "c2", kind: "video", scope: "", onNotice: (t: string) => notices.push(t) }));
   await flush();
   expect(env.selectAudioOutput).toHaveBeenLastCalledWith("force_speaker");
   await press("Choose audio output");

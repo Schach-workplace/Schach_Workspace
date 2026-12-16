@@ -16,6 +16,10 @@ import { loadNativeDevicePreferences, onCallMediaEvent } from "./nativeCallMedia
 import speakerIcon from "../../../assets/tabs/speaker.png";
 import headphonesIcon from "../../../assets/tabs/headphones.png";
 
+// The route applied per call: the controls unmount while the app is in the
+// background, and coming back must not undo a choice made during the call.
+const appliedRoutes = new Map<string, NativeAudioRoute>();
+
 type Session = typeof AudioSession & {
   getAudioOutputs?: () => Promise<string[]>;
   showAudioRoutePicker?: () => Promise<void>;
@@ -30,7 +34,17 @@ type Session = typeof AudioSession & {
  * headsets and AirPlay and explains route changes. The last manual choice
  * is remembered per user on this device.
  */
-export function NativeAudioRoutes({ kind, scope, onNotice }: { kind: string; scope: string; onNotice: (text: string) => void }) {
+export function NativeAudioRoutes({
+  callId,
+  kind,
+  scope,
+  onNotice,
+}: {
+  callId: string;
+  kind: string;
+  scope: string;
+  onNotice: (text: string) => void;
+}) {
   const platform = Platform.OS === "ios" ? "ios" : "android";
   const session = AudioSession as Session;
   const [outputs, setOutputs] = useState<string[]>([]);
@@ -51,6 +65,9 @@ export function NativeAudioRoutes({ kind, scope, onNotice }: { kind: string; sco
       try {
         await AudioSession.selectAudioOutput(next);
         current.current.route = next;
+        appliedRoutes.delete(callId);
+        appliedRoutes.set(callId, next);
+        while (appliedRoutes.size > 4) appliedRoutes.delete(appliedRoutes.keys().next().value as string);
         setRoute(next);
         return true;
       } catch (error) {
@@ -58,7 +75,7 @@ export function NativeAudioRoutes({ kind, scope, onNotice }: { kind: string; sco
         return false;
       }
     },
-    [onNotice],
+    [onNotice, callId],
   );
 
   // The starting route: a headset first, then the remembered choice.
@@ -71,13 +88,19 @@ export function NativeAudioRoutes({ kind, scope, onNotice }: { kind: string; sco
       current.current.outputs = list;
       setOutputs(list);
       if (!list.length) return;
+      const already = appliedRoutes.get(callId);
+      if (already && list.includes(already)) {
+        current.current.route = already;
+        setRoute(already);
+        return;
+      }
       const chosen = scope ? callDevicePreferences.get(scope).route : undefined;
       await select(initialRoute(platform, kind, list, chosen));
     })();
     return () => {
       live = false;
     };
-  }, [kind, platform, read, scope, select]);
+  }, [callId, kind, platform, read, scope, select]);
 
   // Bluetooth or wired headset connected/disconnected during the call.
   useEffect(
