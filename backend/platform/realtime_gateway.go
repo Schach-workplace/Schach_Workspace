@@ -55,7 +55,7 @@ const (
 
 // realtimeV2FrameTypes mirrors REALTIME_V2_FRAME_TYPES in
 // shared/communication/events.ts (TestRealtimeFrameTypesMatchSharedRegistry).
-var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync"}
+var realtimeV2FrameTypes = []string{"hello", "subscribe", "unsubscribe", "subscribed", "ready", "hint", "refetch_required", "revoked", "ping", "pong", "error", "sync", "presence", "presence_subscribe", "typing"}
 
 var (
 	frameRefetchAll = []byte(`{"v":2,"type":"refetch_required"}`)
@@ -111,6 +111,26 @@ type RealtimeOptions struct {
 	// SyncInterval is the shortest gap between two read-sync frames to one
 	// socket (T017, default 1 s); changes in between are coalesced.
 	SyncInterval time.Duration
+	// T025 presence and typing (ephemeral; see realtime_presence.go).
+	// PresenceGrace keeps a closed socket's device state so a reconnect does
+	// not flap (default 30 s). PresenceDeviceTTL drops a device of another
+	// replica that was not refreshed (default 60 s); PresenceRefresh is how
+	// often local devices are republished through the broker (default 20 s).
+	PresenceGrace, PresenceDeviceTTL, PresenceRefresh time.Duration
+	// PresenceInterval is the shortest gap between two presence frames to
+	// one socket (default 1 s); changes in between are coalesced.
+	PresenceInterval time.Duration
+	// PresenceSweep is how often held devices and typing expire (default 500 ms).
+	PresenceSweep time.Duration
+	// PresenceRosterMax bounds the people one socket watches (default 200).
+	PresenceRosterMax int
+	// TypingTTL is how long an indicator lasts after the last start (default
+	// 6 s); TypingMinGap is the shortest gap between two forwarded starts of
+	// one person in one room (default 2 s; clients refresh every 3 s).
+	TypingTTL, TypingMinGap time.Duration
+	// TypingMaxRoomMembers: rooms with more active members get no typing
+	// (default 100).
+	TypingMaxRoomMembers int
 }
 
 func (o RealtimeOptions) withDefaults() RealtimeOptions {
@@ -123,7 +143,7 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	defaults := []struct {
 		value    *time.Duration
 		fallback time.Duration
-	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.AuthorityInterval, time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}}
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.AuthorityInterval, time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}, {&o.PresenceGrace, 30 * time.Second}, {&o.PresenceDeviceTTL, 60 * time.Second}, {&o.PresenceRefresh, 20 * time.Second}, {&o.PresenceInterval, time.Second}, {&o.PresenceSweep, 500 * time.Millisecond}, {&o.TypingTTL, 6 * time.Second}, {&o.TypingMinGap, 2 * time.Second}}
 	for _, d := range defaults {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -140,6 +160,12 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	}
 	if o.ResumeLimit < 1 {
 		o.ResumeLimit = 100
+	}
+	if o.PresenceRosterMax < 1 {
+		o.PresenceRosterMax = 200
+	}
+	if o.TypingMaxRoomMembers < 1 {
+		o.TypingMaxRoomMembers = 100
 	}
 	return o
 }
@@ -178,6 +204,15 @@ type RealtimeStats struct {
 	// in-process (fallback or pinned); errors are only counted.
 	BrokerBestEffortPublished int64 `json:"brokerBestEffortPublished"`
 	BrokerBestEffortErrors    int64 `json:"brokerBestEffortErrors"`
+	// T025: presence and typing counters.
+	PresenceWatched   int   `json:"presenceWatched"`
+	PresenceFrames    int64 `json:"presenceFrames"`
+	PresenceThrottled int64 `json:"presenceThrottled"`
+	TypingAccepted    int64 `json:"typingAccepted"`
+	TypingThrottled   int64 `json:"typingThrottled"`
+	TypingDenied      int64 `json:"typingDenied"`
+	TypingSuppressed  int64 `json:"typingSuppressed"`
+	EphemeralDropped  int64 `json:"ephemeralDropped"`
 }
 
 type roomKey struct{ company, room string }
@@ -225,6 +260,20 @@ type gatewayConn struct {
 	readRevision, receiptRevision int64
 	syncSentAt                    time.Time
 	syncScheduled                 bool
+	// T025 presence: this device's reported state, the people it watches
+	// (validated) and coalescing of presence frames. Guarded by
+	// realtimeGateway.mu. revoked: closed by a revocation (no grace).
+	device            presenceDevice
+	presenceReported  bool
+	roster            map[string]rosterEntry
+	shareLastSeen     bool
+	presencePending   map[string]bool
+	presenceSentAt    time.Time
+	presenceScheduled bool
+	revoked           bool
+	// Client frame limiters, used only by the connection's read loop.
+	presenceBucket, rosterBucket, typingBucket tokenBucket
+	rateLimitedAt                              time.Time
 
 	qmu         sync.Mutex
 	queue       []gatewayFrame
@@ -238,6 +287,9 @@ type gatewayConn struct {
 type gatewayCounters struct {
 	hintsQueued, hintsDropped, overflows, slowDisconnects, revocations, passes atomic.Int64
 	queueDepthMax                                                              atomic.Int64
+	presenceFrames, presenceThrottled                                          atomic.Int64
+	typingAccepted, typingThrottled, typingDenied, typingSuppressed            atomic.Int64
+	ephemeralDropped                                                           atomic.Int64
 }
 
 type realtimeGateway struct {
@@ -254,25 +306,36 @@ type realtimeGateway struct {
 	// only touched inside a pass (passMu).
 	authorityFailures int
 
-	mu       sync.Mutex
-	conns    map[uint64]*gatewayConn
-	rooms    map[roomKey]map[uint64]*gatewayConn
-	dirty    map[roomKey]bool
-	users    map[userKey]map[uint64]*gatewayConn
+	mu    sync.Mutex
+	conns map[uint64]*gatewayConn
+	rooms map[roomKey]map[uint64]*gatewayConn
+	dirty map[roomKey]bool
+	users map[userKey]map[uint64]*gatewayConn
 	// dirtyUsers have a read-sync change to compare (T017.04).
 	dirtyUsers map[userKey]bool
+	// T025 ephemeral state: presence per user, watchers per watched user,
+	// typing per room and the per-room typing limiters.
+	presence            map[userKey]*presenceState
+	watchers            map[userKey]map[uint64]*gatewayConn
+	typing              map[roomKey]map[string]*typingEntry
+	typingRooms         map[roomKey]*tokenBucket
+	presenceRefreshedAt time.Time
+	// replicaID marks this replica's broker entries (T025).
+	replicaID  string
+	typingJobs chan typingJob
 	nextID     uint64
-	nextGen  uint64
-	running  bool
-	stopRun  context.CancelFunc
-	draining bool
-	handlers sync.WaitGroup
-	runners  sync.WaitGroup
-	wake     chan struct{}
+	nextGen    uint64
+	running    bool
+	stopRun    context.CancelFunc
+	draining   bool
+	handlers   sync.WaitGroup
+	runners    sync.WaitGroup
+	wake       chan struct{}
 }
 
 func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
-	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, users: map[userKey]map[uint64]*gatewayConn{}, dirtyUsers: map[userKey]bool{}, wake: make(chan struct{}, 1)}
+	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, users: map[userKey]map[uint64]*gatewayConn{}, dirtyUsers: map[userKey]bool{}, wake: make(chan struct{}, 1),
+		presence: map[userKey]*presenceState{}, watchers: map[userKey]map[uint64]*gatewayConn{}, typing: map[roomKey]map[string]*typingEntry{}, typingRooms: map[roomKey]*tokenBucket{}, replicaID: newID("rt"), typingJobs: make(chan typingJob, typingJobQueue)}
 	g.broker = newRealtimeBroker(g)
 	return g
 }
@@ -384,6 +447,10 @@ func (g *realtimeGateway) register(c *gatewayConn) bool {
 }
 
 func (g *realtimeGateway) unregister(c *gatewayConn) {
+	var presence []presenceQueued
+	var device presenceDevice
+	grace, published := false, false
+	now := time.Now()
 	g.mu.Lock()
 	if _, ok := g.conns[c.id]; ok {
 		delete(g.conns, c.id)
@@ -398,6 +465,9 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 				delete(g.dirtyUsers, user)
 			}
 		}
+		// T025: the device keeps its state for the grace window.
+		presence, device, grace = g.presenceDisconnectedLocked(c, now)
+		published = true
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
 			g.running = false
@@ -405,6 +475,13 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 		g.handlers.Done()
 	}
 	g.mu.Unlock()
+	g.enqueuePresence(presence...)
+	if published {
+		if !grace {
+			device = presenceDevice{Activity: presenceIdle}
+		}
+		g.publishDevice(c, device, true, now)
+	}
 }
 
 // attach and detach maintain the room index. Callers hold g.mu.
@@ -416,6 +493,7 @@ func (g *realtimeGateway) attach(c *gatewayConn, room string) {
 	g.rooms[key][c.id] = c
 }
 func (g *realtimeGateway) detach(c *gatewayConn, room string) {
+	g.typingDetachedLocked(c, room)
 	delete(c.subs, room)
 	key := roomKey{c.companyID, room}
 	if conns := g.rooms[key]; conns != nil {
@@ -517,6 +595,7 @@ func (g *realtimeGateway) revokeSub(c *gatewayConn, room string) {
 // or access epoch changed. Queued hints are discarded.
 func (g *realtimeGateway) revokeConn(c *gatewayConn) {
 	g.mu.Lock()
+	c.revoked = true
 	for room := range c.subs {
 		g.detach(c, room)
 	}
@@ -592,11 +671,18 @@ func (g *realtimeGateway) run(ctx context.Context) {
 	poll := time.NewTicker(time.Hour)
 	revalidate := time.NewTicker(g.cfg.RevalidateInterval)
 	authority := time.NewTicker(g.cfg.AuthorityInterval)
+	sweep := time.NewTicker(g.cfg.PresenceSweep)
+	g.runners.Add(1)
+	go func() {
+		defer g.runners.Done()
+		g.typingWorker(ctx)
+	}()
 	var stopConsumer context.CancelFunc
 	defer func() {
 		poll.Stop()
 		revalidate.Stop()
 		authority.Stop()
+		sweep.Stop()
 		if stopConsumer != nil {
 			stopConsumer()
 		}
@@ -631,9 +717,15 @@ func (g *realtimeGateway) run(ctx context.Context) {
 		case <-poll.C:
 			g.pass(func() { g.detectChanges(ctx) })
 		case <-revalidate.C:
-			g.pass(func() { g.revalidate(ctx) })
+			g.pass(func() {
+				g.revalidate(ctx)
+				g.revalidatePresence(ctx)
+			})
 		case <-authority.C:
 			g.pass(func() { g.checkConnectionAuthority(ctx) })
+		case <-sweep.C:
+			g.sweepEphemeral(time.Now())
+			continue
 		}
 		g.pass(func() { g.dispatchDirty(ctx) })
 	}
@@ -1327,8 +1419,13 @@ func (s *Server) RealtimeStats() RealtimeStats {
 	stats := RealtimeStats{Broker: g.broker.currentMode(), BrokerConfigured: g.broker.configured(), Disabled: g.cfg.Disabled, Draining: g.draining, Connections: len(g.conns), QueueLimit: g.cfg.QueueLimit}
 	for _, c := range g.conns {
 		stats.Subscriptions += len(c.subs)
+		stats.PresenceWatched += len(c.roster)
 	}
 	g.mu.Unlock()
+	stats.PresenceFrames, stats.PresenceThrottled = g.stats.presenceFrames.Load(), g.stats.presenceThrottled.Load()
+	stats.TypingAccepted, stats.TypingThrottled = g.stats.typingAccepted.Load(), g.stats.typingThrottled.Load()
+	stats.TypingDenied, stats.TypingSuppressed = g.stats.typingDenied.Load(), g.stats.typingSuppressed.Load()
+	stats.EphemeralDropped = g.stats.ephemeralDropped.Load()
 	stats.QueueDepthMax = int(g.stats.queueDepthMax.Load())
 	stats.HintsQueued, stats.HintsDropped = g.stats.hintsQueued.Load(), g.stats.hintsDropped.Load()
 	stats.Overflows, stats.SlowDisconnects = g.stats.overflows.Load(), g.stats.slowDisconnects.Load()

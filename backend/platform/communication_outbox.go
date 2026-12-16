@@ -78,6 +78,7 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	a.appended = true
 	updates := map[string]any{"next_event": event.Sequence}
 	if kind == "message_created" {
+		a.postedMessage = true
 		updates["next_sequence"] = messageSequence
 	}
 	return tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(updates).Error

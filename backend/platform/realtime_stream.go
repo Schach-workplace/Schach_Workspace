@@ -29,13 +29,18 @@ import (
 //	refetch_required conversationId, or none for every room: re-read over HTTP
 //	revoked          conversationId, or none when the whole socket lost access (then close 1008)
 //	ping / pong      heartbeat
-//	error            code (e.g. too_many_subscriptions), conversationId
+//	error            code (e.g. too_many_subscriptions, rate_limited), conversationId
+//	presence         users: [{userId, status, lastSeenAt?}], snapshot: true for a roster answer (T025)
+//	typing           conversationId, userId, state start|stop, ttlMs (T025)
 //
 // Client frames:
 //
 //	{"type":"subscribe","inbox":true,"rooms":[{"id":"c1","after":42}]}
 //	{"type":"unsubscribe","rooms":[{"id":"c1"}]}
 //	{"type":"ping"} / {"type":"pong"}
+//	{"type":"presence","activity":"active|idle|background","dnd":false,"inCall":false}
+//	{"type":"presence_subscribe","users":["u1","u2"]}
+//	{"type":"typing","conversationId":"c1","state":"start|stop"}
 //
 // "after" is the last event sequence the client applied; the server resumes
 // from it (at most resumeLimit events) or answers refetch_required. It is a
@@ -50,6 +55,13 @@ type realtimeClientFrame struct {
 		ID    string `json:"id"`
 		After *int64 `json:"after"`
 	} `json:"rooms"`
+	// T025 presence and typing.
+	Activity       string   `json:"activity"`
+	DND            bool     `json:"dnd"`
+	InCall         bool     `json:"inCall"`
+	Users          []string `json:"users"`
+	ConversationID string   `json:"conversationId"`
+	State          string   `json:"state"`
 }
 
 func realtimeFrame(fields map[string]any) []byte {
@@ -59,7 +71,7 @@ func realtimeFrame(fields map[string]any) []byte {
 }
 
 func (g *realtimeGateway) helloFrame() []byte {
-	return realtimeFrame(map[string]any{"type": "hello", "protocol": realtimeProtocolVersion, "schemaVersion": communicationEventSchemaVersion, "heartbeatMs": g.cfg.Heartbeat.Milliseconds(), "queueLimit": g.cfg.QueueLimit, "maxSubscriptions": g.cfg.MaxSubscriptions, "resumeLimit": g.cfg.ResumeLimit})
+	return realtimeFrame(map[string]any{"type": "hello", "protocol": realtimeProtocolVersion, "schemaVersion": communicationEventSchemaVersion, "heartbeatMs": g.cfg.Heartbeat.Milliseconds(), "queueLimit": g.cfg.QueueLimit, "maxSubscriptions": g.cfg.MaxSubscriptions, "resumeLimit": g.cfg.ResumeLimit, "typingTtlMs": g.cfg.TypingTTL.Milliseconds(), "presenceRosterMax": g.cfg.PresenceRosterMax})
 }
 
 func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
@@ -111,10 +123,14 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	defer g.unregister(c)
 	go g.writeLoop(c)
 	g.enqueue(c, gatewayFrame{data: g.helloFrame()})
+	// T025: a new live device; last seen is stored only for people who share it.
+	g.presenceConnected(c)
+	s.recordLastSeen(c.companyID, c.userID, time.Now())
 	g.readLoop(c)
 	cancel()
 	<-c.done
 	ws.CloseNow()
+	s.recordLastSeen(c.companyID, c.userID, time.Now())
 	return nil
 }
 
@@ -136,6 +152,14 @@ func (g *realtimeGateway) readLoop(c *gatewayConn) {
 			if !g.subscribe(c, frame) {
 				return
 			}
+		case "presence":
+			g.reportPresence(c, frame)
+		case "presence_subscribe":
+			if !g.subscribePresence(c, frame.Users) {
+				return
+			}
+		case "typing":
+			g.receiveTyping(c, frame)
 		case "unsubscribe":
 			g.mu.Lock()
 			for _, room := range frame.Rooms {
@@ -237,6 +261,12 @@ func (g *realtimeGateway) subscribe(c *gatewayConn, frame realtimeClientFrame) b
 		g.enqueue(c, gatewayFrame{room: id, gen: sub.gen, data: realtimeFrame(map[string]any{"type": "ready", "conversationId": id, "eventSequence": high})})
 		if refetch {
 			g.enqueue(c, gatewayFrame{room: id, gen: sub.gen, data: realtimeFrame(map[string]any{"type": "refetch_required", "conversationId": id})})
+		}
+		if epoch > 0 {
+			// T025: a member sees who is typing there now.
+			for _, f := range g.typingSnapshotLocked(c, id, sub.gen, time.Now()) {
+				g.enqueue(c, f)
+			}
 		}
 		if pending {
 			g.dirty[key] = true

@@ -43,6 +43,14 @@ import (
 //     Redis traffic, unset CONNECT_REDIS_URL. Selecting redis (which probes
 //     first) clears the pin.
 //
+// T025 adds ephemeral entries to the same stream: presence of devices, typing
+// changes and last-seen setting changes ("k" names the kind, "o" the
+// publishing replica, which ignores its own entries). They carry IDs and
+// states only, never content. They have no "r" field, so a replica that does
+// not know them yet treats them as a wake-up for no room, which is a no-op.
+// They are published only while Redis is configured and are never recovered
+// from the database: a lost entry is corrected by the next refresh or expiry.
+//
 // The client below speaks the small part of RESP2 the broker needs, so the
 // default build has no Redis dependency at all.
 
@@ -65,7 +73,7 @@ type realtimeBroker struct {
 
 	pubMu      sync.Mutex
 	pub        *respConn
-	pending    chan roomKey
+	pending    chan brokerItem
 	publishing atomic.Bool
 	reading    atomic.Bool
 	reprobing  atomic.Bool
@@ -78,6 +86,12 @@ type realtimeBroker struct {
 	lagMs, lagMaxMs                                        atomic.Int64
 }
 
+// brokerItem is a room (or user) wake-up, or an ephemeral entry (fields set).
+type brokerItem struct {
+	key    roomKey
+	fields []string
+}
+
 func newRealtimeBroker(g *realtimeGateway) *realtimeBroker {
 	mode := g.cfg.Broker
 	if mode != realtimeBrokerRedis || g.cfg.RedisAddr == "" {
@@ -85,7 +99,7 @@ func newRealtimeBroker(g *realtimeGateway) *realtimeBroker {
 	}
 	// A configured Redis with the in-process broker is an explicit choice.
 	pinned := mode == realtimeBrokerInProcess && g.cfg.RedisAddr != ""
-	return &realtimeBroker{g: g, cfg: g.cfg, mode: mode, pinned: pinned, changed: make(chan struct{}, 1), stop: make(chan struct{}), pending: make(chan roomKey, 4096)}
+	return &realtimeBroker{g: g, cfg: g.cfg, mode: mode, pinned: pinned, changed: make(chan struct{}, 1), stop: make(chan struct{}), pending: make(chan brokerItem, 4096)}
 }
 
 func (b *realtimeBroker) configured() bool { return b.cfg.RedisAddr != "" }
@@ -246,7 +260,28 @@ func (b *realtimeBroker) publish(key roomKey) {
 		}
 	}
 	select {
-	case b.pending <- key:
+	case b.pending <- brokerItem{key: key}:
+	default:
+		b.publishDropped.Add(1)
+	}
+	if b.publishing.CompareAndSwap(false, true) {
+		go b.publishLoop()
+	}
+}
+
+// publishEphemeral sends a presence, typing or setting entry to the other
+// replicas (T025). It never blocks and never wakes local subscribers (the
+// caller already delivered locally). Without Redis it does nothing.
+func (b *realtimeBroker) publishEphemeral(fields ...string) {
+	if !b.configured() {
+		return
+	}
+	if b.currentMode() != realtimeBrokerRedis && time.Now().UnixNano() < b.bestEffortUntil.Load() {
+		b.publishDropped.Add(1)
+		return
+	}
+	select {
+	case b.pending <- brokerItem{fields: fields}:
 	default:
 		b.publishDropped.Add(1)
 	}
@@ -259,23 +294,27 @@ func (b *realtimeBroker) publishLoop() {
 	for {
 		for drained := false; !drained; {
 			select {
-			case key := <-b.pending:
+			case item := <-b.pending:
 				if b.currentMode() == realtimeBrokerRedis {
-					if e := b.xadd(key); e != nil {
+					if e := b.xadd(item); e != nil {
 						b.fail("publish", e)
-						b.g.markDirty(key)
+						if item.fields == nil {
+							b.g.markDirty(item.key)
+						}
 					}
 					continue
 				}
 				// In-process (fallback or pinned): wake local subscribers (a
 				// key queued before the switch was not marked yet) and Redis
 				// peers best effort; a failure never changes the mode.
-				b.g.markDirty(key)
+				if item.fields == nil {
+					b.g.markDirty(item.key)
+				}
 				if time.Now().UnixNano() < b.bestEffortUntil.Load() {
 					b.publishDropped.Add(1)
 					continue
 				}
-				if e := b.xadd(key); e != nil {
+				if e := b.xadd(item); e != nil {
 					b.bestEffortErrors.Add(1)
 					b.bestEffortUntil.Store(time.Now().Add(time.Second).UnixNano())
 				} else {
@@ -292,7 +331,7 @@ func (b *realtimeBroker) publishLoop() {
 	}
 }
 
-func (b *realtimeBroker) xadd(key roomKey) error {
+func (b *realtimeBroker) xadd(item brokerItem) error {
 	b.pubMu.Lock()
 	defer b.pubMu.Unlock()
 	if b.pub == nil {
@@ -304,7 +343,14 @@ func (b *realtimeBroker) xadd(key roomKey) error {
 		}
 		b.pub = c
 	}
-	if _, e := b.pub.do(2*time.Second, "XADD", b.cfg.RedisStream, "MAXLEN", "~", realtimeStreamMaxLen, "*", "c", key.company, "r", key.room, "t", strconv.FormatInt(time.Now().UnixMilli(), 10)); e != nil {
+	args := []string{"XADD", b.cfg.RedisStream, "MAXLEN", "~", realtimeStreamMaxLen, "*"}
+	if item.fields != nil {
+		args = append(args, item.fields...)
+	} else {
+		args = append(args, "c", item.key.company, "r", item.key.room)
+	}
+	args = append(args, "t", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	if _, e := b.pub.do(2*time.Second, args...); e != nil {
 		b.pub.close()
 		b.pub = nil
 		return e
@@ -365,6 +411,10 @@ func (b *realtimeBroker) consume(ctx context.Context) {
 						break
 					}
 				}
+			}
+			if entry.fields["k"] != "" {
+				b.g.receiveEphemeral(entry.fields)
+				continue
 			}
 			b.g.markDirty(roomKey{entry.fields["c"], entry.fields["r"]})
 		}
