@@ -80,7 +80,33 @@ No new backend surface: the change is inside the existing join token (`call_join
 
 ## Test results
 
-RESULTS_PLACEHOLDER
+Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents' Docker runs active at the same time.
+
+### Go
+
+- **SQLite, full suite** (`go vet ./... && go test -short -count=1 -timeout 40m ./...`): vet clean; every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`).
+- New tests (`call_publish_test.go`): `TestCallPublishSourcesFollowRoomPolicy` (audio call, video call, announcement moderator and member, viewer, archived room, no scope) and `TestCallTokenNamesPublishSources` (the answer's `publish.sources` equals the signed grant's `canPublishSources`, audio and video). Existing `TestCallToken*` and `TestRelayCredentialsRequireCallAccess` unchanged and passing.
+- **Revocation matrix, SQLite** (`go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket" ./platform/`, no `-short`): `--- PASS: TestRevocationMatrix (209.89s)`, 52 rows, **0 cells `UNEXPECTED`** (the `guest` group is skipped by design, T037).
+- **PostgreSQL 18** (disposable `t032-pg` on the private network `t032-net`, both removed afterwards; `TEST_DATABASE_URL=postgres://postgres:…@t032-pg:5432/schach?sslmode=disable`): `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket|CallPublish|CallToken|Relay|Call|Lifecycle|Answer|Participant|Decline|Missed|Occupancy|LiveKit|Incoming|Reservation|Provider" ./platform/`: `ok … 1357.0s`, 68 top-level tests pass, 0 fail, 4 skipped (real-provider tests without credentials); `--- PASS: TestRevocationMatrix (664.67s)`, 52 rows, **0 cells `UNEXPECTED`**; both T032 tests pass.
+
+### Web
+
+- `npx tsc --noEmit -p .`: clean.
+- `npx vitest run --maxWorkers=2`: 149 files, 1031 tests passed (no flake this run).
+- Re-run at the final head while other agents' suites loaded the machine: 1023/1031; the 8 failures were 15 s timeouts in `finance.ui.test.tsx`, `ui.test.tsx` and `Reports.intelligence.test.tsx` (files T032 does not change). Those three files re-run with `--testTimeout=90000`: 52/52 passed.
+- New: `calls/devices/callDevices.test.ts` (shared cases), `calls/devices/CallDevices.test.tsx` (LiveKit room event values of the installed SDK; remembered microphone applied, new choice persisted and forgotten at sign-out; fallback when the microphone in use is unplugged and the denied-permission message; no share without the grant; refused picker publishes nothing and a share stops under the person's control; disconnect and unmount end the share; remote share on the stage, pin kept, recovery when the share stops), `CallRoom.test.tsx` (share control follows the grant).
+
+### Mobile
+
+- `npx tsc --noEmit`: clean.
+- `npx vitest run --maxWorkers=2`: 131 files, 1121 tests passed (no flake this run), before `d967ca6` and `50c3373`; those commits re-ran `src/calls` and `Calls.test.tsx` (55/55, then 32/32).
+- Full re-run at the final head under the same load: 1118/1121; the 3 failures were 5 s timeouts in `client.test.ts`, `NativeConversation.test.tsx` and `richText.test.tsx` (not changed by T032). `client.test.ts` and `richText.test.tsx` passed when re-run alone; `NativeConversation.test.tsx` with `--testTimeout=60000`: 40/40.
+- New: `calls/devices/callDevices.test.ts` (the same shared cases), `calls/devices/NativeDevices.test.tsx` (iOS screen published only after the broadcast extension starts and recovery when it stops; a build without the extension explained and sharing hidden when the grant does not allow it; Android stop notice while sharing and stop from it; Bluetooth headset start, earpiece fallback on disconnect, remembered manual choice; iOS route picker and headset notices; microphone paused during a phone call and restored, camera paused in the background, rotation in video calls; pin, recovery when a pinned share stops, gallery), `calls/devices/screenSharePlugin.test.ts` (App Group and extension bundle id derived from the app; extension and group named in the app and the group granted to both; LiveKit MediaProjection service and foreground service permissions required on Android; EAS provisions the extension once; Xcode extension target added once and embedded in the app; plugin registered after LiveKit's). `Calls.test.tsx`: the Android share test now expects the readable capture options and a share that continues in the background with its stop in the call.
+- `npx expo config --type introspect`: the app config resolves with the plugin (`RTCScreenSharingExtension`, `RTCAppGroupIdentifier`, App Group entitlement, EAS app extension, `FOREGROUND_SERVICE_MEDIA_PROJECTION`).
+
+### Shared cases (both clients)
+
+`shared/communication/callDevices.cases.ts`, 17 cases run by web and mobile; the scope reset cases gained the `call_devices` probe on both clients.
 
 ## Pending lab evidence (not done, not claimed)
 
