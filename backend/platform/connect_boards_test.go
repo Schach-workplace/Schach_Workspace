@@ -18,13 +18,13 @@ import (
 // group; an outsider is in the company but not the room; Eve is another
 // tenant.
 type boardFixture struct {
-	s                           *Server
-	cid, otherCID               string
-	owner, member, outsider     string
-	ownerC, memberC, outsiderC  *http.Cookie
-	eveC                        *http.Cookie
-	room                        string
-	root                        string
+	s                          *Server
+	cid, otherCID              string
+	owner, member, outsider    string
+	ownerC, memberC, outsiderC *http.Cookie
+	eveC                       *http.Cookie
+	room                       string
+	root                       string
 }
 
 func newBoardFixture(t *testing.T) *boardFixture {
@@ -52,6 +52,15 @@ func (f *boardFixture) removeMember(t *testing.T, room, user string) {
 		t.Fatal(e)
 	}
 	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/members", map[string]any{"expectedVersion": c.Version, "userId": user, "role": "member", "active": false}, f.ownerC)
+}
+
+func (f *boardFixture) setMember(t *testing.T, room, user string, active bool) {
+	t.Helper()
+	var c Conversation
+	if e := f.s.db.First(&c, "company_id=? AND id=?", f.cid, room).Error; e != nil {
+		t.Fatal(e)
+	}
+	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/members", map[string]any{"expectedVersion": c.Version, "userId": user, "role": "member", "active": active}, f.ownerC)
 }
 
 func (f *boardFixture) create(t *testing.T, c *http.Cookie, kind, title, key string) map[string]any {
@@ -109,6 +118,31 @@ func TestMigration88MirrorsAndCoversModels(t *testing.T) {
 			if field.DBName != "" && !strings.Contains(text, "\n "+field.DBName+" ") {
 				t.Errorf("%s.%s is not created by migration 88", statement.Schema.Table, field.DBName)
 			}
+		}
+		// Every model index has the name migration 88 gives it, so AutoMigrate
+		// never adds a second, differently named copy on PostgreSQL.
+		indexes := statement.Schema.ParseIndexes()
+		for _, index := range indexes {
+			columns := []string{}
+			for _, option := range index.Fields {
+				columns = append(columns, option.DBName)
+			}
+			unique := ""
+			if index.Class == "UNIQUE" {
+				unique = "UNIQUE "
+			}
+			want := "CREATE " + unique + "INDEX " + index.Name + " ON " + statement.Schema.Table + "(" + strings.Join(columns, ",") + ");"
+			if !strings.Contains(text, want) {
+				t.Errorf("migration 88 lacks %q", want)
+			}
+		}
+		if statement.Schema.Table != "connect_boards" && len(indexes) == 0 {
+			t.Errorf("%s has no indexes", statement.Schema.Table)
+		}
+	}
+	for _, name := range []string{"connect_board_elements_company", "connect_board_revisions_company"} {
+		if !strings.Contains(text, "INDEX "+name+" ON ") {
+			t.Errorf("index %s missing", name)
 		}
 	}
 	down, _ := os.ReadFile("../migrations/88_connect_shared_boards.down.sql")

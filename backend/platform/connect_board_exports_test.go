@@ -171,8 +171,9 @@ func TestBoardExportIsScanGatedAndBounded(t *testing.T) {
 		t.Fatal("quota not applied", st)
 	}
 	f.s.opts.MediaUserQuotaBytes = 500 << 20
-	// A board keeps a bounded number of exports.
-	for i := 0; i < boardExportMaxPerBoard; i++ {
+	// A person keeps a bounded number of exports of a board (the board
+	// ceiling across people is covered in TestBoardExportCapsDeleteAndArchive).
+	for i := 0; i < boardExportMaxPerUser; i++ {
 		if st, _, w := req(t, f.s, "POST", exports, map[string]any{"format": "markdown"}, f.ownerC); st != 200 {
 			t.Fatal(i, st, w.Body.String())
 		}

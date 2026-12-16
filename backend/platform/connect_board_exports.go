@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,11 +30,20 @@ import (
 // It is never an attachment and never reachable through the media
 // endpoints (eligibleCommunicationMedia refuses it, even to its creator):
 // it is listed and downloaded only through its board, which re-authorizes
-// the room on every request and while bytes stream. Everyone who can
-// currently read the board can read its exports; nobody else can, holding
-// a link or not.
-
-const boardExportMaxPerBoard = 20
+// the room on every request and while bytes stream. Unlike the live board
+// (room state), an export is a frozen copy and part of the room's history
+// from its sequence: it follows the reader's history floor like an
+// attachment would (boardExportVisible), so a member re-added after it was
+// made does not read it. Nobody else reads it, holding a link or not.
+//
+// Bounds: a person keeps up to boardExportMaxPerUser live exports per
+// board and a board up to boardExportMaxPerBoard; the exporter or a room
+// manager deletes one (the media is purged and its bytes removed); an
+// archived room takes no new exports.
+var (
+	boardExportMaxPerUser  = 5
+	boardExportMaxPerBoard = 50
+)
 
 type ConnectBoardExport struct {
 	ID             string `json:"id" gorm:"primaryKey;size:80"`
@@ -197,6 +207,9 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 		if board, e = scopedBoard(tx, a, r.PathValue("bid"), ""); e != nil {
 			return e
 		}
+		if a.Conversation.Archived {
+			return boardExportArchived()
+		}
 		rows := []ConnectBoardElement{}
 		if e := tx.Where("board_id=? AND company_id=? AND deleted=?", board.ID, a.CompanyID, false).Limit(boardMaxElements + 1).Find(&rows).Error; e != nil {
 			return e
@@ -218,12 +231,26 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 		if _, e := scopedBoard(tx, a, board.ID, ""); e != nil {
 			return e
 		}
-		var count int64
-		if e := tx.Table("connect_board_exports AS x").Joins("JOIN communication_media m ON m.company_id=x.company_id AND m.id=x.media_id").Where("x.company_id=? AND x.board_id=? AND m.state IN ?", a.CompanyID, board.ID, []string{"reserved", "clean", "unavailable"}).Count(&count).Error; e != nil {
-			return e
+		if a.Conversation.Archived {
+			return boardExportArchived()
 		}
-		if count >= boardExportMaxPerBoard {
-			return boardLimit("A board keeps up to 20 exports; older ones expire with the media retention.")
+		live := func(own bool) (int64, error) {
+			var count int64
+			q := tx.Table("connect_board_exports AS x").Joins("JOIN communication_media m ON m.company_id=x.company_id AND m.id=x.media_id").Where("x.company_id=? AND x.board_id=? AND m.state IN ?", a.CompanyID, board.ID, []string{"reserved", "clean", "unavailable"})
+			if own {
+				q = q.Where("x.created_by=?", a.UserID)
+			}
+			return count, q.Count(&count).Error
+		}
+		if mine, e := live(true); e != nil {
+			return e
+		} else if mine >= int64(boardExportMaxPerUser) {
+			return boardLimit("You keep up to " + strconv.Itoa(boardExportMaxPerUser) + " exports of a board. Delete an older one first.")
+		}
+		if all, e := live(false); e != nil {
+			return e
+		} else if all >= int64(boardExportMaxPerBoard) {
+			return boardLimit("A board keeps up to " + strconv.Itoa(boardExportMaxPerBoard) + " exports. Older ones must be deleted or expire first.")
 		}
 		if tx.Dialector.Name() == "postgres" {
 			if e := tx.Exec("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", a.CompanyID+":media-quota").Error; e != nil {
@@ -309,6 +336,57 @@ func (s *Server) createBoardExport(w http.ResponseWriter, r *http.Request) error
 	return respond(w, 200, map[string]any{"export": view})
 }
 
+func boardExportArchived() error {
+	return &apiError{Status: 403, Code: "forbidden", Message: "This conversation is archived; its boards can't be exported."}
+}
+
+// boardExportVisible applies the reader's history floor to an export. Its
+// media row carries the sequence the next message had when it was made, so
+// an export below the floor is hidden like an attachment below it. A floor
+// set at a join (a rejoin after leaving or removal, or the first join of a
+// from_join channel) is the next sequence at that moment, which an export
+// made while the reader was out shares when no message came in between
+// (in a room without messages that is sequence 1); that tie is decided by
+// the time of the reader's current join, so an export made before it stays
+// hidden. A first member of a private room reads the full history,
+// exports included. Lookup errors hide the export (fail closed).
+func boardExportVisible(tx *gorm.DB, a *conversationScope, m CommunicationMedia, x ConnectBoardExport) (bool, error) {
+	if m.HistorySequence < a.HistoryFromSequence {
+		return false, nil
+	}
+	if m.HistorySequence > a.HistoryFromSequence || !a.Joined {
+		return true, nil
+	}
+	// The reader's membership intervals (one per join); timestamps are
+	// compared parsed, never as strings (RFC 3339 with trimmed fractions does
+	// not sort as text).
+	intervals := []ConversationInterval{}
+	if e := tx.Select("joined_at").Where("company_id=? AND conversation_id=? AND user_id=?", a.CompanyID, a.Conversation.ID, a.UserID).Limit(1000).Find(&intervals).Error; e != nil {
+		return false, e
+	}
+	if len(intervals) == 0 {
+		return false, nil
+	}
+	if len(intervals) == 1 && !(a.Conversation.Public && a.Conversation.HistoryVisibility == historyFromJoin) {
+		return true, nil
+	}
+	var joined time.Time
+	for _, interval := range intervals {
+		at, e := time.Parse(time.RFC3339Nano, interval.JoinedAt)
+		if e != nil {
+			return false, nil
+		}
+		if at.After(joined) {
+			joined = at
+		}
+	}
+	made, e := time.Parse(time.RFC3339Nano, x.CreatedAt)
+	if e != nil {
+		return false, nil
+	}
+	return !made.Before(joined), nil
+}
+
 // boardExportAccess authorizes one export of a board in the room scope.
 func boardExportAccess(tx *gorm.DB, a *conversationScope, boardID, exportID string) (ConnectBoardExport, CommunicationMedia, error) {
 	var x ConnectBoardExport
@@ -333,6 +411,12 @@ func boardExportAccess(tx *gorm.DB, a *conversationScope, boardID, exportID stri
 		return x, m, e
 	}
 	if !unexpired(m.ExpiresAt, time.Now()) {
+		return x, m, missing()
+	}
+	if visible, e := boardExportVisible(tx, a, m, x); e != nil || !visible {
+		if e != nil {
+			return x, m, e
+		}
 		return x, m, missing()
 	}
 	if m.State == "unavailable" {
@@ -376,6 +460,11 @@ func (s *Server) listBoardExports(w http.ResponseWriter, r *http.Request) error 
 			if !ok || !unexpired(m.ExpiresAt, now) {
 				continue
 			}
+			if visible, e := boardExportVisible(tx, a, m, x); e != nil {
+				return e
+			} else if !visible {
+				continue
+			}
 			out = append(out, boardExportView{ConnectBoardExport: x, FileName: m.FileName, Size: m.Size, SHA256: m.SHA256, MimeType: m.MimeType, State: m.State, ExpiresAt: m.ExpiresAt})
 		}
 		return nil
@@ -409,7 +498,64 @@ func (s *Server) downloadBoardExport(w http.ResponseWriter, r *http.Request) err
 	return s.streamCommunicationMedia(fence, r, m, m.MimeType, false)
 }
 
+// deleteBoardExport removes an export: its creator or a room manager who
+// can read it. The media row is purged in the same commit (the quota is
+// released and every reader is refused at once) and the bytes are deleted
+// after it, like a cancelled upload; a failed byte delete is left to the
+// media reconcile pass.
+func (s *Server) deleteBoardExport(w http.ResponseWriter, r *http.Request) error {
+	var m CommunicationMedia
+	var x ConnectBoardExport
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		board, e := scopedBoard(tx, a, r.PathValue("bid"), "UPDATE")
+		if e != nil {
+			return e
+		}
+		if x, m, e = boardExportAccess(tx, a, board.ID, r.PathValue("eid")); e != nil {
+			var api *apiError
+			if !errors.As(e, &api) || api.Code != "media_unavailable" {
+				return e
+			}
+		}
+		if x.CreatedBy != a.UserID && !(a.canManage() && a.canParticipate()) {
+			return denied()
+		}
+		if e := purgeBoardExportRows(tx, []ConnectBoardExport{x}, []CommunicationMedia{m}); e != nil {
+			return e
+		}
+		return connectAudit(tx, a.CompanyID, a.UserID, "board:"+board.ID, "connect_board_export_deleted", map[string]any{"export": x.ID, "media": m.ID, "state": m.State, "createdBy": x.CreatedBy}, map[string]any{"state": "purged"})
+	})
+	if e != nil {
+		return e
+	}
+	s.discardMediaBytes(r.Context(), m, CommunicationMediaUpload{})
+	return ok(w, x.ID)
+}
+
+// purgeBoardExportRows purges the media of exports and deletes their rows.
+func purgeBoardExportRows(tx *gorm.DB, exports []ConnectBoardExport, media []CommunicationMedia) error {
+	for _, m := range media {
+		if m.ID == "" || m.State == "purged" {
+			continue
+		}
+		update := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", m.CompanyID, m.ID, m.State).Update("state", "purged")
+		if update.Error != nil {
+			return update.Error
+		}
+		if update.RowsAffected != 1 {
+			return conflict()
+		}
+	}
+	for _, x := range exports {
+		if e := tx.Where("company_id=? AND id=?", x.CompanyID, x.ID).Delete(&ConnectBoardExport{}).Error; e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 func (s *Server) boardExportRoutes() {
+	s.route("DELETE /api/companies/{cid}/conversations/{id}/boards/{bid}/exports/{eid}", s.deleteBoardExport)
 	s.route("GET /api/companies/{cid}/conversations/{id}/boards/{bid}/exports", s.listBoardExports)
 	s.route("POST /api/companies/{cid}/conversations/{id}/boards/{bid}/exports", s.createBoardExport)
 	s.route("GET /api/companies/{cid}/conversations/{id}/boards/{bid}/exports/{eid}/download", s.downloadBoardExport)

@@ -48,6 +48,14 @@ var (
 	boardMaxRows         = 10000
 	boardMaxPayloadBytes = 1 << 20
 	boardMaxPerRoom      = 50
+	// boardKeepRevisions: the op ledger (idempotent replay) keeps the last
+	// revisions of a board; older rows are pruned as the board advances.
+	// Convergence does not need them ("changes since" reads the elements),
+	// only the replay of a lost answer does, and an answer is retried within
+	// seconds. A retry older than this is re-validated like a new batch: its
+	// stale base versions conflict and the client rebases.
+	boardKeepRevisions int64 = 1000
+	boardPruneEvery    int64 = 50
 )
 
 const (
@@ -84,11 +92,11 @@ type ConnectBoard struct {
 type ConnectBoardElement struct {
 	BoardID         string `gorm:"primaryKey;size:80;index:connect_board_elements_changes,priority:1"`
 	ElementID       string `gorm:"primaryKey;size:80"`
-	CompanyID       string `gorm:"size:80;index"`
+	CompanyID       string `gorm:"size:80;index:connect_board_elements_company"`
 	Kind            string `gorm:"size:20"`
 	Data            string
 	Version         int64
-	Deleted         bool `gorm:"not null;default:false"`
+	Deleted         bool   `gorm:"not null;default:false"`
 	UpdatedBy       string `gorm:"size:80"`
 	UpdatedRevision int64  `gorm:"index:connect_board_elements_changes,priority:2"`
 	UpdatedAt       string
@@ -97,7 +105,7 @@ type ConnectBoardElement struct {
 type ConnectBoardRevision struct {
 	BoardID     string `gorm:"primaryKey;size:80;uniqueIndex:connect_board_revisions_client,priority:1"`
 	Revision    int64  `gorm:"primaryKey"`
-	CompanyID   string `gorm:"size:80;index"`
+	CompanyID   string `gorm:"size:80;index:connect_board_revisions_company"`
 	UserID      string `gorm:"size:80;uniqueIndex:connect_board_revisions_client,priority:2"`
 	ClientOpID  string `gorm:"size:100;uniqueIndex:connect_board_revisions_client,priority:3"`
 	RequestHash string `gorm:"size:64"`
@@ -327,9 +335,15 @@ type boardConflict struct {
 
 func (c *boardConflict) Error() string { return "board_conflict" }
 
+// boardPermissions: edit follows the posting rule, export needs a room that
+// is not archived, manage (a room owner or moderator who can participate)
+// deletes any board or export; a creator deletes their own board while they
+// can edit, and their own export while they can read it.
 func boardPermissions(a *conversationScope) map[string]bool {
-	return map[string]bool{"edit": a.canPost(), "export": true}
+	return map[string]bool{"edit": a.canPost(), "export": !a.Conversation.Archived, "manage": boardManager(a)}
 }
+
+func boardManager(a *conversationScope) bool { return a.canManage() && a.canParticipate() }
 
 // scopedBoard loads a board of the scope's room. A preview-only non-member
 // of a from_join channel reads nothing of it.
@@ -734,6 +748,11 @@ func (s *Server) applyBoardOps(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&ConnectBoardRevision{BoardID: board.ID, Revision: revision, CompanyID: a.CompanyID, UserID: a.UserID, ClientOpID: input.ClientOpID, RequestHash: hash, ElementIDs: string(list), CreatedAt: now}).Error; e != nil {
 			return e
 		}
+		if revision%boardPruneEvery == 0 && revision > boardKeepRevisions {
+			if e := tx.Where("board_id=? AND company_id=? AND revision<=?", board.ID, a.CompanyID, revision-boardKeepRevisions).Delete(&ConnectBoardRevision{}).Error; e != nil {
+				return e
+			}
+		}
 		update := tx.Model(&ConnectBoard{}).Where("id=? AND company_id=? AND revision=?", board.ID, a.CompanyID, board.Revision).Updates(map[string]any{"revision": revision, "element_count": elements, "row_count": rows, "payload_bytes": payload, "updated_by": a.UserID, "updated_at": now})
 		if update.Error != nil {
 			return update.Error
@@ -756,7 +775,59 @@ func (s *Server) applyBoardOps(w http.ResponseWriter, r *http.Request) error {
 	return respond(w, 200, out)
 }
 
+// deleteBoard removes a board or notes page with its elements, op ledger
+// and exports (their media is purged and the bytes removed after the
+// commit): its creator while they can edit, or a room manager. The room
+// gets its slot back (boardMaxPerRoom).
+func (s *Server) deleteBoard(w http.ResponseWriter, r *http.Request) error {
+	var media []CommunicationMedia
+	var board ConnectBoard
+	e := s.communicationTransactionLocked(r, nil, false, "SHARE", func(tx *gorm.DB, a *conversationScope) error {
+		var e error
+		if board, e = scopedBoard(tx, a, r.PathValue("bid"), "UPDATE"); e != nil {
+			return e
+		}
+		if !(board.CreatedBy == a.UserID && a.canPost()) && !boardManager(a) {
+			return denied()
+		}
+		exports := []ConnectBoardExport{}
+		if e := tx.Where("company_id=? AND board_id=?", a.CompanyID, board.ID).Find(&exports).Error; e != nil {
+			return e
+		}
+		if len(exports) > 0 {
+			ids := make([]string, 0, len(exports))
+			for _, x := range exports {
+				ids = append(ids, x.MediaID)
+			}
+			if e := tx.Where("company_id=? AND id IN ? AND state<>?", a.CompanyID, ids, "purged").Find(&media).Error; e != nil {
+				return e
+			}
+		}
+		if e := purgeBoardExportRows(tx, exports, media); e != nil {
+			return e
+		}
+		for _, model := range []any{&ConnectBoardElement{}, &ConnectBoardRevision{}} {
+			if e := tx.Where("board_id=? AND company_id=?", board.ID, a.CompanyID).Delete(model).Error; e != nil {
+				return e
+			}
+		}
+		if e := tx.Where("company_id=? AND id=?", a.CompanyID, board.ID).Delete(&ConnectBoard{}).Error; e != nil {
+			return e
+		}
+		// The title is room content: the audit names the room, kind and size.
+		return connectAudit(tx, a.CompanyID, a.UserID, "board:"+board.ID, "connect_board_deleted", map[string]any{"conversationId": a.Conversation.ID, "kind": board.Kind, "createdBy": board.CreatedBy, "revision": board.Revision, "elements": board.ElementCount, "exports": len(exports)}, nil)
+	})
+	if e != nil {
+		return e
+	}
+	for _, m := range media {
+		s.discardMediaBytes(r.Context(), m, CommunicationMediaUpload{})
+	}
+	return ok(w, board.ID)
+}
+
 func (s *Server) boardRoutes() {
+	s.route("DELETE /api/companies/{cid}/conversations/{id}/boards/{bid}", s.deleteBoard)
 	s.route("GET /api/companies/{cid}/conversations/{id}/boards", s.listBoards)
 	s.route("POST /api/companies/{cid}/conversations/{id}/boards", s.createBoard)
 	s.route("GET /api/companies/{cid}/conversations/{id}/boards/{bid}", s.getBoard)
