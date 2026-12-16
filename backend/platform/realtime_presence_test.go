@@ -1357,7 +1357,10 @@ func TestBrokerEphemeralStreamIsBoundedByCountSizeAndAge(t *testing.T) {
 // Fix round 2 (N3): when the last socket leaves, the run loop and the broker
 // consumer stop, so other replicas' devices are no longer known. The next
 // socket's snapshot reports a remote person as unknown (no entry) until the
-// new consumer has asked its peers, never as offline.
+// new consumer has asked its peers, never as offline. The peers' answer is
+// announced when it arrives, not only when the warm-up ends: the cached
+// status from before the stop (online, for a device that expired while no
+// sweep ran) must not hide it.
 func TestPresenceRemoteStateIsUnknownAfterTheConsumerRestarts(t *testing.T) {
 	address, stream := startFakeRedis(t).addr, newID("t025-restart")
 	options := func(o *RealtimeOptions) {
@@ -1367,7 +1370,9 @@ func TestPresenceRemoteStateIsUnknownAfterTheConsumerRestarts(t *testing.T) {
 		// peer request after the restart makes the person known again.
 		o.PresenceRefresh = time.Minute
 		o.PresenceDeviceTTL = time.Second
-		o.PresenceWarmup = time.Second
+		// The first consumer's warm-up ends while A's device is still held,
+		// so B stops with that device cached as online.
+		o.PresenceWarmup = 500 * time.Millisecond
 	}
 	f := realtimeFixture(t, options)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -1391,8 +1396,15 @@ func TestPresenceRemoteStateIsUnknownAfterTheConsumerRestarts(t *testing.T) {
 		defer b.mu.Unlock()
 		return !b.running && !b.presenceRemoteKnown
 	})
-	// Meanwhile A's device entry on B expires (TTL 1 s, no refresh).
+	// Meanwhile A's device entry on B expires (TTL 1 s, no refresh) while no
+	// sweep runs on B, so B's cached status for the person is still online.
 	time.Sleep(1500 * time.Millisecond)
+	// The next consumer's warm-up outlasts the device TTL: an answer held back
+	// until the warm-up ends would have expired by then (offline before
+	// online). B's run loop is stopped, and the warm-up is read under b.mu.
+	b.mu.Lock()
+	b.cfg.PresenceWarmup = 3 * time.Second
+	b.mu.Unlock()
 	second := mustDialV2(t, ctx, replica.server, f.cid, f.oc.c)
 	second.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid}})
 	second.waitPresence(f.uid, presenceOnline, 5*time.Second)
