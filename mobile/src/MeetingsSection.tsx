@@ -233,19 +233,19 @@ export default function MeetingsSection({
                       />
                     )}
                     {o.canManage && (
-                      <>
-                        <Action
-                          title={o.recurring ? "Edit series" : "Edit meeting"}
-                          disabled={!!busy}
-                          onPress={() => setEditing({ kind: "edit", occurrence: o })}
-                        />
-                        {o.recurring && !started && (
-                          <Action title="Move this one" disabled={!!busy} onPress={() => setEditing({ kind: "move", occurrence: o })} />
-                        )}
-                        <Action title="Invite" disabled={!!busy} onPress={() => setEditing({ kind: "invite", occurrence: o })} />
-                      </>
+                      <Action
+                        title={o.recurring ? "Edit series" : "Edit meeting"}
+                        disabled={!!busy}
+                        onPress={() => setEditing({ kind: "edit", occurrence: o })}
+                      />
                     )}
-                    {o.canManage && o.recurring && (
+                    {(o.canManage || o.canManageOccurrence) && o.recurring && !started && (
+                      <Action title="Move this one" disabled={!!busy} onPress={() => setEditing({ kind: "move", occurrence: o })} />
+                    )}
+                    {o.canManage && (
+                      <Action title="Invite" disabled={!!busy} onPress={() => setEditing({ kind: "invite", occurrence: o })} />
+                    )}
+                    {(o.canManage || o.canManageOccurrence) && o.recurring && (
                       <Action
                         title="Cancel this one"
                         disabled={!!busy}

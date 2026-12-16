@@ -252,4 +252,19 @@ export function registerMeetingCases(it: any, expect: any) {
     expect(meetingErrorText("room_call_busy", "x")).toBe("A call is already in progress in this room.");
     expect(meetingNeedsRefresh("room_call_busy")).toBe(false);
   });
+
+  it("reads per-occurrence management of a series a split ended", () => {
+    const base = { meetingId: "m1", conversationId: "c1", startAt: "2027-03-03T14:00:00Z", endAt: "2027-03-03T14:30:00Z", state: "scheduled" };
+    const [kept, current, old] = parseCalendar({
+      occurrences: [
+        { ...base, id: "o1", canManageOccurrence: true },
+        { ...base, id: "o2", canManage: true },
+        { ...base, id: "o3" },
+      ],
+    }).occurrences;
+    expect([kept.canManage, kept.canManageOccurrence]).toEqual([undefined, true]);
+    // A server without the field: canManage implies managing one occurrence.
+    expect([current.canManage, current.canManageOccurrence]).toEqual([true, true]);
+    expect([old.canManage, old.canManageOccurrence]).toEqual([undefined, undefined]);
+  });
 }

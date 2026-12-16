@@ -58,6 +58,8 @@ export interface MeetingOccurrence {
   meetingVersion?: number;
   meetingState?: MeetingState;
   canManage?: boolean;
+  /** The organizer may move, cancel or answer this one occurrence, also in a series a split ended. */
+  canManageOccurrence?: boolean;
 }
 
 export interface MeetingInvitee {
@@ -489,6 +491,7 @@ export function parseOccurrence(raw: unknown): MeetingOccurrence | null {
   if (typeof v.meetingVersion === "number") o.meetingVersion = int(v.meetingVersion);
   if (v.meetingState === "scheduled" || v.meetingState === "cancelled") o.meetingState = v.meetingState;
   if (v.canManage === true) o.canManage = true;
+  if (v.canManageOccurrence === true || v.canManage === true) o.canManageOccurrence = true;
   return o;
 }
 

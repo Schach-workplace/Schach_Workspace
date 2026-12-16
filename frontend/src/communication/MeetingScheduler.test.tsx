@@ -289,6 +289,30 @@ it('moves one occurrence in its own zone and invites people through /invite', as
   });
 });
 
+it('manages one occurrence kept by a series a split ended, but not the series', async () => {
+  const onChanged = vi.fn();
+  render(
+    <MeetingAgenda
+      company="company-1"
+      zone="America/New_York"
+      occurrences={[occurrence({ id: 'occ-k', version: 5, overridden: true, canManage: false, canManageOccurrence: true })]}
+      names={(id) => ({ owner: 'Owner' })[id] ?? ''}
+      onChanged={onChanged}
+      onOpenRoom={vi.fn()}
+      now={() => Date.parse('2027-03-01T00:00:00Z')}
+    />,
+  );
+  for (const name of ['Edit series', 'Invite', 'Cancel series']) expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Move this one' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel this one' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(api.calls.find((c) => c.path.endsWith('/cancel'))).toEqual({
+    path: '/companies/company-1/meetings/meet-1/cancel',
+    method: 'POST',
+    body: { occurrenceId: 'occ-k', expectedVersion: 5 },
+  });
+});
+
 it('opens a reminder at its occurrence with Join, and says so when it was cancelled', async () => {
   const onJoined = vi.fn();
   const { unmount } = render(

@@ -166,6 +166,11 @@ type seriesEdit struct {
 // COUNT counts every meeting of the series, the held ones included: a series
 // of 10 with 3 held continues as a series of 7.
 //
+// An occurrence whose slot (RECURRENCE-ID) is before the split stays with the
+// old series even if it was moved after the split (slotsBeforeSplit): the old
+// series' UNTIL covers its slot, it keeps its time, answers and reminder, and
+// it can still be moved, cancelled and answered on its own.
+//
 // The exceptions of the removed future occurrences carry over to the new
 // series by their recurrence wall time (RECURRENCE-ID), as the in-place edit
 // keeps them (carryExceptions): a cancelled meeting stays cancelled, a moved
@@ -197,6 +202,17 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		if o.StartAt.After(threshold) {
 			threshold = o.StartAt
 		}
+	}
+	// Occurrences whose slot (RECURRENCE-ID) is not after the threshold stay
+	// with the old series, as in iCalendar (RECURRENCE-ID <= UNTIL belongs to
+	// the old master), even when they were moved to a time after the split.
+	oldZone, e := loadMeetingZone(current.TimeZone)
+	if e != nil {
+		return next, e
+	}
+	kept, e := slotsBeforeSplit(tx, current, oldZone, threshold, now)
+	if e != nil {
+		return next, e
 	}
 	var anchor wallTime
 	if edit.localStart != "" {
@@ -232,31 +248,32 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		}
 	}
 	if rec.Count > 0 {
-		remaining := rec.Count - len(history)
+		remaining := rec.Count - len(history) - len(kept)
 		if remaining < 1 {
-			return next, invalid(fmt.Sprintf("This series already had %d meetings. Choose more meetings or a last date.", len(history)))
+			return next, invalid(fmt.Sprintf("This series already had %d meetings. Choose more meetings or a last date.", len(history)+len(kept)))
 		}
 		rec.Count = remaining
 	}
 	if e := rec.normalize(anchor); e != nil {
 		return next, e
 	}
-	// End the current series at its last held occurrence.
+	// End the current series at its last slot before the split: the last held
+	// occurrence, or a later slot that stays with it (kept).
 	last := history[len(history)-1]
-	for _, o := range history {
+	keptIDs := []string{}
+	for _, o := range append(append([]ConnectMeetingOccurrence(nil), history...), kept...) {
 		if o.RecurrenceLocal > last.RecurrenceLocal {
 			last = o
 		}
+	}
+	for _, o := range kept {
+		keptIDs = append(keptIDs, o.ID)
 	}
 	ended := meetingRecurrenceOf(current)
 	if ended == nil {
 		return next, invalid("This series has no repeat rule.")
 	}
 	lastWall, _ := parseWallTime(last.RecurrenceLocal)
-	oldZone, e := loadMeetingZone(current.TimeZone)
-	if e != nil {
-		return next, e
-	}
 	lastAt, _ := resolveWallTime(lastWall, oldZone)
 	ended.Count, ended.Until = 0, lastWall.date()
 	endedRaw, _ := json.Marshal(ended)
@@ -270,11 +287,15 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 	sequence := current.Sequence + 1
 	// The exceptions of the occurrences about to be removed carry over to the
 	// new series (read before they are removed).
-	exceptions, e := futureExceptions(tx, current, now)
+	exceptions, e := futureExceptions(tx, current, keptIDs, now)
 	if e != nil {
 		return next, e
 	}
-	if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now).
+	remove := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now)
+	if len(keptIDs) > 0 {
+		remove = remove.Where("id NOT IN ?", keptIDs)
+	}
+	if e := remove.
 		Updates(map[string]any{"state": meetingRemoved, "version": gorm.Expr("version+1"), "sequence": sequence, "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
 		return next, e
 	}
@@ -316,7 +337,7 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		return next, e
 	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_split", map[string]any{"version": current.Version, "rrule": current.RRule},
-		map[string]any{"version": current.Version + 1, "rrule": ended.rrule(lastAt), "nextSeriesId": next.ID, "sequence": sequence, "carriedExceptions": carried, "droppedExceptions": dropped}); e != nil {
+		map[string]any{"version": current.Version + 1, "rrule": ended.rrule(lastAt), "nextSeriesId": next.ID, "sequence": sequence, "carriedExceptions": carried, "droppedExceptions": dropped, "keptOccurrences": len(kept)}); e != nil {
 		return next, e
 	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+next.ID, "connect_meeting_created", nil, map[string]any{"conversationId": next.ConversationID, "kind": next.Kind, "timeZone": next.TimeZone,
@@ -333,11 +354,44 @@ type seriesException struct {
 	Answers    []ConnectMeetingResponse
 }
 
-// futureExceptions lists the exceptions among the future (not history)
-// occurrences of m.
-func futureExceptions(tx *gorm.DB, m ConnectMeeting, now time.Time) ([]seriesException, error) {
+// futureOccurrences lists the occurrences of m that are not history (not
+// started, no call) and not removed, except the ones named in skip.
+func futureOccurrences(tx *gorm.DB, m ConnectMeeting, skip []string, now time.Time) ([]ConnectMeetingOccurrence, error) {
+	q := tx.Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", m.CompanyID, m.ID, meetingRemoved, now)
+	if len(skip) > 0 {
+		q = q.Where("id NOT IN ?", skip)
+	}
 	var rows []ConnectMeetingOccurrence
-	if e := tx.Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", m.CompanyID, m.ID, meetingRemoved, now).Order("recurrence_local, id").Find(&rows).Error; e != nil {
+	return rows, q.Order("recurrence_local, id").Find(&rows).Error
+}
+
+// slotsBeforeSplit: the occurrences of m that are not history but whose slot
+// (the rule wall time, resolved in the series zone) is not after threshold.
+// They were moved to a later time (or the threshold is a meeting that started
+// early); they stay with the old series.
+func slotsBeforeSplit(tx *gorm.DB, m ConnectMeeting, zone *time.Location, threshold, now time.Time) ([]ConnectMeetingOccurrence, error) {
+	rows, e := futureOccurrences(tx, m, nil, now)
+	if e != nil {
+		return nil, e
+	}
+	out := []ConnectMeetingOccurrence{}
+	for _, o := range rows {
+		w, ok := parseWallTime(o.RecurrenceLocal)
+		if !ok {
+			continue
+		}
+		if at, _ := resolveWallTime(w, zone); !at.After(threshold) {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// futureExceptions lists the exceptions among the future (not history)
+// occurrences of m that leave it (skip: those that stay).
+func futureExceptions(tx *gorm.DB, m ConnectMeeting, skip []string, now time.Time) ([]seriesException, error) {
+	rows, e := futureOccurrences(tx, m, skip, now)
+	if e != nil {
 		return nil, e
 	}
 	if len(rows) == 0 {

@@ -503,7 +503,7 @@ func (s *Server) patchOccurrence(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		if e := requireOrganizer(a, current); e != nil {
+		if e := requireOccurrenceOrganizer(a, current); e != nil {
 			return e
 		}
 		o, e := lockOccurrence(tx, a, current.ID, r.PathValue("oid"))
@@ -587,7 +587,7 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		if e := requireOrganizer(a, current); e != nil {
+		if e := requireOccurrenceOrganizer(a, current); e != nil {
 			return e
 		}
 		sequence := current.Sequence + 1
@@ -617,6 +617,9 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		} else {
+			if current.NextSeriesID != "" {
+				return meetingSupersededError()
+			}
 			if input.ExpectedVersion != current.Version {
 				return conflict()
 			}

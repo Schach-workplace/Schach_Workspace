@@ -292,6 +292,15 @@ it("moves one occurrence in its own zone and invites people through /invite", as
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/invite", "POST", { expectedVersion: 4, inviteeIds: ["peer"] });
 });
 
+it("manages one occurrence kept by a series a split ended, but not the series", async () => {
+  h.occurrences = [occurrence({ id: "occ-k", version: 5, overridden: true, canManage: false, canManageOccurrence: true })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  for (const title of ["Edit series", "Invite", "Cancel series"]) expect(button(title)).toBeUndefined();
+  expect(button("Move this one")).toBeDefined();
+  await act(async () => button("Cancel this one")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/cancel", "POST", { occurrenceId: "occ-k", expectedVersion: 5 });
+});
+
 it("an opened reminder shows its occurrence with Join, and says so when it was cancelled", async () => {
   const now = () => Date.parse("2027-03-17T13:50:00Z");
   await act(async () => root.render(<MeetingOccurrenceScreen meetingId="meet-1" occurrenceId="occ-2" fallbackZone="UTC" now={now} />));

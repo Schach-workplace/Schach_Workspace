@@ -239,16 +239,30 @@ func lockMeeting(tx *gorm.DB, a *conversationScope, id string) (ConnectMeeting, 
 }
 
 // requireOrganizer: only the organizer changes or cancels a meeting, and only
-// while they may still host calls in its room.
+// while they may still host calls in its room. A series a split ended is
+// superseded as a whole.
 func requireOrganizer(a *conversationScope, m ConnectMeeting) error {
+	if e := requireOccurrenceOrganizer(a, m); e != nil {
+		return e
+	}
+	if m.NextSeriesID != "" {
+		return meetingSupersededError()
+	}
+	return nil
+}
+
+// requireOccurrenceOrganizer is requireOrganizer for a change of one
+// occurrence (move, cancel one). It also works on a series a split ended: an
+// occurrence whose slot (RECURRENCE-ID) is before the split stays with the old
+// series, as in iCalendar, even if it was moved after the split, and remains
+// manageable. History is protected by the occurrence checks (started or
+// ended occurrences are 409).
+func requireOccurrenceOrganizer(a *conversationScope, m ConnectMeeting) error {
 	if m.OrganizerID != a.UserID || !a.can(roomCall) {
 		return denied()
 	}
 	if m.State != meetingScheduled {
 		return meetingCancelledError()
-	}
-	if m.NextSeriesID != "" {
-		return meetingSupersededError()
 	}
 	return nil
 }

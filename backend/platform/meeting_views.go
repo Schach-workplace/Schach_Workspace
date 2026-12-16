@@ -42,6 +42,11 @@ type meetingOccurrenceView struct {
 	MeetingVersion int64  `json:"meetingVersion,omitempty"`
 	MeetingState   string `json:"meetingState,omitempty"`
 	CanManage      bool   `json:"canManage,omitempty"`
+	// CanManageOccurrence: the organizer may still move, cancel or answer this
+	// one occurrence, also in a series that a split ended (an occurrence whose
+	// slot is before the split stays with the old series). Additive: older
+	// clients ignore it and use canManage.
+	CanManageOccurrence bool `json:"canManageOccurrence,omitempty"`
 }
 
 type meetingView struct {
@@ -233,7 +238,8 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
 			v.Response = effectiveResponse(row.Response, mine, row.ID)
 			v.Title, v.OrganizerID, v.Kind, v.Recurring, v.MeetingVersion, v.MeetingState = row.Title, row.OrganizerID, row.Kind, row.Rrule != "", row.MVersion, row.MeetingState
-			v.CanManage = row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled && row.NextSeriesID == ""
+			v.CanManageOccurrence = row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
+			v.CanManage = v.CanManageOccurrence && row.NextSeriesID == ""
 			out = append(out, v)
 		}
 		return nil

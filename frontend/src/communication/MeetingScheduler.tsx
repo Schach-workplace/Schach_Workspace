@@ -230,19 +230,23 @@ export function MeetingAgenda({
                       Join
                     </Button>
                   )}
-                  {o.canManage && (
+                  {(o.canManage || o.canManageOccurrence) && (
                     <>
-                      <Button {...secondary} onClick={() => setEditing({ kind: 'edit', occurrence: o })}>
-                        {o.recurring ? 'Edit series' : 'Edit meeting'}
-                      </Button>
+                      {o.canManage && (
+                        <Button {...secondary} onClick={() => setEditing({ kind: 'edit', occurrence: o })}>
+                          {o.recurring ? 'Edit series' : 'Edit meeting'}
+                        </Button>
+                      )}
                       {o.recurring && !started && (
                         <Button {...secondary} onClick={() => setEditing({ kind: 'move', occurrence: o })}>
                           Move this one
                         </Button>
                       )}
-                      <Button {...secondary} onClick={() => setEditing({ kind: 'invite', occurrence: o })}>
-                        Invite
-                      </Button>
+                      {o.canManage && (
+                        <Button {...secondary} onClick={() => setEditing({ kind: 'invite', occurrence: o })}>
+                          Invite
+                        </Button>
+                      )}
                       {o.recurring && (
                         <Button
                           {...secondary}
@@ -258,19 +262,21 @@ export function MeetingAgenda({
                           Cancel this one
                         </Button>
                       )}
-                      <Button
-                        {...secondary}
-                        onClick={() =>
-                          void act(o.id + 'cancel', () =>
-                            request(meetingPaths.cancel(company, o.meetingId), {
-                              method: 'POST',
-                              body: { expectedVersion: o.meetingVersion ?? 0 },
-                            }),
-                          )
-                        }
-                      >
-                        {o.recurring ? 'Cancel series' : 'Cancel meeting'}
-                      </Button>
+                      {o.canManage && (
+                        <Button
+                          {...secondary}
+                          onClick={() =>
+                            void act(o.id + 'cancel', () =>
+                              request(meetingPaths.cancel(company, o.meetingId), {
+                                method: 'POST',
+                                body: { expectedVersion: o.meetingVersion ?? 0 },
+                              }),
+                            )
+                          }
+                        >
+                          {o.recurring ? 'Cancel series' : 'Cancel meeting'}
+                        </Button>
+                      )}
                     </>
                   )}
                 </div>

@@ -311,3 +311,137 @@ func TestMeetingStartRefusesAnotherMeetingsCall(t *testing.T) {
 		t.Fatalf("%d active calls", calls)
 	}
 }
+
+// A slot before the split that was moved to after it stays with the old
+// series (RECURRENCE-ID <= UNTIL, as in iCalendar): it is not removed or
+// dropped, keeps its time, reminder and answers, appears in the calendar, is
+// exported as an override of the old master, and can still be answered,
+// moved and cancelled on its own while the old series as a whole is
+// superseded.
+func TestMeetingSplitKeepsSlotMovedPastTheSplit(t *testing.T) {
+	f := newMeetingFixture(t)
+	clock := time.Now().UTC()
+	f.at(&clock)
+	monday := nextMonday(clock)
+	id := f.weekly(monday, []string{"MO"}, 1, 6)["id"].(string)
+	rows := f.rows(id)
+	slot := rows[1] // Monday of week 2, moved to Thursday 14:00 of that week
+	to := monday.AddDate(0, 0, 10).Add(4 * time.Hour)
+	financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+slot.ID, map[string]any{"expectedVersion": slot.Version, "localStart": to.Format(wallTimeLayout)}, f.ownerC)
+	moved := f.rows(id)[1]
+	// Tuesday of week 2: the first meeting is held, the second slot passed.
+	clock = monday.AddDate(0, 0, 8)
+	next := f.splitDuration(id, 45)
+	kept := f.rows(id)[1]
+	if kept.ID != slot.ID || kept.State != meetingScheduled || !kept.StartAt.Equal(to) || kept.Version != moved.Version || kept.ReminderAt == nil || !kept.ReminderAt.Equal(to.Add(-10*time.Minute)) {
+		t.Fatalf("kept occurrence changed: %+v", kept)
+	}
+	var old ConnectMeeting
+	f.s.db.First(&old, "id=?", id)
+	if old.RRule != "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;UNTIL="+monday.AddDate(0, 0, 7).Format("20060102T150405Z") || old.NextSeriesID != next {
+		t.Fatalf("old series %+v", old)
+	}
+	// COUNT 6 = 1 held + 1 kept + 4 new from week 3.
+	newRows := f.rows(next)
+	if len(newRows) != 4 || !newRows[0].StartAt.Equal(monday.AddDate(0, 0, 14)) {
+		t.Fatalf("new series %d %+v", len(newRows), newRows)
+	}
+	if n := len(connectAudits(t, f.s, f.cid, "connect_meeting_exception_dropped")); n != 0 {
+		t.Fatalf("%d drops", n)
+	}
+	if split := connectAudits(t, f.s, f.cid, "connect_meeting_split")[0]["after"].(map[string]any); split["keptOccurrences"] != float64(1) {
+		t.Fatalf("split audit %v", split)
+	}
+	// The calendar shows it at its moved time; the organizer may manage the
+	// occurrence but not the ended series.
+	list := financeOK(t, f.s, "GET", f.root+"/meetings?from="+monday.Format("2006-01-02")+"&to="+monday.AddDate(0, 0, 40).Format("2006-01-02")+"&timeZone=UTC", nil, f.ownerC)
+	found := false
+	for _, o := range occurrencesOf(list) {
+		if o["id"] == slot.ID {
+			found = true
+			if o["startAt"] != to.Format(time.RFC3339) || o["canManageOccurrence"] != true || o["canManage"] == true {
+				t.Fatalf("calendar row %v", o)
+			}
+		}
+	}
+	if !found || len(occurrencesOf(list)) != 6 {
+		t.Fatalf("calendar %d rows, kept found %v", len(occurrencesOf(list)), found)
+	}
+	// Answered, then moved again, on its own.
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+id+"/rsvp", map[string]any{"response": "declined", "occurrenceId": slot.ID, "expectedVersion": kept.Version}, f.aliceC)
+	again := monday.AddDate(0, 0, 11).Add(-time.Hour) // Friday 09:00
+	financeOK(t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+slot.ID, map[string]any{"expectedVersion": kept.Version, "localStart": again.Format(wallTimeLayout)}, f.ownerC)
+	// The old series' ICS: the slot is an override inside the UNTIL range.
+	doc := strings.ReplaceAll(f.s.ics(t, f.root+"/meetings/"+id+"/ics", f.aliceC), "\r\n ", "")
+	if !strings.Contains(doc, "UID:"+id+"@schach.connect\r\nDTSTAMP:") ||
+		!strings.Contains(doc, "RECURRENCE-ID;TZID=UTC:"+icsStamp(slot.StartAt)+"\r\nDTSTART;TZID=UTC:"+icsStamp(again)+"\r\nDURATION:PT30M\r\n") {
+		t.Fatalf("old series ICS:\n%s", doc)
+	}
+	// It is reminded at its new time (Alice declined it).
+	if sent, e := f.s.RunMeetingReminders(t.Context(), again.Add(-5*time.Minute)); e != nil || sent != 1 {
+		t.Fatalf("reminder %d %v", sent, e)
+	}
+	var reminder ConnectMeetingReminder
+	if e := f.s.db.First(&reminder, "occurrence_id=?", slot.ID).Error; e != nil || reminder.Recipients != 2 {
+		t.Fatalf("reminder row %+v %v", reminder, e)
+	}
+	// The ended series as a whole stays superseded; the occurrence can be cancelled.
+	if st, b, _ := req(t, f.s, "POST", f.root+"/meetings/"+id+"/cancel", map[string]any{"expectedVersion": old.Version}, f.ownerC); st != 409 || errorCodeOf(b) != "meeting_superseded" {
+		t.Fatalf("series cancel of ended series: %d %v", st, b)
+	}
+	latest := f.rows(id)[1]
+	financeOK(t, f.s, "POST", f.root+"/meetings/"+id+"/cancel", map[string]any{"expectedVersion": latest.Version, "occurrenceId": slot.ID}, f.ownerC)
+	if c := f.rows(id)[1]; c.State != meetingCancelled || c.ReminderAt != nil {
+		t.Fatalf("cancel one on ended series %+v", c)
+	}
+	// Held meetings of the ended series stay unmanageable.
+	if st, b, _ := req(t, f.s, "PATCH", f.root+"/meetings/"+id+"/occurrences/"+rows[0].ID, map[string]any{"expectedVersion": rows[0].Version, "localStart": monday.AddDate(0, 0, 12).Format(wallTimeLayout)}, f.ownerC); st != 409 || errorCodeOf(b) != "meeting_started" {
+		t.Fatalf("move of a held meeting: %d %v", st, b)
+	}
+}
+
+// Golden ICS: a slot kept by the old series after a split is an override
+// (RECURRENCE-ID within UNTIL) of the old master, at its moved time.
+func TestMeetingICSGoldenKeptSlotAfterSplit(t *testing.T) {
+	at := func(v string) time.Time { x, _ := time.Parse(wallTimeLayout, v); return x }
+	occ := func(series, slot, local, state string, overridden bool, minutes int) ConnectMeetingOccurrence {
+		return ConnectMeetingOccurrence{MeetingID: series, RecurrenceLocal: slot, LocalStart: local, TimeZone: "UTC", StartAt: at(local), EndAt: at(local).Add(time.Duration(minutes) * time.Minute), State: state, Overridden: overridden}
+	}
+	old := ConnectMeeting{ID: "mtg_a", TimeZone: "UTC", LocalStart: "2027-03-01T10:00", DurationMinutes: 30, Title: "Sync", State: meetingScheduled, Sequence: 2, NextSeriesID: "mtg_b",
+		Recurrence: `{"frequency":"weekly","interval":1,"byDay":["MO"],"until":"2027-03-08"}`, RRule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;UNTIL=20270308T100000Z"}
+	next := ConnectMeeting{ID: "mtg_b", TimeZone: "UTC", LocalStart: "2027-03-15T10:00", DurationMinutes: 45, Title: "Sync", State: meetingScheduled, Sequence: 0, PreviousSeriesID: "mtg_a",
+		Recurrence: `{"frequency":"weekly","interval":1,"byDay":["MO"],"count":3}`, RRule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3"}
+	chain := []meetingSeries{
+		{Meeting: old, Occurrences: []ConnectMeetingOccurrence{
+			occ("mtg_a", "2027-03-01T10:00", "2027-03-01T10:00", meetingScheduled, false, 30),
+			// Slot before the split, moved after it: stays with the old series.
+			occ("mtg_a", "2027-03-08T10:00", "2027-03-11T14:00", meetingScheduled, true, 30),
+			occ("mtg_a", "2027-03-15T10:00", "2027-03-15T10:00", meetingRemoved, false, 30),
+		}},
+		{Meeting: next, Occurrences: []ConnectMeetingOccurrence{
+			occ("mtg_b", "2027-03-15T10:00", "2027-03-15T10:00", meetingScheduled, false, 45),
+			occ("mtg_b", "2027-03-22T10:00", "2027-03-22T10:00", meetingScheduled, false, 45),
+			occ("mtg_b", "2027-03-29T10:00", "2027-03-29T10:00", meetingScheduled, false, 45),
+		}},
+	}
+	doc, e := meetingCalendar(chain, time.Date(2027, 3, 9, 12, 0, 0, 0, time.UTC))
+	if e != nil {
+		t.Fatal(e)
+	}
+	want := strings.Join([]string{
+		"BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Schach//Connect Meetings//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+		"BEGIN:VTIMEZONE", "TZID:UTC", "BEGIN:STANDARD", "DTSTART:20270228T100000", "TZOFFSETFROM:+0000", "TZOFFSETTO:+0000", "TZNAME:UTC", "END:STANDARD", "END:VTIMEZONE",
+		"BEGIN:VEVENT", "UID:mtg_a@schach.connect", "DTSTAMP:20270309T120000Z", "SEQUENCE:2",
+		"DTSTART;TZID=UTC:20270301T100000", "DURATION:PT30M", "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;UNTIL=20270308T100000Z",
+		"STATUS:CONFIRMED", "SUMMARY:Sync", "END:VEVENT",
+		"BEGIN:VEVENT", "UID:mtg_a@schach.connect", "DTSTAMP:20270309T120000Z", "SEQUENCE:2",
+		"RECURRENCE-ID;TZID=UTC:20270308T100000", "DTSTART;TZID=UTC:20270311T140000", "DURATION:PT30M", "STATUS:CONFIRMED", "SUMMARY:Sync", "END:VEVENT",
+		"BEGIN:VEVENT", "UID:mtg_b@schach.connect", "DTSTAMP:20270309T120000Z", "SEQUENCE:0",
+		"DTSTART;TZID=UTC:20270315T100000", "DURATION:PT45M", "RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3",
+		"STATUS:CONFIRMED", "SUMMARY:Sync", "END:VEVENT",
+		"END:VCALENDAR", "",
+	}, "\r\n")
+	if doc != want {
+		t.Fatalf("golden mismatch:\n%s\nwant:\n%s", doc, want)
+	}
+}
