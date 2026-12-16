@@ -9,6 +9,7 @@ const runtime = vi.hoisted(() => ({
   request: vi.fn(),
 }));
 vi.mock("expo", () => ({ isRunningInExpoGo: () => runtime.go }));
+vi.mock("expo-router", () => ({ router: { push: vi.fn() } }));
 vi.mock("./Workspace", () => ({
   useWorkspace: () => ({
     foreground: true,

@@ -285,6 +285,26 @@ export function registerPresenceCases(
     connection.close();
   });
 
+  it("T026: the DND setting rides on presence and survives activity changes and reconnects", () => {
+    const { connection, timers, socket } = connect();
+    connection.setPresence({ activity: "active" });
+    socket().server({ type: "hello" });
+    socket().sent = [];
+    connection.setDnd(true);
+    expect(socket().sent).toEqual([{ type: "presence", activity: "active", dnd: true, inCall: false }]);
+    connection.setDnd(true);
+    connection.setPresence({ activity: "idle" });
+    expect(socket().sent.at(-1)).toEqual({ type: "presence", activity: "idle", dnd: true, inCall: false });
+    expect(socket().sent.length).toBe(2);
+    socket().drop(1012);
+    timers.advance(10000);
+    socket().server({ type: "hello" });
+    expect(socket().sent.at(-1)).toEqual({ type: "presence", activity: "idle", dnd: true, inCall: false });
+    connection.setDnd(false);
+    expect(socket().sent.at(-1)).toEqual({ type: "presence", activity: "idle", dnd: false, inCall: false });
+    connection.close();
+  });
+
   it("T025: typing frames reach the store, end on revocation and on a closed socket", () => {
     const { connection, timers, socket } = connect();
     socket().server({ type: "hello" });

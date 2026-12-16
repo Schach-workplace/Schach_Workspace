@@ -15,6 +15,10 @@ import { client } from "./client";
 import { copy as copyStyle } from "./copy";
 import ChangePassword from "./ChangePassword";
 import AttentionPreferences from "./AttentionPreferences";
+import NotificationCenterPanel from "./NotificationCenterPanel";
+import { markNotificationsRead, resolveNotificationTarget } from "./notifications";
+import { router } from "expo-router";
+import { conversationDisplayName } from "../../shared/communication/identity";
 import PasswordInput from "./PasswordInput";
 import { confirmAction } from "./confirmAction";
 import { signOutConfirmation } from "../../shared/auth/confirmation";
@@ -148,6 +152,37 @@ export default function AccountScreen() {
         <Text accessibilityRole="header" style={mobileUI.sectionTitle}>
           Notifications
         </Text>
+        <NotificationCenterPanel
+          company={w.company}
+          userId={w.session?.user.id ?? ""}
+          enabled={w.foreground}
+          roomName={(id) => {
+            const room = w.conversations.find((c) => c.id === id);
+            return room ? conversationDisplayName(room, w.work?.people ?? []) || undefined : undefined;
+          }}
+          onOpen={(item) => {
+            // T026.03: re-authorized for this session before anything opens.
+            void resolveNotificationTarget(w.company, item.eventId)
+              .then((target) => {
+                if (!target) {
+                  w.setError("This notification is no longer available.");
+                  return;
+                }
+                void markNotificationsRead(w.company, [item.eventId]).catch(() => {});
+                const messageId = target.threadRootId ?? target.messageId;
+                w.select(target.conversationId);
+                router.push({
+                  pathname: "/chat/[id]",
+                  params: {
+                    id: target.conversationId,
+                    company: target.companyId,
+                    ...(messageId ? { messageId } : {}),
+                  },
+                });
+              })
+              .catch((e) => w.setError((e as Error).message));
+          }}
+        />
         {isRunningInExpoGo() ? (
           <Text style={copyStyle.text}>
             Push notifications are unavailable in Expo Go. Inbox updates still

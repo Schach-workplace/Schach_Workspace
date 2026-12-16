@@ -46,7 +46,21 @@ type Message struct {
 	ForwardCreatedAt      string          `json:"-" gorm:"not null;default:''"`
 	ForwardOmittedMedia   int             `json:"-" gorm:"not null;default:0"`
 	ForwardedFrom         *MessageForward `json:"forwardedFrom,omitempty" gorm:"-"`
+	// SearchText is the indexed words of the plain text (T023), written by
+	// BeforeSave and never read back or serialized. NULL on rows written
+	// before migration 76 until the search backfill fills them; queries fall
+	// back to the body for those.
+	SearchText string `json:"-" gorm:"column:search_text;->:false;<-"`
+	// shownMedia counts the attachments projectMessages lets the caller see
+	// (any kind); search's hasFile flag and filter read it.
+	shownMedia int
 }
+
+// shownMediaStates are the attachment states a room shows (clean inline, or
+// marked unavailable); every other state (reserved, uploaded and not yet
+// scanned, rejected, purged) is never shown.
+var shownMediaStates = []string{"clean", "unavailable"}
+
 type MessageRevision struct {
 	CompanyID      string `json:"-"`
 	ConversationID string `json:"conversationId"`
@@ -136,7 +150,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 	media := map[string][]CommunicationMedia{}
 	if len(mediaOwners) > 0 {
 		var attachments []CommunicationMedia
-		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, []string{"clean", "unavailable"}).Find(&attachments).Error; e == nil {
+		if e := tx.Select("id", "message_id", "file_name", "mime_type", "size", "expires_at", "state").Where("company_id=? AND conversation_id=? AND message_id IN ? AND state IN ?", a.CompanyID, a.Conversation.ID, mediaOwners, shownMediaStates).Find(&attachments).Error; e == nil {
 			for _, attachment := range attachments {
 				media[attachment.MessageID] = append(media[attachment.MessageID], attachment)
 			}
@@ -155,6 +169,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 				continue
 			}
 			if expiry, e := time.Parse(time.RFC3339Nano, attachment.ExpiresAt); e == nil && now.Before(expiry) {
+				m.shownMedia++
 				if attachment.State == "unavailable" {
 					m.UnavailableMediaIDs = append(m.UnavailableMediaIDs, attachment.ID)
 				} else {

@@ -49,6 +49,8 @@ export function registerScopeResetCases(
     exports: typeof import("./exportSelection");
     /** T019: the navigation snapshot cache. */
     spaces?: typeof import("./spaces");
+    /** T023: recent search queries. */
+    search?: typeof import("./search");
   },
   clientStores: ScopeStoreProbe[],
 ) {
@@ -160,6 +162,20 @@ export function registerScopeResetCases(
           },
         ]
       : []),
+    ...(shared.search
+      ? [
+          {
+            name: "recent_searches",
+            seed: () => {
+              shared.search!.rememberSearch(
+                shared.search!.recentSearchKey({ companyId: "company-a", userId: "user-a" }),
+                "zirconledger budget",
+              );
+            },
+            present: () => shared.search!.recentSearchCount() > 0,
+          },
+        ]
+      : []),
     // T025: received typing and presence (with last seen) of the old scope.
     {
       name: "presence",
@@ -213,7 +229,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "offline_queue", "room_invitations", "scheduled_messages"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

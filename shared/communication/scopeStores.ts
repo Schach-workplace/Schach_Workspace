@@ -8,6 +8,7 @@ import { clearRoomInvitationCache } from "./membership";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
+import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
 import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
@@ -19,6 +20,7 @@ export const sharedScopeStores = [
   "export_retry_keys",
   "message_capabilities",
   "connect_nav",
+  "recent_searches",
   "presence",
   "offline_queue",
   "room_invitations",
@@ -35,6 +37,8 @@ registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
 registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 // T019: the last navigation snapshot (space and category names, favorites).
 registerScopeReset("connect_nav", () => clearNavCache());
+// T023: recent search queries (the user's own words) per company and user.
+registerScopeReset("recent_searches", () => clearRecentSearches());
 // T025: received presence, last seen and typing of the previous scope.
 registerScopeReset("presence", () => clearAllPresence());
 // T024: queued sends in memory and every durable draft and queue record on
