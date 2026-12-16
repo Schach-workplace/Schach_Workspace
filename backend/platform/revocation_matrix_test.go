@@ -648,6 +648,17 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T038: the occurrence's lobby (members and guests) is read like the
+	// meeting; it lists the waiting guest.
+	{"meeting_lobby", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby?occurrenceId="+f.meetingOccurrence, nil, f.actorC)
+		for _, raw := range asList(b["entries"]) {
+			if e := raw.(map[string]any); st == 200 && e["id"] == f.meetingGuest && e["guest"] == true {
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
@@ -704,6 +715,22 @@ var matrixSurfaces = []matrixSurface{
 		}
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/rsvp", map[string]any{"response": "accepted", "expectedVersion": m.Version}, f.actorC)
 		return verdict(st == 200)
+	}},
+	// T038: the actor (an invitee) asks to enter the meeting. The occurrence
+	// is moved into its join window for the probe and back afterwards, and the
+	// request is removed again, so no other probe sees it.
+	{"meeting_lobby_join", func(f *matrixFixture) string {
+		var o ConnectMeetingOccurrence
+		if e := f.s.db.First(&o, "id=?", f.meetingOccurrence).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		now := time.Now().UTC()
+		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": now.Add(5 * time.Minute), "end_at": now.Add(35 * time.Minute)})
+		defer f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": o.StartAt, "end_at": o.EndAt})
+		defer f.s.db.Where("occurrence_id=? AND user_id=?", o.ID, f.actor).Delete(&ConnectMeetingLobbyEntry{})
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby/join", map[string]any{"occurrenceId": o.ID}, f.actorC)
+		y, _ := b["you"].(map[string]any)
+		return verdict(st == 200 && y["state"] == "admitted")
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
@@ -1021,6 +1048,11 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
 				// T037: the lobby list follows the meeting read.
 				allowed["meeting_guests"] = allowed["meeting_read"]
+				// T038: the lobby view follows the meeting read; asking to
+				// enter needs the right to join the room's calls (like an
+				// answer to the invitation).
+				allowed["meeting_lobby"] = allowed["meeting_read"]
+				allowed["meeting_lobby_join"] = allowed["call_join"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

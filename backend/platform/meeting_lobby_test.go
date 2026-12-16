@@ -288,7 +288,12 @@ func TestMeetingLobbyMemberAdmissionAndHostNotice(t *testing.T) {
 	if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, call, false); e == nil {
 		t.Fatal("removed member's grant still authorizes")
 	}
-	// A removed member asks again and waits (never straight back in).
+	// A removed member asks again (after the request gap) and waits, never
+	// straight back in. Asking inside the gap is rate limited.
+	if st, b := f.join(f.peerC); st != 429 || errorCode(b) != "lobby_request_limited" {
+		t.Fatalf("rejoin inside the gap %d %v", st, b)
+	}
+	f.s.db.Model(&ConnectMeetingLobbyEntry{}).Where("id=?", peerEntry.ID).Update("decided_at", time.Now().UTC().Add(-meetingLobbyRequestGap-time.Second))
 	if st, b := f.join(f.peerC); st != 200 || you(b)["state"] != "waiting" {
 		t.Fatalf("rejoin after removal %d %v", st, b)
 	}
