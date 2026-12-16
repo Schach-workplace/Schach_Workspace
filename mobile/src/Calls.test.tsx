@@ -65,8 +65,15 @@ vi.mock("./client", () => ({
       env.requests.push({ path, method, body });
       return env.respond(path, method);
     },
+    // T030: contextual call requests (recorded in the same list, marked here).
+    requestCall: async (path: string, method?: string, body?: unknown) => {
+      callRequests.push(path);
+      env.requests.push({ path, method, body });
+      return env.respond(path, method);
+    },
   },
 }));
+const callRequests: string[] = [];
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key-" + ++env.uuid }));
 vi.mock("expo-router", () => ({
@@ -869,6 +876,54 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   expect(connection.deviceId).toBe("device-7");
   const token = env.requests.find((r) => r.path.endsWith("/token"));
   expect(token?.body).toEqual({ deviceId: "device-7", lifecycleReports: true });
+  // T030 fix round 2: the join token is a contextual call request.
+  expect(callRequests).toContain("/companies/c/calls/call-1/token");
+});
+
+// T030 fix round 2: the native answer's join is not aborted by the app going
+// to the background (the read generation), only by its own scope.
+it("lets the native answer join survive a read-generation change but not its own scope change", async () => {
+  const { client } = await import("./client");
+  const mock = client as unknown as { generation: number };
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  env.respond = (path) => {
+    if (path.endsWith("/token")) mock.generation++;
+    return path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } } : {};
+  };
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => true)).resolves.toMatchObject({ deviceId: "device-7" });
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => false)).rejects.toThrow(/changed during call setup/);
+  // Without a scope of its own the generation still decides (as before).
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check)).rejects.toThrow(/changed during call setup/);
+});
+
+// Batch 2 integration (T028 x T029 x T030): /token is a contextual call
+// request for every join. A 403 or 404 there is not a change of company
+// access (no global scope reset), but the join still fails closed: the
+// error reaches the caller, no connection is returned, the native audio is
+// stopped, and no media setup runs.
+it("ends the join cleanly on a 403 or 404 from /token without the generation-bound request", async () => {
+  const { AudioSession } = await import("@livekit/react-native");
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  for (const status of [403, 404]) {
+    const stop = vi.spyOn(AudioSession, "stopAudioSession");
+    const start = vi.spyOn(AudioSession, "startAudioSession");
+    const before = env.requests.length;
+    const calls = callRequests.length;
+    env.respond = (path) => {
+      if (path.endsWith("/token")) throw Object.assign(new Error("The call is no longer available."), { status, code: "" });
+      return {};
+    };
+    const join = connectNativeCall("c", "device-7", "call-1", "audio", check, () => true);
+    await expect(join).rejects.toMatchObject({ status });
+    // Only the contextual call request ran (the mock records both kinds in
+    // env.requests; callRequests only the contextual ones).
+    expect(env.requests.length - before).toBe(1);
+    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/token"]);
+    expect(start).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
+    start.mockRestore();
+  }
 });
 
 it("reports media_active for a listen-only device that only receives (T028 fix 1)", async () => {
@@ -963,4 +1018,16 @@ it("checks the microphone before asking for a join token and joins audio only wi
   env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
   const connection = await connectNativeCall("c", "device-7", "call-1", "video");
   expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
+});
+
+// T030 fix round 1: the native answer path ran prejoin before /answer; the
+// join honours that check and never asks for permissions again after it.
+it("never re-runs prejoin after /answer when the caller passed its check", async () => {
+  env.camera = { granted: true, canAskAgain: true };
+  const before = env.cameraRequests;
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", { ok: true, blocking: "", audioOnly: false, warning: "" });
+  expect(env.cameraRequests).toBe(before);
+  // The audio check covers a call that turned out to be video: it joins audio only.
+  expect(connection.prejoin).toMatchObject({ audioOnly: true });
 });

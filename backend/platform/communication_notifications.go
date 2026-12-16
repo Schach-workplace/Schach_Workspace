@@ -25,6 +25,11 @@ type PushHint struct {
 	Badge       *int `json:"badge,omitempty"`
 	callExpires time.Time
 	alertKind   string // Selects fixed display copy and is never serialized.
+	// T030: callKind is audio/video for an incoming call; callCancel is the
+	// fixed reason class of a ring-stop hint (RunCallPushCancels). Both only
+	// shape the native data message of a device with a native call bridge.
+	callKind   string
+	callCancel string
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error
@@ -419,6 +424,9 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
+			// T030: a native bridge rings a video call as video (Telecom call
+			// type, camera prejoin before the answer).
+			hint.callKind = call.Kind
 			hint.callExpires = now.Add(callRingRemaining(call, now))
 		} else if event.Kind == eventMeetingUpdated {
 			// T036: a meeting change syncs clients; it never interrupts.

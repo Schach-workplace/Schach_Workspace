@@ -87,7 +87,9 @@ func revokeSessionCapabilitiesLocked(tx *gorm.DB, uid string, hashes []string, s
 		calls[key] = c
 	}
 	if len(hashes) > 0 {
-		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash IN ?", uid, hashes).Updates(map[string]any{"active": false, "push_token": ""}).Error; e != nil {
+		// T030: an ended session also unregisters the native call capability
+		// (sign-out, device or session revocation); push tokens as before.
+		if e := tx.Model(&CommunicationDevice{}).Where("user_id=? AND session_hash IN ?", uid, hashes).Updates(map[string]any{"active": false, "push_token": "", "call_delivery": ""}).Error; e != nil {
 			return e
 		}
 	}

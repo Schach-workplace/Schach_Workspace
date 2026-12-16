@@ -19,6 +19,7 @@ import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
 import * as meetings from "./meetings";
 import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
+import * as nativeCalls from "./nativeCallMirror";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -71,6 +72,17 @@ export function registerScopeResetCases(
     companyId: "company-a",
     userId: "user-a",
     formId: "task:new",
+  };
+  const nativeSurface = {
+    armed: false,
+    ringing: false,
+    reset() {
+      nativeSurface.armed = false;
+      nativeSurface.ringing = false;
+    },
+    dismissRinging() {
+      nativeSurface.ringing = false;
+    },
   };
   const typing = new TypingIndicators();
   const roster = new PresenceRoster();
@@ -243,6 +255,20 @@ export function registerScopeResetCases(
       },
       present: () => callDevicePreferences.size() > 0,
     },
+    {
+      // T030: a call the OS call surface rings (ids of company A's call).
+      // Logout resets the surface (end, stop ringing, disarm); a denial stops
+      // the ring but keeps the surface armed (see nativeCallMirror.test.ts).
+      name: "native_calls",
+      seed: () => {
+        nativeSurface.armed = true;
+        nativeSurface.ringing = true;
+        nativeCalls.setNativeCallSurface(nativeSurface);
+        nativeCalls.nativeCallMirror.set({ callId: "call-a", companyId: "company-a", state: "ringing" });
+      },
+      present: () => nativeCalls.nativeCallMirror.size() > 0 || nativeSurface.ringing,
+      keepOn: ["company_switch"],
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -261,6 +287,19 @@ export function registerScopeResetCases(
     const cleared = resetConnectScope("logout");
     expect(remaining()).toEqual([]);
     for (const probe of probes) expect(cleared).toContain(probe.name);
+  });
+
+  // T030: the native_calls probe reports ringing; arming is checked here.
+  it("disarms the OS call surface on logout only (a denial or a switch keeps it armed)", () => {
+    for (const reason of ["company_switch", "denied"] as const) {
+      seedAll();
+      resetConnectScope(reason);
+      expect([reason, nativeSurface.armed]).toEqual([reason, true]);
+    }
+    seedAll();
+    resetConnectScope("logout");
+    expect(nativeSurface.armed).toBe(false);
+    expect(nativeSurface.ringing).toBe(false);
   });
 
   for (const reason of ["company_switch", "denied"] as const) {

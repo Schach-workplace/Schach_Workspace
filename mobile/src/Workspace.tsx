@@ -47,6 +47,8 @@ import { setCaptureContext, recoverCamera } from "./capture";
 import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
 import { useOfflineQueue } from "./offlineQueue";
+import { ANDROID_TELECOM_DELIVERY, nativeCallDelivery, nativeCalls } from "./callsNative/bridge";
+import { rememberPushEnabled, shouldResumePush } from "./callsNative/pushResume";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -632,6 +634,9 @@ function useController() {
       if (!current()) return;
       const id = registration.id || await SecureStore.getItemAsync("schach.device." + userId);
       if (!current()) return;
+      // T030: the native call capability of this build (omitted where none exists).
+      const callDelivery = await nativeCallDelivery();
+      if (!current()) return;
       const result = await client.request<{ id: string }>("/devices", "POST", {
         ...(id ? { deviceId: id } : {}),
         platform,
@@ -642,10 +647,15 @@ function useController() {
               pushToken: pushData,
             }
           : {}),
+        ...(callDelivery !== undefined ? { callDelivery } : {}),
       });
       if (!current()) return;
+      if (callDelivery === ANDROID_TELECOM_DELIVERY) await nativeCalls()?.arm().catch(() => {});
       registration.id = result.id;
-      if (push && token) registration.pushEnabled = true;
+      if (push && token) {
+        registration.pushEnabled = true;
+        await rememberPushEnabled(userId);
+      }
       setDevice(result.id);
       await SecureStore.setItemAsync("schach.device." + userId, result.id);
     });
@@ -867,8 +877,9 @@ function useController() {
   useEffect(() => {
     if (deviceRegistration.current?.userId !== sessionId) deviceRegistration.current = null;
     if (sessionId)
-      void Promise.resolve()
-        .then(() => registerEvent())
+      // T030: sign-out cleared the push token; resume pushes the person enabled.
+      void shouldResumePush(sessionId, expoGo)
+        .then((push) => registerEvent(push))
         .catch((e) => setError(e.message));
   }, [sessionId]);
   useEffect(() => {

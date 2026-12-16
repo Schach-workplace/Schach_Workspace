@@ -76,6 +76,9 @@ var OnlineConstraints = []OnlineConstraint{
 	{81, "communication_calls", "communication_calls_phase_check"},
 	{81, "communication_calls", "communication_calls_lifecycle_version_check"},
 	{81, "communication_job_failures", "communication_job_failures_job_check"},
+	// T030 native call delivery (migration 84): the call_delivery capability
+	// check on the existing devices table.
+	{84, "communication_devices", "communication_devices_call_delivery_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

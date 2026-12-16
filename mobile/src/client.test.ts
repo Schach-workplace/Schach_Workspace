@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NativeClient, companyNetworkMessage, logoutWaitMs } from "./client";
+import { CALL_REQUEST_TIMEOUT_MS, NativeClient, callRoute, companyNetworkMessage, logoutWaitMs } from "./client";
 const storage = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async (k: string) => storage.get(k) ?? null),
@@ -484,3 +484,86 @@ it.each([
     clearAllBusinessAttempts();
   },
 );
+
+describe("T030 native call requests", () => {
+  const callClient = () => {
+    const c = new NativeClient();
+    c.endpoint = "https://workspace.example.in";
+    c.token = "test-bearer";
+    c.onPolicyChange = vi.fn();
+    return c;
+  };
+  it("treats 403 and 404 as this call being gone, never as a change of company access", async () => {
+    const c = callClient();
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "not_found" } }), { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "forbidden" } }), { status: 403 }));
+    vi.stubGlobal("fetch", fetch);
+    const generation = c.generation;
+    await expect(c.requestCall("/companies/co/calls/call-1")).rejects.toMatchObject({ status: 404 });
+    await expect(c.requestCall("/companies/co/calls/call-1/answer", "POST", { deviceId: "d" })).rejects.toMatchObject({ status: 403 });
+    expect(c.onPolicyChange).not.toHaveBeenCalled();
+    expect(c.generation).toBe(generation);
+    expect(c.token).toBe("test-bearer");
+  });
+  it("is not cancelled by clearGeneration (backgrounding, a company switch)", async () => {
+    const c = callClient();
+    let resolve!: (r: Response) => void;
+    let signal: AbortSignal | undefined;
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      return new Promise<Response>((r) => (resolve = r));
+    }));
+    const answer = c.requestCall<{ ok: boolean }>("/companies/co/calls/call-1/answer", "POST", { deviceId: "d" });
+    c.clearGeneration();
+    expect(signal?.aborted ?? false).toBe(false);
+    resolve(new Response(JSON.stringify({ ok: true })));
+    await expect(answer).resolves.toEqual({ ok: true });
+  });
+  it("still ends the session on 401 and refuses a changed account and other paths", async () => {
+    const c = callClient();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("{}", { status: 401 })));
+    await expect(c.requestCall("/companies/co/calls/incoming")).rejects.toMatchObject({ status: 401 });
+    expect(c.onPolicyChange).toHaveBeenCalledWith(401);
+    expect(c.token).toBe("");
+    const d = callClient();
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      d.token = "someone-else";
+      return new Response("{}");
+    }));
+    await expect(d.requestCall("/companies/co/calls/incoming")).rejects.toThrow("account changed");
+    await expect(d.requestCall("/companies/co/conversations/x")).rejects.toThrow("Choose a call path.");
+  });
+  // T030 fix round 2: (method, path) pairs, no dot segments, bounded in time.
+  it("accepts only the call routes with their method and no dot segments", () => {
+    expect(callRoute("GET", "/companies/co/calls/incoming")).toBe(true);
+    expect(callRoute("GET", "/companies/co/calls/call-1")).toBe(true);
+    for (const action of ["answer", "decline", "participant", "token"])
+      expect(callRoute("POST", `/companies/co/calls/call-1/${action}`)).toBe(true);
+    expect(callRoute("POST", "/companies/co/calls/incoming")).toBe(false);
+    expect(callRoute("DELETE", "/companies/co/calls/call-1")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1/answer")).toBe(false);
+    expect(callRoute("POST", "/companies/co/calls/call-1/end")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/..")).toBe(false);
+    expect(callRoute("POST", "/companies/../calls/x/answer")).toBe(false);
+    expect(callRoute("POST", "/companies/co/calls/%2E%2e/token")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/.")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1?x=1")).toBe(false);
+  });
+  it("gives up after its timeout with an unknown outcome (status 0), never hanging", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = callClient();
+      vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+      ));
+      const answer = c.requestCall("/companies/co/calls/call-1/answer", "POST", { deviceId: "d" });
+      const outcome = expect(answer).rejects.toMatchObject({ status: 0, code: "timeout" });
+      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT_MS);
+      await outcome;
+      expect(c.onPolicyChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

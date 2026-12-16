@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { FlatList, Modal, NativeModules, Platform } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -41,6 +41,8 @@ import {
 import { copy as copyStyle } from "./copy";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { CallIconButton } from "./ConnectPresentation";
+import { beginNativeCallAudio, endNativeCallAudio } from "./callsNative/activeCall";
+import { NativeCallSession, TelecomAudioRoutes } from "./callsNative/NativeCallSession";
 import { conversationName } from "./ConnectList";
 import {
   EmptyState,
@@ -130,6 +132,7 @@ export function planCallStart(
 
 
 function stopNativeCall() {
+  endNativeCallAudio();
   void AudioSession.stopAudioSession();
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
@@ -153,6 +156,10 @@ export async function connectNativeCall(
   kind: string,
   // true: the caller already checked (older call sites); or the check itself.
   checked: boolean | PrejoinResult = false,
+  // T030: the native answer's own scope (company and person still current).
+  // Given, a read-generation change (the app backgrounded) does not abort
+  // the join; without it the generation decides, as before.
+  isCurrent?: () => boolean,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -163,22 +170,36 @@ export async function connectNativeCall(
     throw new Error("The account changed during call setup.");
   const generation = client.generation;
   const check = () => {
-    if (generation !== client.generation || token !== client.token)
+    const current = isCurrent ? isCurrent() : generation === client.generation;
+    if (!current || token !== client.token || endpoint !== client.endpoint)
       throw new Error("Company or session changed during call setup.");
   };
   try {
-    const connection = await client.request<CallConnection>(
+    // T030: a call request (contextual 403/404, not cancelled by the read
+    // generation, bounded by its own timeout). A 403/404 here throws to the
+    // caller (the catch below stops the native call first); it is not a
+    // change of company access, so no global scope reset runs.
+    const connection = await client.requestCall<CallConnection>(
       `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
     );
-    if (connection.call.kind !== kind) prejoin = await requestCallPermissions(connection.call.kind);
+    // T030: a check passed in ran before /answer and never runs again after
+    // it; a call that turns out to be video then joins audio only.
+    if (connection.call.kind !== kind)
+      prejoin = typeof checked === "object" ? { ...prejoin, audioOnly: true } : await requestCallPermissions(connection.call.kind);
     check();
-    if (Platform.OS === "android") {
+    // T030.03: Android Telecom owns audio focus and routing when it accepts
+    // the call; otherwise the previous foreground service and AudioSession.
+    const telecom = Platform.OS === "android" &&
+      (await beginNativeCallAudio(company, id, connection.call.kind, !!connection.call.createdBy && connection.call.createdBy === client.userId));
+    if (Platform.OS === "android" && !telecom) {
       if (!NativeModules.SchachCallService)
         throw new Error("Install the current native development build to use calling.");
       await NativeModules.SchachCallService.start();
     }
-    await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
-    await AudioSession.startAudioSession();
+    if (!telecom) {
+      await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
+      await AudioSession.startAudioSession();
+    }
     check();
     // The token took this device's answer reservation (T028); reports name it.
     return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
@@ -324,8 +345,14 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, onUserCha
         )}
         {/* T032.01/.04: speaker, earpiece, headset and Bluetooth. Mounted for
             the whole call so headset changes are followed in the background;
-            the buttons show in the foreground only. */}
-        <NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} visible={w.foreground} />
+            the buttons show in the foreground only. T030: when Android
+            Telecom owns the call's audio, Telecom's endpoints replace them
+            (one route owner). */}
+        <TelecomAudioRoutes
+          callId={callId}
+          visible={w.foreground}
+          fallback={<NativeAudioRoutes callId={callId} kind={kind} scope={scope} onNotice={onNotice} visible={w.foreground} />}
+        />
         <CallIconButton
           label="Leave call"
           icon={canEnd ? leaveIcon : endIcon}
@@ -417,6 +444,10 @@ export function ActiveCall() {
     // the shared lifetime defers it so a remount is not a leave.
     return () => lifetime.unmount(reporter);
   }, [lifetime, reporter]);
+  // T030: a hang-up from the OS call surface leaves like the Leave button.
+  // Stable, so the native session binding is not rebuilt on every render.
+  const leaveRef = useRef<() => void>(() => {});
+  const hangUp = useCallback(() => leaveRef.current(), []);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -427,6 +458,7 @@ export function ActiveCall() {
     void reporter?.report("left", reason);
     w.setCall(null);
   };
+  leaveRef.current = () => leave();
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -481,6 +513,7 @@ export function ActiveCall() {
           onState={setInterruption}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>

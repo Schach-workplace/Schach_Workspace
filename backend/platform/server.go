@@ -134,6 +134,9 @@ type Server struct {
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
 
+	// callPushCancelScan is the T030 ring-stop decision cursor.
+	callPushCancelScan callPushCancelCursor
+
 	loginPairs       *attemptLimiter
 	loginAddresses   *attemptLimiter
 	mfaFailures      *attemptLimiter
@@ -235,6 +238,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
+		return err
+	}
+	// T030: native call delivery ring stops (migration 84).
+	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
