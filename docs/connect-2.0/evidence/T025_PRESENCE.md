@@ -19,7 +19,7 @@ Presence and typing are **ephemeral**. They never enter the durable outbox, the 
 
 Files:
 - Backend: `backend/platform/realtime_presence.go` (device state, aggregation, roster, visibility, last seen, broker entries), `backend/platform/realtime_typing.go` (typing intake, worker, delivery), plus hooks in `realtime_gateway.go`, `realtime_stream.go`, `realtime_broker.go`, `communication_access.go`, `communication_outbox.go`, `server.go`, `conversations.go`.
-- Migration 72: `communication_presence_settings(company_id, user_id, share_last_seen, last_seen_at, updated_at)`, byte-identical in `backend/migrations` and `encore/api/migrations`.
+- Migration 74: `communication_presence_settings(company_id, user_id, share_last_seen, last_seen_at, updated_at)`, byte-identical in `backend/migrations` and `encore/api/migrations`.
 - Shared: `shared/communication/presence.ts` (`TypingIndicators`, `TypingEmitter`, `followDraftTyping`, `ActivityMonitor`, `PresenceRoster`, labels), `presence.cases.ts`, and changes in `realtime.ts`, `events.ts`, `scopeStores.ts`, `scopeReset.cases.ts`.
 - Web: `frontend/src/communication/presence.tsx` (`ConversationActivity`), `LastSeenSettings.tsx` (last-seen choice in DM settings), activity reporting from the shared socket lease in `realtime.ts`, `Connect.tsx`, `Connect.css`.
 - Mobile: `mobile/src/presence.tsx`, `LastSeenSettings.tsx`, AppState reporting in `realtime.ts`, `NativeConversation.tsx`.
