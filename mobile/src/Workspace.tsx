@@ -63,6 +63,10 @@ export interface Conversation {
   postingPolicy?: "open" | "announcement";
   /** T020 (T002.01): public channel history; absent on older servers (full). */
   historyVisibility?: "full" | "from_join";
+  /** T022.03 (additive): "forum" channels list root messages as topics. */
+  layout?: "chat" | "forum";
+  /** T022.03: the tags a forum offers its topics. */
+  forumTags?: string[];
   // post = send; react/removeOwn stay open to readers of announcement
   // channels; call is moderators-only there (T019 review item 6).
   permissions?: RoomPermissions;

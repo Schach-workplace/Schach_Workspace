@@ -29,6 +29,7 @@ import {
   type NavSection,
   type NavSnapshot,
 } from "../../shared/communication/spaces";
+import { parseTagText } from "../../shared/communication/threads";
 import { FilterBar, ScreenHeading } from "./MobileUI";
 import { RoomInvitationsInbox } from "./RoomMembership";
 import {
@@ -566,6 +567,9 @@ function NewChat({
   // decides whether this user may create a channel there.
   const [channelKind, setChannelKind] = useState<ChannelType>("private");
   const [topic, setTopic] = useState("");
+  // T022.03: a forum channel lists its top-level messages as topics.
+  const [forum, setForum] = useState(false);
+  const [tagText, setTagText] = useState("");
   const [spaceId, setSpaceId] = useState(initial?.spaceId ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const spaces = nav.spaces
@@ -594,6 +598,11 @@ function NewChat({
   }, []);
   async function create(participantIds = ids) {
     if (creating.current) return;
+    const tags = parseTagText(tagText);
+    if (kind === "channel" && forum && tags.error) {
+      setError(tags.error);
+      return;
+    }
     creating.current = true;
     setBusy(true);
     setError("");
@@ -612,6 +621,7 @@ function NewChat({
           ...(kind === "channel" && spaceId ? { spaceId } : {}),
           ...(kind === "channel" && spaceId && categoryId ? { categoryId } : {}),
           ...(kind === "channel" && topic.trim() ? { topic: topic.trim() } : {}),
+          ...(kind === "channel" && forum ? { layout: "forum", forumTags: tags.tags } : {}),
         },
       );
       if (!alive.current) return;
@@ -702,6 +712,25 @@ function NewChat({
             <Text style={ui.subtitle}>
               Every active company member can read retained history.
             </Text>
+          )}
+          <Action
+            title="Forum: each new message starts a topic"
+            accessibilityLabel="Forum: each new message starts a topic with replies, tags and a resolved status"
+            selected={forum}
+            disabled={busy}
+            onPress={() => setForum(!forum)}
+          />
+          {forum && (
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Topic tags (optional, comma-separated)"
+              placeholder="Topic tags, e.g. question, bug, idea"
+              maxLength={600}
+              style={[ui.input, connectStyle.search]}
+              editable={!busy}
+              value={tagText}
+              onChangeText={setTagText}
+            />
           )}
           <Text style={connectStyle.sectionTitle}>Topic (optional)</Text>
           <TextInput
