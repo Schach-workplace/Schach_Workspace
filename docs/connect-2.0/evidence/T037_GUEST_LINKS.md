@@ -11,20 +11,21 @@ All results below come from automated tests on one developer machine: Docker `go
 | Company data (projects, tasks, people/HR, finance, reports, chat history, files, search, notifications, presence, receipts, realtime) | A guest (or someone holding a guest credential) reaches any member API | The guest credential is a different credential that only `/api/meeting-guest/` accepts; every other route refuses a request carrying it before its handler runs; member authentication only ever reads session records, where a guest token can never be. Route sweep test over the whole route table. |
 | A meeting | Guessing or enumerating invites or meeting ids | 256-bit random token, only its hash stored, one uniform answer for every unusable link, redemption limited to 30 attempts per client address per 15 minutes, no meeting or company id in any guest path. |
 | A meeting | A leaked link used by someone else | Organizer chooses the use cap (default 1); lobby: no media until the organizer admits a named guest; organizer can turn away, remove and revoke. |
-| Media | Grant before admission, or kept after revocation | Grants only for `admitted` guests through `meetingCallForGuest`; separate grant table; transport re-authorizes every second; revocation job ends grants and queues provider removal. |
-| Member privacy | A guest learns member ids or e-mail addresses | The guest view carries only the title, times, organizer display name and company name. See the residual risk on provider identities below. |
+| Media | Grant before admission, kept after revocation, or a guest alone in a call | Grants only for `admitted` guests through `meetingCallForGuest` (the one definition of usable call states), and only while a member is in the provider room; separate grant table; transport re-authorizes every second; revocation job ends grants and queues provider removal; presence job ends the media of a guest without a member for two minutes. |
+| Member privacy | A guest learns member ids or e-mail addresses | The guest view carries only the title, times, organizer display name and company name. In a call, member participants carry an opaque per-grant identity, the member's display name and no metadata (fix round 1). |
 | Logs | Invite or session token leaks through URLs, logs or audits | Invite in the URL fragment (never sent to the server), stripped from the address bar on load; tokens never stored, logged or audited; RTC transport errors use the existing redacted proxy log. |
-| Old mobile builds | New fields break them | Additive only: new routes, new tables, an optional `name` claim in guest tokens; no change to existing responses or event kinds. |
+| Old mobile builds | New fields break them | Additive only: new routes, new tables, an optional `name` claim in call tokens; no change to existing responses or event kinds. Member call tokens change their identity format and drop their metadata; no client reads either (checked on this branch and on `c2/t028`, `c2/t029`). |
 
 ## Token design (T037.01)
 
 - **Invite**: `cmg_` + 64 lowercase hex (32 random bytes from `crypto/rand`, the T020 `newInvitationToken` helper). Stored as `sha256("schach-meeting-guest:" + prefix + raw)` in `connect_meeting_guest_links.token_hash` (domain-separated, so it can never equal a session, password-reset or room-invitation hash). The token is in the issue response only; it is never stored, logged or audited (`TestMeetingGuestLinkIssueStoresOnlyHash` checks the row and the audit).
-- **Bound to one occurrence** (`occurrence_id`), never a series. A link issued for an occurrence of a series that is later split ("this and following", T036 review) keeps pointing at that occurrence row: if the split removes or cancels it, the link refuses (fail closed) and the organizer issues a new link for the new series' occurrence. No link is ever moved to another occurrence.
+- **Bound to one occurrence** (`occurrence_id`), never a series. Decision for T036's series split ("this and following", `previous_series_id`/`next_series_id`): links are **not** resolved through `next_series_id` at redemption. A link keeps pointing at its occurrence row; T036 marks the old series' moved occurrences `removed` (it never deletes occurrence rows, so the foreign key never blocks it) and does not copy links or guest grants, so such a link refuses (fail closed, the uniform 404) and its guests lose access at the next check, exactly as for a cancelled occurrence; the organizer issues a new link on the new series. Occurrences before the split date stay on the old series and their links keep working. Issuing a link applies the scheduler's own organizer lifecycle check (`requireOrganizer`), which after the T036 merge also refuses a superseded series with 409 `meeting_superseded`.
 - **Expiry**: optional `expiresInMinutes` (1 minute to 30 days), always clamped to the occurrence end; default is the occurrence end.
-- **Use cap**: `maxUses` 1-50, default 1. Redemption increments `use_count` with a conditional update (`use_count < max_uses AND revoked_at IS NULL`) under the link row lock, so concurrent redemptions cannot exceed the cap; a database CHECK backs it.
-- **Per occurrence**: at most 20 open links and at most 50 live guests.
-- **Join URL**: `{PUBLIC_BASE_URL}/#/meet?invite=cmg_…`. No RTC or session token is ever in a URL.
-- **Guest session**: `cgs_` + 64 hex in an `HttpOnly`, `SameSite=Strict`, `Secure` (when configured) cookie `schach_guest` with `Path=/api/meeting-guest`, expiring at the occurrence end + 15 minutes. Its hash (same domain separation) is on the guest row. A guest token has a different length and prefix from a member session token, so it fails the member session parser too.
+- **Use cap**: `maxUses` 1-50, default 1. Redemption increments `use_count` with a conditional update (`use_count < max_uses AND revoked_at IS NULL`) under the link row lock, so concurrent redemptions cannot exceed the cap; a database CHECK backs it, on PostgreSQL and (fix round 1) on SQLite too.
+- **Expiry and cap only stop new redemptions** (decision by product owner, 2026-12-16): guests already redeemed and admitted keep access until the occurrence ends plus the grace; removal and revocation end access at once.
+- **Per occurrence**: at most 20 open links and at most 50 live guests, counted under the occurrence row lock so concurrent redemptions through different links cannot exceed it (fix round 1).
+- **Join URL**: `{PUBLIC_BASE_URL}/#/meet?invite=cmg_…`. No RTC or session token is ever in a URL. In production a missing `PUBLIC_BASE_URL` refuses link issue (503 `guest_links_unconfigured`, no link row); only a non-production server falls back to the request host.
+- **Guest session**: `cgs_` + 64 hex in an `HttpOnly`, `SameSite=Strict`, `Secure` (when configured) cookie `schach_guest` with `Path=/api/meeting-guest`, expiring at the occurrence end + 15 minutes (the grace approved by the product owner, 2026-12-16; `TestMeetingGuestGraceIsFifteenMinutes`). Redeeming in a browser that already holds a guest session ends that session (state `left`, reason `replaced`), so no orphan stays in a lobby. Its hash (same domain separation) is on the guest row. A guest token has a different length and prefix from a member session token, so it fails the member session parser too.
 
 ## Guest principal and deny-by-default (T037.02)
 
@@ -66,12 +67,15 @@ Receipts, presence, typing (T002 addenda for T017 and T025): unreachable for gue
 - Display name: 1-60 characters after trimming, no control or format characters (bidi overrides included), inner whitespace collapsed. Same rule in `shared/communication/meetingGuests.ts`.
 - Members see guests through `GET /api/companies/{c}/meetings/{m}/guests?occurrenceId=` (anyone who can read the meeting; same rule as the meeting detail) with `guest: true` on every row; web and mobile show a "Guest" badge and refuse to show a row the server did not mark as a guest. In calls, the guest's provider name is `"<name> (guest)"` and its identity starts with `guest.`.
 - **Lobby policy**: a redeemed guest is `waiting`; `POST /call/token` answers 403 `guest_not_admitted` and no grant row exists until admission (E019 "no grant before admit"). Redemption opens 15 minutes before the start (`meeting_not_open`, without consuming a use).
-- **Admission (minimal, for T038 to extend)**: organizer only, while still able to host calls in the room.
+- **Admission (minimal, for T038 to extend)**: organizer only, while still able to host calls in the room. Issue, list and revoke links, admit and remove guests all use one authority, `requireMeetingOrganizer` (organizer, full not preview access to the room, may host calls); issue additionally applies the scheduler's lifecycle check, revoke and remove also work after a cancellation (fix round 1).
   - `POST /meetings/{m}/guests/{g}/admit {expectedVersion}`: `waiting` → `admitted`; 409 `version_conflict` on a stale version, 409 `guest_not_waiting` otherwise, 409 `guest_session_ended` when the guest's access already ended.
   - `POST /meetings/{m}/guests/{g}/remove {expectedVersion?}`: `waiting` → `removed` (reason `denied`) or `admitted` → `removed` (reason `removed`); ends the grant and queues provider removal in the same commit. A removed guest cannot come back with its session; a new redemption needs a link use.
   - Both append the existing `meeting_updated` event (no new realtime frame), and both are audited.
-- **Guest grant** (through `meetingCallForGuest`, the sibling seam in `meeting_call_seam.go`; `startMeetingCall` is unchanged): only for the occurrence's running call (guests never start calls: 409 `meeting_not_started`), a separate `connect_meeting_guest_grants` row, two-minute join token, publish microphone (and camera in a video call) only, no screen share, no data channel, no metadata updates. A new grant ends the guest's previous one.
-- **Guest transport**: `guestCallGateway` mirrors the member gateway (origin check, `rtc`/`rtc/validate` only, cookies and authorization stripped towards the provider, redacted proxy log) but authorizes only guest grants, every second; a failed check closes the connection and ends the grant. The member grant path never accepts a guest grant (`authorizeCallGrant` refuses it in `TestMeetingGuestRedeemLobbyAndAdmission`).
+- **Guest grant** (through `meetingCallForGuest`, the sibling seam in `meeting_call_seam.go`; `startMeetingCall` is unchanged): only for the occurrence's call while it is in `guestCallStates` (the one definition of usable call states, `["active"]` today; guests never start calls: 409 `meeting_not_started`), only while a member is in the provider room (409 `meeting_host_absent`, the provider is asked before the grant, fail closed), a separate `connect_meeting_guest_grants` row, two-minute join token, publish microphone (and camera in a video call) only, no screen share, no data channel, no metadata updates. A new grant ends the guest's previous one. The guest's participant metadata is only `{"schachGuest":true}`; the grant is found by its identity.
+- **Grant expiry**: an unjoined grant past its expiry is refused at the transport and ended by the revocation job; a joined grant keeps its connection (bounded by every other check).
+- **Guest transport**: `guestCallGateway` mirrors the member gateway (origin check, `rtc`/`rtc/validate` only, cookies and authorization stripped towards the provider, redacted proxy log) but authorizes only guest grants, every second, and reads the call only through `meetingCallForGuest` (fix round 1: no hard-coded call state); a failed check closes the connection and ends the grant.
+- **What a guest sees of members** (fix round 1): a member's call grant now has an opaque per-grant identity (`m_` + 128 random bits, mapped server-side in `communication_call_grants.identity`), the member's display name as participant name, and no metadata. The member transport finds the grant by identity (`callGrantByIdentity`, the same equality T028's webhook mapping and the cleanup jobs use); server-built claims and tokens minted before the change still name the grant in metadata and keep working. No client parses identities or metadata (checked here and on `c2/t028`, `c2/t029`), and member tiles now show names instead of raw identities. `TestMemberCallIdentityIsOpaqueToGuests` asserts that a member participant's identity, name and metadata contain no user, device, company, room or grant id or e-mail, and that the identity still maps to the grant.
+- **Never alone with the room** (fix round 1): the worker job "meeting guest presence" (`RunMeetingGuestPresence`, each call at most every 10 s) asks the provider room for a non-guest participant; a joined guest without one for two minutes loses its grant (provider removal queued) and stays admitted in the lobby, so a guest alone no longer keeps the call open through occupancy. An unanswered provider query changes nothing (the other bounds still apply). The member grant path never accepts a guest grant (`authorizeCallGrant` refuses it in `TestMeetingGuestRedeemLobbyAndAdmission`).
 
 ## Revocation, cap and audit (T037.04)
 
@@ -106,15 +110,17 @@ Access is re-checked on every guest request (`guestDenial`): guest state live; l
 | guest / guest_left | deny | deny | deny | allow | deny | 33 ms |
 | guest / call_ended | allow | deny | deny | allow | deny | 52 ms |
 
+Fix round 1 adds the row `members_left_call` (every member left; the presence job evicts the guest after the window): see the fix round 1 results below.
+
 `guest_redeem` stays allowed after `guest_removed`/`guest_left` because the link still has an unused redemption (a new guest would wait in the lobby again); revoking the link is how an organizer stops that. In production the revocation job runs every second, so the bound on a real provider is about one second plus the provider call (lab item).
 
 ## Migration 84
 
-`backend/migrations/84_connect_meeting_guests.{up,down}.sql`, byte-identical in `encore/api/migrations` (`cmp`): `connect_meeting_guest_links`, `connect_meeting_guests`, `connect_meeting_guest_grants`, with foreign keys to meetings, occurrences, conversations and calls, CHECKs on states, uses and the cap, unique token and session hashes. Additive only.
+`backend/migrations/84_connect_meeting_guests.{up,down}.sql`, byte-identical in `encore/api/migrations` (`cmp`): `connect_meeting_guest_links`, `connect_meeting_guests`, `connect_meeting_guest_grants`, with foreign keys to meetings, occurrences, conversations and calls, CHECKs on states, uses and the cap, unique token and session hashes. Additive only. Fix round 1 (still version 84, not yet merged anywhere): CHECK constraints are named explicitly, the token and session hash uniques are named unique indexes (what a GORM `uniqueIndex` is; a UNIQUE constraint made GORM's PostgreSQL migrator try to drop a `uni_*` constraint), the use counters are pinned to `integer`, and the GORM models declare the same names, types and CHECKs: SQLite enforces the cap and state CHECKs (`TestMeetingGuestModelChecks`), and on PostgreSQL `migrateMeetingGuests` over migration 84 changes no index, constraint or column (`TestMeetingGuestModelsMatchMigration84`). Grants gain `presence_checked_at` and `alone_since`, and the call index becomes `(call_id, identity)`. The foreign keys stay in the SQL migration only: the project's SQLite schema models no foreign keys (none of the GORM models do), so declaring them for SQLite would test nothing.
 
 | Check | Result |
 | --- | --- |
-| PostgreSQL 18.7 (`t037-pg`): every `*.up.sql` on this branch in numeric order (79 files, 1-77, 82, 84), then `84 down`, then `84 up` again, `psql -v ON_ERROR_STOP=1`, one transaction each | 3 guest tables, 0 after down, 3 after up again |
+| PostgreSQL 18.7 (`t037-pg`): every `*.up.sql` on this branch in numeric order (79 files, 1-77, 82, 84), then `84 down`, then `84 up` again, `psql -v ON_ERROR_STOP=1`, one transaction each | 3 guest tables, 0 after down, 3 after up again (re-run on the fix round 1 migration: same result; the hash unique indexes and named CHECKs exist) |
 | `encore/api/migrations/84_connect_meeting_guests.*.sql` | byte-identical to `backend/migrations` (`cmp`) |
 | Versioned runner `TestNativeVersionedUpgradeRunner` on this branch | **fails as expected**: `noncontiguous migration version 82` (78-81 and 83 live on other branches) |
 | Versioned runner in a scratch copy with empty placeholders for 78-81 and 83: `TestNativeVersionedUpgradeRunner`, `TestMilestone5NumberedUpgradeFrom27`, `TestMilestone5SubmissionHistoryUpgradeFrom31`, `TestMilestone6NumberedUpgradeFrom32`, `TestPeoplePopulatedUpgradeFrom49` | pass |
@@ -138,6 +144,39 @@ Access is re-checked on every guest request (`guestDenial`): guest state live; l
 | Web: `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | clean; 150 files, 972 tests pass (new: `GuestMeeting.test.tsx` 4, `MeetingGuestsPanel.test.tsx` 3, shared `meetingGuests` cases 7) |
 | Mobile: `npx tsc --noEmit` and `npx vitest run --maxWorkers=2` | clean; 129 files, 1049 tests pass (new: `MeetingGuestsSheet.test.tsx` 2, shared `meetingGuests` cases 7) |
 
+### Fix round 1 results (2026-12-17)
+
+| Run | Result |
+| --- | --- |
+| Full Go suite, SQLite: `go vet ./... && go test -short -count=1 -timeout 40m ./...` (at `9cd4ea3`, before the last two backend commits) | vet clean; every package passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
+| `TestRevocationMatrix` and `TestRevocationMatrixGuest`, non-short, SQLite | pass (229 s and 33 s); no `UNEXPECTED` cell |
+| Guest, meeting and member-identity tests plus both matrices, non-short, PostgreSQL 18.7 (at `5e5895a`) | `TestRevocationMatrix` (795 s) and `TestRevocationMatrixGuest` pass with no `UNEXPECTED` cell; every guest and meeting test passes except two new tests, which failed on PostgreSQL only and were fixed in `b8e7c23` (the seam test used a call state the PostgreSQL CHECK rejects; GORM's PostgreSQL migrator wanted to change the UNIQUE constraints and integer counters of migration 84) |
+| Final code (`b8e7c23`): `go vet ./...`, then all `TestMeeting*`, `TestGuest*`, `TestMemberCall*`, `TestRevocationMatrixGuest`, `TestCommunicationWorkerJobs*`, non-short | SQLite: 35 pass, 1 skip (`TestMeetingGuestModelsMatchMigration84`, PostgreSQL only); PostgreSQL 18.7: 36 pass |
+| Migration 84 (fix round 1) on PostgreSQL 18.7: all 79 up files, 84 down, 84 up | 3 / 0 / 3 guest tables; hash unique indexes and named CHECKs present; `encore` copy byte-identical |
+| Web: `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | clean; 151 files, 975 tests pass (new: `Root.test.tsx` 2, one shared case) |
+| Mobile: `npx tsc --noEmit` and `npx vitest run --maxWorkers=2` | clean; 129 files, 1050 tests pass (one new shared case) |
+
+`TestRevocationMatrixGuest` on PostgreSQL 18.7 with the final code. The removal latencies are higher than in the first table because several other agents' test containers were running on the same machine:
+
+| guest / transition | guest_session | guest_call_token | guest_rtc | guest_redeem | member_routes | rtc removal |
+|---|---|---|---|---|---|---|
+| guest / none | allow | allow | allow | allow | deny | |
+| guest / link_revoked | deny | deny | deny | deny | deny | 67 ms |
+| guest / link_expired | allow | allow | allow | deny | deny | |
+| guest / cap_reached | allow | allow | allow | deny | deny | |
+| guest / meeting_cancelled | deny | deny | deny | deny | deny | 177 ms |
+| guest / occurrence_cancelled | deny | deny | deny | deny | deny | 153 ms |
+| guest / occurrence_ended | deny | deny | deny | deny | deny | 95 ms |
+| guest / host_removed_from_room | deny | deny | deny | deny | deny | 146 ms |
+| guest / host_company_departure | deny | deny | deny | deny | deny | 64 ms |
+| guest / host_suspended | deny | deny | deny | deny | deny | 293 ms |
+| guest / guest_removed | deny | deny | deny | allow | deny | 160 ms |
+| guest / guest_left | deny | deny | deny | allow | deny | 94 ms |
+| guest / call_ended | allow | deny | deny | allow | deny | 174 ms |
+| guest / members_left_call | allow | deny | deny | allow | deny | 84 ms |
+
+For `members_left_call` the test drives the presence job with a simulated clock (two runs, the second after `guestAloneWindow`), so its latency excludes the two-minute window. In production the bound is the window plus at most one presence interval (10 s), plus the provider call.
+
 QA and E019 mapping (automated parts):
 
 | Item | Test |
@@ -147,15 +186,18 @@ QA and E019 mapping (automated parts):
 | E019: no grant before admit | `TestMeetingGuestRedeemLobbyAndAdmission` (403 `guest_not_admitted` with the call running, zero grant rows), web lobby test |
 | E019: actual admitted media | grant claims and transport authorization in `TestMeetingGuestRedeemLobbyAndAdmission`; real media is a lab item |
 | E019: no workspace directory/chat/tasks access | route sweep; `member_routes` column |
+| Guests see no member ids (fix round 1) | `TestMemberCallIdentityIsOpaqueToGuests` |
+| A guest is never alone in a call (fix round 1) | `TestMeetingGuestAloneInCallIsEvicted`, matrix row `members_left_call` |
 | E019: host removes guest; reuse of invite and old grant denied | `guest_removed` row; `TestMeetingGuestRevokeCapAndLeave` (cap, revoke cascade, leave); meeting lock is T039 |
 | Unrelated tenant Eve | `TestMeetingGuestLinkIssueStoresOnlyHash` (404 for another company's member); guest paths carry no company id |
 
 ## Residual risks and notes
 
-- **Provider identities of members.** Member call tokens (T008/T028, unchanged here) use the identity `<userId>.<deviceId>.<grantId>` and carry no display name. A guest in the same LiveKit room receives those identities through the provider protocol (the guest page never shows them, only names). They are opaque random ids that grant nothing to a guest (every API refuses a guest), but they are more than a display name. Recommended for T028/T038: give member grants a display name and an opaque per-grant identity.
-- The guest session lasts until the occurrence end + 15 minutes (`meetingGuestOverrun`), so a meeting running a little over keeps its guests; T002.02 says "expires when the occurrence ends". This is a deliberate, documented grace.
+- **Member provider identities: fixed in round 1** (opaque identity, display name, no metadata). Merge note for T028: its webhook maps participants to grants by identity equality, which works for any identity format; if T028's fix rounds add other identity parsing (for example splitting on `.`), use `callGrantByIdentity` instead.
+- The 15-minute grace after the scheduled occurrence end is a product owner decision (2026-12-16), recorded in T002.02.
+- Guest-alone eviction depends on the provider answering `ListParticipants`; while it cannot answer, a guest alone is bounded by the occurrence end plus grace and every other revocation.
 - Redemption limits are per process (like the login limits); a gateway limit is still advised.
-- When T028 merges, `meetingCallForGuest` must follow the call states T028 defines (today it requires `state = "active"`, as `startMeetingCall` does).
+- When T028 merges, list its joinable call states in `guestCallStates` (`meeting_call_seam.go`); it is the only place guest code reads a call state (`TestMeetingGuestCallStatesComeFromTheSeam`).
 
 ## Pending lab items (not run, not claimed)
 
