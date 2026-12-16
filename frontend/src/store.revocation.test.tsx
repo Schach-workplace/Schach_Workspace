@@ -119,3 +119,54 @@ it('closes sockets and erases company A on a company switch and on logout', asyn
   expect(cachedFor(b.company.id)).toBe(0);
   expect(screen.queryByText('Company B task')).toBeNull();
 });
+
+it('clears export retry keys and drafts but keeps sockets when the access basis changes', async () => {
+  const data = structuredClone(sample.workspaces[0]) as WorkspaceData;
+  data.company = { ...data.company, id: 'basis-company', name: 'Basis company' };
+  data.me.id = 'basis-actor';
+  data.readBasis = 'graph-1';
+  const fetchScope = vi.fn(async (input: string) => {
+    const path = String(input);
+    const value = path.endsWith('/auth/session')
+      ? {
+          user: { id: data.me.id, name: data.me.name, email: data.me.email },
+          companies: [data.company],
+        }
+      : path.endsWith('/bootstrap')
+        ? { ...data, tasks: [], expenses: [], financeEvents: [] }
+        : path.includes('/tasks?')
+          ? { tasks: data.tasks.slice(0, 1), cursor: '', hasMore: false }
+          : path.includes('/expenses?')
+            ? { expenses: [], cursor: '', hasMore: false }
+            : { financeEvents: [] };
+    return new Response(JSON.stringify(value), { status: 200 });
+  });
+  vi.stubGlobal('fetch', fetchScope);
+  let refresh: () => Promise<void> = async () => {};
+  function Probe() {
+    const w = useWorkspace();
+    refresh = w.refresh;
+    return <p>{w.data?.company.name ?? 'Loading company'}</p>;
+  }
+  render(
+    <WorkspaceProvider>
+      <Probe />
+    </WorkspaceProvider>,
+  );
+  await screen.findByText('Basis company');
+  const draftScope = {
+    serverOrigin: 'https://one.test',
+    companyId: data.company.id,
+    userId: data.me.id,
+    conversationId: 'room-basis',
+    threadRootId: '',
+  };
+  writeDraft(draftScope, { body: 'Written under the old graph' });
+  rememberExportRetryKey(data.company.id + ':room-basis', { key: 'export-basis', fingerprint: 'f' });
+  const before = realtime.resets;
+  data.readBasis = 'graph-2';
+  await act(async () => refresh());
+  await waitFor(() => expect(recallExportRetryKey(data.company.id + ':room-basis')).toBeNull());
+  expect(readDraft(draftScope).body).toBe('');
+  expect(realtime.resets).toBe(before);
+});

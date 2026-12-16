@@ -1,7 +1,6 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
@@ -36,8 +35,7 @@ import {
   sameNativeReadBasis,
   confirmedNativeWork,
 } from "./readScopes";
-import { clearCaptures, setCaptureContext, recoverCamera } from "./capture";
-import { clearAllDrafts } from "./conversationDrafts";
+import { setCaptureContext, recoverCamera } from "./capture";
 import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
 export interface Conversation {
@@ -442,16 +440,18 @@ function useController() {
         setSelected("");
         setCall(null);
         setListMore(false);
-        clearAllDrafts();
-        if (sameBusinessActorBasis(confirmedActor.current, bootstrap.me))
+        // T018 review: every scoped store is reset (drafts, export retry
+        // keys, captures, ...); the same actor's retry intents are narrowed
+        // to the new graph instead of dropped. Sockets stay for mounted views.
+        const sameActor = sameBusinessActorBasis(confirmedActor.current, bootstrap.me);
+        resetConnectScope("denied", sameActor ? ["business_attempts"] : []);
+        if (sameActor)
           filterBusinessAttemptsForGraph(
             client.endpoint,
             company,
             userId,
             bootstrap.me,
           );
-        else clearAllBusinessAttempts();
-        clearCaptures();
         setPolicyEpoch((p) => p + 1);
       }
       confirmedBasis.current = nextBasis;

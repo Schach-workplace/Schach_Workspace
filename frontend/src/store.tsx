@@ -1,10 +1,8 @@
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
 } from '../../shared/business/attempts';
-import { clearAllDrafts as clearConnectDrafts } from './communication/drafts';
 import { resetConnectScope } from './communication/scope';
 import {
   createContext,
@@ -221,15 +219,18 @@ function Store({ children }: { children: ReactNode }) {
     if (!authorized || !roleBasis) return;
     const previous = connectAuthorization.current;
     if (previous && previous.owner === nextConnectOwner && previous.basis !== roleBasis) {
-      clearConnectDrafts();
-      if (sameBusinessActorBasis(previous.actor, workspace.data?.me))
+      // T018 review: the access basis changed. Every scoped store is reset
+      // (drafts, export retry keys, ...); retry intents of the same actor are
+      // narrowed to the new graph instead of dropped.
+      const sameActor = sameBusinessActorBasis(previous.actor, workspace.data?.me);
+      resetConnectScope('denied', sameActor ? ['business_attempts'] : []);
+      if (sameActor)
         filterBusinessAttemptsForGraph(
           (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + MODE,
           companyId,
           session?.user.id ?? '',
           workspace.data!.me,
         );
-      else clearAllBusinessAttempts();
     }
     connectAuthorization.current = {
       owner: nextConnectOwner,

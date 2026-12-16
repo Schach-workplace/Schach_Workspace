@@ -28,11 +28,13 @@ export function registeredScopeResets(): string[] {
 /**
  * Clears every registered store. A failing store never stops the others: the
  * remaining private data is still erased, and the names of the stores that
- * cleared are returned.
+ * cleared are returned. `keep` names stores the caller narrows itself (for
+ * example business attempts filtered to a new read graph).
  */
-export function resetConnectScope(reason: ScopeResetReason): string[] {
+export function resetConnectScope(reason: ScopeResetReason, keep: readonly string[] = []): string[] {
   const cleared: string[] = [];
   for (const [name, reset] of [...resets]) {
+    if (keep.includes(name)) continue;
     try {
       reset(reason);
       cleared.push(name);

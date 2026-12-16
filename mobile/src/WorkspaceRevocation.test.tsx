@@ -152,3 +152,55 @@ it("closes sockets and erases company A on a switch, a denial and sign-out", asy
     await act(async () => root.unmount());
   }
 });
+
+it("clears export retry keys and drafts but keeps sockets when the access basis changes", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  client.token = "token";
+  let basis = "graph-1";
+  vi.spyOn(client, "restore").mockResolvedValue();
+  vi.spyOn(client, "request").mockImplementation(async (path) => {
+    if (path === "/auth/session")
+      return { user: { id: "u", name: "User" }, companies: [{ id: "a", name: "Company A" }] } as any;
+    if (path === "/devices") return { id: "device" } as any;
+    if (path.endsWith("/bootstrap"))
+      return {
+        readBasis: basis,
+        me: { id: "u", role: "member" },
+        people: [],
+        tasks: [],
+        expenses: [],
+        company: { id: "a", timezone: "UTC" },
+      } as any;
+    if (path.endsWith("/inbox")) return { events: [] } as any;
+    return { tasks: [], expenses: [], conversations: [], cursor: "", hasMore: false } as any;
+  });
+  const scope = {
+    serverOrigin: client.endpoint,
+    companyId: "a",
+    userId: "u",
+    conversationId: "a-room",
+    threadRootId: "",
+  };
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () =>
+      root.render(
+        <WorkspaceProvider>
+          <Probe />
+        </WorkspaceProvider>,
+      ),
+    );
+    expect(w.work?.company.id).toBe("a");
+    writeDraft(scope, { body: "Written under the old graph" });
+    rememberExportRetryKey("a:a-room", { key: "export-a", fingerprint: "f" });
+    const before = { ...env };
+    basis = "graph-2";
+    await act(async () => w.refresh());
+    expect(recallExportRetryKey("a:a-room")).toBeNull();
+    expect(readDraft(scope).body).toBe("");
+    expect(env.captures).toBeGreaterThan(before.captures);
+    expect(env.resets).toBe(before.resets);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

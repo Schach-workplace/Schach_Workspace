@@ -14,7 +14,7 @@ export interface ScopeStoreProbe {
 }
 
 type ScopeModule = {
-  resetConnectScope(reason: ScopeResetReason): string[];
+  resetConnectScope(reason: ScopeResetReason, keep?: readonly string[]): string[];
   registeredScopeResets(): string[];
   registerScopeReset(name: string, reset: (reason: ScopeResetReason) => void): () => void;
 };
@@ -109,6 +109,17 @@ export function registerScopeResetCases(
       expect(remaining()).toEqual([]);
     });
   }
+
+  it("leaves only the stores the caller narrows itself on an access-basis change", () => {
+    seedAll();
+    const cleared = resetConnectScope("denied", ["business_attempts"]);
+    expect(cleared).not.toContain("business_attempts");
+    expect(remaining()).toContain("business_attempts");
+    expect(remaining()).not.toContain("export_retry_keys");
+    expect(remaining()).not.toContain("drafts");
+    resetConnectScope("logout");
+    expect(remaining()).toEqual([]);
+  });
 
   it("keeps clearing the other stores when one store fails", () => {
     seedAll();
