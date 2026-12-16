@@ -14,15 +14,18 @@ import (
 type guestFixture struct {
 	*meetingFixture
 	meeting, occurrence string
+	lk                  *matrixLiveKit
 }
 
 // newGuestFixture: the owner organizes a video meeting in the fixture's
 // private group starting in five minutes (inside the join window), Alice and
-// Bob invited. Calls are configured against a provider that is never reached.
+// Bob invited. Calls go to a fake provider whose rooms report a member in
+// them (lk.occupied), so admitted guests may join.
 func newGuestFixture(t *testing.T) *guestFixture {
 	t.Helper()
-	f := &guestFixture{meetingFixture: newMeetingFixture(t)}
-	configureTestLiveKit(f.s, "https://livekit.invalid")
+	f := &guestFixture{meetingFixture: newMeetingFixture(t), lk: newMatrixLiveKit(t)}
+	f.lk.occupied.Store(true)
+	configureTestLiveKit(f.s, f.lk.server.URL)
 	m := f.create(f.ownerC, map[string]any{"localStart": wallIn(5*time.Minute, "UTC"), "durationMinutes": 60, "description": "Internal margin notes"})
 	f.meeting = m["id"].(string)
 	f.occurrence = occurrencesOf(m)[0]["id"].(string)
@@ -480,8 +483,8 @@ func TestMeetingGuestDynamicRevocation(t *testing.T) {
 	}
 }
 
-// An admitted guest keeps working: a running session refreshes its own state
-// and a valid guest re-checks nothing it should not.
+// A link redeemed before the join window opens is refused with
+// meeting_not_open and keeps its use for later.
 func TestMeetingGuestBeforeJoinWindowKeepsTheLink(t *testing.T) {
 	f := &guestFixture{meetingFixture: newMeetingFixture(t)}
 	configureTestLiveKit(f.s, "https://livekit.invalid")
@@ -504,8 +507,7 @@ func TestMeetingGuestBeforeJoinWindowKeepsTheLink(t *testing.T) {
 // refused at the member transport, and a removed guest's token is refused.
 func TestMeetingGuestTransportGate(t *testing.T) {
 	f := newGuestFixture(t)
-	lk := newMatrixLiveKit(t)
-	configureTestLiveKit(f.s, lk.server.URL)
+	lk := f.lk
 	token, _ := f.issue(nil)
 	gC, g := f.redeem(token, "Gate")
 	callID := f.startCall()

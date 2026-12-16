@@ -1247,6 +1247,20 @@ func TestRevocationMatrixGuest(t *testing.T) {
 		{"call_ended", func(f *guestMatrixFixture) {
 			f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("state", "ended")
 		}, []string{"guest_session", "guest_redeem"}},
+		// Every member left the call: after guestAloneWindow the presence job
+		// ends the joined guest's media; the guest waits in the lobby and
+		// cannot rejoin until a member is back.
+		{"members_left_call", func(f *guestMatrixFixture) {
+			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", f.guestID, true).Update("joined_at", time.Now().UTC())
+			f.lk.occupied.Store(false)
+			now := time.Now().UTC()
+			if _, e := f.s.RunMeetingGuestPresence(f.t.Context(), now); e != nil {
+				f.t.Fatal(e)
+			}
+			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 1 {
+				f.t.Fatalf("presence job: %d %v", n, e)
+			}
+		}, []string{"guest_session", "guest_redeem"}},
 	}
 	var table strings.Builder
 	table.WriteString("\n| guest / transition | " + strings.Join(guestMatrixSurfaces, " | ") + " | rtc removal |\n|---|")
