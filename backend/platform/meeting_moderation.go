@@ -157,19 +157,38 @@ func readMeetingControl(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrenc
 	return c, nil
 }
 
-// lockMeetingControl reads the occurrence's controls for update, creating
-// them on first use (the caller holds the meeting row lock, so creation is
-// serialized).
-func lockMeetingControl(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (ConnectMeetingControl, error) {
+// lockMeetingControl reads the occurrence's controls for update. When none
+// were written yet it returns the defaults with version 0 and writes nothing:
+// the row is created by the first change (touchControls; the caller holds
+// the meeting row lock, so creation is serialized), so a no-op action leaves
+// no row behind.
+func lockMeetingControl(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence) (ConnectMeetingControl, error) {
 	var c ConnectMeetingControl
 	if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID).Limit(1).Find(&c).Error; e != nil {
 		return c, e
 	}
-	if c.OccurrenceID != "" {
-		return c, nil
+	if c.OccurrenceID == "" {
+		c = ConnectMeetingControl{OccurrenceID: o.ID, CompanyID: m.CompanyID, MeetingID: m.ID, ConversationID: m.ConversationID}
 	}
-	c = ConnectMeetingControl{OccurrenceID: o.ID, CompanyID: m.CompanyID, MeetingID: m.ID, ConversationID: m.ConversationID, Version: 1, UpdatedAt: now}
-	return c, tx.Create(&c).Error
+	return c, nil
+}
+
+// removedTargetError: roles go only to people in the meeting; someone removed
+// from this occurrence must be re-admitted first.
+func removedTargetError() error {
+	return &apiError{422, "participant_removed", "This person was removed from the meeting. Re-admit them first.", nil}
+}
+
+// meetingHostPresent: the host can still host the occurrence (call rights in
+// the room, not suspended) and was not removed from it. A removed host is
+// absent, so a co-host or admin may take over.
+func meetingHostPresent(tx *gorm.DB, m ConnectMeeting, occurrenceID, hostID string) (bool, error) {
+	ok, e := meetingUserCanHost(tx, m.CompanyID, m.ConversationID, hostID)
+	if e != nil || !ok {
+		return false, e
+	}
+	p, e := readParticipant(tx, m.CompanyID, occurrenceID, hostID, false)
+	return e == nil && !p.Removed, e
 }
 
 func meetingHostOf(m ConnectMeeting, c ConnectMeetingControl) string {
@@ -539,7 +558,7 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 		return moderationView{}, e
 	}
 	host := meetingHostOf(m, c)
-	hostOK, e := meetingUserCanHost(tx, m.CompanyID, m.ConversationID, host)
+	hostOK, e := meetingHostPresent(tx, m, o.ID, host)
 	if e != nil {
 		return moderationView{}, e
 	}
@@ -817,6 +836,14 @@ func (x *moderation) identities(p ConnectMeetingParticipant) ([]string, error) {
 }
 
 func (x *moderation) touchControls(updates map[string]any) error {
+	if x.c.Version == 0 {
+		row := x.c
+		row.Version, row.UpdatedAt = 1, x.now
+		if e := x.tx.Create(&row).Error; e != nil {
+			return e
+		}
+		x.c.Version = 1
+	}
 	updates["version"] = x.c.Version + 1
 	updates["updated_at"] = x.now
 	if e := x.tx.Model(&ConnectMeetingControl{}).Where("occurrence_id=? AND version=?", x.c.OccurrenceID, x.c.Version).Updates(updates).Error; e != nil {
@@ -901,7 +928,7 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return e
 		}
-		c, e := lockMeetingControl(tx, current, o, now)
+		c, e := lockMeetingControl(tx, current, o)
 		if e != nil {
 			return e
 		}
@@ -913,7 +940,7 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if x.role == meetingRoleNone {
 			return denied()
 		}
-		if c.EndedAt != nil {
+		if c.EndedAt != nil && input.Action != "end_for_all" {
 			return meetingEndedForAllError()
 		}
 		if o.CallID != "" {
@@ -1018,6 +1045,9 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 		if t.scope == nil || t.scope.previewOnly() || !t.scope.can(roomCall) {
 			return &apiError{422, "participant_ineligible", "This person cannot join calls in this room.", nil}
 		}
+		if p.Removed {
+			return removedTargetError()
+		}
 		if t.role == meetingRoleCohost {
 			return nil
 		}
@@ -1029,6 +1059,8 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 			return nil
 		}
 		p.Role, p.RoleEpoch = meetingRoleParticipant, 0
+		// Held by the audio lock again, like every participant.
+		p.UnmuteAllowed = !x.c.AudioLocked
 	}
 	if e := x.save(&p); e != nil {
 		return e
@@ -1047,6 +1079,11 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 func (x *moderation) transferHost(t moderationTarget) error {
 	if t.scope == nil || t.scope.previewOnly() || !t.scope.can(roomCall) {
 		return &apiError{422, "participant_ineligible", "This person cannot host calls in this room.", nil}
+	}
+	if target, e := readParticipant(x.tx, x.a.CompanyID, x.o.ID, t.id, true); e != nil {
+		return e
+	} else if target.Removed {
+		return removedTargetError()
 	}
 	previous := meetingHostOf(x.m, x.c)
 	if e := x.touchControls(map[string]any{"host_id": t.id}); e != nil {
@@ -1076,7 +1113,7 @@ func (x *moderation) claimHost() error {
 	if previous == x.a.UserID {
 		return nil
 	}
-	ok, e := meetingUserCanHost(x.tx, x.m.CompanyID, x.m.ConversationID, previous)
+	ok, e := meetingHostPresent(x.tx, x.m, x.o.ID, previous)
 	if e != nil {
 		return e
 	}
@@ -1392,6 +1429,9 @@ func (x *moderation) lock(locked bool) error {
 // endForAll ends the occurrence's call for everyone (host only) and keeps
 // the occurrence closed to new calls.
 func (x *moderation) endForAll() error {
+	if x.c.EndedAt != nil {
+		return nil // Already ended: a repeat changes nothing.
+	}
 	var users []string
 	if x.call.ID != "" {
 		if e := x.tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=? AND active=?", x.a.CompanyID, x.call.ID, true).Distinct().Order("user_id").Pluck("user_id", &users).Error; e != nil {
@@ -1424,7 +1464,7 @@ func (x *moderation) lobby(t moderationTarget, admit bool, expectedVersion int64
 		}
 	} else {
 		if t.guest.State != guestWaiting {
-			return &apiError{409, "guest_not_waiting", "This guest is not waiting in the lobby.", nil}
+			return nil // Not waiting (turned away, removed, admitted or gone): nothing to do.
 		}
 		if _, e := removeMeetingGuestLocked(x.tx, x.a, x.m, t.id, expectedVersion, x.now); e != nil {
 			return e
@@ -1676,6 +1716,10 @@ func (s *Server) guestMedia(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 			call, e := meetingCallForGuest(tx, gc.Occurrence)
+			var notRunning *apiError
+			if e != nil && !errors.As(e, &notRunning) {
+				return e // A database failure fails closed (the change rolls back).
+			}
 			if e == nil {
 				var grants []ConnectMeetingGuestGrant
 				if e := tx.Where("company_id=? AND call_id=? AND guest_id=? AND active=?", gc.Guest.CompanyID, call.ID, gc.Guest.ID, true).Find(&grants).Error; e != nil {

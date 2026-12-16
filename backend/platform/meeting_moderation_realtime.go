@@ -27,13 +27,21 @@ import (
 //
 // ids and an action only; the client re-reads its state over HTTP
 // (GET …/moderation), which re-checks access. A notice is delivered only
-// while the user can still read the meeting's room (checked at delivery),
-// and only for moderationNoticeWindow after it was written, so a socket that
-// connects later is not replayed old actions (its client reads the state).
+// while the user may still join the room's calls (checked at delivery), and
+// only for moderationNoticeWindow after it was written. A socket starts at
+// the user's counter revision when it connects (realtime_stream.go), so it
+// is never replayed notices written before it connected; its client reads
+// the state. Old notices and settled provider operations are pruned by
+// pruneMeetingModeration (the minute retention job).
 
 const (
 	moderationNoticeWindow = 2 * time.Minute
 	moderationNoticeBatch  = 500
+	// Notices are useless after the delivery window; settled provider
+	// operations after a call. Both are kept a little longer for diagnosis.
+	moderationNoticeRetention   = time.Hour
+	meetingProviderOpRetention  = 24 * time.Hour
+	meetingModerationPruneBatch = 500
 )
 
 type ConnectMeetingModerationNotice struct {
@@ -178,4 +186,37 @@ func (g *realtimeGateway) deliverModerationNotices(ctx context.Context, company 
 	for _, q := range out {
 		g.enqueue(q.conn, gatewayFrame{data: q.frame})
 	}
+}
+
+// pruneMeetingModeration deletes moderation notices older than
+// moderationNoticeRetention and provider operations settled longer than
+// meetingProviderOpRetention ago, a bounded batch of each per run (run with
+// the minute retention job). Pending provider operations are never pruned.
+func (s *Server) pruneMeetingModeration(ctx context.Context, now time.Time) (int, error) {
+	db := s.db.WithContext(ctx)
+	var ids []string
+	if e := db.Model(&ConnectMeetingModerationNotice{}).Where("created_at<?", now.Add(-moderationNoticeRetention)).Order("created_at,id").Limit(meetingModerationPruneBatch).Pluck("id", &ids).Error; e != nil {
+		return 0, e
+	}
+	count := 0
+	if len(ids) > 0 {
+		deleted := db.Where("id IN ?", ids).Delete(&ConnectMeetingModerationNotice{})
+		if deleted.Error != nil {
+			return 0, deleted.Error
+		}
+		count += int(deleted.RowsAffected)
+	}
+	var ops []ConnectMeetingProviderOp
+	if e := db.Select("call_id", "identity", "revision").Where("done=? AND updated_at<?", true, now.Add(-meetingProviderOpRetention)).Order("updated_at,call_id,identity").Limit(meetingModerationPruneBatch).Find(&ops).Error; e != nil {
+		return count, e
+	}
+	for _, op := range ops {
+		// Only the settled revision: a newer one queued meanwhile stays.
+		deleted := db.Where("call_id=? AND identity=? AND revision=? AND done=?", op.CallID, op.Identity, op.Revision, true).Delete(&ConnectMeetingProviderOp{})
+		if deleted.Error != nil {
+			return count, deleted.Error
+		}
+		count += int(deleted.RowsAffected)
+	}
+	return count, nil
 }

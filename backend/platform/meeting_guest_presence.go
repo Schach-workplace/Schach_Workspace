@@ -35,7 +35,7 @@ func (s *Server) meetingCallHasMember(ctx context.Context, room string) (bool, e
 	if room == "" {
 		return false, nil
 	}
-	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]string{"room": room})
+	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
 	if e != nil {
 		return false, e
 	}

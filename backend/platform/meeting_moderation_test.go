@@ -25,6 +25,8 @@ type fakeParticipantProvider struct {
 	mu   sync.Mutex
 	ops  []fakeProviderCall
 	fail atomic.Bool
+	// during, when set, runs inside an apply (an operation in flight).
+	during func(identity string)
 }
 
 type fakeProviderCall struct {
@@ -36,6 +38,9 @@ type fakeProviderCall struct {
 func (p *fakeParticipantProvider) UpdateParticipantPermissions(_ context.Context, callID, identity string, perms CallParticipantPermissions) error {
 	if p.fail.Load() {
 		return errors.New("provider down")
+	}
+	if p.during != nil {
+		p.during(identity)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -713,6 +718,118 @@ func TestMeetingModerationRealtimeFrame(t *testing.T) {
 	if n != 2 {
 		t.Fatalf("alice frames %d: %v", n, alice.raw())
 	}
+	// A socket opened later starts at Alice's current revision: notices
+	// written before it connected are not replayed.
+	again, _, e := dialV2(t, ctx, server, f.cid, f.aliceC)
+	if e != nil {
+		t.Fatal(e)
+	}
+	again.waitFor(func(m map[string]any) bool { return m["type"] == "hello" }, 5*time.Second)
+	f.s.realtime.publishUser(f.cid, f.alice)
+	time.Sleep(400 * time.Millisecond)
+	for _, fr := range again.snapshot() {
+		if fr.body["type"] == "moderation" {
+			t.Fatalf("new socket replayed %v", fr.body)
+		}
+	}
+	f.must(f.ownerC, "stop_video", member(f.alice))
+	again.waitFor(func(m map[string]any) bool { return m["type"] == "moderation" && m["action"] == "video_stopped" }, 5*time.Second)
+}
+
+// Fix round 1: roles go only to people in the meeting, a removed host is
+// absent, demotion restores the audio lock, repeats change nothing, no-ops
+// write nothing, and retention prunes notices and settled provider work.
+func TestMeetingModerationRolesIdempotenceAndRetention(t *testing.T) {
+	f := newModerationFixture(t)
+	var rows int64
+	f.s.db.Model(&ConnectMeetingControl{}).Where("occurrence_id=?", f.occurrence).Count(&rows)
+	if rows != 0 {
+		t.Fatalf("controls before any action: %d", rows)
+	}
+	// A no-op action leaves no controls row behind.
+	if b := f.must(f.ownerC, "lock", map[string]any{"locked": false}); b["changed"] != false {
+		t.Fatalf("no-op lock %v", b)
+	}
+	f.s.db.Model(&ConnectMeetingControl{}).Where("occurrence_id=?", f.occurrence).Count(&rows)
+	if rows != 0 {
+		t.Fatalf("no-op wrote %d controls rows", rows)
+	}
+	// Removed people get no role until re-admitted.
+	f.token(f.aliceC)
+	f.must(f.ownerC, "remove", member(f.alice))
+	for _, action := range []string{"promote_cohost", "transfer_host"} {
+		if st, b := f.moderate(f.ownerC, action, member(f.alice)); st != 422 || errorCode(b) != "participant_removed" {
+			t.Fatalf("%s on a removed person: %d %v", action, st, b)
+		}
+	}
+	f.must(f.ownerC, "readmit", member(f.alice))
+	// Demotion puts a co-host back under the audio lock.
+	f.token(f.bobC)
+	f.must(f.ownerC, "mute_all", map[string]any{"allowUnmute": false})
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	var bob ConnectMeetingParticipant
+	f.s.db.First(&bob, "occurrence_id=? AND principal_id=?", f.occurrence, f.bob)
+	if !bob.UnmuteAllowed {
+		t.Fatalf("co-host held by the lock: %+v", bob)
+	}
+	f.must(f.ownerC, "demote_cohost", member(f.bob))
+	f.s.db.First(&bob, "occurrence_id=? AND principal_id=?", f.occurrence, f.bob)
+	if bob.UnmuteAllowed || bob.Role != meetingRoleParticipant {
+		t.Fatalf("demoted co-host escapes the audio lock: %+v", bob)
+	}
+	if st, b := f.moderate(f.bobC, "unmute_self", nil); st != 403 || errorCode(b) != "unmute_locked" {
+		t.Fatalf("demoted co-host unmutes under the lock: %d %v", st, b)
+	}
+	// Turning away a guest who is not waiting changes nothing.
+	token, _ := f.issue(nil)
+	_, g := f.redeem(token, "Supplier Sam")
+	gid := f.guestID(g)
+	f.admit(gid)
+	if b := f.must(f.ownerC, "deny_guest", guestTarget(gid)); b["changed"] != false {
+		t.Fatalf("deny of an admitted guest %v", b)
+	}
+	// A removed host is absent: a co-host may claim.
+	f.must(f.ownerC, "transfer_host", member(f.alice))
+	f.must(f.aliceC, "promote_cohost", member(f.bob))
+	if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
+		t.Fatalf("claim with host present %d %v", st, b)
+	}
+	f.s.db.Model(&ConnectMeetingParticipant{}).Where("occurrence_id=? AND principal_id=?", f.occurrence, f.alice).Update("removed", true)
+	if b := f.state(f.bobC); b["hostAvailable"] != false || meOf(b)["canClaimHost"] != true {
+		t.Fatalf("removed host still available %v", b)
+	}
+	if claimed := f.must(f.bobC, "claim_host", nil); claimed["moderation"].(map[string]any)["hostId"] != f.bob {
+		t.Fatalf("claim of a removed host's place %v", claimed)
+	}
+	// End for all twice: the repeat changes nothing.
+	f.must(f.bobC, "end_for_all", nil)
+	if b := f.must(f.bobC, "end_for_all", nil); b["changed"] != false || b["moderation"].(map[string]any)["ended"] != true {
+		t.Fatalf("repeated end for all %v", b)
+	}
+	if n := len(connectAudits(t, f.s, f.cid, "connect_meeting_ended_for_all")); n != 1 {
+		t.Fatalf("end for all audits %d", n)
+	}
+	// Retention: old notices and settled provider work go; pending stays.
+	now := time.Now().UTC()
+	old := now.Add(-2 * meetingProviderOpRetention)
+	f.s.db.Model(&ConnectMeetingModerationNotice{}).Where("company_id=?", f.cid).Update("created_at", old)
+	f.s.db.Create(&ConnectMeetingProviderOp{CallID: "call_old", Identity: "m_done", CompanyID: f.cid, Operation: providerOpRemove, Revision: 1, Done: true, UpdatedAt: old})
+	f.s.db.Create(&ConnectMeetingProviderOp{CallID: "call_old", Identity: "m_pending", CompanyID: f.cid, Operation: providerOpRemove, Revision: 1, Done: false, UpdatedAt: old})
+	var notices int64
+	f.s.db.Model(&ConnectMeetingModerationNotice{}).Where("company_id=?", f.cid).Count(&notices)
+	if notices == 0 {
+		t.Fatal("no notices to prune")
+	}
+	if _, e := f.s.pruneMeetingModeration(t.Context(), now); e != nil {
+		t.Fatal(e)
+	}
+	f.s.db.Model(&ConnectMeetingModerationNotice{}).Where("company_id=?", f.cid).Count(&notices)
+	var done, pending int64
+	f.s.db.Model(&ConnectMeetingProviderOp{}).Where("identity=?", "m_done").Count(&done)
+	f.s.db.Model(&ConnectMeetingProviderOp{}).Where("identity=?", "m_pending").Count(&pending)
+	if notices != 0 || done != 0 || pending != 1 {
+		t.Fatalf("after pruning: notices %d done %d pending %d", notices, done, pending)
+	}
 }
 
 // T039.04: the LiveKit implementation sends RoomService requests with a
@@ -826,7 +943,6 @@ func TestMeetingProviderOpsRetryAndLatestWins(t *testing.T) {
 	if e := enqueueProviderOp(s.db, "c", "call_1", "m_one", providerOpUpdate, []string{"microphone", "camera"}, now); e != nil {
 		t.Fatal(e)
 	}
-	s.db.Model(&ConnectMeetingProviderOp{}).Where("identity=?", "m_one").Update("lease_until", nil)
 	fake.fail.Store(false)
 	if n, e := s.RunMeetingProviderOps(t.Context()); e != nil || n != 1 {
 		t.Fatalf("run %d %v", n, e)
@@ -837,20 +953,48 @@ func TestMeetingProviderOpsRetryAndLatestWins(t *testing.T) {
 	if n, _ := s.RunMeetingProviderOps(t.Context()); n != 0 {
 		t.Fatalf("done op ran again: %d", n)
 	}
-	// A revision written while an apply is in flight is not marked done.
-	if e := enqueueProviderOp(s.db, "c", "call_1", "m_two", providerOpRemove, nil, now); e != nil {
+	// A mute queued while an apply is in flight is not marked done by that
+	// apply, and is applied on the very next tick (the lease is released,
+	// not left to expire).
+	if e := enqueueProviderOp(s.db, "c", "call_1", "m_two", providerOpUpdate, []string{"microphone", "camera"}, now); e != nil {
 		t.Fatal(e)
 	}
-	s.db.Model(&ConnectMeetingProviderOp{}).Where("identity=?", "m_two").Updates(map[string]any{"revision": 5})
-	if e := s.db.Transaction(func(tx *gorm.DB) error {
-		return enqueueProviderOp(tx, "c", "call_1", "m_two", providerOpRemove, nil, now)
-	}); e != nil {
+	fake.during = func(identity string) {
+		if identity == "m_two" {
+			fake.during = nil
+			if e := s.db.Transaction(func(tx *gorm.DB) error {
+				return enqueueProviderOp(tx, "c", "call_1", "m_two", providerOpUpdate, []string{"camera"}, now)
+			}); e != nil {
+				t.Error(e)
+			}
+		}
+	}
+	if _, e := s.RunMeetingProviderOps(t.Context()); e != nil {
 		t.Fatal(e)
 	}
 	var two ConnectMeetingProviderOp
 	s.db.First(&two, "identity=?", "m_two")
-	if two.Revision != 6 || two.Done || two.Operation != providerOpRemove {
-		t.Fatalf("revision %+v", two)
+	if two.Revision != 2 || two.Done || two.LeaseToken != "" || two.LeaseUntil != nil {
+		t.Fatalf("in-flight revision %+v", two)
+	}
+	if n, e := s.RunMeetingProviderOps(t.Context()); e != nil || n != 1 {
+		t.Fatalf("next tick %d %v", n, e)
+	}
+	if last := fake.last("m_two"); !slices.Equal(last.sources, []string{"camera"}) {
+		t.Fatalf("mute not applied on the next tick: %+v", last)
+	}
+	s.db.First(&two, "identity=?", "m_two")
+	if !two.Done || two.Revision != 2 {
+		t.Fatalf("muted revision %+v", two)
+	}
+	// A newer revision also clears the retry backoff of a failed one.
+	fake.fail.Store(true)
+	_ = enqueueProviderOp(s.db, "c", "call_1", "m_two", providerOpRemove, nil, now)
+	_, _ = s.RunMeetingProviderOps(t.Context())
+	fake.fail.Store(false)
+	_ = enqueueProviderOp(s.db, "c", "call_1", "m_two", providerOpRemove, nil, now)
+	if n, e := s.RunMeetingProviderOps(t.Context()); e != nil || n != 1 {
+		t.Fatalf("backoff kept the newer revision waiting: %d %v", n, e)
 	}
 }
 

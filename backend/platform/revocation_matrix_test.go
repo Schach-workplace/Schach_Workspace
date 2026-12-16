@@ -178,6 +178,7 @@ type matrixFixture struct {
 	eveDevice                   string
 	cursor                      string
 	meeting, meetingOccurrence  string
+	absentMeeting               string // T039: its organizer can no longer host
 	meetingGuest                string
 	v2, v1                      *v2Client
 	afterSeq                    int64
@@ -274,6 +275,21 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	}
 	// T039: the organizer makes the actor a co-host of that occurrence.
 	financeOK(t, s, "POST", root+"/meetings/"+f.meeting+"/occurrences/"+f.meetingOccurrence+"/moderation", map[string]any{"action": "promote_cohost", "targetKind": "member", "targetId": f.actor}, f.posterC)
+	// T039: a second meeting whose organizer can no longer host (a suspended
+	// person who never was in the room), the actor a co-host of it: the
+	// organizer-absent takeover case.
+	absent := financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-absent", "title": "Matrix handover", "kind": "one_time",
+		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "inviteeIds": []string{f.actor}}, f.posterC)
+	f.absentMeeting = absent["id"].(string)
+	absentOccurrence := asList(absent["occurrences"])[0].(map[string]any)["id"].(string)
+	financeOK(t, s, "POST", root+"/meetings/"+f.absentMeeting+"/occurrences/"+absentOccurrence+"/moderation", map[string]any{"action": "promote_cohost", "targetKind": "member", "targetId": f.actor}, f.posterC)
+	gone := addPerson(t, s, f.ownerC, f.cid, "gone-organizer@example.com", "member")
+	if e := s.db.Model(&User{}).Where("id=?", gone).Update("suspended", true).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := s.db.Model(&ConnectMeeting{}).Where("id=?", f.absentMeeting).Update("organizer_id", gone).Error; e != nil {
+		t.Fatal(e)
+	}
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -380,6 +396,19 @@ func verdict(allowed bool) string {
 		return probeAllow
 	}
 	return probeDeny
+}
+
+// statusVerdict is verdict for an HTTP probe whose deny must be a real
+// refusal (401, 403, 404 or 409): any other status (a 500, a validation
+// error) is reported as itself, never counted as a deny (T039).
+func statusVerdict(status int, allowed bool) string {
+	if allowed {
+		return probeAllow
+	}
+	if in(fmt.Sprint(status), "401", "403", "404", "409") {
+		return probeDeny
+	}
+	return fmt.Sprintf("status %d", status)
 }
 
 // probeSocket reports whether c, opened before the transition, still delivers
@@ -677,7 +706,7 @@ var matrixSurfaces = []matrixSurface{
 	// T039: the occurrence's moderation state is read like the meeting.
 	{"meeting_moderation", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", f.moderationPath(), nil, f.actorC)
-		return verdict(st == 200 && b["occurrenceId"] == f.meetingOccurrence && b["me"] != nil)
+		return statusVerdict(st, st == 200 && b["occurrenceId"] == f.meetingOccurrence && b["me"] != nil)
 	}},
 	// T039: the actor acts as the co-host the organizer made them (an
 	// idempotent unlock: allowed means the co-host authority still holds).
@@ -686,12 +715,12 @@ var matrixSurfaces = []matrixSurface{
 		if st == 200 && meOfMatrix(b)["role"] != "cohost" {
 			f.t.Errorf("moderated without the co-host role: %v", b)
 		}
-		return verdict(st == 200)
+		return statusVerdict(st, st == 200)
 	}},
 	// T039: the actor lifts a restriction on their own media (consent).
 	{"meeting_self_media", func(f *matrixFixture) string {
 		st, _, _ := req(f.t, f.s, "POST", f.moderationPath(), map[string]any{"action": "unmute_self"}, f.actorC)
-		return verdict(st == 200)
+		return statusVerdict(st, st == 200)
 	}},
 	// T039: the actor tries to take the series from an organizer who is
 	// still there: never allowed, whatever the actor's state.
@@ -701,7 +730,20 @@ var matrixSurfaces = []matrixSurface{
 			f.t.Fatal(e)
 		}
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/organizer", map[string]any{"userId": f.actor, "expectedVersion": m.Version}, f.actorC)
-		return verdict(st == 200)
+		return statusVerdict(st, st == 200)
+	}},
+	// T039: the organizer of the second meeting can no longer host; the actor
+	// (its co-host, or a company admin) takes it over for themselves.
+	{"meeting_takeover", func(f *matrixFixture) string {
+		var m ConnectMeeting
+		if e := f.s.db.First(&m, "id=?", f.absentMeeting).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.absentMeeting+"/organizer", map[string]any{"userId": f.actor, "expectedVersion": m.Version}, f.actorC)
+		if st == 200 && b["organizerId"] != f.actor {
+			f.t.Errorf("takeover answered %v", b)
+		}
+		return statusVerdict(st, st == 200)
 	}},
 	// T039: a moderation notice for the actor reaches their v2 socket as a
 	// "moderation" frame only while they can read the meeting's room.
@@ -804,7 +846,15 @@ var matrixSurfaces = []matrixSurface{
 // It must deny in every row, so everySurface leaves it out.
 var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) string {
 	root, other := "/api/companies/"+f.cid, "/api/companies/"+f.otherCID
+	moderation := "/meetings/" + f.meeting + "/occurrences/" + f.meetingOccurrence + "/moderation"
 	probes := []struct{ method, path string }{
+		// T039: the moderation surfaces under both company paths.
+		{"GET", root + moderation},
+		{"POST", root + moderation},
+		{"POST", root + "/meetings/" + f.meeting + "/organizer"},
+		{"GET", other + moderation},
+		{"POST", other + moderation},
+		{"POST", other + "/meetings/" + f.meeting + "/organizer"},
 		{"GET", root + "/conversations/" + f.target + "/messages"},
 		{"POST", root + "/conversations/" + f.target + "/join"},
 		{"POST", root + "/conversations/" + f.target + "/leave"},
@@ -813,7 +863,8 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + "/conversations/" + f.target + "/messages"},
 		{"POST", other + "/conversations/" + f.target + "/join"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve},
+		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1111,6 +1162,10 @@ func TestRevocationMatrix(t *testing.T) {
 				// frame still arrives; a closed or re-scoped socket gets nothing.
 				allowed["moderation_frame"] = allowed["call_join"] && (allowed["v2_socket"] || matrixNewMembership[transition.name])
 				allowed["meeting_organizer"] = false
+				// Organizer absent: a co-host takes over for themselves while
+				// the co-host authority holds; a company admin whenever they
+				// may join the room's calls.
+				allowed["meeting_takeover"] = allowed["meeting_moderate"] || (role == "admin" && allowed["call_join"])
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

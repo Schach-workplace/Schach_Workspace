@@ -2,12 +2,8 @@ package platform
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -88,8 +84,10 @@ func (s *Server) participantProvider() CallParticipantProvider {
 }
 
 // enqueueProviderOp records the latest wanted provider state for one
-// identity in the caller's transaction. A newer revision supersedes an
-// operation in flight (it is applied again when its lease ends).
+// identity in the caller's transaction. A newer revision is due at once: a
+// retry backoff of the old revision is cleared, and an operation in flight
+// releases its lease when it settles (RunMeetingProviderOps), so the new
+// revision is applied on the next worker tick, not when the lease expires.
 func enqueueProviderOp(tx *gorm.DB, companyID, callID, identity, operation string, sources []string, now time.Time) error {
 	if callID == "" || identity == "" {
 		return nil
@@ -100,6 +98,8 @@ func enqueueProviderOp(tx *gorm.DB, companyID, callID, identity, operation strin
 		DoUpdates: clause.Assignments(map[string]any{
 			"operation": operation, "sources": encoded, "revision": gorm.Expr("connect_meeting_provider_ops.revision + 1"),
 			"done": false, "attempts": 0, "last_error": "", "updated_at": now,
+			// Not leased: drop the backoff. Leased: the worker releases it.
+			"lease_until": gorm.Expr("CASE WHEN connect_meeting_provider_ops.lease_token = '' THEN NULL ELSE connect_meeting_provider_ops.lease_until END"),
 		}),
 	}).Create(&ConnectMeetingProviderOp{CallID: callID, Identity: identity, CompanyID: companyID, Operation: operation, Sources: encoded, Revision: 1, UpdatedAt: now}).Error
 }
@@ -164,20 +164,18 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 		}
 		cancel()
 		finish, done := workerFinishContext(ctx)
-		// Only the claimed revision is settled: a newer one stays pending.
-		q := s.db.WithContext(finish).Model(&ConnectMeetingProviderOp{}).Where("call_id=? AND identity=? AND revision=? AND lease_token=?", op.CallID, op.Identity, op.Revision, token)
 		if applied != nil {
 			failures = append(failures, applied)
 			attempts := op.Attempts + 1
 			class := workerErrorClass(applied, "provider")
-			_ = q.Updates(map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(workerRetryDelay(attempts, 2*time.Second, 10*time.Minute))}).Error
+			_ = s.settleProviderOp(finish, op, token, map[string]any{"lease_token": "", "last_error": class, "lease_until": time.Now().UTC().Add(workerRetryDelay(attempts, 2*time.Second, 10*time.Minute))})
 			if attempts == meetingProviderOpOverdueAttempts {
 				slog.Error("meeting provider operation overdue", "call", op.CallID, "operation", op.Operation, "attempts", attempts, "class", class)
 			}
 			done()
 			continue
 		}
-		e := q.Updates(map[string]any{"done": true, "lease_token": "", "lease_until": nil, "last_error": ""}).Error
+		e := s.settleProviderOp(finish, op, token, map[string]any{"done": true, "lease_token": "", "lease_until": nil, "last_error": ""})
 		done()
 		if e != nil {
 			failures = append(failures, e)
@@ -186,6 +184,18 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 		count++
 	}
 	return count, errors.Join(failures...)
+}
+
+// settleProviderOp records the outcome of the claimed revision. When a newer
+// revision was queued while it was in flight, that outcome is moot: the
+// lease is released (no backoff) so the newer revision is due at once.
+func (s *Server) settleProviderOp(ctx context.Context, op ConnectMeetingProviderOp, token string, outcome map[string]any) error {
+	settled := s.db.WithContext(ctx).Model(&ConnectMeetingProviderOp{}).Where("call_id=? AND identity=? AND revision=? AND lease_token=?", op.CallID, op.Identity, op.Revision, token).Updates(outcome)
+	if settled.Error != nil || settled.RowsAffected > 0 {
+		return settled.Error
+	}
+	return s.db.WithContext(ctx).Model(&ConnectMeetingProviderOp{}).Where("call_id=? AND identity=? AND lease_token=? AND revision>?", op.CallID, op.Identity, token, op.Revision).
+		Updates(map[string]any{"lease_token": "", "lease_until": nil}).Error
 }
 
 // --- LiveKit server API ------------------------------------------------------------
@@ -217,10 +227,11 @@ func (p liveKitParticipantProvider) UpdateParticipantPermissions(ctx context.Con
 			sources = append(sources, name)
 		}
 	}
-	return p.s.liveKitTwirp(ctx, "UpdateParticipant", room, map[string]any{"room": room, "identity": identity, "permission": map[string]any{
+	_, e = p.s.liveKitRoomService(ctx, "UpdateParticipant", map[string]any{"room": room, "identity": identity, "permission": map[string]any{
 		"canSubscribe": perms.CanSubscribe, "canPublish": perms.CanPublish, "canPublishData": perms.CanPublishData,
 		"canPublishSources": sources, "canUpdateMetadata": false,
 	}})
+	return e
 }
 
 func (p liveKitParticipantProvider) RemoveParticipant(ctx context.Context, callID, identity string) error {
@@ -228,51 +239,6 @@ func (p liveKitParticipantProvider) RemoveParticipant(ctx context.Context, callI
 	if e != nil {
 		return e
 	}
-	return p.s.liveKitTwirp(ctx, "RemoveParticipant", room, map[string]any{"room": room, "identity": identity})
-}
-
-// liveKitTwirp calls one RoomService participant operation. A provider
-// not_found (room or participant gone) is a success.
-func (s *Server) liveKitTwirp(ctx context.Context, operation, room string, body map[string]any) error {
-	if operation != "UpdateParticipant" && operation != "RemoveParticipant" {
-		return errors.New("unsupported call provider operation")
-	}
-	target, e := url.Parse(s.opts.LiveKitURL)
-	if e != nil {
-		return e
-	}
-	target.Path = "/twirp/livekit.RoomService/" + operation
-	token, e := signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: "schach-server", NotBefore: time.Now().Unix() - 1, Expires: time.Now().Unix() + 60, Video: map[string]any{"room": room, "roomAdmin": true}}, s.opts.LiveKitAPISecret)
-	if e != nil {
-		return e
-	}
-	data, e := json.Marshal(body)
-	if e != nil {
-		return e
-	}
-	request, e := http.NewRequestWithContext(ctx, "POST", target.String(), strings.NewReader(string(data)))
-	if e != nil {
-		return e
-	}
-	request.Header.Set("Authorization", "Bearer "+token)
-	request.Header.Set("Content-Type", "application/json")
-	response, e := (&http.Client{Timeout: 10 * time.Second}).Do(request)
-	if e != nil {
-		return e
-	}
-	defer response.Body.Close()
-	answer, _ := io.ReadAll(io.LimitReader(response.Body, 1<<16))
-	if response.StatusCode == 404 {
-		var failure struct {
-			Code string `json:"code"`
-		}
-		if json.Unmarshal(answer, &failure) == nil && failure.Code == "not_found" {
-			return nil
-		}
-	}
-	if response.StatusCode/100 != 2 {
-		// A fixed message: the provider's body can echo request details.
-		return errors.New("call provider refused " + operation)
-	}
-	return nil
+	_, e = p.s.liveKitRoomService(ctx, "RemoveParticipant", map[string]any{"room": room, "identity": identity})
+	return e
 }
