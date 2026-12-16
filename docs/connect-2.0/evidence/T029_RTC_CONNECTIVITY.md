@@ -75,11 +75,41 @@ An ICE route probe (`probeIceRoutes`: gathers candidates with the grant's server
 
 New column `call_stats` in `backend/platform/revocation_matrix_test.go`: a `stats` report with a relay sample, the actor's current reservation and the next sequence; must be allowed exactly when `call_join` is.
 
-RESULTS_MATRIX
+Results (both runs: `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket" ./platform/`; the matrix is skipped under `-short`; any unexpected cell fails the test):
+
+- SQLite: `--- PASS: TestRevocationMatrix (130.16s)`, 52 rows, **0 cells `UNEXPECTED`**; `call_stats` equals `call_join` in every row (19 allow, the rest deny, as for T028's call columns).
+- PostgreSQL 18 (disposable `t029-pg` on the private network `t029-net`, both removed afterwards): `--- PASS: TestRevocationMatrix (391.41s)`, 52 rows, **0 cells `UNEXPECTED`**.
+
+Relay credentials have no column of their own: they exist only inside a successful `call_join` answer (minted in the same transaction), and `TestRelayCredentialsRequireCallAccess` checks that an outsider and a removed member get 404 with no `rtc` block and no issuance audit.
 
 ## Test results
 
-RESULTS_TESTS
+Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents' Docker runs active at the same time.
+
+### Go (SQLite in memory)
+
+- Full suite at `e890442`: `go vet ./... && go test -short -count=1 -timeout 40m ./...`. Every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs `ffmpeg`).
+- New tests (`call_rtc_test.go`, `call_media_stats_test.go`): `TestCallRTCConfigFromEnvironment` (valid, default and 17 refused configurations, no secret echo), `TestCallTokenDeliversShortLivedRelayCredentials` (HMAC, expiry, opaque username, audit without credential, relay policy), `TestCallTokenWithoutRelayKeepsProviderICE`, `TestRelayCredentialsRequireCallAccess`, `TestDecodedFirstFramesAreRecordedOnce`, `TestCallStatsAreBoundedPrivateAndRateLimited` (closed vocabulary, ranges 422, unknown/address fields 400, interval and cap throttling, other device 409, not in the call view), `TestCallMediaSummaryFollowsTheReservation`, `TestConnectivityFailureFailsAnUnconnectedDirectCall`, `TestConnectivityFailureDoesNotFailAConnectedOrGroupCall`, `TestCallStatsRetention`, `TestCallMediaMigration83DownUp` (mirror byte-identical).
+- Revocation matrix: see above.
+
+### Go (PostgreSQL 18)
+
+- `go test -short -count=1 -v -run "RTC|Relay|Decoded|CallStats|CallMedia|Connectivity|Call|Lifecycle|Answer|Participant|Decline|Missed|Occupancy|LiveKit|Incoming|EventKind|Reservation|Provider|Migration80|Migration83|NativeVersioned" ./platform/ ./migrations/`: 68 top-level tests pass, including every T029 test and `TestCallMediaMigration83DownUp` (down, up, CHECK constraints refuse an unknown candidate type and a negative RTT, reports work, down, up), and all T028 call tests.
+- One failure, expected on this branch: `TestNativeVersionedUpgradeRunner` with `noncontiguous migration version 80` (78/79 and 81/82 belong to other tasks; 83 renumbers at merge).
+
+### Web
+
+- `npx tsc --noEmit -p .`: clean.
+- `npx vitest run --maxWorkers=2` at `c8120c1`: 147 files, 1006 tests passed. The first full run found two real regressions (call-room mocks without `useMaybeRoomContext`; the prejoin ignoring the page's injected capability preflight), fixed in `c8120c1`.
+- New: `callMedia.test.ts` (34 shared cases plus an SDK enum check), `callPrejoin.test.ts`, `CallRoom.test.tsx` (audio-first and adaptive options, grant ICE routes, older server, audio-only notice, actionable failure kept on screen and reported once; "Connected" now needs remote media), `Calls.test.tsx` (blocking prejoin requests no token; audio-only join), `IncomingCallHost.test.tsx` (blocked microphone: no `/answer`, no `/token`).
+- After the reporter alignment `28a0110`: `tsc` clean, `callMedia.test.ts` and `callLifecycle.test.ts` 44/44.
+
+### Mobile
+
+- `npx tsc --noEmit`: clean.
+- `npx vitest run --maxWorkers=2` at `c8120c1`: 128 files, 1091 tests passed (no flake this time).
+- New: `callMedia.test.ts` (same shared cases), `callPrejoin.test.ts`, `Calls.test.tsx` (status needs remote media, audio first with grant routes and H.264 on iOS, actionable failure kept on screen, microphone checked before the token, audio-only video join).
+- After `28a0110`: `tsc` clean, `callMedia.test.ts` and `callLifecycle.test.ts` 43/43.
 
 ## Pending lab evidence (not done, not claimed)
 
@@ -97,3 +127,10 @@ RESULTS_TESTS
 - On one host, TURN/TLS cannot share 443 with the HTTPS proxy; a second address or name is needed.
 - Native microphone presence is not counted (react-native-webrtc does not list microphones reliably).
 - Migration 83 assumes 81 (T047) and 82 (T036) land first; the controller renumbers at merge.
+
+## Merge notes (T028 fix round `95ed757..60a576f`)
+
+- `shared/communication/callLifecycle.ts`: T029 adds the events `first_audio_decoded`, `first_video_decoded`, `stats`, the reason `connectivity_failed`, `CallReportBody.stats` and once-only handling of the decoded events. The stats sample travels in the third `report` argument as `{ stats }`, the same options object as T028's `{ immediate }`; merged, the options type is `{ immediate?: boolean; stats?: CallStatsSample }`, and `stats` must not set the reporter's `state`.
+- `frontend/src/communication/CallRoom.tsx`, `mobile/src/Calls.tsx`: T029 only touches the LiveKitRoom props (`video={false}`, `options`, `connectOptions`, the `onDisconnected` failure guard, `onError`), mounts `CallMediaMonitor`/`NativeCallMediaMonitor` next to the lifecycle binding, and replaces the status text. When T028's room binding moves into `bindCallLifecycleRoom`, keep the monitor mounted inside the room.
+- Server: `reportCallParticipant` gains the `stats` input field, the three events, a branch to `applyCallMediaReport` before `applyParticipantReport`, and `failCallForConnectivity` before `settleCallPhase`. `failCallForConnectivity` uses `participantPresent`, so T028's new grace rules apply to it unchanged.
+- Migration 83 is self-contained (two new tables referencing `communication_calls`); it does not touch 80 and renumbers freely.
