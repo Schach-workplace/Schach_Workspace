@@ -148,6 +148,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var participant *CommunicationCallParticipant
 	token := ""
 	canEnd := false
+	var rtc callRTCGrant
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -197,6 +198,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			sources = append(sources, "camera", "screen_share", "screen_share_audio")
 		}
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+		if e != nil {
+			return e
+		}
+		// T029.01: ICE routes, with relay credentials minted only here,
+		// after the access check and the reservation, in the same commit.
+		rtc, e = issueCallRTC(tx, s.opts.CallRTC, a, call, grant)
 		return e
 	})
 	if e != nil {
@@ -207,7 +214,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true)})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true), "rtc": rtc})
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)

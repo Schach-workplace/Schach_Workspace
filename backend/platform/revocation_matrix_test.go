@@ -648,6 +648,17 @@ var matrixSurfaces = []matrixSurface{
 		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": reservation, "seq": seq, "event": "signaling", "reason": ""}, f.actorC)
 		return verdict(st == 200 && b["duplicate"] != true)
 	}},
+	// T029.04: a WebRTC stats sample rides the same sequenced report path
+	// and follows the call_join rule.
+	{"call_stats", func(f *matrixFixture) string {
+		var p CommunicationCallParticipant
+		reservation, seq := "rsv_matrix", int64(1)
+		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
+			reservation, seq = p.ReservationID, p.ReportSeq+1
+		}
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": reservation, "seq": seq, "event": "stats", "stats": map[string]any{"kind": "interval", "candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "rttMs": 50}}, f.actorC)
+		return verdict(st == 200 && b["duplicate"] != true)
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	{"receipts", func(f *matrixFixture) string {
@@ -956,7 +967,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
 				// T028: reading the call, answering and reporting are
 				// allowed exactly when joining is.
-				for _, name := range []string{"call_state", "call_answer", "call_report"} {
+				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
 					allowed[name] = allowed["call_join"]
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}

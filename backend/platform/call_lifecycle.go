@@ -81,7 +81,9 @@ var participantTransitions = map[string][]string{
 var liveParticipantStates = []string{participantAccepted, participantAdmitted, participantConnecting, participantMediaActive, participantReconnecting}
 
 // Fixed reason classes a client may report; never free text.
-var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended"}
+var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended",
+	// T029: the device could not reach media (no direct or relay route).
+	"connectivity_failed"}
 
 func callPhaseTransitionAllowed(from, to string) bool { return in(to, callPhaseTransitions[from]...) }
 func participantTransitionAllowed(from, to string) bool {
@@ -639,15 +641,20 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		Seq           int64  `json:"seq"`
 		Event         string `json:"event"`
 		Reason        string `json:"reason"`
+		// T029.04: a bounded WebRTC stats sample (event "stats" only).
+		Stats *callStatsInput `json:"stats"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Event, "signaling", "media_active", "first_audio", "first_video", "reconnecting", "left") || !in(input.Reason, participantReportReasons...) || input.Seq <= 0 || !clean(input.ReservationID, 80) {
+	if !in(input.Event, "signaling", "media_active", "first_audio", "first_video", "reconnecting", "left", "first_audio_decoded", "first_video_decoded", "stats") || !in(input.Reason, participantReportReasons...) || input.Seq <= 0 || !clean(input.ReservationID, 80) {
 		return invalid("Report a known participant event with a fixed reason and a positive sequence.")
 	}
+	if (input.Event == "stats") != (input.Stats != nil) || (input.Stats != nil && !input.Stats.valid()) {
+		return invalid("Send a bounded stats sample with, and only with, a stats report.")
+	}
 	var participant CommunicationCallParticipant
-	duplicate, ignored := false, false
+	duplicate, ignored, throttled := false, false, false
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -676,6 +683,11 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		}
 		participant.ReportSeq = input.Seq
 		now := time.Now().UTC()
+		if in(input.Event, callMediaReportEvents...) {
+			applied, limited, e := applyCallMediaReport(tx, &participant, input.Event, input.Stats, now)
+			ignored, throttled = !applied && !limited, limited
+			return e
+		}
 		applied, e := applyParticipantReport(tx, &participant, input.Event, input.Reason, now)
 		if e != nil {
 			return e
@@ -683,6 +695,9 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		ignored = !applied
 		if !applied {
 			return nil
+		}
+		if failed, e := failCallForConnectivity(tx, a, &call, participant, input.Event, input.Reason, now); e != nil || failed {
+			return e
 		}
 		kind, e := settleCallPhase(tx, a, &call, true, "client", now)
 		if e != nil || kind == "" {
@@ -693,7 +708,7 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"call": call, "participant": participantView(participant, true), "duplicate": duplicate, "ignored": ignored})
+	return respond(w, 200, map[string]any{"call": call, "participant": participantView(participant, true), "duplicate": duplicate, "ignored": ignored, "throttled": throttled})
 }
 
 func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event, reason string, now time.Time) (bool, error) {
