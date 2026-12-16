@@ -497,6 +497,20 @@ func configureMediaStore(ctx context.Context, options *Options) error {
 	return nil
 }
 
+// MediaStoreFromEnvironment builds the configured Connect object store for
+// operator tools, from the same MEDIA_STORAGE, MEDIA_ROOT and MEDIA_S3_*
+// settings as the server.
+func MediaStoreFromEnvironment(ctx context.Context) (MediaStore, error) {
+	var options Options
+	if e := configureMediaStore(ctx, &options); e != nil {
+		return nil, e
+	}
+	if options.MediaStore == nil {
+		return nil, errors.New("configure MEDIA_ROOT, or MEDIA_STORAGE=s3 with MEDIA_S3_* settings")
+	}
+	return options.MediaStore, nil
+}
+
 // Compile-time adapter conformance.
 var (
 	_ ObjectStore = (*FileMediaStore)(nil)

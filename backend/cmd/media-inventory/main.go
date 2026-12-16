@@ -34,11 +34,15 @@ func run() (bool, error) {
 	root := flag.String("media-root", os.Getenv("MEDIA_ROOT"), "Communication media directory (defaults to MEDIA_ROOT)")
 	timeout := flag.Duration("timeout", 30*time.Minute, "Maximum run time")
 	flag.Parse()
-	if *root == "" {
-		return false, errors.New("MEDIA_ROOT or --media-root is required")
+	// T047: MEDIA_STORAGE=s3 inventories the S3-compatible bucket instead.
+	s3 := *root == "" && os.Getenv("MEDIA_STORAGE") == "s3"
+	if *root == "" && !s3 {
+		return false, errors.New("MEDIA_ROOT or --media-root is required (or MEDIA_STORAGE=s3)")
 	}
-	if info, err := os.Stat(*root); err != nil || !info.IsDir() {
-		return false, errors.New("media root must be an existing directory")
+	if !s3 {
+		if info, err := os.Stat(*root); err != nil || !info.IsDir() {
+			return false, errors.New("media root must be an existing directory")
+		}
 	}
 	var dialector gorm.Dialector
 	if dsn := os.Getenv("DATABASE_URL"); dsn != "" {
@@ -64,7 +68,14 @@ func run() (bool, error) {
 		return false, err
 	}
 	defer sqlDB.Close()
-	store, err := platform.NewFileMediaStore(*root)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
+	var store platform.MediaStore
+	if s3 {
+		store, err = platform.MediaStoreFromEnvironment(ctx)
+	} else {
+		store, err = platform.NewFileMediaStore(*root)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -72,8 +83,6 @@ func run() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	defer cancel()
 	report, err := s.VerifyMediaInventory(ctx)
 	if err != nil {
 		return false, err
