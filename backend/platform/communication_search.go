@@ -52,6 +52,9 @@ type searchBackend interface {
 	matchWords(q *gorm.DB, terms []string) *gorm.DB
 	// withFile keeps messages (alias m) that carry attachments.
 	withFile(q *gorm.DB) *gorm.DB
+	// prepare runs before the page query in the same transaction and returns
+	// what undoes it.
+	prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func(), error)
 }
 
 func searchBackendFor(db *gorm.DB) searchBackend {
@@ -61,12 +64,12 @@ func searchBackendFor(db *gorm.DB) searchBackend {
 	return likeSearch{}
 }
 
-// postgresSearch uses the GIN index communication_message_search_text
-// (migration 75) on to_tsvector('simple', coalesce(search_text, body)); the
-// expression here must stay identical to the indexed one.
+// postgresSearch matches the stored generated column search_vector
+// (migration 75: to_tsvector('simple', coalesce(search_text, body))) through
+// its GIN index communication_message_search_vector.
 type postgresSearch struct{}
 
-func (postgresSearch) matchWords(q *gorm.DB, terms []string) *gorm.DB {
+func postgresTSQuery(terms []string) string {
 	parts := make([]string, len(terms))
 	for i, t := range terms {
 		// Terms hold only letters, marks and digits (searchTokens), so they
@@ -76,11 +79,85 @@ func (postgresSearch) matchWords(q *gorm.DB, terms []string) *gorm.DB {
 			parts[i] += ":*"
 		}
 	}
-	return q.Where("to_tsvector('simple', coalesce(m.search_text, m.body)) @@ to_tsquery('simple', ?)", strings.Join(parts, " & "))
+	return strings.Join(parts, " & ")
+}
+
+func (postgresSearch) matchWords(q *gorm.DB, terms []string) *gorm.DB {
+	return q.Where("m.search_vector @@ to_tsquery('simple', ?)", postgresTSQuery(terms))
 }
 
 func (postgresSearch) withFile(q *gorm.DB) *gorm.DB {
 	return q.Where("m.media_ids::text NOT IN ('[]', 'null')")
+}
+
+// The plan probe reads the newest searchProbeWindow candidate rows (where a
+// newest-first walk would start); with fewer than searchProbeDense matches
+// among them the words count as sparse.
+const (
+	searchProbeWindow = 5000
+	searchProbeDense  = 50
+)
+
+// prepare picks the plan for word searches. PostgreSQL estimates prefix
+// queries (word:*) coarsely, so for a rare word it may walk the newest-first
+// B-tree and filter every row of the company (measured: 220,000 rows, 280 ms
+// at 1M messages; the whole table for a word that only matches old or
+// invisible messages). For a common word the walk is right and stops early,
+// while reading every match through the GIN index would not be (a bitmap
+// of most of the table). A bounded probe tells the two apart: it reads the
+// newest rows the walk would read first (same company, sender, room, upper
+// date and keyset bounds) and counts matches. Dense words keep the
+// planner's choice; for sparse words index and sequential scans are
+// disabled for the page statement only, so the matches are read through the
+// GIN index and sorted.
+func (postgresSearch) prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func(), error) {
+	none := func() {}
+	if len(in.Terms) == 0 {
+		return none, nil
+	}
+	window := tx.Table("messages AS m").Select("m.search_vector").
+		Where("m.company_id = ? AND NOT m.removed", a.CompanyID)
+	if in.Sender != "" {
+		window = window.Where("m.sender_id = ?", in.Sender)
+	}
+	if in.Room != "" {
+		window = window.Where("m.conversation_id = ?", in.Room)
+	}
+	if in.To != "" {
+		window = window.Where("m.created_at < ?", in.To)
+	}
+	if after != nil {
+		window = window.Where("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))", after.Key, after.Key, after.ID)
+	}
+	window = window.Order("m.created_at DESC, m.id DESC").Limit(searchProbeWindow)
+	var dense int64
+	if e := tx.Table("(?) AS newest", window).Where("newest.search_vector @@ to_tsquery('simple', ?)", postgresTSQuery(in.Terms)).
+		Count(&dense).Error; e != nil {
+		return none, e
+	}
+	if dense >= searchProbeDense {
+		return none, nil
+	}
+	set := func(on bool) error {
+		value := "off"
+		if on {
+			value = "on"
+		}
+		for _, setting := range []string{"enable_indexscan", "enable_seqscan"} {
+			if e := tx.Exec("SET LOCAL " + setting + " = " + value).Error; e != nil {
+				return e
+			}
+		}
+		return nil
+	}
+	if e := set(false); e != nil {
+		return none, e
+	}
+	return func() { _ = set(true) }, nil
+}
+
+func (likeSearch) prepare(*gorm.DB, *conversationScope, messageSearch, *searchPosition) (func(), error) {
+	return func() {}, nil
 }
 
 // likeSearch is the SQLite (test and development) fallback with the same
@@ -236,9 +313,9 @@ type searchPosition struct {
 	ID  string
 }
 
-// findMessages returns one page of visible messages, newest first, and
-// whether a further visible candidate exists. The visibility predicate,
-// every filter and the keyset position are applied before ORDER BY/LIMIT.
+// findMessages returns one page of visible messages, newest first, the
+// position after it when a further visible candidate exists, and the room
+// scopes that re-authorized the page.
 func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) ([]searchRow, *searchPosition, map[string]*conversationScope, error) {
 	scopes := map[string]*conversationScope{}
 	if in.Room != "" {
@@ -250,35 +327,14 @@ func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *se
 		}
 		scopes[in.Room] = scope
 	}
-	backend := searchBackendFor(tx)
-	q := tx.Table("messages AS m").Select(searchRowColumns).
-		Joins("JOIN conversations c ON c.company_id = m.company_id AND c.id = m.conversation_id").
-		Joins("LEFT JOIN conversation_members cm ON cm.company_id = m.company_id AND cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.active = ?", a.UserID, true).
-		Where("m.company_id = ? AND NOT m.removed AND NOT m.content_purged", a.CompanyID).
-		Where("(c.public = ? OR (cm.user_id IS NOT NULL AND m.sequence >= cm.history_from_sequence))", true)
-	if len(in.Terms) > 0 {
-		q = backend.matchWords(q, in.Terms)
-	}
-	if in.Sender != "" {
-		q = q.Where("m.sender_id = ?", in.Sender)
-	}
-	if in.Room != "" {
-		q = q.Where("m.conversation_id = ?", in.Room)
-	}
-	if in.From != "" {
-		q = q.Where("m.created_at >= ?", in.From)
-	}
-	if in.To != "" {
-		q = q.Where("m.created_at < ?", in.To)
-	}
-	if in.HasFile {
-		q = backend.withFile(q)
-	}
-	if after != nil {
-		q = q.Where("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))", after.Key, after.Key, after.ID)
-	}
 	rows := []searchRow{}
-	if e := q.Order("m.created_at DESC, m.id DESC").Limit(in.Limit + 1).Scan(&rows).Error; e != nil {
+	restore, e := searchBackendFor(tx).prepare(tx, a, in, after)
+	if e != nil {
+		return nil, nil, nil, e
+	}
+	e = messageSearchStatement(tx, a, in, after).Scan(&rows).Error
+	restore()
+	if e != nil {
 		return nil, nil, nil, e
 	}
 	var next *searchPosition
@@ -306,6 +362,40 @@ func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *se
 		kept = append(kept, m)
 	}
 	return kept, next, scopes, nil
+}
+
+// messageSearchStatement is the scoped page query: the visibility predicate
+// (conversationAccess's rule), every filter and the keyset position precede
+// ORDER BY and LIMIT, so the limit counts only visible rows.
+func messageSearchStatement(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) *gorm.DB {
+	backend := searchBackendFor(tx)
+	q := tx.Table("messages AS m").Select(searchRowColumns).
+		Joins("JOIN conversations c ON c.company_id = m.company_id AND c.id = m.conversation_id").
+		Joins("LEFT JOIN conversation_members cm ON cm.company_id = m.company_id AND cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.active = ?", a.UserID, true).
+		Where("m.company_id = ? AND NOT m.removed AND NOT m.content_purged", a.CompanyID).
+		Where("(c.public = ? OR (cm.user_id IS NOT NULL AND m.sequence >= cm.history_from_sequence))", true)
+	if len(in.Terms) > 0 {
+		q = backend.matchWords(q, in.Terms)
+	}
+	if in.Sender != "" {
+		q = q.Where("m.sender_id = ?", in.Sender)
+	}
+	if in.Room != "" {
+		q = q.Where("m.conversation_id = ?", in.Room)
+	}
+	if in.From != "" {
+		q = q.Where("m.created_at >= ?", in.From)
+	}
+	if in.To != "" {
+		q = q.Where("m.created_at < ?", in.To)
+	}
+	if in.HasFile {
+		q = backend.withFile(q)
+	}
+	if after != nil {
+		q = q.Where("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))", after.Key, after.Key, after.ID)
+	}
+	return q.Order("m.created_at DESC, m.id DESC").Limit(in.Limit + 1)
 }
 
 // messageSearchHit is one result: the current revision only.
@@ -387,7 +477,9 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 		return e
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	out := map[string]any{"results": hits, "rooms": rooms, "terms": in.Terms}
+	// The query is not echoed: clients derive the highlight words from their
+	// own text with the shared rule (search.ts searchTerms).
+	out := map[string]any{"results": hits, "rooms": rooms}
 	if next != "" {
 		out["nextCursor"] = next
 	}
