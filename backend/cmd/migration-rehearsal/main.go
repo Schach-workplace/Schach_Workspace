@@ -61,9 +61,14 @@ type Config struct {
 	PgDump     string
 	PgRestore  string
 	Recreate   bool
-	Keep       bool
-	Timeout    time.Duration
-	Label      string
+	// AllowLossyDown opts the rehearsal's downs into running over state
+	// whose loss fails open (migration 75); SharedServer permits a server
+	// that holds other databases.
+	AllowLossyDown bool
+	SharedServer   bool
+	Keep           bool
+	Timeout        time.Duration
+	Label          string
 }
 
 // Step is one timed rehearsal step.
@@ -127,7 +132,7 @@ func main() {
 	classify := flag.Bool("classify", false, "Print the down-file point-of-no-return table (markdown) and exit; needs no database")
 	from := flag.Int("from", 1, "With --classify: first version to list")
 	c := Config{}
-	flag.StringVar(&c.Out, "out", "rehearsal-out", "Directory for result.json, summary.md, the dump and the object copies")
+	flag.StringVar(&c.Out, "out", ".rehearsal-out", "Directory for result.json, summary.md, the dump and the object copies")
 	flag.StringVar(&c.Work, "work", "", "Directory for the dump and the object roots (default: --out); keep it on local disk so timings are not a network share's")
 	flag.StringVar(&c.EncoreDir, "encore-dir", "", "The Encore mirror (encore/api/migrations) to compare byte for byte; empty skips")
 	flag.StringVar(&c.Prefix, "prefix", "t055_rehearsal", "Database name prefix: <prefix>_source_lab and <prefix>_restore_lab")
@@ -140,6 +145,8 @@ func main() {
 	flag.StringVar(&c.PgDump, "pg-dump", "pg_dump", "pg_dump binary (same major version as the server)")
 	flag.StringVar(&c.PgRestore, "pg-restore", "pg_restore", "pg_restore binary")
 	flag.BoolVar(&c.Recreate, "recreate", false, "Drop the rehearsal databases first if they exist")
+	flag.BoolVar(&c.AllowLossyDown, "allow-lossy-down", false, "Let the rehearsal's downs run over bans, departures and invitations (SET LOCAL schach.allow_lossy_down); disposable databases only")
+	flag.BoolVar(&c.SharedServer, "allow-shared-server", false, "Run although the server holds other (non-template) databases; by default the rehearsal wants a server of its own")
 	flag.BoolVar(&c.Keep, "keep", false, "Keep the rehearsal databases afterwards")
 	flag.DurationVar(&c.Timeout, "timeout", time.Hour, "Maximum run time")
 	flag.StringVar(&c.Label, "label", "local", "Evidence label written into the result: local or lab")
@@ -334,6 +341,11 @@ func (r *rehearsal) run(set MigrationSet) error {
 	if e != nil {
 		return e
 	}
+	if others, e := otherDatabases(admin, sourceName, restoreName); e != nil {
+		return e
+	} else if len(others) > 0 && !c.SharedServer {
+		return fmt.Errorf("refusing: the server holds other databases (%s); run the rehearsal on a server of its own, or pass --allow-shared-server", strings.Join(others, ", "))
+	}
 	for _, name := range []string{sourceName, restoreName} {
 		exists, e := databaseExists(admin, name)
 		if e != nil {
@@ -392,7 +404,7 @@ func (r *rehearsal) run(set MigrationSet) error {
 	}
 	if c.Baseline < set.Head {
 		if e := r.step(fmt.Sprintf("baseline: lower %d -> %d with the down files", set.Head, c.Baseline), func() (any, bool, error) {
-			runs, e := rollbackTo(ctx, source, set, c.Baseline)
+			runs, e := rollbackTo(ctx, source, set, c.Baseline, c.AllowLossyDown)
 			rows, values := sumLost(runs)
 			return map[string]any{"downs": runs, "rowsLost": rows, "columnValuesLost": values}, e == nil, e
 		}); e != nil {
@@ -498,7 +510,7 @@ func (r *rehearsal) run(set MigrationSet) error {
 
 	// 4. Roll back with the down files, then forward one version at a time.
 	if e := r.step(fmt.Sprintf("rollback: %d -> %d with the down files", set.Head, c.RollbackTo), func() (any, bool, error) {
-		runs, e := rollbackTo(ctx, source, set, c.RollbackTo)
+		runs, e := rollbackTo(ctx, source, set, c.RollbackTo, c.AllowLossyDown)
 		rows, values := sumLost(runs)
 		return map[string]any{"downs": runs, "rowsLost": rows, "columnValuesLost": values}, e == nil, e
 	}); e != nil {

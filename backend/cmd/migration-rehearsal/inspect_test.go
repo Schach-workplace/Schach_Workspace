@@ -171,7 +171,7 @@ func TestRollbackMeasuresWhatEachDownDestroys(t *testing.T) {
 		"3_threads.down.sql": "UPDATE messages SET state='clean' WHERE state='unavailable';\nDROP TABLE threads;\nALTER TABLE messages DROP COLUMN state, DROP COLUMN kind;",
 		"2_x.down.sql":       "SELECT 1;",
 	})}
-	runs, e := rollbackTo(t.Context(), db, set, 2)
+	runs, e := rollbackTo(t.Context(), db, set, 2, false)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -183,7 +183,7 @@ func TestRollbackMeasuresWhatEachDownDestroys(t *testing.T) {
 	if newest != 2 || tableExists(db, "threads") {
 		t.Fatal("down not applied with its ledger row", newest)
 	}
-	if _, e := rollbackTo(t.Context(), db, set, 3); e == nil {
+	if _, e := rollbackTo(t.Context(), db, set, 3, false); e == nil {
 		t.Fatal("rolling 'back' above the applied version accepted")
 	}
 }

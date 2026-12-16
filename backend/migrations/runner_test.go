@@ -3,10 +3,10 @@ package migrations
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"io/fs"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -160,25 +160,151 @@ func TestApplyFSRefusesFailingAndRewrittenMigrations(t *testing.T) {
 // OnlineConstraints, or nothing ever validates it (found by the T055
 // rehearsal for 72 and 77).
 func TestEveryNotValidConstraintIsRegisteredOnline(t *testing.T) {
-	comment := regexp.MustCompile(`--[^\n]*`)
-	add := regexp.MustCompile(`(?is)^ALTER TABLE (?:ONLY )?"?(\w+)"? .*ADD CONSTRAINT "?(\w+)"? .* NOT VALID$`)
-	registered := map[string]OnlineConstraint{}
-	for _, c := range OnlineConstraints {
-		registered[c.Name] = c
+	missing, e := UnregisteredNotValid(Scripts(), OnlineConstraints)
+	if e != nil {
+		t.Fatal(e)
 	}
-	names, _ := fs.Glob(Scripts(), "*.up.sql")
-	for _, name := range names {
-		version, _ := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
-		data, _ := fs.ReadFile(Scripts(), name)
-		for _, stmt := range strings.Split(comment.ReplaceAllString(string(data), ""), ";") {
-			m := add.FindStringSubmatch(strings.TrimSpace(stmt))
-			if m == nil {
-				continue
-			}
-			c, ok := registered[m[2]]
-			if !ok || c.Table != m[1] || c.Version != version {
-				t.Errorf("%s adds %s.%s NOT VALID; register {%d, %q, %q} in OnlineConstraints", name, m[1], m[2], version, m[1], m[2])
-			}
+	for _, c := range missing {
+		t.Errorf("migration %d adds %s.%s NOT VALID; register {%d, %q, %q} in OnlineConstraints", c.Version, c.Table, c.Name, c.Version, c.Table, c.Name)
+	}
+	declared, _ := NotValidConstraints(Scripts())
+	if len(declared) < 7 {
+		t.Fatal("the scanner no longer finds the known NOT VALID constraints", declared)
+	}
+}
+
+func TestNotValidScannerReadsEverySpelling(t *testing.T) {
+	files := fstest.MapFS{
+		"1_a.up.sql": {Data: []byte(`-- ALTER TABLE x ADD CONSTRAINT in_comment CHECK (a) NOT VALID;
+CREATE FUNCTION f() RETURNS trigger AS $$ BEGIN PERFORM 1; RETURN NULL; END $$ LANGUAGE plpgsql;
+ALTER TABLE IF EXISTS ONLY public."Messages"
+  ADD CONSTRAINT "messages_ok" CHECK (format IN ('a','b,c')) NOT VALID,
+  ADD CONSTRAINT messages_fk FOREIGN KEY (a, b) REFERENCES rooms(a, b) NOT VALID;
+ALTER TABLE rooms ADD CONSTRAINT rooms_valid CHECK (x > 0);
+`)},
+		"10_b.up.sql": {Data: []byte("ALTER TABLE schach.devices ADD CONSTRAINT devices_provider CHECK (p <> ';') NOT VALID;")},
+	}
+	got, e := NotValidConstraints(files)
+	if e != nil {
+		t.Fatal(e)
+	}
+	want := []OnlineConstraint{{1, "Messages", "messages_ok"}, {1, "Messages", "messages_fk"}, {10, "devices", "devices_provider"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %+v, want %+v", got, want)
 		}
 	}
+	missing, _ := UnregisteredNotValid(files, []OnlineConstraint{{1, "Messages", "messages_ok"}, {9, "devices", "devices_provider"}})
+	if len(missing) != 2 || missing[0].Name != "messages_fk" || missing[1].Version != 10 {
+		t.Fatal("a missing or mis-versioned registration was not reported", missing)
+	}
+}
+
+// One constraint with violating rows must not stop the others, and it must
+// say that re-running cannot fix it.
+func TestApplyOnlineReportsViolationsAndValidatesTheRest(t *testing.T) {
+	db := ownedSchema(t)
+	if e := Apply(t.Context(), db, 0); e != nil {
+		t.Fatal(e)
+	}
+	for _, sql := range []string{
+		"CREATE TABLE t055_bad(x int)", "INSERT INTO t055_bad VALUES (-1),(2)",
+		"ALTER TABLE t055_bad ADD CONSTRAINT t055_bad_positive CHECK (x > 0) NOT VALID",
+		"CREATE TABLE t055_good(x int)", "INSERT INTO t055_good VALUES (1)",
+		"ALTER TABLE t055_good ADD CONSTRAINT t055_good_positive CHECK (x > 0) NOT VALID",
+	} {
+		if e := db.Exec(sql).Error; e != nil {
+			t.Fatal(sql, e)
+		}
+	}
+	saved := OnlineConstraints
+	OnlineConstraints = append(append([]OnlineConstraint{}, saved...), OnlineConstraint{1, "t055_bad", "t055_bad_positive"}, OnlineConstraint{1, "t055_good", "t055_good_positive"})
+	t.Cleanup(func() { OnlineConstraints = saved })
+	_, e := ApplyOnline(t.Context(), db)
+	var v *ConstraintViolation
+	if !errors.As(e, &v) || v.Name != "t055_bad_positive" || v.Table != "t055_bad" {
+		t.Fatal("violation not reported as such", e)
+	}
+	if msg := e.Error(); !strings.Contains(msg, "constraint t055_bad_positive on t055_bad has violating rows") || !strings.Contains(msg, "not resumable by re-running") || strings.Contains(msg, "re-run to resume") {
+		t.Fatal("misleading message:", msg)
+	}
+	present, validated, _ := OnlineConstraintState(t.Context(), db)
+	if !present["t055_good_positive"] || !validated["t055_good_positive"] || validated["t055_bad_positive"] {
+		t.Fatal("the independent constraint after the failure was not validated", validated)
+	}
+	for _, c := range saved {
+		if present[c.Name] && !validated[c.Name] {
+			t.Fatal("registered constraint left NOT VALID", c.Name)
+		}
+	}
+}
+
+// The 75 down fails open (bans, departures, invitations, restricted
+// history), so it refuses while any of that state exists unless the
+// transaction opts in.
+func TestMigration75DownRefusesSecurityState(t *testing.T) {
+	db := ownedSchema(t)
+	if e := ApplyFS(t.Context(), db, Scripts(), 0, 75); e != nil {
+		t.Fatal(e)
+	}
+	names, _ := fs.Glob(Scripts(), "75_*.down.sql")
+	down, e := fs.ReadFile(Scripts(), names[0])
+	if e != nil {
+		t.Fatal(e)
+	}
+	runDown := func(optIn bool) error {
+		return db.Transaction(func(tx *gorm.DB) error {
+			if optIn {
+				if e := tx.Exec("SET LOCAL schach.allow_lossy_down = 'on'").Error; e != nil {
+					return e
+				}
+			}
+			return tx.Exec(string(down)).Error
+		})
+	}
+	// A ban row, written without its parents (foreign key triggers off).
+	if e := db.Connection(func(c *gorm.DB) error {
+		if e := c.Exec("SET session_replication_role = replica").Error; e != nil {
+			return e
+		}
+		defer c.Exec("SET session_replication_role = DEFAULT")
+		return c.Exec("INSERT INTO connect_room_bans(company_id,conversation_id,user_id,banned_by,created_at) VALUES ('c','r','u','o','now')").Error
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if e := runDown(false); e == nil || !strings.Contains(e.Error(), "migration 75 down refused") {
+		t.Fatal("down ran over a room ban", e)
+	}
+	var n int64
+	db.Raw("SELECT count(*) FROM connect_room_bans").Scan(&n)
+	if n != 1 {
+		t.Fatal("refused down changed data", n)
+	}
+	if e := runDown(true); e != nil {
+		t.Fatal("explicit opt-in refused", e)
+	}
+	if columnPresent(db, "conversations", "history_visibility") {
+		t.Fatal("down did not run")
+	}
+}
+
+func TestMigration75DownRunsWithoutSecurityState(t *testing.T) {
+	db := ownedSchema(t)
+	if e := ApplyFS(t.Context(), db, Scripts(), 0, 75); e != nil {
+		t.Fatal(e)
+	}
+	names, _ := fs.Glob(Scripts(), "75_*.down.sql")
+	down, _ := fs.ReadFile(Scripts(), names[0])
+	if e := db.Exec(string(down)).Error; e != nil {
+		t.Fatal("down refused with no bans, invitations, departures or restricted history", e)
+	}
+}
+
+func columnPresent(db *gorm.DB, table, column string) bool {
+	var n int64
+	db.Raw("SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND column_name=?", table, column).Scan(&n)
+	return n > 0
 }

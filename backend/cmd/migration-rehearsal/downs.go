@@ -128,112 +128,55 @@ type DownClass struct {
 	DropsColumns []string  `json:"dropsColumns,omitempty"`
 	Rewrites     []Rewrite `json:"rewrites,omitempty"`
 	TypeChanges  []string  `json:"typeChanges,omitempty"`
+	// Unclassified statements are not recognised as schema-only; they
+	// make the down count as lossy (fail-closed).
+	Unclassified []string `json:"unclassified,omitempty"`
 }
 
 var (
-	lineComment    = regexp.MustCompile(`--[^\n]*`)
-	spaces         = regexp.MustCompile(`\s+`)
 	dropTableRe    = regexp.MustCompile(`(?i)^DROP TABLE (?:IF EXISTS )?(.+?)(?: CASCADE| RESTRICT)?$`)
-	alterTableRe   = regexp.MustCompile(`(?i)^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?("?[\w.]+"?) (.*)$`)
-	dropColumnRe   = regexp.MustCompile(`(?i)DROP (?:COLUMN )?(?:IF EXISTS )?("?\w+"?)`)
-	alterTypeRe    = regexp.MustCompile(`(?i)ALTER (?:COLUMN )?("?\w+"?) (?:SET DATA )?TYPE `)
+	dropColumnRe   = regexp.MustCompile(`(?i)^DROP (?:COLUMN )?(?:IF EXISTS )?("?\w+"?)(?: CASCADE| RESTRICT)?$`)
+	alterTypeRe    = regexp.MustCompile(`(?i)^ALTER (?:COLUMN )?("?\w+"?) (?:SET DATA )?TYPE `)
 	updateRe       = regexp.MustCompile(`(?i)^UPDATE (?:ONLY )?("?[\w.]+"?) SET .*?(?: WHERE (.*))?$`)
 	deleteRe       = regexp.MustCompile(`(?i)^DELETE FROM (?:ONLY )?("?[\w.]+"?)(?: WHERE (.*))?$`)
 	truncateRe     = regexp.MustCompile(`(?i)^TRUNCATE (?:TABLE )?(?:ONLY )?(.+?)(?: CASCADE| RESTRICT| RESTART IDENTITY| CONTINUE IDENTITY)*$`)
-	dollarTag      = regexp.MustCompile(`^\w*$`)
+	schemaOnlyRe   = regexp.MustCompile(`(?i)^(?:DROP (?:INDEX|TRIGGER|FUNCTION|PROCEDURE|VIEW|POLICY|RULE|TYPE|DOMAIN) |CREATE |COMMENT ON )`)
+	schemaActionRe = regexp.MustCompile(`(?i)^(?:DROP CONSTRAINT |ADD CONSTRAINT |ADD |VALIDATE CONSTRAINT |ALTER (?:COLUMN )?"?\w+"? (?:SET DEFAULT |DROP DEFAULT$|DROP NOT NULL$|SET NOT NULL$))`)
 	nonColumnDrops = map[string]bool{"constraint": true, "default": true, "not": true, "index": true, "trigger": true, "expression": true, "identity": true}
 )
 
-func unquote(name string) string { return strings.Trim(strings.TrimSpace(name), `"`) }
+func unquote(name string) string { return migrations.Identifier(name) }
 
-// splitStatements splits on semicolons outside quotes and dollar quotes.
-func splitStatements(sql string) []string {
-	sql = lineComment.ReplaceAllString(sql, "")
-	out, current := []string{}, strings.Builder{}
-	inQuote, dollar := false, ""
-	for i := 0; i < len(sql); i++ {
-		c := sql[i]
-		switch {
-		case dollar != "":
-			if strings.HasPrefix(sql[i:], dollar) {
-				current.WriteString(dollar)
-				i += len(dollar) - 1
-				dollar = ""
-				continue
-			}
-		case inQuote:
-			if c == '\'' {
-				inQuote = false
-			}
-		case c == '\'':
-			inQuote = true
-		case c == '$':
-			if end := strings.IndexByte(sql[i+1:], '$'); end >= 0 && dollarTag.MatchString(sql[i+1:i+1+end]) {
-				dollar = sql[i : i+end+2]
-				current.WriteString(dollar)
-				i += end + 1
-				continue
-			}
-		case c == ';':
-			out = append(out, strings.TrimSpace(spaces.ReplaceAllString(current.String(), " ")))
-			current.Reset()
-			continue
-		}
-		current.WriteByte(c)
-	}
-	if rest := strings.TrimSpace(spaces.ReplaceAllString(current.String(), " ")); rest != "" {
-		out = append(out, rest)
-	}
-	kept := out[:0]
-	for _, s := range out {
-		if s != "" {
-			kept = append(kept, s)
-		}
-	}
-	return kept
-}
-
-// splitTopLevel splits on commas outside parentheses and quotes.
-func splitTopLevel(s string) []string {
-	parts, depth, inQuote, start := []string{}, 0, false, 0
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case inQuote:
-			inQuote = c != '\''
-		case c == '\'':
-			inQuote = true
-		case c == '(':
-			depth++
-		case c == ')':
-			depth--
-		case c == ',' && depth == 0:
-			parts = append(parts, strings.TrimSpace(s[start:i]))
-			start = i + 1
-		}
-	}
-	return append(parts, strings.TrimSpace(s[start:]))
-}
-
+// classifyDown reads a down file statement by statement. It is fail-closed:
+// a statement it does not recognise as schema-only (or as a known drop or
+// rewrite) is listed as unclassified, and an unclassified down is lossy.
 func classifyDown(version int, name, sql string) DownClass {
 	class := DownClass{Version: version, Name: strings.TrimSuffix(name, ".down.sql")}
-	for _, stmt := range splitStatements(sql) {
+	unclassified := func(stmt string) {
+		if len(stmt) > 100 {
+			stmt = stmt[:97] + "..."
+		}
+		class.Unclassified = append(class.Unclassified, stmt)
+	}
+	for _, stmt := range migrations.Statements(sql) {
 		if m := dropTableRe.FindStringSubmatch(stmt); m != nil {
 			for _, table := range strings.Split(m[1], ",") {
 				class.DropsTables = append(class.DropsTables, unquote(table))
 			}
 			continue
 		}
-		if m := alterTableRe.FindStringSubmatch(stmt); m != nil {
-			table := unquote(m[1])
-			for _, action := range splitTopLevel(m[2]) {
-				if d := dropColumnRe.FindStringSubmatch(action); d != nil && strings.HasPrefix(strings.ToUpper(action), "DROP") {
-					column := unquote(d[1])
-					if !nonColumnDrops[strings.ToLower(column)] {
-						class.DropsColumns = append(class.DropsColumns, table+"."+column)
-					}
+		if table, actions, ok := migrations.AlterTable(stmt); ok {
+			for _, action := range actions {
+				if d := dropColumnRe.FindStringSubmatch(action); d != nil && !nonColumnDrops[strings.ToLower(unquote(d[1]))] {
+					class.DropsColumns = append(class.DropsColumns, table+"."+unquote(d[1]))
+					continue
 				}
 				if a := alterTypeRe.FindStringSubmatch(action); a != nil {
 					class.TypeChanges = append(class.TypeChanges, table+"."+unquote(a[1]))
+					continue
+				}
+				if !schemaActionRe.MatchString(action) {
+					unclassified("ALTER TABLE " + table + " " + action)
 				}
 			}
 			continue
@@ -250,9 +193,13 @@ func classifyDown(version int, name, sql string) DownClass {
 			for _, table := range strings.Split(m[1], ",") {
 				class.Rewrites = append(class.Rewrites, Rewrite{Verb: "TRUNCATE", Table: unquote(table)})
 			}
+			continue
+		}
+		if !schemaOnlyRe.MatchString(stmt) {
+			unclassified(stmt)
 		}
 	}
-	class.Lossy = len(class.DropsTables)+len(class.DropsColumns)+len(class.Rewrites)+len(class.TypeChanges) > 0
+	class.Lossy = len(class.DropsTables)+len(class.DropsColumns)+len(class.Rewrites)+len(class.TypeChanges)+len(class.Unclassified) > 0
 	return class
 }
 
@@ -295,6 +242,9 @@ func classificationMarkdown(rows []DownClass, from int) string {
 			}
 			if len(row.TypeChanges) > 0 {
 				parts = append(parts, "type changes "+codeList(row.TypeChanges))
+			}
+			if len(row.Unclassified) > 0 {
+				parts = append(parts, "unclassified (treated as lossy) "+codeList(row.Unclassified))
 			}
 			what = strings.Join(parts, "; ")
 		}
@@ -411,7 +361,11 @@ func measureLoss(db *gorm.DB, class DownClass) DownRun {
 // target+1, newest first. Each down and its ledger row commit together, so
 // an interruption leaves a consistent version. It measures, before each
 // down, the stored values that down destroys.
-func rollbackTo(ctx context.Context, db *gorm.DB, set MigrationSet, target int) ([]DownRun, error) {
+//
+// A down may refuse to run over state whose loss fails open (migration 75:
+// bans, departures, invitations). allowLossy opts each down's transaction
+// in (SET LOCAL schach.allow_lossy_down), for a disposable rehearsal only.
+func rollbackTo(ctx context.Context, db *gorm.DB, set MigrationSet, target int, allowLossy bool) ([]DownRun, error) {
 	var newest int
 	if e := db.WithContext(ctx).Raw("SELECT COALESCE(max(version),0) FROM schach_schema_migrations").Scan(&newest).Error; e != nil {
 		return nil, e
@@ -431,6 +385,11 @@ func rollbackTo(ctx context.Context, db *gorm.DB, set MigrationSet, target int) 
 			if e := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()), 19487211)").Error; e != nil {
 				return e
 			}
+			if allowLossy {
+				if e := tx.Exec("SET LOCAL schach.allow_lossy_down = 'on'").Error; e != nil {
+					return e
+				}
+			}
 			if e := tx.Exec(string(data)).Error; e != nil {
 				return fmt.Errorf("down %s: %w", set.Down[v], e)
 			}
@@ -445,31 +404,13 @@ func rollbackTo(ctx context.Context, db *gorm.DB, set MigrationSet, target int) 
 	return runs, nil
 }
 
-var notValidRe = regexp.MustCompile(`(?i)^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?("?\w+"?) .*ADD CONSTRAINT ("?\w+"?) .* NOT VALID$`)
-
 // unregisteredNotValid lists constraints an up file adds NOT VALID that the
 // online registry does not validate (version, table and name must match).
 func unregisteredNotValid(set MigrationSet, registry []migrations.OnlineConstraint) ([]string, error) {
-	known := map[string]migrations.OnlineConstraint{}
-	for _, c := range registry {
-		known[c.Name] = c
+	missing, e := migrations.UnregisteredNotValid(set.FS, registry)
+	out := make([]string, 0, len(missing))
+	for _, c := range missing {
+		out = append(out, fmt.Sprintf("%d %s.%s", c.Version, c.Table, c.Name))
 	}
-	missing := []string{}
-	for v := 1; v <= set.Head; v++ {
-		data, e := fs.ReadFile(set.FS, set.Up[v])
-		if e != nil {
-			return nil, e
-		}
-		for _, stmt := range splitStatements(string(data)) {
-			m := notValidRe.FindStringSubmatch(stmt)
-			if m == nil {
-				continue
-			}
-			table, name := unquote(m[1]), unquote(m[2])
-			if c, ok := known[name]; !ok || c.Table != table || c.Version != v {
-				missing = append(missing, fmt.Sprintf("%d %s.%s", v, table, name))
-			}
-		}
-	}
-	return missing, nil
+	return out, e
 }

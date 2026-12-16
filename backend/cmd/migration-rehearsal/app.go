@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -148,6 +150,26 @@ func spotCheckTenancy(db *gorm.DB, store platform.MediaStore, password string, m
 	probe("owner lists another tenant's rooms", "/api/companies/"+other+"/conversations", owner, http.StatusNotFound)
 	probe("owner reads another tenant's room", "/api/companies/"+other+"/conversations/"+fixtureGroup(2)+"/messages", owner, http.StatusNotFound)
 	probe("owner names another tenant's room under own company", "/api/companies/"+own+"/conversations/"+fixtureGroup(2)+"/messages", owner, http.StatusNotFound)
+	// Positive control: the uploader reads its own media, byte for byte, so
+	// the 404s below are authorization, not a broken route or store.
+	if ids := media[own]; len(ids) > 0 {
+		path := "/api/companies/" + own + "/conversations/" + fixtureGroup(1) + "/media/" + ids[0] + "/download"
+		p := Probe{Name: "owner downloads own media (bytes match the row)", Path: path, Want: http.StatusOK}
+		w, e := call(s, "GET", path, nil, owner)
+		if e != nil {
+			p.Detail = e.Error()
+		} else {
+			p.Got = w.Code
+			var want string
+			db.Raw("SELECT sha256 FROM communication_media WHERE id = ?", ids[0]).Scan(&want)
+			sum := sha256.Sum256(w.Body.Bytes())
+			if got := hex.EncodeToString(sum[:]); got != want {
+				p.Detail = "body sha256 " + got + " differs from the row's " + want
+			}
+		}
+		p.Pass = p.Got == http.StatusOK && p.Detail == ""
+		r.Probes = append(r.Probes, p)
+	}
 	if ids := media[other]; len(ids) > 0 {
 		probe("owner downloads another tenant's media", "/api/companies/"+other+"/conversations/"+fixtureGroup(2)+"/media/"+ids[0]+"/download", owner, http.StatusNotFound)
 		probe("owner names another tenant's media under own room", "/api/companies/"+own+"/conversations/"+fixtureGroup(1)+"/media/"+ids[0]+"/download", owner, http.StatusNotFound)

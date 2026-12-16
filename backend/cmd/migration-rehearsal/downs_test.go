@@ -128,3 +128,37 @@ func TestUnregisteredNotValidConstraintsAreReported(t *testing.T) {
 		t.Fatal("unregistered NOT VALID constraints in backend/migrations:", got)
 	}
 }
+
+func TestClassifyDownIsFailClosedForUnknownStatements(t *testing.T) {
+	got := classifyDown(9, "9_x.down.sql", "DROP INDEX a;\nSELECT purge_everything();\nALTER TABLE rooms RENAME TO old_rooms;\nALTER TABLE rooms ALTER COLUMN title SET DEFAULT '', DROP CONSTRAINT c;\nDO $$ BEGIN RAISE NOTICE 'x;y'; END $$;\nDROP SEQUENCE s;")
+	if !got.Lossy {
+		t.Fatal("unknown statements counted as harmless")
+	}
+	want := []string{"SELECT purge_everything()", "ALTER TABLE rooms RENAME TO old_rooms", "DO $$ BEGIN RAISE NOTICE 'x;y'; END $$", "DROP SEQUENCE s"}
+	if !reflect.DeepEqual(got.Unclassified, want) {
+		t.Fatalf("%q", got.Unclassified)
+	}
+	if md := classificationMarkdown([]DownClass{got}, 1); !strings.Contains(md, "unclassified (treated as lossy)") {
+		t.Fatal(md)
+	}
+}
+
+func TestOtherDatabasesGuardsASharedServer(t *testing.T) {
+	db := ownedSchema(t)
+	others, e := otherDatabases(db, "t055_rehearsal_source_lab", "t055_rehearsal_restore_lab")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range others {
+		if name == "postgres" || name == "template0" || name == "template1" {
+			t.Fatal("maintenance or template database listed", others)
+		}
+	}
+	var current string
+	db.Raw("SELECT current_database()").Scan(&current)
+	for _, name := range others {
+		if name == current {
+			t.Fatal("the connected database is listed as another", others)
+		}
+	}
+}

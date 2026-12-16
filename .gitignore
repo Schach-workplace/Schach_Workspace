@@ -53,5 +53,5 @@ verification/**/logs/
 *.tsbuildinfo
 
 # T055 rehearsal output (dumps, media copies, binaries)
-backend/.rehearsal-out/
+.rehearsal-out/
 backend/.rehearsal-build/

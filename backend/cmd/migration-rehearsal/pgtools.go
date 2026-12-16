@@ -84,6 +84,14 @@ func dropDatabase(admin *gorm.DB, name string) error {
 	return admin.Exec("DROP DATABASE IF EXISTS " + quoteIdent(name) + " WITH (FORCE)").Error
 }
 
+// otherDatabases lists the server's databases besides the maintenance
+// database, the templates and the rehearsal's own two.
+func otherDatabases(admin *gorm.DB, own ...string) ([]string, error) {
+	var names []string
+	e := admin.Raw("SELECT datname FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres' AND datname <> current_database() AND datname NOT IN ? ORDER BY 1", own).Scan(&names).Error
+	return names, e
+}
+
 func databaseExists(admin *gorm.DB, name string) (bool, error) {
 	var n int64
 	e := admin.Raw("SELECT count(*) FROM pg_database WHERE datname=?", name).Scan(&n).Error

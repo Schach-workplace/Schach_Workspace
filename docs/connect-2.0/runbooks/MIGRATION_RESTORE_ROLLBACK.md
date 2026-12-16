@@ -45,14 +45,62 @@
    - The maximum equals the release's baseline.
    - If it is above the new release's head, stop: `cmd/migrate` would refuse ("newer than this release").
 4. **The downs are classified.** Every new migration has a row in the section 6 table. Regenerate it with `migration-rehearsal --classify --from <baseline+1>`. The backend reviewer has read each lossy row.
-5. **The online registry is complete.** Each concurrent index and `NOT VALID` constraint of the new versions is listed in `backend/migrations/online.go` (`OnlineIndexes` / `OnlineConstraints`). The rehearsal's pre-check fails if an entry names a version past head.
+5. **The online registry is complete.** Each concurrent index and `NOT VALID` constraint of the new versions is listed in `backend/migrations/online.go` (`OnlineIndexes` / `OnlineConstraints`). The rehearsal's pre-check fails in two cases:
+   - an entry names a version past head;
+   - an up file adds a constraint `NOT VALID` that has no matching `{version, table, name}` entry. `TestEveryNotValidConstraintIsRegisteredOnline` enforces the same rule in CI.
 6. **The backup is fresh and restorable.** Take a backup no older than the RPO target, database first and then objects (section 5). The last restore test of that backup type has passed.
 7. **The database has headroom.** Check these on production:
    - No transaction has been open longer than the migration lock budget: `SELECT pid, now()-xact_start FROM pg_stat_activity WHERE state <> 'idle' ORDER BY 2 DESC`.
    - Replication lag is under the RPO target.
    - Free disk is at least the size of the largest table that gets a concurrent index, plus WAL.
 8. **The object store is clean.** `cmd/media-reconcile` (a dry run) reports no `markUnavailable` and no `unverified`.
-9. **The flags are off.** Every Connect 2.0 feature flag of the release is off for every tenant. Old clients (the oldest supported mobile build) are listed for the compatibility check.
+9. **No row violates a registered `NOT VALID` constraint.** `VALIDATE CONSTRAINT` (step 5) fails on a violating row. Re-running `cmd/migrate` cannot fix that: it reports "constraint X on T has violating rows — fix the rows; this is not resumable by re-running". The steps after it still run, and then it exits 1.
+   - Where the constraints already exist, count the violations first, on a replica or the primary. This applies to a database that already applied 72, 77 or 78 and left them `NOT VALID` (an Encore deployment, staging, a lab).
+   - On a database at 65 the columns arrive with valid defaults, so these counts are 0 by construction. Run the queries after the upgrade if `cmd/migrate` reports a violation.
+
+   The three constraints newly registered by T055:
+
+   ```sql
+   SELECT count(*) FROM messages              WHERE NOT (format IN ('', 'connect.rich.v1'));
+   SELECT count(*) FROM message_revisions     WHERE NOT (format IN ('', 'connect.rich.v1'));
+   SELECT count(*) FROM communication_devices WHERE NOT (push_provider IN ('', 'fcm', 'apns', 'webpush'));
+   ```
+
+   Every `NOT VALID` CHECK or foreign key in the schema (read-only; prints one notice per constraint):
+
+   ```sql
+   DO $$
+   DECLARE r record; n bigint; cond text;
+   BEGIN
+     FOR r IN
+       SELECT c.conname, c.contype, c.conrelid::regclass AS child, c.confrelid::regclass AS parent,
+              pg_get_constraintdef(c.oid) AS def,
+              ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(n,o)
+                    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n ORDER BY k.o) AS ccols,
+              ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY k(n,o)
+                    JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n ORDER BY k.o) AS pcols
+       FROM pg_constraint c
+       WHERE NOT c.convalidated AND c.contype IN ('c','f') AND c.connamespace = current_schema()::regnamespace
+     LOOP
+       IF r.contype = 'c' THEN
+         EXECUTE format('SELECT count(*) FROM %s WHERE NOT %s', r.child,
+                        regexp_replace(regexp_replace(r.def, '^CHECK ', ''), ' NOT VALID$', '')) INTO n;
+       ELSE
+         SELECT string_agg(format('c.%I IS NOT NULL', r.ccols[i]), ' AND ')
+                || format(' AND NOT EXISTS (SELECT 1 FROM %s p WHERE ', r.parent)
+                || string_agg(format('p.%I = c.%I', r.pcols[i], r.ccols[i]), ' AND ') || ')'
+           INTO cond FROM generate_subscripts(r.ccols, 1) i;
+         EXECUTE format('SELECT count(*) FROM %s c WHERE %s', r.child, cond) INTO n;
+       END IF;
+       RAISE NOTICE '% on %: % violating rows', r.conname, r.child, n;
+     END LOOP;
+   END $$;
+   ```
+
+   **Fix every violating row before the upgrade, or during it.**
+
+   **The first run after T055 scans three tables.** `cmd/migrate` validates the three newly registered checks once: it reads all of `messages`, `message_revisions` and `communication_devices`. An Encore worker start does the same through `ApplyOnline`. The scan holds SHARE UPDATE EXCLUSIVE, so reads and writes continue, but it costs I/O and time in proportion to `messages`. Schedule it outside peak hours. The lab rehearsal at production scale measures it (**Pending lab**).
+10. **The flags are off.** Every Connect 2.0 feature flag of the release is off for every tenant. Old clients (the oldest supported mobile build) are listed for the compatibility check.
 
 ## 4. Upgrade: order of steps
 
@@ -60,7 +108,7 @@
 |---|---|---|---|---|
 | 1 | Freeze deploys; announce the window | (none) | none | n/a |
 | 2 | Back up: database, then objects | `pg_dump --format=custom` or a managed snapshot; then sync the object bucket or root | none | yes |
-| 3 | Versioned SQL, in **one transaction** under advisory lock `19487211` | `DATABASE_URL=… go run ./cmd/migrate` (schema owner credential) | Short DDL locks per table. A failure rolls back every version **and** its ledger rows. | yes, re-run |
+| 3 | Versioned SQL, in **one transaction** under advisory lock `19487211` | `DATABASE_URL=… go run ./cmd/migrate` (schema owner credential) | Every DDL lock (ACCESS EXCLUSIVE on each altered table) is **held until the single transaction commits** (see below). A failure, or `cmd/migrate`'s **5-minute timeout**, rolls back every version **and** its ledger rows. | yes, re-run |
 | 4 | Online indexes, `CREATE INDEX CONCURRENTLY`, in `OnlineIndexes` order | same run of `cmd/migrate`, after step 3 (advisory lock `19487212`) | No write lock. An interrupted build leaves an invalid index; a re-run drops it and builds it again. | yes |
 | 5 | `ALTER TABLE … VALIDATE CONSTRAINT`, in `OnlineConstraints` order | same run, after step 4 | SHARE UPDATE EXCLUSIVE on the table; reads and writes continue | yes |
 | 6 | Confirm: every online index is valid and every constraint validated | `cmd/migrate` exits 0 and prints "Online indexes valid; constraints validated." | none | n/a |
@@ -69,6 +117,13 @@
 | 9 | Enable flags: internal tenant, then the pilot percentages | flag service | per tenant | flip back (section 7) |
 
 Online steps run only after the versioned SQL is committed. The thread backfill refuses to start until the `communication_message_thread_replies` index is valid.
+
+**Large version jumps (for example 65 → 9x).** All pending versions run in one transaction, so the ACCESS EXCLUSIVE lock of the first altered table (`messages`, `conversations`, …) is held until the last version commits. Readers and writers of those tables wait for the whole jump. If the jump does not finish within 5 minutes, `cmd/migrate` rolls everything back. That is safe and can be retried, but it is a wasted window. Plan accordingly:
+
+- Take a **maintenance window** with the writers stopped (app scaled to zero or read-only). Run pre-check 7 (long transactions) immediately before.
+- Size the window from the rehearsal's single-transaction and per-version timings **at production scale** (**Pending lab**). The local timings (1.3 s for 65 → 80) say nothing about production.
+- If the lab timing approaches the timeout, **split the jump**: deploy intermediate releases, each with its own `cmd/migrate` run, so that each transaction holds its locks only for its own versions. Never edit or reorder applied files to do this.
+- Set `lock_timeout` for the migration role (for example `ALTER ROLE <owner> SET lock_timeout = '10s'`). A blocked lock then fails fast and rolls back, instead of queueing every reader behind it.
 
 ## 5. Restore (into isolation)
 
@@ -146,7 +201,7 @@ After such a rewrite, the re-applied up cannot tell which rows were changed.
 | Derived data, rebuilt by a backfill | 76 (search columns, rebuilt by `--search-backfill`); 78 `communication_threads` and `communication_thread_backfill` (rebuilt by `--thread-backfill`) | Never, for these parts. Re-apply, then run the backfill. |
 | Operational state | 68 (provider reconciliation), 70 (dead-letter and lease metadata), 80 (in-flight resumable uploads) | When it is in use. Losing it re-opens dead letters and aborts uploads in progress. |
 | User data | 66 call declines; 67 project team; 71 receipts and read sync; 72 rich-text format (messages fall back to showing their source); 73 spaces and categories; 74 presence settings; 77 notification settings and Web Push; 78 follows, tags and forum layout; 79 scheduled messages and forward provenance | The first write through the new feature, so effectively as soon as the head application takes traffic |
-| **Security state** | 75: room bans, invitations, `left_at` and `history_visibility` | **The first ban, leave or visibility change.** After that, a down **fails open**: banned or departed members could regain access, and restricted history becomes visible again. Never run this down in production. Restore instead. |
+| **Security state** | 75: room bans, invitations, `left_at` and `history_visibility` | **The first ban, leave or visibility change.** After that, a down **fails open**: banned or departed members could regain access, and restricted history becomes visible again. Never run this down in production. Restore instead. Since T055 the down **refuses** while such state exists, unless the transaction sets `schach.allow_lossy_down = 'on'`. |
 
 The rehearsal measures the real exposure per down: see "Measured down losses" in `summary.md`.
 
@@ -156,6 +211,7 @@ The rehearsal measures the real exposure per down: see "Measured down losses" in
 2. **Problem in the new application.** Roll the app back to the previous release. The schema stays at the new head: it is additive, and the old binary does not check the schema version. Old mobile builds read optional fields only.
 3. **Problem in the schema or the data.**
    - **Before** the new release has written anything to the new structures: a down to the baseline is possible. Get a reviewed restore decision. Measure first with the rehearsal on a copy.
+   - **Never run the migration 75 down in production.** It drops room bans, invitations, `left_at` and `history_visibility`, so it **fails open**: banned or departed members regain access, and restricted history becomes visible. The down refuses while any such state exists; only a disposable teardown may opt in with `SET LOCAL schach.allow_lossy_down = 'on'`. Restore instead.
    - **After** it has written: restore (section 5) or roll forward with a fix.
 4. **A migration fails, or the ledger reports a checksum mismatch** (QA-055-02):
    - `cmd/migrate` exits 1. The transaction has rolled back every version and its ledger rows, so the source data is untouched (rehearsed: the schema, the ledger and every row were unchanged).

@@ -29,7 +29,7 @@ host_out=$(host_path "$out")
 
 password=$(openssl rand -hex 16)
 cleanup() {
-  docker rm -f "$name-pg" >/dev/null 2>&1 || true
+  docker rm -f -v "$name-pg" >/dev/null 2>&1 || true
   docker network rm "$name-net" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
