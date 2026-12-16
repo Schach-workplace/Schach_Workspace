@@ -728,3 +728,40 @@ func TestSpacePermissionMatrix(t *testing.T) {
 	}
 	t.Logf("T019 permission matrix (%d unexpected cells)\n%s", failures, strings.Join(table, "\n"))
 }
+
+// T019 on PostgreSQL: the schema itself refuses a category from another space,
+// a placed DM or group, an announcement group and a cross-company space.
+func TestSpacePlacementConstraintsOnPostgres(t *testing.T) {
+	s, c, cid, owner, uid, _ := conversationFixture(t)
+	if s.db.Dialector.Name() != "postgres" {
+		t.Skip("schema constraints are PostgreSQL-only")
+	}
+	one := createSpace(t, s, c, cid, map[string]any{"name": "One", "kind": "team"})["id"].(string)
+	two := createSpace(t, s, c, cid, map[string]any{"name": "Two", "kind": "team"})["id"].(string)
+	catOne := createCategory(t, s, c, cid, one, "One category")
+	room := createRoom(t, s, c, cid, map[string]any{"title": "placed", "kind": "channel", "public": true})
+	group := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	st, other, w := req(t, s, "POST", "/api/companies", map[string]any{"name": "Tenant B", "slug": "tenant-b", "timezone": "UTC", "color": "#6366F1"}, c)
+	if st != 200 {
+		t.Fatal(st, w.Body.String())
+	}
+	foreign := createSpace(t, s, c, other["id"].(string), map[string]any{"name": "Foreign", "kind": "team"})["id"].(string)
+	project := financeOK(t, s, "POST", "/api/companies/"+cid+"/projects", map[string]any{"name": "Constraint project", "ownerId": owner, "status": "active"}, c)["id"].(string)
+	for name, stmt := range map[string][]any{
+		"category of another space": {"UPDATE conversations SET space_id = ?, category_id = ? WHERE id = ?", two, catOne, room},
+		"category without space":    {"UPDATE conversations SET space_id = NULL, category_id = ? WHERE id = ?", catOne, room},
+		"group in a space":           {"UPDATE conversations SET space_id = ? WHERE id = ?", one, group},
+		"announcement group":         {"UPDATE conversations SET posting_policy = 'announcement' WHERE id = ?", group},
+		"unknown posting policy":     {"UPDATE conversations SET posting_policy = 'moderated' WHERE id = ?", room},
+		"cross-company space":        {"UPDATE conversations SET space_id = ? WHERE id = ?", foreign, room},
+		"long topic":                 {"UPDATE conversations SET topic = repeat('t', 251) WHERE id = ?", room},
+		"team space with project":    {"UPDATE connect_spaces SET project_id = ? WHERE id = ?", project, one},
+	} {
+		if e := s.db.Exec(stmt[0].(string), stmt[1:]...).Error; e == nil {
+			t.Errorf("%s accepted by the schema", name)
+		}
+	}
+	if e := s.db.Exec("UPDATE conversations SET space_id = ?, category_id = ? WHERE id = ?", one, catOne, room).Error; e != nil {
+		t.Fatalf("valid placement refused: %v", e)
+	}
+}
