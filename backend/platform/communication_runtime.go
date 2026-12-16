@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/hex"
+	"log/slog"
 	"net/url"
 	"os"
 	"strconv"
@@ -93,6 +94,13 @@ func ConfigureCommunication(options *Options) error {
 		return e
 	}
 	options.WebPush = web
+	// T050.04: the optional calendar connector is configured only from the
+	// environment; absent or partial configuration leaves it disabled.
+	calendar, warning := calendarProviderFromEnv(os.Getenv)
+	if warning != "" {
+		slog.Warn(warning)
+	}
+	options.CalendarProvider = calendar
 	return nil
 }
 
@@ -133,5 +141,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 			return e
 		}},
 		{"communication backlog", minute, 10 * time.Second, s.logCommunicationBacklog},
+		// T050.03: workflow triggers (room event cursors) and runs.
+		{"workflow triggers", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowTriggers(c, now(), 100)) }},
+		{"workflow runs", second, budget, func(c context.Context) error { return ignore(s.RunWorkflowRuns(c, now(), 50)) }},
 	})
 }

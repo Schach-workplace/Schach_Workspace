@@ -112,7 +112,7 @@ func (f *automationFixture) run(id string) ConnectWorkflowRun {
 func (f *automationFixture) runs(wf string) []ConnectWorkflowRun {
 	f.t.Helper()
 	var rows []ConnectWorkflowRun
-	if e := f.s.db.Where("company_id=? AND workflow_id=?", f.cid, wf).Order("created_at, id").Find(&rows).Error; e != nil {
+	if e := f.s.db.Where("company_id=? AND workflow_id=?", f.cid, wf).Order("created_at, depth, id").Find(&rows).Error; e != nil {
 		f.t.Fatal(e)
 	}
 	return rows

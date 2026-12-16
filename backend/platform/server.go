@@ -91,6 +91,9 @@ type Options struct {
 	// Production marks a production deployment (ENVIRONMENT=production); it
 	// requires a configured replay key (T016).
 	Production bool
+	// CalendarProvider is the optional calendar connector (T050.04); nil
+	// (the default, and without CONNECT_CALENDAR_* configuration) disables it.
+	CalendarProvider CalendarProvider
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
@@ -148,6 +151,9 @@ type Server struct {
 
 	// realtime is the v2 company/device gateway (T015).
 	realtime *realtimeGateway
+
+	// automation holds the T050 rate limits and outgoing-request policy.
+	automation automationRuntime
 }
 type apiError struct {
 	Status  int
@@ -221,6 +227,11 @@ func Migrate(db *gorm.DB) error {
 	// T049: room tabs for existing projects/tasks and the meeting action
 	// item -> task idempotency ledger (migration 94).
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
+		return err
+	}
+	// T050: tenant flags, service accounts, webhooks, workflows, runs and the
+	// calendar connector (migration 95).
+	if err := db.AutoMigrate(automationModels()...); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -301,6 +312,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.automation = newAutomationRuntime()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -359,6 +371,7 @@ func (s *Server) routes() {
 	s.historicalReportRoutes()
 	s.communicationRoutes()
 	s.workIntegrationRoutes()
+	s.automationRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()
