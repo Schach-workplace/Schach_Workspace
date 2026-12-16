@@ -338,6 +338,85 @@ export function registerPresenceCases(
     connection.close();
   });
 
+  it("T025 review: a lost socket forgets presence until the next snapshot, so nothing stale shows", () => {
+    const { connection, timers, socket } = connect();
+    connection.watchPresence(["u1"]);
+    socket().server({ type: "hello" });
+    socket().server({ type: "presence", snapshot: true, users: [{ userId: "u1", status: "online" }] });
+    expect(connection.presence.get("u1")).toEqual({ status: "online" });
+    const changed: string[][] = [];
+    connection.presence.onChange((users: string[]) => changed.push(users));
+    socket().drop(1006);
+    expect(connection.status).toBe("closed");
+    expect(connection.presence.get("u1")).toBeUndefined();
+    expect(presenceLabel(connection.presence.get("u1"))).toBe("");
+    expect(changed).toEqual([["u1"]]);
+    // The next hello sends the roster again; its snapshot restores the status.
+    timers.advance(60000);
+    socket().server({ type: "hello" });
+    expect(socket().sent.at(-1)).toEqual({ type: "presence_subscribe", users: ["u1"] });
+    socket().server({ type: "presence", snapshot: true, users: [{ userId: "u1", status: "away" }] });
+    expect(connection.presence.get("u1")).toEqual({ status: "away" });
+    connection.close();
+    // A connection that falls back to v1 never shows presence.
+    const fallback = connect();
+    fallback.connection.watchPresence(["u1"]);
+    for (let i = 0; i < 3; i++) {
+      fallback.socket().drop(1006);
+      fallback.timers.advance(60000);
+    }
+    expect(fallback.connection.status).toBe("unavailable");
+    expect(fallback.connection.presence.get("u1")).toBeUndefined();
+    fallback.connection.close();
+  });
+
+  it("T025 review: a roster the server could not apply is sent again with a bounded backoff", () => {
+    const { PRESENCE_ROSTER_RETRY_MS, PRESENCE_ROSTER_RETRIES } = implementation.presence;
+    const { connection, timers, socket } = connect();
+    connection.watchPresence(["u1"]);
+    socket().server({ type: "hello" });
+    socket().sent = [];
+    const rosters = () => socket().sent.filter((f) => f.type === "presence_subscribe").length;
+    socket().server({ type: "error", code: "presence_unavailable" });
+    timers.advance(PRESENCE_ROSTER_RETRY_MS - 1);
+    expect(rosters()).toBe(0);
+    timers.advance(1);
+    expect(socket().sent).toEqual([{ type: "presence_subscribe", users: ["u1"] }]);
+    // Throttled before its snapshot arrived: sent again, backing off.
+    socket().server({ type: "error", code: "rate_limited" });
+    timers.advance(PRESENCE_ROSTER_RETRY_MS * 2);
+    expect(rosters()).toBe(2);
+    socket().server({ type: "error", code: "presence_unavailable" });
+    timers.advance(PRESENCE_ROSTER_RETRY_MS * 4);
+    expect(rosters()).toBe(3);
+    // Bounded.
+    socket().server({ type: "error", code: "presence_unavailable" });
+    timers.advance(600000);
+    expect(rosters()).toBe(PRESENCE_ROSTER_RETRIES);
+    // Once a snapshot arrived, a rate_limited notice (e.g. from typing) sends nothing.
+    socket().server({ type: "presence", snapshot: true, users: [{ userId: "u1", status: "online" }] });
+    socket().server({ type: "error", code: "rate_limited" });
+    timers.advance(600000);
+    expect(rosters()).toBe(3);
+    // A new roster has a new budget.
+    connection.watchPresence(["u2"]);
+    timers.advance(300);
+    expect(rosters()).toBe(4);
+    socket().server({ type: "error", code: "presence_unavailable" });
+    timers.advance(PRESENCE_ROSTER_RETRY_MS);
+    expect(rosters()).toBe(5);
+    // A closed socket cancels a pending retry; the next hello sends the roster.
+    const old = socket();
+    old.server({ type: "error", code: "presence_unavailable" });
+    old.drop(1006);
+    const before = old.sent.length;
+    timers.advance(PRESENCE_ROSTER_RETRY_MS * 8);
+    expect(old.sent.length).toBe(before);
+    expect(socket()).not.toBe(old);
+    expect(socket().sent).toEqual([]);
+    connection.close();
+  });
+
   it("T025: typing labels stay short and never list a crowd", () => {
     expect(typingLabel([])).toBe("");
     expect(typingLabel(["Alex"])).toBe("Alex is typing…");

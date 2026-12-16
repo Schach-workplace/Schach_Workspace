@@ -39,6 +39,7 @@ import {
   type ReceiptsView,
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
+import LastSeenSettings from "./LastSeenSettings";
 import {
   Page,
   useWorkspace,
@@ -1264,6 +1265,7 @@ function ConversationContent() {
               onChange={() => setReceiptSync((n) => n + 1)}
             />
           )}
+          {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
         </Sheet>
       )}
       {search && (

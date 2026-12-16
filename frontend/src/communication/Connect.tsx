@@ -41,6 +41,7 @@ import {
   type ReceiptsView,
 } from '../../../shared/communication/receipts';
 import ReceiptSettings from './ReceiptSettings';
+import LastSeenSettings from './LastSeenSettings';
 import {
   conversationDisplayName,
   conversationParticipantNames,
@@ -1228,6 +1229,7 @@ function ConnectView({
                 limited={!seenByEligible(conversation, chat.members.length)}
               />
             )}
+            {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>

@@ -36,6 +36,15 @@ export const PRESENCE_IDLE_AFTER_MS = 5 * 60 * 1000;
 export const PRESENCE_ROSTER_MAX = 200;
 /** Roster changes within this window are sent as one presence_subscribe. */
 export const PRESENCE_SUBSCRIBE_DEBOUNCE_MS = 300;
+/**
+ * A roster the server could not apply (presence_unavailable) or that may have
+ * been throttled (rate_limited before its snapshot arrived) is sent again
+ * after this delay, doubling, at most PRESENCE_ROSTER_RETRIES times until a
+ * snapshot arrives. The server also applies the latest throttled roster on
+ * its own (latest wins), so this is a bounded safety net.
+ */
+export const PRESENCE_ROSTER_RETRY_MS = 2000;
+export const PRESENCE_ROSTER_RETRIES = 3;
 
 /**
  * Folds a user's live devices into one status, exactly like the gateway:
@@ -405,7 +414,11 @@ export class PresenceRoster {
     return () => this.rosterListeners.delete(listener);
   }
 
-  /** Forgets what was received; the watched roster stays with its screens. */
+  /**
+   * Forgets what was received; the watched roster stays with its screens.
+   * Also used when the socket closes or falls back to v1: a status that can
+   * no longer be updated is not shown as current.
+   */
   clear(): void {
     const users = [...this.entries.keys()];
     this.entries.clear();

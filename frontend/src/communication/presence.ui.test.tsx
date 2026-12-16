@@ -17,6 +17,9 @@ class FakeSocket implements RealtimeSocket {
   server(frame: Record<string, unknown>) {
     this.onmessage?.({ data: JSON.stringify({ v: 2, ...frame }) });
   }
+  drop(code = 1006) {
+    this.onclose?.({ code });
+  }
 }
 
 const live = vi.hoisted(() => ({ socket: null as FakeSocket | null, connection: null as RealtimeConnection | null, available: true }));
@@ -87,4 +90,32 @@ it('renders nothing without the v2 socket (v1 fallback)', () => {
     <ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{}} peerId="alex" />,
   );
   expect(container.innerHTML).toBe('');
+});
+
+it('hides the peer presence while the socket is not open, so a dropped connection never shows a stale status', async () => {
+  open();
+  render(<ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{}} peerId="alex" />);
+  await act(async () => {
+    live.socket!.server({ type: 'presence', snapshot: true, users: [{ userId: 'alex', status: 'online' }] });
+  });
+  expect(screen.getByText('Online')).toBeTruthy();
+  const first = live.socket!;
+  await act(async () => {
+    first.drop(1006);
+  });
+  expect(screen.queryByText('Online')).toBeNull();
+  // The client reconnects (0.5–1 s); nothing shows until the new snapshot.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+  });
+  expect(live.socket).not.toBe(first);
+  await act(async () => {
+    live.socket!.server({ type: 'hello' });
+  });
+  expect(screen.queryByText('Online')).toBeNull();
+  expect(live.socket!.sent).toContainEqual({ type: 'presence_subscribe', users: ['alex'] });
+  await act(async () => {
+    live.socket!.server({ type: 'presence', snapshot: true, users: [{ userId: 'alex', status: 'away' }] });
+  });
+  expect(screen.getByText('Away')).toBeTruthy();
 });

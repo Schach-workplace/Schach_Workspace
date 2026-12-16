@@ -49,17 +49,21 @@ export function ConversationActivity({
       if (changed === room) refresh();
     });
     const offPresence = live.presence.onChange(refresh);
+    // Shown only while the socket is open: a closed or v1 connection cannot
+    // update it, so it is hidden rather than shown stale.
+    const offStatus = live.onStatus(refresh);
     const unwatch = peerId ? live.watchPresence([peerId]) : () => {};
     return () => {
       leave();
       offTyping();
       offPresence();
+      offStatus();
       unwatch();
       lease.release();
       setConnection(null);
     };
   }, [company, userId, room, peerId]);
-  if (!connection) return null;
+  if (!connection || connection.status !== 'open') return null;
   const typists = connection.typing.typists(room).map((id) => names[id] || 'Someone');
   const entry = peerId ? connection.presence.get(peerId) : undefined;
   const status = presenceLabel(entry);
