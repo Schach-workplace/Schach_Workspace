@@ -34,6 +34,8 @@ export const COMMUNICATION_EVENT_KINDS = [
   "meeting_reminder",
   // T044: a call recording changed state or consent (hints and replay only).
   "call_recording_changed",
+  // T045: captions started, ended, or consent or transcript changed.
+  "call_captions_changed",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];
@@ -69,6 +71,8 @@ export const REALTIME_V2_FRAME_TYPES = [
   "presence",
   "presence_subscribe",
   "typing",
+  // T045: a live caption was stored (IDs and a sequence, never words).
+  "captions",
 ] as const;
 
 /** Inbox projections derived from a registered event (message_created + mention). */
@@ -88,6 +92,7 @@ export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = [
   "call_state_changed",
   "call_invitation_changed",
   "call_recording_changed",
+  "call_captions_changed",
 ];
 
 export function isCallEventKind(kind: string | undefined): boolean {

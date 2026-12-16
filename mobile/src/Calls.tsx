@@ -40,6 +40,7 @@ import {
 } from "./Workspace";
 import { copy as copyStyle } from "./copy";
 import { useCallRecordingPanel } from "./CallRecording";
+import { useCallCaptionsPanel } from "./CallCaptions";
 import { useRecordingConsentPrompt } from "./RecordingConsent";
 import { withRecordingConsent, type RecordingConsentAsk } from "./callRecordingClient";
 import { recordingActive, recordingStateLabel } from "../../shared/communication/callRecording";
@@ -421,6 +422,8 @@ export function ActiveCall() {
   const lifetime = useRef(createCallReporterLifetime()).current;
   // T044: recording banner, consent and host controls for this call.
   const recording = useCallRecordingPanel(w.company, w.call?.call.id ?? "", w.call?.call.conversationId, w.call?.recording);
+  // T045: live captions, their consent and the host's controls.
+  const captions = useCallCaptionsPanel(w.company, w.call?.call.id ?? "", w.call?.call.conversationId);
   useEffect(() => {
     lifetime.mount(reporter);
     // A call cleared elsewhere (sign-out, company switch) reports app_closed;
@@ -500,6 +503,7 @@ export function ActiveCall() {
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {recording.banner}
+          {captions.panel}
           {video && w.foreground ? (
             // T032.03: speaker/gallery layouts with pin and share recovery.
             <NativeCallStage facing={facing} />
@@ -526,6 +530,7 @@ export function ActiveCall() {
               })} · {recordingActive(recording.view) ? recordingStateLabel(recording.view.state) : "Recording off"}
             </Text>
             {recording.controls}
+            {captions.controls}
             <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>

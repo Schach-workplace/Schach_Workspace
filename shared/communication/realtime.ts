@@ -68,6 +68,13 @@ export interface RealtimeSync {
   receiptRevision: number;
 }
 
+/** T045: a live caption of a call was stored; read it over HTTP. */
+export interface RealtimeCaption {
+  conversationId: string;
+  callId: string;
+  sequence: number;
+}
+
 export type RealtimeStatus = "connecting" | "open" | "closed" | "unavailable";
 
 /** A probe's answer after a socket failed before hello. */
@@ -144,6 +151,7 @@ export class RealtimeConnection {
   private readonly hintListeners = new Set<(hint: RealtimeHint) => void>();
   private readonly syncListeners = new Set<(sync: RealtimeSync) => void>();
   private lastSync?: RealtimeSync;
+  private readonly captionListeners = new Set<(caption: RealtimeCaption) => void>();
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
   /** T025: who is typing where, as received on this socket. */
@@ -274,6 +282,12 @@ export class RealtimeConnection {
   /** The latest sync revisions seen on this connection, if any. */
   get sync(): RealtimeSync | undefined {
     return this.lastSync;
+  }
+
+  /** Live caption hints of the calls this person is connected to (T045). */
+  onCaption(listener: (caption: RealtimeCaption) => void): () => void {
+    this.captionListeners.add(listener);
+    return () => this.captionListeners.delete(listener);
   }
 
   onStatus(listener: (status: RealtimeStatus) => void): () => void {
@@ -439,6 +453,13 @@ export class RealtimeConnection {
         const userId = typeof frame.userId === "string" ? frame.userId : "";
         if (!room || !userId || (frame.state !== "start" && frame.state !== "stop")) return;
         this.typing.apply({ conversationId: room, userId, state: frame.state, ttlMs: Number(frame.ttlMs) || undefined });
+        return;
+      }
+      case "captions": {
+        const callId = typeof frame.callId === "string" ? frame.callId : "";
+        const sequence = Number(frame.sequence);
+        if (!room || !callId || !Number.isSafeInteger(sequence)) return;
+        for (const listener of [...this.captionListeners]) listener({ conversationId: room, callId, sequence });
         return;
       }
       case "refetch_required":

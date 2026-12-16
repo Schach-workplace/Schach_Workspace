@@ -114,6 +114,7 @@ import { messageMentionTargets, messagePreview } from "../../shared/communicatio
 import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ChannelDetails from "./ChannelDetails";
 import CallRecordings from "./CallRecordings";
+import CallTranscripts from "./CallTranscripts";
 import {
   CHANNEL_TYPE_LABELS,
   channelType,
@@ -1602,6 +1603,8 @@ function ConversationContent() {
           />
           {/* T044: this room's call recordings (hidden on older servers and when none). */}
           <CallRecordings company={w.company} conversationId={conversation.id} />
+          {/* T045: this room's caption transcripts. */}
+          <CallTranscripts company={w.company} conversationId={conversation.id} />
           <ChatControls
             conversation={conversation}
             members={members}

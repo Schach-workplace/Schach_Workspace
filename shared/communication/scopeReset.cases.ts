@@ -19,6 +19,7 @@ import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
 import * as meetings from "./meetings";
 import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
+import { captionDisplay } from "./callCaptions";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -242,6 +243,13 @@ export function registerScopeResetCases(
         });
       },
       present: () => callDevicePreferences.size() > 0,
+    },
+    {
+      // T045.04: caption size, contrast and announcements on this device.
+      name: "caption_display",
+      keepOn: ["company_switch", "denied"],
+      seed: () => captionDisplay.set({ size: "extra_large" }),
+      present: () => captionDisplay.get().size === "extra_large",
     },
     ...clientStores,
   ];

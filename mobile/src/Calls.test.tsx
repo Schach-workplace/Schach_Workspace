@@ -877,8 +877,8 @@ it("reports app_closed when the call is cleared elsewhere and nothing after endi
   await render(createElement(ActiveCall));
   await press("End call for everyone");
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
-  // T044: the call screen also reads the recording status when it opens.
-  expect(env.requests.map((r) => r.path).filter((path) => !path.endsWith("/recording"))).toEqual(["/companies/c/calls/call-8/end"]);
+  // T044: the call screen also reads the recording and captions (T045) status when it opens.
+  expect(env.requests.map((r) => r.path).filter((path) => !/\/(recording|captions)$/.test(path))).toEqual(["/companies/c/calls/call-8/end"]);
 });
 
 it("sends no reports for a connection without a reservation (older server)", async () => {

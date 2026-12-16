@@ -310,6 +310,19 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     expect(socket().sent.at(-1)).toEqual({ type: "unsubscribe", rooms: [{ id: "c" }] });
   });
 
+  it("passes on live caption hints and ignores malformed ones (T045)", () => {
+    const { connection, hello, socket } = setup();
+    hello();
+    const seen: unknown[] = [];
+    const stop = connection.onCaption((caption) => seen.push(caption));
+    socket().receive({ type: "captions", conversationId: "a", callId: "call", sequence: 7 });
+    socket().receive({ type: "captions", conversationId: "a", callId: "call" });
+    socket().receive({ type: "captions", conversationId: "a", sequence: 8 });
+    stop();
+    socket().receive({ type: "captions", conversationId: "a", callId: "call", sequence: 9 });
+    expect(seen).toEqual([{ conversationId: "a", callId: "call", sequence: 7 }]);
+  });
+
   it("stops for good when closed by the client", () => {
     const { sockets, timers, connection, hello, socket } = setup();
     hello();
