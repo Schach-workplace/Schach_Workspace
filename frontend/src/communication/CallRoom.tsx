@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -8,6 +8,7 @@ import {
   ControlBar,
   isTrackReference,
   useIsMuted,
+  useLocalParticipant,
   useRemoteParticipants,
   useTrackRefContext,
   useTracks,
@@ -36,6 +37,18 @@ export interface CallConnection {
   url: string;
   call: CallSummary;
   canEnd?: boolean;
+}
+
+/** Whether the person's own microphone and camera are on. */
+export interface CallMedia {
+  audio: boolean;
+  video: boolean;
+}
+
+function LocalMedia({ onChange }: { onChange: (media: CallMedia) => void }) {
+  const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
+  useEffect(() => onChange({ audio, video }), [audio, video, onChange]);
+  return null;
 }
 
 function VideoStage() {
@@ -85,6 +98,10 @@ export default function CallRoom({
   onClose,
   onDisconnected,
   endCall,
+  media,
+  onMedia,
+  keepOpenOnDisconnect = false,
+  panel,
 }: {
   connection: CallConnection;
   name: string;
@@ -92,6 +109,12 @@ export default function CallRoom({
   onClose: () => void;
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
+  /** Start with this microphone and camera state (T042: after a move). */
+  media?: CallMedia;
+  onMedia?: (media: CallMedia) => void;
+  /** The caller decides in onDisconnected whether the screen closes (T042). */
+  keepOpenOnDisconnect?: boolean;
+  panel?: ReactNode;
 }) {
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -102,6 +125,13 @@ export default function CallRoom({
     if (count > 0) setJoined(true);
   }, []);
   useEffect(() => holdWebCall(), []);
+  // T042: another token is another room; the old room's disconnect is no news.
+  const token = useRef(connection.token);
+  token.current = connection.token;
+  useEffect(() => setConnected(false), [connection.token]);
+  const reportMedia = useRef(onMedia);
+  reportMedia.current = onMedia;
+  const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
   const video = connection.call.kind === 'video';
   const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
   const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
@@ -137,22 +167,25 @@ export default function CallRoom({
       showClose={false}
     >
       <LiveKitRoom
+        key={connection.token}
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio
-        video={video}
+        audio={media?.audio ?? true}
+        video={video && (media?.video ?? true)}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
-          onClose();
+          if (token.current !== connection.token) return;
+          if (!keepOpenOnDisconnect) onClose();
           onDisconnected?.();
         }}
         onError={(e) => setError(e.message)}
       >
         <RoomAudioRenderer />
         <RemoteCount onChange={onRemote} />
+        {connected && onMedia && <LocalMedia onChange={onLocalMedia} />}
         {video ? (
           <VideoStage />
         ) : (
@@ -173,6 +206,7 @@ export default function CallRoom({
           }}
         />
       </LiveKitRoom>
+      {panel}
       <footer className="connect-call-footer">
         <div className="connect-call-status">
           <span role="status">{ringing ? 'Ringing…' : connected ? 'Connected' : 'Connecting…'}</span>

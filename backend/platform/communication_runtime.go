@@ -121,12 +121,13 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"meeting guest revocation", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestRevocations(c)) }},
 		{"meeting guest presence", second, budget, func(c context.Context) error { return ignore(s.RunMeetingGuestPresence(c, now())) }},
 		{"meeting provider permissions", second, budget, func(c context.Context) error { return ignore(s.RunMeetingProviderOps(c)) }},
+		{"meeting breakouts", second, budget, func(c context.Context) error { return ignore(s.RunMeetingBreakouts(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error {
 			// T039: moderation notices and settled provider operations too.
-			return errors.Join(ignore(s.RunMessageRetention(c)), ignore(s.pruneMeetingModeration(c, now())))
+			return errors.Join(ignore(s.RunMessageRetention(c)), ignore(s.pruneMeetingModeration(c, now())), ignore(s.pruneMeetingBreakouts(c, now())))
 		}},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {

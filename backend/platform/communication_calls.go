@@ -49,6 +49,9 @@ type CommunicationCallGrant struct {
 	MemberEpoch    int64      `json:"-"`
 	Active         bool       `json:"active"`
 	ExpiresAt      time.Time  `json:"expiresAt"`
+	// Breakouts: the client that asked can follow its person into a breakout
+	// room (T042); older clients never say so.
+	Breakouts bool `json:"-" gorm:"not null;default:false"`
 }
 
 func (s *Server) callsConfigured() bool {
@@ -116,6 +119,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	var input struct {
 		DeviceID string `json:"deviceId"`
+		// Breakouts: see CommunicationCallGrant (T042, optional).
+		Breakouts bool `json:"breakouts"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -128,6 +133,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var grant CommunicationCallGrant
 	token := ""
 	canEnd := false
+	var moving error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -140,7 +146,11 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
 		}
-		grant = CommunicationCallGrant{CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
+		// T042 (T028 SEAM): nobody is in the main room and a breakout room.
+		if moving, e = breakoutMainJoin(tx, a.CompanyID, call.ID, breakoutPrincipal{principalMember, a.UserID, a.Epoch}, input.Breakouts, time.Now().UTC()); e != nil || moving != nil {
+			return e
+		}
+		grant = CommunicationCallGrant{Breakouts: input.Breakouts, CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
 		// Provider cleanup addresses an immutable grant identity, so old leased
 		// jobs cannot remove a later authorized rejoin on the same device. It is
 		// opaque (T037: meeting guests see it), see call_identity.go.
@@ -175,6 +185,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if moving != nil {
+		return moving
 	}
 	scheme := "ws"
 	if r.TLS != nil || s.opts.SecureCookies {
@@ -246,6 +259,13 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// T039 (T028 SEAM): a person removed from the meeting occurrence of
 		// this call keeps no grant.
 		if removed, e := meetingGrantRemoved(tx, grant.CallID, grant.UserID); e != nil || removed {
+			if e != nil {
+				return e
+			}
+			return denied()
+		}
+		// T042 (T028 SEAM): nor does one whose place is a breakout room.
+		if held, e := breakoutHoldsPrincipal(tx, grant.CompanyID, grant.CallID, grant.UserID); e != nil || held {
 			if e != nil {
 				return e
 			}
@@ -373,6 +393,9 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
+			return e
+		}
+		if e := closeBreakoutsForCall(tx, a.CompanyID, call.ID, breakoutReasonCallEnded, a.UserID, time.Now().UTC()); e != nil {
 			return e
 		}
 		return appendCommunicationEvent(tx, a, "call_ended", "", 0)

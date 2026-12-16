@@ -149,6 +149,8 @@ type ConnectMeetingGuestGrant struct {
 	PresenceCheckedAt *time.Time `gorm:""`
 	AloneSince        *time.Time `gorm:""`
 	CreatedAt         time.Time  `gorm:"not null"`
+	// Breakouts: see CommunicationCallGrant (T042).
+	Breakouts bool `gorm:"not null;default:false"`
 }
 
 func (ConnectMeetingGuestGrant) TableName() string { return "connect_meeting_guest_grants" }
@@ -446,6 +448,8 @@ type guestSessionView struct {
 	PollAfterMs int `json:"pollAfterMs"`
 	// Moderation is the guest's own moderation state (T039, additive).
 	Moderation guestModerationView `json:"moderation"`
+	// Breakout is an admitted guest's place (T042, additive).
+	Breakout *guestBreakoutView `json:"breakout,omitempty"`
 }
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
@@ -472,7 +476,10 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 	}
 	v.PollAfterMs = guestLobbyPollMs
 	var e error
-	v.Moderation, e = loadGuestModerationView(tx, gc)
+	if v.Moderation, e = loadGuestModerationView(tx, gc); e != nil {
+		return v, e
+	}
+	v.Breakout, e = loadGuestBreakoutView(tx, gc, time.Now().UTC())
 	return v, e
 }
 
@@ -670,6 +677,12 @@ func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, b
 			return conflict()
 		}
 		ids = append(ids, g.ID)
+	}
+	if len(ids) > 0 {
+		// T042: out of any breakout room in the same commit.
+		if e := endBreakoutPlaces(tx, tx.Where("principal_kind=? AND principal_id IN ?", principalGuest, ids), by, now); e != nil {
+			return e
+		}
 	}
 	return endGuestGrantsLocked(tx, ids)
 }
@@ -1196,7 +1209,10 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	if !s.callsConfigured() {
 		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
 	}
-	var input struct{}
+	var input struct {
+		// Breakouts: see CommunicationCallGrant (T042, optional).
+		Breakouts bool `json:"breakouts"`
+	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
@@ -1209,8 +1225,17 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 			return guestNotAdmitted()
 		}
 		var e error
-		checked, e = meetingCallForGuest(tx, gc.Occurrence)
-		return e
+		if checked, e = meetingCallForGuest(tx, gc.Occurrence); e != nil || !input.Breakouts {
+			return e
+		}
+		// T042: say so before asking the provider about the main room.
+		if place, e := loadGuestBreakoutView(tx, gc, time.Now().UTC()); e != nil || (place != nil && place.Place == "room") {
+			if e == nil {
+				e = breakoutAssignedError()
+			}
+			return e
+		}
+		return nil
 	}); e != nil {
 		return e
 	}
@@ -1221,6 +1246,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	var grant ConnectMeetingGuestGrant
 	var call CommunicationCall
 	token := ""
+	var moving error
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		if gc.Guest.State != guestAdmitted {
 			return guestNotAdmitted()
@@ -1232,10 +1258,14 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if call.ID != checked.ID {
 			return meetingHostAbsentError()
 		}
+		// T042: nobody is in the main room and a breakout room.
+		if moving, e = breakoutMainJoin(tx, gc.Guest.CompanyID, call.ID, breakoutPrincipal{Kind: principalGuest, ID: gc.Guest.ID}, input.Breakouts, now); e != nil || moving != nil {
+			return e
+		}
 		if e := endGuestGrantsLocked(tx, []string{gc.Guest.ID}); e != nil {
 			return e
 		}
-		grant = ConnectMeetingGuestGrant{ID: newID("mggr"), CompanyID: gc.Guest.CompanyID, GuestID: gc.Guest.ID, OccurrenceID: gc.Occurrence.ID, ConversationID: gc.Guest.ConversationID, CallID: call.ID, Active: true, ExpiresAt: now.Add(guestGrantTTL), CheckedAt: now, CreatedAt: now}
+		grant = ConnectMeetingGuestGrant{Breakouts: input.Breakouts, ID: newID("mggr"), CompanyID: gc.Guest.CompanyID, GuestID: gc.Guest.ID, OccurrenceID: gc.Occurrence.ID, ConversationID: gc.Guest.ConversationID, CallID: call.ID, Active: true, ExpiresAt: now.Add(guestGrantTTL), CheckedAt: now, CreatedAt: now}
 		grant.Identity = guestIdentityPrefix + gc.Guest.ID + "." + grant.ID
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
@@ -1254,6 +1284,9 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if moving != nil {
+		return moving
 	}
 	scheme := "ws"
 	if r.TLS != nil || s.opts.SecureCookies {
@@ -1349,6 +1382,13 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 			return e
 		}
 		if call.ID != callID || call.ID != grant.CallID || call.ConversationID != grant.ConversationID || claims.Video["room"] != call.Room {
+			return denied()
+		}
+		// T042: no main-room media while the guest's place is a breakout room.
+		if held, e := breakoutHoldsPrincipal(tx, grant.CompanyID, grant.CallID, grant.GuestID); e != nil || held {
+			if e != nil {
+				return e
+			}
 			return denied()
 		}
 		if fn != nil {

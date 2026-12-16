@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
+import { MeetingBreakouts } from './BreakoutManager';
 import { MeetingModerationPanel } from './MeetingModerationPanel';
 import {
   MEETING_REMINDER_CHOICES,
@@ -282,6 +283,7 @@ export function MeetingAgenda({
       {controlsFor && (
         <Modal open title={`People & controls · ${controlsFor.title ?? 'Meeting'}`} onClose={() => setControlsFor(null)}>
           <MeetingModerationPanel company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} userId={userId} />
+          <MeetingBreakouts company={company} meetingId={controlsFor.meetingId} occurrenceId={controlsFor.id} />
         </Modal>
       )}
     </div>

@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -180,11 +181,68 @@ type matrixFixture struct {
 	meeting, meetingOccurrence  string
 	absentMeeting               string // T039: its organizer can no longer host
 	meetingGuest                string
+	breakouts                   matrixBreakouts // T042
 	v2, v1                      *v2Client
 	afterSeq                    int64
 	blocked                     bool
 	transitioned                time.Time
 	latency                     map[string]time.Duration
+}
+
+// matrixToken signs claims again, for another provider identity when given.
+func matrixToken(t *testing.T, claims liveKitClaims, subject string) string {
+	t.Helper()
+	if subject != "" {
+		claims.Subject = subject
+	}
+	token, e := signCallToken(claims, testLiveKitSecret)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return token
+}
+
+// matrixBreakouts is the T042 meeting with open rooms the actor is in.
+type matrixBreakouts struct {
+	base, occurrence, room string
+	generation             int64
+	claims                 liveKitClaims
+}
+
+// openMatrixBreakouts gives the poster a third meeting with a running call,
+// the actor its co-host, and opens one breakout room with the actor in it.
+func (f *matrixFixture) openMatrixBreakouts() {
+	f.t.Helper()
+	root := "/api/companies/" + f.cid
+	m := financeOK(f.t, f.s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-breakouts", "title": "Matrix workshop", "kind": "one_time",
+		"timeZone": "UTC", "localStart": time.Now().UTC().Add(4 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "inviteeIds": []string{f.actor}}, f.posterC)
+	id := m["id"].(string)
+	x := &f.breakouts
+	x.occurrence = asList(m["occurrences"])[0].(map[string]any)["id"].(string)
+	x.base = root + "/meetings/" + id + "/occurrences/" + x.occurrence + "/breakouts"
+	financeOK(f.t, f.s, "POST", strings.TrimSuffix(x.base, "breakouts")+"moderation", map[string]any{"action": "promote_cohost", "targetKind": "member", "targetId": f.actor}, f.posterC)
+	// Its call starts hours early, so the row is written directly.
+	poster := f.owner
+	if f.target == f.dm {
+		poster = f.peer
+	}
+	call := CommunicationCall{ID: newID("call"), CompanyID: f.cid, ConversationID: f.target, CreatedBy: poster, RetryKey: "matrix-breakouts", Kind: "audio", Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString()}
+	if e := f.s.db.Create(&call).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	if e := f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", x.occurrence).Update("call_id", call.ID).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	financeOK(f.t, f.s, "POST", x.base, map[string]any{"expectedVersion": 0, "rooms": []map[string]any{{"name": "Matrix room", "people": []map[string]any{{"kind": "member", "id": f.actor}}}}}, f.posterC)
+	financeOK(f.t, f.s, "POST", x.base+"/open", map[string]any{"expectedVersion": 1}, f.posterC)
+	me := financeOK(f.t, f.s, "GET", x.base, nil, f.actorC)["me"].(map[string]any)
+	x.room, x.generation = me["roomId"].(string), num(me["generation"])
+	token := financeOK(f.t, f.s, "POST", x.base+"/token", map[string]any{"deviceId": f.device, "roomId": x.room, "generation": x.generation}, f.actorC)["token"].(string)
+	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	x.claims = claims
 }
 
 const matrixWord = "zirconledger"
@@ -290,6 +348,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	if e := s.db.Model(&ConnectMeeting{}).Where("id=?", f.absentMeeting).Update("organizer_id", gone).Error; e != nil {
 		t.Fatal(e)
 	}
+	f.openMatrixBreakouts()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -745,6 +804,45 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return statusVerdict(st, st == 200)
 	}},
+	// T042: breakout rooms are open in a third meeting; the actor is its
+	// co-host and in one of them. The state is read like the meeting.
+	{"breakout_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", f.breakouts.base, nil, f.actorC)
+		return statusVerdict(st, st == 200 && b["occurrenceId"] == f.breakouts.occurrence && b["state"] == "open")
+	}},
+	// T042: the co-host manages the rooms (cancelling a countdown that does
+	// not run changes nothing).
+	{"breakout_manage", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", f.breakouts.base+"/close", map[string]any{"generation": 1, "cancel": true}, f.actorC)
+		return statusVerdict(st, st == 200)
+	}},
+	// T042: the breakout grant issued before the transition, at its
+	// transport's authorization; for a deny the provider was told to remove it.
+	{"breakout_grant", func(f *matrixFixture) string {
+		e := f.s.withAuthorizedBreakoutGrant(f.t.Context(), f.breakouts.claims, f.cid, f.breakouts.room, false, nil)
+		if e == nil {
+			return probeAllow
+		}
+		var refused *apiError
+		if !errors.As(e, &refused) {
+			return "error " + e.Error()
+		}
+		if _, e := f.s.revokeBreakoutGrants(f.t.Context(), time.Now().UTC()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCallCleanup(f.t.Context()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, removed := f.lk.removedAt(f.breakouts.claims.Subject); !removed {
+			f.t.Errorf("breakout grant denied but never removed at the provider")
+		}
+		return statusVerdict(refused.Status, false)
+	}},
+	// T042: a new grant for the actor's breakout room.
+	{"breakout_token", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", f.breakouts.base+"/token", map[string]any{"deviceId": f.device, "roomId": f.breakouts.room, "generation": f.breakouts.generation}, f.actorC)
+		return statusVerdict(st, st == 200 && b["token"] != nil)
+	}},
 	// T039: a moderation notice for the actor reaches their v2 socket as a
 	// "moderation" frame only while they can read the meeting's room.
 	{"moderation_frame", func(f *matrixFixture) string {
@@ -846,6 +944,7 @@ var matrixSurfaces = []matrixSurface{
 // It must deny in every row, so everySurface leaves it out.
 var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) string {
 	root, other := "/api/companies/"+f.cid, "/api/companies/"+f.otherCID
+	breakouts := strings.TrimPrefix(f.breakouts.base, root)
 	moderation := "/meetings/" + f.meeting + "/occurrences/" + f.meetingOccurrence + "/moderation"
 	probes := []struct{ method, path string }{
 		// T039: the moderation surfaces under both company paths.
@@ -855,6 +954,23 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + moderation},
 		{"POST", other + moderation},
 		{"POST", other + "/meetings/" + f.meeting + "/organizer"},
+		// T042: the breakout surfaces under both company paths.
+		{"GET", root + breakouts},
+		{"POST", root + breakouts},
+		{"POST", root + breakouts + "/assign"},
+		{"POST", root + breakouts + "/open"},
+		{"POST", root + breakouts + "/move"},
+		{"POST", root + breakouts + "/announce"},
+		{"POST", root + breakouts + "/close"},
+		{"POST", root + breakouts + "/return"},
+		{"POST", root + breakouts + "/token"},
+		{"GET", other + "/breakouts/" + f.breakouts.room + "/transport/rtc?access_token=" + matrixToken(f.t, f.breakouts.claims, "eve")},
+		{"GET", other + "/breakouts/" + f.breakouts.room + "/transport/rtc?access_token=" + matrixToken(f.t, f.breakouts.claims, "")},
+		{"GET", other + breakouts},
+		{"POST", other + breakouts},
+		{"POST", other + breakouts + "/open"},
+		{"POST", other + breakouts + "/close"},
+		{"POST", other + breakouts + "/token"},
 		{"GET", root + "/conversations/" + f.target + "/messages"},
 		{"POST", root + "/conversations/" + f.target + "/join"},
 		{"POST", root + "/conversations/" + f.target + "/leave"},
@@ -863,7 +979,10 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + "/conversations/" + f.target + "/messages"},
 		{"POST", other + "/conversations/" + f.target + "/join"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve},
+	token := map[string]any{"deviceId": f.eveDevice, "roomId": f.breakouts.room, "generation": f.breakouts.generation}
+	bodies := map[string]any{"/breakouts": map[string]any{"expectedVersion": 2, "rooms": []map[string]any{{"name": "Eve"}}}, "/breakouts/open": map[string]any{"expectedVersion": 2}, "/breakouts/close": map[string]any{"generation": 1}, "/breakouts/token": token,
+		"/breakouts/move": map[string]any{"kind": "member", "id": f.actor, "roomId": "", "generation": f.breakouts.generation}, "/breakouts/announce": map[string]any{"generation": 1, "retryKey": "eve", "text": "Hello"},
+		"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve},
 		"/moderation": map[string]any{"action": "lock", "locked": true}, "/organizer": map[string]any{"userId": f.eve, "expectedVersion": 1}}
 	for _, p := range probes {
 		var body any = map[string]any{}
@@ -1166,6 +1285,15 @@ func TestRevocationMatrix(t *testing.T) {
 				// the co-host authority holds; a company admin whenever they
 				// may join the room's calls.
 				allowed["meeting_takeover"] = allowed["meeting_moderate"] || (role == "admin" && allowed["call_join"])
+				// T042: the state is read like the meeting and managed by a
+				// co-host; a breakout grant lives and dies with a main-call
+				// grant. A new one also needs the place the host gave: it
+				// ends with the room membership, and an archive empties the
+				// rooms in its commit.
+				allowed["breakout_read"] = allowed["meeting_read"]
+				allowed["breakout_manage"] = allowed["meeting_moderate"]
+				allowed["breakout_grant"] = allowed["call_grant"]
+				allowed["breakout_token"] = allowed["call_join"] && !matrixNewMembership[transition.name] && transition.name != "unarchive"
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

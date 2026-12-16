@@ -7,14 +7,14 @@ import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
-import type { CallConnection, CallSummary } from './CallRoom';
+import type { CallSummary } from './CallRoom';
+import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
-import { registerWebDevice } from './webDevice';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
-const CallRoom = lazy(() => import('./CallRoom'));
+const CallRoom = lazy(() => import('./MeetingCallRoom'));
 
 interface Invitation extends CallSummary {
   conversationId: string;
@@ -55,7 +55,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ callId: string; message: string }>();
   const [announcement, setAnnouncement] = useState('');
-  const [connection, setConnection] = useState<{ value: CallConnection; name: string }>();
+  const [connection, setConnection] = useState<{ value: PlacedConnection; name: string }>();
   const inCall = useWebCallActive();
   const handled = useRef(new Set<string>());
   const acting = useRef(false);
@@ -184,6 +184,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     return startRingtone();
   }, [ringingId]);
 
+  const request: CompanyRequest = (path, body, method = 'GET') => communicationRequest(company, path, { method, body });
+
   function settle(invitation: Invitation, message: string) {
     handled.current.add(invitation.id);
     setInvitations((current) => current.filter((call) => call.id !== invitation.id));
@@ -197,12 +199,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     setFailure(undefined);
     try {
       if (answer) {
-        const deviceId = await registerWebDevice(userId);
-        const value = await communicationRequest<CallConnection>(
-          company,
-          `/calls/${encodeURIComponent(invitation.id)}/token`,
-          { method: 'POST', body: { deviceId } },
-        );
+        const value = await joinCall(request, userId, invitation.id, () => alive.current);
         if (!alive.current) return;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
@@ -240,6 +237,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
         <Suspense fallback={<p className="sr-only">Connecting to the call…</p>}>
           <CallRoom
             connection={connection.value}
+            request={request}
+            company={company}
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}

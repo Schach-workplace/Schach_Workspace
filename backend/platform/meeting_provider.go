@@ -209,6 +209,10 @@ type liveKitParticipantProvider struct{ s *Server }
 var liveKitSources = map[string]string{"microphone": "MICROPHONE", "camera": "CAMERA", "screen_share": "SCREEN_SHARE", "screen_share_audio": "SCREEN_SHARE_AUDIO"}
 
 func (p liveKitParticipantProvider) room(ctx context.Context, callID string) (string, error) {
+	// T042: an operation on someone in a breakout room names that room.
+	if room, e := breakoutMediaRoom(p.s.db.WithContext(ctx), callID); e != nil || room != "" {
+		return room, e
+	}
 	var call CommunicationCall
 	if e := p.s.db.WithContext(ctx).Select("id", "room").First(&call, "id=?", callID).Error; e != nil {
 		return "", e

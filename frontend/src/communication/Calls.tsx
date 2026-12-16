@@ -3,8 +3,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
-import CallRoom, { type CallConnection, type CallSummary } from './CallRoom';
-import { registerWebDevice, useSignedInUserId } from './webDevice';
+import { type CallSummary } from './CallRoom';
+import MeetingCallRoom from './MeetingCallRoom';
+import { joinCall, type PlacedConnection } from './joinCall';
+import { useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
   browserPreflightMessage,
@@ -80,6 +82,7 @@ function CallHistory({
 
 export default function Calls({
   conversation,
+  company,
   name = 'Conversation',
   revision = 0,
   command,
@@ -88,6 +91,8 @@ export default function Calls({
   capabilities,
 }: {
   conversation: string;
+  /** For realtime breakout frames (T042); without it the call polls. */
+  company?: string;
   name?: string;
   revision?: number;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
@@ -114,7 +119,7 @@ export default function Calls({
     // Unknown readiness never blocks; the server endpoints stay fail-closed.
     return !featureUnavailableMessage(await onRecheck(), 'calls');
   }
-  const [connection, setConnection] = useState<CallConnection | null>(null);
+  const [connection, setConnection] = useState<PlacedConnection | null>(null);
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -154,11 +159,7 @@ export default function Calls({
   async function join(id: string) {
     if (browserBlocked) throw new Error(browserBlocked);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
-    const deviceId = await registerWebDevice(userId);
-    if (!alive.current) return;
-    const result = await command<CallConnection>(`/calls/${id}/token`, {
-      deviceId,
-    });
+    const result = await joinCall(command, userId, id, () => alive.current);
     if (alive.current) setConnection(result);
   }
   async function joinAdmitted(id: string) {
@@ -192,9 +193,11 @@ export default function Calls({
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
-        <CallRoom
+        <MeetingCallRoom
           key={connection.call.id}
           connection={connection}
+          request={command}
+          company={company}
           name={name}
           userId={userId}
           onClose={() => leave(connection.call.id)}
