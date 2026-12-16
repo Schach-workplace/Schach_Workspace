@@ -4,7 +4,6 @@
 // keeps natively ringing calls in step with the server while the app runs.
 import { useEffect, useRef } from "react";
 import { client } from "../client";
-import { nativePrejoin } from "../callPrejoin";
 import { answerNativeCall, supportsNativeCalls } from "../CallRuntime";
 import { useWorkspace } from "../Workspace";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
@@ -46,7 +45,8 @@ function Host() {
         request: (path, method, body) => client.request(path, method, body),
         userId,
         deviceId: ws.device,
-        prejoin: (kind) => nativePrejoin(kind),
+        // Loaded on demand: Expo Go and startup never evaluate the media modules.
+        prejoin: async (kind) => (await import("../callPrejoin")).nativePrejoin(kind),
         connect: (company, device, id, kind) => answerNativeCall(company, device, id, kind === "video" ? "video" : "audio"),
         setCall: (connection) => latest.current.setCall(connection as never),
       };

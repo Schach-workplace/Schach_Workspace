@@ -73,8 +73,13 @@ export const NATIVE_CALL_PENDING_EVENT = "SchachNativeCallPending";
 
 /** The native module on Android builds that include it, else undefined. */
 export function nativeCalls(): SchachNativeCallsModule | undefined {
-  if (Platform.OS !== "android") return undefined;
-  return (NativeModules as { SchachNativeCalls?: SchachNativeCallsModule }).SchachNativeCalls;
+  try {
+    if (Platform.OS !== "android") return undefined;
+    return (NativeModules as { SchachNativeCalls?: SchachNativeCallsModule } | undefined)?.SchachNativeCalls;
+  } catch {
+    // A host without NativeModules (tests, a partial react-native mock).
+    return undefined;
+  }
 }
 
 let emitter: NativeEventEmitter | undefined;
