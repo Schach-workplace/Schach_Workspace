@@ -1028,3 +1028,131 @@ func TestOnlineIndexesReportBusyRunnersAndResume(t *testing.T) {
 	}
 	valid()
 }
+
+// T020 integration: search follows resolveRoomWindow in SQL (bans,
+// from_join, leaving a full public channel, rejoin floors), so pages are
+// full and nothing a room would not show reaches hits, snippets or cursors.
+func TestSearchFollowsT020RoomRules(t *testing.T) {
+	f := newMembershipFixture(t)
+	s := f.s
+	words := func(c *http.Cookie, params url.Values) []string {
+		t.Helper()
+		st, b := searchV2(t, s, c, f.cid, "messages", params)
+		if st != 200 {
+			t.Fatalf("search %v: %d %v", params, st, b)
+		}
+		return searchHitIDs(t, b, "results")
+	}
+	q := func(extra ...string) url.Values {
+		v := url.Values{"q": {"kestrel"}}
+		for i := 0; i+1 < len(extra); i += 2 {
+			v.Set(extra[i], extra[i+1])
+		}
+		return v
+	}
+	roomListed := func(c *http.Cookie, title, room string) (bool, bool) {
+		t.Helper()
+		st, b := searchV2(t, s, c, f.cid, "rooms", url.Values{"q": {title}})
+		if st != 200 {
+			t.Fatalf("room search %d %v", st, b)
+		}
+		for _, raw := range asList(b["rooms"]) {
+			if hit := raw.(map[string]any); hit["id"] == room {
+				return true, hit["joined"] == true
+			}
+		}
+		return false, false
+	}
+
+	// A full public channel: Carol is banned, Bob joins and leaves.
+	square := f.room(map[string]any{"title": "Kestrel square", "kind": "channel", "public": true, "historyVisibility": historyFull, "participantIds": []string{f.owner}})
+	open := f.post(f.ownerC, square, "kestrel open")
+	financeOK(t, s, "POST", f.root()+"/conversations/"+square+"/join", map[string]any{}, f.bobC)
+	financeOK(t, s, "POST", f.root()+"/conversations/"+square+"/leave", map[string]any{}, f.bobC)
+	// A full public channel Carol may read, with older matches only.
+	plaza := f.room(map[string]any{"title": "Kestrel plaza", "kind": "channel", "public": true, "historyVisibility": historyFull, "participantIds": []string{f.owner}})
+	older := []string{f.post(f.ownerC, plaza, "kestrel plaza one"), f.post(f.ownerC, plaza, "kestrel plaza two")}
+	// Newer matches in the channel Carol is then banned from.
+	for i := 0; i < 3; i++ {
+		f.post(f.ownerC, square, fmt.Sprintf("kestrel square %d", i))
+	}
+	financeOK(t, s, "POST", f.root()+"/conversations/"+square+"/bans", map[string]any{"userId": f.carol, "reason": "test"}, f.ownerC)
+
+	// Banned: nothing from the room, the page is full of visible rows (the
+	// limit counts only rows Carol may read), no further cursor.
+	st, b := searchV2(t, s, f.carolC, f.cid, "messages", q("limit", "2"))
+	if st != 200 || !sameIDs(searchHitIDs(t, b, "results"), older) || b["nextCursor"] != nil {
+		t.Fatalf("banned reader: %d %v, want %v and no cursor", st, b, older)
+	}
+	for _, raw := range asList(b["rooms"]) {
+		if raw.(map[string]any)["id"] == square {
+			t.Fatal("banned room in the rooms of a page")
+		}
+	}
+	// The room filter answers what the room read answers: T020's 403.
+	st, _, w := req(t, s, "GET", f.root()+"/connect/v2/search/messages?"+q("room", square).Encode(), nil, f.carolC)
+	if st != 403 || !strings.Contains(w.Body.String(), "room_banned") {
+		t.Fatalf("banned room filter: %d %s", st, w.Body.String())
+	}
+	if rst, _, rw := req(t, s, "GET", f.root()+"/conversations/"+square+"/messages", nil, f.carolC); rst != st || !strings.Contains(rw.Body.String(), "room_banned") {
+		t.Fatalf("room read %d, room filter %d", rst, st)
+	}
+	if listed, _ := roomListed(f.carolC, "Kestrel square", square); listed {
+		t.Fatal("room search lists a channel the caller is banned from")
+	}
+	if listed, _ := roomListed(f.carolC, "Kestrel plaza", plaza); !listed {
+		t.Fatal("room search hides a readable public channel")
+	}
+	// People search is company-wide; a room ban does not change it.
+	var ownerName string
+	s.db.Model(&User{}).Select("name").Where("id = ?", f.owner).Scan(&ownerName)
+	if st, b := searchV2(t, s, f.carolC, f.cid, "people", url.Values{"q": {ownerName}}); st != 200 || !containsString(searchHitIDs(t, b, "people"), f.owner) {
+		t.Fatalf("people search for a banned reader: %d %v", st, b)
+	}
+
+	// Left a full public channel: reads the whole history (T020: unfollow
+	// keeps the read policy); the room hit says not joined.
+	got := words(f.bobC, q("room", square))
+	if len(got) != 4 || !containsString(got, open) {
+		t.Fatalf("left reader of a full channel: %v", got)
+	}
+	if listed, joined := roomListed(f.bobC, "Kestrel square", square); !listed || joined {
+		t.Fatalf("left reader: listed %v joined %v", listed, joined)
+	}
+
+	// A from_join channel: a non-member reads nothing (preview), the room is
+	// discoverable and joinable; members read from their floor; a rejoin
+	// starts a new floor.
+	hall := f.room(map[string]any{"title": "Kestrel hall", "kind": "channel", "public": true, "historyVisibility": historyFromJoin, "participantIds": []string{f.owner}})
+	f.post(f.ownerC, hall, "kestrel before")
+	if got := words(f.bobC, q("room", hall)); len(got) != 0 {
+		t.Fatalf("from_join non-member reads %v", got)
+	}
+	if listed, joined := roomListed(f.bobC, "Kestrel hall", hall); !listed || joined {
+		t.Fatalf("from_join preview: listed %v joined %v", listed, joined)
+	}
+	financeOK(t, s, "POST", f.root()+"/conversations/"+hall+"/join", map[string]any{}, f.bobC)
+	during := f.post(f.ownerC, hall, "kestrel during")
+	if got := words(f.bobC, q("room", hall)); !sameIDs(got, []string{during}) {
+		t.Fatalf("from_join member: %v, want %v", got, during)
+	}
+	financeOK(t, s, "POST", f.root()+"/conversations/"+hall+"/leave", map[string]any{}, f.bobC)
+	if got := words(f.bobC, q()); containsString(got, during) {
+		t.Fatalf("from_join leaver still finds %v", got)
+	}
+	financeOK(t, s, "POST", f.root()+"/conversations/"+hall+"/join", map[string]any{}, f.bobC)
+	after := f.post(f.ownerC, hall, "kestrel after")
+	if got := words(f.bobC, q("room", hall)); !sameIDs(got, []string{after}) {
+		t.Fatalf("from_join rejoin floor: %v, want %v", got, after)
+	}
+	if _, joined := roomListed(f.bobC, "Kestrel hall", hall); !joined {
+		t.Fatal("rejoined member not marked joined")
+	}
+	// The legacy endpoint follows the same rules.
+	_, legacy, _ := req(t, s, "GET", f.root()+"/communication/search?q=kestrel", nil, f.carolC)
+	for _, raw := range asList(legacy["messages"]) {
+		if raw.(map[string]any)["conversationId"] == square {
+			t.Fatal("legacy search: banned room")
+		}
+	}
+}

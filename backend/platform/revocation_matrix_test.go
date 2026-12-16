@@ -852,6 +852,11 @@ var matrixTransitions = []matrixTransition{
 	// Rejoining a from_join channel starts a new floor (T002.01).
 	{"from_join_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave(); f.join() },
 		allowing("push", "rest_write", "call_join", "receipts")},
+	// T023 x T020: leaving a from_join channel leaves a preview-only
+	// non-member, who reads (and finds) nothing; the channel stays
+	// discoverable and joinable (publicVisibleSQL), like in the room list.
+	{"from_join_leave", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave() },
+		allowing("room_search")},
 	{"dm_none", true, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// Blocking keeps the DM readable but ends posting and calling, from
 	// either side (T002.04 addendum: a blocked DM also shows no seen-by).
@@ -904,9 +909,11 @@ func TestRevocationMatrix(t *testing.T) {
 				// search must agree with the legacy search in every row, and
 				// a private room is discoverable exactly while the actor is a
 				// current member under a valid session, which is when its
-				// own receipts are accepted.
+				// own receipts are accepted. A row may also list room_search
+				// itself: a public channel stays discoverable to a non-banned
+				// non-member who reads nothing (from_join, T020).
 				allowed["search_v2"] = allowed["search"]
-				allowed["room_search"] = allowed["receipts"]
+				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

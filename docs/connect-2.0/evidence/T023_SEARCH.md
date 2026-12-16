@@ -35,16 +35,26 @@ No event kind, frame or required field was added or removed. Older mobile builds
 
 Search never shows anything that the room read rule (`conversationAccess`) would not show at that moment:
 
-- **Rooms.** A public channel is readable by every active company member. Any other room (private channel, group, DM) is readable only by its active members, from their history floor (`history_from_sequence`) on. A member who left, or who was removed, sees nothing from that room.
+- **Rooms (T020, `resolveRoomWindow`).** In SQL, search uses T020's shared helpers; it does not copy their SQL. The visibility predicate is `publicFullReadSQL(c, user) OR (active membership AND m.sequence >= history_from_sequence)`, the same form as the bookmarks and inbox reads.
+  - A full-history public channel is readable by every active company member it has not banned, whether or not they joined. That includes a member who left or was removed, because unfollowing keeps the read policy.
+  - A `from_join` public channel is readable only by active members, from their join floor. A rejoin starts a new floor. A non-member, including one who left, reads nothing: preview only.
+  - Any other room (private channel, group, DM) is readable only by its active members, from their history floor on. A member who left, or who was removed, sees nothing from that room.
+  - A ban ends the membership and excludes the public channel.
+  - All of this applies before ORDER BY and LIMIT, so pages are full of visible rows.
 - **Messages.** Removed and purged messages are never candidates (`NOT removed AND NOT content_purged`). Only the current revision is indexed: an edit rewrites `search_text` in the same statement, so the old words stop matching at commit and old text never reaches a snippet.
 - **Tenants.** Every statement is bound to the company of the read boundary. Another tenant's IDs return 404 or nothing, never data.
 - **Projection.** A hit carries exactly what the timeline would show to that reader: the reply link and `hasFile` come from `projectMessages`.
-- **Discovery.** Room discovery lists the rooms the caller is an active member of, plus public channels that are not archived. A private room never appears to a non-member, not even by title. A DM or group matched by a participant's name matches only active participants, so a former member's name no longer finds the room. People search lists active, non-suspended members of the caller's company only.
+- **Discovery.** Room discovery lists the rooms the caller is an active member of, plus public channels that are not archived and that the caller is not banned from (`publicVisibleSQL`; `from_join` channels included, because they can be joined). `joined` comes from the room scope. A private room never appears to a non-member, not even by title. A DM or group matched by a participant's name matches only active participants, so a former member's name no longer finds the room. People search lists active, non-suspended members of the caller's company only.
 - **Counts.** There are no totals. `nextCursor` exists only when a further *visible* row exists: the SQL reads `LIMIT n+1` after the visibility predicate. Hidden rows cannot show up in counts or cursors.
-- **A room filter.** It is authorized like a room read. A room the caller cannot read returns the same 404 as an unknown room, never an empty page.
+- **A room filter.** It is authorized like a room read and gives the room read's answer:
+  - a room that is hidden from the caller returns the same 404 as an unknown room, never an empty page;
+  - a public channel the caller is banned from returns T020's 403 `room_banned`. Its existence is company-visible, and T020.04 tells the banned person why;
+  - a `from_join` channel the caller has not joined returns 200 with no results, which is the preview.
+  
+  People search is company-wide and is not affected by room bans.
 - **Defense in depth.** After the SQL, each page is re-authorized room by room through `conversationAccess` itself, so a rule added there later also filters search.
 
-`from_join` history visibility belongs to T020. Search follows whatever `conversationAccess` returns, so it inherits that rule when T020 lands.
+**Integration with T020.** The SQL predicates above use T020's helpers. The per-page re-authorization through `conversationAccess`, which applies `resolveRoomWindow`, drops a row that turned unreadable between the SQL and the check, whether it is now hidden (404) or banned (`room_banned`), without failing the request.
 
 ## Cursor model
 
@@ -323,7 +333,7 @@ Measured on the loaded 1M table (tmpfs, `fsync=off`):
 
 At 40k messages (final run): migration 76 up took 2 ms, the online build 0.9 s, and the backfill ran at 6,423 rows/s.
 
-**Merge order.** Migration 76 follows T025's 74 and T020's 75. Until T020's 75 is merged first, the versions have a gap, and `TestNativeVersionedUpgradeRunner` (contiguous versions) fails on this branch alone.
+**Merge order.** Migration 76 follows T025's 74 and T020's 75. On the integration branch `c2/t023-integrate`, versions 70–76 are contiguous, and `TestNativeVersionedUpgradeRunner` passes on PostgreSQL.
 
 ## Tests
 
@@ -350,7 +360,8 @@ At 40k messages (final run): migration 76 up took 2 ms, the online build 0.9 s, 
 | `TestSearchBackfillNeverWritesWordsOfAPreviousBody` (PostgreSQL) | An older binary's body edit is issued between a batch's read and its write. It waits for the batch's row lock (the test asserts it has not finished after 300 ms). Afterwards the vector matches the new body and not the old one, and search without the body fallback finds only the new words. The next pass writes the new body's words. |
 | `TestSearchBackfillConcurrentRunnersShareTheWork` (PostgreSQL) | Two runners (two `Server`s on one database, with a 20 ms pause inside each batch) fill all NULL rows at once. Both do work, the rows written add up to exactly the NULL rows (none written twice), none is left, and both reach `searchIndexed`. |
 | `TestOnlineIndexesReportBusyRunnersAndResume` (PostgreSQL) | While another session holds the build lock, `ApplyOnline` returns `ErrOnlineIndexBusy` and builds nothing, and a bounded `ApplyOnlineWait` gives up with the same status. Released during a wait, it builds every index. A build cut short by its context, while an open writer holds up `CREATE INDEX CONCURRENTLY`, reports an error and does not keep the lock past its session. The next run either finds the index completed server-side or drops the invalid index and rebuilds it, and all indexes end up valid. |
-| `TestRevocationMatrix` (T018) | Extended with `search_v2`, which equals the legacy `search` verdict in every row, and `room_search`, which equals the `receipts` verdict. |
+| `TestRevocationMatrix` (T018) | Extended with `search_v2`, which equals the legacy `search` verdict in every row, and `room_search`, which equals the `receipts` verdict unless a row lists it itself. After the T020 merge it covers `public_ban`, `public_unban`, `public_leave`, `public_rejoin`, `from_join_rejoin` and the new `from_join_leave`. In `from_join_leave`, a preview-only non-member reads and finds nothing, but the channel stays discoverable. |
+| `TestSearchFollowsT020RoomRules` | Covers T020's room rules end to end.<br>**Banned reader.** With `limit=2` the page is full of visible older rows, even with 3 newer matches in the banned room, and has no cursor. The banned room is not among the page's rooms. The room filter answers 403 `room_banned`, the same as the room read. Room search hides the banned channel and still lists a readable one. People search still works.<br>**Left full public channel.** The reader still finds every message, and the room hit says not joined.<br>**`from_join` channel.** A non-member finds nothing but sees the room as joinable. A member finds only messages after the join. A leaver finds nothing. A rejoin finds only messages after the new floor.<br>**Legacy endpoint.** It follows the same rules. |
 | `TestCrossTenantIDsAreDeniedOnEverySurface` (T018) | v2 message, room and people searches under tenant B find nothing of A. A's v2 paths answer 404 to B. A room filter of A's room answers 404. |
 | `TestSearchSLOOnPostgres` | The SLO run above. It is opt-in: `CONNECT_SEARCH_SLO=1` plus PostgreSQL. |
 

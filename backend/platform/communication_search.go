@@ -27,9 +27,12 @@ import (
 // Authority. Every request passes the fail-closed read boundary
 // (withCommunicationRead: session, company membership, user state) and reads
 // one snapshot. Visibility is applied in SQL before ordering and LIMIT
-// (scope first), with the rule of conversationAccess: a public channel is
-// readable by every active company member; any other room only by its active
-// members, from their history floor (HistoryFromSequence) on. Removed and
+// (scope first), with the rule of conversationAccess (T020 resolveRoomWindow,
+// through the shared publicFullReadSQL / publicVisibleSQL): a full-history
+// public channel is readable by every active company member it has not
+// banned, whether or not they joined or left; a from_join public channel and
+// any other room only by active members, from their history floor
+// (HistoryFromSequence) on. Removed and
 // purged messages are never candidates, and only the current revision is
 // indexed (search_text is rewritten with every edit). Each page is then
 // re-authorized room by room through conversationAccess itself, so a rule
@@ -355,8 +358,11 @@ func (m searchRow) message() Message {
 func findMessages(tx *gorm.DB, backend searchBackend, a *conversationScope, in messageSearch, after *searchPosition) ([]Message, *searchPosition, map[string]*conversationScope, error) {
 	scopes := map[string]*conversationScope{}
 	if in.Room != "" {
-		// A room filter is authorized like a room read: 404 for a room the
-		// caller cannot read, whatever the reason.
+		// A room filter is authorized like a room read and answers what the
+		// room read answers: 404 for a room that is unknown or hidden from the
+		// caller (the same answer either way), and T020's 403 room_banned for
+		// a public channel the caller is banned from (its existence is
+		// company-visible; T020.04 tells the banned person why).
 		scope, e := conversationAccess(tx, a.UserID, a.CompanyID, in.Room)
 		if e != nil {
 			return nil, nil, nil, e
@@ -388,7 +394,9 @@ func findMessages(tx *gorm.DB, backend searchBackend, a *conversationScope, in m
 		if !seen {
 			s, e := conversationAccess(tx, a.UserID, a.CompanyID, m.ConversationID)
 			var api *apiError
-			if e != nil && !(errors.As(e, &api) && api.Status == 404) {
+			// Not readable now (hidden, or a ban since the snapshot's SQL):
+			// the row is dropped, the request does not fail.
+			if e != nil && !(errors.As(e, &api) && (api.Status == 404 || api.Code == "room_banned")) {
 				return nil, nil, nil, e
 			}
 			scope = s
@@ -436,7 +444,10 @@ func messageSearchStatement(tx *gorm.DB, backend searchBackend, a *conversationS
 		Joins("JOIN conversations c ON c.company_id = m.company_id AND c.id = m.conversation_id").
 		Joins("LEFT JOIN conversation_members cm ON cm.company_id = m.company_id AND cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.active = ?", a.UserID, true).
 		Where("m.company_id = ? AND NOT m.removed AND NOT m.content_purged", a.CompanyID).
-		Where("(c.public = ? OR (cm.user_id IS NOT NULL AND m.sequence >= cm.history_from_sequence))", true)
+		// T020: a full-history public channel the caller is not banned from
+		// (publicFullReadSQL), or an active membership from its history floor
+		// (a ban ends the membership); nothing for a from_join non-member.
+		Where("("+publicFullReadSQL("c", "?")+" OR (cm.user_id IS NOT NULL AND m.sequence >= cm.history_from_sequence))", true, a.UserID)
 	if len(in.Terms) > 0 {
 		q = backend.matchWords(q, in.Terms)
 	}
@@ -527,15 +538,8 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 			hits = append(hits, messageSearchHit{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Sequence: m.Sequence, Revision: m.Revision, Body: m.Body, Format: m.Format, MentionIDs: m.MentionIDs, MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, HasFile: m.shownMedia > 0, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt})
 			if !listed[m.ConversationID] {
 				listed[m.ConversationID] = true
-				c := scopes[m.ConversationID].Conversation
-				// A non-public room is only visible to its members.
-				joined := !c.Public
-				if c.Public {
-					if joined, e = isActiveRoomMember(tx, a, c.ID); e != nil {
-						return e
-					}
-				}
-				rooms = append(rooms, roomHit(c, joined))
+				scope := scopes[m.ConversationID]
+				rooms = append(rooms, roomHit(scope.Conversation, scope.Joined))
 			}
 		}
 		if more != nil {
@@ -554,15 +558,6 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 		out["nextCursor"] = next
 	}
 	return respond(w, 200, out)
-}
-
-// isActiveRoomMember reports whether the caller is an active member (a
-// public channel is readable without membership). A lookup error fails the
-// request.
-func isActiveRoomMember(tx *gorm.DB, a *conversationScope, room string) (bool, error) {
-	var n int64
-	e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ? AND active = ?", a.CompanyID, room, a.UserID, true).Count(&n).Error
-	return n > 0, e
 }
 
 func roomHit(c Conversation, joined bool) searchRoomHit {
@@ -646,7 +641,10 @@ func (s *Server) searchRoomsV2(w http.ResponseWriter, r *http.Request) error {
 		}
 		q := tx.Table("conversations AS c").Select("c.*, (cm.user_id IS NOT NULL) AS joined, lower(c.title) AS sort_key").
 			Joins("LEFT JOIN conversation_members cm ON cm.company_id = c.company_id AND cm.conversation_id = c.id AND cm.user_id = ? AND cm.active = ?", a.UserID, true).
-			Where("c.company_id = ? AND (cm.user_id IS NOT NULL OR (c.public = ? AND c.kind = ? AND c.archived = ?))", a.CompanyID, true, "channel", false)
+			// T020: public channels are discoverable unless the caller is
+			// banned from them (publicVisibleSQL; from_join included, it can
+			// be joined).
+			Where("c.company_id = ? AND (cm.user_id IS NOT NULL OR ("+publicVisibleSQL("c", "?")+" AND c.kind = ? AND c.archived = ?))", a.CompanyID, true, a.UserID, "channel", false)
 		if len(terms) > 0 {
 			// Every word must appear in the title or topic, or (for a direct
 			// message or group) in the name of another current participant.
