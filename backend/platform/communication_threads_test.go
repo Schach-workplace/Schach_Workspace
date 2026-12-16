@@ -5,6 +5,9 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 // T022: threads, forum and follow.
@@ -108,7 +111,7 @@ func (f *membershipFixture) followers(room, root string) []string {
 	return out
 }
 
-func sameIDs(got []string, want ...string) bool {
+func threadSameIDs(got []string, want ...string) bool {
 	if len(got) != len(want) {
 		return false
 	}
@@ -147,7 +150,7 @@ func TestForumTopicWithManyRepliesFollowAndFilters(t *testing.T) {
 	quiet := f.post(f.carolC, forum, "topic-2")
 	// Every top-level message of a forum is a topic, replies or not.
 	_, rows, _ := f.threads(f.ownerC, forum, "")
-	if !sameIDs(threadIDs(rows), topic, quiet) {
+	if !threadSameIDs(threadIDs(rows), topic, quiet) {
 		t.Fatalf("forum topics %v", threadIDs(rows))
 	}
 	if st, tagged := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1, "tags": []string{"bug"}}); st != 200 || fmt.Sprint(tagged["tags"]) != "[bug]" {
@@ -216,15 +219,15 @@ func TestForumTopicWithManyRepliesFollowAndFilters(t *testing.T) {
 	}
 	// Following filter, tag filter and resolved filter.
 	_, mine, _ := f.threads(f.bobC, forum, "?filter=following")
-	if !sameIDs(threadIDs(mine), topic) {
+	if !threadSameIDs(threadIDs(mine), topic) {
 		t.Fatalf("bob follows his topic: %v", threadIDs(mine))
 	}
 	_, mine, _ = f.threads(f.carolC, forum, "?filter=following")
-	if !sameIDs(threadIDs(mine), quiet) {
+	if !threadSameIDs(threadIDs(mine), quiet) {
 		t.Fatalf("carol follows her topic only after unfollowing: %v", threadIDs(mine))
 	}
 	_, tagged, _ := f.threads(f.carolC, forum, "?tag=bug")
-	if !sameIDs(threadIDs(tagged), topic) {
+	if !threadSameIDs(threadIDs(tagged), topic) {
 		t.Fatalf("tag filter %v", threadIDs(tagged))
 	}
 	if st, s := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 2, "resolved": true}); st != 200 || s["resolved"] != true || s["resolvedBy"] != f.bo {
@@ -232,7 +235,7 @@ func TestForumTopicWithManyRepliesFollowAndFilters(t *testing.T) {
 	}
 	_, open, _ := f.threads(f.carolC, forum, "?resolved=false")
 	_, done, _ := f.threads(f.carolC, forum, "?resolved=true&tag=bug")
-	if !sameIDs(threadIDs(open), quiet) || !sameIDs(threadIDs(done), topic) {
+	if !threadSameIDs(threadIDs(open), quiet) || !threadSameIDs(threadIDs(done), topic) {
 		t.Fatalf("resolved filter open=%v done=%v", threadIDs(open), threadIDs(done))
 	}
 	// Newest activity first: the topic with replies is ahead of the quiet one.
@@ -290,7 +293,7 @@ func TestThreadFollowPredicate(t *testing.T) {
 	if !f.follows(room, root, f.owner) || !f.follows(room, root, f.bo) || !f.follows(room, root, f.carol) || f.follows(room, root, f.founder) {
 		t.Fatal("implicit followers", f.followers(room, root))
 	}
-	if got := f.followers(room, root); !sameIDs(got, f.owner, f.bo, f.carol) {
+	if got := f.followers(room, root); !threadSameIDs(got, f.owner, f.bo, f.carol) {
 		t.Fatal("threadFollowers", got)
 	}
 	// Carol unfollows; a later mention does not override it.
@@ -331,7 +334,7 @@ func TestThreadFollowPredicate(t *testing.T) {
 	}
 	// Removal from the room: no longer a follower, everything is not_found.
 	f.setMember(room, f.bo, "member", false)
-	if f.follows(room, root, f.bo) || sameIDs(f.followers(room, root), f.owner, f.bo, f.carol, f.founder) {
+	if f.follows(room, root, f.bo) || threadSameIDs(f.followers(room, root), f.owner, f.bo, f.carol, f.founder) {
 		t.Fatal("removed member still follows", f.followers(room, root))
 	}
 	if st, _ := f.thread(f.bobC, room, root); st != 404 {
@@ -524,7 +527,7 @@ func TestThreadFollowNeedsRoomDelivery(t *testing.T) {
 	if _, rows, _ := f.threads(f.bobC, room, "?filter=following"); len(rows) != 0 {
 		t.Fatal("left reader following list", threadIDs(rows))
 	}
-	if _, rows, _ := f.threads(f.bobC, room, ""); !sameIDs(threadIDs(rows), root) {
+	if _, rows, _ := f.threads(f.bobC, room, ""); !threadSameIDs(threadIDs(rows), root) {
 		t.Fatal("left reader still reads the thread list", threadIDs(rows))
 	}
 	// Carol never joined a from_join channel: preview only.
@@ -573,7 +576,7 @@ func TestThreadBackfillOnMigrate(t *testing.T) {
 	f.mustReply(f.bobC, room, root, "r1", f.carol)
 	f.mustReply(f.bobC, room, root, "r2")
 	if f.s.db.Dialector.Name() != "sqlite" {
-		t.Skip("PostgreSQL databases are backfilled by migration 78")
+		t.Skip("PostgreSQL databases are backfilled online (TestThreadBackfillDerivesThenWritesRows)")
 	}
 	for _, table := range []string{"communication_thread_follows", "communication_thread_tags", "communication_threads"} {
 		if e := f.s.db.Migrator().DropTable(table); e != nil {
@@ -586,7 +589,187 @@ func TestThreadBackfillOnMigrate(t *testing.T) {
 	if _, s := f.thread(f.ownerC, room, root); s["replyCount"] != float64(2) {
 		t.Fatal("backfilled count", s)
 	}
-	if !sameIDs(f.followers(room, root), f.owner, f.bo, f.carol) {
+	if !threadSameIDs(f.followers(room, root), f.owner, f.bo, f.carol) {
 		t.Fatal("backfilled followers", f.followers(room, root))
+	}
+}
+
+func (f *membershipFixture) remove(c *http.Cookie, room, id string) {
+	f.t.Helper()
+	var m Message
+	if e := f.s.db.First(&m, "company_id = ? AND id = ?", f.cid, id).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room+"/messages/"+id, map[string]any{"expectedRevision": m.Revision, "removed": true}, c)
+}
+
+// Fix round 1: threads written before migration 78 have no rows until the
+// online backfill writes them. Meanwhile summary, follow and unread are
+// derived from the messages (the same facts), the list answers
+// complete=false; the backfill then writes the rows the live path would
+// (removed replies do not count) and marks completion.
+func TestThreadBackfillDerivesThenWritesRows(t *testing.T) {
+	f := newMembershipFixture(t)
+	ctx := t.Context()
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo, f.carol, f.founder}})
+	root := f.post(f.ownerC, room, "root")
+	f.mustReply(f.bobC, room, root, "r1", f.carol)
+	f.remove(f.founderC, room, f.mustReply(f.founderC, room, root, "gone"))
+	last := f.mustReply(f.bobC, room, root, "r3")
+	lonely := f.post(f.ownerC, room, "lonely")
+	f.remove(f.bobC, room, f.mustReply(f.bobC, room, lonely, "lonely-gone"))
+	type view struct {
+		count, lastSeq, unread any
+		followers               []string
+	}
+	snapshot := func() view {
+		_, s := f.thread(f.carolC, room, root)
+		return view{s["replyCount"], s["lastReplySequence"], s["unread"], f.followers(room, root)}
+	}
+	live := snapshot()
+	if live.count != float64(2) || live.unread != float64(2) || !threadSameIDs(live.followers, f.owner, f.bo, f.carol) {
+		t.Fatalf("live thread %+v", live)
+	}
+	// Simulate a database migrated from before T022.
+	for _, table := range []string{"communication_thread_follows", "communication_thread_tags", "communication_threads", "communication_thread_backfill"} {
+		if e := f.s.db.Exec("DELETE FROM " + table).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.s.threadsDone.Store(false)
+	if got := snapshot(); fmt.Sprint(got) != fmt.Sprint(live) {
+		t.Fatalf("derived %+v, live %+v", got, live)
+	}
+	if f.follows(room, lonely, f.owner) || f.follows(room, root, f.founder) {
+		t.Fatal("a removed reply made a thread or a follower")
+	}
+	if _, rows, b := f.threads(f.carolC, room, ""); b["complete"] != false || len(rows) != 0 {
+		t.Fatal("list before backfill", b["complete"], len(rows))
+	}
+	if f.s.db.Dialector.Name() == "postgres" {
+		if _, e := migrations.ApplyOnline(ctx, f.s.db); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for i := 0; !f.s.threadsBackfilled(ctx); i++ {
+		if _, e := f.s.RunThreadBackfillFor(ctx, time.Minute); e != nil || i > 10 {
+			t.Fatal("backfill", e, i)
+		}
+	}
+	var rows []CommunicationThread
+	f.s.db.Where("company_id = ? AND conversation_id = ?", f.cid, room).Find(&rows)
+	if len(rows) != 1 || rows[0].RootID != root || rows[0].ReplyCount != 2 {
+		t.Fatalf("backfilled rows %+v", rows)
+	}
+	if got := snapshot(); fmt.Sprint(got) != fmt.Sprint(live) {
+		t.Fatalf("backfilled %+v, live %+v", got, live)
+	}
+	_, list, b := f.threads(f.carolC, room, "")
+	if b["complete"] != true || len(list) != 1 || list[0]["rootId"] != root {
+		t.Fatal("list after backfill", b["complete"], list)
+	}
+	// Removing the last reply recomputes the last-reply data.
+	f.remove(f.bobC, room, last)
+	var t2 CommunicationThread
+	f.s.db.First(&t2, "company_id = ? AND root_id = ?", f.cid, root)
+	var r1 Message
+	f.s.db.First(&r1, "company_id = ? AND reply_to_id = ? AND removed = ?", f.cid, root, false)
+	if t2.ReplyCount != 1 || t2.LastReplySequence != r1.Sequence || t2.LastReplyAt != r1.CreatedAt || t2.ActivitySequence != r1.Sequence {
+		t.Fatalf("after removing the last reply %+v (want seq %d)", t2, r1.Sequence)
+	}
+}
+
+// The SQL form of the follow rule (thread list "following" filter) agrees
+// with the Go predicate on every row shape.
+func TestThreadFollowRuleSQLMatchesGo(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "root")
+	f.mustReply(f.bobC, room, root, "r1")
+	if e := f.s.db.Exec("DELETE FROM communication_thread_follows").Error; e != nil {
+		t.Fatal(e)
+	}
+	want := map[string]bool{}
+	i := 0
+	for _, state := range []string{"", threadFollowing, threadUnfollowed} {
+		for _, participated := range []bool{false, true} {
+			for _, mentioned := range []bool{false, true} {
+				row := CommunicationThreadFollow{CompanyID: f.cid, ConversationID: room, RootID: root, UserID: fmt.Sprintf("u%d", i),
+					State: state, Participated: participated, Mentioned: mentioned, UpdatedAt: nowString()}
+				i++
+				if e := f.s.db.Create(&row).Error; e != nil {
+					t.Fatal(e)
+				}
+				want[row.UserID] = row.follows()
+			}
+		}
+	}
+	var got []string
+	if e := f.s.db.Table("communication_thread_follows f").Where("f.company_id = ? AND f.root_id = ?", f.cid, root).Where(threadFollowsSQL).Pluck("f.user_id", &got).Error; e != nil {
+		t.Fatal(e)
+	}
+	in := map[string]bool{}
+	for _, id := range got {
+		in[id] = true
+	}
+	for id, w := range want {
+		if in[id] != w {
+			t.Fatalf("user %s: SQL %v, Go %v", id, in[id], w)
+		}
+	}
+}
+
+// A reply is never a thread root: follow, read and update answer 404.
+func TestReplyIsNotAThreadRoot(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "root")
+	reply := f.mustReply(f.bobC, room, root, "r1")
+	if st, _ := f.follow(f.bobC, room, reply, true); st != 404 {
+		t.Fatal("follow a reply", st)
+	}
+	if st, _, _ := req(t, f.s, "POST", f.root()+"/conversations/"+room+"/messages/"+reply+"/thread/read", map[string]any{"sequence": 1}, f.bobC); st != 404 {
+		t.Fatal("read a reply thread", st)
+	}
+	if st, _ := f.patchThread(f.ownerC, room, reply, map[string]any{"expectedRevision": 0, "resolved": true}); st != 404 {
+		t.Fatal("update a reply thread", st)
+	}
+	var n int64
+	f.s.db.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ?", f.cid, reply).Count(&n)
+	if n != 0 {
+		t.Fatal("a reply got a thread row")
+	}
+}
+
+// Equal activity positions page by root id: every thread once.
+func TestThreadListCursorTieBreak(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	want := threadListPageSize + 5
+	for i := 0; i < want; i++ {
+		f.mustReply(f.bobC, room, f.post(f.ownerC, room, fmt.Sprintf("root-%d", i)), fmt.Sprintf("reply-%d", i))
+	}
+	if e := f.s.db.Model(&CommunicationThread{}).Where("company_id = ? AND conversation_id = ?", f.cid, room).Update("activity_sequence", 7).Error; e != nil {
+		t.Fatal(e)
+	}
+	seen, query := map[string]bool{}, ""
+	for page := 0; ; page++ {
+		st, rows, b := f.threads(f.bobC, room, query)
+		if st != 200 || page > 3 {
+			t.Fatal("paging", st, page)
+		}
+		for _, id := range threadIDs(rows) {
+			if seen[id] {
+				t.Fatal("thread listed twice", id)
+			}
+			seen[id] = true
+		}
+		if b["hasMore"] != true {
+			break
+		}
+		query = "?cursor=" + url.QueryEscape(b["cursor"].(string))
+	}
+	if len(seen) != want {
+		t.Fatal("threads listed", len(seen), want)
 	}
 }

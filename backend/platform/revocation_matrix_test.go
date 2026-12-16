@@ -213,11 +213,12 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
 	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID}}, f.posterC)["message"].(map[string]any)
 	f.secretID = msg["id"].(string)
-	// T022: the secret starts a thread that the actor follows explicitly.
-	// (No mention: a queued mention push from before a new history floor
-	// would shadow the post-transition push in the collapse step.)
-	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
+	// T022: the secret starts a thread that the actor follows explicitly
+	// before the reply, so the reply is unread for the actor. (No mention: a
+	// queued mention push from before a new history floor would shadow the
+	// post-transition push in the collapse step.)
 	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
+	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
 	// The other participants read the secret, so seen-by holds positions
 	// that a later membership interval must not reveal (clamped to 0).
 	head := f.conversationHead()
@@ -455,6 +456,19 @@ func matrixThreadsContain(b map[string]any, id string) bool {
 	return false
 }
 
+// matrixThreadUnread is the reader's unread reply count of thread id in a
+// thread list (0 when it is not listed).
+func matrixThreadUnread(b map[string]any, id string) float64 {
+	rows, _ := b["threads"].([]any)
+	for _, row := range rows {
+		if t, ok := row.(map[string]any); ok && t["rootId"] == id {
+			n, _ := t["unread"].(float64)
+			return n
+		}
+	}
+	return 0
+}
+
 func matrixMessagesContain(b map[string]any, id string) bool {
 	rows, _ := b["messages"].([]any)
 	for _, row := range rows {
@@ -636,7 +650,8 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	// T022: the secret's thread (root, replies and the reader's summary),
 	// the room's thread list, and the actor's followed-thread list with
-	// unread state. Each must include the secret root to count as allowed.
+	// unread state. Each must include the secret root (thread_unread: with
+	// the unread reply counted) to count as allowed.
 	{"thread_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread", nil, f.actorC)
 		root, _ := b["root"].(map[string]any)
@@ -648,7 +663,7 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	{"thread_unread", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/threads?filter=following", nil, f.actorC)
-		return verdict(st == 200 && matrixThreadsContain(b, f.secretID))
+		return verdict(st == 200 && matrixThreadUnread(b, f.secretID) >= 1)
 	}},
 	{"rest_write", func(f *matrixFixture) string {
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-write", "body": "Actor write"}, f.actorC)

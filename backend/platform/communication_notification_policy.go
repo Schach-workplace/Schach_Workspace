@@ -2,7 +2,6 @@ package platform
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -206,39 +205,16 @@ func notificationLevels(tx *gorm.DB, companyID, userID string, rooms map[string]
 	return out, nil
 }
 
-func likeEscape(v string) string {
-	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(v)
-}
-
-// followedThreads is the single server-side "followed thread" predicate. A
-// user follows a thread when they wrote its root, replied in it, or were
-// mentioned by name in its root or one of its replies (removed messages do not
-// count). T022 extends this function with explicit follow and unfollow; push,
-// badge and the notification center all ask it, so they stay consistent.
+// followedThreads is the notification policy's "followed thread" check:
+// push, badge and the notification center all ask it, so they stay
+// consistent. It is T022's thread follow rule (followedThreadRoots, the
+// batched form of isThreadFollower without the window check, which every
+// caller here applies through the inbox scope): an explicit follow, or no
+// explicit choice and the user wrote the root, replied or was mentioned in
+// the root or a reply; removed messages do not count, and an explicit
+// unfollow wins until the user replies again.
 func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
-	out := map[string]bool{}
-	if len(roots) == 0 {
-		return out, nil
-	}
-	var rows []Message
-	pattern := `%"` + likeEscape(userID) + `"%`
-	if e := tx.Select("id", "reply_to_id", "sender_id", "mention_ids").
-		Where("company_id=? AND conversation_id=? AND removed=? AND (id IN ? OR reply_to_id IN ?)", companyID, conversationID, false, roots, roots).
-		Where(`(sender_id=? OR CAST(mention_ids AS TEXT) LIKE ? ESCAPE '\')`, userID, pattern).
-		Find(&rows).Error; e != nil {
-		return nil, e
-	}
-	for _, m := range rows {
-		if m.SenderID != userID && !in(userID, m.MentionIDs...) {
-			continue // the LIKE prefilter matched something else
-		}
-		if in(m.ID, roots...) {
-			out[m.ID] = true
-		} else {
-			out[m.ReplyToID] = true
-		}
-	}
-	return out, nil
+	return followedThreadRoots(tx, companyID, conversationID, userID, roots)
 }
 
 // notifySummary is the recipient's badge in one company: unread inbox events

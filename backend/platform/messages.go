@@ -335,10 +335,8 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			return conflict()
 		}
 		kind := "message_edited"
+		mentionsBefore := append([]string{}, m.MentionIDs...)
 		if input.Removed {
-			if e := recordThreadRemoval(tx, a.CompanyID, m); e != nil {
-				return e
-			}
 			m.Body = ""
 			m.Format = ""
 			m.Removed = true
@@ -367,6 +365,13 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
 			return e
+		}
+		// T022: a removal, or an edit that changes mentions, recomputes the
+		// thread from its live messages (count, newest reply, participation).
+		if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
+			if e := refreshThreadOf(tx, a.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
+				return e
+			}
 		}
 		result = projectMessage(tx, a, m)
 		return appendCommunicationEvent(tx, a, kind, m.ID, m.Sequence)

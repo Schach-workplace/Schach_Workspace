@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Connect 2.0 T022: threads, forum and follow.
@@ -81,7 +83,7 @@ func (l *stringList) Scan(value any) error {
 type CommunicationThread struct {
 	CompanyID         string `gorm:"primaryKey;size:80;index:communication_threads_activity,priority:1"`
 	ConversationID    string `gorm:"size:80;not null;index:communication_threads_activity,priority:2"`
-	RootID            string `gorm:"primaryKey;size:80"`
+	RootID            string `gorm:"primaryKey;size:80;index:communication_threads_activity,priority:4"`
 	RootSequence      int64  `gorm:"not null"`
 	ReplyCount        int64  `gorm:"not null;default:0"`
 	LastReplySequence int64  `gorm:"not null;default:0"`
@@ -139,40 +141,135 @@ func (f CommunicationThreadFollow) followState() string {
 	return "none"
 }
 
+// threadFollowsSQL is follows() over a communication_thread_follows row
+// aliased f, for list queries. TestThreadFollowRuleSQLMatchesGo checks that
+// the two agree on every row shape; change them together.
+const threadFollowsSQL = "(f.state = 'following' OR (f.state = '' AND (f.participated OR f.mentioned)))"
+
+// CommunicationThreadBackfill (one row, id 1) records that every thread
+// written before migration 78 has its summary and follow rows
+// (RunThreadBackfill). Until then the thread list says it is incomplete and
+// the follow rule derives unfilled threads from their messages.
+type CommunicationThreadBackfill struct {
+	ID          int    `gorm:"primaryKey;autoIncrement:false"`
+	CompletedAt string `gorm:"not null"`
+}
+
+func (CommunicationThreadBackfill) TableName() string { return "communication_thread_backfill" }
+
 func migrateCommunicationThreads(db *gorm.DB) error {
-	fresh := !db.Migrator().HasTable(&CommunicationThread{})
-	if e := db.AutoMigrate(&CommunicationThread{}, &CommunicationThreadTag{}, &CommunicationThreadFollow{}); e != nil {
+	if e := db.AutoMigrate(&CommunicationThread{}, &CommunicationThreadTag{}, &CommunicationThreadFollow{}, &CommunicationThreadBackfill{}); e != nil {
 		return e
 	}
-	if !fresh {
+	// SQLite: run the same batched backfill the worker runs, to completion,
+	// once. On PostgreSQL the worker (or cmd/migrate -thread-backfill) runs it
+	// after the online index exists.
+	if db.Dialector.Name() == "postgres" {
 		return nil
 	}
-	// A database created before migration 78 (the PostgreSQL file carries
-	// its own backfill) gets the summaries of threads that already exist.
-	var replies []Message
-	if e := db.Select("id", "company_id", "conversation_id", "sender_id", "reply_to_id", "sequence", "removed", "created_at", "mention_ids").Where("reply_to_id <> ''").Order("sequence").Find(&replies).Error; e != nil {
-		return e
+	_, e := BackfillThreads(context.Background(), db, nil)
+	return e
+}
+
+// threadFacts is what the live messages of one thread say: the single source
+// of truth for summaries and implicit follow. Removed messages do not count
+// (the same rule T026 applied): a removed reply leaves the count and the
+// newest-reply data, and authoring or being mentioned in it no longer
+// follows the thread. A removed root does not make its author take part.
+type threadFacts struct {
+	root              Message
+	replyCount        int64
+	lastReplySequence int64
+	lastReplyAt       string
+	participated      map[string]bool
+	mentioned         map[string]bool
+	// own is the newest sequence of each participant's own live message.
+	own map[string]int64
+}
+
+func (f *threadFacts) add(sender string, sequence int64, mentions []string) {
+	if sender != "" {
+		f.participated[sender] = true
+		f.own[sender] = max(f.own[sender], sequence)
 	}
-	for _, r := range replies {
-		e := db.Transaction(func(tx *gorm.DB) error {
-			var parent Message
-			if e := tx.Where("company_id = ? AND conversation_id = ? AND id = ?", r.CompanyID, r.ConversationID, r.ReplyToID).First(&parent).Error; e != nil {
-				if e == gorm.ErrRecordNotFound {
-					return nil
-				}
-				return e
-			}
-			return recordThreadReply(tx, r.CompanyID, r, parent)
-		})
-		if e != nil {
-			return e
+	for _, uid := range mentions {
+		if uid != "" && uid != sender {
+			f.mentioned[uid] = true
 		}
 	}
-	return nil
+}
+
+// summary is the thread row the facts describe (without resolved state).
+func (f *threadFacts) summary(cid string) CommunicationThread {
+	return CommunicationThread{CompanyID: cid, ConversationID: f.root.ConversationID, RootID: f.root.ID, RootSequence: f.root.Sequence,
+		ReplyCount: f.replyCount, LastReplySequence: f.lastReplySequence, LastReplyAt: f.lastReplyAt,
+		ActivitySequence: max(f.root.Sequence, f.lastReplySequence), Revision: 1}
+}
+
+// followRows are the follow rows the facts give a thread that has none: one
+// per person taking part or mentioned, no explicit choice, read up to the
+// person's own newest message.
+func (f *threadFacts) followRows(cid, now string) []CommunicationThreadFollow {
+	out := []CommunicationThreadFollow{}
+	for _, uid := range f.users() {
+		out = append(out, CommunicationThreadFollow{CompanyID: cid, ConversationID: f.root.ConversationID, RootID: f.root.ID, UserID: uid,
+			Participated: f.participated[uid], Mentioned: f.mentioned[uid], ReadSequence: f.own[uid], UpdatedAt: now})
+	}
+	return out
+}
+
+// users lists everyone the facts make take part or mentioned, sorted.
+func (f *threadFacts) users() []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, set := range []map[string]bool{f.participated, f.mentioned} {
+		for uid := range set {
+			if !seen[uid] {
+				seen[uid] = true
+				out = append(out, uid)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// loadThreadFacts reads the live replies of roots (messages of one room) in
+// one query.
+func loadThreadFacts(tx *gorm.DB, cid, conversationID string, roots []Message) (map[string]*threadFacts, error) {
+	out := map[string]*threadFacts{}
+	ids := make([]string, 0, len(roots))
+	for _, r := range roots {
+		f := &threadFacts{root: r, participated: map[string]bool{}, mentioned: map[string]bool{}, own: map[string]int64{}}
+		if !r.Removed {
+			f.add(r.SenderID, r.Sequence, r.MentionIDs)
+		}
+		out[r.ID] = f
+		ids = append(ids, r.ID)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	var replies []Message
+	if e := tx.Select("id", "reply_to_id", "sender_id", "mention_ids", "sequence", "created_at").
+		Where("company_id = ? AND conversation_id = ? AND reply_to_id <> '' AND reply_to_id IN ? AND removed = ?", cid, conversationID, ids, false).
+		Order("sequence").Find(&replies).Error; e != nil {
+		return nil, e
+	}
+	for _, m := range replies {
+		f := out[m.ReplyToID]
+		if f == nil {
+			continue
+		}
+		f.replyCount++
+		f.lastReplySequence, f.lastReplyAt = m.Sequence, m.CreatedAt
+		f.add(m.SenderID, m.Sequence, m.MentionIDs)
+	}
+	return out, nil
 }
 
 // loadThread returns the summary row of a root, or a zero row (Revision 0)
-// when the root has no thread yet.
+// when the root has no row yet.
 func loadThread(tx *gorm.DB, cid, rootID string) (CommunicationThread, error) {
 	var t CommunicationThread
 	e := tx.Where("company_id = ? AND root_id = ?", cid, rootID).First(&t).Error
@@ -182,19 +279,97 @@ func loadThread(tx *gorm.DB, cid, rootID string) (CommunicationThread, error) {
 	return t, e
 }
 
-// ensureThread returns the summary row of root, creating it when missing.
-func ensureThread(tx *gorm.DB, cid string, root Message) (CommunicationThread, bool, error) {
+// rebuildThread stores what the root's live messages say (threadFacts): the
+// summary row (created when missing; resolved state and revision kept) and
+// every person's participation and mention flags. Explicit follow choices
+// and read positions are kept; a new row starts read at the person's own
+// newest message. Callers hold the room row lock (sends, edits, retention
+// and the backfill all take it), so a thread is never rebuilt concurrently.
+func rebuildThread(tx *gorm.DB, cid string, root Message) (CommunicationThread, error) {
+	all, e := loadThreadFacts(tx, cid, root.ConversationID, []Message{root})
+	if e != nil {
+		return CommunicationThread{}, e
+	}
+	return storeThreadFacts(tx, cid, all[root.ID])
+}
+
+// storeThreadFacts is rebuildThread with the facts already loaded (the
+// backfill loads a room's roots at once). A thread row it creates has no
+// follow rows yet, so their rows are inserted in one statement.
+func storeThreadFacts(tx *gorm.DB, cid string, f *threadFacts) (CommunicationThread, error) {
+	root := f.root
+	now := nowString()
+	fresh := f.summary(cid)
+	t, e := loadThread(tx, cid, root.ID)
+	if e != nil {
+		return t, e
+	}
+	created := false
+	if t.Revision == 0 {
+		fresh.UpdatedAt = now
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&fresh)
+		if res.Error != nil {
+			return t, res.Error
+		}
+		if res.RowsAffected == 1 {
+			t, created = fresh, true
+		} else if t, e = loadThread(tx, cid, root.ID); e != nil {
+			return t, e
+		}
+	}
+	if t.ReplyCount != fresh.ReplyCount || t.LastReplySequence != fresh.LastReplySequence || t.LastReplyAt != fresh.LastReplyAt || t.ActivitySequence != fresh.ActivitySequence {
+		if e := tx.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ?", cid, root.ID).Updates(map[string]any{
+			"reply_count": fresh.ReplyCount, "last_reply_sequence": fresh.LastReplySequence, "last_reply_at": fresh.LastReplyAt,
+			"activity_sequence": fresh.ActivitySequence, "updated_at": now,
+		}).Error; e != nil {
+			return t, e
+		}
+		t.ReplyCount, t.LastReplySequence, t.LastReplyAt, t.ActivitySequence = fresh.ReplyCount, fresh.LastReplySequence, fresh.LastReplyAt, fresh.ActivitySequence
+	}
+	have := map[string]bool{}
+	if !created {
+		var rows []CommunicationThreadFollow
+		if e := tx.Where("company_id = ? AND root_id = ?", cid, root.ID).Find(&rows).Error; e != nil {
+			return t, e
+		}
+		for _, row := range rows {
+			have[row.UserID] = true
+			p, m := f.participated[row.UserID], f.mentioned[row.UserID]
+			if row.Participated != p || row.Mentioned != m {
+				if e := tx.Model(&CommunicationThreadFollow{}).Where("company_id = ? AND root_id = ? AND user_id = ?", cid, root.ID, row.UserID).
+					Updates(map[string]any{"participated": p, "mentioned": m, "updated_at": now}).Error; e != nil {
+					return t, e
+				}
+			}
+		}
+	}
+	missing := []CommunicationThreadFollow{}
+	for _, row := range f.followRows(cid, now) {
+		if !have[row.UserID] {
+			missing = append(missing, row)
+		}
+	}
+	if len(missing) > 0 {
+		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&missing).Error; e != nil {
+			return t, e
+		}
+	}
+	return t, nil
+}
+
+// ensureThread returns the summary row of root, building it from the root's
+// messages when missing (a thread from before migration 78 is then filled
+// at its first follow, read or topic change).
+func ensureThread(tx *gorm.DB, cid string, root Message) (CommunicationThread, error) {
 	t, e := loadThread(tx, cid, root.ID)
 	if e != nil || t.Revision > 0 {
-		return t, false, e
+		return t, e
 	}
-	t = CommunicationThread{CompanyID: cid, ConversationID: root.ConversationID, RootID: root.ID, RootSequence: root.Sequence, ActivitySequence: root.Sequence, Revision: 1, UpdatedAt: nowString()}
-	return t, true, tx.Create(&t).Error
+	return rebuildThread(tx, cid, root)
 }
 
 // touchThreadFollow loads (or starts) a person's row for a thread, applies
-// change and stores it. Callers hold the room row lock (every send and
-// follow change is serialized per room).
+// change and stores it. Callers hold the room row lock.
 func touchThreadFollow(tx *gorm.DB, cid, conversationID, rootID, uid string, change func(*CommunicationThreadFollow)) error {
 	if uid == "" {
 		return nil
@@ -219,42 +394,41 @@ func touchThreadFollow(tx *gorm.DB, cid, conversationID, rootID, uid string, cha
 
 func markMentioned(f *CommunicationThreadFollow) { f.Mentioned = true }
 
-// recordThreadReply updates the thread of parent for a new reply in the send
-// transaction: counts, activity and participation. Replying again ends an
-// explicit unfollow; a mention never overrides one.
+// recordThreadReply updates the thread of parent for a new reply (already
+// written) in the send transaction. A thread without a row (the first reply,
+// or a thread from before migration 78 the backfill has not reached) is
+// built from its messages; otherwise counts and flags move incrementally.
+// Replying again ends an explicit unfollow; a mention never overrides one.
 func recordThreadReply(tx *gorm.DB, cid string, reply, parent Message) error {
-	t, created, e := ensureThread(tx, cid, parent)
+	t, e := loadThread(tx, cid, parent.ID)
 	if e != nil {
 		return e
 	}
-	count := t.ReplyCount
-	if !reply.Removed {
-		count++
-	}
-	if e := tx.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ?", cid, parent.ID).Updates(map[string]any{
-		"reply_count": count, "last_reply_sequence": reply.Sequence, "last_reply_at": reply.CreatedAt,
-		"activity_sequence": reply.Sequence, "updated_at": nowString(),
-	}).Error; e != nil {
-		return e
-	}
-	if created {
-		if e := touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, parent.SenderID, func(f *CommunicationThreadFollow) {
-			f.Participated = true
-			if f.ReadSequence < parent.Sequence {
-				f.ReadSequence = parent.Sequence
-			}
-		}); e != nil {
+	if t.Revision == 0 {
+		if _, e := rebuildThread(tx, cid, parent); e != nil {
 			return e
 		}
-		if !parent.Removed {
-			for _, uid := range parent.MentionIDs {
-				if e := touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, uid, markMentioned); e != nil {
-					return e
-				}
+	} else {
+		count := t.ReplyCount
+		if !reply.Removed {
+			count++
+		}
+		if e := tx.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ?", cid, parent.ID).Updates(map[string]any{
+			"reply_count": count, "last_reply_sequence": reply.Sequence, "last_reply_at": reply.CreatedAt,
+			"activity_sequence": reply.Sequence, "updated_at": nowString(),
+		}).Error; e != nil {
+			return e
+		}
+		for _, uid := range reply.MentionIDs {
+			if uid == "" || uid == reply.SenderID {
+				continue
+			}
+			if e := touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, uid, markMentioned); e != nil {
+				return e
 			}
 		}
 	}
-	if e := touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, reply.SenderID, func(f *CommunicationThreadFollow) {
+	return touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, reply.SenderID, func(f *CommunicationThreadFollow) {
 		f.Participated = true
 		if f.State == threadUnfollowed {
 			f.State = ""
@@ -262,18 +436,7 @@ func recordThreadReply(tx *gorm.DB, cid string, reply, parent Message) error {
 		if f.ReadSequence < reply.Sequence {
 			f.ReadSequence = reply.Sequence
 		}
-	}); e != nil {
-		return e
-	}
-	for _, uid := range reply.MentionIDs {
-		if uid == reply.SenderID {
-			continue
-		}
-		if e := touchThreadFollow(tx, cid, parent.ConversationID, parent.ID, uid, markMentioned); e != nil {
-			return e
-		}
-	}
-	return nil
+	})
 }
 
 // recordThreadMessage is the send-path hook: a reply updates its parent's
@@ -285,43 +448,108 @@ func recordThreadMessage(tx *gorm.DB, a *conversationScope, m Message, parent *M
 	if a.Conversation.Layout != layoutForum {
 		return nil
 	}
-	if _, _, e := ensureThread(tx, a.CompanyID, m); e != nil {
+	_, e := rebuildThread(tx, a.CompanyID, m)
+	return e
+}
+
+// refreshThreadOf recomputes, from the live messages, the thread a message
+// belongs to after it was edited (mentions), removed or purged: called after
+// the message row is written. parentID is the message's reply_to_id before
+// the change. A root is refreshed only when it already has a row.
+func refreshThreadOf(tx *gorm.DB, cid, conversationID, messageID, parentID string) error {
+	rootID := parentID
+	if rootID == "" {
+		t, e := loadThread(tx, cid, messageID)
+		if e != nil || t.Revision == 0 {
+			return e
+		}
+		rootID = messageID
+	}
+	var root Message
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND id = ?", cid, conversationID, rootID).First(&root).Error; e != nil {
+		if e == gorm.ErrRecordNotFound {
+			return nil
+		}
 		return e
 	}
-	if e := touchThreadFollow(tx, a.CompanyID, m.ConversationID, m.ID, m.SenderID, func(f *CommunicationThreadFollow) {
-		f.Participated = true
-		f.ReadSequence = m.Sequence
-	}); e != nil {
-		return e
+	_, e := rebuildThread(tx, cid, root)
+	return e
+}
+
+// threadState is one thread as the follow rule and summaries see it.
+type threadState struct {
+	thread CommunicationThread
+	// stored: thread and follows come from the tables; otherwise they are
+	// derived from facts (a thread the backfill has not reached yet).
+	stored  bool
+	facts   *threadFacts
+	follows map[string]CommunicationThreadFollow
+}
+
+// loadThreadStates is the one place that reads thread follow state, for
+// roots (messages of one room). Roots with a summary row use the stored
+// rows; roots without one (written before migration 78 and not yet
+// backfilled) are derived from their live messages by the rule rebuildThread
+// stores, so every answer is the same before and after the backfill.
+// userID limits follow rows to one person ("" for everyone).
+func loadThreadStates(tx *gorm.DB, cid, conversationID string, roots []Message, userID string) (map[string]*threadState, error) {
+	out := map[string]*threadState{}
+	if len(roots) == 0 {
+		return out, nil
 	}
-	for _, uid := range m.MentionIDs {
-		if uid != m.SenderID {
-			if e := touchThreadFollow(tx, a.CompanyID, m.ConversationID, m.ID, uid, markMentioned); e != nil {
-				return e
-			}
+	ids := make([]string, 0, len(roots))
+	for _, r := range roots {
+		ids = append(ids, r.ID)
+	}
+	var rows []CommunicationThread
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id IN ?", cid, conversationID, ids).Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	stored := []string{}
+	for _, t := range rows {
+		out[t.RootID] = &threadState{thread: t, stored: true, follows: map[string]CommunicationThreadFollow{}}
+		stored = append(stored, t.RootID)
+	}
+	if len(stored) > 0 {
+		q := tx.Where("company_id = ? AND conversation_id = ? AND root_id IN ?", cid, conversationID, stored)
+		if userID != "" {
+			q = q.Where("user_id = ?", userID)
+		}
+		var follows []CommunicationThreadFollow
+		if e := q.Find(&follows).Error; e != nil {
+			return nil, e
+		}
+		for _, f := range follows {
+			out[f.RootID].follows[f.UserID] = f
 		}
 	}
-	return nil
-}
-
-// recordThreadRemoval keeps a thread's reply count when a reply is removed
-// (by its author, a moderator or retention).
-func recordThreadRemoval(tx *gorm.DB, cid string, m Message) error {
-	if m.ReplyToID == "" {
-		return nil
+	missing := []Message{}
+	for _, r := range roots {
+		if out[r.ID] == nil {
+			missing = append(missing, r)
+		}
 	}
-	return tx.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ? AND reply_count > 0", cid, m.ReplyToID).
-		Updates(map[string]any{"reply_count": gorm.Expr("reply_count - 1"), "updated_at": nowString()}).Error
-}
-
-// delivers reports whether room events reach this reader (the T020 window's
-// Deliver): a member, or a reader of a full public channel who never left.
-// Following a thread is a delivery choice, so it needs the same.
-func (a *conversationScope) delivers() bool {
-	if a.Joined {
-		return true
+	facts, e := loadThreadFacts(tx, cid, conversationID, missing)
+	if e != nil {
+		return nil, e
 	}
-	return a.Conversation.Public && !a.previewOnly() && !a.LeftRoom
+	for _, r := range missing {
+		f := facts[r.ID]
+		st := &threadState{thread: f.summary(cid), facts: f, follows: map[string]CommunicationThreadFollow{}}
+		if f.replyCount == 0 {
+			// No live reply: not a thread yet (the backfill writes no row
+			// for it either), so nobody follows it.
+			out[r.ID] = st
+			continue
+		}
+		for _, uid := range f.users() {
+			if userID == "" || uid == userID {
+				st.follows[uid] = CommunicationThreadFollow{CompanyID: cid, ConversationID: conversationID, RootID: r.ID, UserID: uid, Participated: f.participated[uid], Mentioned: f.mentioned[uid]}
+			}
+		}
+		out[r.ID] = st
+	}
+	return out, nil
 }
 
 // threadReaderAllowed reports whether uid can read rootSequence in room c and
@@ -364,8 +592,8 @@ func threadReaderAllowed(tx *gorm.DB, c Conversation, uid string, rootSequence i
 	return w.Allowed && w.Deliver && rootSequence >= w.From, nil
 }
 
-// threadRootFor loads a live (not removed) root and its room for the
-// follow predicate; ok is false when there is nothing to follow.
+// threadRootFor loads a live (not removed) top-level root and its room for
+// the follow predicate; ok is false when there is nothing to follow.
 func threadRootFor(tx *gorm.DB, companyID, conversationID, rootID string) (Message, Conversation, bool, error) {
 	var root Message
 	var c Conversation
@@ -375,7 +603,7 @@ func threadRootFor(tx *gorm.DB, companyID, conversationID, rootID string) (Messa
 		}
 		return root, c, false, e
 	}
-	if root.Removed {
+	if root.Removed || root.ReplyToID != "" {
 		return root, c, false, nil
 	}
 	if e := tx.Where("company_id = ? AND id = ?", companyID, conversationID).First(&c).Error; e != nil {
@@ -387,26 +615,23 @@ func threadRootFor(tx *gorm.DB, companyID, conversationID, rootID string) (Messa
 	return root, c, true, nil
 }
 
-// isThreadFollower is THE thread follow predicate (T022.02; T026 calls it):
-// userID follows the thread of rootID when the root is live, the user can
-// read it and receives the room's delivery now (T020 window, bans, company
-// membership, account state), and the user's thread row follows: an explicit
-// follow, or no explicit choice and the user authored the root, replied or
-// was mentioned in the root or a reply. An explicit unfollow wins until the
-// user replies again. Errors fail closed (false).
+// isThreadFollower is THE thread follow predicate (T022.02): userID follows
+// the thread of rootID when the root is live and top-level, the user can read
+// it and receives the room's delivery now (T020 window, bans, company
+// membership, account state), and the follow rule holds (follows(): an
+// explicit follow, or no explicit choice and the user authored the root,
+// replied or was mentioned in a live root or reply). An explicit unfollow
+// wins until the user replies again. Errors fail closed (false).
 func isThreadFollower(tx *gorm.DB, companyID, conversationID, rootID, userID string) (bool, error) {
 	root, c, ok, e := threadRootFor(tx, companyID, conversationID, rootID)
 	if e != nil || !ok {
 		return false, e
 	}
-	var row CommunicationThreadFollow
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id = ? AND user_id = ?", companyID, conversationID, rootID, userID).First(&row).Error; e != nil {
-		if e == gorm.ErrRecordNotFound {
-			return false, nil
-		}
+	states, e := loadThreadStates(tx, companyID, conversationID, []Message{root}, userID)
+	if e != nil {
 		return false, e
 	}
-	if !row.follows() {
+	if !states[root.ID].follows[userID].follows() {
 		return false, nil
 	}
 	return threadReaderAllowed(tx, c, userID, root.Sequence)
@@ -421,48 +646,51 @@ func threadFollowers(tx *gorm.DB, companyID, conversationID, rootID string) ([]s
 	if e != nil || !ok {
 		return out, e
 	}
-	var rows []CommunicationThreadFollow
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id = ?", companyID, conversationID, rootID).Order("user_id").Find(&rows).Error; e != nil {
+	states, e := loadThreadStates(tx, companyID, conversationID, []Message{root}, "")
+	if e != nil {
 		return out, e
 	}
-	for _, row := range rows {
-		if !row.follows() {
-			continue
+	users := []string{}
+	for uid, row := range states[root.ID].follows {
+		if row.follows() {
+			users = append(users, uid)
 		}
-		allowed, e := threadReaderAllowed(tx, c, row.UserID, root.Sequence)
+	}
+	sort.Strings(users)
+	for _, uid := range users {
+		allowed, e := threadReaderAllowed(tx, c, uid, root.Sequence)
 		if e != nil {
 			return []string{}, e
 		}
 		if allowed {
-			out = append(out, row.UserID)
+			out = append(out, uid)
 		}
 	}
 	return out, nil
 }
 
-// followedThreadRoots is the batched follow-row form of isThreadFollower for
-// callers that already apply the room window themselves (T026's inbox scope:
-// current epochs, T020 delivery, history floor). For each live root in
-// roots it says whether userID's thread row follows (explicit follow, or no
-// explicit choice and authored, replied or mentioned). It does not re-check
-// the window; callers without their own scope must use isThreadFollower.
-// T026's followedThreads is meant to delegate here when T022 is merged.
+// followedThreadRoots is the batched follow rule (no window check) for
+// callers that apply the room window themselves: T026's notification
+// policy (followedThreads), whose inbox scope already checks current epochs,
+// T020 delivery and the history floor. For each live top-level root in roots
+// it says whether userID follows it by the same rule as isThreadFollower.
+// Callers without their own window must use isThreadFollower.
 func followedThreadRoots(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if len(roots) == 0 {
+	if len(roots) == 0 || userID == "" {
 		return out, nil
 	}
-	var rows []CommunicationThreadFollow
-	if e := tx.Table("communication_thread_follows AS f").
-		Select("f.*").
-		Joins("JOIN messages m ON m.company_id = f.company_id AND m.id = f.root_id AND m.conversation_id = f.conversation_id").
-		Where("f.company_id = ? AND f.conversation_id = ? AND f.user_id = ? AND f.root_id IN ? AND m.removed = ?", companyID, conversationID, userID, roots, false).
-		Find(&rows).Error; e != nil {
+	var live []Message
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND id IN ? AND removed = ? AND reply_to_id = ''", companyID, conversationID, roots, false).Find(&live).Error; e != nil {
 		return map[string]bool{}, e
 	}
-	for _, row := range rows {
-		if row.follows() {
-			out[row.RootID] = true
+	states, e := loadThreadStates(tx, companyID, conversationID, live, userID)
+	if e != nil {
+		return map[string]bool{}, e
+	}
+	for id, st := range states {
+		if st.follows[userID].follows() {
+			out[id] = true
 		}
 	}
 	return out, nil
@@ -510,17 +738,17 @@ func summarizeThreads(tx *gorm.DB, a *conversationScope, roots []Message) ([]Thr
 	if len(roots) == 0 {
 		return out, nil
 	}
-	ids := make([]string, 0, len(roots))
-	for _, r := range roots {
-		ids = append(ids, r.ID)
-	}
-	threads := map[string]CommunicationThread{}
-	var rows []CommunicationThread
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id IN ?", a.CompanyID, a.Conversation.ID, ids).Find(&rows).Error; e != nil {
+	states, e := loadThreadStates(tx, a.CompanyID, a.Conversation.ID, roots, a.UserID)
+	if e != nil {
 		return nil, e
 	}
-	for _, t := range rows {
-		threads[t.RootID] = t
+	ids := make([]string, 0, len(roots))
+	stored := []string{}
+	for _, r := range roots {
+		ids = append(ids, r.ID)
+		if states[r.ID].stored {
+			stored = append(stored, r.ID)
+		}
 	}
 	tags := map[string][]string{}
 	var tagRows []CommunicationThreadTag
@@ -530,69 +758,58 @@ func summarizeThreads(tx *gorm.DB, a *conversationScope, roots []Message) ([]Thr
 	for _, g := range tagRows {
 		tags[g.RootID] = append(tags[g.RootID], g.Tag)
 	}
-	var followRows []CommunicationThreadFollow
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id IN ? AND (user_id = ? OR participated = ?)", a.CompanyID, a.Conversation.ID, ids, a.UserID, true).Order("updated_at DESC, user_id").Find(&followRows).Error; e != nil {
-		return nil, e
-	}
-	mine := map[string]CommunicationThreadFollow{}
+	// Participants, most recent first: stored rows, or the facts of a
+	// thread the backfill has not reached.
 	participants := map[string][]string{}
-	for _, f := range followRows {
-		if f.UserID == a.UserID {
-			mine[f.RootID] = f
+	if len(stored) > 0 {
+		var rows []CommunicationThreadFollow
+		if e := tx.Where("company_id = ? AND conversation_id = ? AND root_id IN ? AND participated = ?", a.CompanyID, a.Conversation.ID, stored, true).Order("updated_at DESC, user_id").Find(&rows).Error; e != nil {
+			return nil, e
 		}
-		if f.Participated && len(participants[f.RootID]) < threadParticipants {
-			participants[f.RootID] = append(participants[f.RootID], f.UserID)
+		for _, f := range rows {
+			if len(participants[f.RootID]) < threadParticipants {
+				participants[f.RootID] = append(participants[f.RootID], f.UserID)
+			}
+		}
+	}
+	for _, r := range roots {
+		if st := states[r.ID]; !st.stored {
+			users := make([]string, 0, len(st.facts.participated))
+			for uid := range st.facts.participated {
+				users = append(users, uid)
+			}
+			sort.Slice(users, func(i, j int) bool { return st.facts.own[users[i]] > st.facts.own[users[j]] })
+			participants[r.ID] = users[:min(len(users), threadParticipants)]
 		}
 	}
 	var member ConversationMember
 	if e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", a.CompanyID, a.Conversation.ID, a.UserID).First(&member).Error; e != nil && e != gorm.ErrRecordNotFound {
 		return nil, e
 	}
-	delivers := a.delivers()
-	// Unread: one bounded scan of the room tail after the lowest position.
+	// Unread: replies by others after the reader's position, per followed root.
 	positions := map[string]int64{}
-	low := int64(-1)
 	for _, r := range roots {
-		f, ok := mine[r.ID]
-		if !delivers || !ok || !f.follows() || threads[r.ID].LastReplySequence == 0 {
+		st := states[r.ID]
+		f := st.follows[a.UserID]
+		if !a.Deliver || !f.follows() || st.thread.LastReplySequence == 0 {
 			continue
 		}
-		p := max(f.ReadSequence, member.ReadSequence, a.HistoryFromSequence-1)
-		positions[r.ID] = p
-		if low < 0 || p < low {
-			low = p
-		}
+		positions[r.ID] = max(f.ReadSequence, member.ReadSequence, a.HistoryFromSequence-1)
 	}
-	unread := map[string]int64{}
-	if low >= 0 {
-		var tail []struct {
-			ReplyToID string
-			Sequence  int64
-		}
-		followed := make([]string, 0, len(positions))
-		for id := range positions {
-			followed = append(followed, id)
-		}
-		if e := tx.Model(&Message{}).Select("reply_to_id", "sequence").Where("company_id = ? AND conversation_id = ? AND sequence > ? AND sequence >= ? AND reply_to_id IN ? AND sender_id <> ? AND removed = ?", a.CompanyID, a.Conversation.ID, low, a.HistoryFromSequence, followed, a.UserID, false).Order("sequence").Limit(threadUnreadScan).Find(&tail).Error; e != nil {
-			return nil, e
-		}
-		for _, row := range tail {
-			if row.Sequence > positions[row.ReplyToID] && unread[row.ReplyToID] < threadUnreadCap {
-				unread[row.ReplyToID]++
-			}
-		}
+	unread, e := countThreadUnread(tx, a, positions)
+	if e != nil {
+		return nil, e
 	}
 	for _, r := range roots {
-		t := threads[r.ID]
-		f := mine[r.ID]
-		following := delivers && f.follows()
+		st := states[r.ID]
+		t, f := st.thread, st.follows[a.UserID]
 		s := ThreadSummary{
 			RootID: r.ID, ReplyCount: t.ReplyCount, LastReplySequence: t.LastReplySequence, LastReplyAt: t.LastReplyAt,
-			ParticipantIDs: participants[r.ID], Following: following, FollowState: f.followState(), Unread: unread[r.ID],
+			ParticipantIDs: participants[r.ID], Following: a.Deliver && f.follows(), FollowState: f.followState(), Unread: unread[r.ID],
 			ReadSequence: max(f.ReadSequence, member.ReadSequence), Tags: tags[r.ID], Resolved: t.Resolved, Revision: t.Revision,
-			Forum: a.Conversation.Layout == layoutForum, CanFollow: delivers, CanEdit: canEditForumTopic(a, r),
+			Forum: a.Conversation.Layout == layoutForum, CanFollow: a.Deliver, CanEdit: canEditForumTopic(a, r),
 		}
-		if !delivers {
+		if !a.Deliver {
 			// A reader without delivery follows nothing (T020 unfollow).
 			s.FollowState = "none"
 		}
@@ -613,6 +830,41 @@ func summarizeThreads(tx *gorm.DB, a *conversationScope, roots []Message) ([]Thr
 	return out, nil
 }
 
+// countThreadUnread counts, per root, the live replies by others after that
+// root's position (and inside the reader's window), in one grouped query,
+// capped at threadUnreadCap each.
+func countThreadUnread(tx *gorm.DB, a *conversationScope, positions map[string]int64) (map[string]int64, error) {
+	out := map[string]int64{}
+	if len(positions) == 0 {
+		return out, nil
+	}
+	roots := make([]string, 0, len(positions))
+	for id := range positions {
+		roots = append(roots, id)
+	}
+	sort.Strings(roots)
+	parts := make([]string, 0, len(roots))
+	args := make([]any, 0, 2*len(roots)+5)
+	for _, id := range roots {
+		parts = append(parts, "SELECT CAST(? AS VARCHAR(80)) AS root_id, CAST(? AS BIGINT) AS position")
+		args = append(args, id, positions[id])
+	}
+	args = append(args, a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, a.UserID, false)
+	var rows []struct {
+		RootID string
+		Unread int64
+	}
+	if e := tx.Raw("SELECT m.reply_to_id AS root_id, COUNT(*) AS unread FROM messages m JOIN ("+strings.Join(parts, " UNION ALL ")+") p ON m.reply_to_id = p.root_id"+
+		" WHERE m.company_id = ? AND m.conversation_id = ? AND m.reply_to_id <> '' AND m.sequence > p.position AND m.sequence >= ? AND m.sender_id <> ? AND m.removed = ?"+
+		" GROUP BY m.reply_to_id", args...).Scan(&rows).Error; e != nil {
+		return nil, e
+	}
+	for _, row := range rows {
+		out[row.RootID] = min(row.Unread, threadUnreadCap)
+	}
+	return out, nil
+}
+
 // threadRoot resolves the {mid} root of a thread request for the reader: a
 // live message inside the reader's window. Anything else is not_found.
 func threadRoot(tx *gorm.DB, a *conversationScope, id string) (Message, error) {
@@ -624,6 +876,16 @@ func threadRoot(tx *gorm.DB, a *conversationScope, id string) (Message, error) {
 		return m, missing()
 	}
 	return m, nil
+}
+
+// topicRoot is threadRoot for follow, read and topic changes: only a
+// top-level message has a thread (a reply never becomes a topic).
+func topicRoot(tx *gorm.DB, a *conversationScope, id string) (Message, error) {
+	m, e := threadRoot(tx, a, id)
+	if e == nil && m.ReplyToID != "" {
+		return m, missing()
+	}
+	return m, e
 }
 
 func threadSummaryFor(tx *gorm.DB, a *conversationScope, root Message) (ThreadSummary, error) {
@@ -649,20 +911,18 @@ func (s *Server) followThread(w http.ResponseWriter, r *http.Request) error {
 	}
 	var summary ThreadSummary
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		root, e := threadRoot(tx, a, r.PathValue("mid"))
+		root, e := topicRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
 		}
-		if !a.delivers() {
+		if !a.Deliver {
 			return &apiError{403, "forbidden", "Join this channel to follow its threads.", nil}
 		}
-		if _, _, e := ensureThread(tx, a.CompanyID, root); e != nil {
+		t, e := ensureThread(tx, a.CompanyID, root)
+		if e != nil {
 			return e
 		}
-		var latest int64
-		if e := tx.Model(&CommunicationThread{}).Select("last_reply_sequence").Where("company_id = ? AND root_id = ?", a.CompanyID, root.ID).Scan(&latest).Error; e != nil {
-			return e
-		}
+		latest := t.LastReplySequence
 		if e := touchThreadFollow(tx, a.CompanyID, a.Conversation.ID, root.ID, a.UserID, func(f *CommunicationThreadFollow) {
 			if *input.Following {
 				f.State = threadFollowing
@@ -698,16 +958,17 @@ func (s *Server) readThread(w http.ResponseWriter, r *http.Request) error {
 	}
 	var summary ThreadSummary
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		root, e := threadRoot(tx, a, r.PathValue("mid"))
+		root, e := topicRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
 		}
-		t, e := loadThread(tx, a.CompanyID, root.ID)
+		// A thread from before migration 78 is filled at its first read.
+		t, e := ensureThread(tx, a.CompanyID, root)
 		if e != nil {
 			return e
 		}
 		position := min(input.Sequence, max(t.LastReplySequence, root.Sequence))
-		if t.Revision > 0 {
+		{
 			var current CommunicationThreadFollow
 			e := tx.Where("company_id = ? AND root_id = ? AND user_id = ?", a.CompanyID, root.ID, a.UserID).First(&current).Error
 			if e != nil && e != gorm.ErrRecordNotFound {
@@ -778,7 +1039,7 @@ func (s *Server) updateThread(w http.ResponseWriter, r *http.Request) error {
 	}
 	var summary ThreadSummary
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		root, e := threadRoot(tx, a, r.PathValue("mid"))
+		root, e := topicRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
 		}
@@ -788,7 +1049,7 @@ func (s *Server) updateThread(w http.ResponseWriter, r *http.Request) error {
 		if !canEditForumTopic(a, root) {
 			return denied()
 		}
-		t, _, e := ensureThread(tx, a.CompanyID, root)
+		t, e := ensureThread(tx, a.CompanyID, root)
 		if e != nil {
 			return e
 		}
@@ -863,19 +1124,19 @@ func (s *Server) listThreads(w http.ResponseWriter, r *http.Request) error {
 	out := []ThreadSummary{}
 	cursor, hasMore := "", false
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		before, e := s.parseCommunicationCursor(a, query.Get("cursor"), "threads")
+		before, beforeRoot, e := s.parseCommunicationCursorKey(a, query.Get("cursor"), "threads")
 		if e != nil {
 			return e
 		}
-		if filter == "following" && !a.delivers() {
+		if filter == "following" && !a.Deliver {
 			return nil
 		}
 		q := tx.Table("communication_threads t").Select("t.*").
 			Joins("JOIN messages m ON m.company_id = t.company_id AND m.conversation_id = t.conversation_id AND m.id = t.root_id").
-			Where("t.company_id = ? AND t.conversation_id = ? AND t.root_sequence >= ? AND m.sequence >= ? AND m.removed = ?", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, a.HistoryFromSequence, false)
+			Where("t.company_id = ? AND t.conversation_id = ? AND t.root_sequence >= ? AND m.sequence >= ? AND m.removed = ? AND m.reply_to_id = ''", a.CompanyID, a.Conversation.ID, a.HistoryFromSequence, a.HistoryFromSequence, false)
 		if filter == "following" {
 			q = q.Joins("JOIN communication_thread_follows f ON f.company_id = t.company_id AND f.root_id = t.root_id AND f.user_id = ?", a.UserID).
-				Where("(f.state = ? OR (f.state = ? AND (f.participated = ? OR f.mentioned = ?)))", threadFollowing, "", true, true)
+				Where(threadFollowsSQL)
 		} else if a.Conversation.Layout != layoutForum {
 			q = q.Where("t.reply_count > ?", 0)
 		}
@@ -886,10 +1147,11 @@ func (s *Server) listThreads(w http.ResponseWriter, r *http.Request) error {
 			q = q.Where("t.resolved = ?", resolved == "true")
 		}
 		if before > 0 {
-			q = q.Where("t.activity_sequence < ?", before)
+			// Activity, then root id: a strict keyset that never skips a tie.
+			q = q.Where("(t.activity_sequence < ? OR (t.activity_sequence = ? AND t.root_id < ?))", before, before, beforeRoot)
 		}
 		var threads []CommunicationThread
-		if e := q.Order("t.activity_sequence DESC").Limit(threadListPageSize + 1).Find(&threads).Error; e != nil {
+		if e := q.Order("t.activity_sequence DESC, t.root_id DESC").Limit(threadListPageSize + 1).Find(&threads).Error; e != nil {
 			return e
 		}
 		if hasMore = len(threads) > threadListPageSize; hasMore {
@@ -925,13 +1187,16 @@ func (s *Server) listThreads(w http.ResponseWriter, r *http.Request) error {
 			summaries[i].Root = &root
 		}
 		out = summaries
-		cursor = s.makeCommunicationCursor(a, threads[len(threads)-1].ActivitySequence, "threads")
+		last := threads[len(threads)-1]
+		cursor = s.makeCommunicationCursorKey(a, last.ActivitySequence, last.RootID, "threads")
 		return nil
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"threads": out, "cursor": cursor, "hasMore": hasMore})
+	// complete is false while threads written before migration 78 are still
+	// being backfilled: some of them may be missing from the list meanwhile.
+	return respond(w, 200, map[string]any{"threads": out, "cursor": cursor, "hasMore": hasMore, "complete": s.threadsBackfilled(r.Context())})
 }
 
 // messageAnchor (GET .../messages/{mid}/anchor) re-authorizes a jump target

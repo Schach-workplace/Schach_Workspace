@@ -116,7 +116,7 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 	rows := []Message{}
 	reactions := []CommunicationReaction{}
 	cursor, hasMore := "", false
-	var summary ThreadSummary
+	var summary *ThreadSummary
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		m, e := threadRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
@@ -144,8 +144,14 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 			cursor = s.makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
 		}
 		// T022 (additive): the reader's thread summary (follow, unread, forum).
-		if summary, e = threadSummaryFor(tx, a, m); e != nil {
-			return e
+		// Only a top-level message has a thread; a reply opened as a source
+		// shows its own replies without one.
+		if m.ReplyToID == "" {
+			t, e := threadSummaryFor(tx, a, m)
+			if e != nil {
+				return e
+			}
+			summary = &t
 		}
 		return tx.Where("company_id=? AND conversation_id=? AND message_id=?", a.CompanyID, a.Conversation.ID, root.ID).Find(&reactions).Error
 	})
