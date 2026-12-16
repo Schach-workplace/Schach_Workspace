@@ -130,16 +130,19 @@ The shared client registers its presence and typing stores in `scopeStores.ts` (
 
 Checked in each: typing start and stop from A reach B; presence `away` from A reaches a watcher on B; after A's socket closes, B shows offline no earlier than the grace (≥ 1.4 s); after a logout (revoked socket), B shows offline in under 1.4 s, i.e. without the grace. `TestPresenceRemoteDeviceExpiresWithoutRefresh` checks that a remote device with no refresh expires after its TTL. `TestPresenceColdStartAsksPeersAndNeverReportsFalseOffline` starts replica B after A's device entry was published (refresh period 1 min): B never reports the person offline and learns the device from A's answer to its request.
 
-Measured on PostgreSQL 18 with real Redis 7 (one run; developer machine, not a lab):
+Measured with real Redis 7 (developer machine under load from other jobs, not a lab). "PG run": PostgreSQL 18 + Redis, race detector, after review round 1; "round 2": SQLite + Redis, race detector, after fix round 2:
 
-| Step | fake_redis | redis |
-| --- | --- | --- |
-| presence online, A → watcher on B | 15 ms | 14 ms |
-| typing start, A → B | 11 ms | 10 ms |
-| offline on B after A's socket closed (grace 1.5 s) | 1.555 s | 1.523 s |
-| offline on B after logout (no grace) | 72 ms | 71 ms |
+| Step | fake_redis (round 2) | redis (PG run) | redis (round 2) |
+| --- | --- | --- | --- |
+| presence online, A → watcher on B | 20 ms | 23 ms | 17 ms |
+| typing start, A → B | 7 ms | 25 ms | 5 ms |
+| offline on B after A's socket closed (grace 1.5 s) | 1.512 s | 1.512 s | 1.511 s |
+| offline on B after logout (no grace) | 62 ms | 74 ms | 71 ms |
+| wake-up behind 20000 ephemeral entries (fake Redis) | 24 ms, 0 wake-ups dropped | 41 ms | – |
+| cold start: remote device known after B started (refresh 1 min) | 801 ms | 800 ms | 799 ms |
+| ephemeral stream length after 2048 + 3000 publishes | – | – | 2055 entries |
 
-Flood (`TestTypingFloodIsThrottledAndLargeRoomsSuppressed`, same run): 500 typing and 500 presence frames sent in 3 ms from one socket gave `typingAccepted=1 typingThrottled=499 presenceThrottled=490 queueDepthMax=1`, exactly one `rate_limited` notice, and no new durable event or outbox row. Single replica: offline 420 ms after the last device closed with grace 400 ms and sweep 50 ms.
+Flood (`TestTypingFloodIsThrottledAndLargeRoomsSuppressed`, PG run): 500 typing and 500 presence frames sent in 66 ms from one socket gave `typingAccepted=1 typingThrottled=499 presenceThrottled=490 queueDepthMax=1`, exactly one `rate_limited` notice, and no new durable event or outbox row. Single replica: offline 419 ms after the last device closed with grace 400 ms and sweep 50 ms.
 
 ## Tests
 
@@ -170,12 +173,12 @@ Flood (`TestTypingFloodIsThrottledAndLargeRoomsSuppressed`, same run): 500 typin
 | web `presence.ui.test.tsx`, `realtimeActivity.test.ts`; mobile `presence.ui.test.tsx`, `realtimeLease.test.ts` | UI line, aria-live, activity and AppState reporting; presence hidden while the socket is not open and restored by the next snapshot |
 | web and mobile `LastSeenSettings.test.tsx` | off by default, reciprocity explained, PATCH on change, hidden only on 404 (older server), any other failed read (HTTP 503 or a network error) shows an error with "Try again" that reloads it, failed change shown |
 
-Commands (worktree root as `<wt>`):
-- Go, race detector: `MSYS_NO_PATHCONV=1 docker run --rm -v "<wt>:/src" -v schach-gomod:/go/pkg/mod -v schach-gocache:/root/.cache/go-build -w /src/backend golang:1.26 sh -c 'go vet ./platform/ && go test -race -count=1 -run "TestPresence|TestTyping|TestTokenBucket|TestRealtimeFrameTypes" ./platform/'` → `ok` (252 s), no data race.
-- Go on PostgreSQL 18 and Redis 7: same image with `--network t025-net -e TEST_DATABASE_URL=postgres://postgres:…@t025-pg:5432/schach?sslmode=disable -e TEST_REDIS_ADDR=t025-redis:6379` and `-run "TestPresence|TestTyping|TestTokenBucket|TestRealtime|TestRevocation"` → `ok` (381 s), 84 PASS lines, one expected SKIP (`TestRevocationMatrix/guest`).
-- Go full suite: `go vet ./...` clean; `go test -short -count=1 -timeout 40m ./...` → all packages pass except the known ffmpeg failure `TestIntelligenceVoiceBoundsAndCleanup` (success, cancel subtests), unrelated to T025 (platform 564 s)
-- Web: `cd frontend && npx tsc --noEmit -p . && npx vitest run` → tsc clean; full run 711/717 tests, the 6 failures were timeouts (15–33 s) in unrelated report and workspace files while Docker runs loaded the machine; those 6 files re-run alone: 76/76 passed
-- Mobile: `cd mobile && npx tsc --noEmit && npm test` → tsc clean; 109 files, 810 tests passed
+Commands (worktree root as `<wt>`; latest runs, after fix round 2 unless noted):
+- Go, coordinator command: `MSYS_NO_PATHCONV=1 docker run --rm -v "<wt>:/src" -v schach-gomod:/go/pkg/mod -v schach-gocache:/root/.cache/go-build -w /src/backend golang:1.26 sh -c 'go vet ./... && go test -short -count=1 -timeout 40m ./platform/...'` → `go vet` clean; every test passes except the known ffmpeg failure `TestIntelligenceVoiceBoundsAndCleanup` (success, cancel), unrelated to T025 (platform 1067 s).
+- Go, race detector on the broker and presence tests with real Redis 7 (`--network t025-net2 -e TEST_REDIS_ADDR=t025-redis2:6379`, `go test -race -count=1 -v -run "TestBrokerEphemeralStreamIsBounded|TestPresenceAndTypingAcrossReplicas|TestPresenceColdStart|TestPresenceRemoteStateIsUnknown|TestBrokerEphemeralFlood|TestRealtimeBroker" ./platform/`) → `ok` (143 s), no data race, no skip.
+- Go, race detector on PostgreSQL 18 + Redis 7 (after review round 1; `--network t025-net -e TEST_DATABASE_URL=… -e TEST_REDIS_ADDR=…`, `-run "TestPresence|TestTyping|TestTokenBucket|TestRealtime|TestRevocation|TestEphemeral|TestBrokerEphemeral"`): all T025 tests passed; the T018 row `TestRevocationMatrix/room_epoch` (`v2_socket allow, want deny`) failed once after 639 s under -race and machine load and passed in the earlier race run the same day; T025 does not touch room epochs or revocation.
+- Web: `cd frontend && npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` → tsc clean; 709/723 tests, the 14 failures were timeouts (15–31 s, or 1 s `findBy` waits) in files T025 does not touch (a11y.ui, finance.ui, ui, CommitmentTimezoneSelect, HistoricalReports, TaskDrawer.retry, Reports.intelligence, Reports) while Go suites of several tasks were running; re-run alone: 5 files passed with `--testTimeout=60000`, the 3 report files passed with `--maxWorkers=1` (47/47).
+- Mobile: `cd mobile && npx tsc --noEmit && npx vitest run --maxWorkers=2` → tsc clean; 814/817 tests; the 3 failures were 5 s timeouts in `client.test.ts` and `NativeConversation.test.tsx` under the same load; re-run alone with `--testTimeout=30000`: 67/67 passed
 
 ## Pending lab and device items
 
