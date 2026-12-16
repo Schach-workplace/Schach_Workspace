@@ -47,12 +47,16 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.MFAEncryptionKey = b
 	}
-	if root := os.Getenv("MEDIA_ROOT"); root != "" {
-		store, e := NewFileMediaStore(root)
-		if e != nil {
-			return e
+	// T047.01: filesystem (default) or S3-compatible private object storage.
+	if e := configureMediaStore(context.Background(), options); e != nil {
+		return e
+	}
+	if raw := os.Getenv("COMMUNICATION_MEDIA_PART_BYTES"); raw != "" {
+		n, e := strconv.ParseInt(raw, 10, 64)
+		if e != nil || n < mediaMinPartBytes || n > communicationMediaSQLCeiling {
+			return invalid("COMMUNICATION_MEDIA_PART_BYTES must be between 5 MiB and 25 MiB")
 		}
-		options.MediaStore = store
+		options.MediaPartBytes = n
 	}
 	if address := os.Getenv("CLAMAV_ADDRESS"); address != "" {
 		options.MediaScanner = ClamAVScanner{Address: address}

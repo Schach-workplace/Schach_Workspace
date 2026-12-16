@@ -12,6 +12,7 @@ import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
 import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
+import { mediaUploads } from "./resumableUpload";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -25,6 +26,7 @@ export const sharedScopeStores = [
   "offline_queue",
   "room_invitations",
   "scheduled_messages",
+  "media_uploads",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -48,6 +50,10 @@ registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
 // T027: the sender's scheduled messages (unsent text, room IDs).
 registerScopeReset("scheduled_messages", () => clearScheduledMessages());
+
+// T047: resumable uploads in flight are aborted and forgotten; the server
+// expires and reconciles what was left (every reason clears it).
+registerScopeReset("media_uploads", () => mediaUploads.reset());
 
 export {
   registerScopeReset,

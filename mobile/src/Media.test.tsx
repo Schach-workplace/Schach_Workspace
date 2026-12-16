@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Media from "./Media";
 import { captureOwner, clearCaptures, setCaptureContext } from "./capture";
+import { mediaUploads, UploadCancelledError } from "../../shared/communication/resumableUpload";
 const env = vi.hoisted(() => ({
   owner: null as any,
   captureImage: vi.fn(),
@@ -11,10 +12,11 @@ const env = vi.hoisted(() => ({
   library: vi.fn(),
   request: vi.fn(),
   upload: vi.fn(),
+  putPart: vi.fn(),
   transfer: vi.fn(),
 }));
 vi.mock("./client", () => ({
-  client: { endpoint: "https://test", userId: "u", generation: 0, request: env.request, upload: env.upload },
+  client: { endpoint: "https://test", userId: "u", generation: 0, request: env.request, upload: env.upload, putMediaPart: env.putPart },
 }));
 vi.mock("expo-document-picker", () => ({ getDocumentAsync: env.document }));
 vi.mock("expo-image-picker", () => ({
@@ -41,6 +43,9 @@ vi.mock("expo-file-system", () => {
     }
     copy() {}
     bytes() { return Promise.resolve(new Uint8Array(this.size)); }
+    open() {
+      return { offset: 0, readBytes: async (n: number) => new Uint8Array(n), close() {} };
+    }
     delete() {
       this.exists = false;
     }
@@ -115,6 +120,7 @@ beforeEach(() => {
   env.request.mockReset();
   env.request.mockResolvedValue({});
   env.upload.mockReset();
+  env.putPart.mockReset();
   env.transfer.mockReset();
   container = document.createElement("div");
   root = createRoot(container);
@@ -255,4 +261,97 @@ it("explains that the server cannot scan files and re-checks before blocking a p
   expect(env.document).toHaveBeenCalledTimes(1);
   expect(container.textContent).not.toContain("The file scanner is not responding");
   vi.restoreAllMocks();
+});
+
+// T047.03: resumable upload in verified parts, with cancellation (web parity).
+function multipartServer() {
+  env.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/media")) return { id: "m1", multipart: { partSize: 4, partCount: 3 } };
+    if (path.endsWith("/parts")) return { state: "reserved", partSize: 4, partCount: 3, parts: [] };
+    return { ok: true, id: "m1" };
+  });
+}
+
+it("sends a file in verified parts, completes it and sends the message", async () => {
+  await render();
+  multipartServer();
+  env.putPart.mockResolvedValue(undefined);
+  env.document.mockResolvedValue({ canceled: false, assets: [{ uri: "file", name: "notes.txt", mimeType: "text/plain" }] });
+  await act(async () => button("Choose file").click());
+  await act(async () => button("Send selected media").click());
+  await act(async () => {});
+  expect(env.putPart.mock.calls.map(([, path]) => path)).toEqual([
+    "/conversations/conv/media/m1/parts/1",
+    "/conversations/conv/media/m1/parts/2",
+    "/conversations/conv/media/m1/parts/3",
+  ]);
+  expect(env.putPart.mock.calls.every(([, , , digest]) => /^[0-9a-f]{64}$/.test(digest))).toBe(true);
+  expect(env.upload).not.toHaveBeenCalled();
+  const message = env.request.mock.calls.find(([path]) => path.endsWith("/messages"));
+  expect(message?.[2]).toMatchObject({ mediaIds: ["m1"] });
+});
+
+it("cancels an upload in flight and asks the server to discard it", async () => {
+  await render();
+  multipartServer();
+  env.putPart.mockImplementation((_company: string, path: string, _bytes: Uint8Array, _digest: string, signal: AbortSignal) =>
+    path.endsWith("/parts/2")
+      ? new Promise((_, reject) => {
+          const abort = () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          if (signal.aborted) abort();
+          signal.addEventListener("abort", abort);
+        })
+      : Promise.resolve(),
+  );
+  env.document.mockResolvedValue({ canceled: false, assets: [{ uri: "file", name: "notes.txt", mimeType: "text/plain" }] });
+  await act(async () => button("Choose file").click());
+  await act(async () => button("Send selected media").click());
+  await act(async () => {});
+  await act(async () => button("Cancel upload").click());
+  await act(async () => {});
+  expect(env.request.mock.calls.some(([path, method]) => path.endsWith("/media/m1/abort") && method === "POST")).toBe(true);
+  expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(false);
+  expect(env.putPart.mock.calls.some(([, path]) => path.endsWith("/parts/3"))).toBe(false);
+  expect(container.querySelector('[accessibilityRole="alert"], [role="alert"]')).toBeNull();
+  expect(titles()).toContain("Send selected media");
+});
+
+it("keeps an upload that lost the connection waiting and resumes it when the app is back", async () => {
+  await render();
+  multipartServer();
+  const originalSleep = mediaUploads.sleep;
+  mediaUploads.sleep = (ms, signal, wake) =>
+    ms !== null
+      ? Promise.resolve()
+      : new Promise<void>((resolve, reject) => {
+          wake(resolve);
+          signal.addEventListener("abort", () => reject(new UploadCancelledError()), { once: true });
+        });
+  let online = false;
+  env.putPart.mockImplementation((_company: string, path: string) =>
+    path.endsWith("/parts/2") && !online
+      ? Promise.reject(Object.assign(new Error("Network request failed"), { status: 0 }))
+      : Promise.resolve(),
+  );
+  try {
+    env.document.mockResolvedValue({ canceled: false, assets: [{ uri: "file", name: "notes.txt", mimeType: "text/plain" }] });
+    await act(async () => button("Choose file").click());
+    await act(async () => button("Send selected media").click());
+    for (let i = 0; i < 50 && !container.textContent?.includes("Waiting for the connection"); i++) {
+      await act(async () => new Promise((r) => setTimeout(r, 2)));
+    }
+    expect(container.textContent).toContain("Waiting for the connection. The upload resumes automatically.");
+    expect(titles()).toContain("Cancel upload");
+    expect(env.request.mock.calls.some(([path]) => path.endsWith("/messages"))).toBe(false);
+    online = true;
+    await act(async () => mediaUploads.resumeAll());
+    for (let i = 0; i < 50 && !env.request.mock.calls.some(([path]) => path.endsWith("/messages")); i++) {
+      await act(async () => new Promise((r) => setTimeout(r, 2)));
+    }
+    const message = env.request.mock.calls.find(([path]) => path.endsWith("/messages"));
+    expect(message?.[2]).toMatchObject({ mediaIds: ["m1"] });
+    expect(env.request.mock.calls.filter(([path, method]) => path.endsWith("/media") && method === "POST")).toHaveLength(1);
+  } finally {
+    mediaUploads.sleep = originalSleep;
+  }
 });

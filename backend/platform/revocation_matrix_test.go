@@ -1,12 +1,14 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -147,6 +149,8 @@ type matrixFixture struct {
 	room, dm, target            string
 	word, secretID, mediaID     string
 	media                       []byte
+	seekID, resumeID, abortID   string
+	seekMedia, resumeMedia      []byte
 	call, grantID, identity     string
 	token                       string
 	claims                      liveKitClaims
@@ -192,6 +196,8 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	s.opts.MediaStore, s.opts.MediaScanner = files, cleanTestScanner{}
+	// T047: small parts so the actor's pending upload spans two of them.
+	s.opts.MediaPartBytes = 16
 	f.push = &matrixPush{}
 	s.opts.PushSender = f.push
 	s.useRealtime(options)
@@ -218,7 +224,10 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.word = matrixWord
 	f.media = []byte("matrix private attachment bytes")
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
-	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID}}, f.posterC)["message"].(map[string]any)
+	// T047: a recording on the same message for ranged (seek) reads.
+	f.seekMedia = append([]byte("RIFF\x24\x00\x00\x00WAVEfmt "), bytes.Repeat([]byte{7}, 48)...)
+	f.seekID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "Voice note.wav", f.seekMedia)
+	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID, f.seekID}}, f.posterC)["message"].(map[string]any)
 	f.secretID = msg["id"].(string)
 	// T022: the secret starts a thread that the actor follows explicitly
 	// before the reply, so the reply is unread for the actor. (No mention: a
@@ -246,6 +255,14 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		}
 		financeOK(t, s, "POST", root+"/conversations/"+f.target+"/read", map[string]any{"sequence": head}, reader)
 	}
+	// T047: the actor's resumable upload, interrupted after its first part.
+	f.resumeMedia = []byte("matrix resumable upload!")
+	f.resumeID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/media", map[string]any{"fileName": "resume.txt", "size": len(f.resumeMedia), "sha256": sha256Hex(f.resumeMedia)}, f.actorC)["id"].(string)
+	if st := f.putResumePart(1); st != 200 {
+		t.Fatalf("matrix resume part 1: %d", st)
+	}
+	// A second pending upload of the actor, for the cancel probe.
+	f.abortID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/media", map[string]any{"fileName": "cancel.txt", "size": len(f.resumeMedia), "sha256": sha256Hex(f.resumeMedia), "clientUploadId": "matrix-cancel"}, f.actorC)["id"].(string)
 	f.call = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix"}, f.posterC)["id"].(string)
 	token := financeOK(t, s, "POST", root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)["token"].(string)
 	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
@@ -286,6 +303,17 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.v1 = v1
 	f.v1.waitFor(func(m map[string]any) bool { return m["kind"] == "ready" }, 3*time.Second)
 	return f
+}
+
+// putResumePart sends part n (16-byte parts) of the actor's pending upload.
+func (f *matrixFixture) putResumePart(n int) int {
+	part := f.resumeMedia[(n-1)*16 : min(n*16, len(f.resumeMedia))]
+	request := httptest.NewRequest("PUT", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.resumeID+"/parts/"+strconv.Itoa(n), bytes.NewReader(part))
+	request.Header.Set("X-Part-SHA256", sha256Hex(part))
+	request.AddCookie(f.actorC)
+	w := httptest.NewRecorder()
+	f.s.ServeHTTP(w, request)
+	return w.Code
 }
 
 func (f *matrixFixture) conversationVersion(id string) int64 {
@@ -630,6 +658,44 @@ var matrixSurfaces = []matrixSurface{
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
 	}},
+	// T047 authorized seek: a ranged preview read, authorized on its own.
+	{"media_seek", func(f *matrixFixture) string {
+		request := httptest.NewRequest("GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.seekID+"/preview", nil)
+		request.Header.Set("Range", "bytes=8-15")
+		request.AddCookie(f.actorC)
+		w := httptest.NewRecorder()
+		f.s.ServeHTTP(w, request)
+		return verdict(w.Code == 206 && bytes.Equal(w.Body.Bytes(), f.seekMedia[8:16]))
+	}},
+	// T047 resumable upload begun before the transition. Reading its part
+	// list (the resume status) is a read of the actor's own pending upload.
+	{"upload_status", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.resumeID+"/parts", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		parts := asList(b["parts"])
+		return verdict(len(parts) == 1 && parts[0].(map[string]any)["number"] == float64(1))
+	}},
+	// Writing to it (the last part, then complete: scan and clean) succeeds
+	// only while the actor may still post in the room.
+	{"upload_resume", func(f *matrixFixture) string {
+		media := "/api/companies/" + f.cid + "/conversations/" + f.target + "/media/" + f.resumeID
+		if f.putResumePart(2) != 200 {
+			return probeDeny
+		}
+		st, _, _ := req(f.t, f.s, "POST", media+"/complete", map[string]any{}, f.actorC)
+		var m CommunicationMedia
+		f.s.db.First(&m, "id=?", f.resumeID)
+		return verdict(st == 200 && m.State == "clean")
+	}},
+	// Cancelling the actor's own pending upload purges it.
+	{"upload_abort", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.abortID+"/abort", map[string]any{}, f.actorC)
+		var m CommunicationMedia
+		f.s.db.First(&m, "id=?", f.abortID)
+		return verdict(st == 200 && m.State == "purged")
+	}},
 	// Seen-by is allowed only when it actually lists the other participants.
 	// An "unavailable" answer is a deny; a blocked DM must say why and list
 	// nobody; and every listed position must be clamped to the actor's
@@ -823,6 +889,12 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/invitations"},
 		{"GET", other + "/conversations/" + f.target + "/messages"},
 		{"POST", other + "/conversations/" + f.target + "/join"},
+		// T047: the actor's pending upload, under both company paths.
+		{"GET", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
+		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/complete"},
+		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
+		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
+		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
 	}
 	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
 	for _, p := range probes {
@@ -1102,6 +1174,10 @@ func TestRevocationMatrix(t *testing.T) {
 				// itself: a public channel stays discoverable to a non-banned
 				// non-member who reads nothing (from_join, T020).
 				allowed["search_v2"] = allowed["search"]
+				// T047: a ranged read follows the download rule, and resuming
+				// an upload follows the posting rule.
+				allowed["media_seek"] = allowed["media"]
+				allowed["upload_resume"] = allowed["rest_write"]
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
 				for mirror, bases := range t027Mirrors {
 					for _, base := range bases {
@@ -1110,6 +1186,14 @@ func TestRevocationMatrix(t *testing.T) {
 						}
 					}
 				}
+				// Reading the status of, or cancelling, one's own pending
+				// upload needs the room scope (a valid session and either
+				// membership or the public-channel scope, never a ban), not
+				// the right to post: a member of an archived room can still
+				// cancel and release their own quota. It is exactly the
+				// scope that keeps the room discoverable.
+				allowed["upload_status"] = allowed["room_search"]
+				allowed["upload_abort"] = allowed["room_search"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

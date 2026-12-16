@@ -69,7 +69,11 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 		count++
 		// A failed byte delete leaves purged bytes that RunMediaReconcile removes.
 		item, cancel = context.WithTimeout(ctx, communicationJobItemDeadline)
-		if e := s.opts.MediaStore.Delete(item, row.ID); e != nil {
+		if e := s.opts.MediaStore.Delete(withMediaCompany(item, row.CompanyID), row.ID); e != nil {
+			failures = append(failures, e)
+		}
+		// T047: an expired resumable upload also loses its session and parts.
+		if e := s.abortPurgedUpload(item, row); e != nil {
 			failures = append(failures, e)
 		}
 		cancel()
@@ -93,13 +97,17 @@ type MediaReconcileResult struct {
 	MarkedUnavailable  int `json:"markedUnavailable"`
 	Restored           int `json:"restored"`
 	StatErrors         int `json:"statErrors"`
+	// T047.04: upload sessions without a live reservation, and backend
+	// multipart uploads no open session owns.
+	UploadsAborted    int `json:"uploadsAborted"`
+	MultipartsAborted int `json:"multipartsAborted"`
 	ItemErrors         int `json:"itemErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.
 type mediaReconcileCursor struct {
 	sync.Mutex
-	key, clean, unavailable string
+	key, clean, unavailable, uploads string
 }
 
 // RunMediaReconcile repairs drift between communication_media rows and stored
@@ -135,8 +143,11 @@ func (s *Server) RunMediaReconcile(ctx context.Context, now time.Time) (MediaRec
 	if e == nil {
 		e = s.restoreUnavailableMedia(ctx, inventory, &result)
 	}
+	if e == nil {
+		e = s.reconcileMediaUploads(ctx, now, &result)
+	}
 	if result != (MediaReconcileResult{}) {
-		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "itemErrors", result.ItemErrors)
+		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "uploadsAborted", result.UploadsAborted, "multipartsAborted", result.MultipartsAborted, "itemErrors", result.ItemErrors)
 	}
 	return result, e
 }
@@ -236,7 +247,7 @@ func (s *Server) markMissingMedia(ctx context.Context, inventory MediaInventory,
 		return nil
 	}
 	for _, row := range rows {
-		info, e := inventory.Stat(ctx, row.ID)
+		info, e := inventory.Stat(withMediaCompany(ctx, row.CompanyID), row.ID)
 		if e == nil && info.Size == row.Size {
 			continue
 		}
@@ -269,10 +280,11 @@ func (s *Server) restoreUnavailableMedia(ctx context.Context, inventory MediaInv
 	}
 	s.mediaCursor.unavailable = nextMediaCursor(ids, mediaRestoreBatch)
 	for _, row := range rows {
-		if info, e := inventory.Stat(ctx, row.ID); e != nil || info.Size != row.Size {
+		owned := withMediaCompany(ctx, row.CompanyID)
+		if info, e := inventory.Stat(owned, row.ID); e != nil || info.Size != row.Size {
 			continue
 		}
-		if digest, e := storedMediaDigest(ctx, s.opts.MediaStore, row.ID, row.Size); e != nil || digest != row.SHA256 {
+		if digest, e := storedMediaDigest(owned, s.opts.MediaStore, row.ID, row.Size); e != nil || digest != row.SHA256 {
 			continue
 		}
 		update := s.db.WithContext(ctx).Model(&CommunicationMedia{}).Where("company_id=? AND id=? AND state=?", row.CompanyID, row.ID, "unavailable").Update("state", "clean")
@@ -283,6 +295,9 @@ func (s *Server) restoreUnavailableMedia(ctx context.Context, inventory MediaInv
 	}
 	return nil
 }
+
+// errStoredMediaSize: the stored object was read fully and its length differs.
+var errStoredMediaSize = errors.New("stored media size differs")
 
 // storedMediaDigest streams at most size+1 bytes through SHA-256. A stored
 // object longer or shorter than size yields a digest that cannot match.
@@ -298,7 +313,7 @@ func storedMediaDigest(ctx context.Context, store MediaStore, key string, size i
 		return "", e
 	}
 	if n != size {
-		return "", errors.New("stored media size differs")
+		return "", errStoredMediaSize
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }

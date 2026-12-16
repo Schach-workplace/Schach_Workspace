@@ -191,7 +191,7 @@ func (s *Server) prefetchEvidenceMedia(r *http.Request, ids []string) map[string
 		return out
 	}
 	for _, m := range visible {
-		reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+		reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), m.CompanyID), m.ID)
 		if e == nil {
 			var data []byte
 			data, e = io.ReadAll(io.LimitReader(reader, maxUpload+1))
@@ -278,26 +278,21 @@ func (s *Server) reserveMedia(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
-		var used int64
-		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND user_id=? AND state<>?", a.CompanyID, a.UserID, "purged").Select("COALESCE(sum(size),0)").Scan(&used).Error; e != nil {
+		if e := mediaQuotaHolds(tx, s, a.CompanyID, a.UserID, input.Size); e != nil {
 			return e
-		}
-		if used+input.Size > s.opts.MediaUserQuotaBytes {
-			return invalid("Your media quota is full.")
-		}
-		var companyUsed int64
-		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND state<>?", a.CompanyID, "purged").Select("COALESCE(sum(size),0)").Scan(&companyUsed).Error; e != nil {
-			return e
-		}
-		if companyUsed+input.Size > s.opts.MediaCompanyQuotaBytes {
-			return invalid("Company media quota is full.")
 		}
 		return tx.Create(&CommunicationMedia{ID: id, ClientUploadID: input.ClientUploadID, RequestHash: payloadHash(input), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, HistorySequence: a.Conversation.NextSequence + 1, FileName: safeFileName(input.FileName), Size: input.Size, SHA256: strings.ToLower(input.SHA256), State: "reserved", CreatedAt: nowString(), ExpiresAt: time.Now().UTC().Add(time.Duration(s.opts.UnusedUploadHours) * time.Hour).Format(time.RFC3339Nano)}).Error
 	})
 	if e != nil {
 		return e
 	}
-	return ok(w, id)
+	// T047: a resumable client learns the part layout from the reservation;
+	// older clients ignore the extra field and upload in one request.
+	out := map[string]any{"ok": true, "id": id}
+	if offer := s.multipartOffer(input.Size); offer != nil {
+		out["multipart"] = offer
+	}
+	return respond(w, 200, out)
 }
 
 // mediaUploadVerifier passes the request body through to storage while
@@ -382,7 +377,7 @@ func (s *Server) uploadMedia(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	verifier := &mediaUploadVerifier{source: http.MaxBytesReader(w, r.Body, s.opts.MediaLimitBytes), hash: sha256.New(), expected: reserved}
-	if e = s.opts.MediaStore.Put(r.Context(), reserved.ID, verifier); e != nil {
+	if e = s.opts.MediaStore.Put(withMediaCompany(r.Context(), reserved.CompanyID), reserved.ID, verifier); e != nil {
 		var tooLarge *http.MaxBytesError
 		var rejected *apiError
 		switch {
@@ -454,10 +449,18 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	return s.scanAndCommitMedia(w, r, candidate)
+}
+
+// scanAndCommitMedia scans an uploaded file outside any transaction and
+// commits the verdict only after access, ownership, the recorded hash and
+// the quotas are checked again (T012, T047.02). Only a clean verdict makes
+// the file attachable; a denial at commit purges the upload (QA-047-02).
+func (s *Server) scanAndCommitMedia(w http.ResponseWriter, r *http.Request, candidate CommunicationMedia) error {
 	if candidate.State == "clean" {
 		return ok(w, candidate.ID)
 	}
-	reader, e := s.opts.MediaStore.Open(r.Context(), candidate.ID)
+	reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), candidate.CompanyID), candidate.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return &apiError{409, "media_upload_missing", "The uploaded file is no longer on the server. Send the file again.", nil}
 	}
@@ -490,14 +493,22 @@ func (s *Server) finalizeMedia(w http.ResponseWriter, r *http.Request) error {
 		if m.State != "uploaded" || m.SHA256 != candidate.SHA256 {
 			return conflict()
 		}
+		verdict := "clean"
 		if scanErr != nil {
-			m.State = "rejected"
-		} else {
-			m.State = "clean"
+			verdict = "rejected"
+		} else if e := mediaQuotaHolds(tx, s, a.CompanyID, a.UserID, 0); e != nil {
+			// T047.02: a quota lowered since the reservation stops the
+			// file from becoming attachable; it stays quarantined.
+			return e
 		}
-		return tx.Save(&m).Error
+		m.State = verdict
+		if e := tx.Save(&m).Error; e != nil {
+			return e
+		}
+		return mediaUploadAudit(tx, m, a.UserID, "connect_media_scanned", map[string]any{"state": "uploaded"}, map[string]any{"state": verdict, "sha256": m.SHA256, "size": m.Size})
 	})
 	if e != nil {
+		s.purgeRevokedUpload(r.Context(), candidate, e)
 		return e
 	}
 	if scanErr != nil {
@@ -556,7 +567,7 @@ func (s *Server) serveCommunicationMedia(w http.ResponseWriter, r *http.Request,
 	fence := s.fenceMediaStream(w, r, m.ID)
 	defer fence.stop()
 	w = fence
-	reader, e := s.opts.MediaStore.Open(r.Context(), m.ID)
+	reader, e := s.opts.MediaStore.Open(withMediaCompany(r.Context(), m.CompanyID), m.ID)
 	if errors.Is(e, fs.ErrNotExist) {
 		return mediaUnavailable()
 	}
@@ -705,4 +716,9 @@ func (s *Server) mediaRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/finalize", s.finalizeMedia)
 	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/download", s.downloadMedia)
 	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/preview", s.previewCommunicationMedia)
+	// T047: resumable multipart upload (status, parts, complete, cancel).
+	s.route("GET /api/companies/{cid}/conversations/{id}/media/{mid}/parts", s.mediaUploadStatus)
+	s.route("PUT /api/companies/{cid}/conversations/{id}/media/{mid}/parts/{part}", s.putMediaPart)
+	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/complete", s.completeMediaUpload)
+	s.route("POST /api/companies/{cid}/conversations/{id}/media/{mid}/abort", s.abortMediaUpload)
 }

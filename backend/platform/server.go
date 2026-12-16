@@ -66,6 +66,9 @@ type Options struct {
 	CallEmptyGrace   time.Duration
 	MediaStore       MediaStore
 	MediaScanner     MediaScanner
+	// MediaPartBytes is the resumable-upload part size (T047); zero means
+	// 5 MiB, the smallest part an S3-compatible store accepts.
+	MediaPartBytes int64
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
@@ -211,6 +214,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectScheduledMessage{}); err != nil {
 		return err
 	}
+	// T047: resumable multipart upload sessions and verified parts (migration 80).
+	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -258,6 +265,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	if opts.UnusedUploadHours == 0 {
 		opts.UnusedUploadHours = 24
+	}
+	if opts.MediaPartBytes == 0 {
+		opts.MediaPartBytes = mediaMinPartBytes
 	}
 	if opts.MessageRetentionDays == 0 {
 		opts.MessageRetentionDays = 365
@@ -448,6 +458,11 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/expense-receipts/{id}", s.downloadExpenseReceipt)
 	s.route("/api/", func(w http.ResponseWriter, r *http.Request) error { return missing() })
 }
+// corsAllowedHeaders lists the request headers an allowed cross-origin web
+// client may send. X-Part-SHA256 carries the checksum of a resumable media
+// part (T047); the server verifies it on every part.
+const corsAllowedHeaders = "Content-Type, X-Part-SHA256"
+
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-store")
@@ -475,7 +490,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == "OPTIONS" {
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", corsAllowedHeaders)
 		w.WriteHeader(204)
 		return
 	}

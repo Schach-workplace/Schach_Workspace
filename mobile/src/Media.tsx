@@ -20,6 +20,8 @@ import {
   useAudioPlayer,
 } from "expo-audio";
 import { client } from "./client";
+import { listenForUploadResume, nativeFileSource, nativeSha256, nativeUploadTransport } from "./mediaUploads";
+import { mediaUploads, UploadCancelledError } from "../../shared/communication/resumableUpload";
 import { copy as copyStyle } from "./copy";
 import RecordingVideo from "./RecordingVideo";
 export function AttachmentProgress({ transfer }: { transfer: AttachmentTransfer }) {
@@ -122,8 +124,13 @@ function Media({
   const player = useAudioPlayer(kind === "audio" && file ? file.uri : null);
   const alive = useRef(true);
   const startGeneration = useRef(client.generation);
+  // T047.03: transfers live in the shared resumable queue (progress, cancel).
+  const uploads = useSyncExternalStore(mediaUploads.subscribe, mediaUploads.snapshot);
+  const [uploadKey, setUploadKey] = useState("");
+  const progress = uploads.find((u) => u.key === uploadKey);
 
   useEffect(() => {
+    listenForUploadResume();
     alive.current = true;
     return () => {
       alive.current = false;
@@ -177,7 +184,10 @@ function Media({
   }
   async function send() {
     if (!file || !(await admit("mediaScanning")) || !owner.beginIntent()) return;
+    let last: AttachmentTransfer["stage"] | null = null;
     function stage(value: AttachmentTransfer["stage"]) {
+      if (value === last) return;
+      last = value;
       const update = { fileName: name, kind, stage: value };
       setTransfer(update);
       onTransfer?.(update);
@@ -197,48 +207,25 @@ function Media({
       };
       owner.setIntent({ ...attempt });
       setRetry(true);
-      const root = `/companies/${company}/conversations/${conversation}/media`;
-      if (!attempt.reservation) {
-        const bytes = await attempt.file.bytes();
-        const hash = await Crypto.digest(
-          Crypto.CryptoDigestAlgorithm.SHA256,
-          bytes,
-        );
-        const sha256 = Array.from(new Uint8Array(hash))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
-        current();
-        const reserved = await client.request<{ id: string }>(root, "POST", {
-          clientUploadId: attempt.clientMessageId,
-          fileName: attempt.name,
-          size: attempt.file.size,
-          sha256,
-        });
-        current();
-        attempt.reservation = reserved.id;
-        owner.setIntent({ ...attempt });
-      }
-      if (!attempt.uploaded) {
-        stage("uploading");
-        await client.upload(
-          company,
-          conversation,
-          attempt.reservation,
-          attempt.file,
-        );
-        current();
-        attempt.uploaded = true;
-        owner.setIntent({ ...attempt });
-      }
       if (!attempt.clean) {
-        stage("checking");
-        await client.request(
-          root + `/${attempt.reservation}/finalize`,
-          "POST",
-          {},
+        // Reserve, send verified parts (resuming from the server's list after
+        // an interruption), complete and scan; older servers get the
+        // single-request upload. Retries reuse the same reservation.
+        setUploadKey(attempt.clientMessageId);
+        attempt.reservation = await mediaUploads.start(
+          { serverOrigin: client.endpoint, companyId: company, userId: client.userId ?? "", conversationId: conversation },
+          nativeFileSource(attempt.file, attempt.name),
+          {
+            key: attempt.clientMessageId,
+            transport: nativeUploadTransport(company, conversation, attempt.file),
+            sha256: nativeSha256,
+            onPhase: (phase) => {
+              if (phase === "preparing" || phase === "uploading" || phase === "checking") stage(phase);
+            },
+          },
         );
         current();
-        attempt.clean = true;
+        attempt.uploaded = attempt.clean = true;
         owner.setIntent({ ...attempt });
       }
       stage("sending");
@@ -258,8 +245,13 @@ function Media({
       setFile(null);
       await onSent();
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (e instanceof UploadCancelledError) {
+        // Cancelled: the next send starts a new upload of the kept file.
+        owner.setIntent(null);
+        if (alive.current) setRetry(false);
+      } else if (alive.current) setError((e as Error).message);
     } finally {
+      if (alive.current) setUploadKey("");
       owner.endIntent();
       if (alive.current) {
         setBusy(false);
@@ -344,6 +336,19 @@ function Media({
         </Box>
       )}
       {transfer && <AttachmentProgress transfer={transfer} />}
+      {(transfer?.stage === "uploading" || progress?.phase === "waiting") && !!uploadKey && (
+        <>
+          {progress?.phase === "waiting" && (
+            <Text style={copyStyle.text}>Waiting for the connection. The upload resumes automatically.</Text>
+          )}
+          {!!progress?.size && (
+            <Text style={copyStyle.text}>
+              {Math.round((progress.sentBytes / progress.size) * 100)}% sent
+            </Text>
+          )}
+          <Button title="Cancel upload" onPress={() => void mediaUploads.cancel(uploadKey)} />
+        </>
+      )}
       {!!error && <Text accessibilityRole="alert">{error}</Text>}
     </Box>
   );
