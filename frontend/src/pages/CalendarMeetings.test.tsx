@@ -1,0 +1,104 @@
+// @vitest-environment happy-dom
+// T036: meetings appear in the existing Calendar view (not a parallel one).
+import { render, screen, waitFor, cleanup, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { CalendarPage } from './CalendarWorkload';
+import sample from '../data/sample.json';
+const s = vi.hoisted(() => ({ w: {} as any, urls: [] as string[] }));
+vi.mock('../store', () => ({ useWorkspace: () => s.w }));
+vi.mock('../components/PlanningView', () => ({ default: () => null }));
+
+beforeEach(() => {
+  s.urls = [];
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-10-11T06:00:00Z'));
+  s.w = {
+    mode: 'api',
+    companyId: 'c',
+    session: { user: { id: 'u' } },
+    data: {
+      ...sample.workspaces[0],
+      readBasis: 'same',
+      company: { ...sample.workspaces[0].company, timezone: 'Asia/Kolkata' },
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url) => {
+      const path = new URL(String(url), 'http://localhost');
+      s.urls.push(path.pathname + path.search);
+      if (path.pathname.endsWith('/meetings'))
+        return new Response(
+          JSON.stringify({
+            timeZone: path.searchParams.get('timeZone'),
+            complete: true,
+            occurrences: [
+              {
+                id: 'occ-1',
+                meetingId: 'meet-1',
+                conversationId: 'room-1',
+                recurrenceLocal: '2026-10-11T15:30',
+                localStart: '2026-10-11T15:30',
+                timeZone: 'Asia/Kolkata',
+                startAt: '2026-10-11T10:00:00Z',
+                endAt: '2026-10-11T10:30:00Z',
+                resolution: 'exact',
+                state: 'scheduled',
+                overridden: false,
+                version: 1,
+                sequence: 0,
+                response: 'needs_action',
+                viewerLocalStart: '2026-10-11T15:30',
+                viewerLocalEnd: '2026-10-11T16:00',
+                title: 'Team sync',
+                organizerId: 'u',
+                kind: 'one_time',
+                recurring: false,
+                meetingVersion: 1,
+                meetingState: 'scheduled',
+                canManage: true,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      return new Response(JSON.stringify({ tasks: [], complete: true, timezone: 'Asia/Kolkata', readBasis: 'current' }), {
+        status: 200,
+      });
+    }),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const mount = () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <CalendarPage onTask={() => {}} />
+    </QueryClientProvider>,
+  );
+
+it('shows the caller meetings in the day cell and the agenda, in the viewer zone, with a schedule action', async () => {
+  mount();
+  const agenda = await screen.findByRole('list', { name: 'Meetings' });
+  expect(within(agenda).getByText('Team sync')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /15:30 Team sync/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Schedule meeting' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Add to calendar (.ics)' }).getAttribute('href')).toContain(
+    '/api/companies/c/meetings/meet-1/ics',
+  );
+  const read = s.urls.find((u) => u.startsWith('/api/companies/c/meetings?'));
+  expect(read).toMatch(/from=\d{4}-\d{2}-\d{2}&to=\d{4}-\d{2}-\d{2}&timeZone=/);
+});
+
+it('does not read meetings in demo mode', async () => {
+  s.w = { ...s.w, mode: 'demo' };
+  mount();
+  await waitFor(() => expect(screen.getByText(/Deadlines in/)).toBeTruthy());
+  expect(s.urls.some((u) => u.includes('/meetings'))).toBe(false);
+  expect(screen.queryByRole('button', { name: 'Schedule meeting' })).toBeNull();
+});

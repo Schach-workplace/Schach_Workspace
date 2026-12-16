@@ -186,6 +186,7 @@ func revokeCallGrantsLocked(tx *gorm.DB, cid string, q *gorm.DB) error {
 		}
 		calls[g.CallID] = c
 	}
+	now := time.Now().UTC()
 	for _, g := range grants {
 		res := tx.Model(&CommunicationCallGrant{}).Where("id=? AND active=?", g.ID, true).Update("active", false)
 		if res.Error != nil {
@@ -195,6 +196,10 @@ func revokeCallGrantsLocked(tx *gorm.DB, cid string, q *gorm.DB) error {
 			continue
 		}
 		if e := enqueueCallJob(tx, calls[g.CallID], "RemoveParticipant", g.Identity); e != nil {
+			return e
+		}
+		// T028: the device's participation ends with its access.
+		if e := releaseParticipantForGrant(tx, g, "access_revoked", now); e != nil {
 			return e
 		}
 	}
@@ -229,6 +234,9 @@ func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant Communicatio
 		if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", grant.ID).Update("active", false).Error; e != nil {
 			return e
 		}
+		if e := releaseParticipantForGrant(tx, grant, "access_revoked", time.Now().UTC()); e != nil {
+			return e
+		}
 		var newer int64
 		if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=? AND identity=? AND active=? AND id<>?", grant.CallID, grant.Identity, true, grant.ID).Count(&newer).Error; e != nil {
 			return e
@@ -251,7 +259,11 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 	// Calls that are backing off or dead-lettered are excluded before the limit.
 	failed, failedArgs := jobFailureFilter(jobMissedCalls, "communication_calls", now)
 	rows := []CommunicationCall{}
-	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+failed, append([]any{"active", now.Add(-callRingWindow).Format(time.RFC3339Nano)}, failedArgs...)...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+	// T028: a fresh answer reservation (inside the connect window) keeps the
+	// call open past the ring window until it signals or goes stale.
+	fresh := "NOT EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND p.user_id<>communication_calls.created_by AND p.state=? AND p.reserved_at>?)"
+	args := append([]any{"active", now.Add(-callRingWindow).Format(time.RFC3339Nano), participantAccepted, now.Add(-callConnectWindow)}, failedArgs...)
+	if e := s.db.WithContext(ctx).Where("state=? AND created_at<? AND NOT EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=communication_calls.id AND g.user_id<>communication_calls.created_by AND g.joined_at IS NOT NULL) AND "+fresh+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e
 	}
 	count := 0
@@ -283,20 +295,25 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 			if answered > 0 {
 				return nil
 			}
-			call.State = "missed"
-			call.EndedAt = now.UTC().Format(time.RFC3339Nano)
-			call.Version++
-			if e := tx.Save(&call).Error; e != nil {
+			var reserved []CommunicationCallParticipant
+			if e := tx.Where("call_id=? AND user_id<>? AND device_id<>''", call.ID, call.CreatedBy).Find(&reserved).Error; e != nil {
 				return e
 			}
-			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=?", call.ID).Update("active", false).Error; e != nil {
-				return e
+			if phase := callPhase(call); phase != callPhaseRinging && phase != callPhaseConnecting {
+				return nil // media flowed: only leaves and occupancy end it
 			}
-			if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
-				return e
+			reason := "ring_timeout"
+			for _, p := range reserved {
+				if p.State == participantAccepted && p.ReservedAt != nil && now.Sub(*p.ReservedAt) < callConnectWindow {
+					return nil // answered moments ago: still connecting
+				}
+				reason = "connect_timeout"
 			}
-			changed = true
-			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: row.CompanyID, Conversation: conv}, "call_missed", "", 0, call.ID)
+			// T028.04: one deterministic terminal outcome; finishCall is a
+			// no-op for a call another path already ended.
+			var e error
+			changed, e = finishCall(tx, &conversationScope{CompanyID: row.CompanyID, Conversation: conv}, &call, callPhaseMissed, reason, "worker", now)
+			return e
 		})
 		cancel()
 		if e != nil {
@@ -312,6 +329,92 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 		if changed {
 			count++
 		}
+	}
+	return count, errors.Join(failures...)
+}
+
+// RunCallParticipantExpiry ends participations that stopped progressing
+// (T028.04): a device reconnecting for longer than callReconnectGrace is
+// marked left (reconnect_timeout), and a reporting device stuck connecting
+// for longer than callConnectWindow is marked left (connect_timeout). Then
+// the call is settled; when nobody is present any more it ends through
+// finishCall (last_leave, or caller_left before any answer). It runs in the
+// "call outcomes" worker job next to RunMissedCalls; failures are recorded
+// per call under its own job key (participant_expiry) and cleared when the
+// call is swept, so a transient failure neither dead-letters the call for
+// RunMissedCalls nor outlives its cause. A device whose client never declared
+// lifecycle reports (older client) is left to RunCallOccupancy, which asks
+// the provider.
+func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC()
+	failed, failedArgs := jobFailureFilter(jobParticipantExpiry, "communication_calls", now)
+	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND (p.report_seq>0 OR p.lifecycle_reports=?) AND p.updated_at<?) OR (p.state IN ? AND p.provider_left_at<?)))"
+	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow),
+		[]string{participantMediaActive, participantConnecting}, now.Add(-callReconnectGrace)}, failedArgs...)
+	rows := []CommunicationCall{}
+	if e := s.db.WithContext(ctx).Where("state=? AND "+expired+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+		return 0, e
+	}
+	count := 0
+	var failures []error
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		moved := 0
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			var conv Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
+				return e
+			}
+			var call CommunicationCall
+			if e := lockCommunicationRow(tx, "UPDATE").First(&call, "id=?", row.ID).Error; e != nil {
+				return e
+			}
+			if call.State != "active" || callPhaseTerminal(callPhase(call)) {
+				return nil
+			}
+			var participants []CommunicationCallParticipant
+			if e := lockCommunicationRow(tx, "UPDATE").Where("call_id=?", call.ID).Order("user_id").Find(&participants).Error; e != nil {
+				return e
+			}
+			for i := range participants {
+				// Re-evaluated under the locks: a report since the scan wins.
+				reason := participantExpiry(participants[i], now)
+				if reason == "" {
+					continue
+				}
+				ok, e := moveParticipant(tx, &participants[i], participantLeft, "", reason, "worker", now)
+				if e != nil {
+					return e
+				}
+				if ok {
+					moved++
+				}
+			}
+			if moved == 0 {
+				return nil
+			}
+			scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
+			kind, e := settleCallPhase(tx, scope, &call, true, "worker", now)
+			if e != nil || kind == "" {
+				return e
+			}
+			return appendCommunicationEventWithCall(tx, scope, kind, "", 0, call.ID)
+		})
+		cancel()
+		if e != nil {
+			failures = append(failures, e)
+			if r := s.recordJobFailure(ctx, jobParticipantExpiry, row.ID, row.CompanyID, e, now); r != nil {
+				failures = append(failures, r)
+			}
+			continue
+		}
+		if e := s.clearJobFailure(ctx, jobParticipantExpiry, row.ID); e != nil {
+			failures = append(failures, e)
+		}
+		count += moved
 	}
 	return count, errors.Join(failures...)
 }
@@ -403,22 +506,10 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 			if now.Sub(*since) < grace {
 				return tx.Model(&call).Updates(updates).Error
 			}
-			call.State = "ended"
-			call.EndedAt = now.Format(time.RFC3339Nano)
-			call.Version++
-			call.EmptySince = nil
 			call.OccupancyCheckedAt = &now
-			if e := tx.Save(&call).Error; e != nil {
-				return e
-			}
-			if e := tx.Model(&CommunicationCallGrant{}).Where("call_id=?", call.ID).Update("active", false).Error; e != nil {
-				return e
-			}
-			if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
-				return e
-			}
-			ended = true
-			return appendCommunicationEventWithCall(tx, &conversationScope{CompanyID: call.CompanyID, Conversation: conv}, "call_ended", "", 0, call.ID)
+			var e error
+			ended, e = finishCall(tx, &conversationScope{CompanyID: call.CompanyID, Conversation: conv}, &call, callPhaseEnded, "empty_after_grace", "worker", now)
+			return e
 		})
 		cancel()
 		if e != nil {

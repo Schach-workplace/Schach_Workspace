@@ -3,11 +3,12 @@ import { Modal, Vibration } from "react-native";
 import { Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { answerNativeCall, supportsNativeCalls } from "./CallRuntime";
+import { answerNativeCall, prejoinNativeCall, supportsNativeCalls } from "./CallRuntime";
 import type { CallKind } from "./Calls";
 import { client } from "./client";
 import { acquireRealtime } from "./realtime";
 import { isCallEventKind } from "../../shared/communication/events";
+import { CALL_GONE_CODES } from "../../shared/communication/callLifecycle";
 import { CallIconButton } from "./ConnectPresentation";
 import { PersonAvatar } from "./ConnectUI";
 import { colors, space, typeScale } from "./mobileTheme";
@@ -18,6 +19,15 @@ import endIcon from "../assets/tabs/phone-off.png";
 
 const POLL_MS = 3000;
 const HINTED_POLL_MS = 15000;
+
+/** Why an answer could not be taken, when the invitation is gone (T028). */
+export function goneMessage(error: unknown, callerName: string) {
+  const { code, status } = (error ?? {}) as { code?: unknown; status?: unknown };
+  if (code === "answered_elsewhere") return `The call from ${callerName} was answered on another device.`;
+  if ((typeof code === "string" && CALL_GONE_CODES.includes(code)) || status === 404 || status === 410)
+    return `The call from ${callerName} is no longer available.`;
+  return undefined;
+}
 
 interface Invitation {
   id: string;
@@ -110,7 +120,15 @@ function IncomingCallHost() {
     setFailure(undefined);
     try {
       if (answer) {
-        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind);
+        // T029.02: check the microphone (and camera, network) first: a
+        // blocked device must not take the reservation, which would stop
+        // the call ringing on the person's other devices.
+        const check = await prejoinNativeCall(invitation.kind);
+        if (!check.ok) throw new Error(check.blocking);
+        // T028: take the answer reservation first, so the person's other
+        // devices stop ringing at once; then join on this device.
+        await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
+        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check);
         if (alive.current) w.setCall(connection);
       } else {
         await client.request(`/companies/${w.company}/calls/${invitation.id}/decline`, "POST");
@@ -118,6 +136,14 @@ function IncomingCallHost() {
       dismissed.current.add(invitation.id);
       setCalls((current) => current.filter((call) => call.id !== invitation.id));
     } catch (error) {
+      const gone = goneMessage(error, invitation.callerName);
+      if (gone) {
+        // Answered on another device, expired or ended: stop ringing here.
+        dismissed.current.add(invitation.id);
+        setCalls((current) => current.filter((call) => call.id !== invitation.id));
+        w.setError(gone);
+        return;
+      }
       setFailure({ callId: invitation.id, message: error instanceof Error ? error.message : "Could not respond to the call." });
     } finally {
       acting.current = false;

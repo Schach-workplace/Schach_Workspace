@@ -1,0 +1,11 @@
+DROP INDEX idx_connect_meeting_reminders_event_id;
+DROP TABLE connect_meeting_reminders;
+DROP INDEX idx_connect_meeting_responses_meeting_id;
+DROP TABLE connect_meeting_responses;
+DROP INDEX connect_meeting_invitees_user;
+DROP TABLE connect_meeting_invitees;
+DROP INDEX connect_meeting_occurrences_reminder;
+DROP INDEX connect_meeting_occurrences_start;
+DROP TABLE connect_meeting_occurrences;
+DROP INDEX connect_meetings_conversation;
+DROP TABLE connect_meetings;

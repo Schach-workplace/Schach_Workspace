@@ -17,6 +17,8 @@ import * as membership from "./membership";
 import { scheduledStore } from "./scheduling";
 import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
+import * as meetings from "./meetings";
+import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -219,6 +221,28 @@ export function registerScopeResetCases(
       },
       present: () => mediaUploads.size() > 0,
     },
+    {
+      // T036: an unsent meeting form (title, invitees) and its retry key.
+      name: "meeting_drafts",
+      seed: () =>
+        meetings.meetingRetryKey(
+          meetings.meetingDraftKey({ companyId: "company-a", userId: "user-a" }),
+          { ...meetings.emptyMeetingForm("UTC", "2027-03-03"), conversationId: "room-a", title: "Board zirconledger review" },
+          () => "retry-a",
+        ),
+      present: () => meetings.meetingDraftCount() > 0,
+    },
+    {
+      // T032.01: remembered call devices per user on this device.
+      name: "call_devices",
+      keepOn: ["company_switch", "denied"],
+      seed: () => {
+        callDevicePreferences.set(devicePreferenceScope("https://one.test", "user-a"), {
+          audioinput: { deviceId: "mic-a", label: "Alice's headset" },
+        });
+      },
+      present: () => callDevicePreferences.size() > 0,
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -247,7 +271,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads", "meeting_drafts"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

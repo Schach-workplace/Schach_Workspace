@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"os"
 	"strconv"
@@ -77,6 +78,9 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.CallEmptyGrace = time.Duration(n) * time.Second
 	}
+	if e := configureCallRTC(options); e != nil {
+		return e
+	}
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
@@ -118,15 +122,21 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"communication outbox", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationOutbox(c, 100)) }},
 		{"email outbox", second, budget, func(c context.Context) error { return ignore(s.RunEmailOutbox(c, 20)) }},
 		{"call revocation", second, budget, func(c context.Context) error { return ignore(s.RunCallRevocations(c)) }},
-		{"call outcomes", second, budget, func(c context.Context) error { return ignore(s.RunMissedCalls(c, now())) }},
+		{"call outcomes", second, budget, func(c context.Context) error {
+			_, missed := s.RunMissedCalls(c, now())
+			_, expired := s.RunCallParticipantExpiry(c, now())
+			return errors.Join(missed, expired)
+		}},
 		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
 		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
 		{"scheduled messages", second, budget, func(c context.Context) error { return ignore(s.RunScheduledMessages(c, now(), 100)) }},
 		{"scheduled message purge", minute, budget, func(c context.Context) error { return ignore(s.RunScheduledMessagePurge(c, now())) }},
+		{"meeting reminders", second, budget, func(c context.Context) error { return ignore(s.RunMeetingReminders(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())

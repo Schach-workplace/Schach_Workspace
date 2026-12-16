@@ -64,8 +64,11 @@ type Options struct {
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
-	MediaStore       MediaStore
-	MediaScanner     MediaScanner
+	// CallRTC holds the optional external TURN/STUN routes delivered with
+	// call join grants (T029.01).
+	CallRTC      CallRTCOptions
+	MediaStore   MediaStore
+	MediaScanner MediaScanner
 	// MediaPartBytes is the resumable-upload part size (T047); zero means
 	// 5 MiB, the smallest part an S3-compatible store accepts.
 	MediaPartBytes int64
@@ -148,6 +151,10 @@ type Server struct {
 
 	// realtime is the v2 company/device gateway (T015).
 	realtime *realtimeGateway
+
+	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
+	// Tests set it to move a series into the past.
+	meetingClock func() time.Time
 }
 type apiError struct {
 	Status  int
@@ -216,6 +223,18 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T047: resumable multipart upload sessions and verified parts (migration 80).
 	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
+		return err
+	}
+	// T028: call participants and their lifecycle history (migration 81).
+	if err := db.AutoMigrate(&CommunicationCallParticipant{}, &CommunicationCallParticipantEvent{}); err != nil {
+		return err
+	}
+	// T029.04: call media summary and bounded WebRTC stats (migration 82).
+	if err := db.AutoMigrate(&CommunicationCallMedia{}, &CommunicationCallStat{}); err != nil {
+		return err
+	}
+	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
+	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -458,6 +477,7 @@ func (s *Server) routes() {
 	s.route("GET /api/companies/{cid}/expense-receipts/{id}", s.downloadExpenseReceipt)
 	s.route("/api/", func(w http.ResponseWriter, r *http.Request) error { return missing() })
 }
+
 // corsAllowedHeaders lists the request headers an allowed cross-origin web
 // client may send. X-Part-SHA256 carries the checksum of a resumable media
 // part (T047); the server verifies it on every part.

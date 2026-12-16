@@ -69,6 +69,13 @@ var OnlineConstraints = []OnlineConstraint{
 	{78, "communication_threads", "communication_threads_room"},
 	{78, "communication_thread_tags", "communication_thread_tags_thread"},
 	{78, "communication_thread_follows", "communication_thread_follows_thread"},
+	// T028 call lifecycle (migration 81): the phase and lifecycle version
+	// checks on the existing calls table, and the job check of
+	// communication_job_failures replaced to allow participant_expiry
+	// (missed_calls, call_occupancy, media_cleanup, participant_expiry).
+	{81, "communication_calls", "communication_calls_phase_check"},
+	{81, "communication_calls", "communication_calls_lifecycle_version_check"},
+	{81, "communication_job_failures", "communication_job_failures_job_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the

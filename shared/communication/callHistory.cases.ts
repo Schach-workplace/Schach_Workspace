@@ -18,6 +18,12 @@ export function registerCallHistoryCases(
     ["declined, seen by the caller", { state: "ended", declined: true }, "alice", "Declined"],
     ["server state declined without the flag", { state: "declined", declined: false }, "bob", "Declined"],
     ["server state declined, seen by the caller", { state: "declined" }, "alice", "Declined"],
+    ["T028 declined phase", { state: "ended", phase: "declined" }, "alice", "Declined"],
+    ["T028 cancelled, seen by the caller", { state: "ended", phase: "cancelled" }, "alice", "Cancelled"],
+    ["T028 cancelled, seen by the callee", { state: "ended", phase: "cancelled" }, "bob", "Missed"],
+    ["T028 failed to connect", { state: "ended", phase: "failed" }, "bob", "Failed"],
+    ["T028 last leave after an answer", { state: "ended", phase: "ended", answered: true }, "bob", "Completed"],
+    ["T028 reconnecting", { state: "active", phase: "reconnecting" }, "bob", "In progress"],
   ])("labels a %s call", (_name: string, row: object, user: string, status: string) => {
     expect(callHistoryStatus({ ...base, ...row }, user)).toBe(status);
   });

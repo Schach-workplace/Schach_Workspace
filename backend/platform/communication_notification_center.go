@@ -22,7 +22,10 @@ type notificationItem struct {
 	Reason         string `json:"reason"`
 	MessageID      string `json:"messageId,omitempty"`
 	ThreadRootID   string `json:"threadRootId,omitempty"`
-	CreatedAt      string `json:"createdAt"`
+	// T036: a meeting reminder names its meeting and occurrence.
+	MeetingID    string `json:"meetingId,omitempty"`
+	OccurrenceID string `json:"occurrenceId,omitempty"`
+	CreatedAt    string `json:"createdAt"`
 	Read           bool   `json:"read"`
 }
 
@@ -66,6 +69,7 @@ func notificationInboxScope(tx *gorm.DB, companyID, userID string) *gorm.DB {
 }
 
 func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) error {
+	now := time.Now().UTC()
 	items := []notificationItem{}
 	var summary notifySummary
 	var setting CommunicationNotificationSetting
@@ -73,7 +77,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 		var rows []centerRow
 		if e := notificationInboxScope(tx, a.CompanyID, a.UserID).
 			Select("i.event_id, i.conversation_id, i.read, e.kind, e.created_at, e.message_id, e.message_sequence, c.kind AS conversation_kind, COALESCE(cm.active,false) AS member, COALESCE(cm.read_sequence,0) AS read_sequence").
-			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started"}).
+			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started", eventMeetingReminder}).
 			Order("e.created_at DESC, e.id").Limit(notificationCenterScan).Scan(&rows).Error; e != nil {
 			return e
 		}
@@ -121,6 +125,15 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 			switch row.Kind {
 			case "call_started":
 				item.Reason = reasonCall
+			case eventMeetingReminder:
+				target, current, e := meetingReminderCurrent(tx, CommunicationEvent{ID: row.EventID, CompanyID: a.CompanyID}, a.UserID, now)
+				if e != nil {
+					return e
+				}
+				if !current {
+					continue // cancelled, moved, over, declined or uninvited
+				}
+				item.Reason, item.MeetingID, item.OccurrenceID = reasonMeetingReminder, target.MeetingID, target.OccurrenceID
 			default:
 				m, found := messages[row.MessageID]
 				if !found || m.SenderID == a.UserID {
@@ -245,6 +258,16 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) erro
 		}
 		if current == 0 {
 			return missing()
+		}
+		if event.Kind == eventMeetingReminder {
+			target, current, e := meetingReminderCurrent(tx, event, a.UserID, time.Now().UTC())
+			if e != nil {
+				return e
+			}
+			if !current {
+				return missing()
+			}
+			out["meetingId"], out["occurrenceId"] = target.MeetingID, target.OccurrenceID
 		}
 		if event.Kind == "message_created" && event.MessageID != "" {
 			m, e := scopedMessage(tx, a, event.MessageID)

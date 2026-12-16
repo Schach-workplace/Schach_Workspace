@@ -260,7 +260,26 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
-  call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
+  call: {
+    id: string;
+    kind: string;
+    version: number;
+    conversationId?: string;
+    createdBy?: string;
+    /** T028 canonical phase and end reason (absent from older servers). */
+    phase?: string;
+    endReason?: string;
+  };
+  /** T028: this device's answer reservation (absent from older servers). */
+  participant?: { reservationId?: string; state?: string };
+  /** The registered device the token was issued to (set by the client). */
+  deviceId?: string;
+  /** T029.01: ICE routes of the join grant (absent from older servers). */
+  rtc?: unknown;
+  /** T029.02: the prejoin decision (set by the client). */
+  prejoin?: { audioOnly: boolean; warning: string };
+  /** T032: the sources the grant may publish (absent from older servers). */
+  publish?: unknown;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();
@@ -772,6 +791,14 @@ function useController() {
                 return;
               }
               setSelected(target.conversationId);
+              if (target.meetingId && target.occurrenceId) {
+                // T036: a meeting reminder opens its occurrence with Join.
+                router.push({
+                  pathname: "/meeting/[id]",
+                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                });
+                return;
+              }
               router.push({
                 pathname: "/chat/[id]",
                 params: {

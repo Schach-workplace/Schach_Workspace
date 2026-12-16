@@ -74,3 +74,25 @@ it("T026.03: resolves the event itself and opens nothing once it no longer resol
   expect(opened).toHaveLength(2);
   expect(authorized).toBe(0);
 });
+
+it("T036: a meeting reminder opens its meeting occurrence (re-resolved, never from the hint)", async () => {
+  const opened: unknown[] = [];
+  const n = new AuthorizedNotificationTarget(
+    async () => ({ user: { id: "u" }, companies: [{ id: "c" }] }),
+    async () => {},
+    (target) => opened.push(target),
+    () => 0,
+    undefined,
+    async (_company, eventId) =>
+      eventId === "r1"
+        ? { companyId: "c", conversationId: "room", eventId: "r1", meetingId: "meet-1", occurrenceId: "occ-2" }
+        : { companyId: "c", conversationId: "room", eventId, meetingId: "meet-1" },
+  );
+  await n.open({ eventId: "r1", companyId: "c", conversationId: "room", meetingId: "forged" });
+  // Without an occurrence the reminder falls back to the room.
+  await n.open({ eventId: "r2", companyId: "c", conversationId: "room" });
+  expect(opened).toEqual([
+    { companyId: "c", conversationId: "room", meetingId: "meet-1", occurrenceId: "occ-2" },
+    { companyId: "c", conversationId: "room" },
+  ]);
+});

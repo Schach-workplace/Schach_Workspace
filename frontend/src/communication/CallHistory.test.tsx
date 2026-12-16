@@ -10,6 +10,8 @@ vi.mock('@livekit/components-react', () => ({
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
   useRemoteParticipants: () => [],
+  // T029: the call media monitor reads the room context.
+  useMaybeRoomContext: () => undefined,
   useIsMuted: () => false,
   useTrackRefContext: () => ({}),
   isTrackReference: () => true,
@@ -81,7 +83,7 @@ it('redials a finished call as a new call through the existing route', async () 
     ([path, , method]) => path === '/conversations/dm/calls' && method !== 'GET',
   );
   expect(start?.[1]).toMatchObject({ kind: 'video' });
-  expect(command).toHaveBeenCalledWith('/calls/new-call/token', { deviceId: 'device-1' });
+  expect(command).toHaveBeenCalledWith('/calls/new-call/token', { deviceId: 'device-1', lifecycleReports: true });
 });
 
 it('refreshes a ringing row to missed when the call_missed revision arrives', async () => {

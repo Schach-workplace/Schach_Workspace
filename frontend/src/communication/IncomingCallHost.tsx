@@ -7,10 +7,11 @@ import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
-import type { CallConnection, CallSummary } from './CallRoom';
+import type { CallConnection, CallReport, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
+import { webPrejoin } from './callPrejoin';
 import '../styles/connect-dialogs.css';
 
 // The host is part of the shell; the media stack loads only once answered.
@@ -197,16 +198,29 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     setFailure(undefined);
     try {
       if (answer) {
+        // T029.02: a blocked microphone or no network fails here, before the
+        // answer reservation stops the person's other devices ringing.
+        const check = await webPrejoin(invitation.kind);
+        if (!check.ok) throw new Error(check.blocking);
         const deviceId = await registerWebDevice(userId);
+        // T028: take the answer reservation first, so the person's other
+        // devices stop ringing at once; then the join token on this device.
+        await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/answer`, {
+          method: 'POST',
+          body: { deviceId, lifecycleReports: true },
+        });
         const value = await communicationRequest<CallConnection>(
           company,
           `/calls/${encodeURIComponent(invitation.id)}/token`,
-          { method: 'POST', body: { deviceId } },
+          { method: 'POST', body: { deviceId, lifecycleReports: true } },
         );
         if (!alive.current) return;
         handled.current.add(invitation.id);
         setInvitations((current) => current.filter((call) => call.id !== invitation.id));
-        setConnection({ value, name: invitation.conversationName || invitation.callerName });
+        setConnection({
+          value: { ...value, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } },
+          name: invitation.conversationName || invitation.callerName,
+        });
       } else {
         await communicationRequest(company, `/calls/${encodeURIComponent(invitation.id)}/decline`, {
           method: 'POST',
@@ -216,7 +230,9 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       }
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof ApiError && GONE.includes(e.status)) {
+      if (e instanceof ApiError && e.code === 'answered_elsewhere') {
+        settle(invitation, `The call from ${invitation.callerName} was answered on another device.`);
+      } else if (e instanceof ApiError && GONE.includes(e.status)) {
         settle(invitation, `The call from ${invitation.callerName} is no longer available.`);
       } else {
         setFailure({
@@ -230,6 +246,12 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     }
   }
 
+  const reportCall: CallReport = (callId, body, options) =>
+    communicationRequest(company, `/calls/${encodeURIComponent(callId)}/participant`, {
+      method: 'POST',
+      body,
+      keepalive: options?.keepalive,
+    });
   const video = ring?.kind === 'video';
   return (
     <>
@@ -243,6 +265,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}
+            report={reportCall}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',

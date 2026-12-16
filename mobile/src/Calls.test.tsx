@@ -5,12 +5,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import Calls, {
   ActiveCall,
   callScope,
+  connectNativeCall,
   createPendingCall,
   planCallStart,
   requestCallPermissions,
 } from "./Calls";
 const env = vi.hoisted(() => ({
   w: {} as any,
+  // T029: the props LiveKitRoom was last rendered with.
+  roomProps: {} as any,
   requests: [] as { path: string; method?: string; body?: any }[],
   respond: (_path: string, _method?: string): any => ({}),
   mic: { granted: true, canAskAgain: true },
@@ -35,6 +38,23 @@ const env = vi.hoisted(() => ({
   tracks: [] as any[],
   remoteParticipants: [] as any[],
   restartCamera: vi.fn(async (_options: { facingMode: string }) => {}),
+  // The LiveKit room: lifecycle reports (T028) listen to its events.
+  room: (() => {
+    const listeners = new Map<string, Set<(...args: any[]) => void>>();
+    return {
+      on(event: string, listener: (...args: any[]) => void) {
+        if (!listeners.has(event)) listeners.set(event, new Set());
+        listeners.get(event)!.add(listener);
+      },
+      off(event: string, listener: (...args: any[]) => void) {
+        listeners.get(event)?.delete(listener);
+      },
+      emit(event: string, ...args: any[]) {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener(...args);
+      },
+      clear: () => listeners.clear(),
+    };
+  })(),
 }));
 vi.mock("./client", () => ({
   client: {
@@ -55,6 +75,8 @@ vi.mock("expo-router", () => ({
 vi.mock("expo-audio", () => ({
   requestRecordingPermissionsAsync: async () => env.mic,
 }));
+// T029.02: the prejoin check reads the network state.
+vi.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: true }) }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("expo-image-picker", () => ({
   requestCameraPermissionsAsync: async () => {
@@ -63,7 +85,13 @@ vi.mock("expo-image-picker", () => ({
   },
 }));
 vi.mock("livekit-client", () => ({
-  Track: { Source: { Camera: "camera", ScreenShare: "screen" } },
+  Track: { Source: { Camera: "camera", ScreenShare: "screen" }, Kind: { Audio: "audio", Video: "video" } },
+  RoomEvent: {
+    LocalTrackPublished: "localTrackPublished",
+    TrackSubscribed: "trackSubscribed",
+    Reconnecting: "reconnecting",
+    Reconnected: "reconnected",
+  },
 }));
 vi.mock("@livekit/react-native", () => ({
   AudioSession: {
@@ -72,7 +100,9 @@ vi.mock("@livekit/react-native", () => ({
     stopAudioSession: async () => {},
     selectAudioOutput: async () => {},
   },
-  LiveKitRoom: ({ children, onConnected }: any) => {
+  LiveKitRoom: (props: any) => {
+    const { children, onConnected } = props;
+    env.roomProps = props;
     useEffect(() => { onConnected?.(); }, [onConnected]);
     return createElement("div", {}, children);
   },
@@ -85,9 +115,7 @@ vi.mock("@livekit/react-native", () => ({
   useTracks: () => env.tracks,
   useRemoteParticipants: () => env.remoteParticipants,
   useLocalParticipant: () => env.participant,
-  useRoomContext: () => ({
-    localParticipant: env.participant.localParticipant,
-  }),
+  useRoomContext: () => env.room,
 }));
 vi.mock("react-native", () => ({
   Platform: { get OS() { return env.platform; } },
@@ -243,6 +271,7 @@ beforeEach(() => {
   env.cameraRequests = 0;
   env.tracks = [];
   env.remoteParticipants = [];
+  env.room.clear();
   env.platform = "ios";
   env.participant.isScreenShareEnabled = false;
   env.participant.localParticipant.setScreenShareEnabled.mockReset();
@@ -387,21 +416,19 @@ it("discards a pending attempt when the company or session changes", async () =>
   expect(container.textContent).not.toContain("did not start");
 });
 
-it("requests camera permission only for video calls with specific denial messages", async () => {
-  await requestCallPermissions("audio");
+it("requests camera permission only for video calls; a denied camera joins audio only (T029.02)", async () => {
+  await expect(requestCallPermissions("audio")).resolves.toMatchObject({ ok: true, audioOnly: false });
   expect(env.cameraRequests).toBe(0);
   env.camera = { granted: false, canAskAgain: true };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    "Camera permission is required for video calls",
-  );
-  env.camera = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    /Enable it in device Settings/,
-  );
+  await expect(requestCallPermissions("video")).resolves.toMatchObject({
+    ok: true,
+    audioOnly: true,
+    warning: expect.stringContaining("Camera access is off"),
+  });
+  env.mic = { granted: false, canAskAgain: true };
+  await expect(requestCallPermissions("video")).rejects.toThrow("Microphone permission is required to join a call.");
   env.mic = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    /Microphone access is off/,
-  );
+  await expect(requestCallPermissions("video")).rejects.toThrow(/Microphone access is off/);
 });
 
 it("offers a conversation picker, explains a missing device and refreshes active calls while focused", async () => {
@@ -512,7 +539,7 @@ it("switches the published camera both ways and disables the switch while the ca
   expect(button("Switch to rear camera").disabled).toBe(true);
 });
 
-it("shares and stops the Android screen without audio, and prioritizes remote shared content", async () => {
+it("shares and stops the Android screen without audio, keeps a consented share in the background, and prioritizes remote shared content", async () => {
   env.platform = "android";
   env.tracks = [
     { source: "camera", participant: { isLocal: false }, publication: { trackSid: "remote-camera", track: {} } },
@@ -522,15 +549,100 @@ it("shares and stops the Android screen without audio, and prioritizes remote sh
   await render(createElement(ActiveCall));
   expect(container.querySelector('[data-track="remote-screen"]')?.getAttribute("data-fit")).toBe("contain");
   expect(container.querySelector('[data-track="remote-camera"]')?.getAttribute("data-z-order")).toBe("1");
+  const share = env.participant.localParticipant.setScreenShareEnabled;
   await press("Share screen");
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(true, { audio: false });
-  env.participant.isScreenShareEnabled = true;
-  await render(createElement(ActiveCall));
-  await press("Stop sharing screen");
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenCalledWith(false, { audio: false });
+  // T032: readable capture, no audio from phones.
+  expect(share).toHaveBeenCalledWith(
+    true,
+    expect.objectContaining({ audio: false, contentHint: "detail" }),
+    expect.objectContaining({ degradationPreference: "maintain-resolution" }),
+  );
+  expect(container.textContent).toContain("You are sharing your phone screen with everyone in the call.");
+  // T032: the system consent covers the background (the system shows the
+  // capture); the share keeps running and its stop stays in the call.
   env.w.foreground = false;
   await render(createElement(ActiveCall));
-  expect(env.participant.localParticipant.setScreenShareEnabled).toHaveBeenLastCalledWith(false);
+  expect(share).toHaveBeenCalledTimes(1);
+  env.w.foreground = true;
+  await render(createElement(ActiveCall));
+  await press("Stop sharing");
+  expect(share).toHaveBeenLastCalledWith(false);
+  expect(container.textContent).not.toContain("You are sharing");
+});
+
+// T032 fix round 1: the native module with Expo's per-event observing (a
+// native source runs while its event has at least one JS listener).
+function installCallMediaModule() {
+  const native = new Map<string, Set<(payload: any) => void>>();
+  const module = {
+    capabilities: () => ({ platform: "android", screenShare: true }),
+    showShareNotice: vi.fn(),
+    hideShareNotice: vi.fn(),
+    allowRotation: vi.fn(),
+    addListener(event: string, fn: (payload: any) => void) {
+      if (!native.has(event)) native.set(event, new Set());
+      native.get(event)!.add(fn);
+      return { remove: () => native.get(event)?.delete(fn) };
+    },
+  };
+  (globalThis as any).expo = { modules: { SchachCallMedia: module } };
+  return {
+    observing: (event: string) => native.get(event)?.size ?? 0,
+    fire: (event: string, payload: unknown = {}) => {
+      for (const fn of [...(native.get(event) ?? [])]) fn(payload);
+    },
+    remove: () => delete (globalThis as any).expo,
+  };
+}
+
+it("keeps the stop-sharing and interruption sources running in the background and stops from the notification", async () => {
+  env.platform = "android";
+  const media = installCallMediaModule();
+  try {
+    workspace({ call: { call: { id: "bg-share", kind: "video" } } });
+    await render(createElement(ActiveCall));
+    const share = env.participant.localParticipant.setScreenShareEnabled;
+    await press("Share screen");
+    expect(media.observing("onRouteChange")).toBe(1);
+    // In the background the controls hide; no native source stops.
+    env.w.foreground = false;
+    await render(createElement(ActiveCall));
+    expect(button("Stop sharing")).toBeTruthy();
+    expect(() => button("Use speaker")).toThrow();
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange"]) expect(media.observing(event)).toBe(1);
+    await act(async () => media.fire("onShareStopRequested"));
+    expect(share).toHaveBeenLastCalledWith(false);
+    // Leaving the call stops every source.
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    for (const event of ["onShareStopRequested", "onInterruption", "onRouteChange", "onBroadcast"]) expect(media.observing(event)).toBe(0);
+  } finally {
+    media.remove();
+    env.w.foreground = true;
+  }
+});
+
+it("keeps the microphone muted after an interruption when the person muted it meanwhile", async () => {
+  const media = installCallMediaModule();
+  try {
+    env.participant.isMicrophoneEnabled = true;
+    workspace({ call: { call: { id: "muted", kind: "audio" } } });
+    await render(createElement(ActiveCall));
+    const mic = env.participant.localParticipant.setMicrophoneEnabled;
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "phone_call" }));
+    expect(mic).toHaveBeenLastCalledWith(false);
+    // The person mutes (the button still reads "Mute" in this fake).
+    await press("Mute microphone");
+    mic.mockClear();
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).not.toHaveBeenCalledWith(true);
+    // Without a toggle, the microphone comes back.
+    await act(async () => media.fire("onInterruption", { type: "began", cause: "system" }));
+    await act(async () => media.fire("onInterruption", { type: "ended", shouldResume: true }));
+    expect(mic).toHaveBeenLastCalledWith(true);
+  } finally {
+    media.remove();
+  }
 });
 
 it("does not cancel Android screen capture while the system permission prompt is open", async () => {
@@ -547,7 +659,7 @@ it("does not cancel Android screen capture while the system permission prompt is
   env.w.foreground = true;
   await render(createElement(ActiveCall));
   await act(async () => allow());
-  expect(toggle).toHaveBeenCalledExactlyOnceWith(true, { audio: false });
+  expect(toggle).toHaveBeenCalledExactlyOnceWith(true, expect.objectContaining({ audio: false }), expect.anything());
 });
 
 it("names direct calls by the conversation peer when the stored title is empty", async () => {
@@ -671,4 +783,184 @@ it("starts the call once a press re-check finds calling available again", async 
   expect(posts()).toHaveLength(1);
   expect(container.textContent).not.toContain("The calling service is not responding right now.");
   vi.restoreAllMocks();
+});
+
+const reports = () =>
+  env.requests.filter((r) => r.path.endsWith("/participant")).map((r) => r.body);
+
+it("reports media, first frames and the leave for this device's reservation (T028)", async () => {
+  vi.useFakeTimers();
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_1", state: "accepted" },
+    call: { id: "call-9", kind: "video", version: 1 },
+  };
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("localTrackPublished");
+    env.room.emit("localTrackPublished");
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    env.room.emit("trackSubscribed", { kind: "video" });
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    env.room.emit("reconnecting");
+    env.room.emit("reconnected");
+  });
+  await press("Leave call");
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(env.requests.filter((r) => r.path.endsWith("/participant")).every(
+    (r) => r.path === "/companies/c/calls/call-9/participant" && r.method === "POST",
+  )).toBe(true);
+  expect(reports()).toEqual([
+    { deviceId: "device", reservationId: "rsv_1", seq: 1, event: "media_active", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 2, event: "first_audio", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 3, event: "first_video", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 4, event: "reconnecting", reason: "network_lost" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 5, event: "media_active", reason: "" },
+    { deviceId: "device", reservationId: "rsv_1", seq: 6, event: "left", reason: "user_left" },
+  ]);
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  // The call cleared afterwards (unmount) does not report a second leave.
+  workspace({ call: null, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(reports()).toHaveLength(6);
+});
+
+it("reports app_closed when the call is cleared elsewhere and nothing after ending it (T028)", async () => {
+  vi.useFakeTimers();
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_2" },
+    call: { id: "call-8", kind: "audio", version: 3 },
+  };
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  workspace({ call: null, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(reports()).toEqual([
+    { deviceId: "device", reservationId: "rsv_2", seq: 1, event: "left", reason: "app_closed" },
+  ]);
+  env.requests = [];
+  workspace({ call: { ...call }, company: "c" });
+  await render(createElement(ActiveCall));
+  await press("End call for everyone");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(env.requests.map((r) => r.path)).toEqual(["/companies/c/calls/call-8/end"]);
+});
+
+it("sends no reports for a connection without a reservation (older server)", async () => {
+  workspace({ call: { token: "t", url: "u", canEnd: true, call: { id: "1", kind: "audio", version: 1 } } });
+  await render(createElement(ActiveCall));
+  await act(async () => env.room.emit("localTrackPublished"));
+  await press("Leave call");
+  expect(reports()).toEqual([]);
+});
+
+it("keeps the device on the connection the token returns (T028)", async () => {
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", true);
+  expect(connection.deviceId).toBe("device-7");
+  const token = env.requests.find((r) => r.path.endsWith("/token"));
+  expect(token?.body).toEqual({ deviceId: "device-7", lifecycleReports: true });
+});
+
+it("reports media_active for a listen-only device that only receives (T028 fix 1)", async () => {
+  vi.useFakeTimers();
+  workspace({
+    call: {
+      token: "t",
+      url: "u",
+      canEnd: true,
+      deviceId: "device",
+      participant: { reservationId: "rsv_3" },
+      call: { id: "call-7", kind: "audio", version: 1 },
+    },
+    company: "c",
+  });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("trackSubscribed", { kind: "audio" });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(reports().map((b: any) => `${b.seq}:${b.event}`)).toEqual(["1:media_active", "2:first_audio"]);
+});
+
+it("reports media_active once connected when nothing is published or received (T028 fix 1)", async () => {
+  vi.useFakeTimers();
+  workspace({
+    call: {
+      token: "t",
+      url: "u",
+      canEnd: true,
+      deviceId: "device",
+      participant: { reservationId: "rsv_4" },
+      call: { id: "call-6", kind: "audio", version: 1 },
+    },
+    company: "c",
+  });
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.room.emit("connected");
+    await vi.advanceTimersByTimeAsync(2999);
+  });
+  expect(reports()).toEqual([]);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  expect(reports().map((b: any) => `${b.seq}:${b.event}:${b.reason}`)).toEqual(["1:media_active:listen_only"]);
+});
+
+// T029: no false connected label, the grant's ICE routes, audio first, and an
+// actionable connectivity failure that stays on screen (QA-029-02).
+it("says connected only once remote media arrives and joins audio first with the grant routes", async () => {
+  const rtc = { iceServers: [{ urls: ["turns:turn.example.test:443"], username: "1:grant", credential: "c" }], iceTransportPolicy: "all" };
+  workspace({ call: { token: "t", url: "u", canEnd: false, rtc, call: { id: "1", kind: "video", version: 1 } } });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Connecting… · Recording off");
+  expect(env.roomProps.video).toBe(false);
+  // Dynacast and the iOS H.264 preference stay off until the server enables them.
+  expect(env.roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: false });
+  expect(env.roomProps.options.publishDefaults).not.toHaveProperty("videoCodec");
+  expect(env.roomProps.options.publishDefaults).not.toHaveProperty("simulcast");
+  expect(env.roomProps.connectOptions.rtcConfig.iceServers).toEqual(rtc.iceServers);
+  await act(async () => env.room.emit("trackSubscribed", { kind: "audio" }, { kind: "audio" }));
+  expect(container.textContent).toContain("Connected · Recording off");
+});
+
+it("explains a connection that never reaches media and keeps the call screen until Leave", async () => {
+  workspace({
+    call: { token: "t", url: "u", canEnd: false, deviceId: "dev", participant: { reservationId: "rsv" }, call: { id: "1", kind: "audio", version: 1 } },
+  });
+  env.respond = () => ({});
+  await render(createElement(ActiveCall));
+  await act(async () => {
+    env.roomProps.onError(Object.assign(new Error("could not establish pc connection"), { name: "ConnectionError" }));
+    await new Promise((r) => setTimeout(r, 0));
+  });
+  expect(container.textContent).toMatch(/network seems to block calls/);
+  expect(container.textContent).toContain("Could not connect · Recording off");
+  // The failed room is disconnected, as on the web.
+  expect(env.roomProps.connect).toBe(false);
+  const left = env.requests.filter((r) => r.path.endsWith("/participant") && r.body?.event === "left");
+  expect(left.map((r) => r.body.reason)).toEqual(["connectivity_failed"]);
+  await act(async () => env.roomProps.onDisconnected());
+  expect(env.w.setCall).not.toHaveBeenCalled();
+});
+
+it("checks the microphone before asking for a join token and joins audio only without a camera", async () => {
+  env.mic = { granted: false, canAskAgain: false };
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio")).rejects.toThrow(/Microphone access is off for Workspace/);
+  expect(env.requests.some((r) => r.path.endsWith("/token"))).toBe(false);
+  env.mic = { granted: true, canAskAgain: true };
+  env.camera = { granted: false, canAskAgain: false };
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "video");
+  expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
 });

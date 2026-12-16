@@ -18,6 +18,8 @@ vi.mock('@livekit/components-react', () => ({
   RoomAudioRenderer: () => null,
   ControlBar: () => null,
   useRemoteParticipants: () => [],
+  // T029: the call media monitor reads the room context.
+  useMaybeRoomContext: () => undefined,
   useIsMuted: () => false,
   useTrackRefContext: () => ({}),
   isTrackReference: () => true,

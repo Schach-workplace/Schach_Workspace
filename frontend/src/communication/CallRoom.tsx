@@ -1,22 +1,31 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LiveKitRoom,
-  GridLayout,
-  ParticipantTile,
   RoomAudioRenderer,
   ControlBar,
-  isTrackReference,
-  useIsMuted,
   useRemoteParticipants,
-  useTrackRefContext,
-  useTracks,
+  useMaybeRoomContext,
 } from '@livekit/components-react';
 import { Phone } from 'lucide-react';
-import { Track } from 'livekit-client';
+import {
+  CALL_GONE_CODES,
+  bindCallLifecycleRoom,
+  callReporterForConnection,
+  createCallReporterLifetime,
+  type CallReportBody,
+  type CallReportOptions,
+  type CallReporter,
+} from '../../../shared/communication/callLifecycle';
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+import { callStatusLabel } from '../../../shared/communication/callMedia';
+import type { CallMediaSession, CallMediaState } from '../../../shared/communication/callMediaSession';
+import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
+import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
+import { CallShareControl } from '../calls/devices/CallShareControl';
+import { CallStage } from '../calls/devices/CallStage';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -29,6 +38,9 @@ export interface CallSummary {
   version: number;
   state: string;
   createdBy?: string;
+  /** T028 canonical phase and end reason (absent from older servers). */
+  phase?: string;
+  endReason?: string;
 }
 
 export interface CallConnection {
@@ -36,35 +48,31 @@ export interface CallConnection {
   url: string;
   call: CallSummary;
   canEnd?: boolean;
+  /** T028: this device's answer reservation (absent from older servers). */
+  participant?: { reservationId?: string; state?: string };
+  /** The registered device the token was issued to (set by the client). */
+  deviceId?: string;
+  /** T029.01: ICE routes of the join grant (absent from older servers). */
+  rtc?: unknown;
+  /** T029.02: the prejoin decision (set by the client). */
+  prejoin?: { audioOnly: boolean; warning: string };
+  /** T032: the sources the grant may publish (absent from older servers). */
+  publish?: unknown;
 }
 
-function VideoStage() {
-  const tracks = useTracks([
-    { source: Track.Source.Camera, withPlaceholder: true },
-    { source: Track.Source.ScreenShare, withPlaceholder: false },
-  ]);
-  return (
-    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
-      <CallVideoTile />
-    </GridLayout>
-  );
-}
+/**
+ * Sends one participant report for the call (T028.02/.03). `keepalive`
+ * asks the transport to outlive the page (a leave on tab close).
+ */
+export type CallReport = (callId: string, body: CallReportBody, options?: CallReportOptions) => Promise<unknown>;
 
-function CallVideoTile() {
-  const track = useTrackRefContext();
-  const muted = useIsMuted(track);
-  if (
-    !track.participant.isLocal &&
-    track.source === Track.Source.Camera &&
-    (muted || !isTrackReference(track))
-  ) {
-    return (
-      <div className="lk-participant-tile connect-call-camera-off">
-        <span role="status">Their camera is off</span>
-      </div>
-    );
-  }
-  return <ParticipantTile />;
+const isGone = (e: unknown) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code);
+
+/** Binds the LiveKit room of this call to the shared lifecycle reporter. */
+function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
+  const room = useMaybeRoomContext();
+  useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
+  return null;
 }
 
 function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
@@ -85,6 +93,7 @@ export default function CallRoom({
   onClose,
   onDisconnected,
   endCall,
+  report,
 }: {
   connection: CallConnection;
   name: string;
@@ -92,8 +101,57 @@ export default function CallRoom({
   onClose: () => void;
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
+  report?: CallReport;
 }) {
+  // T028: one reporter per reservation; leaving (any way) is reported once.
+  // The report callback may be a new function on every parent render; the
+  // reporter (and its sequence) lives as long as the connection.
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const canReport = !!report;
+  const reporter = useMemo(
+    () =>
+      callReporterForConnection(
+        connection,
+        canReport ? (id, body, options) => reportRef.current!(id, body, options) : undefined,
+        isGone,
+      ),
+    [connection, canReport],
+  );
+  const lifetime = useRef(createCallReporterLifetime()).current;
+  useEffect(() => {
+    lifetime.mount(reporter);
+    // Deferred in the shared lifetime so a StrictMode remount is not a leave.
+    return () => lifetime.unmount(reporter);
+  }, [lifetime, reporter]);
+  useEffect(() => {
+    if (!reporter) return;
+    // Closing the tab: the leave goes out at once with fetch keepalive, so
+    // it is not lost with the page (the server would otherwise wait for the
+    // reconnect grace or the provider).
+    const gone = () => void reporter.report('left', 'app_closed', { immediate: true });
+    window.addEventListener('pagehide', gone);
+    return () => window.removeEventListener('pagehide', gone);
+  }, [reporter]);
+  const leave = (reason: 'user_left' | 'disconnected') => {
+    void reporter?.report('left', reason);
+    onClose();
+  };
   const [connected, setConnected] = useState(false);
+  // T029: media supervision; "Connected" needs remote media, and a media
+  // path that never connects is an actionable failure (QA-029-02).
+  const media = useCallRoomSetup(connection.call.kind, connection.rtc);
+  const mediaControl = useRef<CallMediaSession | undefined>(undefined);
+  const [mediaState, setMediaState] = useState<CallMediaState>({
+    connected: false,
+    remoteMedia: false,
+    reconnecting: false,
+    failure: '',
+    notice: '',
+  });
+  const failed = !!mediaState.failure;
+  const failedRef = useRef(false);
+  failedRef.current = failed;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   // Someone else has been in the room at least once: no longer a ringing call.
@@ -111,10 +169,14 @@ export default function CallRoom({
     setError('');
     try {
       await endCall(connection.call);
+      reporter?.stop();
       onClose();
     } catch (e) {
       // Already ended, missed or declined elsewhere: the goal is met.
-      if (e instanceof ApiError && CALL_GONE.includes(e.status)) onClose();
+      if (e instanceof ApiError && CALL_GONE.includes(e.status)) {
+        reporter?.stop();
+        onClose();
+      }
       else setError((e as Error).message);
     } finally {
       setEnding(false);
@@ -132,29 +194,50 @@ export default function CallRoom({
       open
       title={video ? 'Video call' : 'Audio call'}
       description={name}
-      onClose={onClose}
+      onClose={() => leave('user_left')}
       className="connect-call-screen"
       showClose={false}
     >
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
-        connect
+        // A failed join disconnects the room (T029, QA-029-02); the
+        // explanation stays on screen until Leave.
+        connect={!failed}
         audio
-        video={video}
+        // Audio first (T029.03): the camera is published by CallMediaMonitor
+        // once the microphone is up.
+        video={false}
+        options={media.options}
+        connectOptions={media.connectOptions}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
-          onClose();
+          // A failed join stays on screen with its explanation until Leave.
+          if (failedRef.current) return;
+          leave('disconnected');
           onDisconnected?.();
         }}
-        onError={(e) => setError(e.message)}
+        onError={(e) => {
+          mediaControl.current?.connectError(e);
+          setError(e.message);
+        }}
       >
+        <CallMediaMonitor
+          kind={connection.call.kind}
+          audioOnly={!!connection.prejoin?.audioOnly}
+          rtc={media.rtc}
+          reporter={reporter}
+          onState={setMediaState}
+          control={mediaControl}
+        />
         <RoomAudioRenderer />
+        {reporter && <LifecycleEvents reporter={reporter} />}
         <RemoteCount onChange={onRemote} />
         {video ? (
-          <VideoStage />
+          // T032.03: speaker/gallery layouts with pin and share recovery.
+          <CallStage />
         ) : (
           <div className="connect-call-audio">
             <span className="connect-call-avatar" aria-hidden="true">
@@ -162,24 +245,45 @@ export default function CallRoom({
             </span>
           </div>
         )}
-        <ControlBar
-          variation="minimal"
-          controls={{
-            microphone: true,
-            camera: video,
-            screenShare: video,
-            chat: false,
-            leave: false,
-          }}
-        />
+        {/* T032.02: the share (grant-aware) with its always-visible stop. */}
+        <CallShareControl kind={connection.call.kind} publish={connection.publish} connected={connected} />
+        <div className="connect-call-controls">
+          <ControlBar
+            variation="minimal"
+            // Device choices are remembered per user by CallDeviceControls
+            // (cleared at sign-out), not in LiveKit's unscoped localStorage.
+            saveUserChoices={false}
+            controls={{
+              microphone: true,
+              camera: video,
+              screenShare: false,
+              chat: false,
+              leave: false,
+            }}
+          />
+          {/* T032.01: microphone, camera and speaker choice. */}
+          <CallDeviceControls userId={userId} video={video} />
+        </div>
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">
-          <span role="status">{ringing ? 'Ringing…' : connected ? 'Connected' : 'Connecting…'}</span>
+          <span role="status">
+            {callStatusLabel({
+              failed,
+              reconnecting: mediaState.reconnecting,
+              ringing,
+              remoteMedia: mediaState.remoteMedia,
+            })}
+          </span>
           <span>Recording off</span>
-          {!!error && (
+          {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
+            <p aria-live="polite" className="connect-hint">
+              {mediaState.notice || connection.prejoin?.warning}
+            </p>
+          )}
+          {!!(mediaState.failure || error) && (
             <p role="alert" className="connect-error">
-              {error}
+              {mediaState.failure || error}
             </p>
           )}
         </div>
@@ -188,7 +292,7 @@ export default function CallRoom({
             variant="secondary"
             size="workspace"
             className="button button-secondary"
-            onClick={onClose}
+            onClick={() => leave('user_left')}
           >
             Leave call
           </Button>

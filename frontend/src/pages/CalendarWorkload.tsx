@@ -40,6 +40,13 @@ import {
   today,
 } from '../components/UI';
 import { TaskTable } from './Tasks';
+import {
+  MeetingAgenda,
+  ScheduleMeetingDialog,
+  meetingsByDay,
+  useMeetingCalendar,
+  viewerTimeZone,
+} from '../communication/MeetingScheduler';
 import '../styles/calendar.css';
 
 function weekStart(date: string) {
@@ -60,7 +67,7 @@ function calendarTaskDate(t: CalendarTask, zone: string) {
   return t.dueDate;
 }
 export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
-  const { data: workspace, mode } = useWorkspace();
+  const { data: workspace, mode, companyId, session } = useWorkspace();
   const data = workspace!;
   const date = today(data.company.timezone);
   const [anchor, setAnchor] = useExecutionInput('$calendar', 'anchor', date);
@@ -87,6 +94,14 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
     { keepVisibleDuringRefresh: true },
   );
   const demo = mode === 'demo';
+  // T036: meetings in the viewer's own zone (an attendee abroad sees local times).
+  const meetingZone = viewerTimeZone(data.company.timezone);
+  const meetings = useMeetingCalendar(companyId ?? '', first, days[days.length - 1], meetingZone, !demo && !!companyId);
+  const meetingDays = meetingsByDay(meetings.calendar, meetingZone);
+  const [scheduling, setScheduling] = useState(false);
+  const openRoom = (conversation: string) => {
+    window.location.hash = '#connect?' + new URLSearchParams({ conversation });
+  };
   const complete = demo || (agenda.ready && agenda.data?.complete === true);
   const tasks: CalendarTask[] = demo
     ? data.tasks.filter(
@@ -213,6 +228,19 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
           Open work only
         </Label>
         <span className="timezone-note">Deadlines in {calendarZone}</span>
+        {!demo && (
+          <>
+            <span className="timezone-note">Meetings in {meetingZone}</span>
+            <Button
+              variant="secondary"
+              size="workspace"
+              className="button button-secondary"
+              onClick={() => setScheduling(true)}
+            >
+              Schedule meeting
+            </Button>
+          </>
+        )}
         <CalendarExportButton
           path={'/planning/calendar?' + calendarQuery}
           from={first}
@@ -258,6 +286,18 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
                   {work.length > 0 && <span className="mobile-task-count">{work.length}</span>}
                 </Button>
                 <div className="calendar-day-tasks">
+                  {(meetingDays.get(day) ?? []).slice(0, visibleTaskCount).map((o) => (
+                    <Button
+                      className={cx('calendar-task', 'calendar-meeting', o.state === 'cancelled' && 'cancelled')}
+                      key={o.id}
+                      aria-controls="calendar-day-agenda"
+                      onClick={() => showAgenda(day)}
+                      title={o.title}
+                    >
+                      <span />
+                      {(o.viewerLocalStart ?? '').slice(11)} {o.title}
+                    </Button>
+                  ))}
                   {work.slice(0, visibleTaskCount).map((t) => (
                     <Button
                       className={cx(
@@ -301,6 +341,40 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
         </div>
         <CalendarDays size={18} />
       </div>
+      {!demo && (
+        <Card className="panel calendar-meetings">
+          <h3>Meetings</h3>
+          {meetings.error && (
+            <p className="notice" role="status">
+              {meetings.error}
+            </p>
+          )}
+          {meetings.calendar && (
+            <MeetingAgenda
+              company={companyId ?? ''}
+              zone={meetingZone}
+              occurrences={meetingDays.get(selected) ?? []}
+              names={(id) => personName(data, id)}
+              onChanged={() => void meetings.reload()}
+              onOpenRoom={openRoom}
+            />
+          )}
+        </Card>
+      )}
+      {!demo && (
+        <ScheduleMeetingDialog
+          company={companyId ?? ''}
+          userId={session?.user.id ?? ''}
+          zone={meetingZone}
+          date={selected}
+          open={scheduling}
+          onClose={() => setScheduling(false)}
+          onScheduled={(conversation, callId) => {
+            void meetings.reload();
+            if (callId) openRoom(conversation);
+          }}
+        />
+      )}
       <Card className="panel">
         {complete && <TaskTable tasks={selectedTasks} data={data} onTask={onTask} compact />}
         {!complete && agenda.error && (

@@ -46,7 +46,8 @@ func (s *Server) pollCommunicationHints(r *http.Request, after int64, fence stre
 		if a.Epoch != fence.epoch || a.AccessEpoch != fence.access || a.previewOnly() {
 			return errStreamScopeChanged
 		}
-		if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ? AND (message_sequence = 0 OR message_sequence >= ?)", a.CompanyID, a.Conversation.ID, after, a.HistoryFromSequence).Order("sequence").Limit(51).Find(&events).Error; e != nil {
+		personal, args := personalEventFilter("communication_events", a.UserID)
+		if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ? AND (message_sequence = 0 OR message_sequence >= ?)", a.CompanyID, a.Conversation.ID, after, a.HistoryFromSequence).Where(personal, args...).Order("sequence").Limit(51).Find(&events).Error; e != nil {
 			return e
 		}
 		overflow = len(events) > 50
