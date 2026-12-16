@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // T047 multipart test harness. The part size is shrunk so a short text
@@ -211,7 +213,11 @@ func TestMultipartUploadResumesWithExactHashCleanBindAndSeek(t *testing.T) {
 // T047 authorized seek: every range request is authorized on its own, and a
 // removed member's next range request is denied.
 func TestMediaRangeSeekIsReauthorizedPerRequest(t *testing.T) {
-	r := newMultipartRig(t, nil, 16)
+	rangeSeekScenario(t, nil, 16)
+}
+
+func rangeSeekScenario(t *testing.T, store ObjectStore, partSize int64) {
+	r := newMultipartRig(t, store, partSize)
 	var wav bytes.Buffer
 	wav.WriteString("RIFF")
 	wav.Write([]byte{36, 0, 0, 0})
@@ -493,3 +499,34 @@ func TestLegacyUploadStillWorksAndPlainStoreOffersNoMultipart(t *testing.T) {
 }
 
 type plainMediaStore struct{ MediaStore }
+
+// Migration 81 is mirrored byte for byte for Encore and declares every
+// column the GORM models write.
+func TestMigration81MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/81_communication_media_uploads.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, name := range []string{"81_communication_media_uploads.up.sql", "81_communication_media_uploads.down.sql"} {
+		a, e1 := os.ReadFile("../migrations/" + name)
+		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
+		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
+			t.Fatalf("%s is not mirrored: %v %v", name, e1, e2)
+		}
+	}
+	s, _ := testServer(t)
+	for _, model := range []any{&CommunicationMediaUpload{}, &CommunicationMediaPart{}} {
+		statement := &gorm.Statement{DB: s.db}
+		if e := statement.Parse(model); e != nil {
+			t.Fatal(e)
+		}
+		if !bytes.Contains(up, []byte("CREATE TABLE "+statement.Schema.Table+" (")) {
+			t.Fatalf("table %s missing", statement.Schema.Table)
+		}
+		for _, field := range statement.Schema.Fields {
+			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
+				t.Errorf("%s.%s is not created by migration 81", statement.Schema.Table, field.DBName)
+			}
+		}
+	}
+}

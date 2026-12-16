@@ -1,0 +1,4 @@
+DROP TABLE communication_media_parts;
+DROP INDEX communication_media_uploads_state;
+DROP INDEX communication_media_uploads_company;
+DROP TABLE communication_media_uploads;
