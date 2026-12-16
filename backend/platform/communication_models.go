@@ -19,6 +19,17 @@ type Conversation struct {
 	Archived       bool   `json:"archived"`
 	CreatedBy      string `json:"createdBy"`
 	CreatedAt      string `json:"createdAt"`
+	// T019: placement and channel metadata. A nil space is a company room
+	// (the default group); categories exist only inside a space. None of these
+	// fields grants access. PostingPolicy "announcement" limits posting to the
+	// room's owner and moderators.
+	SpaceID       *string `json:"spaceId,omitempty" gorm:"size:80"`
+	CategoryID    *string `json:"categoryId,omitempty" gorm:"size:80"`
+	Topic         string  `json:"topic" gorm:"not null;default:''"`
+	Description   string  `json:"description" gorm:"not null;default:''"`
+	Icon          string  `json:"icon" gorm:"size:32;not null;default:''"`
+	Position      int64   `json:"position" gorm:"not null;default:0"`
+	PostingPolicy string  `json:"postingPolicy" gorm:"size:20;not null;default:open"`
 }
 type ConversationMember struct {
 	DisplayName         string `json:"displayName,omitempty" gorm:"-"`

@@ -16,8 +16,33 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 		Public         bool     `json:"public"`
 		ParticipantIDs []string `json:"participantIds"`
 		Forwarding     string   `json:"forwarding"`
+		// T019: optional placement and channel details (additive).
+		SpaceID       string `json:"spaceId"`
+		CategoryID    string `json:"categoryId"`
+		Topic         string `json:"topic"`
+		Description   string `json:"description"`
+		Icon          string `json:"icon"`
+		PostingPolicy string `json:"postingPolicy"`
 	}
 	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	if input.PostingPolicy == "" {
+		input.PostingPolicy = postingOpen
+	}
+	if !in(input.PostingPolicy, postingOpen, postingAnnouncement) {
+		return invalid("Choose open or announcement posting.")
+	}
+	if (input.SpaceID != "" || input.CategoryID != "" || input.PostingPolicy != postingOpen) && input.Kind != "channel" {
+		return invalid("Only channels are placed in spaces or limited to announcements.")
+	}
+	if input.CategoryID != "" && input.SpaceID == "" {
+		return invalid("Choose a space for the category.")
+	}
+	if input.Kind == "dm" && (input.Topic != "" || input.Description != "" || input.Icon != "") {
+		return invalid("Direct messages have no channel details.")
+	}
+	if e := validateRoomDetails(&input.Topic, &input.Description, &input.Icon); e != nil {
 		return e
 	}
 	if input.Kind == "dm" {
@@ -88,7 +113,32 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 				return e
 			}
 		}
-		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString()}
+		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString(), Topic: input.Topic, Description: input.Description, Icon: input.Icon, PostingPolicy: input.PostingPolicy}
+		if input.SpaceID != "" {
+			// T019.01: a channel is created in a space by its members and
+			// managers only; an invisible space is reported as missing.
+			v, e := loadSpaceAccess(tx, a, input.SpaceID, false)
+			if e != nil {
+				return e
+			}
+			if v.Space.Archived {
+				return invalid("This space is archived.")
+			}
+			if !v.canCreateChannel() {
+				return denied()
+			}
+			c.SpaceID = strPtr(v.Space.ID)
+			if input.CategoryID != "" {
+				var n int64
+				if e := tx.Model(&ConnectCategory{}).Where("company_id = ? AND space_id = ? AND id = ?", a.CompanyID, v.Space.ID, input.CategoryID).Count(&n).Error; e != nil {
+					return e
+				}
+				if n == 0 {
+					return invalid("Choose a category of this space.")
+				}
+				c.CategoryID = strPtr(input.CategoryID)
+			}
+		}
 		if e := tx.Create(&c).Error; e != nil {
 			return e
 		}
@@ -208,8 +258,10 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) error
 func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 	var c Conversation
 	members := []ConversationMember{}
+	var permissions map[string]bool
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		c = a.Conversation
+		permissions = roomPermissions(a)
 		if e := a.loadCompanyDirectory(tx); e != nil {
 			return e
 		}
@@ -241,7 +293,7 @@ func (s *Server) getConversation(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"conversation": c, "members": members})
+	return respond(w, 200, map[string]any{"conversation": c, "members": members, "permissions": permissions})
 }
 func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
@@ -249,18 +301,79 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		Title           *string `json:"title"`
 		Archived        *bool   `json:"archived"`
 		Forwarding      *string `json:"forwarding"`
+		// T019: channel details, placement and posting policy (additive).
+		// An empty spaceId takes the room out of its space; an empty
+		// categoryId leaves it uncategorized in its space.
+		Topic         *string `json:"topic"`
+		Description   *string `json:"description"`
+		Icon          *string `json:"icon"`
+		SpaceID       *string `json:"spaceId"`
+		CategoryID    *string `json:"categoryId"`
+		Position      *int64  `json:"position"`
+		PostingPolicy *string `json:"postingPolicy"`
 	}
 	if e := decode(w, r, &in); e != nil {
 		return e
 	}
+	if e := validateRoomDetails(in.Topic, in.Description, in.Icon); e != nil {
+		return e
+	}
+	if in.PostingPolicy != nil && *in.PostingPolicy != postingOpen && *in.PostingPolicy != postingAnnouncement {
+		return invalid("Choose open or announcement posting.")
+	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canManage() {
+		c := a.Conversation
+		details := in.Topic != nil || in.Description != nil || in.Icon != nil
+		legacy := in.Title != nil || in.Archived != nil || in.Forwarding != nil
+		placing := in.SpaceID != nil || in.CategoryID != nil || in.Position != nil
+		if !details && !placing && in.PostingPolicy == nil {
+			legacy = true // an empty PATCH keeps its old meaning (manager version bump)
+		}
+		if c.Kind == "dm" && (details || placing || in.PostingPolicy != nil) {
+			return invalid("Direct messages have no channel details or placement.")
+		}
+		if in.PostingPolicy != nil && c.Kind != "channel" {
+			return invalid("Only channels can be limited to announcements.")
+		}
+		if (legacy && !a.canManage()) || (details && !canEditRoomDetails(a)) || (in.PostingPolicy != nil && !canSetPostingPolicy(a)) {
 			return denied()
+		}
+		next := roomPlacement{SpaceID: c.SpaceID, CategoryID: c.CategoryID, Position: c.Position}
+		if in.SpaceID != nil {
+			if *in.SpaceID == "" {
+				next.SpaceID, next.CategoryID = nil, nil
+			} else if !sameRef(c.SpaceID, in.SpaceID) {
+				next.SpaceID, next.CategoryID = strPtr(*in.SpaceID), nil
+			}
+		}
+		if in.CategoryID != nil {
+			next.CategoryID = nil
+			if *in.CategoryID != "" {
+				next.CategoryID = strPtr(*in.CategoryID)
+			}
+		}
+		if in.Position != nil {
+			next.Position = *in.Position
+		}
+		if e := resolvePlacement(tx, a, roomPlacement{SpaceID: c.SpaceID, CategoryID: c.CategoryID, Position: c.Position}, next); e != nil {
+			return e
 		}
 		if in.ExpectedVersion != a.Version {
 			return conflict()
 		}
-		c := a.Conversation
+		c.SpaceID, c.CategoryID, c.Position = next.SpaceID, next.CategoryID, next.Position
+		if in.Topic != nil {
+			c.Topic = *in.Topic
+		}
+		if in.Description != nil {
+			c.Description = *in.Description
+		}
+		if in.Icon != nil {
+			c.Icon = *in.Icon
+		}
+		if in.PostingPolicy != nil {
+			c.PostingPolicy = *in.PostingPolicy
+		}
 		if in.Title != nil {
 			if !clean(*in.Title, 120) {
 				return invalid("A title up to 120 characters is required.")
@@ -418,6 +531,7 @@ func (s *Server) communicationRoutes() {
 	s.route("GET /api/companies/{cid}/conversations/{id}", s.getConversation)
 	s.route("PATCH /api/companies/{cid}/conversations/{id}", s.patchConversation)
 	s.route("POST /api/companies/{cid}/conversations/{id}/members", s.changeConversationMember)
+	s.spaceRoutes()
 }
 
 func (s *Server) messageRoutes() {

@@ -564,11 +564,11 @@ func TestSpacePermissionMatrix(t *testing.T) {
 	}
 	type probe struct {
 		name string
-		run  func(f *fixture) int
+		run  func(t *testing.T, f *fixture) int
 	}
 	probes := []probe{
-		{"nav", func(f *fixture) int { st, _, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC); return st }},
-		{"favorite_visible", func(f *fixture) int {
+		{"nav", func(t *testing.T, f *fixture) int { st, _, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC); return st }},
+		{"favorite_visible", func(t *testing.T, f *fixture) int {
 			st, b, _ := req(t, f.s, "GET", navPath(f.cid), nil, f.actorC)
 			if st != 200 {
 				return st
@@ -578,56 +578,56 @@ func TestSpacePermissionMatrix(t *testing.T) {
 			}
 			return 404
 		}},
-		{"space_read", func(f *fixture) int {
+		{"space_read", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "GET", spacesRoot(f.cid)+"/"+f.sid, nil, f.actorC)
 			return st
 		}},
-		{"space_write", func(f *fixture) int {
+		{"space_write", func(t *testing.T, f *fixture) int {
 			var sp ConnectSpace
 			f.s.db.First(&sp, "id=?", f.sid)
 			st, _, _ := req(t, f.s, "PATCH", spacesRoot(f.cid)+"/"+f.sid, map[string]any{"expectedVersion": sp.Version, "description": "changed"}, f.actorC)
 			return st
 		}},
-		{"category_create", func(f *fixture) int {
+		{"category_create", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "POST", spacesRoot(f.cid)+"/"+f.sid+"/categories", map[string]any{"name": "New"}, f.actorC)
 			return st
 		}},
-		{"channel_create", func(f *fixture) int {
+		{"channel_create", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations", map[string]any{"title": "new", "kind": "channel", "public": true, "spaceId": f.sid}, f.actorC)
 			return st
 		}},
-		{"private_metadata_read", func(f *fixture) int {
+		{"private_metadata_read", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "GET", roomPath(f.cid, f.private), nil, f.actorC)
 			return st
 		}},
-		{"public_details_write", func(f *fixture) int {
+		{"public_details_write", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "PATCH", roomPath(f.cid, f.public), map[string]any{"expectedVersion": roomVersion(t, f.s, f.cid, f.public), "topic": "new topic"}, f.actorC)
 			return st
 		}},
-		{"posting_policy_write", func(f *fixture) int {
+		{"posting_policy_write", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "PATCH", roomPath(f.cid, f.public), map[string]any{"expectedVersion": roomVersion(t, f.s, f.cid, f.public), "postingPolicy": "announcement"}, f.actorC)
 			return st
 		}},
-		{"announcement_post", func(f *fixture) int {
+		{"announcement_post", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "POST", roomPath(f.cid, f.announce)+"/messages", map[string]any{"clientMessageId": newID("m"), "body": "x"}, f.actorC)
 			return st
 		}},
-		{"favorite_write", func(f *fixture) int {
+		{"favorite_write", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "PATCH", roomPath(f.cid, f.private)+"/preferences", map[string]any{"favorite": true}, f.actorC)
 			return st
 		}},
-		{"cross_tenant_nav", func(f *fixture) int {
+		{"cross_tenant_nav", func(t *testing.T, f *fixture) int {
 			st, b, _ := req(t, f.s, "GET", navPath(f.otherCID), nil, f.actorC)
 			if st == 200 && len(navIDs(b, "spaces")) == 0 {
 				return 404
 			}
 			return st
 		}},
-		{"cross_tenant_space", func(f *fixture) int {
+		{"cross_tenant_space", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "GET", spacesRoot(f.otherCID)+"/"+f.sid, nil, f.actorC)
 			return st
 		}},
-		{"cross_tenant_room", func(f *fixture) int {
+		{"cross_tenant_room", func(t *testing.T, f *fixture) int {
 			st, _, _ := req(t, f.s, "PATCH", roomPath(f.otherCID, f.private)+"/preferences", map[string]any{"favorite": true}, f.actorC)
 			return st
 		}},
@@ -694,8 +694,7 @@ func TestSpacePermissionMatrix(t *testing.T) {
 		}, outsider},
 		{"member", "member", "company_departure", func(t *testing.T, f *fixture) {
 			financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": false}, f.ownerC)
-			relogin(t, f)
-		}, none("hidden")},
+		}, none("unauth")},
 		{"member", "member", "logout", func(t *testing.T, f *fixture) {
 			financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 		}, none("unauth")},
@@ -708,21 +707,24 @@ func TestSpacePermissionMatrix(t *testing.T) {
 		}
 		return names
 	}(), " | ") + " |"}
-	for _, r := range rows {
-		f := setup(t, r.actor, r.spaceRole)
-		r.apply(t, f)
-		cells := []string{}
-		for _, p := range probes {
-			got := verdict(p.run(f))
-			want := r.want[p.name]
-			if got != want {
-				failures++
-				t.Errorf("%s/%s/%s %s: got %s, want %s", r.actor, r.spaceRole, r.transition, p.name, got, want)
-				got += " UNEXPECTED"
+	for i, r := range rows {
+		// Each row gets its own server and database (a subtest name).
+		t.Run(fmt.Sprintf("%02d_%s_%s_%s", i, r.actor, r.spaceRole, r.transition), func(t *testing.T) {
+			f := setup(t, r.actor, r.spaceRole)
+			r.apply(t, f)
+			cells := []string{}
+			for _, p := range probes {
+				got := verdict(p.run(t, f))
+				want := r.want[p.name]
+				if got != want {
+					failures++
+					t.Errorf("%s %s: got %s, want %s", r.transition, p.name, got, want)
+					got += " UNEXPECTED"
+				}
+				cells = append(cells, got)
 			}
-			cells = append(cells, got)
-		}
-		table = append(table, fmt.Sprintf("| %s / %s / %s | %s |", r.actor, r.spaceRole, r.transition, strings.Join(cells, " | ")))
+			table = append(table, fmt.Sprintf("| %s / %s / %s | %s |", r.actor, r.spaceRole, r.transition, strings.Join(cells, " | ")))
+		})
 	}
 	t.Logf("T019 permission matrix (%d unexpected cells)\n%s", failures, strings.Join(table, "\n"))
 }

@@ -240,6 +240,11 @@ func (a *conversationScope) loadCompanyDirectory(tx *gorm.DB) error {
 	return nil
 }
 func (a *conversationScope) canPost() bool {
+	// T019.03: an announcement channel accepts posts from its owner and
+	// moderators only; everyone else with access reads.
+	if a.Conversation.PostingPolicy == postingAnnouncement && !a.canManage() {
+		return false
+	}
 	return a.Role != "viewer" && !a.Conversation.Archived && !a.Blocked
 }
 func (a *conversationScope) canManage() bool { return in(a.Role, "owner", "moderator") }
