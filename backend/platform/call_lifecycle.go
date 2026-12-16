@@ -655,6 +655,17 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 	}
 	var participant CommunicationCallParticipant
 	duplicate, ignored, throttled := false, false, false
+	if input.Event == "stats" {
+		// T029.04: a sample that would be throttled is answered by an
+		// unlocked read, so periodic stats never queue on the call row lock.
+		early, p, e := s.callStatsThrottled(r, &call, input.DeviceID, input.ReservationID, input.Seq)
+		if e != nil {
+			return e
+		}
+		if early {
+			return respond(w, 200, map[string]any{"call": call, "participant": participantView(p, true), "duplicate": false, "ignored": false, "throttled": true})
+		}
+	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()

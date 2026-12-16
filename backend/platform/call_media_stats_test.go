@@ -106,6 +106,22 @@ func TestCallStatsAreBoundedPrivateAndRateLimited(t *testing.T) {
 	if n := len(f.samples(t, f.member)); n != 1 {
 		t.Fatal("throttled sample stored", n)
 	}
+	// Fix round 1: a throttled sample is answered by an unlocked read
+	// before the call row lock, so it never advances the report sequence.
+	reportSeq := func() int64 {
+		var p CommunicationCallParticipant
+		if e := f.s.db.First(&p, "call_id=? AND user_id=?", f.call, f.member).Error; e != nil {
+			t.Fatal(e)
+		}
+		return p.ReportSeq
+	}
+	if n := reportSeq(); n != 3 {
+		t.Fatal("throttled sample took the call row lock and advanced the sequence", n)
+	}
+	// The early answer still enforces the reservation.
+	if st, b, _ := req(t, f.s, "POST", f.path("/participant"), map[string]any{"deviceId": f.phone, "reservationId": bob, "seq": 4, "event": "stats", "stats": map[string]any{"kind": "interval"}}, f.phoneC); st != 409 || errorCode(b) != "stale_reservation" {
+		t.Fatal("throttled stats from another device", st, b)
+	}
 	past := time.Now().UTC().Add(-callStatsMinInterval - time.Second)
 	f.s.db.Model(&CommunicationCallMedia{}).Where("call_id=? AND user_id=?", f.call, f.member).Update("stats_at", past)
 	if st, b := f.stats(t, f.web, bob, 5, map[string]any{"kind": "interval", "candidateType": "host", "protocol": "udp", "rttMs": 30}); st != 200 || b["throttled"] == true {
@@ -118,6 +134,9 @@ func TestCallStatsAreBoundedPrivateAndRateLimited(t *testing.T) {
 	f.s.db.Model(&CommunicationCallMedia{}).Where("call_id=? AND user_id=?", f.call, f.member).Updates(map[string]any{"stats_at": past, "stats_count": callStatsMaxSamples})
 	if st, b := f.stats(t, f.web, bob, 6, map[string]any{"kind": "interval"}); st != 200 || b["throttled"] != true {
 		t.Fatal("cap", st, b)
+	}
+	if n := reportSeq(); n != 5 {
+		t.Fatal("capped sample advanced the sequence", n)
 	}
 	// Closed vocabulary and ranges: rejected, not capped.
 	for _, bad := range []map[string]any{

@@ -17,7 +17,7 @@ const testTURNSecret = "turn-shared-secret-of-at-least-32-characters"
 // bad value refuses to start (fail closed) without echoing the secret.
 func TestCallRTCConfigFromEnvironment(t *testing.T) {
 	clear := func(t *testing.T) {
-		for _, name := range []string{"CALL_TURN_URLS", "CALL_TURN_SHARED_SECRET", "CALL_TURN_CREDENTIAL_TTL_SECONDS", "CALL_STUN_URLS", "CALL_ICE_TRANSPORT_POLICY"} {
+		for _, name := range []string{"CALL_TURN_URLS", "CALL_TURN_SHARED_SECRET", "CALL_TURN_CREDENTIAL_TTL_SECONDS", "CALL_STUN_URLS", "CALL_ICE_TRANSPORT_POLICY", "CALL_MEDIA_DYNACAST", "CALL_MEDIA_CODEC_PREFERENCE"} {
 			t.Setenv(name, "")
 		}
 	}
@@ -30,12 +30,42 @@ func TestCallRTCConfigFromEnvironment(t *testing.T) {
 		if o.CallRTC.configured() || o.CallRTC.RelayOnly || len(o.CallRTC.STUNURLs) != 0 {
 			t.Fatalf("%+v", o.CallRTC)
 		}
+		// Fix round 1: dynacast and the codec preference ship off until the
+		// compatibility lab test (L029-COMPAT) passes.
+		if o.CallRTC.Dynacast || o.CallRTC.CodecPreference {
+			t.Fatalf("media flags must default off: %+v", o.CallRTC)
+		}
+	})
+	t.Run("media flags are explicit", func(t *testing.T) {
+		clear(t)
+		t.Setenv("CALL_MEDIA_DYNACAST", "true")
+		t.Setenv("CALL_MEDIA_CODEC_PREFERENCE", "false")
+		var o Options
+		if e := configureCallRTC(&o); e != nil || !o.CallRTC.Dynacast || o.CallRTC.CodecPreference {
+			t.Fatal(e, o.CallRTC)
+		}
+		t.Setenv("CALL_MEDIA_DYNACAST", "")
+		t.Setenv("CALL_MEDIA_CODEC_PREFERENCE", "true")
+		o = Options{}
+		if e := configureCallRTC(&o); e != nil || o.CallRTC.Dynacast || !o.CallRTC.CodecPreference {
+			t.Fatal(e, o.CallRTC)
+		}
+	})
+	t.Run("IPv6 literals", func(t *testing.T) {
+		clear(t)
+		t.Setenv("CALL_TURN_URLS", "turns:[2001:db8::1]:443?transport=tcp,turn:[2001:db8::1]?transport=tcp")
+		t.Setenv("CALL_TURN_SHARED_SECRET", testTURNSecret)
+		t.Setenv("CALL_STUN_URLS", "stun:[2001:db8::1]")
+		var o Options
+		if e := configureCallRTC(&o); e != nil || len(o.CallRTC.TURNURLs) != 2 || len(o.CallRTC.STUNURLs) != 1 {
+			t.Fatal(e, o.CallRTC)
+		}
 	})
 	t.Run("valid relay configuration", func(t *testing.T) {
 		clear(t)
 		t.Setenv("CALL_TURN_URLS", " turn:turn.example.test:3478?transport=udp, turns:turn.example.test:443?transport=tcp ")
 		t.Setenv("CALL_TURN_SHARED_SECRET", testTURNSecret)
-		t.Setenv("CALL_TURN_CREDENTIAL_TTL_SECONDS", "900")
+		t.Setenv("CALL_TURN_CREDENTIAL_TTL_SECONDS", "7200")
 		t.Setenv("CALL_STUN_URLS", "stun:turn.example.test:3478")
 		t.Setenv("CALL_ICE_TRANSPORT_POLICY", "relay")
 		var o Options
@@ -43,7 +73,7 @@ func TestCallRTCConfigFromEnvironment(t *testing.T) {
 			t.Fatal(e)
 		}
 		got := o.CallRTC
-		if len(got.TURNURLs) != 2 || got.TURNURLs[1] != "turns:turn.example.test:443?transport=tcp" || got.TURNCredentialTTL != 15*time.Minute || !got.RelayOnly || len(got.STUNURLs) != 1 {
+		if len(got.TURNURLs) != 2 || got.TURNURLs[1] != "turns:turn.example.test:443?transport=tcp" || got.TURNCredentialTTL != 2*time.Hour || !got.RelayOnly || len(got.STUNURLs) != 1 {
 			t.Fatalf("%+v", got)
 		}
 	})
@@ -55,7 +85,25 @@ func TestCallRTCConfigFromEnvironment(t *testing.T) {
 		if e := configureCallRTC(&o); e != nil || o.CallRTC.TURNCredentialTTL != defaultTURNCredentialTTL {
 			t.Fatal(e, o.CallRTC.TURNCredentialTTL)
 		}
+		// Fix round 1: coturn re-authenticates every allocation refresh, so
+		// the credential lifetime bounds a relayed call: it must outlast
+		// any realistic call.
+		if defaultTURNCredentialTTL != 12*time.Hour || minTURNCredentialTTL != time.Hour || maxTURNCredentialTTL != 24*time.Hour {
+			t.Fatal("credential lifetime bounds", defaultTURNCredentialTTL, minTURNCredentialTTL, maxTURNCredentialTTL)
+		}
 	})
+	for _, ttl := range []string{"3600", "86400"} {
+		t.Run("ttl bound "+ttl, func(t *testing.T) {
+			clear(t)
+			t.Setenv("CALL_TURN_URLS", "turns:turn.example.test:443")
+			t.Setenv("CALL_TURN_SHARED_SECRET", testTURNSecret)
+			t.Setenv("CALL_TURN_CREDENTIAL_TTL_SECONDS", ttl)
+			var o Options
+			if e := configureCallRTC(&o); e != nil || strconv.Itoa(int(o.CallRTC.TURNCredentialTTL.Seconds())) != ttl {
+				t.Fatal(e, o.CallRTC.TURNCredentialTTL)
+			}
+		})
+	}
 	bad := []struct {
 		name string
 		env  map[string]string
@@ -73,8 +121,21 @@ func TestCallRTCConfigFromEnvironment(t *testing.T) {
 		{"unknown query", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443?x=1", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
 		{"stun as turn", map[string]string{"CALL_TURN_URLS": "stun:turn.example.test:3478", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
 		{"turn as stun", map[string]string{"CALL_STUN_URLS": "turn:turn.example.test:3478"}, false},
-		{"ttl too short", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "30"}, false},
-		{"ttl too long", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "86400"}, false},
+		{"ttl too short", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "3599"}, false},
+		{"ttl too long", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "86401"}, false},
+		{"ttl not a number", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "12h"}, false},
+		// 18446751274 s * 1e9 wraps int64 to about 7200 s: the range is
+		// checked on the number of seconds, before multiplying.
+		{"ttl overflow", map[string]string{"CALL_TURN_URLS": "turns:turn.example.test:443", "CALL_TURN_SHARED_SECRET": testTURNSecret, "CALL_TURN_CREDENTIAL_TTL_SECONDS": "18446751274"}, false},
+		// STUN alone would replace LiveKit's own ICE servers (its embedded
+		// TURN relay) in the client: refused.
+		{"stun without turn", map[string]string{"CALL_STUN_URLS": "stun:stun.example.test:3478"}, false},
+		{"bare IPv6", map[string]string{"CALL_TURN_URLS": "turns:2001:db8::1", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
+		{"bracketed name", map[string]string{"CALL_TURN_URLS": "turns:[turn.example.test]:443", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
+		{"unclosed bracket", map[string]string{"CALL_TURN_URLS": "turns:[2001:db8::1:443", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
+		{"IPv4 in brackets", map[string]string{"CALL_TURN_URLS": "turns:[192.0.2.1]:443", "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
+		{"dynacast not a boolean", map[string]string{"CALL_MEDIA_DYNACAST": "yes"}, false},
+		{"codec preference not a boolean", map[string]string{"CALL_MEDIA_CODEC_PREFERENCE": "1"}, false},
 		{"relay policy without relay", map[string]string{"CALL_ICE_TRANSPORT_POLICY": "relay"}, false},
 		{"unknown policy", map[string]string{"CALL_ICE_TRANSPORT_POLICY": "direct"}, false},
 		{"too many urls", map[string]string{"CALL_TURN_URLS": strings.Repeat("turns:turn.example.test:443,", 9), "CALL_TURN_SHARED_SECRET": testTURNSecret}, false},
@@ -180,6 +241,14 @@ func TestCallTokenWithoutRelayKeepsProviderICE(t *testing.T) {
 	rtc := b["rtc"].(map[string]any)
 	if len(rtc["iceServers"].([]any)) != 0 || rtc["iceTransportPolicy"] != "all" || rtc["relayExpiresAt"] != nil {
 		t.Fatal("unconfigured rtc block", rtc)
+	}
+	// The gated media features are delivered explicitly off by default.
+	if media, _ := rtc["media"].(map[string]any); media == nil || media["dynacast"] != false || media["codecPreference"] != false {
+		t.Fatal("media flags", rtc)
+	}
+	f.s.opts.CallRTC.Dynacast, f.s.opts.CallRTC.CodecPreference = true, true
+	if _, b = f.token(t, f.ownerC, f.ownerDevice); b["rtc"].(map[string]any)["media"].(map[string]any)["dynacast"] != true {
+		t.Fatal("dynacast flag not delivered", b["rtc"])
 	}
 	if n := len(connectAudits(t, f.s, f.cid, "connect_call_relay_issued")); n != 0 {
 		t.Fatal("audited relay issuance without relay", n)
