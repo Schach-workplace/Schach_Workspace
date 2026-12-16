@@ -501,6 +501,18 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return verdict(delivered)
 	}},
+	// T026: opening a notification for the secret message. The deep link
+	// re-authorizes the room, the history window and the inbox row's company
+	// access and room epochs, so it is allowed only while the notification
+	// is still addressed to the actor's current access.
+	{"notify_open", func(f *matrixFixture) string {
+		var event CommunicationEvent
+		if e := f.s.db.Where("company_id=? AND message_id=? AND kind=?", f.cid, f.secretID, "message_created").First(&event).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/communication/notifications/"+event.ID+"/target", nil, f.actorC)
+		return verdict(st == 200 && b["messageId"] == f.secretID)
+	}},
 	{"call_grant", func(f *matrixFixture) string {
 		started := time.Now()
 		if e := f.s.authorizeCallGrant(f.t.Context(), f.claims, f.cid, f.call, false); e == nil {
@@ -775,11 +787,11 @@ var matrixTransitions = []matrixTransition{
 	// cursors are bound to the room policy version (T016), so any archive
 	// change makes an old cursor ask for a fresh snapshot.
 	{"archive", false, func(f *matrixFixture) { f.setArchived(true) },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "seen_by", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts")},
 	// Archiving ended the call grant in its commit; after unarchive the
 	// actor needs a new token (call_join), the old grant stays dead.
 	{"unarchive", false, func(f *matrixFixture) { f.setArchived(true); f.setArchived(false) },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
 	{"removal", false, func(f *matrixFixture) { f.setRoomMember(false) }, allowing()},
 	// Removal then re-add bumps the room epoch: the old window, cursor, grant
 	// and subscriptions end; only new content is visible.
@@ -813,7 +825,14 @@ var matrixTransitions = []matrixTransition{
 	// joining and its live call grant end in the switching commit
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts")},
+	// T026: notify_open (an old notification deep link) is denied in every
+	// T020 row below. Leaving, a ban and a rejoin all end delivery of the old
+	// notification: leave and ban end the room epoch the inbox row was
+	// written for (and a left or banned person receives nothing, T020), and a
+	// rejoin starts a new epoch, so the pre-leave row never matches again. An
+	// unban or a public unfollow keeps read access to the channel but not
+	// delivery, so the link stays closed there too.
 	// T020.01: leaving a private group ends everything, like removal.
 	{"leave", false, func(f *matrixFixture) { f.leave() }, allowing()},
 	// T020.02: leave, then accept a new invitation. The rejoin bumps the
@@ -865,11 +884,11 @@ var matrixTransitions = []matrixTransition{
 	{"dm_blocked_by_peer", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
 	{"dm_blocked_by_actor", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.peer, "blocked": true}, f.actorC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
 	{"dm_logout", true, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 	}, allowing()},

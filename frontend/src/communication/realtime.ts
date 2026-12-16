@@ -78,6 +78,7 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
       probe: () => probeRealtime(company),
     });
     entry = { connection, refs: 0, stopActivity: followActivity(connection) };
+    if (dndByScope.get(key)) connection.setDnd(true);
     shared.set(key, entry);
   }
   const current = entry;
@@ -102,8 +103,20 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
   };
 }
 
+// T026: the user's DND per company and user, applied to the shared socket.
+const dndByScope = new Map<string, boolean>();
+
+/** Projects the server-held DND setting into this tab's presence. */
+export function setRealtimeDnd(company: string, user: string, dnd: boolean) {
+  if (!company || !user) return;
+  const key = company + ':' + user;
+  dndByScope.set(key, dnd);
+  shared.get(key)?.connection.setDnd(dnd);
+}
+
 /** Closes every shared socket (sign-out and tests). */
 export function resetRealtime() {
+  dndByScope.clear();
   for (const entry of shared.values()) {
     if (entry.idle) clearTimeout(entry.idle);
     entry.stopActivity();
