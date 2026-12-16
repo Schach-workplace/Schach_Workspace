@@ -2,10 +2,14 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // T040 follow-up: a full -> from_join switch keeps the meeting chat a member
@@ -160,24 +164,37 @@ func TestMeetingGuestHandStaleWhenHostUnavailable(t *testing.T) {
 	}
 }
 
-// Item 6: an occurrence the sweep cannot load is logged and skipped; the
+// Item 6: an occurrence the sweep cannot process is logged and skipped; the
 // others are still swept.
 func TestMeetingHandSweepSkipsABrokenOccurrence(t *testing.T) {
 	f := newLiveFixture(t)
+	other := f.meetingIn(f.room, []string{f.alice})
 	financeOK(t, f.s, "POST", f.base+"/hands/raise", map[string]any{}, f.aliceC)
-	now := time.Now().UTC()
-	// "a-missing" sorts before every real occurrence id ("mocc_...").
-	broken := ConnectMeetingHand{OccurrenceID: "a-missing", ParticipantKey: "m:" + f.bob, CompanyID: f.cid, MeetingID: "missing", ConversationID: f.room, ParticipantKind: meetingPartMember, ParticipantID: f.bob, Raised: true, RaisedAt: &now, Version: 1}
-	if e := f.s.db.Create(&broken).Error; e != nil {
-		t.Fatal(e)
-	}
+	financeOK(t, f.s, "POST", other+"/hands/raise", map[string]any{}, f.aliceC)
 	f.endOccurrence(time.Hour)
+	endAt(t, f.s, other, time.Hour)
+	ids := []string{f.occurrence, other[strings.LastIndex(other, "/")+1:]}
+	if ids[1] < ids[0] {
+		ids[0], ids[1] = ids[1], ids[0]
+	}
+	// The occurrence swept first fails.
+	saved := meetingHandSweepStep
+	t.Cleanup(func() { meetingHandSweepStep = saved })
+	meetingHandSweepStep = func(tx *gorm.DB, c Conversation, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (int, error) {
+		if o.ID == ids[0] {
+			return 0, errors.New("broken occurrence")
+		}
+		return saved(tx, c, m, o, now)
+	}
 	if n, e := f.s.RunMeetingHandSweep(t.Context()); e != nil || n != 1 {
 		t.Fatalf("sweep %d %v", n, e)
 	}
-	var h ConnectMeetingHand
-	f.s.db.First(&h, "occurrence_id=? AND participant_key=?", f.occurrence, "m:"+f.alice)
-	if h.Raised {
-		t.Fatalf("the sweep stopped at the broken occurrence")
+	raised := func(occurrence string) bool {
+		var h ConnectMeetingHand
+		f.s.db.First(&h, "occurrence_id=? AND participant_key=?", occurrence, "m:"+f.alice)
+		return h.Raised
+	}
+	if !raised(ids[0]) || raised(ids[1]) {
+		t.Fatalf("broken occurrence raised=%v, next occurrence raised=%v", raised(ids[0]), raised(ids[1]))
 	}
 }

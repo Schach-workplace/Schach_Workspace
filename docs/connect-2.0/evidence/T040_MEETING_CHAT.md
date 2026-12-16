@@ -247,7 +247,7 @@ A rolled-back transaction can leave an entry behind. That frame only makes clien
 
 **5. Members who are not admitted poll slowly.** While live, `pollAfterMs` is 2 s only for an admitted member. A member who is not admitted (viewer, announcement reader, and so on) gets 15 s (`meetingSlowPollMs`), the same as before the meeting. `TestMeetingChatHistoryWindowFailsClosed` asserts it for a viewer.
 
-**6. The hand sweep survives a broken occurrence.** `RunMeetingHandSweep` logs `meeting hand sweep skipped an occurrence` (the occurrence id and `error_class=database`, no data) and goes on. It stops only when its context ends. Test: `TestMeetingHandSweepSkipsABrokenOccurrence`, where a hand whose occurrence cannot be loaded sorts first and the real occurrence is still swept.
+**6. The hand sweep survives a broken occurrence.** `RunMeetingHandSweep` logs `meeting hand sweep skipped an occurrence` (the occurrence id and `error_class=database`, no data) and goes on. It stops only when its context ends. Test: `TestMeetingHandSweepSkipsABrokenOccurrence`. Of two ended occurrences with raised hands, the one swept first fails through the `meetingHandSweepStep` seam. The run returns no error, its hand stays raised, and the next occurrence is swept. A seam is used because PostgreSQL's foreign keys rule out an orphan hand row.
 
 **7. (Optional) Removed lines — not done.** `removed` still lists the most recent removed seqs at or below the reader's cursor, up to one page (200). A client holding an older line that was removed after more than 200 newer removals keeps showing it until it reloads the view. Documented; a cursor-scoped list was not worth the extra API surface for this edge.
 

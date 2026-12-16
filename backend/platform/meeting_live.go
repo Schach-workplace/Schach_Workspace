@@ -1101,10 +1101,15 @@ func guestHasRaisedHand(tx *gorm.DB, g ConnectMeetingGuest) (bool, error) {
 	return n > 0, e
 }
 
+// meetingHandSweepStep sweeps one occurrence (a variable so a test can make
+// one occurrence fail).
+var meetingHandSweepStep = sweepMeetingHandsLocked
+
 // RunMeetingHandSweep lowers, every minute, the raised hands of people who
 // lost admission without making a live write since (a member removed from
 // the room, a suspension, a role change) and of occurrences that are over,
-// and wakes the admitted members' sockets for each changed queue.
+// and wakes the admitted members' sockets for each changed queue. An
+// occurrence that fails is logged and skipped.
 func (s *Server) RunMeetingHandSweep(ctx context.Context) (int, error) {
 	type key struct{ CompanyID, OccurrenceID, ConversationID, MeetingID string }
 	total := 0
@@ -1135,7 +1140,7 @@ func (s *Server) RunMeetingHandSweep(ctx context.Context) (int, error) {
 					return e
 				}
 				var e error
-				n, e = sweepMeetingHandsLocked(tx, c, m, o, time.Now().UTC())
+				n, e = meetingHandSweepStep(tx, c, m, o, time.Now().UTC())
 				return e
 			})
 			if e != nil {
