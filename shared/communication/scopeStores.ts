@@ -4,10 +4,11 @@
 import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
+import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys"];
+export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "presence"];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -15,6 +16,8 @@ registerScopeReset("drafts", () => clearAllDrafts());
 registerScopeReset("business_attempts", () => clearAllBusinessAttempts());
 // Frozen export keys are scoped by company and conversation ID.
 registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
+// T025: received presence, last seen and typing of the previous scope.
+registerScopeReset("presence", () => clearAllPresence());
 
 export {
   registerScopeReset,
