@@ -52,3 +52,28 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 	occurrence.CallID = call.ID
 	return call.ID, nil
 }
+
+// meetingCallForGuest is the ONLY place where a meeting guest (T037) reaches
+// a call: the sibling of startMeetingCall for a principal that is not a
+// member. Everything before it (the guest's credential, its lobby admission,
+// its link, the meeting, the occurrence and the organizer's current right to
+// host calls in the room) is decided by meeting_guests.go; everything after
+// it (the guest's own, separate grant and transport) too.
+//
+// T028 SEAM: rewire together with startMeetingCall. Contract:
+//   - runs inside the guest's transaction with the room row locked;
+//   - a guest never starts a call: it returns the occurrence's call only
+//     while that call is still active (state "active" today; whatever T028
+//     calls a joinable call after the merge), otherwise meeting_not_started;
+//   - it never changes the meeting, the occurrence or the call.
+func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (CommunicationCall, error) {
+	var call CommunicationCall
+	if occurrence.CallID == "" {
+		return call, meetingNotStartedError()
+	}
+	e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", occurrence.CompanyID, occurrence.ConversationID, occurrence.CallID).Error
+	if e == gorm.ErrRecordNotFound || (e == nil && call.State != "active") {
+		return CommunicationCall{}, meetingNotStartedError()
+	}
+	return call, e
+}

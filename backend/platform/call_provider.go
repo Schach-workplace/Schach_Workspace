@@ -22,6 +22,9 @@ type liveKitClaims struct {
 	JWTID     string         `json:"jti"`
 	Metadata  string         `json:"metadata"`
 	Video     map[string]any `json:"video"`
+	// Name is the participant's display name (T037: a guest's, labelled
+	// "(guest)"); member grants leave it empty.
+	Name string `json:"name,omitempty"`
 }
 
 func signCallToken(claims liveKitClaims, secret string) (string, error) {

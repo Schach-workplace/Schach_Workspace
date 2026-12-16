@@ -45,6 +45,12 @@ type sweepCredential struct {
 }
 
 func sweep(s *Server, method, path string, cred func(*http.Request)) *httptest.ResponseRecorder {
+	// Abuse limits are state: every probe starts from fresh budgets, so the
+	// answers compare credentials, not request order.
+	s.loginPairs, s.loginAddresses = newAttemptLimiter(loginPairLimit), newAttemptLimiter(loginAddressLimit)
+	s.resetAddresses, s.resetEmails = newAttemptLimiter(passwordResetAddressLimit), newAttemptLimiter(passwordResetEmailLimit)
+	s.inviteActors, s.inviteAddresses = newAttemptLimiter(invitationActorLimit), newAttemptLimiter(invitationAddressLimit)
+	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 	var body *strings.Reader
 	if method == "GET" || method == "HEAD" {
 		body = strings.NewReader("")
@@ -131,7 +137,8 @@ func TestGuestCredentialIsRejectedByEveryNonGuestRoute(t *testing.T) {
 
 // publicRoute: routes that answer anonymous callers with 2xx by design.
 func publicRoute(pattern string) bool {
-	return in(pattern, "GET /api/health", "GET /api/auth/password-reset")
+	// Logout answers 200 to anyone: it only clears the caller's own cookie.
+	return in(pattern, "GET /api/health", "GET /api/auth/password-reset", "POST /api/auth/logout")
 }
 
 // Guest surfaces accept only a guest credential: a member session gets the
