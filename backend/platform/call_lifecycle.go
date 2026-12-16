@@ -500,14 +500,16 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 		}
 	}
 	kind := eventCallInvitationChanged
-	if call.AnsweredAt == nil {
-		call.AnsweredAt = &now
-	}
+	// The phase moves before answered_at is set: a call written before
+	// migration 80 has no stored phase and derives it from answered_at.
 	if phase == callPhaseRinging {
 		if e := setCallPhase(call, callPhaseConnecting, now); e != nil {
 			return nil, "", e
 		}
 		kind = eventCallStateChanged
+	}
+	if call.AnsweredAt == nil {
+		call.AnsweredAt = &now
 	}
 	return &p, kind, saveCallLifecycle(tx, call)
 }

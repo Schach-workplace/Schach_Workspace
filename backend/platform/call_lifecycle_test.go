@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -622,5 +624,79 @@ func TestCallLifecycleAccessIsFailClosed(t *testing.T) {
 	}
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 404 {
 		t.Fatal("removed member answered", st)
+	}
+}
+
+// Migration 80 is mirrored byte for byte into encore/api/migrations and, on
+// PostgreSQL, goes down and up again without losing a call: rows written
+// before it keep their legacy state and read as phase '' (derived in code).
+func TestCallLifecycleMigration80DownUp(t *testing.T) {
+	for _, name := range []string{"80_call_lifecycle.up.sql", "80_call_lifecycle.down.sql"} {
+		a, e := os.ReadFile("../migrations/" + name)
+		if e != nil {
+			t.Fatal(e)
+		}
+		b, e := os.ReadFile("../../encore/api/migrations/" + name)
+		if e != nil || !bytes.Equal(a, b) {
+			t.Fatal("migration 80 mirror differs", name, e)
+		}
+	}
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		return
+	}
+	f := newLifecycleFixture(t, "dm")
+	down, _ := os.ReadFile("../migrations/80_call_lifecycle.down.sql")
+	up, _ := os.ReadFile("../migrations/80_call_lifecycle.up.sql")
+	if e := f.s.db.Exec(string(down)).Error; e != nil {
+		t.Fatal(e)
+	}
+	var state string
+	if e := f.s.db.Raw("SELECT state FROM communication_calls WHERE id=?", f.call).Scan(&state).Error; e != nil || state != "active" {
+		t.Fatal("call lost by down migration", state, e)
+	}
+	if e := f.s.db.Exec(string(up)).Error; e != nil {
+		t.Fatal(e)
+	}
+	call := f.load(t)
+	if call.Phase != "" || callPhase(call) != callPhaseRinging || call.State != "active" {
+		t.Fatalf("legacy row after up: phase %q derived %s state %s", call.Phase, callPhase(call), call.State)
+	}
+	if e := f.s.db.Exec("UPDATE communication_calls SET phase='bogus' WHERE id=?", f.call).Error; e == nil {
+		t.Fatal("unbounded phase accepted")
+	}
+	if e := f.s.db.Exec("INSERT INTO communication_call_participants(call_id,user_id,company_id,conversation_id,state) VALUES(?,?,?,?,'bogus')", f.call, f.member, f.cid, f.conv).Error; e == nil {
+		t.Fatal("unbounded participant state accepted")
+	}
+	// The lifecycle works on the re-created schema.
+	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {
+		t.Fatal("answer after down/up", st)
+	}
+	if e := f.s.db.Exec(string(down)).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.db.Exec(string(up)).Error; e != nil {
+		t.Fatal(e)
+	}
+}
+
+// A call written before migration 80 (phase '', no participant rows) is
+// still ringing at upgrade time: it can be answered, joined and ended.
+func TestLegacyRingingCallIsAnsweredThroughTheLifecycle(t *testing.T) {
+	f := newLifecycleFixture(t, "dm")
+	if e := f.s.db.Exec("UPDATE communication_calls SET phase='', lifecycle_version=0 WHERE id=?", f.call).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := f.s.db.Where("call_id=?", f.call).Delete(&CommunicationCallParticipant{}).Error; e != nil {
+		t.Fatal(e)
+	}
+	if st, code, reservation := f.answer(t, f.webC, f.web); st != 200 || reservation == "" {
+		t.Fatal("legacy ringing call not answerable", st, code)
+	}
+	call := f.load(t)
+	if call.Phase != callPhaseConnecting || call.AnsweredAt == nil || call.State != "active" {
+		t.Fatalf("legacy call after answer %+v", call)
+	}
+	if st, b := f.token(t, f.webC, f.web); st != 200 || b["token"] == "" {
+		t.Fatal("legacy call join", st, b)
 	}
 }
