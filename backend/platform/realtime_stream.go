@@ -103,6 +103,12 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		accessEpoch = m.AccessEpoch
+		// T056: the release cohort gates v2 per tenant after the membership
+		// check (outsiders keep the uniform 404). Outside the cohort the
+		// answer is the gateway-disabled 404, so clients use v1.
+		if !s.releaseOn(tx, a.CompanyID).Enabled {
+			return &apiError{404, "not_found", "Realtime v2 is not available; use the conversation stream.", nil}
+		}
 		// T025.04: whether this person shares last seen (no row: not shared).
 		var setting CommunicationPresenceSetting
 		if e := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID).Limit(1).Find(&setting).Error; e != nil {

@@ -47,6 +47,13 @@ services:
       CLAMAV_ADDRESS: clamav:3310
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
       CONNECT_REPLAY_CURSOR_KEY: ${CONNECT_REPLAY_CURSOR_KEY:-}
+      # Empty or true: v2 realtime gateway on; false: off for every tenant.
+      CONNECT_GATEWAY_V2: ${CONNECT_GATEWAY_V2:-}
+      # T056: Connect 2.0 release cohort gate (docs/connect-2.0/runbooks/CANARY_ROLLOUT.md).
+      # Empty: enforced when ENVIRONMENT=production, off otherwise.
+      CONNECT_RELEASE_GATE: ${CONNECT_RELEASE_GATE:-}
+      CONNECT_RELEASE_MIN_SOAK: ${CONNECT_RELEASE_MIN_SOAK:-}
+      CONNECT_RELEASE_GUARD_INTERVAL: ${CONNECT_RELEASE_GUARD_INTERVAL:-}
       LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}

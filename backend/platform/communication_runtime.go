@@ -84,6 +84,9 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
+	if e := configureRelease(options); e != nil {
+		return e
+	}
 	if e := configureReplayCursor(options); e != nil {
 		return e
 	}

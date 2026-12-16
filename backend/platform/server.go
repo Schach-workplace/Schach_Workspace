@@ -94,9 +94,17 @@ type Options struct {
 	// Production marks a production deployment (ENVIRONMENT=production); it
 	// requires a configured replay key (T016).
 	Production bool
+	// Release configures the Connect 2.0 release cohort gate and its SLO
+	// guard (T056); see configureRelease.
+	Release ReleaseOptions
 }
 type Server struct {
 	credentialAdmission *credentialAdmission
+	// release is this replica's SLO window for the release guard (T056).
+	release *releaseMonitor
+	// routePatterns lists every registered route pattern (T056 checks that
+	// the release thresholds name real endpoints).
+	routePatterns map[string]bool
 	db                  *gorm.DB
 	opts                Options
 	mux                 *http.ServeMux
@@ -237,6 +245,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
 	}
+	// T056: release cohort, tenant allow/deny list and audit (migration 97).
+	if err := db.AutoMigrate(&ConnectReleaseCohort{}, &ConnectReleaseTenant{}, &ConnectReleaseAudit{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -315,6 +327,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
+	s.release, s.routePatterns = newReleaseMonitor(releaseThresholdConfig()), map[string]bool{}
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -335,6 +348,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 type endpoint func(http.ResponseWriter, *http.Request) error
 
 func (s *Server) route(pattern string, fn endpoint) {
+	s.routePatterns[pattern] = true
 	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		begin := time.Now()
 		queries := &queryMeasurement{}
@@ -345,6 +359,7 @@ func (s *Server) route(pattern string, fn endpoint) {
 			count, duration, rows := queries.count, queries.duration, queries.rows
 			queries.mu.Unlock()
 			metric := RequestMetric{Endpoint: pattern, Status: measured.status, Bytes: measured.bytes, Duration: time.Since(begin), Queries: count, QueryDuration: duration, QueryRows: rows}
+			s.release.observe(metric)
 			if s.opts.MetricSink != nil {
 				s.opts.MetricSink(metric)
 			} else {
@@ -379,6 +394,7 @@ func (s *Server) routes() {
 	s.milestoneRoutes()
 	s.scheduleRoutes()
 	s.attentionRoutes()
+	s.releaseRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

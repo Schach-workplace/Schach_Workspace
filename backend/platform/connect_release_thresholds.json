@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "cohort": "connect_2_0",
+  "haltWindowSeconds": 900,
+  "expansionWindowSeconds": 86400,
+  "classes": {
+    "send": ["POST /api/companies/{cid}/conversations/{id}/messages"],
+    "call_setup": ["POST /api/companies/{cid}/conversations/{id}/calls", "POST /api/companies/{cid}/calls/{call}/token"],
+    "search": ["GET /api/companies/{cid}/connect/v2/search/messages"]
+  },
+  "rules": [
+    {
+      "id": "api_error_rate",
+      "signal": "error_rate",
+      "class": "api",
+      "warn": 0.01,
+      "critical": 0.05,
+      "minSamples": 1000,
+      "haltMinSamples": 100,
+      "source": "proposed (SRE sign-off pending): server 5xx share of all API requests; supports the 99.9% availability SLO in 04_DELIVERY_AND_GATES.md"
+    },
+    {
+      "id": "send_commit_p95_ms",
+      "signal": "p95_ms",
+      "class": "send",
+      "warn": 300,
+      "minSamples": 200,
+      "haltMinSamples": 50,
+      "source": "T053 send_commit p95 300 ms (04_DELIVERY_AND_GATES.md)"
+    },
+    {
+      "id": "send_commit_p99_ms",
+      "signal": "p99_ms",
+      "class": "send",
+      "warn": 1000,
+      "minSamples": 200,
+      "haltMinSamples": 50,
+      "source": "T053 send_commit p99 1000 ms (04_DELIVERY_AND_GATES.md)"
+    },
+    {
+      "id": "message_delivery_success",
+      "signal": "success_rate",
+      "class": "send",
+      "warn": 0.999,
+      "critical": 0.99,
+      "minSamples": 200,
+      "haltMinSamples": 50,
+      "source": "proposed (SRE sign-off pending): share of sends committed without a server error; 0 lost acknowledged writes is a T053 audit target, not a request metric"
+    },
+    {
+      "id": "call_setup_success",
+      "signal": "success_rate",
+      "class": "call_setup",
+      "warn": 0.99,
+      "critical": 0.95,
+      "minSamples": 200,
+      "haltMinSamples": 20,
+      "source": "04_DELIVERY_AND_GATES.md call setup: >=99% successful joins, sample >=200 attempts; critical 95% proposed for 'significant join degradation'"
+    },
+    {
+      "id": "search_p95_ms",
+      "signal": "p95_ms",
+      "class": "search",
+      "warn": 750,
+      "minSamples": 100,
+      "haltMinSamples": 50,
+      "optional": true,
+      "source": "T053 search p95 750 ms (04_DELIVERY_AND_GATES.md); optional: low search traffic does not block expansion"
+    },
+    {
+      "id": "outbox_oldest_pending_s",
+      "signal": "gauge",
+      "gauge": "outbox_oldest_pending_seconds",
+      "warn": 30,
+      "critical": 300,
+      "source": "04_DELIVERY_AND_GATES.md worker: alert on oldest > 30 s for normal chat; critical 300 s proposed (stuck delivery)"
+    }
+  ]
+}

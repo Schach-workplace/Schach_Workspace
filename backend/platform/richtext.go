@@ -72,7 +72,11 @@ func validateMessageContent(format, body string) error {
 // unknown fields, so an older server would reject it). It never grants
 // access; outside the company it answers not_found like every room read.
 func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) error {
-	if e := s.withCommunicationRead(r, func(*gorm.DB, *conversationScope) error { return nil }); e != nil {
+	var release map[string]any
+	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		release = s.releaseCapability(tx, a.CompanyID)
+		return nil
+	}); e != nil {
 		return e
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -87,6 +91,9 @@ func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) err
 		"scheduledSend": true,
 		"forwarding":    true,
 		"urlPreviews":   false,
+		// T056 (additive): whether this tenant is in the Connect 2.0 release
+		// cohort. Older clients ignore it; the server enforces the gate.
+		"release": release,
 	})
 }
 
