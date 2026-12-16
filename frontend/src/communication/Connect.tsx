@@ -165,7 +165,10 @@ function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
 }
-export default function Connect({ onTask }: { onTask?: (id: string) => void } = {}) {
+export default function Connect({
+  onTask,
+  onProject,
+}: { onTask?: (id: string) => void; onProject?: (id: string) => void } = {}) {
   const workspace = useWorkspace();
   const chat = useCommunication(
     workspace.companyId,
@@ -257,6 +260,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       target={target}
       onTarget={setTarget}
       onTask={onTask}
+      onProject={onProject}
       readiness={readiness}
       notifications={notifications}
       notificationNotice={notificationNotice}
@@ -270,6 +274,7 @@ function ConnectView({
   target,
   onTarget,
   onTask,
+  onProject,
   readiness,
   notifications,
   notificationNotice,
@@ -282,6 +287,7 @@ function ConnectView({
   target: { conversationId: string; messageId: string } | null;
   onTarget: (target: { conversationId: string; messageId: string } | null) => void;
   onTask?: (id: string) => void;
+  onProject?: (id: string) => void;
   workspace: ReturnType<typeof useWorkspace>;
   chat: ReturnType<typeof useCommunication>;
 }) {
@@ -1957,6 +1963,7 @@ function ConnectView({
             <WorkflowTools
               conversation={conversation}
               onTask={onTask}
+              onProject={onProject}
               onSource={(messageId) => {
                 setPanel(null);
                 setWorkSource(null);

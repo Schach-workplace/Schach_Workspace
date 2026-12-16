@@ -158,3 +158,44 @@ it("lists room tabs with one uniform unavailable label, pins linked work and rem
     await act(async () => root.unmount());
   }
 });
+
+it("keeps tabs across polls without flicker, shows real failures, treats 404 as none and opens project tabs", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.useFakeTimers();
+  let mode: "ok" | "slow" | "500" | "404" = "ok";
+  let release: (v: any) => void = () => {};
+  const tabs = { tabs: [{ id: "p", position: 0, state: "available", kind: "project", targetId: "prj", canRemove: false, project: { id: "prj", name: "Apollo", status: "active" } }] };
+  env.request.mockImplementation(async (path: string) => {
+    if (path.endsWith("/tabs")) {
+      if (mode === "slow") return new Promise((r) => (release = r));
+      if (mode === "500") throw Object.assign(new Error("Server error"), { status: 500 });
+      if (mode === "404") throw Object.assign(new Error("Not found"), { status: 404 });
+      return tabs;
+    }
+    return { tasks: [] };
+  });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  try {
+    await act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+    expect(c.textContent).toContain("Project: Apollo · active");
+    await act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === "Open tab project")!.click());
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/project/[id]", params: { id: "prj", company: "c" } });
+    mode = "slow";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).toContain("Project: Apollo · active"); // no blank while polling
+    await act(async () => release(tabs));
+    mode = "500";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).toContain("Room tabs could not be loaded: Server error");
+    expect(c.textContent).not.toContain("No project or task is pinned");
+    expect(c.textContent).not.toContain("Apollo");
+    mode = "404";
+    await act(async () => vi.advanceTimersByTimeAsync(15000));
+    expect(c.textContent).not.toContain("could not be loaded");
+    expect(c.textContent).toContain("No project or task is pinned to this room.");
+    await act(async () => root.render(<LinkedWork conversation="b" onSource={env.source} />));
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent, act } from '@testing-library/react';
 import WorkflowTools from './WorkflowTools';
+import { ApiError } from '../data/api';
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -121,7 +122,8 @@ it('shows room tabs and message links, renders lost access uniformly, and pins o
 });
 it('keeps the panel working against a server without tabs or link previews', async () => {
   const command = async (path: string): Promise<any> => {
-    if (path.endsWith('/tabs') || path.endsWith('/links')) throw Error('Not found');
+    if (path.endsWith('/tabs') || path.endsWith('/links'))
+      throw new ApiError('Not found', 404, 'not_found');
     if (path.endsWith('/work-links')) return { tasks: [] };
     return { requests: [], expenses: [] };
   };
@@ -139,4 +141,41 @@ it('keeps the panel working against a server without tabs or link previews', asy
   expect(screen.queryByRole('alert')).toBeNull();
   // A company viewer cannot pin.
   expect(screen.queryByText('Pin project as tab')).toBeNull();
+});
+it('shows a real tab or link failure as an error, not as an empty list, and opens project tabs', async () => {
+  let fail = true;
+  const command = async (path: string): Promise<any> => {
+    if (path.endsWith('/tabs')) {
+      if (fail) throw new ApiError('Server error', 500, 'internal');
+      return {
+        tabs: [
+          { id: 'p', position: 0, state: 'available', kind: 'project', targetId: 'prj', canRemove: false, project: { id: 'prj', name: 'Apollo', status: 'active' } },
+        ],
+      };
+    }
+    if (path.endsWith('/work-links')) return { tasks: [] };
+    return { requests: [], expenses: [] };
+  };
+  const onProject = vi.fn();
+  vi.useFakeTimers();
+  render(
+    <WorkflowTools
+      conversation={{ id: 'c' } as any}
+      source={null}
+      data={{ me: { id: 'u', role: 'member' }, people: [], projects: [], departments: [], company: {} } as any}
+      command={command}
+      onClose={() => {}}
+      onProject={onProject}
+    />,
+  );
+  await act(async () => {});
+  expect(screen.getByRole('alert').textContent).toMatch(/Room tabs or links could not be loaded: Server error/);
+  expect(screen.queryByText('No project or task is pinned to this room.')).toBeNull();
+  fail = false;
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(15000);
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Open tab project' }));
+  expect(onProject).toHaveBeenCalledWith('prj');
 });

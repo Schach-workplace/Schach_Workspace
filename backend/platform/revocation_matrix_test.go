@@ -170,9 +170,10 @@ type matrixFixture struct {
 	// action and exact source), pinned as a tab in the target, and created
 	// from an approved action item of the call.
 	workTask, tabID string
+	ownTabID        string
 	blocked         bool
-	transitioned time.Time
-	latency      map[string]time.Duration
+	transitioned    time.Time
+	latency         map[string]time.Duration
 }
 
 const matrixWord = "zirconledger"
@@ -283,9 +284,14 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// the socket and push probes see exactly what they saw before).
 	f.workTask = createTask(t, s, f.ownerC, f.cid, taskBody(f.actor))
 	f.tabID = newID("rtb")
+	// A second tab the actor pinned (on a second task of theirs), for the
+	// removal probe: its creator may remove it while they may post.
+	ownTask := createTask(t, s, f.ownerC, f.cid, taskBody(f.actor))
+	f.ownTabID = newID("rtb")
 	now := nowString()
 	for _, row := range []any{
 		&ConnectRoomTab{ID: f.tabID, CompanyID: f.cid, ConversationID: f.target, Kind: "task", TaskID: &f.workTask, CreatedBy: f.owner, CreatedAt: now},
+		&ConnectRoomTab{ID: f.ownTabID, CompanyID: f.cid, ConversationID: f.target, Kind: "task", TaskID: &ownTask, Position: 1, CreatedBy: f.actor, CreatedAt: now},
 		&CommunicationAction{CompanyID: f.cid, AnchorMessageID: f.secretID, ActionID: "primary", ConversationID: f.target, TaskID: f.workTask, CreatedBy: f.owner, CreatedAt: now},
 		&CommunicationWorkSource{CompanyID: f.cid, ConversationID: f.target, TaskID: f.workTask, MessageID: f.secretID, Revision: 1},
 		&CommunicationActionItemTask{CompanyID: f.cid, SourceHash: strings.Repeat("a", 64), CallID: f.call, ConversationID: f.target, TaskID: f.workTask, RequestHash: strings.Repeat("b", 64), ApprovedBy: f.owner, CreatedAt: now},
@@ -939,6 +945,12 @@ var matrixSurfaces = []matrixSurface{
 		f.t.Errorf("allowed meeting links omit the actor's task: %v", b)
 		return probeDeny
 	}},
+	// T049: removing the tab the actor pinned follows the posting rule
+	// (creator, still able to post). Last: it changes the tab list.
+	{"room_tab_remove", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs/"+f.ownTabID, nil, f.actorC)
+		return verdict(st == 200)
+	}},
 }
 
 // t027Mirrors: each T027 surface added after the first review must agree
@@ -984,10 +996,14 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		// T049: tabs, link previews and meeting links, under both paths.
 		{"GET", root + "/conversations/" + f.target + "/tabs"},
 		{"POST", root + "/conversations/" + f.target + "/tabs"},
+		{"DELETE", root + "/conversations/" + f.target + "/tabs/" + f.tabID},
 		{"GET", root + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
 		{"GET", root + "/tasks/" + f.workTask + "/conversation-sources"},
 		{"GET", root + "/calls/" + f.call + "/work-links"},
 		{"GET", other + "/conversations/" + f.target + "/tabs"},
+		{"POST", other + "/conversations/" + f.target + "/tabs"},
+		{"DELETE", other + "/conversations/" + f.target + "/tabs/" + f.tabID},
+		{"GET", other + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
 		{"GET", other + "/tasks/" + f.workTask + "/conversation-sources"},
 		{"GET", other + "/calls/" + f.call + "/work-links"},
 	}
@@ -999,7 +1015,7 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 				body = b
 			}
 		}
-		if p.method == "GET" {
+		if p.method == "GET" || p.method == "DELETE" {
 			body = nil
 		}
 		if st, _, _ := req(f.t, f.s, p.method, p.path, body, f.eveC); st != 404 {
@@ -1296,6 +1312,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["room_tabs"] = allowed["room_search"]
 				allowed["call_work_links"] = allowed["room_search"]
 				allowed["room_tab_write"] = allowed["rest_write"]
+				allowed["room_tab_remove"] = allowed["rest_write"]
 				allowed["message_links"] = allowed["rest_read"]
 				allowed["task_sources"] = allowed["rest_read"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}

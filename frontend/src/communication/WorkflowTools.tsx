@@ -22,6 +22,7 @@ import {
   type MessageLink,
   type RoomTab,
 } from '../../../shared/communication/workLinks';
+import { ApiError } from '../data/api';
 import '../styles/connect-dialogs.css';
 interface Intake {
   id: string;
@@ -47,6 +48,7 @@ export default function WorkflowTools({
   command,
   onClose,
   onTask,
+  onProject,
   onSource,
   requestId,
 }: {
@@ -57,6 +59,7 @@ export default function WorkflowTools({
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
   onClose: () => void;
   onTask?: (id: string) => void;
+  onProject?: (id: string) => void;
   onSource?: (id: string) => void;
 }) {
   const [mode, setMode] = useState<'request' | 'expense'>('request');
@@ -95,6 +98,7 @@ export default function WorkflowTools({
   const [tabs, setTabs] = useState<RoomTab[]>([]);
   const [messageLinks, setMessageLinks] = useState<MessageLink[]>([]);
   const [tabProject, setTabProject] = useState('');
+  const [tabError, setTabError] = useState('');
   const alive = useRef(true);
   const revision = useRef(0);
   async function refresh() {
@@ -105,20 +109,28 @@ export default function WorkflowTools({
     setExpenseLinks([]);
     setTabs([]);
     setMessageLinks([]);
-    // Optional surfaces: an older server without them leaves the panel as it was.
+    // A 404 is the uniform "nothing here for you" (or an older server
+    // without these surfaces): shown as no tabs or links. Any other failure
+    // (403, 5xx, network) is a real error and is shown, not hidden as empty.
+    const failures: string[] = [];
+    const optional = (p: Promise<unknown>) =>
+      p.catch((e: unknown) => {
+        if (!(e instanceof ApiError && e.status === 404))
+          failures.push((e as Error).message || 'Request failed.');
+        return null;
+      });
     const [tabRows, linkRows] = await Promise.all([
       conversation
-        ? command<unknown>(roomTabsPath(conversation.id), undefined, 'GET').catch(() => null)
+        ? optional(command<unknown>(roomTabsPath(conversation.id), undefined, 'GET'))
         : Promise.resolve(null),
       conversation && source
-        ? command<unknown>(messageLinksPath(conversation.id, source.id), undefined, 'GET').catch(
-            () => null,
-          )
+        ? optional(command<unknown>(messageLinksPath(conversation.id, source.id), undefined, 'GET'))
         : Promise.resolve(null),
     ]);
     if (!alive.current || revision.current !== current) return;
     setTabs(parseRoomTabs(tabRows));
     setMessageLinks(parseMessageLinks(linkRows));
+    setTabError(failures.length ? 'Room tabs or links could not be loaded: ' + failures[0] : '');
     const [r, t, e] = await Promise.all([
       requestId
         ? command<{ request: Intake }>(
@@ -343,7 +355,12 @@ export default function WorkflowTools({
       {conversation && (
         <div role="group" aria-label="Room tabs" className="connect-workflow-tabs">
           <h4>Room tabs</h4>
-          {tabs.length === 0 && (
+          {tabError && (
+            <p role="alert" className="connect-error">
+              {tabError}
+            </p>
+          )}
+          {tabs.length === 0 && !tabError && (
             <p className="connect-hint">No project or task is pinned to this room.</p>
           )}
           {tabs.map((tab) => (
@@ -355,6 +372,14 @@ export default function WorkflowTools({
                   onClick={() => onTask?.(tab.targetId!)}
                 >
                   Open tab task
+                </Button>
+              )}
+              {tab.state === 'available' && tab.kind === 'project' && tab.targetId && onProject && (
+                <Button
+                  className="button button-secondary button-small"
+                  onClick={() => onProject(tab.targetId!)}
+                >
+                  Open tab project
                 </Button>
               )}
               {tab.canRemove && (

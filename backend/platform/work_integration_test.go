@@ -162,9 +162,19 @@ func TestProjectSpaceChannelShowsImplicitProjectTab(t *testing.T) {
 	if st, _, _ := req(t, s, "DELETE", tabs+"/"+first[0].(map[string]any)["id"].(string), nil, c); st != 404 {
 		t.Fatal("implicit tab removed", st)
 	}
-	// Explicitly pinning the same project does not duplicate it.
-	if st, _, _ := req(t, s, "POST", tabs, map[string]any{"kind": "project", "targetId": project}, c); st != 200 {
-		t.Fatal(st)
+	// Explicitly pinning the space's own project is answered exactly like a
+	// duplicate pin: 200 with the existing (implicit) tab, no row, no audit.
+	var audits int64
+	s.db.Model(&Activity{}).Where("company_id=? AND task_id LIKE ?", cid, "connect:room_tab:%").Count(&audits)
+	st, pinned, rw := req(t, s, "POST", tabs, map[string]any{"kind": "project", "targetId": project}, c)
+	if st != 200 || pinned["tab"].(map[string]any)["id"] != "space:"+sid || pinned["tab"].(map[string]any)["implicit"] != true {
+		t.Fatal("space project pin", st, rw.Body.String())
+	}
+	var rows, after int64
+	s.db.Model(&ConnectRoomTab{}).Where("company_id=? AND conversation_id=?", cid, channel).Count(&rows)
+	s.db.Model(&Activity{}).Where("company_id=? AND task_id LIKE ?", cid, "connect:room_tab:%").Count(&after)
+	if rows != 0 || after != audits {
+		t.Fatal("space project pin stored a tab", rows, audits, after)
 	}
 	if l := financeOK(t, s, "GET", tabs, nil, c)["tabs"].([]any); len(l) != 1 {
 		t.Fatal("space project listed twice", l)
@@ -215,8 +225,11 @@ func TestMessageLinkPreviewsCheckBothEndsAtReadTime(t *testing.T) {
 	if unavailable != 0 || links["task"]["id"] != tid || links["expense"]["id"] != eid || links["intake"]["id"] != rid || links["record"]["id"] != rec || links["task"]["outOfDate"] != false {
 		t.Fatal("requester links", links, unavailable)
 	}
+	// The outsider (room member, no destination access) gets one uniform
+	// entry per task, expense and intake; the record addressed only to
+	// finance is omitted entirely (no entry, no count).
 	links, unavailable, raw := read(w.outsiderC)
-	if len(links) != 0 || unavailable != 4 {
+	if len(links) != 0 || unavailable != 3 {
 		t.Fatal("outsider links", links, unavailable)
 	}
 	for _, secret := range []string{tid, eid, rid, rec, "Material", "Read the plan", "A concrete delivery"} {
@@ -240,13 +253,68 @@ func TestMessageLinkPreviewsCheckBothEndsAtReadTime(t *testing.T) {
 	if links, unavailable, _ = read(financeC); links["expense"] != nil || unavailable != 3 {
 		t.Fatal("lost finance access still previews", links, unavailable)
 	}
-	// Outside the room, or a removed message: uniform 404.
+	// Outside the room: uniform 404.
 	if st, _, _ := req(t, s, "GET", path, nil, w.viewerC); st != 404 {
 		t.Fatal("links outside the room", st)
 	}
+	// A removed message is still a tombstone in the readable room: 200 with
+	// no previews (a 404 would read as "room lost" to the client).
 	financeOK(t, s, "PATCH", w.root+"/messages/"+mid, map[string]any{"expectedRevision": 2, "removed": true}, w.requesterC)
-	if st, _, _ := req(t, s, "GET", path, nil, w.requesterC); st != 404 {
-		t.Fatal("links of a removed message", st)
+	st, b, rw := req(t, s, "GET", path, nil, w.requesterC)
+	if st != 200 || len(b["links"].([]any)) != 0 {
+		t.Fatal("links of a removed message", st, rw.Body.String())
+	}
+}
+
+// A structured record's existence is confidential to its audience: a room
+// member never addressed by it gets no entry and no count in the message's
+// link previews; a former recipient (addressed by an earlier revision, not
+// the current one) gets the uniform unavailable entry.
+func TestMessageLinkRecordsOmitNonRecipientsAndHideFormerOnes(t *testing.T) {
+	w := newWorkRegression(t)
+	s, f := w.f.s, w.f
+	m := sendMessage(t, s, w.requesterC, f.cid, w.room, "record-src", "Please acknowledge the plan")
+	mid := m["id"].(string)
+	rec := financeOK(t, s, "POST", w.root+"/records", map[string]any{"retryKey": "record-only", "kind": "ack", "anchorMessageId": mid, "sourceRevision": 1, "title": "Confidential acknowledgement", "body": "Please acknowledge", "recipientIds": []string{w.finance}}, w.requesterC)["id"].(string)
+	path := w.root + "/messages/" + mid + "/links"
+	read := func(c *http.Cookie) []any {
+		t.Helper()
+		st, b, rw := req(t, s, "GET", path, nil, c)
+		if st != 200 {
+			t.Fatalf("links %d %s", st, rw.Body.String())
+		}
+		if c == w.outsiderC && (strings.Contains(rw.Body.String(), rec) || strings.Contains(rw.Body.String(), "Confidential")) {
+			t.Fatalf("record leaked: %s", rw.Body.String())
+		}
+		return b["links"].([]any)
+	}
+	if l := read(w.financeC); len(l) != 1 || l[0].(map[string]any)["id"] != rec {
+		t.Fatal("recipient", l)
+	}
+	// Never a recipient: nothing at all.
+	if l := read(w.outsiderC); len(l) != 0 {
+		t.Fatal("non-recipient sees the record", l)
+	}
+	// Former recipient: finance stays addressed by revision 1 only while the
+	// record moves to a revision that no longer includes them (revisions
+	// copy recipients today, so the state is set up directly).
+	var record CommunicationRecord
+	if e := s.db.First(&record, "id=?", rec).Error; e != nil {
+		t.Fatal(e)
+	}
+	if e := s.db.Model(&CommunicationRecord{}).Where("id=?", rec).Update("revision", record.Revision+1).Error; e != nil {
+		t.Fatal(e)
+	}
+	l := read(w.financeC)
+	if len(l) != 1 || l[0].(map[string]any)["state"] != "unavailable" || len(l[0].(map[string]any)) != 1 {
+		t.Fatal("former recipient", l)
+	}
+	// The non-recipient still sees nothing; the creator still sees it.
+	if l := read(w.outsiderC); len(l) != 0 {
+		t.Fatal("non-recipient after revision", l)
+	}
+	if l := read(w.requesterC); len(l) != 1 || l[0].(map[string]any)["id"] != rec {
+		t.Fatal("creator", l)
 	}
 }
 
@@ -354,7 +422,7 @@ func TestApprovedActionItemSeamIsIdempotentAndInfersNothingFromAttendance(t *tes
 	fa := seamAccess(t, s, c, cid)
 	item := ApprovedActionItem{CallID: call, SourceHash: hash, Approved: true, ApprovedBy: owner, Task: rawTask(t, taskBody(uid))}
 	for name, bad := range map[string]ApprovedActionItem{
-		"unapproved":    {CallID: call, SourceHash: hash, Approved: false, ApprovedBy: owner, Task: item.Task},
+		"unapproved":     {CallID: call, SourceHash: hash, Approved: false, ApprovedBy: owner, Task: item.Task},
 		"other approver": {CallID: call, SourceHash: hash, Approved: true, ApprovedBy: uid, Task: item.Task},
 		"bad hash":       {CallID: call, SourceHash: "short", Approved: true, ApprovedBy: owner, Task: item.Task},
 		"no owner":       {CallID: call, SourceHash: hash, Approved: true, ApprovedBy: owner, Task: rawTask(t, map[string]any{"title": "Inferred owner", "dueDate": "2026-10-20"})},
@@ -420,6 +488,76 @@ func TestApprovedActionItemSeamIsIdempotentAndInfersNothingFromAttendance(t *tes
 	}
 	if st, _, _ := req(t, s, "GET", links, nil, login(t, s, "outsider@example.com")); st != 404 {
 		t.Fatal("meeting links outside the room", st)
+	}
+}
+
+// Two concurrent calls for the same approved item yield exactly one task and
+// one ledger row: one "created", the other "existing" (READ COMMITTED: it
+// waits on the meeting row lock, then sees the winner) or 409 (the ledger
+// primary key, if its snapshot predates the winner).
+func TestApprovedActionItemSeamConcurrentDuplicateCreatesOneTask(t *testing.T) {
+	s, c, cid, owner, uid, _ := conversationFixture(t)
+	configureTestLiveKit(s, newMatrixLiveKit(t).server.URL)
+	room := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	call := financeOK(t, s, "POST", "/api/companies/"+cid+"/conversations/"+room+"/calls", map[string]any{"kind": "audio", "retryKey": "race"}, c)["id"].(string)
+	fa := seamAccess(t, s, c, cid)
+	item := ApprovedActionItem{CallID: call, SourceHash: strings.Repeat("9f", 32), Approved: true, ApprovedBy: owner, Task: rawTask(t, taskBody(uid))}
+	type result struct {
+		out ActionItemTaskResult
+		err error
+	}
+	results := make(chan result, 2)
+	start := make(chan struct{})
+	for range 2 {
+		go func() {
+			<-start
+			out, err := runSeam(s, fa, item)
+			results <- result{out, err}
+		}()
+	}
+	close(start)
+	created, existing, conflicts := 0, 0, 0
+	var taskID string
+	for range 2 {
+		r := <-results
+		switch {
+		case r.err == nil && r.out.Outcome == "created":
+			created++
+			taskID = r.out.TaskID
+		case r.err == nil && r.out.Outcome == "existing":
+			existing++
+		case status(r.err) == 409:
+			conflicts++
+		default:
+			t.Fatalf("unexpected seam result %+v %v", r.out, r.err)
+		}
+	}
+	if created != 1 || existing+conflicts != 1 {
+		t.Fatal("concurrent duplicate", created, existing, conflicts)
+	}
+	var tasks, ledger int64
+	s.db.Model(&Task{}).Where("company_id=? AND title=?", cid, taskBody(uid)["title"]).Count(&tasks)
+	s.db.Model(&CommunicationActionItemTask{}).Where("company_id=? AND source_hash=?", cid, item.SourceHash).Count(&ledger)
+	if tasks != 1 || ledger != 1 {
+		t.Fatal("one item became several tasks", tasks, ledger)
+	}
+	// Canonical request hash: the same values with different JSON spelling
+	// (here whitespace) are the same item.
+	respelled := map[string]json.RawMessage{}
+	for k, v := range item.Task {
+		respelled[k] = append(json.RawMessage(" "), v...)
+	}
+	again, e := runSeam(s, fa, ApprovedActionItem{CallID: call, SourceHash: item.SourceHash, Approved: true, ApprovedBy: owner, Task: respelled})
+	if e != nil || again.Outcome != "existing" || again.TaskID != taskID {
+		t.Fatal("re-encoded item", again, e)
+	}
+	bad := map[string]json.RawMessage{}
+	for k, v := range item.Task {
+		bad[k] = v
+	}
+	bad["title"] = json.RawMessage(`"x" "y"`)
+	if _, e := runSeam(s, fa, ApprovedActionItem{CallID: call, SourceHash: strings.Repeat("8e", 32), Approved: true, ApprovedBy: owner, Task: bad}); status(e) != 422 {
+		t.Fatal("malformed task value", e)
 	}
 }
 

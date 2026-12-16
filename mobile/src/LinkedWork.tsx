@@ -33,21 +33,35 @@ export default function LinkedWork({
   // T049: tabs pinning existing project/task IDs to the room. The server
   // re-checks room and record access at every read; an item the reader
   // cannot open now is one uniform "unavailable" tab.
-  const [tabs, setTabs] = useState<RoomTab[]>([]);
+  // The list is kept, keyed by its room, until the next answer arrives: a
+  // poll never blanks it (no flicker), and another room never shows it.
+  const [tabState, setTabState] = useState<{ key: string; tabs: RoomTab[] }>({ key: "", tabs: [] });
+  const [tabError, setTabError] = useState("");
   const [error, setError] = useState("");
   const alive = useRef(true);
   const revision = useRef(0);
   const company = `/companies/${w.company}`;
+  const roomKey = company + "|" + conversation;
+  const tabs = tabState.key === roomKey ? tabState.tabs : [];
   async function load() {
     if (!w.foreground) return;
     const current = ++revision.current;
     setRows([]);
-    setTabs([]);
-    // An older server without tabs keeps the linked work view as it was.
+    // A 404 is the uniform "nothing here for you" (or an older server
+    // without tabs): no tabs. Any other failure is shown as an error.
+    let tabFailure = "";
     const tabRows = await client
       .request<unknown>(company + roomTabsPath(conversation))
-      .catch(() => null);
-    if (alive.current && current === revision.current) setTabs(parseRoomTabs(tabRows));
+      .catch((e: unknown) => {
+        if ((e as { status?: unknown } | null)?.status !== 404)
+          tabFailure = (e as Error).message || "Request failed.";
+        return null;
+      });
+    if (alive.current && current === revision.current) {
+      // A failure clears the list (never show possibly stale items).
+      setTabState({ key: roomKey, tabs: tabFailure ? [] : parseRoomTabs(tabRows) });
+      setTabError(tabFailure ? "Room tabs could not be loaded: " + tabFailure : "");
+    }
     try {
       const root = `${company}/conversations/${conversation}/work-links`;
       const v = await client.request<{ tasks: WorkTask[] }>(root);
@@ -102,7 +116,8 @@ export default function LinkedWork({
   return (
     <Box style={copyStyle.stack}>
       <Text style={ui.title}>Room tabs</Text>
-      {tabs.length === 0 && (
+      {!!tabError && <Text accessibilityRole="alert">{tabError}</Text>}
+      {tabs.length === 0 && !tabError && (
         <Text style={copyStyle.text}>No project or task is pinned to this room.</Text>
       )}
       {tabs.map((tab) => (
@@ -119,6 +134,17 @@ export default function LinkedWork({
                     company: w.company,
                     conversationId: conversation,
                   },
+                })
+              }
+            />
+          )}
+          {tab.state === "available" && tab.kind === "project" && tab.targetId && (
+            <Action
+              title="Open tab project"
+              onPress={() =>
+                router.push({
+                  pathname: "/project/[id]",
+                  params: { id: tab.targetId!, company: w.company },
                 })
               }
             />

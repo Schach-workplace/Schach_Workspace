@@ -18,16 +18,16 @@ The expense, intake and goal policies stay independent (T049.04). The characteri
 | Piece | Where | Notes |
 |---|---|---|
 | `connect_room_tabs` | `backend/migrations/94_connect_work_integration.*.sql`, `ConnectRoomTab` | Holds `project_id` **or** `task_id`, the existing ID only, through company-scoped composite FKs. Title, status and dates are always read live. Partial unique indexes allow one active tab per room and record. A tab is soft-removed (`removed_at`/`removed_by`), and a CHECK keeps those two columns consistent. A room has at most 20 tabs. |
-| Implicit project tab | `listRoomTabs` | A channel in a T019 project space shows the space's project as an implicit tab with ID `space:<id>`. It cannot be removed, and an explicit pin of the same project is not listed twice. Space membership grants nothing: the project is still checked with `canReadProject`. |
+| Implicit project tab | `listRoomTabs` | A channel in a T019 project space shows the space's project as an implicit tab with ID `space:<id>`. It cannot be removed. Pinning the space's own project is answered exactly like a duplicate pin: 200 with the implicit tab, no row and no audit. Space membership grants nothing: the project is still checked with `canReadProject`. |
 | `communication_action_item_tasks` | migration 94, `CommunicationActionItemTask` | The seam's idempotency ledger. The key is `(company_id, source_hash)`, and it records `request_hash`, `call_id`, `task_id` and `approved_by`. |
 | Room tab API | `GET/POST /conversations/{id}/tabs`, `DELETE /conversations/{id}/tabs/{tab}` | List: room scope (`withCommunicationRead`). Pin: `canPost`, plus read access to the record (`scopedTask`/`scopedProject`, otherwise a uniform 404). Pinning again returns the existing tab. Remove: the creator or a room owner/moderator who can post; others get 403. Every change writes a `connect:room_tab:<id>` audit row. |
-| Message link previews | `GET /conversations/{id}/messages/{mid}/links` | The message must be readable in the caller's window and not removed, otherwise 404. Tasks come from the primary/split claims and the exact work sources (`scopedTask`). Expenses: `scopedExpense`. Intake: `canReadIntake`. Records: the creator or a recipient of the current revision. Published revisions carry `sourceRevision`, `currentRevision` and `outOfDate`. |
+| Message link previews | `GET /conversations/{id}/messages/{mid}/links` | The message must be readable in the caller's window, otherwise 404. A removed message (a tombstone the room still shows) answers 200 with no links, because the web client treats any 404 on a room endpoint as "room lost" and closes the room. Tasks come from the primary/split claims and the exact work sources (`scopedTask`). Expenses: `scopedExpense`. Intake: `canReadIntake`. Records: the creator or a recipient of the current revision; a record that never addressed the reader is omitted entirely (no entry, no count), and a former recipient (earlier revision only) gets the unavailable entry. Published revisions carry `sourceRevision`, `currentRevision` and `outOfDate`. |
 | Task-side sources | `GET /tasks/{id}/conversation-sources` | The task must be readable, otherwise 404 (outsiders and other tenants get 404, not 403). Then each source is checked: `conversationAccess` plus `scopedMessage`, never removed. Read-only repeatable-read snapshot on PostgreSQL. |
 | Meeting links | `GET /calls/{call}/work-links` | Needs the call's room scope (otherwise 404). Each task is checked with `scopedTask`. |
 | **T046 seam** | `createTaskFromApprovedActionItem(tx, a, ApprovedActionItem)` in `work_integration.go` | See [Seam contract](#seam-contract-for-t046). |
 | Shared client contract | `shared/communication/workLinks.ts` (+ `.cases.ts`) | Parsers drop every detail from unavailable entries, even if a server sent one. There is one `UNAVAILABLE_LABEL`, path builders, `pinnableTasks`/`canPinMore`, and the exact-revision note. Web and mobile run the same cases. |
-| Web | `frontend/src/communication/WorkflowTools.tsx` (Connect work panel) | Adds a "Room tabs" group (open, remove, pin a project) and "Pin as room tab" on linked work. When a message is selected, a "Published from this message" group appears. A server without these endpoints leaves the panel as it was. |
-| Mobile | `mobile/src/LinkedWork.tsx` | Room tabs (open, remove) and "Pin as room tab" on linked work. Older servers are tolerated. |
+| Web | `frontend/src/communication/WorkflowTools.tsx` (Connect work panel) | Adds a "Room tabs" group (open a task or project, remove, pin a project) and "Pin as room tab" on linked work. When a message is selected, a "Published from this message" group appears. A server without these endpoints (404) leaves the panel as it was; any other failure (403, 500, network) shows an alert instead of an empty list. |
+| Mobile | `mobile/src/LinkedWork.tsx` | Room tabs (open a task or project, remove) and "Pin as room tab" on linked work. The 15-second refresh keeps the current tabs until the new list arrives (no flicker); a failure other than 404 shows an error and clears the list. Older servers (404) are tolerated. |
 
 ### Uniform "unavailable" state
 
@@ -35,6 +35,8 @@ A link the reader cannot read now is always shown the same way, for every reason
 
 - Message links, task sources and meeting links use exactly `{"state":"unavailable"}`, listed after the available entries. There is no ID, kind or title, so the order does not reveal the kind either.
 - A tab keeps only `id`, `position`, `implicit`, `canRemove` and `state`. That is enough for the creator or a manager to remove a dead tab.
+
+One exception: a structured record (A45-48) is confidential to its audience, as in the record list. A reader it never addressed gets no entry and no count for it; only a former recipient sees it as unavailable.
 
 Room access is checked first: a reader outside the room, or outside the company, gets the room's uniform 404 and never sees an unavailable list.
 
@@ -60,7 +62,13 @@ Room access is checked first: a reader outside the room, or outside the company,
 - The same `(company, source_hash)` with the same call and fields returns `{id, "existing"}`. If the caller cannot read that task now, the answer is 404.
 - The same hash with different fields or a different call gives 409.
 
+- The request hash is canonical: each task value is re-encoded as JSON (sorted object keys, no insignificant whitespace, numbers as written), so a re-serialized identical item is "existing". A malformed value gives 422.
+
+**Concurrency:** the call row lock serializes one meeting. T046 must call the seam under READ COMMITTED (the default of `withAccessTransaction`), where a concurrent duplicate waits on the lock, then sees the ledger row and answers `existing`. Under REPEATABLE READ the waiter's snapshot predates the winner, so it reaches the insert and the ledger primary key answers 409. Either way one item yields exactly one task (`TestApprovedActionItemSeamConcurrentDuplicateCreatesOneTask`).
+
 **Effects:** one ledger row and one `connect:meeting:<call>` audit row.
+
+**Not done by the seam (T046 must do it):** message-to-task conversion runs the intelligence publication gate before the insert (`intelligencePublicationFirstWrite`, `communication_conversion.go:325`) and records the publication after it (`recordIntelligencePublication`, `communication_conversion.go:335`). The seam skips both. Because an action item is intelligence output, T046 must run that gate before calling the seam and record the publication (kind `task`, the returned task id) in the same transaction.
 
 **No HR inference:** attendance (call grants or joins) is never read. Owners and collaborators are never derived from it. No time entries, presence or people records are written. The task's audience is the task's own (`canRead`).
 
@@ -72,7 +80,7 @@ T046 should convert its approved draft items into this input and must not call t
 |---|---|---|---|
 | `room_tabs` (list) | room scope | `scopedTask` / `canReadProject` per read | 404 |
 | `room_tab_write` (pin) | `canPost` | read access at pin time, re-checked at every read | 404 |
-| tab remove | `canPost` + creator or owner/moderator | — | 404 (403 for a non-creator member) |
+| `room_tab_remove` | `canPost` + creator or owner/moderator | — | 404 (403 for a non-creator member) |
 | `message_links` | message in the caller's window, not removed | task / expense / intake / record rules per read | 404 |
 | `task_sources` | `conversationAccess` + `scopedMessage` per source | the task (404 if unreadable) | 404 |
 | `call_work_links` | the call's room scope | `scopedTask` per read | 404 |
@@ -85,10 +93,11 @@ Revocation-matrix columns (`backend/platform/revocation_matrix_test.go`):
 | `room_tabs` | `room_search`, the room scope (like `upload_status`) |
 | `call_work_links` | `room_search` |
 | `room_tab_write` | `rest_write` |
+| `room_tab_remove` | `rest_write` (the actor removes a tab they pinned; last column, as it changes the list) |
 | `message_links` | `rest_read` (reads the secret message) |
 | `task_sources` | `rest_read` (the actor's own task stays readable; the source follows the room) |
 
-The cross-tenant probe covers all five surfaces under both company paths. The fixture writes the actor's task, tab, claim, work source and ledger row as rows, with no events, so existing socket and push probes are unchanged.
+The cross-tenant probe covers all six surfaces (list, pin and remove tabs, message links, task sources, meeting links) under both company paths. The fixture writes the actor's task, tab, claim, work source and ledger row as rows, with no events, so existing socket and push probes are unchanged.
 
 ## Regression (characterization, committed before changes)
 
@@ -147,5 +156,5 @@ Existing tests that guard the rest: `communication_conversion_test.go`, `communi
 ## Notes and follow-ups
 
 - Tab changes have no realtime event. Clients reload tabs on panel open and on their existing 15-second refresh. A `tabs_changed` event would need a new event kind and a schema bump, so it is left for a later task.
-- An unavailable link reveals only that some item exists, and how many. It reveals no kind, ID or title.
+- An unavailable link reveals only that some item exists, and how many (records: only to a former recipient). It reveals no kind, ID or title.
 - The diagnostic items open against T010/T011 (C07 event spelling, C08 browser export) are outside T049's change set and were not modified.

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,10 @@ import (
 // must be able to read the room (and message) and, separately, the
 // destination record now. A link whose destination the reader cannot read,
 // whatever the reason (never had access, lost it, record gone), is one
-// uniform {"state":"unavailable"} entry with no ID, kind or title. A reader
+// uniform {"state":"unavailable"} entry with no ID, kind or title. The one
+// exception is a record (A39) addressed to others: a reader who was never
+// one of its recipients learns nothing of it, not even an unavailable entry;
+// one who was (any revision) and lost it sees "unavailable". A reader
 // outside the room (or company) gets the room's uniform 404.
 
 const (
@@ -158,6 +162,20 @@ func spaceProject(tx *gorm.DB, scope *conversationScope) (string, string, error)
 	return space.ID, *space.ProjectID, nil
 }
 
+// spaceTabView is the implicit first tab of a project-space room. The space
+// project is always shown there, so it is never stored as a pinned tab.
+func spaceTabView(tx *gorm.DB, a *access, sid, project string) (map[string]any, error) {
+	view := map[string]any{"id": "space:" + sid, "position": -1, "implicit": true, "canRemove": false, "state": linkUnavailable}
+	p, ok, e := readableProject(tx, a, project)
+	if e != nil {
+		return nil, e
+	}
+	if ok {
+		view["state"], view["kind"], view["targetId"], view["project"] = linkAvailable, "project", p.ID, projectLinkPreview(p)
+	}
+	return view, nil
+}
+
 func (s *Server) listRoomTabs(w http.ResponseWriter, r *http.Request) error {
 	views := []map[string]any{}
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, scope *conversationScope) error {
@@ -170,13 +188,9 @@ func (s *Server) listRoomTabs(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if project != "" {
-			view := map[string]any{"id": "space:" + sid, "position": -1, "implicit": true, "canRemove": false, "state": linkUnavailable}
-			p, ok, e := readableProject(tx, a, project)
+			view, e := spaceTabView(tx, a, sid, project)
 			if e != nil {
 				return e
-			}
-			if ok {
-				view["state"], view["kind"], view["targetId"], view["project"] = linkAvailable, "project", p.ID, projectLinkPreview(p)
 			}
 			views = append(views, view)
 		}
@@ -229,6 +243,17 @@ func (s *Server) createRoomTab(w http.ResponseWriter, r *http.Request) error {
 			existing = existing.Where("task_id=?", input.TargetID)
 		} else {
 			if _, e := scopedProject(tx, a, input.TargetID); e != nil {
+				return e
+			}
+			// The space's own project is already the implicit first tab:
+			// answer exactly like a duplicate pin (200, that tab, no row,
+			// no audit).
+			sid, project, e := spaceProject(tx, scope)
+			if e != nil {
+				return e
+			}
+			if project != "" && project == input.TargetID {
+				view, e = spaceTabView(tx, a, sid, project)
 				return e
 			}
 			tab.ProjectID = &input.TargetID
@@ -307,8 +332,11 @@ func (s *Server) messageWorkLinks(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return e
 		}
+		// A removed message stays visible as a tombstone to the room, so it
+		// is not a 404 (the web client reads any 404 here as "room lost" and
+		// closes the room); like A56 it previews no work.
 		if m.Removed {
-			return missing()
+			return nil
 		}
 		a, e := communicationWorkAccess(tx, scope)
 		if e != nil {
@@ -380,24 +408,33 @@ func (s *Server) messageWorkLinks(w http.ResponseWriter, r *http.Request) error 
 			}
 			links = append(links, map[string]any{"kind": "intake", "state": linkAvailable, "id": item.ID, "title": item.Title, "status": item.State, "sourceRevision": item.SourceRevision, "currentRevision": m.Revision, "outOfDate": item.SourceRevision != m.Revision})
 		}
-		// Structured records: the creator and the current revision's fixed
-		// recipients, as in the record list.
+		// Structured records: visible to the creator and the current
+		// revision's fixed recipients, as in the record list. A record the
+		// reader was never addressed by is omitted entirely (no entry, no
+		// count): its existence is confidential to its audience, exactly as
+		// the record list (communication_structured.go) hides it. Only a
+		// reader who WAS a recipient of an earlier revision and is not one of
+		// the current revision gets the uniform unavailable entry.
 		var records []CommunicationRecord
 		if e := tx.Where("company_id=? AND conversation_id=? AND anchor_message_id=?", scope.CompanyID, scope.Conversation.ID, m.ID).Order("created_at, id").Find(&records).Error; e != nil {
 			return e
 		}
 		for _, rec := range records {
-			visible := rec.CreatedBy == scope.UserID
-			if !visible {
-				var n int64
-				if e := tx.Model(&CommunicationRecipient{}).Where("company_id=? AND record_id=? AND revision=? AND user_id=?", scope.CompanyID, rec.ID, rec.Revision, scope.UserID).Count(&n).Error; e != nil {
+			if rec.CreatedBy != scope.UserID {
+				var addressed []CommunicationRecipient
+				if e := tx.Select("revision").Where("company_id=? AND record_id=? AND user_id=?", scope.CompanyID, rec.ID, scope.UserID).Find(&addressed).Error; e != nil {
 					return e
 				}
-				visible = n > 0
-			}
-			if !visible {
-				unavailable++
-				continue
+				current := false
+				for _, row := range addressed {
+					current = current || row.Revision == rec.Revision
+				}
+				if !current {
+					if len(addressed) > 0 {
+						unavailable++
+					}
+					continue
+				}
 			}
 			links = append(links, map[string]any{"kind": "record", "state": linkAvailable, "id": rec.ID, "recordKind": rec.Kind, "title": rec.Title, "status": rec.State, "revision": rec.Revision})
 		}
@@ -549,6 +586,32 @@ type ActionItemTaskResult struct {
 
 var sourceHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
+// canonicalActionItemTask re-encodes each reviewed task value as canonical
+// JSON (objects with sorted keys, no insignificant whitespace, numbers kept
+// exactly as written), sorted by field, so equal items hash equally.
+func canonicalActionItemTask(fields map[string]json.RawMessage) ([][2]string, error) {
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make([][2]string, 0, len(keys))
+	for _, k := range keys {
+		d := json.NewDecoder(bytes.NewReader(fields[k]))
+		d.UseNumber()
+		var v any
+		if e := d.Decode(&v); e != nil || d.More() {
+			return nil, invalid("Invalid task field: " + k)
+		}
+		b, e := json.Marshal(v)
+		if e != nil {
+			return nil, invalid("Invalid task field: " + k)
+		}
+		out = append(out, [2]string{k, string(b)})
+	}
+	return out, nil
+}
+
 // createTaskFromApprovedActionItem is the seam T046 calls inside its own
 // fenced transaction (tx, with a from s.access) to turn one approved action
 // item into one task through the existing task engine. It is idempotent by
@@ -559,6 +622,20 @@ var sourceHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 // validation. Meeting attendance is never read: nothing is inferred about
 // owners, collaborators, time, presence or HR records, and the task's
 // audience is the task's own.
+//
+// Contract for T046 (the caller):
+//   - Call it under READ COMMITTED (withAccessTransaction's default), so a
+//     concurrent duplicate answers "existing"; under REPEATABLE READ the
+//     duplicate answers 409 instead (still exactly one task).
+//   - The seam does NOT apply the intelligence publication gate or ledger
+//     that message-to-task conversion applies
+//     (intelligencePublicationFirstWrite before insert and
+//     recordIntelligencePublication after it, communication_conversion.go).
+//     An action item derived by intelligence is a publication: T046 must
+//     run that gate before calling the seam and record the publication with
+//     the returned task id (kind "task") in the same transaction.
+//   - The request hash is canonical: task values are compared as JSON
+//     values (object key order and whitespace do not matter).
 func (s *Server) createTaskFromApprovedActionItem(tx *gorm.DB, a *access, item ApprovedActionItem) (ActionItemTaskResult, error) {
 	var out ActionItemTaskResult
 	if !sourceHashPattern.MatchString(item.SourceHash) {
@@ -595,14 +672,9 @@ func (s *Server) createTaskFromApprovedActionItem(tx *gorm.DB, a *access, item A
 	if owner, ok := item.Task["ownerId"]; !ok || string(owner) == `""` || string(owner) == "null" {
 		return out, invalid("Choose the task owner explicitly; meeting attendance never assigns work.")
 	}
-	keys := make([]string, 0, len(item.Task))
-	for k := range item.Task {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	canonical := make([][2]string, 0, len(keys))
-	for _, k := range keys {
-		canonical = append(canonical, [2]string{k, string(item.Task[k])})
+	canonical, e := canonicalActionItemTask(item.Task)
+	if e != nil {
+		return out, e
 	}
 	requestHash := payloadHash(map[string]any{"callId": call.ID, "sourceHash": item.SourceHash, "task": canonical})
 	var prior CommunicationActionItemTask
@@ -635,8 +707,12 @@ func (s *Server) createTaskFromApprovedActionItem(tx *gorm.DB, a *access, item A
 	if e = insertTask(tx, a, &task); e != nil {
 		return out, e
 	}
-	// The call row lock serializes one meeting; the same hash raced through
-	// another meeting meets the primary key and answers 409.
+	// The call row lock serializes one meeting under READ COMMITTED (the
+	// waiter's ledger lookup then sees the winner: "existing"). Under
+	// REPEATABLE READ the waiter's snapshot predates the winner, so it gets
+	// here and the (company, source_hash) primary key answers 409; the same
+	// hash raced through another meeting also meets the key. Either way one
+	// item yields at most one task.
 	if e = tx.Create(&CommunicationActionItemTask{CompanyID: a.Company.ID, SourceHash: item.SourceHash, CallID: call.ID, ConversationID: call.ConversationID, TaskID: task.ID, RequestHash: requestHash, ApprovedBy: a.User.ID, CreatedAt: nowString()}).Error; e != nil {
 		return out, constraintConflict(e)
 	}
