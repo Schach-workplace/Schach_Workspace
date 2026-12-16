@@ -150,6 +150,9 @@ type matrixFixture struct {
 	word, secretID, mediaID     string
 	media                       []byte
 	seekID, resumeID, abortID   string
+	// T048: a board of the target with a secret sticky, and its export
+	// (both made by the poster before any transition).
+	boardID, exportID string
 	seekMedia, resumeMedia      []byte
 	call, grantID, identity     string
 	token                       string
@@ -263,6 +266,12 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	}
 	// A second pending upload of the actor, for the cancel probe.
 	f.abortID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/media", map[string]any{"fileName": "cancel.txt", "size": len(f.resumeMedia), "sha256": sha256Hex(f.resumeMedia), "clientUploadId": "matrix-cancel"}, f.actorC)["id"].(string)
+	// T048: the poster's board (a sticky with the secret word) and its
+	// protected export.
+	boards := root + "/conversations/" + f.target + "/boards"
+	f.boardID = financeOK(t, s, "POST", boards, map[string]any{"clientBoardId": "matrix-board", "kind": "board", "title": "Matrix board"}, f.posterC)["board"].(map[string]any)["id"].(string)
+	financeOK(t, s, "POST", boards+"/"+f.boardID+"/ops", map[string]any{"clientOpId": "matrix-seed", "ops": []any{map[string]any{"op": "set", "id": "secret", "kind": "sticky", "baseVersion": 0, "data": map[string]any{"text": "Board " + f.word}}}}, f.posterC)
+	f.exportID = financeOK(t, s, "POST", boards+"/"+f.boardID+"/exports", map[string]any{"format": "markdown"}, f.posterC)["export"].(map[string]any)["id"].(string)
 	f.call = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix"}, f.posterC)["id"].(string)
 	token := financeOK(t, s, "POST", root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)["token"].(string)
 	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
@@ -696,6 +705,41 @@ var matrixSurfaces = []matrixSurface{
 		f.s.db.First(&m, "id=?", f.abortID)
 		return verdict(st == 200 && m.State == "purged")
 	}},
+	// T048.01: the files tab lists the secret's attachment (the message
+	// read rule).
+	{"files_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/files", nil, f.actorC)
+		return verdict(st == 200 && in(f.mediaID, fileIDs(b)...))
+	}},
+	// T048.01: a link to that attachment resolves with the actor's own
+	// access to its source room.
+	{"file_link", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/files/"+f.mediaID, nil, f.actorC)
+		file, _ := b["file"].(map[string]any)
+		return verdict(st == 200 && file != nil && file["id"] == f.mediaID)
+	}},
+	// T048.02: reading the poster's board (its secret sticky).
+	{"board_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID, nil, f.actorC)
+		secret := boardElements(b)["secret"]
+		return verdict(st == 200 && secret != nil && strings.Contains(fmt.Sprint(secret["data"]), f.word))
+	}},
+	// T048.02: adding an element to it.
+	{"board_write", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/ops", map[string]any{"clientOpId": "matrix-actor", "ops": []any{map[string]any{"op": "set", "id": "actor", "kind": "rect", "baseVersion": 0, "data": map[string]any{"x": 1}}}}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T048.03: exporting it as a protected artifact.
+	{"board_export", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports", map[string]any{"format": "json"}, f.actorC)
+		x, _ := b["export"].(map[string]any)
+		return verdict(st == 200 && x != nil && x["state"] == "clean")
+	}},
+	// T048.03: downloading the poster's export made before the transition.
+	{"export_download", func(f *matrixFixture) string {
+		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports/"+f.exportID+"/download", nil, f.actorC)
+		return verdict(st == 200 && strings.Contains(w.Body.String(), f.word))
+	}},
 	// Seen-by is allowed only when it actually lists the other participants.
 	// An "unavailable" answer is a deny; a blocked DM must say why and list
 	// nobody; and every listed position must be clamped to the actor's
@@ -895,8 +939,20 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
 		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
 		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
+		// T048: files tab, file link, board, ops, exports, under both paths.
+		{"GET", root + "/conversations/" + f.target + "/files"},
+		{"GET", root + "/conversations/" + f.target + "/files/" + f.mediaID},
+		{"GET", root + "/conversations/" + f.target + "/boards"},
+		{"GET", root + "/conversations/" + f.target + "/boards/" + f.boardID},
+		{"GET", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/changes?since=0"},
+		{"POST", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/ops"},
+		{"POST", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports"},
+		{"GET", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports/" + f.exportID + "/download"},
+		{"GET", other + "/conversations/" + f.target + "/boards/" + f.boardID},
+		{"GET", other + "/conversations/" + f.target + "/files/" + f.mediaID},
+		{"GET", other + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports/" + f.exportID + "/download"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1194,6 +1250,22 @@ func TestRevocationMatrix(t *testing.T) {
 				// scope that keeps the room discoverable.
 				allowed["upload_status"] = allowed["room_search"]
 				allowed["upload_abort"] = allowed["room_search"]
+				// T048: the files tab and a file link follow the message
+				// read and download rules exactly (the attachment lives in
+				// the history window). A board and its exports are current
+				// room state, not history: they are readable by whoever can
+				// currently read the room under a valid session, whatever
+				// the history floor (a member re-added or rejoined under a
+				// new epoch reads the board, a preview-only non-member of a
+				// from_join channel does not), which is the scope that
+				// accepts the actor's own receipts. Editing follows the
+				// posting rule.
+				allowed["files_list"] = allowed["rest_read"]
+				allowed["file_link"] = allowed["media"]
+				allowed["board_read"] = allowed["receipts"]
+				allowed["board_export"] = allowed["receipts"]
+				allowed["export_download"] = allowed["receipts"]
+				allowed["board_write"] = allowed["rest_write"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
