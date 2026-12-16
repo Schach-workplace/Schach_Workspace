@@ -3,7 +3,7 @@ package platform
 // Canonical Connect event kinds (Connect 2.0 T010.01). The client registry is
 // shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
 // keeps both lists and every emitted literal in step.
-const communicationEventSchemaVersion = 1
+const communicationEventSchemaVersion = 2
 
 const (
 	eventMessageCreated          = "message_created"
@@ -25,6 +25,10 @@ const (
 	eventWorkActionsDeclared     = "work_actions_declared"
 	eventExpenseLinked           = "expense_linked"
 	eventSelectedContentExported = "selected_content_exported"
+	// T036: a meeting series or occurrence changed (no push), and one
+	// occurrence reminder addressed to its invitees.
+	eventMeetingUpdated  = "meeting_updated"
+	eventMeetingReminder = "meeting_reminder"
 )
 
 var communicationEventKinds = []string{
@@ -34,6 +38,7 @@ var communicationEventKinds = []string{
 	eventMembershipChanged, eventPolicyChanged,
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
+	eventMeetingUpdated, eventMeetingReminder,
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

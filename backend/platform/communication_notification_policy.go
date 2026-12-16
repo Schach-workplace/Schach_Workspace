@@ -50,6 +50,11 @@ const (
 	reasonMessage    = "message"      // any other message
 	reasonCall       = "call"         // an incoming call invitation
 	reasonActivity   = "activity"     // any other room event (reaction, pin, record...)
+	// T036: a reminder of a meeting occurrence the recipient is invited to
+	// and did not decline. It is addressed personally (like a mention), so a
+	// room level never silences it; DND still holds back the push. It never
+	// counts toward the badge.
+	reasonMeetingReminder = "meeting_reminder"
 )
 
 type notifyDecision struct{ Push, Badge, Center bool }
@@ -70,6 +75,7 @@ var notificationPolicy = map[string][4]notifyDecision{
 	reasonMessage:    {{Push: true, Badge: true}, {Push: true}, notifyNothing, notifyNothing},
 	reasonCall:       {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
 	reasonActivity:   {{Push: true}, {Push: true}, notifyNothing, notifyNothing},
+	reasonMeetingReminder: {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}},
 }
 
 // decideNotification fails closed: an unknown level or reason notifies nothing.

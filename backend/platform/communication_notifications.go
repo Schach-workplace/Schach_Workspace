@@ -420,6 +420,18 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
 			hint.callExpires = now.Add(callRingRemaining(call, now))
+		} else if event.Kind == eventMeetingUpdated {
+			// T036: a meeting change syncs clients; it never interrupts.
+			return finishPush(tx, job, token, pushOutcomePolicy)
+		} else if event.Kind == eventMeetingReminder {
+			_, current, e := meetingReminderCurrent(tx, event, job.UserID, now)
+			if e != nil {
+				return e
+			}
+			if !current || !scope.can(roomCall) {
+				return finishPush(tx, job, token, pushOutcomeSuperseded)
+			}
+			reason, alertKind = reasonMeetingReminder, "meeting_reminder"
 		} else if event.Kind == "message_created" {
 			if event.MessageID == "" {
 				return finishPush(tx, job, token, pushOutcomeDenied)
@@ -452,7 +464,7 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		// device. A mention or a followed thread reply remains relevant even if
 		// a later ordinary event was retired, and an event the policy kept
 		// silent never makes an older one stale.
-		if alertKind != "message_mention" && alertKind != "thread_reply" && hint.CallID == "" {
+		if alertKind != "message_mention" && alertKind != "thread_reply" && alertKind != "meeting_reminder" && hint.CallID == "" {
 			var newer int64
 			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.outcome NOT IN ? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, []string{pushOutcomePolicy, pushOutcomeDND}, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
 				return e
@@ -583,8 +595,15 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job) // The send step reports the missing event.
 			continue
 		}
-		if ev.Kind == "call_started" && ev.CallID != "" {
-			keep = append(keep, job)
+		if ev.Kind == "call_started" && ev.CallID != "" || ev.Kind == eventMeetingReminder {
+			keep = append(keep, job) // T036: a reminder is never collapsed away.
+			continue
+		}
+		if ev.Kind == eventMeetingUpdated {
+			// T036: never pushed, so it must not supersede a pushable event.
+			if e := finishPush(db, job, token, pushOutcomePolicy); e != nil {
+				return nil, e
+			}
 			continue
 		}
 		k := key{job.DeviceID, ev.ConversationID, byMessage[ev.MessageID].ReplyToID}
