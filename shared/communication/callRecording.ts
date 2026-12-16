@@ -113,6 +113,11 @@ export interface RecordingBanner {
 const failureText: Record<string, string> = {
   consent_declined: "Someone in the call declined, so nothing was recorded.",
   consent_timeout: "Not everyone consented in time, so nothing was recorded.",
+  consent_withdrawn: "Someone withdrew their consent before recording started.",
+  consent_missing: "Someone in the call had not consented, so nothing was recorded.",
+  host_cancelled: "The host cancelled the request. Nothing was recorded.",
+  host_stopped: "The host stopped it before recording started.",
+  processing_failed: "The recording could not be stored and was discarded.",
   unavailable: "Recording is not available on this server.",
   egress_failed: "The recorder failed. No recording was kept.",
   host_lost_permission: "The host can no longer record here.",
