@@ -5,6 +5,7 @@ import {
   type BusinessActorBasis,
 } from '../../shared/business/attempts';
 import { clearAllDrafts as clearConnectDrafts } from './communication/drafts';
+import { resetConnectScope } from './communication/scope';
 import {
   createContext,
   useCallback,
@@ -72,8 +73,7 @@ function Store({ children }: { children: ReactNode }) {
       const { status, path } = (event as CustomEvent<{ status: number; path: string }>).detail;
       const deniedCompany = path.match(/^\/companies\/([^/]+)/)?.[1];
       if (status !== 401 && deniedCompany !== encodeURIComponent(companyId)) return;
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+      resetConnectScope(status === 401 ? 'logout' : 'denied');
       if (status === 401) {
         authGeneration.current++;
         applySession(null);
@@ -161,9 +161,20 @@ function Store({ children }: { children: ReactNode }) {
   const connectOwner = useRef('');
   const nextConnectOwner = (session?.user.id ?? '') + ':' + companyId;
   useLayoutEffect(() => {
-    if (connectOwner.current && connectOwner.current !== nextConnectOwner) {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+    const previous = connectOwner.current;
+    if (previous && previous !== nextConnectOwner) {
+      // T018.02: a new user or company starts from empty scoped stores and
+      // closed sockets; the previous company's cached reads are dropped too.
+      const split = previous.indexOf(':');
+      const previousUser = previous.slice(0, split);
+      const previousCompany = previous.slice(split + 1);
+      resetConnectScope(
+        previousUser && previousUser !== (session?.user.id ?? '') ? 'logout' : 'company_switch',
+      );
+      if (previousCompany && previousCompany !== companyId)
+        client.removeQueries({
+          predicate: (query) => JSON.stringify(query.queryKey).includes(previousCompany),
+        });
     }
     connectOwner.current = nextConnectOwner;
   }, [nextConnectOwner]);
@@ -408,13 +419,13 @@ function Store({ children }: { children: ReactNode }) {
     [client, applySession, notify],
   );
   const logout = useCallback(async () => {
-    {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
-    }
+    // Private data goes first; sockets close once the server ended the session,
+    // so a failed sign-out leaves the still-signed-in views working.
+    resetConnectScope('denied');
     try {
       if (MODE === 'demo') await demoLogout();
       else await request('/auth/logout', { method: 'POST' });
+      resetConnectScope('logout');
       authGeneration.current++;
       applySession(null);
       client.clear();

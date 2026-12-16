@@ -92,6 +92,11 @@ export function rememberExportRetryKey(scope: string, frozen: FrozenRetryKey | n
   else rememberedRetryKeys.delete(scope);
 }
 
+/** Forgets every frozen key (logout and company switch, T018.02). */
+export function clearExportRetryKeys() {
+  rememberedRetryKeys.clear();
+}
+
 /** Request body for POST /conversations/{id}/exports in conversation order. */
 export function exportRequestBody(input: {
   policyVersion: number;

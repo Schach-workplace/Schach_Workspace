@@ -1,0 +1,127 @@
+import type { ScopeResetReason } from "./scopeReset";
+
+/** A client-specific store: seed() puts private state in, present() reports it. */
+export interface ScopeStoreProbe {
+  name: string;
+  seed(): void;
+  present(): boolean;
+  /**
+   * Reasons this store deliberately survives: live transport that still-mounted
+   * views need survives a hard denial; a device preference survives a switch.
+   * Logout always clears everything.
+   */
+  keepOn?: Array<Exclude<ScopeResetReason, "logout">>;
+}
+
+type ScopeModule = {
+  resetConnectScope(reason: ScopeResetReason): string[];
+  registeredScopeResets(): string[];
+  registerScopeReset(name: string, reset: (reason: ScopeResetReason) => void): () => void;
+};
+
+/**
+ * Shared T018.02 cases: every scoped store is registered, and logout, a company
+ * switch and a hard denial leave none of company A's private state behind.
+ */
+export function registerScopeResetCases(
+  it: any,
+  expect: any,
+  implementation: ScopeModule,
+  shared: {
+    drafts: typeof import("./drafts");
+    attempts: typeof import("../business/attempts");
+    exports: typeof import("./exportSelection");
+  },
+  clientStores: ScopeStoreProbe[],
+) {
+  const { resetConnectScope, registeredScopeResets, registerScopeReset } = implementation;
+  const draftScope = {
+    serverOrigin: "https://one.test",
+    companyId: "company-a",
+    userId: "user-a",
+    conversationId: "room-a",
+    threadRootId: "",
+  };
+  const attemptScope = {
+    serverOrigin: "https://one.test",
+    companyId: "company-a",
+    userId: "user-a",
+    formId: "task:new",
+  };
+  const probes: ScopeStoreProbe[] = [
+    {
+      name: "drafts",
+      seed: () => {
+        shared.drafts.writeDraft(draftScope, { body: "Quarterly zirconledger" });
+        shared.drafts.writeHistoryPosition(draftScope, {});
+      },
+      present: () =>
+        shared.drafts.readDraft(draftScope).body !== "" ||
+        shared.drafts.readHistoryPosition(draftScope) != null,
+    },
+    {
+      name: "business_attempts",
+      seed: () => {
+        shared.attempts.beginAttempt(attemptScope, { title: "Private plan" }, "retry-a");
+      },
+      present: () => shared.attempts.readAttempt(attemptScope) !== undefined,
+    },
+    {
+      name: "export_retry_keys",
+      seed: () =>
+        shared.exports.rememberExportRetryKey("company-a:room-a", {
+          key: "export-a",
+          fingerprint: "f",
+        }),
+      present: () => shared.exports.recallExportRetryKey("company-a:room-a") !== null,
+    },
+    ...clientStores,
+  ];
+  const seedAll = () => {
+    for (const probe of probes) probe.seed();
+    for (const probe of probes) expect([probe.name, probe.present()]).toEqual([probe.name, true]);
+  };
+  const remaining = () => probes.filter((probe) => probe.present()).map((probe) => probe.name);
+
+  it("registers every scoped store of this client", () => {
+    const names = registeredScopeResets();
+    for (const probe of probes) expect(names).toContain(probe.name);
+  });
+
+  it("clears every scoped store on logout", () => {
+    seedAll();
+    const cleared = resetConnectScope("logout");
+    expect(remaining()).toEqual([]);
+    for (const probe of probes) expect(cleared).toContain(probe.name);
+  });
+
+  for (const reason of ["company_switch", "denied"] as const) {
+    it(`clears all company data on ${reason}, keeping only declared survivors`, () => {
+      seedAll();
+      resetConnectScope(reason);
+      expect(remaining()).toEqual(
+        probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
+      );
+      // Shared stores never survive: they hold drafts, intents and export keys.
+      for (const name of ["drafts", "business_attempts", "export_retry_keys"])
+        expect(remaining()).not.toContain(name);
+      resetConnectScope("logout");
+      expect(remaining()).toEqual([]);
+    });
+  }
+
+  it("keeps clearing the other stores when one store fails", () => {
+    seedAll();
+    const unregister = registerScopeReset("broken_for_test", () => {
+      throw new Error("broken store");
+    });
+    try {
+      const cleared = resetConnectScope("logout");
+      expect(cleared).not.toContain("broken_for_test");
+      expect(remaining()).toEqual([]);
+    } finally {
+      unregister();
+    }
+    expect(registeredScopeResets()).not.toContain("broken_for_test");
+  });
+}
