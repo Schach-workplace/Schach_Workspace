@@ -70,6 +70,7 @@ export function MeetingLivePanel({
   const [question, setQuestion] = useState('');
   const [options, setOptions] = useState('');
   const [notice, setNotice] = useState('');
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState('');
   const [, setTick] = useState(0);
   const cursors = useRef({ chat: 0, reaction: 0 });
@@ -84,9 +85,9 @@ export function MeetingLivePanel({
       setView(next);
       setChat((current) => mergeChat(current, next.chat));
       if (next.reactions.length) setReactions((current) => [...current, ...next.reactions].slice(-50));
-      setNotice('');
+      setLoadError('');
     } catch (e) {
-      setNotice(errorText(e, 'The meeting could not be read. Retry.'));
+      setLoadError(errorText(e, 'The meeting could not be read. Retry.'));
     }
   }, [transport, routes]);
 
@@ -172,9 +173,9 @@ export function MeetingLivePanel({
   if (!view) {
     return (
       <div className="meeting-live" aria-busy="true">
-        {notice ? (
+        {loadError ? (
           <p className="notice" role="alert">
-            {notice}
+            {loadError}
           </p>
         ) : (
           <p>Loading the meeting…</p>
@@ -191,9 +192,9 @@ export function MeetingLivePanel({
         {liveStateLabel(view)}
         {view.canHost && view.live && ` · Chat and polls are kept ${view.retentionDays} days, like the room's messages`}
       </p>
-      {notice && (
+      {(notice || loadError) && (
         <p className="notice" role="alert">
-          {notice}
+          {notice || loadError}
         </p>
       )}
       {canAct && (
@@ -308,7 +309,7 @@ export function MeetingLivePanel({
           <ol aria-live="polite">
             {chat.map((l) => (
               <li key={l.id} className={l.mine ? 'mine' : undefined}>
-                <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>: {l.body}
+                <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>: <span>{l.body}</span>
               </li>
             ))}
           </ol>
