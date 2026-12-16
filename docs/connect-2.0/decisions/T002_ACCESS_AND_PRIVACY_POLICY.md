@@ -23,7 +23,7 @@ Everything not explicitly allowed below is denied.
 
 - Guests (people outside the company) may join **scheduled meetings only**, through an opaque invite link and a **host-approved lobby**.
 - Guests get a bounded meeting principal for that meeting occurrence only; it expires when the occurrence ends or the invite is revoked.
-- **Explicit denies:** guests cannot access chat channels, DMs, files, people directory, work items, recordings, recaps or other meetings; invite URLs never contain RTC/session tokens; guests cannot start recording or captions; no external channel sharing in v2.
+- **Explicit denies:** guests cannot access chat channels, DMs, files, people directory, work items, recordings, recaps or other meetings; invite URLs never contain RTC/session tokens; guests cannot start recording or captions; no external channel sharing in v2, except the [T052 pilot](#addendum-2026-12-17-t052-external-shared-channels-the-one-exception), which is off by default.
 
 ## T002.03 — Recording and caption consent and retention
 
@@ -78,3 +78,17 @@ These are decisions by the product owner, made on 2026-12-16.
 - **External shared channels ([T052](../milestones/M7.md#t052)) and the calendar connector ([T050](../milestones/M7.md#t050)).**
   - Both are built and tested, but ship switched off behind tenant flags.
   - An admin may switch them on only after the security review, and for the calendar connector also the OAuth review.
+
+### Addendum (2026-12-17, T052): external shared channels, the one exception
+
+**The rule stands: guests join scheduled meetings only (T002.02).** This pilot is the single, narrow exception, approved by the product owner on 2026-12-16 to be built **off by default behind a tenant flag**. It grants nothing to meeting guests and changes no other rule on this page.
+
+- **Off by default.** The flag `external_channels` belongs to one company and only its leadership switches it, audited. It may be switched on only after the security review, and after everyone uses an app version that shows the external labels: an older version shows an external author as "Company member". With the flag off, every surface answers as if it did not exist. Switching it off ends every external guest's access for good; switching it on again revives nobody.
+- **What is granted.** One company admin, who is a member of the channel, gives one named person access to one open channel (never a DM or group) for 1 to 90 days (30 by default). The admin sets the name and organization, so a guest cannot present itself as someone else. The server sends nothing: the admin hands over a single-use link, valid for 7 days. A channel has at most 20 external guests.
+- **History.** By default the guest reads only what is posted after it accepts. The admin may choose the full history, except in a channel whose own new members do not see it.
+- **Consent.** Opening the link grants nothing. The guest is told who invites it, what it can see, that it is labelled, that its posts stay with the company and when access ends, and must accept. The accepted notice version is stored and audited. It can decline, and leave at any time.
+- **Labels.** The channel is marked "Shared externally" from the first open invitation until the last guest is gone, including above the composer of everyone who posts in it. Every message by an external author carries the label and the organization, also after access ended. Every member of the channel can see who from outside reads it.
+- **What a guest can do.** Read and post plain-text messages and files in that channel, and see authors' display names. A guest is not a user or a member.
+- **Explicit denies:** directory, other rooms, DMs, spaces, search, tasks, projects, records, finance, reports, presence, typing, read receipts, mentions (either way), link previews, reactions, calls, meetings, recordings, recaps, notifications, exports, and forward sources. A guest is not told that such things happen in the channel. Every route that is not on the named allow-list refuses an external credential, including routes added later.
+- **Ending access.** An admin can end one guest's access without affecting another. Access also ends when it expires, the channel is archived, the flag goes off, or the inviting admin is suspended, leaves the company or the channel, or is no longer an admin. Requests are refused from that commit on; an open socket or running download ends within about one second. An ending is final.
+- **A guest's uploads.** Files it posted are company records: they stay in the channel, labelled, under the channel's retention, and the guest can no longer open them. Files it uploaded but did not post are deleted when access ends.

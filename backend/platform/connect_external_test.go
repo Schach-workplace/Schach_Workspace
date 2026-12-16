@@ -228,6 +228,35 @@ func TestExternalChannelsOffByDefault(t *testing.T) {
 	}
 }
 
+// T051 seam: a company policy that forbids guests ends external guests too,
+// and a shorter link lifetime applies to invitations made before it.
+func TestExternalGuestsFollowTheGuestPolicy(t *testing.T) {
+	f := newExternalFixture(t)
+	guestC, active := f.join("Active Guest", nil)
+	token, _ := f.invite("Early Guest", nil)
+	before := externalGuestPolicy
+	defer func() { externalGuestPolicy = before }()
+	externalGuestPolicy = func(_ *gorm.DB, g ConnectExternalGuest) (bool, time.Time, error) {
+		return true, g.CreatedAt, nil
+	}
+	if st, _, _ := req(t, f.s, "POST", "/api/external/invitation", map[string]any{"token": token}, nil); st != 404 {
+		t.Fatalf("invitation past the policy's lifetime %d", st)
+	}
+	if st, _, _ := req(t, f.s, "GET", "/api/external/session", nil, guestC); st != 200 {
+		t.Fatalf("link lifetime ended an accepted guest: %d", st)
+	}
+	externalGuestPolicy = func(*gorm.DB, ConnectExternalGuest) (bool, time.Time, error) { return false, time.Time{}, nil }
+	if st, b, _ := req(t, f.s, "POST", f.guestsPath(), map[string]any{"name": "N", "organization": "O"}, f.adminC); st != 403 || errorCode(b) != "guests_not_allowed" {
+		t.Fatalf("invite against the policy %d %v", st, b)
+	}
+	if st, _, _ := req(t, f.s, "GET", "/api/external/session", nil, guestC); st != 401 {
+		t.Fatalf("session against the policy %d", st)
+	}
+	if g := f.row(active); g.State != externalEnded || g.EndReason != "guests_not_allowed" {
+		t.Fatalf("grant against the policy %+v", g)
+	}
+}
+
 func TestExternalFlagOnlyByLeadership(t *testing.T) {
 	f := newExternalFixture(t)
 	if st, _, _ := req(t, f.s, "PUT", f.root+"/connect/v2/features/external_channels", map[string]any{"enabled": false}, f.memberC); st != 403 {

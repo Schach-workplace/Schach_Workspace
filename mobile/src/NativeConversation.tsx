@@ -1860,7 +1860,7 @@ function ConversationContent() {
                   ]}>
                     <Box style={connectStyle.messageRow}>
                       <Text style={ui.name}>
-                        {own ? "You" : names[m.senderId] ?? "Company member"}
+                        {own ? "You" : m.external?.name ?? names[m.senderId] ?? "Company member"}
                         {m.external ? ` · ${externalBadge(m.external)}` : ""}
                       </Text>
                       {/* T021/T022: replies share the timeline's message actions. */}

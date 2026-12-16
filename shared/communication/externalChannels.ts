@@ -116,6 +116,7 @@ const END_REASONS: Record<string, string> = {
   channel_closed: "Channel archived",
   sponsor_unavailable: "The inviting admin no longer has access",
   feature_off: "External sharing was switched off",
+  guests_not_allowed: "The company no longer allows guests",
 };
 
 export function externalGuestStateText(g: ExternalGuest): string {

@@ -338,12 +338,31 @@ func externalSponsorAllowed(tx *gorm.DB, g ConnectExternalGuest) (bool, error) {
 	return leadership(scope.CompanyRole) && !scope.previewOnly(), nil
 }
 
+// externalGuestPolicy is the T051 seam: whether the company's admin policy
+// allows guests at all, and until when this invitation may be accepted. Until
+// T051 (migration 102) is merged there is no policy and nothing is stricter.
+// On merge it reads the policy on every check, so a stricter policy also ends
+// access given before it:
+//
+//	policy, e := companyPolicy(tx, g.CompanyID)
+//	return policy.GuestsAllowed, policy.guestLinkDeadline(g.CreatedAt, g.InviteExpiresAt), e
+var externalGuestPolicy = func(_ *gorm.DB, g ConnectExternalGuest) (allowed bool, inviteUntil time.Time, e error) {
+	return true, g.InviteExpiresAt, nil
+}
+
 // externalDenial: why this grant gives nothing right now ("" when it does).
 func externalDenial(tx *gorm.DB, g ConnectExternalGuest, c Conversation, now time.Time) (string, error) {
-	switch {
-	case !g.live():
+	if !g.live() {
 		return "ended", nil
-	case !now.Before(g.ExpiresAt), g.State == externalInvited && !now.Before(g.InviteExpiresAt):
+	}
+	allowed, inviteUntil, e := externalGuestPolicy(tx, g)
+	if e != nil {
+		return "", e
+	}
+	switch {
+	case !allowed:
+		return "guests_not_allowed", nil
+	case !now.Before(g.ExpiresAt), g.State == externalInvited && !now.Before(inviteUntil):
 		return "expired", nil
 	case c.ID != g.ConversationID || c.CompanyID != g.CompanyID || c.Kind != "channel" || c.Archived:
 		return "channel_closed", nil

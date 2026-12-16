@@ -180,6 +180,11 @@ func (s *Server) inviteExternalGuest(w http.ResponseWriter, r *http.Request) err
 		now := time.Now().UTC()
 		g = ConnectExternalGuest{ID: newID(strings.TrimSuffix(externalGuestPrefix, "_")), CompanyID: a.CompanyID, ConversationID: c.ID, DisplayName: name, Organization: organization, State: externalInvited, History: input.History,
 			TokenHash: hash, InvitedBy: a.UserID, InviteExpiresAt: now.AddDate(0, 0, min(externalInviteDays, input.ExpiresInDays)), ExpiresAt: now.AddDate(0, 0, input.ExpiresInDays), Version: 1, CreatedAt: now, CheckedAt: now}
+		if allowed, _, e := externalGuestPolicy(tx, g); e != nil {
+			return e
+		} else if !allowed {
+			return &apiError{403, "guests_not_allowed", "Your company's policy does not allow guests.", nil}
+		}
 		if e := tx.Create(&g).Error; e != nil {
 			return e
 		}
