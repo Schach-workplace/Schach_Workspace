@@ -1280,6 +1280,7 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now().UTC()
 	callID := ""
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
 		if e != nil {
@@ -1289,7 +1290,12 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Model(&ConnectMeetingInvitee{}).Where("company_id=? AND meeting_id=? AND user_id=?", a.CompanyID, current.ID, a.UserID).Count(&invited).Error; e != nil {
 			return e
 		}
-		if invited == 0 || !a.can(roomCall) {
+		// T038: someone the host admitted from the lobby joins too.
+		var admitted int64
+		if e := tx.Model(&ConnectMeetingLobbyEntry{}).Where("company_id=? AND meeting_id=? AND occurrence_id=? AND user_id=? AND state=?", a.CompanyID, current.ID, input.OccurrenceID, a.UserID, lobbyAdmitted).Count(&admitted).Error; e != nil {
+			return e
+		}
+		if invited+admitted == 0 || !a.can(roomCall) {
 			return denied()
 		}
 		if current.State != meetingScheduled {
@@ -1305,8 +1311,16 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 		if now.Before(o.StartAt.Add(-meetingJoinLead)) || !now.Before(o.EndAt) {
 			return meetingNotOpenError()
 		}
+		// T038: lobby admission before any call is started or joined; a
+		// caller who now waits gets 409 meeting_lobby_waiting after commit.
+		if admission, e = meetingStartAdmission(tx, a, current, o, now); e != nil || admission != nil {
+			return e
+		}
 		previous := o.CallID
 		if callID, e = startMeetingCall(tx, a, &o, input.CallKind); e != nil {
+			return e
+		}
+		if e := bindMeetingLobbyCall(tx, current, o, callID, now); e != nil {
 			return e
 		}
 		if callID == previous {
@@ -1319,6 +1333,9 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if admission != nil {
+		return admission
 	}
 	return respond(w, 200, map[string]any{"callId": callID, "occurrenceId": input.OccurrenceID})
 }

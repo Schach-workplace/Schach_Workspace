@@ -128,6 +128,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var grant CommunicationCallGrant
 	token := ""
 	canEnd := false
+	var admission error
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -139,6 +140,14 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
+		}
+		// T038: a meeting's call grants media only after lobby admission (the
+		// request is made here for older clients; see meetingCallAdmission).
+		if pending, e := meetingCallAdmission(tx, a, call, time.Now().UTC()); e != nil {
+			return e
+		} else if pending != nil {
+			admission = pending
+			return nil
 		}
 		grant = CommunicationCallGrant{CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
 		// Provider cleanup addresses an immutable grant identity, so old leased
@@ -173,6 +182,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if admission != nil {
+		return admission
 	}
 	scheme := "ws"
 	if r.TLS != nil || s.opts.SecureCookies {
@@ -239,6 +251,12 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// T020: public channels too. A grant issued before a leave, ban or
 		// rejoin names an older membership epoch.
 		if scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
+			return denied()
+		}
+		// T038: a meeting call's media needs lobby admission (or the host).
+		if allowed, e := meetingCallMediaAllowed(tx, cid, grant.UserID, callID, time.Now().UTC()); e != nil {
+			return e
+		} else if !allowed {
 			return denied()
 		}
 		var device CommunicationDevice

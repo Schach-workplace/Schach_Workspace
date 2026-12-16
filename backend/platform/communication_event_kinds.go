@@ -29,6 +29,8 @@ const (
 	// occurrence reminder addressed to its invitees.
 	eventMeetingUpdated  = "meeting_updated"
 	eventMeetingReminder = "meeting_reminder"
+	// T038: someone waits in a meeting's lobby; addressed to the host only.
+	eventMeetingLobby = "meeting_lobby"
 )
 
 var communicationEventKinds = []string{
@@ -38,7 +40,7 @@ var communicationEventKinds = []string{
 	eventMembershipChanged, eventPolicyChanged,
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
-	eventMeetingUpdated, eventMeetingReminder,
+	eventMeetingUpdated, eventMeetingReminder, eventMeetingLobby,
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

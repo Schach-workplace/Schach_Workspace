@@ -214,6 +214,10 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateMeetingGuests(db); err != nil {
 		return err
 	}
+	// T038: meeting lobby settings, member lobby entries and host notices (migration 91).
+	if err := migrateMeetingLobby(db); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -375,6 +379,7 @@ func (s *Server) routes() {
 	s.scheduleRoutes()
 	s.attentionRoutes()
 	s.meetingGuestRoutes()
+	s.meetingLobbyRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {

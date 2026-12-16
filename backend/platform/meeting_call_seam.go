@@ -1,7 +1,9 @@
 package platform
 
 import (
+	"errors"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -81,6 +83,105 @@ func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (Comm
 		return CommunicationCall{}, meetingNotStartedError()
 	}
 	return call, e
+}
+
+// meetingCallAdmission is the ONLY place where the member call path asks the
+// meeting lobby (T038) whether a member may get media: no LiveKit grant
+// before admission. callToken calls it inside its room transaction, before it
+// writes a grant.
+//
+// T028 SEAM: rewire together with startMeetingCall (T028's join/token path
+// calls this with the call it is about to grant). Contract:
+//   - a call that is not the running call of a meeting occurrence (through
+//     connect_meeting_lobbies.call_id, bound by POST /start), or whose
+//     occurrence is over (end + meetingGuestOverrun), is not gated;
+//   - otherwise the member's request to enter is made (requestMeetingEntry,
+//     the same as POST /lobby/join): a host or an admitted member passes; a
+//     refusal (locked, full, rate limited, not open, cancelled) is returned as
+//     err and nothing is written;
+//   - a member who now waits gets pending (409 meeting_lobby_waiting): the
+//     caller must commit (the request and the host notice persist) and then
+//     answer pending, without a grant.
+func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (pending error, err error) {
+	var bound []ConnectMeetingLobby
+	if e := tx.Where("company_id=? AND call_id=? AND conversation_id=?", a.CompanyID, call.ID, a.Conversation.ID).Order("occurrence_id").Find(&bound).Error; e != nil {
+		return nil, e
+	}
+	var refusal error
+	for _, b := range bound {
+		m, o, l, e := lockAdmission(tx, a, b.MeetingID, b.OccurrenceID)
+		var api *apiError
+		if errors.As(e, &api) && api.Status == 404 {
+			continue
+		}
+		if e != nil {
+			return nil, e
+		}
+		if o.CallID != call.ID || !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
+			continue
+		}
+		res, e := requestMeetingEntry(tx, a, m, o, l, now)
+		if e != nil {
+			if !errors.As(e, &api) {
+				return nil, e
+			}
+			if refusal == nil {
+				refusal = e
+			}
+			continue
+		}
+		if res.admitted() {
+			if res.Changed {
+				return nil, appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+			}
+			return nil, nil
+		}
+		pending = meetingLobbyWaitingError()
+	}
+	if pending != nil {
+		return pending, nil
+	}
+	return nil, refusal
+}
+
+// meetingCallMediaAllowed is the read-only sibling of meetingCallAdmission for
+// a member's existing grant (the transport's per-second check and the call
+// revocation job, through withAuthorizedCallGrant): while callID is the
+// running call of an occurrence that is not over, the member must be its
+// host (the organizer; the caller checks the room rights) or admitted. A
+// removed or departed member therefore loses media within about a second.
+// T028 SEAM: rewire with the grant re-authorization.
+func meetingCallMediaAllowed(tx *gorm.DB, companyID, userID, callID string, now time.Time) (bool, error) {
+	var bound []ConnectMeetingLobby
+	if e := tx.Where("company_id=? AND call_id=?", companyID, callID).Find(&bound).Error; e != nil {
+		return false, e
+	}
+	gated := false
+	for _, b := range bound {
+		var o ConnectMeetingOccurrence
+		if e := tx.Where("company_id=? AND id=?", companyID, b.OccurrenceID).Limit(1).Find(&o).Error; e != nil {
+			return false, e
+		}
+		if o.ID == "" || o.CallID != callID || !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
+			continue
+		}
+		gated = true
+		var m ConnectMeeting
+		if e := tx.Where("company_id=? AND id=?", companyID, b.MeetingID).Limit(1).Find(&m).Error; e != nil {
+			return false, e
+		}
+		if slices.Contains(meetingHostIDs(m), userID) {
+			return true, nil
+		}
+		var admitted int64
+		if e := tx.Model(&ConnectMeetingLobbyEntry{}).Where("occurrence_id=? AND user_id=? AND state=?", o.ID, userID, lobbyAdmitted).Count(&admitted).Error; e != nil {
+			return false, e
+		}
+		if admitted > 0 {
+			return true, nil
+		}
+	}
+	return !gated, nil
 }
 
 // guestCallStates are the call states in which a meeting guest may be given
