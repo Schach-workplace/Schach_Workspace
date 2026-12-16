@@ -89,7 +89,7 @@ func (r Report) Markdown() string {
 		if len(s.SLOs) > 0 {
 			fmt.Fprintf(&b, "| Target | p95 limit | p99 limit | Measured p95 | Measured p99 | Error rate | Samples | Met |\n|---|---|---|---|---|---|---|---|\n")
 			for _, o := range s.SLOs {
-				fmt.Fprintf(&b, "| %s (%s) | %s | %s | %.1f ms | %.1f ms | %.4f | %d | %v |\n", o.Name, o.Condition, limit(o.P95MaxMs), limit(o.P99MaxMs), o.P95Ms, o.P99Ms, o.ErrRate, o.Samples, yes(o.Met, o.Failures))
+				fmt.Fprintf(&b, "| %s (%s) | %s | %s | %.1f ms | %.1f ms | %.4f | %d | %v |\n", o.Name, o.Condition, limit(o.P95MaxMs), limit(o.P99MaxMs), o.P95Ms, o.P99Ms, o.ErrRate, o.Samples, yes(o))
 			}
 			b.WriteString("\n")
 		}
@@ -135,9 +135,14 @@ func limit(v float64) string {
 	return fmt.Sprintf("%.0f ms", v)
 }
 
-func yes(met bool, why []string) string {
-	if met {
+func yes(o SLOResult) string {
+	switch {
+	case o.Informational && o.Met:
+		return "yes (informational: " + o.Why + ")"
+	case o.Informational:
+		return "n/a, informational: " + o.Why + " (" + strings.Join(o.Failures, ", ") + ")"
+	case o.Met:
 		return "yes"
 	}
-	return "NO (" + strings.Join(why, ", ") + ")"
+	return "NO (" + strings.Join(o.Failures, ", ") + ")"
 }

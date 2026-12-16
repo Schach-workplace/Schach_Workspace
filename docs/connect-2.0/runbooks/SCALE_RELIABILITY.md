@@ -62,16 +62,23 @@ The load model follows the plan: the hot channel (room 0) takes 50% of sends (`-
 
 | Scenario | What it does | Pass criteria |
 |---|---|---|
-| `fanout` | Opens N v2 gateway websockets (`inbox` subscription), sends at the tier rate with a burst, binds each send to the hint it causes and measures POST to hint on every receiving socket. Re-posts a share of sends with the same `clientMessageId` to prove idempotency | Send commit and visibility targets; 0 lost acknowledged events; 0 duplicate visible effects |
+| `fanout` | Opens N v2 gateway websockets (`inbox` subscription) and sends open loop at the tier rate with a burst: sends are scheduled and all latency is measured from the scheduled instant. Binds each send to the hint it causes and measures that instant to hint on every receiving socket. Re-posts a share of sends with the same `clientMessageId` to prove idempotency | Send commit, visibility and send-queue-wait limits; 0 lost acknowledged events or messages; 0 duplicate visible effects; 0 unverified acks; 0 dropped sends |
 | `reconnect` | `fanout` plus a reconnect storm: a fraction of sockets is closed on an interval and resumes with its replay cursor (`after`) while sends continue | The above, plus reconnect catch-up p95 |
-| `search` | Seeds messages, then runs closed-loop search queries with the configured workers | Search p95, only meaningful against the 1M corpus |
-| `notifications` | Sends messages mentioning a recipient and polls the recipient's inbox until the mention appears | Fan-out p95; 0 lost notifications |
+| `search` | Seeds messages, then runs closed-loop search queries with the configured workers | Search p95; informational (does not fail the run) unless `LOADTEST_CORPUS_MESSAGES` declares 1M or more |
+| `notifications` | Closed loop: sends messages mentioning a recipient and polls the recipient's inbox (100 ms backoff growing to 500 ms) until the mention appears | Fan-out p95; 0 lost notifications |
 | `upload` | Reserve, multipart part PUTs with SHA-256, complete, with up to 8 workers | No numeric target in the plan: a baseline (part latency, KiB/s) |
-| `chaos_gateway` | `fanout` while `LOADTEST_CHAOS_RESTART_CMD` runs once (default one third into the run) | Recovery p95; 0 lost; 0 duplicates |
+| `chaos_gateway` | `fanout` while `LOADTEST_CHAOS_RESTART_CMD` runs once (default one third into the run). A health probe on `/api/health` finds when the target is unreachable and reachable again | Recovery p95 from the end of the outage; 0 lost; 0 duplicates |
 | `chaos_db` | The same with `LOADTEST_CHAOS_DB_CMD`, a command that interrupts and restores PostgreSQL | The same |
 | `call_join`, `meeting_fanout` | Stubs: skipped with "requires T028/T036". Wire them when calls and meetings merge | n/a |
 
 Chaos commands are yours to define so the harness stays environment neutral. Examples: `docker restart <your app container>`; for a database failover simulation `docker pause <your pg container> && sleep 5 && docker unpause <your pg container>` (a 5 s outage, which is what the recovery target assumes). Only target containers you started.
+
+### Load shape and honesty rules
+
+- `fanout`, `reconnect` and chaos are **open loop**: send times are scheduled; a slow server cannot slow the offered load, and latency is taken from the scheduled instant, so stalls show up (no coordinated omission). The queue wait (scheduled instant to real send start) is its own metric, `send_queue_wait`, with a harness-validity limit of p95 100 ms and p99 500 ms (not a plan target). A per-room backlog of about 10 s is allowed; beyond it sends are dropped and counted in `sends_dropped_backlog`, which fails the run.
+- `search`, `notifications` and `upload` are **closed loop** (workers send the next request when the last returns). They report best-case latency at the load the server allows; the notes in each report say so. Notification polling adds read load: see `counters.inbox_polls`, and rerun with fewer `-workers` to see its effect on the fan-out figure.
+- **Loss audit**, incremental every 15 s and final: each acknowledged send is recorded by message id and verified against the room's REST message list (`lost_acked_messages`, `unverified_acks`); an ack with no hint within 5 s is a suspected loss (`ack_without_hint_in_5s`) that fails the run unless REST confirms it (`ack_without_hint_confirmed_by_rest`). Per socket, an acknowledged event must have been applied, or a `refetch_required` must have been signalled after the event (`excused_by_refetch_signal`, whose messages REST also verifies). Duplicates are judged on the REST list (a `clientMessageId` listed twice), not on a retry's HTTP error. The audit prunes resolved events, so memory stays bounded for the 8 h soak; latency recorders switch to a 1% log histogram after 100,000 samples. Hint audits are deferred while any socket is down.
+- **Recovery** is reported both from each socket's disconnect (`recovery_from_disconnect`) and from the end of the outage, which is when the health probe sees the target reachable again (`recovery`, the one checked against the target). If the observed outage is outside 4 to 6 s, the target assumes 5 s, so the result is informational and says why. Use a chaos command that causes about a 5 s outage, for example pause then unpause.
 
 ## Targets checked
 
@@ -80,11 +87,11 @@ Verbatim from `docs/connect-2.0/04_DELIVERY_AND_GATES.md`:
 | Metric | Target | Harness metric |
 |---|---|---|
 | Send commit | p95 <= 300 ms, p99 <= 1 s under pilot load | `send_commit` (client-observed POST round trip) |
-| Online message visibility | p95 <= 1 s, p99 <= 3 s, commit to authorized recipient render | `visibility` (POST start to hint frame, single clock; render time not included) |
+| Online message visibility | p95 <= 1 s, p99 <= 3 s, commit to authorized recipient render | `visibility` (scheduled send instant to hint frame, single clock; render time not included) |
 | Reconnect catch-up | p95 <= 5 s for 100 missed events; 0 lost acknowledged writes; 0 visible duplicates | `reconnect_catchup`, `lost_acknowledged_events`, `duplicate_visible_effects` |
 | Search | p95 <= 750 ms at 1M synthetic messages | `search` |
 | Worker | p95 committed event to fan-out <= 1 s | `notification_fanout` |
-| Recovery | p95 <= 10 s after a 5 s outage | `recovery` |
+| Recovery | p95 <= 10 s after a 5 s outage | `recovery` (from the end of the outage) |
 
 Other lab-only targets (call setup, ring delivery, revocation to RTC eviction, SFU egress, web UI interaction) need calls, devices or browsers and are Pending lab. Acceptance for T053 is: no acknowledged loss or duplicate visible effect.
 
@@ -95,11 +102,11 @@ Other lab-only targets (call setup, ring delivery, revocation to RTC eviction, S
 - **Overall**: `pass`, `fail`, `error` (a scenario could not run) or `no-data` (everything skipped). Skipped is never a pass.
 - **Per scenario**: a target table (limit, measured p95/p99, error rate, samples, met) and a metric table (n, errors, p50/p95/p99/max).
 - **Error causes**: `errorCauses` in the JSON, for example `http_503_scanner_unconfigured`, `timeout`, `connection`.
-- **Counters that must be 0**: `lost_acknowledged_events` (an acknowledged event some connected socket neither applied nor was told to refetch), `duplicate_visible_effects` (an idempotent retry that produced a different message), `sockets_failed_to_connect`, `lost_notifications`.
+- **Counters that must be 0**: `lost_acknowledged_events` (an acknowledged event some connected socket neither applied nor was told to refetch), `lost_acked_messages`, `unverified_acks`, `sends_dropped_backlog`, `duplicate_visible_effects` (a `clientMessageId` listed twice in the REST message list), `sockets_failed_to_connect`, `lost_notifications`.
 - **Informational counters**: `duplicate_hints_received` (the same event twice on one socket; the client dedupes by sequence, so this is not a visible duplicate), `missing_but_refetch_signalled` (resume limit exceeded, the gateway told the client to refetch), `unbound_hints` (hints not tied to an in-flight send, expected after retries and chaos), `ack_without_hint_in_5s`, `sender_behind_ticks` (the harness could not hold the rate, so the measured load is lower than configured), `max_missed_events_per_reconnect` (compare with the 100 the target is defined at), `harness_heap_mib`.
 - **Gateway samples**: the admin stats time series (connections, queue depth, overflows, broker lag) for the bounded queue/memory assertion in E029.
 
-Harness caveats to keep in mind when reading numbers: sends within one room are serialized so each can be matched to its hint, so a single hot room cannot exceed one send per round trip; run the harness on a separate machine from the server in the lab, because it shares CPU otherwise; the visibility figure includes the POST, so it is conservative.
+Harness caveats to keep in mind when reading numbers: sends within one room are serialized so each can be matched to its hint, so a single hot room cannot exceed one send per round trip; run the harness on a separate machine from the server in the lab, because it shares CPU otherwise; the visibility figure includes the POST and any queue wait, so it is conservative.
 
 ## Pending lab
 

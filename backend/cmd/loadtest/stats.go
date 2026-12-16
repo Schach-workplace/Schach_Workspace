@@ -8,20 +8,37 @@ import (
 )
 
 // Recorder collects latency samples (milliseconds) and error counts for one
-// named metric. It is safe for concurrent use.
+// named metric. It is safe for concurrent use. Up to exactLimit samples are
+// kept exactly; beyond that they fold into a log-bucket histogram (about 1%
+// relative error) so an 8 h soak uses bounded memory.
 type Recorder struct {
 	mu      sync.Mutex
 	samples []float64
+	hist    *histogram
 	errors  int64
 	causes  map[string]int64
 }
+
+const exactLimit = 100000
 
 func NewRecorder() *Recorder { return &Recorder{causes: map[string]int64{}} }
 
 // Observe records one successful operation.
 func (r *Recorder) Observe(d time.Duration) {
+	v := float64(d) / float64(time.Millisecond)
 	r.mu.Lock()
-	r.samples = append(r.samples, float64(d)/float64(time.Millisecond))
+	if r.hist != nil {
+		r.hist.add(v)
+	} else {
+		r.samples = append(r.samples, v)
+		if len(r.samples) > exactLimit {
+			r.hist = newHistogram()
+			for _, x := range r.samples {
+				r.hist.add(x)
+			}
+			r.samples = nil
+		}
+	}
 	r.mu.Unlock()
 }
 
@@ -31,6 +48,50 @@ func (r *Recorder) Fail(cause string) {
 	r.errors++
 	r.causes[cause]++
 	r.mu.Unlock()
+}
+
+const (
+	histMin   = 0.001 // ms
+	histGamma = 1.01
+	histMax   = 2200
+)
+
+type histogram struct {
+	counts   [histMax]int64
+	n        int64
+	sum      float64
+	min, max float64
+}
+
+func newHistogram() *histogram { return &histogram{min: math.MaxFloat64} }
+
+func (h *histogram) add(v float64) {
+	i := 0
+	if v > histMin {
+		i = int(math.Ceil(math.Log(v/histMin) / math.Log(histGamma)))
+	}
+	if i >= histMax {
+		i = histMax - 1
+	}
+	h.counts[i]++
+	h.n++
+	h.sum += v
+	h.min, h.max = math.Min(h.min, v), math.Max(h.max, v)
+}
+
+func (h *histogram) percentile(p float64) float64 {
+	rank := int64(math.Ceil(p / 100 * float64(h.n)))
+	if rank < 1 {
+		rank = 1
+	}
+	var seen int64
+	for i, c := range h.counts {
+		seen += c
+		if seen >= rank {
+			return math.Min(histMin*math.Pow(histGamma, float64(i)), h.max)
+		}
+	}
+	return h.max
 }
 
 // Summary is the JSON form of a Recorder.
@@ -51,6 +112,17 @@ type Summary struct {
 func (r *Recorder) Summarize() Summary {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.hist != nil {
+		s := summarize(nil, r.errors, r.causes)
+		h := r.hist
+		s.Count = int(h.n)
+		if total := h.n + r.errors; total > 0 {
+			s.ErrorRate = float64(r.errors) / float64(total)
+		}
+		s.MinMs, s.MaxMs, s.MeanMs = round(h.min), round(h.max), round(h.sum/float64(h.n))
+		s.P50Ms, s.P95Ms, s.P99Ms = round(h.percentile(50)), round(h.percentile(95)), round(h.percentile(99))
+		return s
+	}
 	return summarize(r.samples, r.errors, r.causes)
 }
 
@@ -111,12 +183,16 @@ type SLO struct {
 // SLOResult is one evaluated target.
 type SLOResult struct {
 	SLO
-	P95Ms    float64  `json:"measuredP95Ms"`
-	P99Ms    float64  `json:"measuredP99Ms"`
-	ErrRate  float64  `json:"measuredErrorRate"`
-	Samples  int      `json:"samples"`
-	Met      bool     `json:"met"`
-	Failures []string `json:"failures,omitempty"`
+	P95Ms   float64 `json:"measuredP95Ms"`
+	P99Ms   float64 `json:"measuredP99Ms"`
+	ErrRate float64 `json:"measuredErrorRate"`
+	Samples int     `json:"samples"`
+	Met     bool    `json:"met"`
+	// Informational targets are reported but never fail a scenario: the
+	// conditions they are defined at (corpus size, outage length) were not met.
+	Informational bool     `json:"informational,omitempty"`
+	Why           string   `json:"informationalReason,omitempty"`
+	Failures      []string `json:"failures,omitempty"`
 }
 
 // Evaluate compares a summary with a target. A metric with no samples is
@@ -151,5 +227,6 @@ var Targets = map[string]SLO{
 	"reconnect_catchup":   {Name: "Reconnect catch-up", Metric: "reconnect_catchup", P95MaxMs: 5000, Source: "04_DELIVERY_AND_GATES.md", Condition: "100 missed events after a healthy network is restored"},
 	"search":              {Name: "Search", Metric: "search", P95MaxMs: 750, Source: "04_DELIVERY_AND_GATES.md", Condition: "representative 1M synthetic messages"},
 	"notification_fanout": {Name: "Worker commit to fan-out", Metric: "notification_fanout", P95MaxMs: 1000, Source: "04_DELIVERY_AND_GATES.md", Condition: "committed mention to recipient inbox row"},
-	"recovery":            {Name: "Recovery after outage", Metric: "recovery", P95MaxMs: 10000, Source: "04_DELIVERY_AND_GATES.md", Condition: "after a 5 s outage ends, provider healthy"},
+	"send_queue_wait":     {Name: "Harness send queue wait", Metric: "send_queue_wait", P95MaxMs: 100, P99MaxMs: 500, Source: "harness validity, not a plan target", Condition: "scheduled send instant to actual send start; above this the harness did not hold the configured open-loop rate"},
+	"recovery":            {Name: "Recovery after outage", Metric: "recovery", P95MaxMs: 10000, Source: "04_DELIVERY_AND_GATES.md", Condition: "measured from the end of a 5 s outage (target reachable again), provider healthy"},
 }

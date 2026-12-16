@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"net/http"
 	"os/exec"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -42,10 +44,31 @@ func (c *Counters) Snapshot() map[string]int64 {
 	return out
 }
 
-// roomState tracks every acknowledged event of one room. A send binds the first
-// hint it causes to its own POST start time, so every receiving socket can
-// measure commit-to-hint latency on one clock. Sends in a room are serialized
-// for that reason; rooms run in parallel.
+const (
+	auditEvery   = 15 * time.Second // incremental audit interval
+	auditSettle  = 15 * time.Second // an event is audited once this old
+	seenRetain   = 90 * time.Second // per-socket duplicate-detection window
+	bindWait     = 5 * time.Second
+	catchupLimit = 30 * time.Second
+
+	roomSendWorkers = 8 // parallel sends per room once calibrated
+)
+
+type boundRec struct{ t0, at time.Time } // t0: scheduled send instant; at: when bound
+
+// ackRec is one acknowledged send, kept until REST confirms it exists.
+type ackRec struct {
+	seq      int64
+	eventSeq int64 // 0 when unknown (the room was not calibrated)
+	clientID string
+	at       time.Time
+	hinted   bool
+}
+
+// roomState tracks the acknowledged events of one room. A send binds the first
+// hint it causes to its own scheduled instant, so every receiving socket can
+// measure latency on one clock. Sends in a room are serialized for that reason;
+// rooms run in parallel. bound and acks are pruned by the incremental audit.
 type roomState struct {
 	id     string
 	idx    int
@@ -55,29 +78,54 @@ type roomState struct {
 	mu          sync.Mutex
 	inflight    time.Time
 	inflightSet bool
-	bound       map[int64]time.Time
+	bound       map[int64]boundRec
 	ackedMax    int64
-	seq         int64 // clientMessageId counter
+	seq         int64
+	acks        map[string]*ackRec // by message id
+	dupFlag     map[string]bool    // clientMessageIds already reported as duplicated
+
+	// Calibration. The first send of a room runs alone and binds its hint, which
+	// teaches the constant offset between a message sequence (in the ack) and
+	// its event sequence (in the hint). After that sends run in parallel and are
+	// matched to hints by sequence, so a hot room is not capped at 1/RTT.
+	calMu     sync.Mutex
+	offset    int64
+	offsetSet bool
+	lastBound int64
+	pending   map[int64]time.Time // event seq -> scheduled instant, ack seen before hint
+	byEvent   map[int64]*ackRec   // event seq -> ack, to learn that a hint arrived
+	early     map[int64]*earlyHints
+}
+
+// earlyHints holds hint arrivals that came before their ack revealed the
+// scheduled instant; they are timed when the ack arrives.
+type earlyHints struct {
+	first time.Time
+	at    []time.Time
 }
 
 type sock struct {
 	idx  int
 	acct *Account
 
-	mu          sync.Mutex
-	ws          *websocket.Conn
-	gen         int
-	live        bool
-	everUp      bool
-	downAt      time.Time
-	lastAtDown  map[string]int64
-	last        map[string]int64
-	seen        map[string]map[int64]bool
-	refetched   map[string]bool // since the last subscribe
-	refetchEver map[string]bool
-	forced      bool
-	dups        int64
+	mu         sync.Mutex
+	ws         *websocket.Conn
+	gen        int
+	live       bool
+	everUp     bool
+	downAt     time.Time
+	lastAtDown map[string]int64
+	last       map[string]int64
+	seen       map[string]map[int64]int64 // room -> event seq -> seen unix nanos
+	refetched  map[string]bool            // since the last subscribe
+	refetchAt  map[string]time.Time       // last refetch_required per room
+	forced     bool
+	dups       int64
+	afterEnd   time.Time // first hint received after the outage ended
+	reconnects int
 }
+
+type catchEvent struct{ at, downAt time.Time }
 
 type fleet struct {
 	cfg      Config
@@ -90,21 +138,41 @@ type fleet struct {
 	cnt      *Counters
 	samples  []map[string]any
 	sampleMu sync.Mutex
+
+	outageEndNs atomic.Int64
+	catchMu     sync.Mutex
+	catchups    []catchEvent
+	outage      struct {
+		mu         sync.Mutex
+		start, end time.Time
+		observed   bool
+	}
 }
 
 func newFleet(cfg Config, cl *Client, accts []*Account, roomIDs []string) *fleet {
 	f := &fleet{cfg: cfg, cl: cl, accts: accts, roomByID: map[string]*roomState{}, cnt: NewCounters(),
-		rec: map[string]*Recorder{"send_commit": NewRecorder(), "visibility": NewRecorder(), "ws_connect": NewRecorder(), "reconnect_catchup": NewRecorder()}}
+		rec: map[string]*Recorder{"send_commit": NewRecorder(), "send_service": NewRecorder(), "send_queue_wait": NewRecorder(),
+			"visibility": NewRecorder(), "ws_connect": NewRecorder(), "reconnect_catchup": NewRecorder()}}
 	for i, id := range roomIDs {
-		r := &roomState{id: id, idx: i, bindCh: make(chan struct{}, 1), bound: map[int64]time.Time{}}
+		r := &roomState{id: id, idx: i, bindCh: make(chan struct{}, 1), bound: map[int64]boundRec{}, acks: map[string]*ackRec{}, dupFlag: map[string]bool{},
+			pending: map[int64]time.Time{}, byEvent: map[int64]*ackRec{}, early: map[int64]*earlyHints{}}
 		f.rooms = append(f.rooms, r)
 		f.roomByID[id] = r
 	}
 	for i := 0; i < cfg.Sockets; i++ {
 		f.socks = append(f.socks, &sock{idx: i, acct: accts[i%len(accts)], last: map[string]int64{}, lastAtDown: map[string]int64{},
-			seen: map[string]map[int64]bool{}, refetched: map[string]bool{}, refetchEver: map[string]bool{}})
+			seen: map[string]map[int64]int64{}, refetched: map[string]bool{}, refetchAt: map[string]time.Time{}})
 	}
 	return f
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+	case <-t.C:
+	}
 }
 
 // ---- sockets ----
@@ -130,12 +198,14 @@ func (f *fleet) runSock(ctx context.Context, s *sock) {
 			f.cnt.Add("socket_errors", 1)
 		}
 		if !forced {
-			time.Sleep(time.Duration(250+rand.Intn(750)) * time.Millisecond)
+			sleepCtx(ctx, time.Duration(250+rand.Intn(750))*time.Millisecond)
 		}
 	}
 }
 
-func (f *fleet) connectOnce(ctx context.Context, s *sock) error {
+func (f *fleet) connectOnce(parent context.Context, s *sock) error {
+	ctx, ccancel := context.WithCancel(parent) // ends the heartbeat with the connection
+	defer ccancel()
 	dialStart := time.Now()
 	hdr := map[string][]string{"Origin": {f.cl.Base}, "Cookie": {"schach_session=" + s.acct.Token}}
 	dctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -192,12 +262,6 @@ func (f *fleet) connectOnce(ctx context.Context, s *sock) error {
 					case <-ctx.Done():
 						return
 					case <-t.C:
-						s.mu.Lock()
-						cur := s.gen
-						s.mu.Unlock()
-						if cur != gen {
-							return
-						}
 						wctx, c := context.WithTimeout(ctx, 5*time.Second)
 						err := ws.Write(wctx, websocket.MessageText, []byte(`{"type":"ping"}`))
 						c()
@@ -209,10 +273,7 @@ func (f *fleet) connectOnce(ctx context.Context, s *sock) error {
 			}()
 			// Rooms in chunks of 50; the first frame carries inbox:true.
 			for i := 0; i == 0 || i < len(resume); i += 50 {
-				end := i + 50
-				if end > len(resume) {
-					end = len(resume)
-				}
+				end := min(i+50, len(resume))
 				if e := sub(resume[i:end], i == 0); e != nil {
 					return e
 				}
@@ -235,13 +296,14 @@ func (f *fleet) connectOnce(ctx context.Context, s *sock) error {
 		case "hint":
 			f.onHint(s, fr.ConversationID, fr.EventSequence)
 		case "refetch_required":
+			now := time.Now()
 			s.mu.Lock()
 			if fr.ConversationID == "" {
 				for _, r := range f.rooms {
-					s.refetched[r.id], s.refetchEver[r.id] = true, true
+					s.refetched[r.id], s.refetchAt[r.id] = true, now
 				}
 			} else {
-				s.refetched[fr.ConversationID], s.refetchEver[fr.ConversationID] = true, true
+				s.refetched[fr.ConversationID], s.refetchAt[fr.ConversationID] = true, now
 			}
 			s.mu.Unlock()
 			f.cnt.Add("refetch_required", 1)
@@ -272,7 +334,7 @@ func (f *fleet) afterSubscribed(ctx context.Context, s *sock, gen int, dialStart
 		targets[r.id] = r.ackedMax
 		r.mu.Unlock()
 	}
-	deadline := time.Now().Add(30 * time.Second)
+	deadline := time.Now().Add(catchupLimit)
 	for time.Now().Before(deadline) && ctx.Err() == nil {
 		s.mu.Lock()
 		if s.gen != gen {
@@ -288,10 +350,15 @@ func (f *fleet) afterSubscribed(ctx context.Context, s *sock, gen int, dialStart
 		}
 		if ok {
 			lad := s.lastAtDown
+			s.reconnects++
 			s.downAt, s.live = time.Time{}, true
 			s.lastAtDown = map[string]int64{}
 			s.mu.Unlock()
-			f.rec["reconnect_catchup"].Observe(time.Since(downAt))
+			now := time.Now()
+			f.rec["reconnect_catchup"].Observe(now.Sub(downAt))
+			f.catchMu.Lock()
+			f.catchups = append(f.catchups, catchEvent{at: now, downAt: downAt})
+			f.catchMu.Unlock()
 			var missed int64
 			for _, r := range f.rooms {
 				r.mu.Lock()
@@ -308,9 +375,11 @@ func (f *fleet) afterSubscribed(ctx context.Context, s *sock, gen int, dialStart
 			return
 		}
 		s.mu.Unlock()
-		time.Sleep(25 * time.Millisecond)
+		sleepCtx(ctx, 25*time.Millisecond)
 	}
-	f.rec["reconnect_catchup"].Fail("catchup_timeout")
+	if ctx.Err() == nil {
+		f.rec["reconnect_catchup"].Fail("catchup_timeout")
+	}
 }
 
 func (f *fleet) onHint(s *sock, room string, seq int64) {
@@ -318,41 +387,64 @@ func (f *fleet) onHint(s *sock, room string, seq int64) {
 	if rs == nil {
 		return
 	}
+	now := time.Now()
 	s.mu.Lock()
 	if s.seen[room] == nil {
-		s.seen[room] = map[int64]bool{}
+		s.seen[room] = map[int64]int64{}
 	}
-	if s.seen[room][seq] {
+	if s.seen[room][seq] != 0 {
 		s.dups++
 		s.mu.Unlock()
 		return
 	}
-	s.seen[room][seq] = true
+	s.seen[room][seq] = now.UnixNano()
 	if seq > s.last[room] {
 		s.last[room] = seq
 	}
 	live := s.live
+	if e := f.outageEndNs.Load(); e != 0 && s.afterEnd.IsZero() && now.UnixNano() >= e {
+		s.afterEnd = now
+	}
 	s.mu.Unlock()
 	rs.mu.Lock()
-	t0, ok := rs.bound[seq]
-	if !ok && rs.inflightSet {
-		t0, ok = rs.inflight, true
-		rs.bound[seq] = t0
-		if seq > rs.ackedMax {
-			rs.ackedMax = seq
+	rec, ok := rs.bound[seq]
+	if !ok && rs.offsetSet {
+		// Calibrated: every new hint is a message event; match it by sequence.
+		rec, ok = boundRec{at: now}, true
+		if due, has := rs.pending[seq]; has {
+			rec.t0 = due
+			delete(rs.pending, seq)
 		}
+		rs.bound[seq] = rec
+		rs.ackedMax = max(rs.ackedMax, seq)
+		if a := rs.byEvent[seq]; a != nil {
+			a.hinted = true
+		}
+	} else if !ok && rs.inflightSet {
+		rec, ok = boundRec{t0: rs.inflight, at: now}, true
+		rs.bound[seq] = rec
+		rs.ackedMax = max(rs.ackedMax, seq)
+		rs.lastBound = seq
 		rs.inflightSet = false
 		select {
 		case rs.bindCh <- struct{}{}:
 		default:
 		}
 	}
+	if ok && rec.t0.IsZero() && live {
+		e := rs.early[seq]
+		if e == nil {
+			e = &earlyHints{first: now}
+			rs.early[seq] = e
+		}
+		e.at = append(e.at, now)
+	}
 	rs.mu.Unlock()
 	if !ok {
 		f.cnt.Add("unbound_hints", 1)
 		return
 	}
-	if d := time.Since(t0); live && d < 30*time.Second {
+	if d := now.Sub(rec.t0); live && !rec.t0.IsZero() && d < 30*time.Second {
 		f.rec["visibility"].Observe(d)
 	}
 }
@@ -367,11 +459,21 @@ func (f *fleet) forceReconnect(s *sock) {
 	}
 }
 
-// ---- senders ----
+// ---- senders (open loop) ----
 
-func (f *fleet) sendOne(ctx context.Context, rs *roomState, n int64) {
-	rs.sendMu.Lock()
-	defer rs.sendMu.Unlock()
+// sendOne sends one scheduled message. due is the instant the schedule says it
+// should have started: every latency is measured from it, so a slow server
+// that delays later sends is not hidden (coordinated omission).
+func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int64) {
+	rs.calMu.Lock()
+	rs.mu.Lock()
+	calibrated := rs.offsetSet
+	rs.mu.Unlock()
+	if calibrated {
+		rs.calMu.Unlock() // parallel path
+	} else {
+		defer rs.calMu.Unlock() // the room's first send runs alone
+	}
 	a := f.accts[int(n)%len(f.accts)]
 	rs.mu.Lock()
 	rs.seq++
@@ -379,26 +481,32 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, n int64) {
 	rs.mu.Unlock()
 	clientID := fmt.Sprintf("lt-%s-%d", rs.id[max(0, len(rs.id)-6):], seq)
 	body := fmt.Sprintf("loadtest message %d in room %d", seq, rs.idx)
-	select {
-	case <-rs.bindCh:
-	default:
+	if !calibrated {
+		select {
+		case <-rs.bindCh:
+		default:
+		}
 	}
+	f.rec["send_queue_wait"].Observe(time.Since(due))
 	var res SendResult
 	var e error
 	for attempt := 0; attempt < 4; attempt++ {
-		rs.mu.Lock()
-		if attempt == 0 {
-			rs.inflight = time.Now()
+		if !calibrated {
+			rs.mu.Lock()
+			if attempt == 0 {
+				rs.inflight = due
+			}
+			rs.inflightSet = true
+			rs.mu.Unlock()
 		}
-		rs.inflightSet = true
-		rs.mu.Unlock()
 		actx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		t := time.Now()
 		res, e = f.cl.Send(actx, a, rs.id, clientID, body, nil)
 		cancel()
 		if e == nil {
 			if attempt == 0 {
-				f.rec["send_commit"].Observe(time.Since(t))
+				f.rec["send_service"].Observe(time.Since(t))
+				f.rec["send_commit"].Observe(time.Since(due))
 			}
 			break
 		}
@@ -406,61 +514,315 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, n int64) {
 			return
 		}
 		f.cnt.Add("send_attempt_failures", 1)
-		time.Sleep(time.Duration(500*(attempt+1)) * time.Millisecond)
+		sleepCtx(ctx, time.Duration(500*(attempt+1))*time.Millisecond)
 	}
 	if e != nil {
 		f.rec["send_commit"].Fail(classify(e))
-		rs.mu.Lock()
-		rs.inflightSet = false
-		rs.mu.Unlock()
+		if !calibrated {
+			rs.mu.Lock()
+			rs.inflightSet = false
+			rs.mu.Unlock()
+		}
 		return
 	}
 	f.cnt.Add("messages_acknowledged", 1)
-	select {
-	case <-rs.bindCh:
-	case <-time.After(5 * time.Second):
-		f.cnt.Add("ack_without_hint_in_5s", 1)
-	case <-ctx.Done():
+	if calibrated {
+		f.registerAck(rs, res, clientID, due)
+	} else {
+		hinted := true
+		select {
+		case <-rs.bindCh:
+		case <-time.After(bindWait):
+			hinted = false // suspected loss until REST confirms it
+		case <-ctx.Done():
+		}
+		rs.mu.Lock()
+		rs.inflightSet = false
+		ack := &ackRec{seq: res.Sequence, clientID: clientID, at: time.Now(), hinted: hinted}
+		rs.acks[res.ID] = ack
+		if hinted && !rs.offsetSet {
+			rs.offset, rs.offsetSet = rs.lastBound-res.Sequence, true
+			ack.eventSeq = rs.lastBound
+		}
+		rs.mu.Unlock()
 	}
-	rs.mu.Lock()
-	rs.inflightSet = false
-	rs.mu.Unlock()
 	if rand.Float64() < f.cfg.RetryPct {
 		rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		again, e := f.cl.Send(rctx, a, rs.id, clientID, body, nil)
 		cancel()
 		f.cnt.Add("idempotent_retries", 1)
-		if e != nil || again.ID != res.ID || again.Sequence != res.Sequence {
-			f.cnt.Add("duplicate_visible_effects", 1)
+		switch {
+		case e != nil:
+			// A transport or HTTP error on the probe says nothing about duplicates.
+			f.cnt.Add("idempotent_retry_errors", 1)
+		case again.ID != res.ID || again.Sequence != res.Sequence:
+			// Suspect only; the REST audit decides whether a duplicate is visible.
+			f.cnt.Add("retry_response_mismatch_suspected", 1)
 		}
 	}
 }
 
+// registerAck records an acknowledged send of a calibrated room and times any
+// hint arrivals that came before the ack.
+func (f *fleet) registerAck(rs *roomState, res SendResult, clientID string, due time.Time) {
+	ev := res.Sequence + rs.offsetValue()
+	rs.mu.Lock()
+	ack := &ackRec{seq: res.Sequence, eventSeq: ev, clientID: clientID, at: time.Now()}
+	rs.acks[res.ID] = ack
+	rs.byEvent[ev] = ack
+	var arrivals []time.Time
+	if rec, ok := rs.bound[ev]; ok {
+		ack.hinted = true
+		rec.t0 = due
+		rs.bound[ev] = rec
+		if e := rs.early[ev]; e != nil {
+			arrivals = e.at
+			delete(rs.early, ev)
+		}
+	} else {
+		rs.pending[ev] = due
+	}
+	rs.mu.Unlock()
+	for _, at := range arrivals {
+		if d := at.Sub(due); d < 30*time.Second {
+			f.rec["visibility"].Observe(d)
+		}
+	}
+}
+
+func (rs *roomState) offsetValue() int64 {
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	return rs.offset
+}
+
+// roomSender generates due times at the configured rate regardless of how fast
+// the server answers, and queues them (bounded) for the room's worker.
 func (f *fleet) roomSender(ctx context.Context, rs *roomState, begin time.Time) {
-	var n int64
+	share := f.cfg.roomShare(rs.idx)
+	capacity := max(64, int(f.cfg.BurstRate*share*10)) // about 10 s of backlog
+	queue := make(chan time.Time, capacity)
+	var wg sync.WaitGroup
+	var counter int64
+	var cmu sync.Mutex
+	for w := 0; w < roomSendWorkers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case due := <-queue:
+					cmu.Lock()
+					n := counter
+					counter++
+					cmu.Unlock()
+					f.sendOne(ctx, rs, due, n)
+				}
+			}
+		}()
+	}
 	next := time.Now()
-	var inflight sync.WaitGroup
-	defer inflight.Wait()
 	for ctx.Err() == nil {
-		rate := f.cfg.rateAt(time.Since(begin)) * f.cfg.roomShare(rs.idx)
+		rate := f.cfg.rateAt(time.Since(begin)) * share
 		if rate <= 0 {
-			time.Sleep(100 * time.Millisecond)
+			sleepCtx(ctx, 100*time.Millisecond)
 			continue
 		}
 		next = next.Add(time.Duration(float64(time.Second) / rate))
 		if d := time.Until(next); d > 0 {
-			select {
-			case <-time.After(d):
-			case <-ctx.Done():
-				return
+			sleepCtx(ctx, d)
+			if ctx.Err() != nil {
+				break
 			}
-		} else if -d > 2*time.Second {
-			f.cnt.Add("sender_behind_ticks", 1)
-			next = time.Now()
 		}
-		n++
-		inflight.Add(1)
-		go func(n int64) { defer inflight.Done(); f.sendOne(ctx, rs, n) }(n)
+		select {
+		case queue <- next:
+		default:
+			f.cnt.Add("sends_dropped_backlog", 1)
+		}
+	}
+	wg.Wait()
+}
+
+// ---- audit ----
+
+// auditPass runs the incremental audit: REST-verify old acknowledgements, check
+// every connected socket applied (or was told to refetch) each old event, then
+// prune what is resolved. final audits everything.
+func (f *fleet) auditPass(ctx context.Context, final bool) {
+	cut := time.Now().Add(-auditSettle)
+	if final {
+		cut = time.Now().Add(time.Second)
+	}
+	f.verifyREST(ctx, cut, final)
+	f.auditHints(cut, final)
+}
+
+func (f *fleet) auditHints(cut time.Time, final bool) {
+	var down int64
+	for _, s := range f.socks {
+		s.mu.Lock()
+		if !s.live {
+			down++
+		}
+		s.mu.Unlock()
+	}
+	if down > 0 && !final {
+		f.cnt.Add("audit_passes_deferred_sockets_down", 1)
+		return // events stay until every socket is back, so nothing is judged blind
+	}
+	if final {
+		f.cnt.Add("sockets_not_live_at_end", down)
+	}
+	for _, r := range f.rooms {
+		type item struct {
+			seq int64
+			at  time.Time
+		}
+		r.mu.Lock()
+		var due []item
+		for seq, rec := range r.bound {
+			if rec.at.Before(cut) {
+				due = append(due, item{seq, rec.at})
+			}
+		}
+		r.mu.Unlock()
+		for _, it := range due {
+			for _, s := range f.socks {
+				s.mu.Lock()
+				switch {
+				case s.seen[r.id][it.seq] != 0:
+				case !s.live:
+					// reported by sockets_not_live_at_end; cannot be judged
+				case !s.refetchAt[r.id].IsZero() && it.at.Before(s.refetchAt[r.id]):
+					f.cnt.Add("excused_by_refetch_signal", 1) // REST verifies it exists
+				default:
+					f.cnt.Add("lost_acknowledged_events", 1)
+				}
+				s.mu.Unlock()
+			}
+			r.mu.Lock()
+			delete(r.bound, it.seq)
+			delete(r.early, it.seq)
+			r.mu.Unlock()
+			f.cnt.Add("events_audited", 1)
+		}
+	}
+	oldest := time.Now().Add(-seenRetain).UnixNano()
+	var dups int64
+	for _, s := range f.socks {
+		s.mu.Lock()
+		dups += s.dups
+		s.dups = 0
+		for _, m := range s.seen {
+			for seq, at := range m {
+				if at < oldest {
+					delete(m, seq)
+				}
+			}
+		}
+		s.mu.Unlock()
+	}
+	f.cnt.Add("duplicate_hints_received", dups)
+}
+
+type restMessage struct {
+	ID              string `json:"id"`
+	Sequence        int64  `json:"sequence"`
+	ClientMessageID string `json:"clientMessageId"`
+}
+
+// verifyREST pages each room's message list newest first until it covers the
+// oldest pending acknowledgement, then checks every pending ack exists and no
+// clientMessageId appears twice.
+func (f *fleet) verifyREST(ctx context.Context, cut time.Time, final bool) {
+	for _, r := range f.rooms {
+		r.mu.Lock()
+		pending := map[string]*ackRec{}
+		minSeq := int64(1 << 62)
+		for id, a := range r.acks {
+			if a.at.Before(cut) {
+				pending[id] = a
+				minSeq = min(minSeq, a.seq)
+			}
+		}
+		r.mu.Unlock()
+		if len(pending) == 0 {
+			continue
+		}
+		present := map[string]bool{}
+		clientCount := map[string]int{}
+		cursor, ok := "", true
+		for page := 0; page < 10000 && ok; page++ {
+			var out struct {
+				Messages []restMessage `json:"messages"`
+				Cursor   string        `json:"cursor"`
+				HasMore  bool          `json:"hasMore"`
+			}
+			path := f.cl.conv("/messages", r.id)
+			if cursor != "" {
+				path += "?cursor=" + cursor
+			}
+			rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			_, e := f.cl.Do(rctx, f.accts[0], "GET", path, nil, &out)
+			cancel()
+			if e != nil {
+				f.cnt.Add("rest_verify_errors", 1)
+				f.cnt.Add("rest_verify_error_"+classify(e), 1)
+				ok = false
+				break
+			}
+			lowest := int64(1 << 62)
+			for _, m := range out.Messages {
+				present[m.ID] = true
+				if m.ClientMessageID != "" {
+					clientCount[m.ClientMessageID]++
+				}
+				lowest = min(lowest, m.Sequence)
+			}
+			if !out.HasMore || out.Cursor == "" || lowest <= minSeq {
+				break
+			}
+			cursor = out.Cursor
+		}
+		if !ok {
+			continue // stays pending; the final pass reports unverified_acks
+		}
+		r.mu.Lock()
+		for id, a := range pending {
+			if present[id] {
+				f.cnt.Add("acks_verified_by_rest", 1)
+				if !a.hinted {
+					f.cnt.Add("ack_without_hint_confirmed_by_rest", 1)
+				}
+			} else {
+				f.cnt.Add("lost_acked_messages", 1)
+			}
+			if !a.hinted {
+				f.cnt.Add("ack_without_hint_in_5s", 1) // suspected loss; fails unless REST confirmed it above
+			}
+			delete(r.acks, id)
+			delete(r.byEvent, a.eventSeq)
+			delete(r.pending, a.eventSeq)
+		}
+		for cid, n := range clientCount {
+			if n > 1 && !r.dupFlag[cid] {
+				r.dupFlag[cid] = true
+				f.cnt.Add("duplicate_visible_effects", 1)
+			}
+		}
+		r.mu.Unlock()
+	}
+	if final {
+		var left int64
+		for _, r := range f.rooms {
+			r.mu.Lock()
+			left += int64(len(r.acks))
+			r.mu.Unlock()
+		}
+		f.cnt.Add("unverified_acks", left)
 	}
 }
 
@@ -472,7 +834,7 @@ type realtimeOptions struct {
 	chaosTag string
 }
 
-func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[string]any, error) {
+func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var wg sync.WaitGroup
@@ -486,7 +848,6 @@ func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[st
 			f.runSock(ctx, s)
 		}(s)
 	}
-	// Wait for the fleet to come up before the first send.
 	up := func() int {
 		n := 0
 		for _, s := range f.socks {
@@ -514,6 +875,20 @@ func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[st
 		sw.Add(1)
 		go func(rs *roomState) { defer sw.Done(); f.roomSender(runCtx, rs, begin) }(rs)
 	}
+	sw.Add(1)
+	go func() { // incremental audit keeps memory bounded on long soaks
+		defer sw.Done()
+		t := time.NewTicker(auditEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+				f.auditPass(runCtx, false)
+			}
+		}
+	}()
 	if opt.storm && f.cfg.ReconnectPct > 0 {
 		sw.Add(1)
 		go func() {
@@ -539,7 +914,8 @@ func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[st
 		if after <= 0 {
 			after = f.cfg.Duration / 3
 		}
-		sw.Add(1)
+		sw.Add(2)
+		go func() { defer sw.Done(); f.probeHealth(runCtx) }()
 		go func() {
 			defer sw.Done()
 			select {
@@ -548,11 +924,18 @@ func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[st
 				return
 			}
 			t := time.Now()
-			out, e := exec.Command(shellName(), shellFlag(), opt.chaosCmd).CombinedOutput()
-			f.cnt.Add(opt.chaosTag+"_command_ms", time.Since(t).Milliseconds())
+			e := exec.Command(shellName(), shellFlag(), opt.chaosCmd).Run() // output is never printed
+			end := time.Now()
+			f.cnt.Add(opt.chaosTag+"_command_ms", end.Sub(t).Milliseconds())
+			f.outage.mu.Lock()
+			if !f.outage.observed { // the health probe saw no outage: fall back to the command window
+				f.outage.start, f.outage.end = t, end
+				f.outageEndNs.Store(end.UnixNano())
+			}
+			f.outage.mu.Unlock()
 			if e != nil {
 				f.cnt.Add(opt.chaosTag+"_command_failed", 1)
-				fmt.Printf("chaos command failed: %v: %.200s\n", e, out)
+				fmt.Printf("chaos command failed: %v\n", e)
 			}
 		}()
 	}
@@ -560,56 +943,91 @@ func (f *fleet) runRealtime(parent context.Context, opt realtimeOptions) (map[st
 	go func() { defer sw.Done(); f.sampleGateway(runCtx) }()
 	sw.Wait()
 
-	// Drain: let in-flight hints and catch-ups finish, then audit.
 	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) && up() < len(f.socks) {
 		time.Sleep(250 * time.Millisecond)
 	}
 	time.Sleep(3 * time.Second)
-	f.audit()
-	cancel()
-	wg.Wait()
-	return map[string]any{"samples": f.samples}, nil
-}
-
-// audit counts acknowledged events no connected socket applied or refetched.
-func (f *fleet) audit() {
-	var lost, excused, down, dups, acked int64
-	for _, r := range f.rooms {
-		r.mu.Lock()
-		acked += int64(len(r.bound))
-		r.mu.Unlock()
-	}
-	for _, s := range f.socks {
-		s.mu.Lock()
-		if !s.live {
-			down++
-		}
-		dups += s.dups
-		for _, r := range f.rooms {
-			r.mu.Lock()
-			for seq := range r.bound {
-				if s.seen[r.id][seq] {
-					continue
-				}
-				if s.refetchEver[r.id] {
-					excused++
-				} else {
-					lost++
-				}
-			}
-			r.mu.Unlock()
-		}
-		s.mu.Unlock()
-	}
-	f.cnt.Add("acked_events", acked)
-	f.cnt.Add("lost_acknowledged_events", lost)
-	f.cnt.Add("missing_but_refetch_signalled", excused)
-	f.cnt.Add("sockets_not_live_at_end", down)
-	f.cnt.Add("duplicate_hints_received", dups)
+	f.auditPass(ctx, true)
+	f.finishRecovery(opt.chaosCmd != "")
 	var m runtime.MemStats
 	runtime.ReadMemStats(&m)
 	f.cnt.Max("harness_heap_mib", int64(m.HeapAlloc>>20))
+	cancel()
+	wg.Wait()
+	return nil
+}
+
+// probeHealth watches /api/health: the first failure starts the outage and the
+// next success after it ends it (the target is reachable again).
+func (f *fleet) probeHealth(ctx context.Context) {
+	hc := &http.Client{Timeout: time.Second}
+	var down bool
+	for ctx.Err() == nil {
+		res, e := hc.Get(f.cl.Base + "/api/health")
+		ok := e == nil && res.StatusCode == 200
+		if res != nil {
+			res.Body.Close()
+		}
+		now := time.Now()
+		f.outage.mu.Lock()
+		switch {
+		case !ok && !down:
+			down = true
+			f.outage.start, f.outage.end, f.outage.observed = now, time.Time{}, true
+			f.outageEndNs.Store(0)
+		case ok && down:
+			down = false
+			f.outage.end = now
+			f.outageEndNs.Store(now.UnixNano())
+		}
+		f.outage.mu.Unlock()
+		sleepCtx(ctx, 100*time.Millisecond)
+	}
+}
+
+// finishRecovery turns catch-up events into the two recovery metrics: from the
+// disconnect and from the end of the outage (target reachable again).
+func (f *fleet) finishRecovery(chaos bool) {
+	if !chaos {
+		return
+	}
+	f.outage.mu.Lock()
+	start, end, observed := f.outage.start, f.outage.end, f.outage.observed
+	f.outage.mu.Unlock()
+	f.rec["recovery_from_disconnect"] = f.rec["reconnect_catchup"]
+	delete(f.rec, "reconnect_catchup")
+	rec := NewRecorder()
+	f.rec["recovery"] = rec
+	if end.IsZero() {
+		f.cnt.Add("outage_end_not_seen", 1)
+		return
+	}
+	if observed {
+		f.cnt.Add("outage_observed_by_health_probe", 1)
+	}
+	f.cnt.Add("outage_ms", end.Sub(start).Milliseconds())
+	f.catchMu.Lock()
+	defer f.catchMu.Unlock()
+	reconnected := 0
+	for _, c := range f.catchups {
+		if c.at.Before(start) {
+			continue
+		}
+		reconnected++
+		rec.Observe(max(0, c.at.Sub(end)))
+	}
+	// Sockets that never dropped (a paused or stalled server does not close
+	// them) recover when their first hint after the outage arrives.
+	f.cnt.Add("sockets_reconnected_in_outage", int64(reconnected))
+	for _, s := range f.socks {
+		s.mu.Lock()
+		after, reconnectedSock := s.afterEnd, s.reconnects > 0
+		s.mu.Unlock()
+		if !after.IsZero() && !reconnectedSock {
+			rec.Observe(max(0, after.Sub(end)))
+		}
+	}
 }
 
 // sampleGateway records /api/platform/realtime-gateway for platform admins;
@@ -628,6 +1046,9 @@ func (f *fleet) sampleGateway(ctx context.Context) {
 		out["at"] = time.Now().UTC().Format(time.RFC3339)
 		f.sampleMu.Lock()
 		f.samples = append(f.samples, out)
+		if len(f.samples) > 2000 { // bounded for the soak: keep the newest
+			f.samples = f.samples[len(f.samples)-2000:]
+		}
 		f.sampleMu.Unlock()
 		return true
 	}

@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -215,22 +218,28 @@ func collectStrings(v any, key string, out map[string]bool) {
 	}
 }
 
-// classify maps an error to a short stable cause label.
+// classify maps an error to a short stable cause label using typed checks.
 func classify(e error) string {
 	if e == nil {
 		return ""
 	}
-	if se, ok := e.(*apiStatusError); ok {
+	var se *apiStatusError
+	if errors.As(e, &se) {
 		if se.Code != "" {
 			return fmt.Sprintf("http_%d_%s", se.Status, se.Code)
 		}
 		return fmt.Sprintf("http_%d", se.Status)
 	}
-	if ctxErr := context.DeadlineExceeded; e == ctxErr || strings.Contains(e.Error(), "deadline exceeded") || strings.Contains(e.Error(), "Timeout") {
+	var ne net.Error
+	switch {
+	case errors.Is(e, context.DeadlineExceeded) || (errors.As(e, &ne) && ne.Timeout()):
 		return "timeout"
-	}
-	if strings.Contains(e.Error(), "refused") || strings.Contains(e.Error(), "reset") || strings.Contains(e.Error(), "EOF") {
+	case errors.Is(e, context.Canceled):
+		return "canceled"
+	case errors.Is(e, syscall.ECONNREFUSED), errors.Is(e, syscall.ECONNRESET), errors.Is(e, io.EOF), errors.Is(e, io.ErrUnexpectedEOF):
 		return "connection"
+	case errors.As(e, &ne):
+		return "network"
 	}
 	return "other"
 }

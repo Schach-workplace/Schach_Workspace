@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
@@ -51,7 +50,7 @@ func skipped(name, reason string) ScenarioResult {
 func verdict(r *ScenarioResult, zero ...string) {
 	r.Status = "pass"
 	for _, s := range r.SLOs {
-		if !s.Met {
+		if !s.Met && !s.Informational {
 			r.Status = "fail"
 		}
 	}
@@ -108,21 +107,26 @@ func runFanout(ctx context.Context, e *Env, storm bool, name string) ScenarioRes
 		return ScenarioResult{Name: name, Status: "error", Reason: err.Error()}
 	}
 	f := newFleet(e.Cfg, e.Cl, e.Accts, rooms)
-	if _, err := f.runRealtime(ctx, realtimeOptions{storm: storm}); err != nil {
+	if err := f.runRealtime(ctx, realtimeOptions{storm: storm}); err != nil {
 		return ScenarioResult{Name: name, Status: "error", Reason: err.Error()}
 	}
-	slos := []string{"send_commit", "visibility"}
+	slos := []string{"send_commit", "visibility", "send_queue_wait"}
 	if storm {
 		slos = append(slos, "reconnect_catchup")
 	}
 	r := fleetResult(name, f, started, slos, nil)
-	r.Notes = append(r.Notes, "visibility is POST start to the hint frame on one machine clock; browser render time is not included.")
+	r.Notes = append(r.Notes, "Open loop: sends are scheduled at the configured rate and every latency is measured from the scheduled instant, so server stalls are not hidden. send_commit includes the queue wait; send_service is the bare POST round trip; send_queue_wait is checked against a harness-validity limit.",
+		"visibility is the scheduled send instant to the hint frame on one machine clock; browser render time is not included.",
+		"Loss audit: every acknowledged send is verified against the REST message list (lost_acked_messages, unverified_acks, duplicate_visible_effects); hints are checked per socket (lost_acknowledged_events). An ack with no hint in 5 s is a suspected loss and fails the run unless REST confirms the message.")
 	if storm {
 		r.Notes = append(r.Notes, "reconnect_catchup applies at 100 missed events; see counters.max_missed_events_per_reconnect for what was actually missed.")
 	}
-	verdict(&r, "lost_acknowledged_events", "duplicate_visible_effects", "sockets_failed_to_connect")
+	verdict(&r, zeroCounters...)
 	return r
 }
+
+// zeroCounters must all be 0 for a realtime scenario to pass.
+var zeroCounters = []string{"lost_acknowledged_events", "lost_acked_messages", "unverified_acks", "duplicate_visible_effects", "sockets_failed_to_connect", "sends_dropped_backlog"}
 
 func runChaos(ctx context.Context, e *Env, name, cmd, tag, envName string) ScenarioResult {
 	if cmd == "" {
@@ -134,19 +138,41 @@ func runChaos(ctx context.Context, e *Env, name, cmd, tag, envName string) Scena
 		return ScenarioResult{Name: name, Status: "error", Reason: err.Error()}
 	}
 	f := newFleet(e.Cfg, e.Cl, e.Accts, rooms)
-	if _, err := f.runRealtime(ctx, realtimeOptions{chaosCmd: cmd, chaosTag: tag}); err != nil {
+	if err := f.runRealtime(ctx, realtimeOptions{chaosCmd: cmd, chaosTag: tag}); err != nil {
 		return ScenarioResult{Name: name, Status: "error", Reason: err.Error()}
 	}
-	// Recovery is the same catch-up measurement, taken from the disconnect.
-	f.rec["recovery"] = f.rec["reconnect_catchup"]
-	delete(f.rec, "reconnect_catchup")
 	r := fleetResult(name, f, started, []string{"recovery"}, nil)
-	r.Notes = append(r.Notes, "chaos command is operator supplied; outage length is the command's own (recorded in counters as *_command_ms). The 10 s recovery target assumes a 5 s outage.")
-	verdict(&r, "lost_acknowledged_events", "duplicate_visible_effects")
+	annotateRecovery(&r)
+	r.Notes = append(r.Notes, "The send_queue_wait harness-validity limit is not applied here: during an outage the server is down by design, so queued sends wait.")
+	r.Notes = append(r.Notes, "Recovery is measured from the end of the outage (the health probe sees the target reachable again; if it never saw an outage, the chaos command window is used) and also from each socket's disconnect (recovery_from_disconnect). The command is operator supplied and its output is not printed.")
+	verdict(&r, zeroCounters...)
 	return r
 }
 
+// annotateRecovery checks the observed outage against the 5 s the recovery
+// target assumes: outside 4-6 s the target is reported but informational.
+func annotateRecovery(r *ScenarioResult) {
+	for i := range r.SLOs {
+		if r.SLOs[i].Metric != "recovery" {
+			continue
+		}
+		ms := r.Counters["outage_ms"]
+		switch {
+		case r.Counters["outage_end_not_seen"] > 0:
+			r.SLOs[i].Informational, r.SLOs[i].Why = true, "the end of the outage was not observed"
+		case ms < 4000 || ms > 6000:
+			r.SLOs[i].Informational, r.SLOs[i].Why = true, fmt.Sprintf("outage lasted %.1f s; the target assumes 5 s", float64(ms)/1000)
+		}
+		if r.SLOs[i].Informational {
+			r.Notes = append(r.Notes, "recovery target is informational here: "+r.SLOs[i].Why)
+		}
+	}
+}
+
 // ---- closed-loop workers ----
+// Search, notifications and upload use closed-loop workers (a new request when
+// the last one finishes). Their latency is therefore best case under load and
+// their rate falls when the server slows; each scenario says so in its notes.
 
 func runWorkers(ctx context.Context, n int, d time.Duration, fn func(ctx context.Context, worker, iter int)) {
 	cctx, cancel := context.WithTimeout(ctx, d)
@@ -215,8 +241,9 @@ func runSearch(ctx context.Context, e *Env) ScenarioResult {
 	r.SLOs = []SLOResult{Evaluate(slo, r.Metrics["search"])}
 	if e.Cfg.CorpusMsgs < 1_000_000 {
 		r.Notes = append(r.Notes, fmt.Sprintf("corpus is %d messages, not the 1M the target is defined at: the search SLO is informational here (set LOADTEST_CORPUS_MESSAGES after loading a 1M corpus).", e.Cfg.CorpusMsgs))
-		r.SLOs[0].Condition += " [NOT MET AT TARGET CORPUS: informational]"
+		r.SLOs[0].Informational, r.SLOs[0].Why = true, "corpus is below the 1M messages the target is defined at"
 	}
+	r.Notes = append(r.Notes, "Closed loop: workers send the next query when the last returns, so offered load adapts to server speed.")
 	verdict(&r)
 	return r
 }
@@ -243,6 +270,7 @@ func runNotifications(ctx context.Context, e *Env) ScenarioResult {
 		if err != nil {
 			return
 		}
+		wait := 100 * time.Millisecond // poll backoff 100 ms growing to 500 ms keeps the poll load off the figure
 		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline) && ctx.Err() == nil; {
 			var out any
 			q := time.Now()
@@ -258,7 +286,9 @@ func runNotifications(ctx context.Context, e *Env) ScenarioResult {
 				fan.Observe(time.Since(t))
 				return
 			}
-			time.Sleep(50 * time.Millisecond)
+			cnt.Add("inbox_polls", 1)
+			sleepCtx(ctx, wait)
+			wait = min(wait*3/2, 500*time.Millisecond)
 		}
 		if ctx.Err() == nil {
 			fan.Fail("not_in_inbox_10s")
@@ -269,7 +299,7 @@ func runNotifications(ctx context.Context, e *Env) ScenarioResult {
 		Metrics: map[string]Summary{"notification_fanout": fan.Summarize(), "mention_send": send.Summarize(), "inbox_read": inbox.Summarize()},
 		Config:  map[string]any{"workers": e.Cfg.Workers}}
 	r.SLOs = []SLOResult{Evaluate(Targets["notification_fanout"], r.Metrics["notification_fanout"])}
-	r.Notes = append(r.Notes, "fan-out is the time from the send call start until the mention appears in the recipient's inbox, polled every 50 ms (poll granularity adds up to 50 ms). Push-provider delay is out of scope (recorded separately in the lab).")
+	r.Notes = append(r.Notes, "fan-out is the time from the send call start until the mention appears in the recipient's inbox, polled with a 100 ms to 500 ms backoff (the poll interval adds up to 500 ms of measurement granularity at the tail, so the figure is an upper bound). Closed loop: each worker sends its next mention after the last was seen, so the load adapts to server speed. Each poll is a 100-row inbox query; counters.inbox_polls shows the poll load. Push-provider delay is out of scope (recorded separately in the lab).")
 	verdict(&r, "lost_notifications")
 	return r
 }
@@ -366,6 +396,7 @@ func runUpload(ctx context.Context, e *Env) ScenarioResult {
 	if b := r.Counters["bytes_uploaded"]; r.DurationSec > 0 {
 		r.Counters["throughput_kib_per_s"] = int64(float64(b) / 1024 / r.DurationSec)
 	}
+	r.Notes = append(r.Notes, "Closed loop: workers upload back to back, so offered load adapts to server speed.")
 	r.Notes = append(r.Notes, "The plan sets no numeric upload target: these figures are a baseline only. Throughput is bytes accepted by part PUTs over scenario wall time.")
 	if r.Counters["complete_blocked_scanner_unconfigured"] > 0 {
 		r.Notes = append(r.Notes, "complete step blocked: no ClamAV scanner is configured on this server (CLAMAV_ADDRESS), so media stays quarantined. Reserve and part PUT were measured; complete and the scan were not (Pending lab).")
@@ -391,6 +422,3 @@ func stubScenario(name string) ScenarioResult {
 	}
 	return skipped(name, "unknown")
 }
-
-// Probe ensures an optional command exists before a chaos run.
-func commandExists(name string) bool { _, e := exec.LookPath(name); return e == nil }

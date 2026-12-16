@@ -4,7 +4,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -68,13 +67,6 @@ func splitList(s string) []string {
 		}
 	}
 	return out
-}
-
-func envDefault(name, fallback string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return fallback
 }
 
 // parseConfig reads flags then the environment. args excludes the program name.

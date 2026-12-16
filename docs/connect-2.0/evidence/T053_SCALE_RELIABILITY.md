@@ -22,22 +22,35 @@ Send commit p95 <= 300 ms and p99 <= 1 s; online visibility p95 <= 1 s and p99 <
 
 | Test | Result |
 |---|---|
-| `go vet ./cmd/loadtest` and `go test -count=1 ./cmd/loadtest` in `golang:1.26` (percentiles, summaries, SLO evaluation and pinned targets, tier and credential parsing, burst and hot-room shares, report secrecy and smoke banner, JSON walking and error classification) | pass |
+| `go vet ./cmd/loadtest` and `go test -count=1 -race ./cmd/loadtest` in `golang:1.26` | pass |
+| Harness logic covered: percentiles and the bounded histogram, `Evaluate` including `MaxErrorRate`, pinned targets, tier and credential parsing, report secrecy and the smoke banner, hint binding from the scheduled instant (ack before hint and hint before ack), the incremental audit (loss, refetch excuse only for events before the refetch, deferral while a socket is down, pruning), REST verification (lost ack, hint-less ack, duplicate `clientMessageId`, REST error), `afterSubscribed`, recovery from the end of the outage, the outage-length check, and `verdict` | pass |
 | Full Go suite | not run: no platform code changed |
+
+## Fix round 1: what changed and why the earlier smoke numbers were withdrawn
+
+The first smoke run claimed "0 lost" from a check that could not see an acknowledged send whose hint never arrived, excused any event after a socket's first `refetch_required` forever, and measured latency closed loop from the real send start. Those results were removed. The harness now:
+
+- verifies every acknowledgement against the REST message list, counts an ack with no hint as a suspected loss that fails unless REST confirms it, and judges duplicates on the REST list;
+- excuses a missing hint only if a `refetch_required` came after the event, and REST verifies the excused messages;
+- is open loop: latency runs from the scheduled send instant, queue wait is its own metric with a limit (p95 100 ms), and the backlog is bounded (drops fail the run);
+- sends in parallel inside a room after one calibration send (the first version serialized sends per room, which capped a hot room at one send per round trip and showed up as huge queue waits once the loop was open);
+- audits and prunes incrementally and uses a histogram recorder past 100,000 samples, so an 8 h soak has bounded memory;
+- reports recovery from the end of the outage as well as from the disconnect, and marks the recovery target informational when the observed outage is outside 4 to 6 s;
+- marks search informational below a 1M corpus, so it no longer fails a scenario.
 
 ## Local smoke run (NOT evidence of the targets)
 
-Setup: a `postgres:18` container and the server (built from this branch, `--demo`, migrated with `cmd/migrate`) in Docker on a private network; the harness in a third container; all removed afterwards. Tier `smoke`: 30 sockets, 4 rooms, 5 msg/s with a 12 msg/s burst, 60 s per scenario, 6 workers, 2 MiB uploads. The machine was shared with many other agents, so timings vary between runs. Raw files are in `docs/connect-2.0/evidence/T053_smoke/`.
+Setup: a `postgres:18` container and the server (built from this branch, `--demo`, migrated with `cmd/migrate`) in Docker on a private network, the harness in a third container, all removed afterwards. Tier `smoke`: 30 sockets, 4 rooms, 5 msg/s with a 12 msg/s burst, 45 s per realtime scenario. The machine was shared with many other agents. Raw files are in `docs/connect-2.0/evidence/T053_smoke/`.
 
 | Scenario | Result | Notes |
 |---|---|---|
-| fanout (first run, `full/`) | fail, noisy | Socket connect p50 was 12.7 s, so the machine or server was stalled; send p95 1.26 s, visibility p95 2.66 s. 0 lost |
-| fanout (rerun, `fanout_rerun/`) | send commit p95 319 ms (just over 300), p99 945 ms; visibility p95 434 ms, p99 1.68 s | 0 lost, 0 duplicate effects. Target-comparable numbers need the lab |
-| reconnect | pass | 18 resumes, 9 missed events replayed (max 4 per reconnect, far below the 100 the target is defined at); catch-up p95 197 ms; 0 lost; the run before it gave the same picture |
-| search | p95 603 ms, p99 1.7 s | Informational: the corpus was about 50 messages, not 1M |
-| notifications | fail | Mention to inbox p50 1.2 s, p95 2.3 s against 1 s. Consistent across two runs, so it looks real: inbox rows arrive through the outbox worker. Worth checking in the lab |
-| upload | pass for reserve and parts | Part PUT p95 257 ms, about 27 MiB/s. `complete` is blocked (no ClamAV scanner here, 503), so complete and scanning were not measured. The per-user media quota filled (counted, not an error) |
-| chaos_gateway (`chaos_gateway_host_restart/`) | 0 lost, 0 duplicates, recovery p95 35 s | The configured chaos command was a placeholder that failed. The restart was a `docker restart` run by hand from the host, and the single node took about 33 s to come back, so this is not a 5 s outage and does not compare with the 10 s target |
+| fanout (`rt/`) | pass | 258 acks, all 258 verified by REST; send commit p95 199 ms, p99 268 ms; visibility p95 253 ms, p99 476 ms; queue wait p95 10 ms; 0 lost, 0 duplicates. 4 mid-run REST verifications timed out and were retried (counted, not hidden) |
+| reconnect (`rt/`) | pass | 12 resumes, catch-up p95 64 ms; but 0 events were missed during any of them, far below the 100 the target is defined at, so this does not exercise the target; 0 lost |
+| search (`misc/`) | informational | p95 201 ms on about 50 messages, not 1M |
+| upload (`misc/`) | reserve and parts only | Part PUT p95 871 ms, about 12 MiB/s on a loaded machine. `complete` is blocked (no ClamAV scanner here, 503), so complete and scanning were not measured |
+| notifications, 6 workers (`notif6/`) | fail | fan-out p50 1.5 s, p95 5.3 s while the machine was heavily loaded |
+| notifications, 2 workers (`notif2/`) | fail | fan-out p50 1.14 s, p95 1.42 s against 1 s. Polling load matters: with 6 closed-loop workers p95 was 5.3 s, with 2 it was 1.4 s (and the earlier 50 ms polling run gave 2.3 s), so the old 2.3 s figure was partly polling load. A median above 1 s even with light polling looks like the outbox worker cadence; check it in the lab |
+| chaos_gateway (`chaos/`) | pass | `docker pause` for about 5 s run from the host; the health probe measured a 5.3 s outage. Connections stayed open, so recovery is each socket's first hint after the outage: p95 136 ms, 30 of 30 sockets. During the pause, visibility p95 was 3.5 s and send commit p95 3.4 s, which is the stall made visible. 0 lost, 0 duplicates. A paused process is not a restart: a real gateway restart (disconnects, replay) is Pending lab |
 | chaos_db | not run | needs a command; the hook exists |
 | call_join, meeting_fanout | skipped | requires T028/T036 |
 
@@ -53,6 +66,6 @@ Setup: a `postgres:18` container and the server (built from this branch, `--demo
 
 ## Concerns
 
-- Visibility is POST start to the hint frame, not to a rendered message, and sends within a room are serialized so each can be matched to its hint.
-- The notification fan-out figure is poll-based (50 ms) and measures inbox availability, not push delivery.
+- Visibility is the scheduled send instant to the hint frame, not to a rendered message. Hint matching assumes a constant offset between message sequence and event sequence in a room (calibrated by the first send); if other events were written to a room during a run, the affected acks show as suspected losses and need REST confirmation.
+- The notification fan-out figure is poll-based (100 to 500 ms backoff) and measures inbox availability, not push delivery. Search, notifications and upload are closed loop.
 - The harness measures a single process on one machine; at 2,000 sockets run it on its own host.

@@ -1,0 +1,83 @@
+{
+  "started": "2026-12-16T19:33:11.28276702Z",
+  "finished": "2026-12-16T19:33:41.347309634Z",
+  "environmentClass": "local-smoke",
+  "tier": "smoke",
+  "targetHost": "c2t053-app:8080",
+  "runId": "f340cd51",
+  "harnessGo": "go1.26.12",
+  "harnessCPUs": 22,
+  "overall": "fail",
+  "scenarios": [
+    {
+      "name": "notifications",
+      "status": "fail",
+      "config": {
+        "workers": 6
+      },
+      "durationSec": 30.060584716,
+      "metrics": {
+        "inbox_read": {
+          "count": 391,
+          "errors": 1,
+          "errorRate": 0.002551020408163265,
+          "minMs": 27.73,
+          "meanMs": 239.13,
+          "p50Ms": 101.43,
+          "p95Ms": 417.58,
+          "p99Ms": 4495.76,
+          "maxMs": 14495.81,
+          "errorCauses": {
+            "timeout": 1
+          }
+        },
+        "mention_send": {
+          "count": 86,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 32.44,
+          "meanMs": 267.07,
+          "p50Ms": 162.66,
+          "p95Ms": 773.24,
+          "p99Ms": 4598.68,
+          "maxMs": 4598.68
+        },
+        "notification_fanout": {
+          "count": 82,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 537.35,
+          "meanMs": 2129.93,
+          "p50Ms": 1493.82,
+          "p95Ms": 5330.05,
+          "p99Ms": 15535.14,
+          "maxMs": 15535.14
+        }
+      },
+      "slos": [
+        {
+          "name": "Worker commit to fan-out",
+          "metric": "notification_fanout",
+          "p95MaxMs": 1000,
+          "maxErrorRate": 0,
+          "source": "04_DELIVERY_AND_GATES.md",
+          "condition": "committed mention to recipient inbox row",
+          "measuredP95Ms": 5330.05,
+          "measuredP99Ms": 15535.14,
+          "measuredErrorRate": 0,
+          "samples": 82,
+          "met": false,
+          "failures": [
+            "p95 above target"
+          ]
+        }
+      ],
+      "counters": {
+        "inbox_polls": 309
+      },
+      "notes": [
+        "fan-out is the time from the send call start until the mention appears in the recipient's inbox, polled with a 100 ms to 500 ms backoff (the poll interval adds up to 500 ms of measurement granularity at the tail, so the figure is an upper bound). Closed loop: each worker sends its next mention after the last was seen, so the load adapts to server speed. Each poll is a 100-row inbox query; counters.inbox_polls shows the poll load. Push-provider delay is out of scope (recorded separately in the lab)."
+      ]
+    }
+  ]
+}

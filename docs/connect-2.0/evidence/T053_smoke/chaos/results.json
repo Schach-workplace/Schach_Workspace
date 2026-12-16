@@ -1,17 +1,17 @@
 {
-  "started": "2026-12-16T19:01:37.8886746Z",
-  "finished": "2026-12-16T19:02:42.313974196Z",
+  "started": "2026-12-16T19:50:52.3525008Z",
+  "finished": "2026-12-16T19:51:56.526816596Z",
   "environmentClass": "local-smoke",
   "tier": "smoke",
   "targetHost": "c2t053-app:8080",
-  "runId": "75f815c4",
+  "runId": "c663af67",
   "harnessGo": "go1.26.12",
   "harnessCPUs": 22,
-  "overall": "fail",
+  "overall": "pass",
   "scenarios": [
     {
-      "name": "fanout",
-      "status": "fail",
+      "name": "chaos_gateway",
+      "status": "pass",
       "config": {
         "burstRate": 12,
         "burstSeconds": 5,
@@ -23,90 +23,108 @@
         "rooms": 4,
         "sockets": 30
       },
-      "durationSec": 64.39276274,
+      "durationSec": 64.167222106,
       "metrics": {
-        "send_commit": {
-          "count": 306,
+        "recovery": {
+          "count": 30,
           "errors": 0,
           "errorRate": 0,
-          "minMs": 24.4,
-          "meanMs": 155.19,
-          "p50Ms": 95.28,
-          "p95Ms": 318.82,
-          "p99Ms": 945.37,
-          "maxMs": 6421.98
+          "minMs": 134.4,
+          "meanMs": 135.02,
+          "p50Ms": 134.62,
+          "p95Ms": 136.32,
+          "p99Ms": 136.32,
+          "maxMs": 136.32
+        },
+        "send_commit": {
+          "count": 332,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 16.59,
+          "meanMs": 422.97,
+          "p50Ms": 44.63,
+          "p95Ms": 3437.53,
+          "p99Ms": 6346.16,
+          "maxMs": 6350.78
+        },
+        "send_queue_wait": {
+          "count": 332,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 0.08,
+          "meanMs": 45.68,
+          "p50Ms": 0.84,
+          "p95Ms": 13.12,
+          "p99Ms": 1837.54,
+          "maxMs": 2889.65
+        },
+        "send_service": {
+          "count": 332,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 16.14,
+          "meanMs": 377.27,
+          "p50Ms": 43.52,
+          "p95Ms": 3437.1,
+          "p99Ms": 6345.04,
+          "maxMs": 6346.38
         },
         "visibility": {
-          "count": 9180,
+          "count": 9960,
           "errors": 0,
           "errorRate": 0,
-          "minMs": 32.63,
-          "meanMs": 195.44,
-          "p50Ms": 118.98,
-          "p95Ms": 433.66,
-          "p99Ms": 1675.41,
-          "maxMs": 7122.59
+          "minMs": 23.83,
+          "meanMs": 444.61,
+          "p50Ms": 61.62,
+          "p95Ms": 3505.85,
+          "p99Ms": 6369.06,
+          "maxMs": 6577.41
         },
         "ws_connect": {
           "count": 30,
           "errors": 0,
           "errorRate": 0,
-          "minMs": 53.22,
-          "meanMs": 319.11,
-          "p50Ms": 303.54,
-          "p95Ms": 436.08,
-          "p99Ms": 449.05,
-          "maxMs": 449.05
+          "minMs": 109.5,
+          "meanMs": 201.28,
+          "p50Ms": 181.36,
+          "p95Ms": 293.81,
+          "p99Ms": 297.84,
+          "maxMs": 297.84
         }
       },
       "slos": [
         {
-          "name": "Send commit",
-          "metric": "send_commit",
-          "p95MaxMs": 300,
-          "p99MaxMs": 1000,
+          "name": "Recovery after outage",
+          "metric": "recovery",
+          "p95MaxMs": 10000,
           "maxErrorRate": 0,
           "source": "04_DELIVERY_AND_GATES.md",
-          "condition": "pilot load: 150 sockets, 10 msg/s, 10 rooms",
-          "measuredP95Ms": 318.82,
-          "measuredP99Ms": 945.37,
+          "condition": "measured from the end of a 5 s outage (target reachable again), provider healthy",
+          "measuredP95Ms": 136.32,
+          "measuredP99Ms": 136.32,
           "measuredErrorRate": 0,
-          "samples": 306,
-          "met": false,
-          "failures": [
-            "p95 above target"
-          ]
-        },
-        {
-          "name": "Online message visibility",
-          "metric": "visibility",
-          "p95MaxMs": 1000,
-          "p99MaxMs": 3000,
-          "maxErrorRate": 0,
-          "source": "04_DELIVERY_AND_GATES.md",
-          "condition": "commit to authorized recipient; here: POST start to hint frame on one clock (render time excluded)",
-          "measuredP95Ms": 433.66,
-          "measuredP99Ms": 1675.41,
-          "measuredErrorRate": 0,
-          "samples": 9180,
+          "samples": 30,
           "met": true
         }
       ],
       "counters": {
-        "acked_events": 306,
+        "acks_verified_by_rest": 332,
         "duplicate_hints_received": 0,
-        "harness_heap_mib": 1,
-        "idempotent_retries": 11,
-        "lost_acknowledged_events": 0,
-        "messages_acknowledged": 306,
-        "missing_but_refetch_signalled": 0,
-        "sender_behind_ticks": 4,
+        "events_audited": 332,
+        "gateway_restart_command_ms": 6048,
+        "harness_heap_mib": 2,
+        "idempotent_retries": 23,
+        "messages_acknowledged": 332,
+        "outage_ms": 5341,
+        "outage_observed_by_health_probe": 1,
         "sockets_connected_at_start": 30,
-        "sockets_not_live_at_end": 0
+        "sockets_not_live_at_end": 0,
+        "sockets_reconnected_in_outage": 0,
+        "unverified_acks": 0
       },
       "gatewaySamples": [
         {
-          "at": "2026-12-16T19:01:39Z",
+          "at": "2026-12-16T19:50:53Z",
           "broker": "inprocess",
           "brokerBestEffortErrors": 0,
           "brokerBestEffortPublished": 0,
@@ -123,20 +141,20 @@
           "brokerRepromotions": 0,
           "connections": 30,
           "disabled": false,
-          "dispatchPasses": 54,
+          "dispatchPasses": 2075,
           "draining": false,
           "ephemeralDropped": 0,
           "hintsDropped": 0,
-          "hintsQueued": 150,
+          "hintsQueued": 35408,
           "overflows": 0,
           "presenceFrames": 0,
           "presenceThrottled": 0,
           "presenceWatched": 0,
-          "queueDepthMax": 1,
+          "queueDepthMax": 8,
           "queueLimit": 256,
           "revocations": 0,
           "slowDisconnects": 0,
-          "subscriptions": 1290,
+          "subscriptions": 840,
           "typingAccepted": 0,
           "typingDenied": 0,
           "typingQueued": 0,
@@ -144,7 +162,7 @@
           "typingThrottled": 0
         },
         {
-          "at": "2026-12-16T19:02:09Z",
+          "at": "2026-12-16T19:51:23Z",
           "broker": "inprocess",
           "brokerBestEffortErrors": 0,
           "brokerBestEffortPublished": 0,
@@ -161,20 +179,20 @@
           "brokerRepromotions": 0,
           "connections": 30,
           "disabled": false,
-          "dispatchPasses": 315,
+          "dispatchPasses": 2327,
           "draining": false,
           "ephemeralDropped": 0,
           "hintsDropped": 0,
-          "hintsQueued": 4530,
+          "hintsQueued": 39788,
           "overflows": 0,
           "presenceFrames": 0,
           "presenceThrottled": 0,
           "presenceWatched": 0,
-          "queueDepthMax": 3,
+          "queueDepthMax": 8,
           "queueLimit": 256,
           "revocations": 0,
           "slowDisconnects": 0,
-          "subscriptions": 1290,
+          "subscriptions": 840,
           "typingAccepted": 0,
           "typingDenied": 0,
           "typingQueued": 0,
@@ -183,7 +201,8 @@
         }
       ],
       "notes": [
-        "visibility is POST start to the hint frame on one machine clock; browser render time is not included."
+        "The send_queue_wait harness-validity limit is not applied here: during an outage the server is down by design, so queued sends wait.",
+        "Recovery is measured from the end of the outage (the health probe sees the target reachable again; if it never saw an outage, the chaos command window is used) and also from each socket's disconnect (recovery_from_disconnect). The command is operator supplied and its output is not printed."
       ]
     }
   ]
