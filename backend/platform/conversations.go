@@ -542,6 +542,7 @@ func (s *Server) communicationRoutes() {
 	s.dailyCommunicationRoutes()
 	s.receiptRoutes()
 	s.messageFormatRoutes()
+	s.presenceRoutes()
 	s.communicationControlRoutes()
 	s.mediaRoutes()
 	s.deviceRoutes()

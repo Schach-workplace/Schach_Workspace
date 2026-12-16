@@ -1,4 +1,4 @@
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { RealtimeConnection, type RealtimeSocket } from "../../shared/communication/realtime";
 import { client } from "./client";
 
@@ -41,6 +41,19 @@ interface Shared {
   connection: RealtimeConnection;
   refs: number;
   idle?: ReturnType<typeof setTimeout>;
+  stopAppState: () => void;
+}
+
+/**
+ * T025: the device's presence follows the app state: active in the
+ * foreground, background otherwise (inactive or backgrounded). The server
+ * shows the person online if any of their devices is active.
+ */
+function followAppState(connection: RealtimeConnection): () => void {
+  const report = (state: string) => connection.setPresence({ activity: state === "active" ? "active" : "background" });
+  report(AppState.currentState ?? "active");
+  const subscription = AppState.addEventListener("change", report);
+  return () => subscription.remove();
 }
 
 const shared = new Map<string, Shared>();
@@ -61,19 +74,17 @@ export function acquireRealtime(company: string): RealtimeLease | null {
   if (!entry || entry.connection.ended) {
     const url = realtimeURL(company);
     const token = client.token;
-    entry = {
-      connection: new RealtimeConnection({
-        open: () =>
-          Platform.OS === "web"
-            ? (new WebSocket(url) as unknown as RealtimeSocket)
-            : new (WebSocket as unknown as HeaderSocket)(url, undefined, {
-                headers: { Authorization: "Bearer " + token },
-              }),
-        inbox: true,
-        probe: () => probeRealtime(company, token),
-      }),
-      refs: 0,
-    };
+    const connection = new RealtimeConnection({
+      open: () =>
+        Platform.OS === "web"
+          ? (new WebSocket(url) as unknown as RealtimeSocket)
+          : new (WebSocket as unknown as HeaderSocket)(url, undefined, {
+              headers: { Authorization: "Bearer " + token },
+            }),
+      inbox: true,
+      probe: () => probeRealtime(company, token),
+    });
+    entry = { connection, refs: 0, stopAppState: followAppState(connection) };
     shared.set(key, entry);
   }
   const current = entry;
@@ -90,6 +101,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
       if (current.refs > 0) return;
       current.idle = setTimeout(() => {
         if (current.refs > 0) return;
+        current.stopAppState();
         current.connection.close();
         if (shared.get(key) === current) shared.delete(key);
       }, IDLE_CLOSE_MS);
@@ -101,6 +113,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
 export function resetRealtime() {
   for (const entry of shared.values()) {
     if (entry.idle) clearTimeout(entry.idle);
+    entry.stopAppState();
     entry.connection.close();
   }
   shared.clear();

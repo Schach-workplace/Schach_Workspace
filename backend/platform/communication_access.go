@@ -25,8 +25,11 @@ type conversationScope struct {
 	Conversation       Conversation
 	activeCompanyUsers map[string]bool
 	// appended is set when an event was appended through this scope.
-	appended     bool
-	companyUsers map[string]User
+	appended bool
+	// postedMessage is set when the scope's user posted a message (T025:
+	// their typing indicator in the room ends after the commit).
+	postedMessage bool
+	companyUsers  map[string]User
 	// sessionHash is the authenticated session's token hash; replay cursors
 	// are bound to it (T016) and it is never serialized.
 	sessionHash string
@@ -216,6 +219,9 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 	if e == nil && !readOnly && written != nil && written.appended {
 		// T015: wake the room's subscribers as soon as the events committed.
 		s.realtime.publish(cid, written.Conversation.ID)
+		if written.postedMessage {
+			s.realtime.clearTyping(cid, written.Conversation.ID, written.UserID)
+		}
 	}
 	return e
 }

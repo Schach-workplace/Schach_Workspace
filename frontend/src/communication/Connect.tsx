@@ -41,6 +41,7 @@ import {
   type ReceiptsView,
 } from '../../../shared/communication/receipts';
 import ReceiptSettings from './ReceiptSettings';
+import LastSeenSettings from './LastSeenSettings';
 import {
   conversationDisplayName,
   conversationParticipantNames,
@@ -120,6 +121,7 @@ import {
   messagePreview,
 } from '../../../shared/communication/richText';
 import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
+import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
@@ -1207,6 +1209,14 @@ function ConnectView({
                 </p>
               ) : (
                 <>
+                  <ConversationActivity
+                    company={workspace.companyId}
+                    userId={data.me.id}
+                    room={chat.selected}
+                    draftScope={draftScope}
+                    names={names}
+                    peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
+                  />
                   <Composer
                     scope={draftScope}
                     members={chat.members}
@@ -1401,6 +1411,7 @@ function ConnectView({
                 limited={!seenByEligible(conversation, chat.members.length)}
               />
             )}
+            {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>

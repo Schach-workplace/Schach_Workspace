@@ -1,5 +1,6 @@
 import type { ScopeResetReason } from "./scopeReset";
 import * as capabilities from "./messageCapabilities";
+import { PresenceRoster, TypingIndicators } from "./presence";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -51,6 +52,9 @@ export function registerScopeResetCases(
     userId: "user-a",
     formId: "task:new",
   };
+  const typing = new TypingIndicators();
+  const roster = new PresenceRoster();
+  roster.watch(["user-b"]);
   const probes: ScopeStoreProbe[] = [
     {
       name: "drafts",
@@ -100,6 +104,15 @@ export function registerScopeResetCases(
           },
         ]
       : []),
+    // T025: received typing and presence (with last seen) of the old scope.
+    {
+      name: "presence",
+      seed: () => {
+        typing.apply({ conversationId: "room-a", userId: "user-b", state: "start" });
+        roster.apply({ users: [{ userId: "user-b", status: "offline", lastSeenAt: "2026-12-16T10:31:00Z" }] });
+      },
+      present: () => typing.typists("room-a").length > 0 || roster.get("user-b") !== undefined,
+    },
     ...clientStores,
   ];
   const seedAll = () => {

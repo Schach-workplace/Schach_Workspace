@@ -39,6 +39,7 @@ import {
   type ReceiptsView,
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
+import LastSeenSettings from "./LastSeenSettings";
 import {
   Page,
   useWorkspace,
@@ -92,6 +93,7 @@ import {
   type NavRoom,
 } from "../../shared/communication/spaces";
 import ConversationExport from "./ConversationExport";
+import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
@@ -1196,6 +1198,15 @@ function ConversationContent() {
 
         <Box>
           {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
+          {conversation && !disabled && (
+            <ConversationActivity
+              company={w.company}
+              room={draftScope.conversationId}
+              draftScope={draftScope}
+              names={names}
+              peerId={conversation.kind === "dm" ? conversation.peerId : undefined}
+            />
+          )}
           {conversation &&
             (disabled ? (
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
@@ -1318,6 +1329,7 @@ function ConversationContent() {
               onChange={() => setReceiptSync((n) => n + 1)}
             />
           )}
+          {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
         </Sheet>
       )}
       {search && (

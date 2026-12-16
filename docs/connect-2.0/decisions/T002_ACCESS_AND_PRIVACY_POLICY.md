@@ -50,3 +50,17 @@ Everything not explicitly allowed below is denied.
 - **Delivered is not read.** "Delivered" means at least one of the member's devices in their current membership stored the message. "Read" needs the room to have been viewed (foreground or focused, visible, at the latest message). Inbox acknowledgement is separate from both.
 - **Admins.** No endpoint lets anyone read another user's preference. A company admin who is not in a private room gets 404 for its receipts and cannot write receipts for it.
 - **Guests.** Guests do not exist yet. Guest exclusion from receipts moves forward to [T037](../milestones/M5.md#t037) (meeting guests) and [T052](../milestones/M7.md#t052) (external shared channels). Both must keep receipts unavailable to guest principals.
+
+### Addendum (2026-12-16, T025): presence, last seen and typing as implemented
+
+- **Who sees presence.** Only active members of the same company. Presence is kept per company: activity in one company is never visible from another. People who are not visible are left out without any detail.
+- **Blocks.** A block in either direction hides each person's presence from the other without revealing the block: each sees the other exactly like a coworker who is offline and does not share last seen, and no change is sent. An unblock is picked up within one revalidation pass (5 s).
+- **Statuses.** `online`, `away`, `dnd`, `in_call` and `offline`, folded over the person's devices: `in_call` if any device is in a call, otherwise `dnd` if any device is in do-not-disturb, otherwise `online` if any is active, otherwise `away`. The status says nothing about which call or which device. The do-not-disturb *policy* (alerts, ring-through) stays with [T026](../milestones/M3.md#t026).
+- **Last seen is opt-in and reciprocal,** per company and per user. With no preference stored, it is not shared.
+  - It is stored (in the database, in gateway memory and on the broker) only while the person shares it. Opting out erases the stored time; opting in starts from then, never from an earlier time.
+  - It is shown only while the person is offline, at minute precision.
+  - Only someone who shares their own last seen sees anyone else's.
+  - No endpoint lets anyone, including an admin, read another user's preference.
+  - Web and mobile offer the choice in a direct message's settings, off by default, with the reciprocity explained.
+- **Typing** is shown only to current members of the room who have it open, never to the typist's own devices. It is not shown in rooms with more than 100 active members. A person who may not post (viewer, archived room, blocked DM) cannot send it.
+- **Guests.** Guests do not exist yet. Guest exclusion from presence and typing moves forward with receipts to [T037](../milestones/M5.md#t037) and [T052](../milestones/M7.md#t052).
