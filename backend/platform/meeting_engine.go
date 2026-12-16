@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"encoding/json"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -67,6 +69,12 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 		kept[p.local] = true
 		o, found := byLocal[p.local]
 		if !found {
+			// Never create an occurrence in the past (with the minute of clock
+			// skew a new start may have, as validFutureStart; an instant
+			// meeting starts now): a running series is split instead.
+			if p.start.Before(now.Add(-time.Minute)) {
+				return invalid("This change would put a meeting in the past. Choose a later start.")
+			}
 			row := ConnectMeetingOccurrence{ID: newID("mocc"), CompanyID: m.CompanyID, MeetingID: m.ID, ConversationID: m.ConversationID, RecurrenceLocal: p.local, TimeZone: m.TimeZone,
 				LocalStart: p.local, StartAt: p.start, EndAt: p.end, Resolution: p.resolution, State: meetingScheduled, Version: 1, Sequence: m.Sequence,
 				ReminderAt: meetingReminderAt(p.start, m.ReminderMinutes, now)}
@@ -75,8 +83,11 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 			}
 			continue
 		}
-		if !o.StartAt.After(now) || o.CallID != "" {
+		if occurrenceIsHistory(*o, now) {
 			continue
+		}
+		if !o.Overridden && p.start.Before(now.Add(-time.Minute)) {
+			return invalid("This change would put a meeting in the past. Choose a later start.")
 		}
 		updates := map[string]any{"reminder_lease_token": "", "reminder_lease_until": nil, "reminder_attempts": 0}
 		if o.State == meetingRemoved {
@@ -89,19 +100,22 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 		if o.Overridden {
 			start = o.StartAt
 		}
-		if o.State != meetingCancelled {
-			updates["reminder_at"] = meetingReminderAt(start, m.ReminderMinutes, now)
-		}
 		changed := o.State == meetingRemoved || (!o.Overridden && (!o.StartAt.Equal(p.start) || !o.EndAt.Equal(p.end) || o.TimeZone != m.TimeZone))
 		if changed {
 			updates["version"], updates["sequence"] = o.Version+1, m.Sequence
+		}
+		// One reminder per occurrence version: a reminder already sent for this
+		// version is not re-armed (a new lead time alone sends nothing twice);
+		// a moved occurrence has a new version and gets a new reminder.
+		if o.State != meetingCancelled && (changed || o.RemindedVersion != o.Version) {
+			updates["reminder_at"] = meetingReminderAt(start, m.ReminderMinutes, now)
 		}
 		if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(updates).Error; e != nil {
 			return e
 		}
 	}
 	for _, o := range existing {
-		if kept[o.RecurrenceLocal] || o.State == meetingRemoved || !o.StartAt.After(now) || o.CallID != "" {
+		if kept[o.RecurrenceLocal] || o.State == meetingRemoved || occurrenceIsHistory(o, now) {
 			continue
 		}
 		if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"state": meetingRemoved, "version": o.Version + 1, "sequence": m.Sequence,
@@ -110,4 +124,183 @@ func scheduleOccurrences(tx *gorm.DB, m *ConnectMeeting, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// occurrenceIsHistory: an occurrence that started (or had a call started for
+// it) is history. It never changes again: not its time, its answers or its
+// reminders.
+func occurrenceIsHistory(o ConnectMeetingOccurrence, now time.Time) bool {
+	return !o.StartAt.After(now) || o.CallID != ""
+}
+
+// seriesHistory lists the occurrences of m that are history.
+func seriesHistory(tx *gorm.DB, m ConnectMeeting, now time.Time) ([]ConnectMeetingOccurrence, error) {
+	var rows []ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=? AND state<>?", m.CompanyID, m.ID, meetingRemoved).Order("recurrence_local, id").Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	out := []ConnectMeetingOccurrence{}
+	for _, o := range rows {
+		if occurrenceIsHistory(o, now) {
+			out = append(out, o)
+		}
+	}
+	return out, nil
+}
+
+// seriesEdit is a "this and following" change of a running series.
+type seriesEdit struct {
+	next       ConnectMeeting     // the series fields after the edit (title, zone, duration, reminder)
+	rule       *meetingRecurrence // the edited rule (nil: keep the current rule)
+	localStart string             // the new first start ("" : the next meeting the rule generates)
+	invitees   *[]string          // the new attendees (nil: the current ones)
+}
+
+// splitSeries applies a time or rule edit to a series that already has
+// history ("this and following", RFC 5545 style): the current series ends at
+// its last held occurrence (UNTIL; its past occurrences, answers and reminders
+// are untouched), its other occurrences are removed, and a new series linked
+// to it (previous_series_id / next_series_id) starts at the first meeting
+// after both now and the held ones. No occurrence is ever created in the past.
+//
+// COUNT counts every meeting of the series, the held ones included: a series
+// of 10 with 3 held continues as a series of 7.
+func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, history []ConnectMeetingOccurrence, edit seriesEdit, now time.Time) (ConnectMeeting, error) {
+	var next ConnectMeeting
+	if current.Kind != "recurring" {
+		return next, meetingStartedError()
+	}
+	zone, e := loadMeetingZone(edit.next.TimeZone)
+	if e != nil {
+		return next, e
+	}
+	rule := edit.rule
+	if rule == nil {
+		rule = meetingRecurrenceOf(current)
+	}
+	if rule == nil {
+		return next, invalid("This series has no repeat rule.")
+	}
+	rec := *rule
+	rec.ByDay = append([]string(nil), rule.ByDay...)
+	// Every new meeting starts after now and after the last held one (a call
+	// may have started early).
+	threshold := now
+	for _, o := range history {
+		if o.StartAt.After(threshold) {
+			threshold = o.StartAt
+		}
+	}
+	var anchor wallTime
+	if edit.localStart != "" {
+		w, ok := parseWallTime(edit.localStart)
+		if !ok || w.Year < 2000 {
+			return next, invalid("Choose a valid start (YYYY-MM-DDTHH:MM).")
+		}
+		if at, _ := resolveWallTime(w, zone); !at.After(threshold) {
+			return next, invalid("Choose a start after now and after the meetings that already took place.")
+		}
+		anchor = w
+	} else {
+		// The next meeting the edited rule generates, in phase with the
+		// series' first date and at its time of day.
+		from, ok := parseWallTime(current.LocalStart)
+		if !ok {
+			return next, invalid("Choose a valid start (YYYY-MM-DDTHH:MM).")
+		}
+		if rec.Frequency == "weekly" && len(rec.ByDay) == 0 {
+			rec.ByDay = []string{weekdayCode(from.naive().Weekday())}
+		}
+		found := false
+		horizon := wallFrom(threshold.In(zone)).naive().AddDate(0, 0, maxMeetingSpanDays)
+		walkRecurrence(from, rec, horizon, func(t time.Time) bool {
+			if at, _ := resolveWallTime(wallFrom(t), zone); at.After(threshold) {
+				anchor, found = wallFrom(t), true
+				return false
+			}
+			return true
+		})
+		if !found {
+			return next, invalid("The changed series has no meetings after now.")
+		}
+	}
+	if rec.Count > 0 {
+		remaining := rec.Count - len(history)
+		if remaining < 1 {
+			return next, invalid(fmt.Sprintf("This series already had %d meetings. Choose more meetings or a last date.", len(history)))
+		}
+		rec.Count = remaining
+	}
+	if e := rec.normalize(anchor); e != nil {
+		return next, e
+	}
+	// End the current series at its last held occurrence.
+	last := history[len(history)-1]
+	for _, o := range history {
+		if o.RecurrenceLocal > last.RecurrenceLocal {
+			last = o
+		}
+	}
+	ended := meetingRecurrenceOf(current)
+	if ended == nil {
+		return next, invalid("This series has no repeat rule.")
+	}
+	lastWall, _ := parseWallTime(last.RecurrenceLocal)
+	oldZone, e := loadMeetingZone(current.TimeZone)
+	if e != nil {
+		return next, e
+	}
+	lastAt, _ := resolveWallTime(lastWall, oldZone)
+	ended.Count, ended.Until = 0, lastWall.date()
+	endedRaw, _ := json.Marshal(ended)
+	stamp := now.Format(time.RFC3339Nano)
+	next = ConnectMeeting{ID: newID("mtg"), CompanyID: current.CompanyID, ConversationID: current.ConversationID, OrganizerID: current.OrganizerID, PreviousSeriesID: current.ID,
+		Title: edit.next.Title, Description: edit.next.Description, Kind: "recurring", TimeZone: edit.next.TimeZone, LocalStart: anchor.String(), DurationMinutes: edit.next.DurationMinutes,
+		ReminderMinutes: edit.next.ReminderMinutes, State: meetingScheduled, Version: 1, Sequence: 0, CreatedAt: stamp, UpdatedAt: stamp}
+	next.RetryKey, next.RequestHash = "series:"+next.ID, "series"
+	raw, _ := json.Marshal(rec)
+	next.Recurrence = string(raw)
+	sequence := current.Sequence + 1
+	if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now).
+		Updates(map[string]any{"state": meetingRemoved, "version": gorm.Expr("version+1"), "sequence": sequence, "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
+		return next, e
+	}
+	if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, current.Version).Updates(map[string]any{"recurrence": string(endedRaw), "rrule": ended.rrule(lastAt),
+		"next_series_id": next.ID, "version": current.Version + 1, "sequence": sequence, "updated_at": stamp}).Error; e != nil {
+		return next, e
+	}
+	if e := tx.Create(&next).Error; e != nil {
+		return next, e
+	}
+	if e := scheduleOccurrences(tx, &next, now); e != nil {
+		return next, e
+	}
+	if e := tx.Model(&ConnectMeeting{}).Where("id=?", next.ID).Update("rrule", next.RRule).Error; e != nil {
+		return next, e
+	}
+	// Attendees carry over and answer again: the time or rule changed.
+	attendees := []string{}
+	if edit.invitees != nil {
+		attendees = *edit.invitees
+	} else if e := tx.Model(&ConnectMeetingInvitee{}).Where("company_id=? AND meeting_id=? AND role=?", current.CompanyID, current.ID, "attendee").Order("user_id").Pluck("user_id", &attendees).Error; e != nil {
+		return next, e
+	}
+	rows := []ConnectMeetingInvitee{{MeetingID: next.ID, UserID: next.OrganizerID, CompanyID: next.CompanyID, Role: "organizer", Response: meetingAccepted, Version: 1, UpdatedAt: stamp}}
+	for _, id := range attendees {
+		if id != next.OrganizerID {
+			rows = append(rows, ConnectMeetingInvitee{MeetingID: next.ID, UserID: id, CompanyID: next.CompanyID, Role: "attendee", Response: meetingNeedsAction, Version: 1, UpdatedAt: stamp})
+		}
+	}
+	if e := tx.Create(&rows).Error; e != nil {
+		return next, e
+	}
+	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_split", map[string]any{"version": current.Version, "rrule": current.RRule},
+		map[string]any{"version": current.Version + 1, "rrule": ended.rrule(lastAt), "nextSeriesId": next.ID, "sequence": sequence}); e != nil {
+		return next, e
+	}
+	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+next.ID, "connect_meeting_created", nil, map[string]any{"conversationId": next.ConversationID, "kind": next.Kind, "timeZone": next.TimeZone,
+		"localStart": next.LocalStart, "rrule": next.RRule, "invitees": len(rows) - 1, "previousSeriesId": current.ID}); e != nil {
+		return next, e
+	}
+	return next, nil
 }

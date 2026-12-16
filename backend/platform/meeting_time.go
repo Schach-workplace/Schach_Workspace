@@ -206,42 +206,27 @@ func (r *meetingRecurrence) normalize(start wallTime) error {
 	return nil
 }
 
-// expandRecurrence lists the wall times of a series (nil r: just start). It
-// runs on civil dates only, so it is identical in every zone.
-func expandRecurrence(start wallTime, r *meetingRecurrence) ([]wallTime, error) {
-	if r == nil {
-		return []wallTime{start}, nil
-	}
+// walkRecurrence visits the wall times the rule r generates from start, in
+// order, up to horizon (inclusive) and while visit returns true. It ignores
+// COUNT and UNTIL (callers apply them) and runs on civil dates only, so it is
+// identical in every zone. RFC 5545: a monthly date that does not exist (Feb
+// 30) is skipped, not clamped.
+func walkRecurrence(start wallTime, r meetingRecurrence, horizon time.Time, visit func(time.Time) bool) {
 	first := start.naive()
-	limit := first.AddDate(0, 0, maxMeetingSpanDays)
-	until := time.Time{}
-	if r.Until != "" {
-		u, _ := time.Parse("2006-01-02", r.Until)
-		until = time.Date(u.Year(), u.Month(), u.Day(), 23, 59, 59, 0, time.UTC)
-	}
-	out := []wallTime{}
-	add := func(t time.Time) (bool, error) {
+	emit := func(t time.Time) bool {
 		if t.Before(first) {
-			return true, nil
+			return true
 		}
-		if (!until.IsZero() && t.After(until)) || t.After(limit) || (r.Count > 0 && len(out) == r.Count) {
-			return false, nil
+		if t.After(horizon) {
+			return false
 		}
-		if len(out) == maxMeetingOccurrences {
-			return false, invalid(fmt.Sprintf("A series can have at most %d meetings.", maxMeetingOccurrences))
-		}
-		out = append(out, wallFrom(t))
-		return true, nil
+		return visit(t)
 	}
 	switch r.Frequency {
 	case "daily":
 		for k := 0; ; k++ {
-			more, e := add(first.AddDate(0, 0, k*r.Interval))
-			if e != nil {
-				return nil, e
-			}
-			if !more {
-				return out, nil
+			if !emit(first.AddDate(0, 0, k*r.Interval)) {
+				return
 			}
 		}
 	case "weekly":
@@ -255,14 +240,13 @@ func expandRecurrence(start wallTime, r *meetingRecurrence) ([]wallTime, error) 
 			}
 		}
 		sort.Ints(days)
+		if len(days) == 0 {
+			return
+		}
 		for week := 0; ; week += r.Interval {
 			for _, d := range days {
-				more, e := add(monday.AddDate(0, 0, week*7+d))
-				if e != nil {
-					return nil, e
-				}
-				if !more {
-					return out, nil
+				if !emit(monday.AddDate(0, 0, week*7+d)) {
+					return
 				}
 			}
 		}
@@ -271,22 +255,59 @@ func expandRecurrence(start wallTime, r *meetingRecurrence) ([]wallTime, error) 
 			y, m := first.Year(), int(first.Month())-1+k*r.Interval
 			candidate := time.Date(y+m/12, time.Month(m%12+1), first.Day(), first.Hour(), first.Minute(), 0, 0, time.UTC)
 			if candidate.Day() != first.Day() {
-				// RFC 5545: an invalid date (Feb 30) is skipped and not counted.
-				if candidate.After(limit) {
-					return out, nil
+				if candidate.After(horizon) {
+					return
 				}
 				continue
 			}
-			more, e := add(candidate)
-			if e != nil {
-				return nil, e
-			}
-			if !more {
-				return out, nil
+			if !emit(candidate) {
+				return
 			}
 		}
 	}
-	return nil, invalid("Choose a daily, weekly or monthly frequency.")
+}
+
+// expandRecurrence lists the wall times of a series (nil r: just start). A
+// COUNT that cannot be reached within the two-year limit is refused (422), so
+// the stored occurrences, the RRULE and every calendar client agree.
+func expandRecurrence(start wallTime, r *meetingRecurrence) ([]wallTime, error) {
+	if r == nil {
+		return []wallTime{start}, nil
+	}
+	if !in(r.Frequency, "daily", "weekly", "monthly") {
+		return nil, invalid("Choose a daily, weekly or monthly frequency.")
+	}
+	first := start.naive()
+	horizon := first.AddDate(0, 0, maxMeetingSpanDays)
+	if r.Until != "" {
+		u, _ := time.Parse("2006-01-02", r.Until)
+		if until := time.Date(u.Year(), u.Month(), u.Day(), 23, 59, 59, 0, time.UTC); until.Before(horizon) {
+			horizon = until
+		}
+	}
+	out := []wallTime{}
+	var tooMany bool
+	walkRecurrence(start, *r, horizon, func(t time.Time) bool {
+		if r.Count > 0 && len(out) == r.Count {
+			return false
+		}
+		if len(out) == maxMeetingOccurrences {
+			tooMany = true
+			return false
+		}
+		out = append(out, wallFrom(t))
+		return true
+	})
+	if tooMany {
+		return nil, invalid(fmt.Sprintf("A series can have at most %d meetings.", maxMeetingOccurrences))
+	}
+	if r.Count > 0 && len(out) < r.Count {
+		return nil, invalid(fmt.Sprintf("%d meetings with this repeat rule do not fit in 2 years (only %d do). Choose fewer meetings or a shorter interval.", r.Count, len(out)))
+	}
+	if len(out) == 0 {
+		return nil, invalid("This repeat rule has no meetings. Check the first date and the last date.")
+	}
+	return out, nil
 }
 
 // rrule is the canonical RFC 5545 RRULE value. An UNTIL series ends at the

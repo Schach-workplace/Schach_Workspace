@@ -23,6 +23,10 @@ import "gorm.io/gorm"
 //   - if occurrence.CallID names a call that is still active, it returns that
 //     call (join): concurrent starts are serialized by the room row lock, so
 //     an occurrence never gets two live calls;
+//   - otherwise, if a call is already active in the meeting's room (someone
+//     started it from the room with POST /conversations/{id}/calls), it
+//     returns that call, so the meeting never splits across two calls; the
+//     caller links it to the occurrence;
 //   - otherwise it starts a new call of kind ("audio" or "video") and returns
 //     its ID; the caller stores it on the occurrence;
 //   - it never changes the meeting or occurrence state: the calendar and the
@@ -38,6 +42,15 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 		if e != nil && e != gorm.ErrRecordNotFound {
 			return "", e
 		}
+	}
+	var running CommunicationCall
+	e := tx.Where("company_id=? AND conversation_id=? AND state=?", a.CompanyID, a.Conversation.ID, "active").Order("created_at DESC, id DESC").First(&running).Error
+	if e == nil {
+		occurrence.CallID = running.ID
+		return running.ID, nil
+	}
+	if e != gorm.ErrRecordNotFound {
+		return "", e
 	}
 	// A fresh retry key: idempotency comes from occurrence.CallID under the
 	// room lock, and an ended call must not be returned for a new start.

@@ -706,7 +706,7 @@ func TestMeetingStartAndJoinThroughSeam(t *testing.T) {
 
 func TestMeetingICSDocument(t *testing.T) {
 	stamp := time.Date(2027, 2, 1, 12, 0, 0, 0, time.UTC)
-	m := ConnectMeeting{ID: "mtg_ics", TimeZone: "America/New_York", LocalStart: "2027-03-08T09:00", DurationMinutes: 45, RRule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3",
+	m := ConnectMeeting{ID: "mtg_ics", TimeZone: "America/New_York", LocalStart: "2027-03-08T09:00", DurationMinutes: 45, RRule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3", Recurrence: `{"frequency":"weekly","interval":1,"byDay":["MO"],"count":3}`,
 		Title: "Planning; budget, Q1 \\ review " + strings.Repeat("é", 40), Description: "Line one\nLine two", State: meetingScheduled, Sequence: 5}
 	ny, _ := time.LoadLocation("America/New_York")
 	occ := []ConnectMeetingOccurrence{
@@ -714,7 +714,7 @@ func TestMeetingICSDocument(t *testing.T) {
 		{RecurrenceLocal: "2027-03-15T09:00", LocalStart: "2027-03-15T11:00", TimeZone: "America/New_York", StartAt: time.Date(2027, 3, 15, 11, 0, 0, 0, ny), EndAt: time.Date(2027, 3, 15, 12, 0, 0, 0, ny), State: meetingScheduled, Overridden: true},
 		{RecurrenceLocal: "2027-03-22T09:00", LocalStart: "2027-03-22T09:00", TimeZone: "America/New_York", StartAt: time.Date(2027, 3, 22, 9, 0, 0, 0, ny), EndAt: time.Date(2027, 3, 22, 9, 45, 0, 0, ny), State: meetingCancelled},
 	}
-	doc, e := meetingCalendar(m, occ, stamp)
+	doc, e := meetingCalendar([]meetingSeries{{Meeting: m, Occurrences: occ}}, stamp)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -747,8 +747,8 @@ func TestMeetingICSDocument(t *testing.T) {
 	if strings.Count(unfolded, "BEGIN:VEVENT") != 2 || strings.Contains(unfolded, "mailto:") {
 		t.Errorf("events or addresses:\n%s", doc)
 	}
-	ist, _ := meetingCalendar(ConnectMeeting{ID: "x", TimeZone: "Asia/Kolkata", LocalStart: "2027-03-03T19:30", DurationMinutes: 30, Title: "IST", State: meetingCancelled},
-		[]ConnectMeetingOccurrence{{RecurrenceLocal: "2027-03-03T19:30", LocalStart: "2027-03-03T19:30", TimeZone: "Asia/Kolkata", StartAt: time.Date(2027, 3, 3, 14, 0, 0, 0, time.UTC), EndAt: time.Date(2027, 3, 3, 14, 30, 0, 0, time.UTC), State: meetingCancelled}}, stamp)
+	ist, _ := meetingCalendar([]meetingSeries{{Meeting: ConnectMeeting{ID: "x", TimeZone: "Asia/Kolkata", LocalStart: "2027-03-03T19:30", DurationMinutes: 30, Title: "IST", State: meetingCancelled},
+		Occurrences: []ConnectMeetingOccurrence{{RecurrenceLocal: "2027-03-03T19:30", LocalStart: "2027-03-03T19:30", TimeZone: "Asia/Kolkata", StartAt: time.Date(2027, 3, 3, 14, 0, 0, 0, time.UTC), EndAt: time.Date(2027, 3, 3, 14, 30, 0, 0, time.UTC), State: meetingCancelled}}}}, stamp)
 	if !strings.Contains(ist, "TZOFFSETFROM:+0530\r\nTZOFFSETTO:+0530\r\nTZNAME:IST") || !strings.Contains(ist, "STATUS:CANCELLED") || strings.Contains(ist, "RRULE") {
 		t.Errorf("IST single cancelled:\n%s", ist)
 	}

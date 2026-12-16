@@ -30,6 +30,11 @@ type ConnectMeeting struct {
 	ConversationID  string `json:"conversationId" gorm:"size:80;not null;index"`
 	OrganizerID     string `json:"organizerId" gorm:"size:80;not null;uniqueIndex:connect_meetings_retry,priority:2"`
 	RetryKey        string `json:"-" gorm:"size:100;not null;uniqueIndex:connect_meetings_retry,priority:3"`
+	// A "this and following" edit of a running series ends it (next_series_id)
+	// and continues it as a new series (previous_series_id), so the history
+	// and answers of past occurrences never change.
+	PreviousSeriesID string `json:"previousSeriesId,omitempty" gorm:"column:previous_series_id;size:80;not null;default:''"`
+	NextSeriesID     string `json:"nextSeriesId,omitempty" gorm:"column:next_series_id;size:80;not null;default:''"`
 	RequestHash     string `json:"-" gorm:"size:64;not null"`
 	Title           string `json:"title" gorm:"size:200;not null"`
 	Description     string `json:"description" gorm:"not null;default:''"`
@@ -149,8 +154,21 @@ func meetingCancelledError() error {
 func meetingStartedError() error {
 	return &apiError{409, "meeting_started", "This meeting already started. Past or running meetings cannot be changed.", nil}
 }
+// meetingSupersededError: a "this and following" edit ended this series; it
+// continues as the series named by next_series_id.
+func meetingSupersededError() error {
+	return &apiError{409, "meeting_superseded", "This series was changed from a later date on and continues as a new series. Open the current one.", nil}
+}
 func meetingNotOpenError() error {
 	return &apiError{409, "meeting_not_open", "This meeting can be joined from 15 minutes before it starts until it ends.", nil}
+}
+
+// meetingNow is the scheduler's current time (UTC).
+func (s *Server) meetingNow() time.Time {
+	if s.meetingClock != nil {
+		return s.meetingClock().UTC()
+	}
+	return time.Now().UTC()
 }
 
 // meetingRecurrenceOf reads the stored recurrence (nil for a single meeting).
@@ -228,6 +246,9 @@ func requireOrganizer(a *conversationScope, m ConnectMeeting) error {
 	}
 	if m.State != meetingScheduled {
 		return meetingCancelledError()
+	}
+	if m.NextSeriesID != "" {
+		return meetingSupersededError()
 	}
 	return nil
 }
@@ -335,6 +356,7 @@ func (s *Server) meetingRoutes() {
 	s.route("PATCH /api/companies/{cid}/meetings/{mid}/occurrences/{oid}", s.patchOccurrence)
 	s.route("POST /api/companies/{cid}/meetings/{mid}/cancel", s.cancelMeeting)
 	s.route("POST /api/companies/{cid}/meetings/{mid}/rsvp", s.rsvpMeeting)
+	s.route("POST /api/companies/{cid}/meetings/{mid}/invite", s.inviteMeeting)
 	s.route("POST /api/companies/{cid}/meetings/{mid}/start", s.startMeeting)
 	s.route("GET /api/companies/{cid}/meetings/{mid}/ics", s.meetingICS)
 }

@@ -19,7 +19,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	input.Title = strings.TrimSpace(input.Title)
 	if !clean(input.RetryKey, 100) || !clean(input.ConversationID, 80) {
 		return invalid("Choose a conversation and a retry key.")
@@ -187,6 +187,11 @@ type meetingPatchInput struct {
 	InviteeIDs      *[]string          `json:"inviteeIds"`
 }
 
+// patchMeeting edits a meeting (organizer only, expectedVersion required).
+// A time, zone, duration or rule change of a series that already has history
+// is a "this and following" edit: the series is split (splitSeries) and the
+// response is the new series (previousSeriesId names the edited one). Any
+// other edit is applied in place.
 func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 	m, e := s.meetingScope(r)
 	if e != nil {
@@ -196,7 +201,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var invitees []string
 	if input.InviteeIDs != nil {
 		if invitees, e = normalizeInvitees(*input.InviteeIDs, m.OrganizerID); e != nil {
@@ -237,10 +242,10 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 			if current.Kind == "instant" {
 				return invalid("An instant meeting cannot be moved.")
 			}
-			next.LocalStart = *input.LocalStart
-			if _, e := validFutureStart(next.LocalStart, zone, now); e != nil {
-				return e
+			if _, ok := parseWallTime(*input.LocalStart); !ok {
+				return invalid("Choose a valid start (YYYY-MM-DDTHH:MM).")
 			}
+			next.LocalStart = *input.LocalStart
 		}
 		if input.DurationMinutes != nil {
 			next.DurationMinutes = *input.DurationMinutes
@@ -254,14 +259,51 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
+		if input.Recurrence != nil && current.Kind != "recurring" {
+			return invalid("Only a recurring meeting has a repeat rule.")
+		}
+		ruleChanged := input.Recurrence != nil && !sameRecurrence(input.Recurrence, meetingRecurrenceOf(current))
+		timeChanged := next.TimeZone != current.TimeZone || next.LocalStart != current.LocalStart || next.DurationMinutes != current.DurationMinutes || ruleChanged
+		if input.InviteeIDs != nil {
+			if e := checkInvitees(tx, a, invitees); e != nil {
+				return e
+			}
+		}
+		if timeChanged {
+			history, e := seriesHistory(tx, current, now)
+			if e != nil {
+				return e
+			}
+			if len(history) > 0 {
+				edit := seriesEdit{next: next, invitees: input.InviteeIDs}
+				if input.Recurrence != nil {
+					edit.rule = input.Recurrence
+				}
+				if input.LocalStart != nil {
+					edit.localStart = *input.LocalStart
+				}
+				if input.InviteeIDs != nil {
+					edit.invitees = &invitees
+				}
+				split, e := splitSeries(tx, a, current, history, edit, now)
+				if e != nil {
+					return e
+				}
+				if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
+					return e
+				}
+				out, e = loadMeetingView(tx, a, split, nil)
+				return e
+			}
+		}
+		// In place: nothing of this meeting has started yet.
+		if input.LocalStart != nil {
+			if _, e := validFutureStart(next.LocalStart, zone, now); e != nil {
+				return e
+			}
+		}
 		if input.Recurrence != nil {
-			if current.Kind != "recurring" {
-				return invalid("Only a recurring meeting has a repeat rule.")
-			}
-			start, ok := parseWallTime(next.LocalStart)
-			if !ok {
-				return invalid("Choose a valid start (YYYY-MM-DDTHH:MM).")
-			}
+			start, _ := parseWallTime(next.LocalStart)
 			if e := input.Recurrence.normalize(start); e != nil {
 				return e
 			}
@@ -273,7 +315,7 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 		}
-		schedule := next.TimeZone != current.TimeZone || next.LocalStart != current.LocalStart || next.DurationMinutes != current.DurationMinutes || next.Recurrence != current.Recurrence || next.ReminderMinutes != current.ReminderMinutes
+		schedule := timeChanged || next.ReminderMinutes != current.ReminderMinutes
 		next.Version, next.Sequence, next.UpdatedAt = current.Version+1, current.Sequence+1, now.Format(time.RFC3339Nano)
 		if schedule {
 			if e := scheduleOccurrences(tx, &next, now); e != nil {
@@ -286,9 +328,6 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if input.InviteeIDs != nil {
-			if e := checkInvitees(tx, a, invitees); e != nil {
-				return e
-			}
 			if e := replaceInvitees(tx, a, next, invitees, now); e != nil {
 				return e
 			}
@@ -300,6 +339,99 @@ func (s *Server) patchMeeting(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		out, e = loadMeetingView(tx, a, next, nil)
+		return e
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, out)
+}
+
+// sameRecurrence compares an edited rule with the stored one, ignoring the
+// order of weekdays.
+func sameRecurrence(edited, stored *meetingRecurrence) bool {
+	if edited == nil || stored == nil {
+		return edited == stored
+	}
+	days := func(r *meetingRecurrence) string {
+		seen := map[string]bool{}
+		for _, d := range r.ByDay {
+			seen[d] = true
+		}
+		out := ""
+		for _, d := range meetingWeekdays {
+			if seen[d] {
+				out += d + ","
+			}
+		}
+		return out
+	}
+	return edited.Frequency == stored.Frequency && edited.Interval == stored.Interval && edited.Count == stored.Count && edited.Until == stored.Until && days(edited) == days(stored)
+}
+
+type meetingInviteInput struct {
+	ExpectedVersion int64    `json:"expectedVersion"`
+	InviteeIDs      []string `json:"inviteeIds"`
+}
+
+// inviteMeeting adds attendees (POST /meetings/{id}/invite): the same
+// authorization and version check as PATCH inviteeIds, but additive. People
+// already invited are left as they are (and keep their answers).
+func (s *Server) inviteMeeting(w http.ResponseWriter, r *http.Request) error {
+	m, e := s.meetingScope(r)
+	if e != nil {
+		return e
+	}
+	var input meetingInviteInput
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	if len(input.InviteeIDs) == 0 {
+		return invalid("Choose at least one person to invite.")
+	}
+	added, e := normalizeInvitees(input.InviteeIDs, m.OrganizerID)
+	if e != nil {
+		return e
+	}
+	now := s.meetingNow()
+	var out meetingView
+	e = s.withCommunicationTransaction(r, added, func(tx *gorm.DB, a *conversationScope) error {
+		current, e := lockMeeting(tx, a, m.ID)
+		if e != nil {
+			return e
+		}
+		if e := requireOrganizer(a, current); e != nil {
+			return e
+		}
+		if input.ExpectedVersion != current.Version {
+			return conflict()
+		}
+		if e := checkInvitees(tx, a, added); e != nil {
+			return e
+		}
+		var existing []string
+		if e := tx.Model(&ConnectMeetingInvitee{}).Where("company_id=? AND meeting_id=? AND role=?", a.CompanyID, current.ID, "attendee").Pluck("user_id", &existing).Error; e != nil {
+			return e
+		}
+		all, e := normalizeInvitees(append(existing, added...), current.OrganizerID)
+		if e != nil {
+			return e
+		}
+		current.Version, current.Sequence, current.UpdatedAt = current.Version+1, current.Sequence+1, now.Format(time.RFC3339Nano)
+		if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, input.ExpectedVersion).Updates(map[string]any{"version": current.Version, "sequence": current.Sequence, "updated_at": current.UpdatedAt}).Error; e != nil {
+			return e
+		}
+		if e := replaceInvitees(tx, a, current, all, now); e != nil {
+			return e
+		}
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_invited", map[string]any{"version": input.ExpectedVersion, "invitees": len(existing)},
+			map[string]any{"version": current.Version, "invitees": len(all), "added": len(all) - len(existing)}); e != nil {
+			return e
+		}
+		if e := appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0); e != nil {
+			return e
+		}
+		out, e = loadMeetingView(tx, a, current, nil)
 		return e
 	})
 	if e != nil {
@@ -364,7 +496,7 @@ func (s *Server) patchOccurrence(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
@@ -448,7 +580,7 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
@@ -538,7 +670,7 @@ func (s *Server) rsvpMeeting(w http.ResponseWriter, r *http.Request) error {
 	if !in(input.Response, meetingAccepted, meetingDeclined, meetingTentative) {
 		return invalid("Answer accepted, declined or tentative.")
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	var out meetingView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
@@ -562,6 +694,9 @@ func (s *Server) rsvpMeeting(w http.ResponseWriter, r *http.Request) error {
 		after := map[string]any{"response": input.Response}
 		stamp := now.Format(time.RFC3339Nano)
 		if input.OccurrenceID == "" {
+			if current.NextSeriesID != "" {
+				return meetingSupersededError() // the past of a split series does not change
+			}
 			if input.ExpectedVersion != current.Version {
 				return conflict()
 			}
@@ -635,7 +770,7 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 	if !s.callsConfigured() {
 		return &apiError{503, "calls_unconfigured", "Calling is not configured.", nil}
 	}
-	now := time.Now().UTC()
+	now := s.meetingNow()
 	callID := ""
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)

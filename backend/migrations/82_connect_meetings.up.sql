@@ -5,7 +5,9 @@
 -- re-checks the room. It stores the organizer's IANA zone and chosen wall time
 -- (local_start, YYYY-MM-DDTHH:MM), the recurrence (JSON) and its canonical
 -- RFC 5545 RRULE, a version for optimistic concurrency and the ICS SEQUENCE.
--- (company_id, organizer_id, retry_key) makes create idempotent.
+-- (company_id, organizer_id, retry_key) makes create idempotent. A "this and
+-- following" edit of a running series ends it (next_series_id) and continues
+-- it as a new series (previous_series_id); past occurrences never change.
 --
 -- connect_meeting_occurrences stores each occurrence's original wall time
 -- (recurrence_local, the ICS RECURRENCE-ID), its current wall time and zone,
@@ -24,6 +26,8 @@ CREATE TABLE connect_meetings (
  organizer_id varchar(80) NOT NULL,
  retry_key varchar(100) NOT NULL,
  request_hash varchar(64) NOT NULL,
+ previous_series_id varchar(80) NOT NULL DEFAULT '',
+ next_series_id varchar(80) NOT NULL DEFAULT '',
  title varchar(200) NOT NULL,
  description text NOT NULL DEFAULT '' CHECK (length(description) <= 2000),
  kind varchar(16) NOT NULL CHECK (kind IN ('instant','one_time','recurring')),

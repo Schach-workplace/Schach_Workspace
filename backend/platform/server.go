@@ -137,6 +137,10 @@ type Server struct {
 
 	// realtime is the v2 company/device gateway (T015).
 	realtime *realtimeGateway
+
+	// meetingClock is the meeting scheduler's clock (T036); nil is time.Now.
+	// Tests set it to move a series into the past.
+	meetingClock func() time.Time
 }
 type apiError struct {
 	Status  int

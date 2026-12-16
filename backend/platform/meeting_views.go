@@ -102,7 +102,7 @@ func loadMeetingView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, viewer
 		v.Occurrences = append(v.Occurrences, ov)
 	}
 	v.MyResponse = series
-	v.CanManage = m.OrganizerID == a.UserID && a.can(roomCall) && m.State == meetingScheduled
+	v.CanManage = m.OrganizerID == a.UserID && a.can(roomCall) && m.State == meetingScheduled && m.NextSeriesID == ""
 	v.CanJoin = v.Invited && a.can(roomCall) && m.State == meetingScheduled
 	return v, nil
 }
@@ -144,6 +144,7 @@ type calendarRow struct {
 	Rrule         string
 	MeetingState  string
 	MVersion      int64
+	NextSeriesID  string
 	Response      string
 }
 
@@ -168,35 +169,47 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 	windowEnd, _ := resolveWallTime(wallFrom(to.AddDate(0, 0, 1)), viewer)
 	out := []meetingOccurrenceView{}
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		var rows []calendarRow
-		if e := tx.Table("connect_meeting_occurrences AS o").
-			Select("o.*, m.title, m.organizer_id, m.kind, m.rrule, m.state AS meeting_state, m.version AS m_version, i.response").
-			Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
-			Joins("JOIN connect_meeting_invitees i ON i.meeting_id=o.meeting_id AND i.company_id=o.company_id AND i.user_id=?", a.UserID).
-			Where("o.company_id=? AND o.state<>? AND o.start_at<? AND o.end_at>?", a.CompanyID, meetingRemoved, windowEnd, windowStart).
-			Order("o.start_at, o.id").Limit(maxMeetingListResults + 1).Scan(&rows).Error; e != nil {
+		// First the rooms the caller can read right now (current epochs, T020),
+		// then only their occurrences, so the 500-row bound counts only what
+		// the caller would see.
+		invited := func() *gorm.DB {
+			return tx.Table("connect_meeting_occurrences AS o").
+				Joins("JOIN connect_meeting_invitees i ON i.meeting_id=o.meeting_id AND i.company_id=o.company_id AND i.user_id=?", a.UserID).
+				Where("o.company_id=? AND o.state<>? AND o.start_at<? AND o.end_at>?", a.CompanyID, meetingRemoved, windowEnd, windowStart)
+		}
+		var rooms []string
+		if e := invited().Distinct("o.conversation_id").Order("o.conversation_id").Pluck("o.conversation_id", &rooms).Error; e != nil {
 			return e
 		}
-		if len(rows) > maxMeetingListResults {
-			return &apiError{422, "range_too_large", "The calendar has more than 500 meetings in this range. Choose fewer days.", nil}
-		}
 		scopes := map[string]*conversationScope{}
-		for _, row := range rows {
-			if _, seen := scopes[row.ConversationID]; seen {
-				continue
-			}
-			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, row.ConversationID)
+		readable := []string{}
+		for _, room := range rooms {
+			scope, e := conversationAccess(tx, a.UserID, a.CompanyID, room)
 			if e != nil {
 				var api *apiError
 				if !errors.As(e, &api) {
 					return e
 				}
-				scope = nil // no longer readable: its meetings are not listed
+				continue // no longer readable: its meetings are not listed
 			}
-			if scope != nil && scope.previewOnly() {
-				scope = nil
+			if scope.previewOnly() {
+				continue
 			}
-			scopes[row.ConversationID] = scope
+			scopes[room] = scope
+			readable = append(readable, room)
+		}
+		var rows []calendarRow
+		if len(readable) > 0 {
+			if e := invited().
+				Select("o.*, m.title, m.organizer_id, m.kind, m.rrule, m.state AS meeting_state, m.version AS m_version, m.next_series_id, i.response").
+				Joins("JOIN connect_meetings m ON m.id=o.meeting_id AND m.company_id=o.company_id").
+				Where("o.conversation_id IN ?", readable).
+				Order("o.start_at, o.id").Limit(maxMeetingListResults + 1).Scan(&rows).Error; e != nil {
+				return e
+			}
+		}
+		if len(rows) > maxMeetingListResults {
+			return &apiError{422, "range_too_large", "The calendar has more than 500 meetings in this range. Choose fewer days.", nil}
 		}
 		mine := map[string]string{}
 		var responses []ConnectMeetingResponse
@@ -220,7 +233,7 @@ func (s *Server) listMeetings(w http.ResponseWriter, r *http.Request) error {
 			v := occurrenceView(row.ConnectMeetingOccurrence, viewer)
 			v.Response = effectiveResponse(row.Response, mine, row.ID)
 			v.Title, v.OrganizerID, v.Kind, v.Recurring, v.MeetingVersion, v.MeetingState = row.Title, row.OrganizerID, row.Kind, row.Rrule != "", row.MVersion, row.MeetingState
-			v.CanManage = row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled
+			v.CanManage = row.OrganizerID == a.UserID && scope.can(roomCall) && row.MeetingState == meetingScheduled && row.NextSeriesID == ""
 			out = append(out, v)
 		}
 		return nil

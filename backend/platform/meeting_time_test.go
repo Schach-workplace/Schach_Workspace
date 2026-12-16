@@ -137,6 +137,12 @@ func TestMeetingRecurrenceExpansion(t *testing.T) {
 		{"byDay on daily", "2027-03-02T08:00", meetingRecurrence{Frequency: "daily", Interval: 1, ByDay: []string{"TU"}, Count: 2}, nil, "", "weekly"},
 		{"bad day", "2027-03-02T08:00", meetingRecurrence{Frequency: "weekly", Interval: 1, ByDay: []string{"XX"}, Count: 2}, nil, "", "weekday"},
 		{"until before start", "2027-03-02T08:00", meetingRecurrence{Frequency: "daily", Interval: 1, Until: "2027-03-01"}, nil, "", "until"},
+		// Fix round 1: a COUNT that does not fit in the 2-year limit is refused,
+		// never silently truncated (server rows and ICS COUNT must agree).
+		{"monthly count 30 does not fit", "2027-03-02T08:00", meetingRecurrence{Frequency: "monthly", Interval: 1, Count: 30}, nil, "", "do not fit in 2 years"},
+		{"weekly interval 30 count 10 does not fit", "2027-03-02T08:00", meetingRecurrence{Frequency: "weekly", Interval: 30, Count: 10}, nil, "", "do not fit in 2 years"},
+		{"monthly 31st count 24 does not fit", "2027-01-31T08:00", meetingRecurrence{Frequency: "monthly", Interval: 1, Count: 24}, nil, "", "do not fit in 2 years"},
+		{"monthly count 24 fits", "2027-03-02T08:00", meetingRecurrence{Frequency: "monthly", Interval: 1, Count: 24}, nil, "", ""},
 	}
 	utc, _ := loadMeetingZone("UTC")
 	for _, c := range cases {
@@ -154,6 +160,12 @@ func TestMeetingRecurrenceExpansion(t *testing.T) {
 		}
 		if e != nil {
 			t.Fatalf("%s: %v", c.name, e)
+		}
+		if c.want == nil {
+			if len(walls) != r.Count {
+				t.Errorf("%s: %d meetings, want %d", c.name, len(walls), r.Count)
+			}
+			continue
 		}
 		got := []string{}
 		for _, w := range walls {

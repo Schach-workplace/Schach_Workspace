@@ -1,17 +1,23 @@
 import vectors from "./meetingTime.vectors.json";
 import {
   canJoinNow,
+  editScopeNote,
   emptyMeetingForm,
   forgetMeetingDraft,
   isValidTimeZone,
   meetingDraftKey,
+  meetingEditForm,
+  meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
+  meetingNeedsRefresh,
   meetingPaths,
   meetingRequest,
   meetingRetryKey,
   occurrenceDate,
+  occurrenceDays,
   occurrenceLabel,
+  occurrenceMoveRequest,
   parseCalendar,
   parseMeeting,
   recallMeetingDraft,
@@ -20,6 +26,8 @@ import {
   resolutionNote,
   resolveWallTime,
   wallTimeIn,
+  type Meeting,
+  type MeetingOccurrence,
 } from "./meetings";
 
 /** Shared T036 cases, run by the web and the mobile test suites. */
@@ -143,5 +151,100 @@ export function registerMeetingCases(it: any, expect: any) {
       "/companies/c%2F1/meetings?from=2027-03-01&to=2027-03-31&timeZone=America%2FNew_York",
     );
     expect(meetingPaths.ics("c", "m")).toBe("/companies/c/meetings/m/ics");
+  });
+
+  it("shows an over-midnight meeting on every viewer day it covers", () => {
+    const o = { startAt: "2027-03-03T22:30:00Z", endAt: "2027-03-04T01:00:00Z" };
+    expect(occurrenceDays(o, "UTC")).toEqual(["2027-03-03", "2027-03-04"]);
+    expect(occurrenceDays({ ...o, endAt: "2027-03-04T00:00:00Z" }, "UTC")).toEqual(["2027-03-03"]);
+    expect(occurrenceDays({ ...o, viewerLocalStart: "2027-03-03T23:00", viewerLocalEnd: "2027-03-05T00:30" }, "UTC")).toEqual([
+      "2027-03-03",
+      "2027-03-04",
+      "2027-03-05",
+    ]);
+    // Kolkata: 22:30Z is already the next day there.
+    expect(occurrenceDays(o, "Asia/Kolkata")).toEqual(["2027-03-04"]);
+  });
+
+  it("edits a running series as this and following, sending only what changed", () => {
+    const occurrence = (id: string, day: string, extra: Partial<MeetingOccurrence> = {}): MeetingOccurrence => ({
+      id,
+      meetingId: "m1",
+      conversationId: "c1",
+      recurrenceLocal: `${day}T10:00`,
+      localStart: `${day}T10:00`,
+      timeZone: "UTC",
+      startAt: `${day}T10:00:00Z`,
+      endAt: `${day}T10:30:00Z`,
+      resolution: "exact",
+      state: "scheduled",
+      overridden: false,
+      version: 1,
+      sequence: 0,
+      ...extra,
+    });
+    const meeting: Meeting = {
+      id: "m1",
+      conversationId: "c1",
+      organizerId: "u1",
+      title: "Sync",
+      description: "",
+      kind: "recurring",
+      timeZone: "UTC",
+      localStart: "2027-03-01T10:00",
+      durationMinutes: 30,
+      rrule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=MO;COUNT=3",
+      recurrence: { frequency: "weekly", interval: 1, byDay: ["MO"], count: 3 },
+      reminderMinutes: 10,
+      state: "scheduled",
+      version: 4,
+      sequence: 2,
+      invitees: [
+        { userId: "u1", role: "organizer", response: "accepted" },
+        { userId: "u2", role: "attendee", response: "tentative" },
+      ],
+      occurrences: [occurrence("o1", "2027-03-01"), occurrence("o2", "2027-03-08"), occurrence("o3", "2027-03-15")],
+      invited: true,
+      canManage: true,
+      canJoin: true,
+    };
+    const before = Date.parse("2027-02-20T00:00:00Z");
+    const during = Date.parse("2027-03-02T00:00:00Z");
+    expect(editScopeNote(meeting, before)).toBe("");
+    expect(editScopeNote(meeting, during)).toBe(
+      "Changes to the time or repeat apply to this and following meetings from 2027-03-08. Earlier meetings stay as they were.",
+    );
+    // Not started: the form starts at the series start.
+    const fresh = meetingEditForm(meeting, before);
+    expect([fresh.date, fresh.time, fresh.inviteeIds, fresh.count]).toEqual(["2027-03-01", "10:00", ["u2"], 3]);
+    // Running: the form starts at the next meeting; an unchanged start is not sent.
+    const initial = meetingEditForm(meeting, during);
+    expect([initial.date, initial.time]).toEqual(["2027-03-08", "10:00"]);
+    expect(meetingEditRequest(meeting, initial, { ...initial, byDay: ["MO", "WE"] })).toEqual({
+      expectedVersion: 4,
+      recurrence: { frequency: "weekly", interval: 1, byDay: ["MO", "WE"], count: 3 },
+    });
+    expect(meetingEditRequest(meeting, initial, { ...initial, time: "15:00", title: " Sync 2 " })).toEqual({
+      expectedVersion: 4,
+      title: "Sync 2",
+      localStart: "2027-03-08T15:00",
+    });
+    expect(meetingEditRequest(meeting, initial, initial)).toEqual({ expectedVersion: 4 });
+    // A cancelled occurrence is not the next one; a started call makes history.
+    const withCall = { ...meeting, occurrences: [occurrence("o1", "2027-03-01", { callId: "call" }), occurrence("o2", "2027-03-08", { state: "cancelled" }), occurrence("o3", "2027-03-15")] };
+    expect(meetingEditForm(withCall, before).date).toBe("2027-03-15");
+  });
+
+  it("moves one occurrence and recognises refusals a refresh resolves", () => {
+    const o = { version: 3, startAt: "2027-03-08T10:00:00Z", endAt: "2027-03-08T10:30:00Z" };
+    expect(occurrenceMoveRequest(o, "2027-03-09", "11:00")).toEqual({ expectedVersion: 3, localStart: "2027-03-09T11:00" });
+    expect(occurrenceMoveRequest(o, "2027-03-09", "11:00", 30)).toEqual({ expectedVersion: 3, localStart: "2027-03-09T11:00" });
+    expect(occurrenceMoveRequest(o, "2027-03-09", "11:00", 45)).toEqual({ expectedVersion: 3, localStart: "2027-03-09T11:00", durationMinutes: 45 });
+    expect(meetingNeedsRefresh("version_conflict")).toBe(true);
+    expect(meetingNeedsRefresh("meeting_superseded")).toBe(true);
+    expect(meetingNeedsRefresh("meeting_cancelled")).toBe(false);
+    expect(meetingErrorText("meeting_superseded", "x")).toContain("Refresh");
+    expect(meetingPaths.invite("c", "m")).toBe("/companies/c/meetings/m/invite");
+    expect(parseMeeting({ id: "m2", conversationId: "c", title: "T", kind: "recurring", state: "scheduled", previousSeriesId: "m1" })?.previousSeriesId).toBe("m1");
   });
 }

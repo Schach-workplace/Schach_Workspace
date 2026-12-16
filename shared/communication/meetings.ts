@@ -89,6 +89,10 @@ export interface Meeting {
   canManage: boolean;
   canJoin: boolean;
   callId?: string;
+  /** A "this and following" edit split the series: the one it continues. */
+  previousSeriesId?: string;
+  /** This series ended at an edit and continues as this series. */
+  nextSeriesId?: string;
 }
 
 export interface MeetingCalendar {
@@ -218,6 +222,30 @@ export function occurrenceDate(o: Pick<MeetingOccurrence, "startAt">, zone: stri
   return Number.isFinite(start) && isValidTimeZone(zone) ? wallTimeIn(start, zone).slice(0, 10) : "";
 }
 
+/**
+ * Every viewer date an occurrence covers (a meeting over midnight shows on
+ * both days); a meeting ending exactly at 00:00 does not show on that day.
+ */
+export function occurrenceDays(o: Pick<MeetingOccurrence, "startAt" | "endAt" | "viewerLocalStart" | "viewerLocalEnd">, zone: string): string[] {
+  const start = o.viewerLocalStart || (Number.isFinite(Date.parse(o.startAt)) && isValidTimeZone(zone) ? wallTimeIn(Date.parse(o.startAt), zone) : "");
+  const end = o.viewerLocalEnd || (Number.isFinite(Date.parse(o.endAt)) && isValidTimeZone(zone) ? wallTimeIn(Date.parse(o.endAt), zone) : "");
+  const first = start.slice(0, 10);
+  if (!first) return [];
+  let last = end.slice(0, 10) || first;
+  if (last > first && end.slice(11) === "00:00") last = shiftCivilDate(last, -1);
+  const days = [first];
+  for (let day = first; day < last && days.length < 32; ) {
+    day = shiftCivilDate(day, 1);
+    days.push(day);
+  }
+  return days;
+}
+
+function shiftCivilDate(date: string, by: number): string {
+  const at = Date.parse(`${date}T00:00:00Z`);
+  return new Date(at + by * DAY_MS).toISOString().slice(0, 10);
+}
+
 /** Join is offered from 15 minutes before the start until the end. */
 export function canJoinNow(o: Pick<MeetingOccurrence, "startAt" | "endAt" | "state">, now = Date.now()): boolean {
   const start = Date.parse(o.startAt);
@@ -239,6 +267,7 @@ export const meetingPaths = {
   rsvp: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/rsvp`,
   start: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/start`,
   ics: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/ics`,
+  invite: (company: string, meeting: string) => `/companies/${enc(company)}/meetings/${enc(meeting)}/invite`,
 };
 
 export interface MeetingForm {
@@ -334,6 +363,89 @@ export function meetingRequest(form: MeetingForm): Record<string, unknown> {
     body.recurrence = recurrence;
   }
   return body;
+}
+
+// --- Editing ---------------------------------------------------------------
+
+/** An occurrence that started (or has a call) is history and never changes. */
+export function occurrenceIsHistory(o: Pick<MeetingOccurrence, "startAt" | "callId">, now: number): boolean {
+  return Date.parse(o.startAt) <= now || !!o.callId;
+}
+
+/** The next occurrence that has not started (null when none). */
+export function nextOccurrence(m: Pick<Meeting, "occurrences">, now: number): MeetingOccurrence | null {
+  return m.occurrences.find((o) => o.state === "scheduled" && !occurrenceIsHistory(o, now)) ?? null;
+}
+
+/**
+ * A time or repeat change of a series that already has history applies to
+ * this and following meetings (the server splits the series); "" otherwise.
+ */
+export function editScopeNote(m: Pick<Meeting, "kind" | "occurrences">, now: number): string {
+  if (m.kind !== "recurring" || !m.occurrences.some((o) => occurrenceIsHistory(o, now))) return "";
+  const next = nextOccurrence(m, now);
+  const from = next ? ` from ${(next.recurrenceLocal || next.localStart).slice(0, 10)}` : "";
+  return `Changes to the time or repeat apply to this and following meetings${from}. Earlier meetings stay as they were.`;
+}
+
+/** The edit form of meeting m; a running series starts at its next meeting. */
+export function meetingEditForm(m: Meeting, now: number): MeetingForm {
+  const running = editScopeNote(m, now) !== "";
+  const next = running ? nextOccurrence(m, now) : null;
+  const start = next ? next.recurrenceLocal || next.localStart : m.localStart;
+  const r = m.recurrence;
+  return {
+    conversationId: m.conversationId,
+    title: m.title,
+    description: m.description,
+    kind: m.kind,
+    timeZone: m.timeZone,
+    date: start.slice(0, 10),
+    time: start.slice(11, 16),
+    durationMinutes: m.durationMinutes,
+    reminderMinutes: m.reminderMinutes,
+    inviteeIds: m.invitees.filter((i) => i.role === "attendee").map((i) => i.userId),
+    frequency: r?.frequency ?? "weekly",
+    interval: r?.interval ?? 1,
+    byDay: [...(r?.byDay ?? [])],
+    end: r?.until ? "until" : "count",
+    count: r?.count ?? 10,
+    until: r?.until ?? "",
+    callKind: "video",
+  };
+}
+
+/**
+ * The PATCH body for an edit: expectedVersion plus only what changed from
+ * initial (the form as it was opened). An unchanged start of a running series
+ * is not sent, so the server continues it from its next meeting.
+ */
+export function meetingEditRequest(m: Pick<Meeting, "version">, initial: MeetingForm, form: MeetingForm): Record<string, unknown> {
+  const body: Record<string, unknown> = { expectedVersion: m.version };
+  if (form.title.trim() !== initial.title) body.title = form.title.trim();
+  if (form.description !== initial.description) body.description = form.description;
+  if (form.timeZone !== initial.timeZone) body.timeZone = form.timeZone;
+  if (form.kind !== "instant" && (form.date !== initial.date || form.time !== initial.time)) body.localStart = `${form.date}T${form.time}`;
+  if (form.durationMinutes !== initial.durationMinutes) body.durationMinutes = form.durationMinutes;
+  if (form.reminderMinutes !== initial.reminderMinutes) body.reminderMinutes = form.reminderMinutes;
+  if (form.kind === "recurring") {
+    const rule = (f: MeetingForm) => JSON.stringify(meetingRequest(f).recurrence ?? null);
+    if (rule(form) !== rule(initial)) body.recurrence = meetingRequest(form).recurrence;
+  }
+  return body;
+}
+
+/** The PATCH body that moves one occurrence (wall time in its own zone). */
+export function occurrenceMoveRequest(o: Pick<MeetingOccurrence, "version" | "startAt" | "endAt">, date: string, time: string, durationMinutes?: number) {
+  const body: Record<string, unknown> = { expectedVersion: o.version, localStart: `${date}T${time}` };
+  const current = Math.round((Date.parse(o.endAt) - Date.parse(o.startAt)) / 60000);
+  if (durationMinutes && durationMinutes !== current) body.durationMinutes = durationMinutes;
+  return body;
+}
+
+/** A refusal that a refresh resolves (the meeting changed meanwhile). */
+export function meetingNeedsRefresh(code: string | undefined): boolean {
+  return code === "version_conflict" || code === "meeting_superseded";
 }
 
 // --- Parsing ---------------------------------------------------------------
@@ -435,6 +547,8 @@ export function parseMeeting(raw: unknown): Meeting | null {
   };
   if (RESPONSES.includes(v.myResponse as string)) m.myResponse = v.myResponse as MeetingResponse;
   if (str(v.callId, 80)) m.callId = v.callId;
+  if (str(v.previousSeriesId, 80)) m.previousSeriesId = v.previousSeriesId;
+  if (str(v.nextSeriesId, 80)) m.nextSeriesId = v.nextSeriesId;
   return m;
 }
 
@@ -476,6 +590,8 @@ export function meetingErrorText(code: string | undefined, fallback: string): st
       return "You can join from 15 minutes before the start until the end.";
     case "calls_unconfigured":
       return "Calling is not configured on this server.";
+    case "meeting_superseded":
+      return "This series was changed from a later date on. Refresh to open the current series.";
     default:
       return fallback;
   }
