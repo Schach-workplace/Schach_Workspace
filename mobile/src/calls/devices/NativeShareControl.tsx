@@ -49,7 +49,8 @@ export function NativeShareControl({
   const [Picker, setPicker] = useState<ComponentType<any> | null>(null);
   const pickerRef = useRef<unknown>(null);
   const broadcast = useRef<{ resolve: () => void; reject: (e: Error) => void } | null>(null);
-  const native = nativeCallMediaCapabilities();
+  // Read once per call screen (iOS looks into the app bundle).
+  const [native] = useState(() => nativeCallMediaCapabilities());
   const capability = screenShareCapability({
     platform,
     kind,

@@ -209,6 +209,8 @@ it("explains a build without the extension and hides sharing the grant does not 
   await render(createElement(NativeShareControl, { kind: "video", connected: true, publish: { sources: ["microphone", "camera"] } }));
   expect(container.textContent).toBe("");
   // Android builds before T032 have no module but had the projection service.
+  await act(async () => root.unmount());
+  root = createRoot(container);
   delete (globalThis as any).expo;
   env.platform = "android";
   await render(createElement(NativeShareControl, { kind: "video", connected: true, publish: { sources: ["screen_share"] } }));
