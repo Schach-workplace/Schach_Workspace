@@ -262,3 +262,5 @@ Migration 93 is unchanged.
 | All 22 T040 tests on PostgreSQL 18 (own container, removed afterwards, `d4740b7`) | 22 passed (505 s) |
 | Web: `npx tsc --noEmit -p .`; `MeetingLivePanel` tests; full vitest suite | clean; 8 passed; 153 files / 992 tests passed |
 | Mobile: `npx tsc --noEmit`; `MeetingLiveSheet` tests; full vitest suite | clean; 4 passed; 131 files / 1,063 tests passed |
+| `^TestRevocationMatrix$` (SQLite, without `-short`, code at `d4740b7`) | PASS (202 s). `meeting_live` equals `call_join` in all 52 rows (19 allowed). |
+| `^TestRevocationMatrix$` on PostgreSQL 18 (own container, removed afterwards, code at `d4740b7`) | PASS (683 s). Same 52 of 52 rows, 19 allowed. |
