@@ -31,12 +31,45 @@ vi.mock('../data/api', () => {
           occurrences: [occurrence()],
         };
       if (path.endsWith('/start')) return { callId: 'call-1', occurrenceId: 'occ-1' };
+      if (/\/meetings\/meet-1(\?|$)/.test(path) && !options.method) return meetingDetail();
+      if (path === '/companies/company-1/conversations/room-1')
+        return { members: [{ userId: 'owner', active: true }, { userId: 'alice', displayName: 'Alice', active: true }, { userId: 'peer', displayName: 'Peer', active: true }, { userId: 'gone', displayName: 'Gone', active: false }] };
       return {};
     }),
   };
 });
 
-import { MeetingAgenda, meetingsByDay, useMeetingCalendar } from './MeetingScheduler';
+import { MeetingAgenda, MeetingReminderDialog, meetingsByDay, useMeetingCalendar } from './MeetingScheduler';
+
+const detail = vi.hoisted(() => ({ occurrences: [] as unknown[], extra: {} as Record<string, unknown> }));
+function meetingDetail() {
+  return {
+    id: 'meet-1',
+    conversationId: 'room-1',
+    organizerId: 'owner',
+    title: 'Weekly sync',
+    description: '',
+    kind: 'recurring',
+    timeZone: 'Asia/Kolkata',
+    localStart: '2027-03-03T19:30',
+    durationMinutes: 30,
+    rrule: 'FREQ=WEEKLY;INTERVAL=1;BYDAY=WE;WKST=MO;COUNT=4',
+    recurrence: { frequency: 'weekly', interval: 1, byDay: ['WE'], count: 4 },
+    reminderMinutes: 10,
+    state: 'scheduled',
+    version: 4,
+    sequence: 2,
+    invitees: [
+      { userId: 'owner', role: 'organizer', response: 'accepted' },
+      { userId: 'alice', role: 'attendee', response: 'needs_action' },
+    ],
+    occurrences: detail.occurrences,
+    invited: true,
+    canManage: true,
+    canJoin: true,
+    ...detail.extra,
+  };
+}
 
 function occurrence(over: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
   return {
@@ -70,11 +103,15 @@ function occurrence(over: Partial<MeetingOccurrence> = {}): MeetingOccurrence {
 beforeEach(() => {
   api.calls = [];
   api.fail = '';
+  detail.extra = {};
+  detail.occurrences = ['2027-03-03', '2027-03-10', '2027-03-17', '2027-03-24'].map((day, i) =>
+    occurrence({ id: `occ-${i}`, recurrenceLocal: `${day}T19:30`, localStart: `${day}T19:30`, startAt: `${day}T14:00:00Z`, endAt: `${day}T14:30:00Z` }),
+  );
 });
 afterEach(cleanup);
 
 it('groups occurrences by the viewer date, not the organizer date', () => {
-  const late = occurrence({ id: 'occ-2', viewerLocalStart: '2027-03-16T23:30', localStart: '2027-03-17T09:00' });
+  const late = occurrence({ id: 'occ-2', viewerLocalStart: '2027-03-16T23:30', viewerLocalEnd: '2027-03-17T00:00', localStart: '2027-03-17T09:00' });
   const days = meetingsByDay({ timeZone: 'America/New_York', complete: true, occurrences: [occurrence(), late] }, 'America/New_York');
   expect(days.get('2027-03-17')?.map((o) => o.id)).toEqual(['occ-1']);
   expect(days.get('2027-03-16')?.map((o) => o.id)).toEqual(['occ-2']);
@@ -167,4 +204,121 @@ it('reads the calendar for the viewer zone', async () => {
   render(<CalendarProbe />);
   expect(await screen.findByText('1 meetings')).toBeTruthy();
   expect(api.calls[0].path).toBe('/companies/company-1/meetings?from=2027-03-01&to=2027-03-31&timeZone=America%2FNew_York');
+});
+
+it('shows an over-midnight meeting on both viewer days', () => {
+  const late = occurrence({ id: 'late', viewerLocalStart: '2027-03-16T23:30', viewerLocalEnd: '2027-03-17T00:30' });
+  const days = meetingsByDay({ timeZone: 'UTC', complete: true, occurrences: [late] }, 'UTC');
+  expect(days.get('2027-03-16')?.map((o) => o.id)).toEqual(['late']);
+  expect(days.get('2027-03-17')?.map((o) => o.id)).toEqual(['late']);
+});
+
+function agenda(now: number) {
+  const onChanged = vi.fn();
+  render(
+    <MeetingAgenda
+      company="company-1"
+      zone="America/New_York"
+      occurrences={[occurrence({ id: 'occ-2', startAt: '2027-03-17T14:00:00Z', endAt: '2027-03-17T14:30:00Z', version: 3 })]}
+      names={(id) => ({ owner: 'Owner' })[id] ?? ''}
+      onChanged={onChanged}
+      onOpenRoom={vi.fn()}
+      now={() => now}
+    />,
+  );
+  return onChanged;
+}
+
+it('edits a running series as this and following, sending only the changed rule', async () => {
+  const onChanged = agenda(Date.parse('2027-03-12T00:00:00Z')); // two meetings held
+  fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+  expect((await screen.findByRole('note')).textContent).toBe(
+    'Changes to the time or repeat apply to this and following meetings from 2027-03-17. Earlier meetings stay as they were.',
+  );
+  expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2027-03-17');
+  fireEvent.click(screen.getByLabelText('FR'));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  const patch = api.calls.find((c) => c.method === 'PATCH');
+  expect(patch).toEqual({
+    path: '/companies/company-1/meetings/meet-1',
+    method: 'PATCH',
+    body: { expectedVersion: 4, recurrence: { frequency: 'weekly', interval: 1, byDay: ['WE', 'FR'], count: 4 } },
+  });
+});
+
+it('offers a refresh when the meeting changed meanwhile', async () => {
+  agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit series' }));
+  await screen.findByLabelText('Title');
+  api.fail = '/meetings/meet-1';
+  fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toMatch(/changed since you opened it/);
+  api.fail = '';
+  const reads = api.calls.filter((c) => !c.method && c.path.endsWith('/meetings/meet-1')).length;
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(api.calls.filter((c) => !c.method && c.path.endsWith('/meetings/meet-1')).length).toBe(reads + 1));
+});
+
+it('moves one occurrence in its own zone and invites people through /invite', async () => {
+  const onChanged = agenda(Date.parse('2027-03-01T00:00:00Z'));
+  fireEvent.click(screen.getByRole('button', { name: 'Move this one' }));
+  expect(screen.getByText('Only this meeting moves. Time in Asia/Kolkata.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Time'), { target: { value: '20:00' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(api.calls.find((c) => c.method === 'PATCH')).toEqual({
+    path: '/companies/company-1/meetings/meet-1/occurrences/occ-2',
+    method: 'PATCH',
+    body: { expectedVersion: 3, localStart: '2027-03-17T20:00' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Invite' }));
+  // Already invited (owner, alice) and inactive members are not offered.
+  const peer = await screen.findByLabelText('Peer');
+  expect(screen.queryByLabelText('Alice')).toBeNull();
+  expect(screen.queryByLabelText('Gone')).toBeNull();
+  fireEvent.click(peer);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Invite' }).at(-1)!);
+  await waitFor(() => expect(api.calls.some((c) => c.path.endsWith('/invite'))).toBe(true));
+  expect(api.calls.find((c) => c.path.endsWith('/invite'))).toEqual({
+    path: '/companies/company-1/meetings/meet-1/invite',
+    method: 'POST',
+    body: { expectedVersion: 4, inviteeIds: ['peer'] },
+  });
+});
+
+it('opens a reminder at its occurrence with Join, and says so when it was cancelled', async () => {
+  const onJoined = vi.fn();
+  const { unmount } = render(
+    <MeetingReminderDialog
+      company="company-1"
+      meetingId="meet-1"
+      occurrenceId="occ-2"
+      zone="America/New_York"
+      now={() => Date.parse('2027-03-17T13:50:00Z')}
+      onClose={vi.fn()}
+      onJoined={onJoined}
+    />,
+  );
+  fireEvent.click(await screen.findByRole('button', { name: 'Join' }));
+  await waitFor(() => expect(onJoined).toHaveBeenCalledWith('room-1'));
+  expect(api.calls.find((c) => c.path.endsWith('/start'))?.body).toEqual({ occurrenceId: 'occ-2', callKind: 'video' });
+  expect(api.calls[0].path).toBe('/companies/company-1/meetings/meet-1?timeZone=America%2FNew_York');
+  unmount();
+  detail.occurrences = detail.occurrences.map((o) => ((o as MeetingOccurrence).id === 'occ-2' ? { ...(o as MeetingOccurrence), state: 'cancelled' } : o));
+  render(
+    <MeetingReminderDialog
+      company="company-1"
+      meetingId="meet-1"
+      occurrenceId="occ-2"
+      zone="America/New_York"
+      now={() => Date.parse('2027-03-17T13:50:00Z')}
+      onClose={vi.fn()}
+      onJoined={onJoined}
+    />,
+  );
+  expect(await screen.findByText('This meeting was cancelled or moved.')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Join' })).toBeNull();
 });

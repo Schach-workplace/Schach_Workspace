@@ -34,6 +34,15 @@ vi.mock('./readiness', () => ({
   useCommunicationReadiness: () => ({ readiness: null, recheck: async () => null }),
 }));
 vi.mock('./MediaComposer', () => ({ default: () => null }));
+// T036: the meeting reminder dialog has its own tests (MeetingScheduler.test.tsx).
+vi.mock('./MeetingScheduler', () => ({
+  viewerTimeZone: () => 'UTC',
+  MeetingReminderDialog: (p: { meetingId: string; occurrenceId: string }) => (
+    <div role="dialog" aria-label="Meeting reminder">
+      {p.meetingId}:{p.occurrenceId}
+    </div>
+  ),
+}));
 vi.mock('./ConversationSettings', () => ({ default: () => null }));
 vi.mock('./notifications', () => ({
   useNotificationCenter: () => ({
@@ -140,4 +149,19 @@ it('shows the server badge in the rail and opens an item through the same check'
   fireEvent.click(await screen.findByRole('button', { name: 'Mentioned you in Design, unread' }));
   await waitFor(() => expect(fixture.resolve).toHaveBeenCalledWith('company', 'event-1'));
   expect(await screen.findByText('This notification is no longer available.')).toBeTruthy();
+});
+
+it('opens a meeting reminder at its occurrence, with the join dialog over the room', async () => {
+  fixture.resolve.mockResolvedValue({
+    companyId: 'company',
+    conversationId: 'room',
+    eventId: 'event-r',
+    kind: 'meeting_reminder',
+    meetingId: 'meet-1',
+    occurrenceId: 'occ-1',
+  });
+  window.location.hash = '#connect?company=company&notification=event-r';
+  render(<Connect />);
+  expect((await screen.findByRole('dialog', { name: 'Meeting reminder' })).textContent).toBe('meet-1:occ-1');
+  expect(fixture.chat.select).toHaveBeenCalledWith('room');
 });
