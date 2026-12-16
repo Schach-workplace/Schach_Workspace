@@ -36,6 +36,10 @@ type matrixLiveKit struct {
 	// occupied makes ListParticipants report one participant, so the
 	// occupancy worker never ends the call during a timing run.
 	occupied atomic.Bool
+	// fail answers every operation with a 500 that echoes the request's
+	// bearer token (the redaction test checks it goes nowhere).
+	fail    atomic.Bool
+	bearers []string
 }
 
 type matrixProviderCall struct {
@@ -54,6 +58,13 @@ func newMatrixLiveKit(t *testing.T) *matrixLiveKit {
 		}
 		body := map[string]string{}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.bearers = append(f.bearers, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
+		f.mu.Unlock()
+		if f.fail.Load() {
+			http.Error(w, "provider refused "+r.Header.Get("Authorization"), 500)
+			return
+		}
 		f.mu.Lock()
 		f.ops = append(f.ops, matrixProviderCall{op: op, room: body["room"], identity: body["identity"], at: time.Now()})
 		f.mu.Unlock()
