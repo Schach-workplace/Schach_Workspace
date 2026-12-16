@@ -43,7 +43,7 @@ func newForwardFixture(t *testing.T) *forwardFixture {
 
 func (f *forwardFixture) setForwarding(room, policy string) {
 	f.t.Helper()
-	financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f.scheduleFixture, room), "forwarding": policy}, f.founderC)
+	financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "forwarding": policy}, f.founderC)
 }
 
 func (f *forwardFixture) forward(c *http.Cookie, dest, key, source, message string) (int, map[string]any, string) {
@@ -69,8 +69,8 @@ func (f *forwardFixture) readAs(c *http.Cookie, room, id string) (map[string]any
 
 func TestForwardCopiesOnlyTheSelectedMessageWithAnAudit(t *testing.T) {
 	f := newForwardFixture(t)
-	sourceVersion := conversationVersionOf(f.scheduleFixture, f.source)
-	destVersion := conversationVersionOf(f.scheduleFixture, f.dest)
+	sourceVersion := conversationVersionOf(f.t, f.s, f.cid, f.source)
+	destVersion := conversationVersionOf(f.t, f.s, f.cid, f.dest)
 	format := f.secret["format"]
 	st, b, w := f.forward(f.aliceC, f.dest, "fwd-1", f.source, f.secret["id"].(string))
 	if st != 200 {
@@ -121,7 +121,7 @@ func TestForwardCopiesOnlyTheSelectedMessageWithAnAudit(t *testing.T) {
 	}
 	// No implicit policy change: neither room's version (policy, membership)
 	// moved, and the destination's members are unchanged.
-	if conversationVersionOf(f.scheduleFixture, f.source) != sourceVersion || conversationVersionOf(f.scheduleFixture, f.dest) != destVersion {
+	if conversationVersionOf(f.t, f.s, f.cid, f.source) != sourceVersion || conversationVersionOf(f.t, f.s, f.cid, f.dest) != destVersion {
 		t.Fatal("forwarding changed a room's version")
 	}
 	if st, _, _ := req(t, f.s, "GET", f.root()+"/conversations/"+f.source+"/messages", nil, f.carolC); st != 404 {
@@ -188,7 +188,7 @@ func TestForwardDenials(t *testing.T) {
 			t.Fatalf("non-member destination %d", st)
 		}
 		// Alice is a plain member of an announcement channel: forbidden.
-		financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+f.dest, map[string]any{"expectedVersion": conversationVersionOf(f.scheduleFixture, f.dest), "postingPolicy": "announcement"}, f.founderC)
+		financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+f.dest, map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, f.dest), "postingPolicy": "announcement"}, f.founderC)
 		if st, _, _ := f.forward(f.aliceC, f.dest, "d4", f.source, f.secret["id"].(string)); st != 403 {
 			t.Fatalf("announcement destination %d", st)
 		}
@@ -200,7 +200,7 @@ func TestForwardDenials(t *testing.T) {
 	t.Run("pre-join message after a rejoin", func(t *testing.T) {
 		f := newForwardFixture(t)
 		for _, active := range []bool{false, true} {
-			financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.source+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.scheduleFixture, f.source), "userId": f.alice, "role": "member", "active": active}, f.founderC)
+			financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.source+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, f.source), "userId": f.alice, "role": "member", "active": active}, f.founderC)
 		}
 		if st, _, _ := f.forward(f.aliceC, f.dest, "d5", f.source, f.secret["id"].(string)); st != 404 {
 			t.Fatalf("pre-join forward %d", st)

@@ -442,14 +442,14 @@ func TestScheduledDispatchReauthorizesTheSender(t *testing.T) {
 		reason string
 	}{
 		{"removed from room", func(f *scheduleFixture, room string) {
-			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f, room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
+			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
 		}, scheduleReasonRoomGone},
 		{"left the room", func(f *scheduleFixture, room string) {
 			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/leave", map[string]any{}, f.aliceC)
 		}, scheduleReasonRoomGone},
 		{"removed and re-added (new epoch)", func(f *scheduleFixture, room string) {
-			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f, room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
-			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f, room), "userId": f.alice, "role": "member", "active": true}, f.founderC)
+			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
+			financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "userId": f.alice, "role": "member", "active": true}, f.founderC)
 		}, scheduleReasonAccessChanged},
 		{"company departure", func(f *scheduleFixture, room string) {
 			financeOK(f.t, f.s, "PATCH", f.root()+"/people/"+f.alice, map[string]any{"active": false}, f.founderC)
@@ -461,11 +461,11 @@ func TestScheduledDispatchReauthorizesTheSender(t *testing.T) {
 			financeOK(f.t, f.s, "PATCH", f.root()+"/people/"+f.alice, map[string]any{"role": "viewer"}, f.founderC)
 		}, scheduleReasonAccessChanged},
 		{"room archived", func(f *scheduleFixture, room string) {
-			financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f, room), "archived": true}, f.founderC)
+			financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "archived": true}, f.founderC)
 		}, scheduleReasonNotAllowed},
 		{"announcement policy", func(f *scheduleFixture, room string) {
 			f.s.db.Model(&Conversation{}).Where("id = ?", room).Update("kind", "channel")
-			financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f, room), "postingPolicy": "announcement"}, f.founderC)
+			financeOK(f.t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, room), "postingPolicy": "announcement"}, f.founderC)
 		}, scheduleReasonNotAllowed},
 		{"public ban", func(f *scheduleFixture, room string) {
 			f.s.db.Model(&Conversation{}).Where("id = ?", room).Updates(map[string]any{"kind": "channel", "public": true})
@@ -536,7 +536,7 @@ func TestScheduledCancelWithoutRoomAccess(t *testing.T) {
 	f := newScheduleFixture(t)
 	row := f.schedule(f.aliceC, f.room, "lost", "Lost room", 10*time.Minute, "UTC")
 	id := row["id"].(string)
-	financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f, f.room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.room+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, f.room), "userId": f.alice, "role": "member", "active": false}, f.founderC)
 	if st, _, _ := req(t, f.s, "PATCH", f.root()+"/conversations/"+f.room+"/scheduled-messages/"+id, map[string]any{"expectedVersion": 1, "body": "x"}, f.aliceC); st != 404 {
 		t.Fatalf("edit without room access %d", st)
 	}
@@ -583,11 +583,3 @@ func TestScheduledDispatchDeadLetters(t *testing.T) {
 	}
 }
 
-func conversationVersionOf(f *scheduleFixture, room string) int64 {
-	f.t.Helper()
-	var c Conversation
-	if e := f.s.db.First(&c, "company_id = ? AND id = ?", f.cid, room).Error; e != nil {
-		f.t.Fatal(e)
-	}
-	return c.Version
-}

@@ -187,7 +187,7 @@ func TestScheduledListAcrossRooms(t *testing.T) {
 	kept := f.schedule(f.aliceC, f.room, "kept", "Kept room text", 10*time.Minute, "UTC")["id"].(string)
 	lost := f.schedule(f.aliceC, other, "lost", "My own words", 10*time.Minute, "UTC")["id"].(string)
 	f.schedule(f.bobC, f.room, "bobs", "Bob private", 10*time.Minute, "UTC")
-	financeOK(t, f.s, "POST", f.root()+"/conversations/"+other+"/members", map[string]any{"expectedVersion": conversationVersionOf(f, other), "userId": f.alice, "role": "member", "active": false}, f.founderC)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+other+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, other), "userId": f.alice, "role": "member", "active": false}, f.founderC)
 	st, b, w := req(t, f.s, "GET", f.root()+"/connect/v2/scheduled-messages", nil, f.aliceC)
 	if st != 200 {
 		t.Fatal(st, w.Body.String())
@@ -236,7 +236,7 @@ func TestForwardReferenceFailsClosedAfterTheReaderLosesTheSource(t *testing.T) {
 	if v, _ := f.readAs(f.aliceC, f.dest, id); v["forwardedFrom"].(map[string]any)["accessible"] != true {
 		t.Fatal("forwarder lacks the link")
 	}
-	financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.source+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.scheduleFixture, f.source), "userId": f.alice, "role": "member", "active": false}, f.founderC)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+f.source+"/members", map[string]any{"expectedVersion": conversationVersionOf(f.t, f.s, f.cid, f.source), "userId": f.alice, "role": "member", "active": false}, f.founderC)
 	v, raw := f.readAs(f.aliceC, f.dest, id)
 	ref := v["forwardedFrom"].(map[string]any)
 	if ref["accessible"] != false || ref["conversationId"] != nil || ref["messageId"] != nil || ref["senderId"] != nil || strings.Contains(raw, f.source) {
