@@ -14,10 +14,13 @@ const mediaInventorySample = 100
 type MediaInventoryIssue struct {
 	Count  int      `json:"count"`
 	Sample []string `json:"sample"`
+	// all keeps every ID for an applying reconcile; it is never reported.
+	all []string
 }
 
 func (i *MediaInventoryIssue) add(id string) {
 	i.Count++
+	i.all = append(i.all, id)
 	if len(i.Sample) < mediaInventorySample {
 		i.Sample = append(i.Sample, id)
 	}

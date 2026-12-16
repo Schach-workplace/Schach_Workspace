@@ -72,6 +72,10 @@ func (s *Server) RunMediaCleanup(ctx context.Context) (int, error) {
 		if e := s.opts.MediaStore.Delete(item, row.ID); e != nil {
 			failures = append(failures, e)
 		}
+		// T047: an expired resumable upload also loses its session and parts.
+		if e := s.abortPurgedUpload(item, row); e != nil {
+			failures = append(failures, e)
+		}
 		cancel()
 	}
 	return count, errors.Join(failures...)
@@ -93,13 +97,17 @@ type MediaReconcileResult struct {
 	MarkedUnavailable  int `json:"markedUnavailable"`
 	Restored           int `json:"restored"`
 	StatErrors         int `json:"statErrors"`
+	// T047.04: upload sessions without a live reservation, and backend
+	// multipart uploads no open session owns.
+	UploadsAborted    int `json:"uploadsAborted"`
+	MultipartsAborted int `json:"multipartsAborted"`
 	ItemErrors         int `json:"itemErrors"`
 }
 
 // mediaReconcileCursor lets successive bounded passes walk the whole store.
 type mediaReconcileCursor struct {
 	sync.Mutex
-	key, clean, unavailable string
+	key, clean, unavailable, uploads string
 }
 
 // RunMediaReconcile repairs drift between communication_media rows and stored
@@ -135,8 +143,11 @@ func (s *Server) RunMediaReconcile(ctx context.Context, now time.Time) (MediaRec
 	if e == nil {
 		e = s.restoreUnavailableMedia(ctx, inventory, &result)
 	}
+	if e == nil {
+		e = s.reconcileMediaUploads(ctx, now, &result)
+	}
 	if result != (MediaReconcileResult{}) {
-		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "itemErrors", result.ItemErrors)
+		slog.Info("communication media reconciled", "orphansMovedAside", result.OrphansMovedAside, "purgedBytesRemoved", result.PurgedBytesRemoved, "quarantineRemoved", result.QuarantineRemoved, "markedUnavailable", result.MarkedUnavailable, "restored", result.Restored, "statErrors", result.StatErrors, "uploadsAborted", result.UploadsAborted, "multipartsAborted", result.MultipartsAborted, "itemErrors", result.ItemErrors)
 	}
 	return result, e
 }

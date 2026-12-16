@@ -66,6 +66,9 @@ type Options struct {
 	CallEmptyGrace   time.Duration
 	MediaStore       MediaStore
 	MediaScanner     MediaScanner
+	// MediaPartBytes is the resumable-upload part size (T047); zero means
+	// 5 MiB, the smallest part an S3-compatible store accepts.
+	MediaPartBytes int64
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
@@ -195,6 +198,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationNotificationRule{}, &CommunicationNotificationSetting{}); err != nil {
 		return err
 	}
+	// T047: resumable multipart upload sessions and verified parts (migration 81).
+	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -242,6 +249,9 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	}
 	if opts.UnusedUploadHours == 0 {
 		opts.UnusedUploadHours = 24
+	}
+	if opts.MediaPartBytes == 0 {
+		opts.MediaPartBytes = mediaMinPartBytes
 	}
 	if opts.MessageRetentionDays == 0 {
 		opts.MessageRetentionDays = 365
