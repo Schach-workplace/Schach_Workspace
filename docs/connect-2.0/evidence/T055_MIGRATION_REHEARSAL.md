@@ -50,8 +50,11 @@ The command is generic over the migrations it embeds. It reads `migrations.Scrip
 **Safety:**
 
 - The command needs `ENVIRONMENT=test` or `development`.
-- It creates and drops only `<prefix>_source_lab` and `<prefix>_restore_lab`, and refuses `prod` and `live` prefixes. The fixture generator's lab-name guard also applies.
-- Passwords go through `PGPASSWORD` and never appear on a command line or in output. The fixture password is random per run.
+- It creates and drops only `<prefix>_source_lab` and `<prefix>_restore_lab`, and refuses `prod` and `live` prefixes.
+- It refuses a server that holds any other non-template database, unless `--allow-shared-server` is passed.
+- A down statement the classifier does not recognise is listed as unclassified and counts as lossy.
+- The fixture generator's lab-name guard also applies.
+- `pg_dump` and `pg_restore` get the password through `PGPASSWORD`, not on their command lines, and the command never prints it. The fixture password is random per run.
 
 ## Access model
 
@@ -59,31 +62,32 @@ The rehearsal adds no API surface: no revocation-matrix column, scope store or r
 
 - The owner of company 1 and a member of every company sign in through `POST /api/auth/login`.
 - An outsider gets the **uniform 404** on another company's rooms, messages and media, including a foreign room or media named under the owner's own company.
+- Positive control: the owner downloads their own media and gets 200, with bytes that match the row's SHA-256.
 - A signed-out request gets 401.
 
 ## Matrix: local run, 2026-12-16, baseline 65 → head 80, rollback to 65
 
-The committed copies are [`t055-local-rehearsal/result.json`](t055-local-rehearsal/result.json) and [`summary.md`](t055-local-rehearsal/summary.md). All **27 steps passed**. The run took 2 min 13 s.
+The committed copies are [`t055-local-rehearsal/result.json`](t055-local-rehearsal/result.json) and [`summary.md`](t055-local-rehearsal/summary.md). All **27 steps passed**. The run took 1 min 54 s. These figures are from the follow-up run on the final code.
 
 | Check | Result |
 |---|---|
 | Encore mirror | identical, 160 files |
 | Unregistered `NOT VALID` | 0 after the fix below. The first run found 3. |
 | Dataset | demo seed + 3 companies × 8 users, 15 rooms, 180 messages, 27 thread replies, 12 media objects. Baseline snapshot: 119 tables, 1,961 rows. |
-| Upgrade 65→80, one transaction | 1.27 s |
+| Upgrade 65→80, one transaction | 0.51 s |
 | Online | 5 indexes built concurrently; 7 constraints validated |
 | Backfill restart | search 25 rows interrupted, 215 resumed, 0 on repeat, 0 pending. Threads: 2 interrupted, 10 resumed, 0 on repeat. |
 | Invariants at head | 186 FKs, 253 CHECKs and 153 tenant rules re-checked: 0 violations |
 | Baseline rows after upgrade, after rollback, after re-apply | 0 lost, 0 changed across 119 tables. Superset comparison. |
-| HTTP isolation (upgraded, re-applied, restored) | 9/9 probes each time: cross-tenant 404, own 200, signed-out 401 |
+| HTTP isolation (upgraded, re-applied, restored) | 10/10 probes each time: cross-tenant 404, own rooms and own media 200, signed-out 401 |
 | QA-055-02 refusal | failing migration refused (`division by zero`); rewritten migration refused ("checksum changed"); state exactly unchanged |
 | Rollback 80→65, measured loss | 49 rows (78 thread tables), 480 column values (76, derived search data), 60 column values (70) |
-| Re-apply per version | slowest: 73 (750 ms), 71 (623 ms), 77 (551 ms), 78 (470 ms) |
+| Re-apply per version | slowest: 73 (162 ms), 79 (152 ms), 78 (149 ms), 80 (118 ms) |
 | Restore exact | 119 tables and 1,961 rows equal to the backup; ledger equal |
 | Reconcile | 12 rows verified. 1 skew orphan left while recent, moved aside past the safe age. Final plan: 0 changes. |
-| Backup | `pg_dump` 1.57 s, 382 KB; object copy 71 ms, 13 files |
-| **RTO** (local) | **46.6 s**: `pg_restore` 26.0 s, verify 3.7 s, roll forward 1.5 s, reconcile 0.3 s, plus probes |
-| **RPO window** (local) | 29.9 s from the end of the backup to the incident. **570 rows** written after the backup are absent from the restore, in 18 tables (the new company, its rooms and messages, the skew upload, sessions). |
+| Backup | `pg_dump` 1.36 s, 382 KB; object copy 113 ms, 13 files |
+| **RTO** (local) | **37.9 s**: `pg_restore` 25.4 s, verify 2.4 s, object restore 0.3 s, roll forward 1.6 s, reconcile 0.2 s, plus probes |
+| **RPO window** (local) | 16.0 s from the end of the backup to the incident. **570 rows** written after the backup are absent from the restore, in 18 tables (the new company, its rooms and messages, the skew upload, sessions). |
 
 The local RTO and RPO numbers only show that the measurement works. They are **not** evidence against the pilot targets (RPO ≤ 15 min, RTO ≤ 60 min).
 
@@ -96,18 +100,20 @@ The local RTO and RPO numbers only show that the measurement works. They are **n
 
    Both migrations predate `OnlineConstraints`, and their files leave `VALIDATE` to an operator. The fix registers all three in `backend/migrations/online.go`, so `cmd/migrate` now validates them; every existing row satisfies them by construction. Two checks now refuse any future unregistered `NOT VALID` constraint: `TestEveryNotValidConstraintIsRegisteredOnline` and the rehearsal pre-check.
 2. **Every down after the baseline is lossy.** All 15 of 66–80 drop tables or columns, or rewrite rows. Two are worth calling out:
-   - The 75 down **fails open**: it drops room bans, `left_at` and `history_visibility`.
+   - The 75 down **fails open**: it drops room bans, invitations, `left_at` and `history_visibility`. It now refuses while any of that state exists, unless its transaction sets `schach.allow_lossy_down = 'on'`. Both trees carry the same file.
    - The 69 down hides lost media bytes.
 
    The runbook makes restore or roll-forward the production rollback, and states each point of no return.
-3. The older application binary does not check the schema version at start; only `cmd/migrate` does. This is why an app-only rollback onto the additive head schema is possible. It is not exercised here: **Pending lab**, which needs the `main` binary.
+3. **One bad constraint used to stop everything after it, with a misleading "re-run to resume".** `cmd/migrate` now names the constraint and table, says that re-running cannot fix it, still runs the other validations and the backfills, reports every failure and exits 1. The worker's startup warning makes the same distinction.
+4. The older application binary does not check the schema version at start; only `cmd/migrate` does. This is why an app-only rollback onto the additive head schema is possible. It is not exercised here: **Pending lab**, which needs the `main` binary.
 
 ## Tests
 
 | Command | Result |
 |---|---|
-| `go test ./migrations/` (PostgreSQL) | pass. Covers `TestApplyFSThroughBaselineThenHead`, `TestApplyFSRefusesFailingAndRewrittenMigrations`, `TestScriptsEmbedUpAndDownPairs`, and `TestEveryNotValidConstraintIsRegisteredOnline` (red before the `online.go` fix, green after). |
-| `go test ./cmd/migration-rehearsal/` (PostgreSQL) | pass: 11 tests (down classifier, set loading, mirror comparison, unregistered `NOT VALID`, verify clean and broken, snapshot comparison, measured rollback loss, summary) |
+| `go test ./migrations/` (PostgreSQL) | pass. Covers `TestApplyOnlineReportsViolationsAndValidatesTheRest`, `TestMigration75DownRefusesSecurityState`, `TestMigration75DownRunsWithoutSecurityState`, `TestNotValidScannerReadsEverySpelling`, `TestApplyFSThroughBaselineThenHead`, `TestApplyFSRefusesFailingAndRewrittenMigrations`, `TestScriptsEmbedUpAndDownPairs`, and `TestEveryNotValidConstraintIsRegisteredOnline` (red before the `online.go` fix, green after). |
+| `go test ./cmd/migration-rehearsal/` (PostgreSQL) | pass: 13 tests (down classifier and its fail-closed rule, shared-server guard, set loading, mirror comparison, unregistered `NOT VALID`, verify clean and broken, snapshot comparison, measured rollback loss, summary) |
+| `go test ./cmd/migrate/` (PostgreSQL) | pass: clean upgrade; a violated constraint is named, the later steps still run, exit 1 |
 | `scripts/connect2/migration-rehearsal.sh` | exit 0, 27/27 steps |
 | `go vet ./... && go test -short ./...` (SQLite) | all ok except the known unrelated `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
 | `TestRevocationMatrix` without `-short` | SQLite ok; PostgreSQL PASS (no surface added) |

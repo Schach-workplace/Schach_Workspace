@@ -1,9 +1,9 @@
 {
   "tool": "backend/cmd/migration-rehearsal",
   "evidence": "LOCAL rehearsal on a developer machine (Docker postgres:18, file object store, synthetic data): real execution, not production-like scale; sign-off pending",
-  "startedAt": "2026-12-16T19:40:23.571919051Z",
-  "finishedAt": "2026-12-16T19:42:36.252721873Z",
-  "durationMs": 132680,
+  "startedAt": "2026-12-16T23:30:38.884291482Z",
+  "finishedAt": "2026-12-16T23:32:32.834245088Z",
+  "durationMs": 113949,
   "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
   "pgDump": "pg_dump (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)",
   "pgRestore": "pg_restore (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)",
@@ -20,7 +20,7 @@
     {
       "name": "pre-check: migration trees, online registry, downs",
       "status": "pass",
-      "durationMs": 19684,
+      "durationMs": 31808,
       "details": {
         "encoreMirror": {
           "dir": "/encore",
@@ -39,7 +39,7 @@
     {
       "name": "seed: schema to head 80, demo + 3 companies + media",
       "status": "pass",
-      "durationMs": 13036,
+      "durationMs": 8676,
       "details": {
         "demoSeed": true,
         "fixtures": {
@@ -57,7 +57,7 @@
     {
       "name": "verify: seeded head",
       "status": "pass",
-      "durationMs": 2412,
+      "durationMs": 1763,
       "details": {
         "version": 80,
         "foreignKeysChecked": 186,
@@ -69,14 +69,14 @@
     {
       "name": "baseline: lower 80 -\u003e 65 with the down files",
       "status": "pass",
-      "durationMs": 1187,
+      "durationMs": 790,
       "details": {
         "columnValuesLost": 540,
         "downs": [
           {
             "version": 80,
             "name": "80_communication_media_uploads",
-            "durationMs": 89,
+            "durationMs": 28,
             "tableRowsDropped": {
               "communication_media_parts": 0,
               "communication_media_uploads": 0
@@ -87,7 +87,7 @@
           {
             "version": 79,
             "name": "79_connect_schedule_forward",
-            "durationMs": 27,
+            "durationMs": 25,
             "tableRowsDropped": {
               "connect_scheduled_messages": 0
             },
@@ -105,7 +105,7 @@
           {
             "version": 78,
             "name": "78_communication_threads",
-            "durationMs": 39,
+            "durationMs": 29,
             "tableRowsDropped": {
               "communication_thread_backfill": 0,
               "communication_thread_follows": 27,
@@ -122,7 +122,7 @@
           {
             "version": 77,
             "name": "77_communication_notifications",
-            "durationMs": 25,
+            "durationMs": 33,
             "tableRowsDropped": {
               "communication_notification_rules": 0,
               "communication_notification_settings": 0
@@ -142,7 +142,7 @@
           {
             "version": 76,
             "name": "76_message_search",
-            "durationMs": 14,
+            "durationMs": 20,
             "columnValuesDropped": {
               "messages.search_text": 180,
               "messages.search_vector": 180
@@ -153,7 +153,7 @@
           {
             "version": 75,
             "name": "75_connect_membership",
-            "durationMs": 35,
+            "durationMs": 39,
             "tableRowsDropped": {
               "connect_room_bans": 0,
               "connect_room_invitations": 0
@@ -168,7 +168,7 @@
           {
             "version": 74,
             "name": "74_communication_presence",
-            "durationMs": 14,
+            "durationMs": 69,
             "tableRowsDropped": {
               "communication_presence_settings": 0
             },
@@ -178,7 +178,7 @@
           {
             "version": 73,
             "name": "73_connect_spaces",
-            "durationMs": 132,
+            "durationMs": 62,
             "tableRowsDropped": {
               "connect_categories": 0,
               "connect_nav_sections": 0,
@@ -201,7 +201,7 @@
           {
             "version": 72,
             "name": "72_message_formats",
-            "durationMs": 9,
+            "durationMs": 14,
             "columnValuesDropped": {
               "message_revisions.format": 0,
               "messages.format": 0
@@ -212,7 +212,7 @@
           {
             "version": 71,
             "name": "71_communication_receipts",
-            "durationMs": 18,
+            "durationMs": 17,
             "tableRowsDropped": {
               "communication_read_syncs": 0,
               "communication_receipt_settings": 0,
@@ -224,7 +224,7 @@
           {
             "version": 70,
             "name": "70_communication_worker_reliability",
-            "durationMs": 107,
+            "durationMs": 20,
             "tableRowsDropped": {
               "communication_job_failures": 0
             },
@@ -245,7 +245,7 @@
           {
             "version": 69,
             "name": "69_communication_media_unavailable",
-            "durationMs": 13,
+            "durationMs": 8,
             "rowsRewritten": {
               "UPDATE communication_media WHERE state='unavailable'": 1
             },
@@ -255,7 +255,7 @@
           {
             "version": 68,
             "name": "68_call_provider_reconciliation",
-            "durationMs": 41,
+            "durationMs": 30,
             "tableRowsDropped": {
               "communication_provider_events": 0
             },
@@ -272,7 +272,7 @@
           {
             "version": 67,
             "name": "67_project_team",
-            "durationMs": 15,
+            "durationMs": 11,
             "columnValuesDropped": {
               "projects.member_ids": 0
             },
@@ -282,7 +282,7 @@
           {
             "version": 66,
             "name": "66_incoming_calls",
-            "durationMs": 32,
+            "durationMs": 20,
             "tableRowsDropped": {
               "communication_call_declines": 0
             },
@@ -299,7 +299,7 @@
     {
       "name": "verify: exact baseline 65",
       "status": "pass",
-      "durationMs": 2551,
+      "durationMs": 1473,
       "details": {
         "version": 65,
         "foreignKeysChecked": 151,
@@ -311,7 +311,7 @@
     {
       "name": "snapshot: baseline fingerprints (counts, IDs, content)",
       "status": "pass",
-      "durationMs": 1175,
+      "durationMs": 608,
       "details": {
         "version": 65,
         "totalRows": 1961,
@@ -321,9 +321,9 @@
     {
       "name": "backup: pg_dump (custom format)",
       "status": "pass",
-      "durationMs": 1598,
+      "durationMs": 1388,
       "details": {
-        "bytes": 381733,
+        "bytes": 381691,
         "file": "t055_rehearsal_source_lab.dump",
         "version": 65
       }
@@ -331,15 +331,15 @@
     {
       "name": "write: media uploaded between the dump and the object copy",
       "status": "pass",
-      "durationMs": 35,
+      "durationMs": 66,
       "details": {
-        "media": "med_42cd7ca6f2831c2b5daacb91d880702b"
+        "media": "med_dca9bd6ef2e6fd9b2855dba809a347d6"
       }
     },
     {
       "name": "backup: object store copy",
       "status": "pass",
-      "durationMs": 71,
+      "durationMs": 113,
       "details": {
         "bytes": 49632,
         "files": 13
@@ -348,7 +348,7 @@
     {
       "name": "upgrade: 65 -\u003e 80 in one transaction (cmd/migrate path)",
       "status": "pass",
-      "durationMs": 1268,
+      "durationMs": 508,
       "details": {
         "from": 65,
         "to": 80
@@ -357,7 +357,7 @@
     {
       "name": "online: concurrent indexes, then VALIDATE CONSTRAINT",
       "status": "pass",
-      "durationMs": 1400,
+      "durationMs": 461,
       "details": {
         "built": [
           "communication_message_search_vector",
@@ -382,7 +382,7 @@
     {
       "name": "backfill: interrupted, resumed, repeated (search + threads)",
       "status": "pass",
-      "durationMs": 1656,
+      "durationMs": 998,
       "details": {
         "searchInterrupted": 25,
         "searchResumed": 155,
@@ -391,14 +391,14 @@
         "threadsInterrupted": 2,
         "threadsResumed": 7,
         "threadsRepeat": 0,
-        "durationMs": 1656,
+        "durationMs": 998,
         "pass": true
       }
     },
     {
       "name": "verify: upgraded head keeps every baseline row and ID",
       "status": "pass",
-      "durationMs": 4761,
+      "durationMs": 2623,
       "details": {
         "comparison": {
           "mode": "superset",
@@ -447,7 +447,7 @@
     {
       "name": "isolation: HTTP probes on the upgraded source",
       "status": "pass",
-      "durationMs": 1169,
+      "durationMs": 787,
       "details": {
         "probes": [
           {
@@ -486,15 +486,22 @@
             "pass": true
           },
           {
+            "name": "owner downloads own media (bytes match the row)",
+            "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_374e9b0157542b9b8ea871facba288c3/download",
+            "want": 200,
+            "got": 200,
+            "pass": true
+          },
+          {
             "name": "owner downloads another tenant's media",
-            "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+            "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
             "want": 404,
             "got": 404,
             "pass": true
           },
           {
             "name": "owner names another tenant's media under own room",
-            "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+            "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
             "want": 404,
             "got": 404,
             "pass": true
@@ -520,7 +527,7 @@
     {
       "name": "refusal: failing and rewritten migrations halt with no change",
       "status": "pass",
-      "durationMs": 1629,
+      "durationMs": 1158,
       "details": {
         "failingMigrationError": "migration 81_rehearsal_failure.up.sql: ERROR: division by zero (SQLSTATE 22012)",
         "failingMigrationRefused": true,
@@ -538,7 +545,7 @@
     {
       "name": "write: new durable data after the upgrade (one more company)",
       "status": "pass",
-      "durationMs": 3364,
+      "durationMs": 1468,
       "details": {
         "CreatedCompanies": 1,
         "ExistingCompanies": 3,
@@ -552,14 +559,14 @@
     {
       "name": "rollback: 80 -\u003e 65 with the down files",
       "status": "pass",
-      "durationMs": 1455,
+      "durationMs": 602,
       "details": {
         "columnValuesLost": 540,
         "downs": [
           {
             "version": 80,
             "name": "80_communication_media_uploads",
-            "durationMs": 75,
+            "durationMs": 25,
             "tableRowsDropped": {
               "communication_media_parts": 0,
               "communication_media_uploads": 0
@@ -570,7 +577,7 @@
           {
             "version": 79,
             "name": "79_connect_schedule_forward",
-            "durationMs": 92,
+            "durationMs": 21,
             "tableRowsDropped": {
               "connect_scheduled_messages": 0
             },
@@ -588,7 +595,7 @@
           {
             "version": 78,
             "name": "78_communication_threads",
-            "durationMs": 68,
+            "durationMs": 38,
             "tableRowsDropped": {
               "communication_thread_backfill": 1,
               "communication_thread_follows": 36,
@@ -605,7 +612,7 @@
           {
             "version": 77,
             "name": "77_communication_notifications",
-            "durationMs": 31,
+            "durationMs": 14,
             "tableRowsDropped": {
               "communication_notification_rules": 0,
               "communication_notification_settings": 0
@@ -625,7 +632,7 @@
           {
             "version": 76,
             "name": "76_message_search",
-            "durationMs": 16,
+            "durationMs": 9,
             "columnValuesDropped": {
               "messages.search_text": 240,
               "messages.search_vector": 240
@@ -636,7 +643,7 @@
           {
             "version": 75,
             "name": "75_connect_membership",
-            "durationMs": 31,
+            "durationMs": 27,
             "tableRowsDropped": {
               "connect_room_bans": 0,
               "connect_room_invitations": 0
@@ -651,7 +658,7 @@
           {
             "version": 74,
             "name": "74_communication_presence",
-            "durationMs": 16,
+            "durationMs": 7,
             "tableRowsDropped": {
               "communication_presence_settings": 0
             },
@@ -661,7 +668,7 @@
           {
             "version": 73,
             "name": "73_connect_spaces",
-            "durationMs": 82,
+            "durationMs": 65,
             "tableRowsDropped": {
               "connect_categories": 0,
               "connect_nav_sections": 0,
@@ -684,7 +691,7 @@
           {
             "version": 72,
             "name": "72_message_formats",
-            "durationMs": 38,
+            "durationMs": 10,
             "columnValuesDropped": {
               "message_revisions.format": 0,
               "messages.format": 0
@@ -695,7 +702,7 @@
           {
             "version": 71,
             "name": "71_communication_receipts",
-            "durationMs": 55,
+            "durationMs": 25,
             "tableRowsDropped": {
               "communication_read_syncs": 0,
               "communication_receipt_settings": 0,
@@ -707,7 +714,7 @@
           {
             "version": 70,
             "name": "70_communication_worker_reliability",
-            "durationMs": 40,
+            "durationMs": 17,
             "tableRowsDropped": {
               "communication_job_failures": 0
             },
@@ -728,7 +735,7 @@
           {
             "version": 69,
             "name": "69_communication_media_unavailable",
-            "durationMs": 13,
+            "durationMs": 6,
             "rowsRewritten": {
               "UPDATE communication_media WHERE state='unavailable'": 0
             },
@@ -738,7 +745,7 @@
           {
             "version": 68,
             "name": "68_call_provider_reconciliation",
-            "durationMs": 29,
+            "durationMs": 13,
             "tableRowsDropped": {
               "communication_provider_events": 0
             },
@@ -765,7 +772,7 @@
           {
             "version": 66,
             "name": "66_incoming_calls",
-            "durationMs": 20,
+            "durationMs": 9,
             "tableRowsDropped": {
               "communication_call_declines": 0
             },
@@ -782,7 +789,7 @@
     {
       "name": "verify: rolled back to 65",
       "status": "pass",
-      "durationMs": 2350,
+      "durationMs": 1917,
       "details": {
         "comparison": {
           "mode": "superset",
@@ -821,7 +828,7 @@
     {
       "name": "re-apply: 65 -\u003e 80 one version at a time",
       "status": "pass",
-      "durationMs": 6213,
+      "durationMs": 2064,
       "details": {
         "backfill": {
           "searchInterrupted": 25,
@@ -831,7 +838,7 @@
           "threadsInterrupted": 2,
           "threadsResumed": 10,
           "threadsRepeat": 0,
-          "durationMs": 532,
+          "durationMs": 383,
           "pass": true
         },
         "online": {
@@ -856,77 +863,77 @@
         },
         "perVersion": [
           {
-            "ms": 88,
+            "ms": 68,
             "name": "66_incoming_calls",
             "version": 66
           },
           {
-            "ms": 35,
+            "ms": 59,
             "name": "67_project_team",
             "version": 67
           },
           {
-            "ms": 302,
+            "ms": 78,
             "name": "68_call_provider_reconciliation",
             "version": 68
           },
           {
-            "ms": 140,
+            "ms": 56,
             "name": "69_communication_media_unavailable",
             "version": 69
           },
           {
-            "ms": 286,
+            "ms": 86,
             "name": "70_communication_worker_reliability",
             "version": 70
           },
           {
-            "ms": 623,
+            "ms": 65,
             "name": "71_communication_receipts",
             "version": 71
           },
           {
-            "ms": 100,
+            "ms": 66,
             "name": "72_message_formats",
             "version": 72
           },
           {
-            "ms": 750,
+            "ms": 162,
             "name": "73_connect_spaces",
             "version": 73
           },
           {
-            "ms": 109,
+            "ms": 76,
             "name": "74_communication_presence",
             "version": 74
           },
           {
-            "ms": 317,
+            "ms": 95,
             "name": "75_connect_membership",
             "version": 75
           },
           {
-            "ms": 70,
+            "ms": 64,
             "name": "76_message_search",
             "version": 76
           },
           {
-            "ms": 551,
+            "ms": 88,
             "name": "77_communication_notifications",
             "version": 77
           },
           {
-            "ms": 470,
+            "ms": 149,
             "name": "78_communication_threads",
             "version": 78
           },
           {
-            "ms": 416,
+            "ms": 152,
             "name": "79_connect_schedule_forward",
             "version": 79
           },
           {
-            "ms": 446,
+            "ms": 118,
             "name": "80_communication_media_uploads",
             "version": 80
           }
@@ -936,7 +943,7 @@
     {
       "name": "verify: re-applied head",
       "status": "pass",
-      "durationMs": 4519,
+      "durationMs": 3198,
       "details": {
         "tenancy": {
           "probes": [
@@ -976,15 +983,22 @@
               "pass": true
             },
             {
+              "name": "owner downloads own media (bytes match the row)",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_374e9b0157542b9b8ea871facba288c3/download",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
               "name": "owner downloads another tenant's media",
-              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
               "want": 404,
               "got": 404,
               "pass": true
             },
             {
               "name": "owner names another tenant's media under own room",
-              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
               "want": 404,
               "got": 404,
               "pass": true
@@ -1070,7 +1084,7 @@
     {
       "name": "restore: pg_restore into a fresh database",
       "status": "pass",
-      "durationMs": 25958,
+      "durationMs": 25424,
       "details": {
         "database": "t055_rehearsal_restore_lab"
       }
@@ -1078,7 +1092,7 @@
     {
       "name": "verify: restore is exactly the backup",
       "status": "pass",
-      "durationMs": 3674,
+      "durationMs": 2446,
       "details": {
         "comparison": {
           "mode": "exact",
@@ -1099,7 +1113,7 @@
     {
       "name": "restore: objects into an isolated root",
       "status": "pass",
-      "durationMs": 4,
+      "durationMs": 315,
       "details": {
         "bytes": 49632,
         "files": 13
@@ -1108,7 +1122,7 @@
     {
       "name": "roll forward: restored 65 -\u003e 80, online, backfill",
       "status": "pass",
-      "durationMs": 1491,
+      "durationMs": 1610,
       "details": {
         "backfill": {
           "searchInterrupted": 25,
@@ -1118,7 +1132,7 @@
           "threadsInterrupted": 2,
           "threadsResumed": 7,
           "threadsRepeat": 0,
-          "durationMs": 446,
+          "durationMs": 462,
           "pass": true
         },
         "online": {
@@ -1146,7 +1160,7 @@
     {
       "name": "verify: restored head (invariants, baseline rows, HTTP isolation)",
       "status": "pass",
-      "durationMs": 4813,
+      "durationMs": 3696,
       "details": {
         "tenancy": {
           "probes": [
@@ -1186,15 +1200,22 @@
               "pass": true
             },
             {
+              "name": "owner downloads own media (bytes match the row)",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_374e9b0157542b9b8ea871facba288c3/download",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
               "name": "owner downloads another tenant's media",
-              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
               "want": 404,
               "got": 404,
               "pass": true
             },
             {
               "name": "owner names another tenant's media under own room",
-              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_a2bbcbd765592ef11b44cbab843c60c7/download",
               "want": 404,
               "got": 404,
               "pass": true
@@ -1262,7 +1283,7 @@
     {
       "name": "reconcile: restored objects against the restored database",
       "status": "pass",
-      "durationMs": 259,
+      "durationMs": 158,
       "details": {
         "firstDryRun": {
           "dryRun": true,
@@ -1276,7 +1297,7 @@
           "recentOrphans": {
             "count": 1,
             "sample": [
-              "med_42cd7ca6f2831c2b5daacb91d880702b"
+              "med_dca9bd6ef2e6fd9b2855dba809a347d6"
             ]
           },
           "deletePurgedBytes": {
@@ -1313,7 +1334,7 @@
           "moveAside": {
             "count": 1,
             "sample": [
-              "med_42cd7ca6f2831c2b5daacb91d880702b"
+              "med_dca9bd6ef2e6fd9b2855dba809a347d6"
             ]
           },
           "recentOrphans": {
@@ -1354,7 +1375,7 @@
           "moveAside": {
             "count": 1,
             "sample": [
-              "med_42cd7ca6f2831c2b5daacb91d880702b"
+              "med_dca9bd6ef2e6fd9b2855dba809a347d6"
             ]
           },
           "recentOrphans": {
@@ -1426,14 +1447,14 @@
           },
           "failures": 0
         },
-        "durationMs": 259,
+        "durationMs": 158,
         "pass": true
       }
     },
     {
       "name": "recovery point: rows written after the backup that the restore lacks",
       "status": "pass",
-      "durationMs": 2149,
+      "durationMs": 1551,
       "details": {
         "lostRows": {
           "activities": 1,
@@ -1460,18 +1481,18 @@
     }
   ],
   "recovery": {
-    "backupMs": 1573,
-    "backupBytes": 381733,
-    "objectCopyMs": 71,
+    "backupMs": 1363,
+    "backupBytes": 381691,
+    "objectCopyMs": 113,
     "objectFiles": 13,
     "objectBytes": 49632,
-    "restoreMs": 25958,
-    "restoreVerifyMs": 3674,
-    "objectRestoreMs": 4,
-    "rollForwardMs": 1491,
-    "reconcileMs": 259,
-    "rtoMs": 46575,
-    "rpoWindowMs": 29899,
+    "restoreMs": 25424,
+    "restoreVerifyMs": 2446,
+    "objectRestoreMs": 315,
+    "rollForwardMs": 1610,
+    "reconcileMs": 158,
+    "rtoMs": 37930,
+    "rpoWindowMs": 15969,
     "rowsLostSinceBackup": {
       "activities": 1,
       "communication_audiences": 240,
@@ -2317,6 +2338,9 @@
       "dropsColumns": [
         "conversation_members.left_at",
         "conversations.history_visibility"
+      ],
+      "unclassified": [
+        "DO $$ BEGIN IF current_setting('schach.allow_lossy_down', true) IS DISTINCT FROM 'on' AND ( EXIST..."
       ]
     },
     {
