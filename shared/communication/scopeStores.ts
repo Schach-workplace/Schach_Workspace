@@ -5,6 +5,7 @@ import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
 import { clearRoomInvitationCache } from "./membership";
+import { clearMeetingDrafts } from "./meetings";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
@@ -23,6 +24,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "room_invitations",
+  "meeting_drafts",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -44,6 +46,8 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T020: the invitee's pending room invitations (private room titles).
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
+// T036: unsent meeting forms (titles, invitees) and their retry keys.
+registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
 
 export {
   registerScopeReset,

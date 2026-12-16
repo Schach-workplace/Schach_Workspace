@@ -153,6 +153,7 @@ type matrixFixture struct {
 	device, pushDevice          string
 	eveDevice                   string
 	cursor                      string
+	meeting, meetingOccurrence  string
 	v2, v1                      *v2Client
 	afterSeq                    int64
 	blocked                     bool
@@ -234,6 +235,11 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.grantID = grant.ID
+	// T036: the poster's meeting in the target, with the actor invited.
+	meeting := financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-meeting", "title": "Matrix review", "kind": "one_time",
+		"timeZone": "UTC", "localStart": time.Now().UTC().Add(2 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "inviteeIds": []string{f.actor}}, f.posterC)
+	f.meeting = meeting["id"].(string)
+	f.meetingOccurrence = asList(meeting["occurrences"])[0].(map[string]any)["id"].(string)
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -513,6 +519,32 @@ var matrixSurfaces = []matrixSurface{
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/communication/notifications/"+event.ID+"/target", nil, f.actorC)
 		return verdict(st == 200 && b["messageId"] == f.secretID)
 	}},
+	// T036: the meeting's reminder, made due after the transition and run
+	// through the reminder worker, the outbox and the push worker. "allow"
+	// means a reminder push for the target's meeting reached the actor's
+	// push device.
+	{"meeting_reminder", func(f *matrixFixture) string {
+		if e := f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.meetingOccurrence).Updates(map[string]any{"reminder_at": time.Now().UTC().Add(-time.Second), "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunMeetingReminders(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationOutbox(f.t.Context(), 100); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationPush(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		for _, hint := range f.push.hints(f.pushDevice) {
+			var reminder ConnectMeetingReminder
+			if f.s.db.First(&reminder, "event_id=?", hint.EventID).Error == nil && reminder.MeetingID == f.meeting {
+				f.assertPushAuthorized(hint)
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}},
 	{"call_grant", func(f *matrixFixture) string {
 		started := time.Now()
 		if e := f.s.authorizeCallGrant(f.t.Context(), f.claims, f.cid, f.call, false); e == nil {
@@ -579,6 +611,25 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T036: the meeting detail, the actor's calendar and the ICS export must
+	// agree: all readable or none.
+	{"meeting_read", func(f *matrixFixture) string {
+		base := "/api/companies/" + f.cid + "/meetings"
+		st, b, _ := req(f.t, f.s, "GET", base+"/"+f.meeting, nil, f.actorC)
+		detail := st == 200 && b["id"] == f.meeting
+		day := time.Now().UTC()
+		st, b, _ = req(f.t, f.s, "GET", base+"?from="+day.AddDate(0, 0, -1).Format("2006-01-02")+"&to="+day.AddDate(0, 0, 1).Format("2006-01-02")+"&timeZone=UTC", nil, f.actorC)
+		listed := false
+		for _, raw := range asList(b["occurrences"]) {
+			listed = listed || raw.(map[string]any)["meetingId"] == f.meeting
+		}
+		st, _, w := req(f.t, f.s, "GET", base+"/"+f.meeting+"/ics", nil, f.actorC)
+		ics := st == 200 && strings.Contains(w.Body.String(), "UID:"+f.meeting+"@schach.connect")
+		if detail != listed || detail != ics {
+			f.t.Errorf("meeting_read disagrees: detail=%v calendar=%v ics=%v", detail, listed, ics)
+		}
+		return verdict(detail && listed && ics)
+	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
 		return verdict(st == 200 && w.Body.String() == string(f.media))
@@ -626,6 +677,15 @@ var matrixSurfaces = []matrixSurface{
 	{"call_join", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)
 		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
+	}},
+	// T036: the actor answers the meeting invitation for themselves.
+	{"meeting_rsvp", func(f *matrixFixture) string {
+		var m ConnectMeeting
+		if e := f.s.db.First(&m, "id=?", f.meeting).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/rsvp", map[string]any{"response": "accepted", "expectedVersion": m.Version}, f.actorC)
+		return verdict(st == 200)
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
@@ -933,6 +993,16 @@ func TestRevocationMatrix(t *testing.T) {
 				// non-member who reads nothing (from_join, T020).
 				allowed["search_v2"] = allowed["search"]
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
+				// T036 invariants: a meeting follows its room. It is read with
+				// current room access and no history window (a re-added
+				// member sees the room's meetings, like its receipts); an
+				// answer needs the right to join the room's calls; a reminder
+				// needs both the room's delivery to the actor's device (push)
+				// and that right (an archived, announcement or blocked room
+				// reminds nobody who cannot attend).
+				allowed["meeting_read"] = allowed["receipts"]
+				allowed["meeting_rsvp"] = allowed["call_join"]
+				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

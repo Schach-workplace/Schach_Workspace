@@ -34,7 +34,7 @@ func (s *Server) meetingICS(w http.ResponseWriter, r *http.Request) error {
 	var body string
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var current ConnectMeeting
-		if e := tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error; e != nil {
+		if a.previewOnly() || tx.First(&current, "company_id=? AND id=? AND conversation_id=?", a.CompanyID, m.ID, a.Conversation.ID).Error != nil {
 			return missing()
 		}
 		var occurrences []ConnectMeetingOccurrence
