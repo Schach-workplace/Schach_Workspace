@@ -12,6 +12,7 @@ import { SectionHeading, StatusNotice, Surface } from "./MobileUI";
 import { useWorkspace } from "./Workspace";
 import { client, NativeApiError } from "./client";
 import { shareDocument } from "./shareDocument";
+import MeetingGuestsSheet from "./MeetingGuestsSheet";
 import { copy as copyStyle } from "./copy";
 import {
   MEETING_REMINDER_CHOICES,
@@ -75,6 +76,8 @@ export default function MeetingsSection({
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   const [scheduling, setScheduling] = useState(false);
+  // T037: the occurrence whose guests (lobby and links) are open.
+  const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -187,6 +190,7 @@ export default function MeetingsSection({
                         }
                       />
                     )}
+                    <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />
                     {o.canManage && o.recurring && (
                       <Action
                         title="Cancel this one"
@@ -236,6 +240,16 @@ export default function MeetingsSection({
           })}
         </Box>
       ))}
+      {guestsFor && (
+        <MeetingGuestsSheet
+          company={company}
+          meetingId={guestsFor.meetingId}
+          occurrenceId={guestsFor.id}
+          title={guestsFor.title ?? "Meeting"}
+          canManage={!!guestsFor.canManage}
+          onClose={() => setGuestsFor(null)}
+        />
+      )}
       {scheduling && (
         <ScheduleMeetingSheet
           zone={zone}
