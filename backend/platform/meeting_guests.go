@@ -652,6 +652,7 @@ func endGuestGrantsLocked(tx *gorm.DB, guestIDs []string) error {
 // endGuestsLocked moves live guests to a terminal state and ends their grants.
 func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, by string, now time.Time) error {
 	ids := []string{}
+	ended := []ConnectMeetingGuest{}
 	for _, g := range guests {
 		if g.State != guestWaiting && g.State != guestAdmitted {
 			continue
@@ -664,6 +665,11 @@ func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, b
 			return conflict()
 		}
 		ids = append(ids, g.ID)
+		ended = append(ended, g)
+	}
+	// T040: a guest who leaves or is removed has its raised hand lowered.
+	if e := lowerEndedGuestHandsLocked(tx, ended, state, now); e != nil {
+		return e
 	}
 	return endGuestGrantsLocked(tx, ids)
 }
@@ -879,6 +885,8 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 	}
 	now := time.Now().UTC()
 	var out meetingGuestView
+	handUp := false
+	var ended ConnectMeetingGuest
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
 		if e != nil {
@@ -902,6 +910,10 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 			reason = "denied"
 		}
 		before := g.State
+		if handUp, e = guestHasRaisedHand(tx, g); e != nil {
+			return e
+		}
+		ended = g
 		if e := endGuestsLocked(tx, []ConnectMeetingGuest{g}, guestRemoved, reason, a.UserID, now); e != nil {
 			return e
 		}
@@ -914,6 +926,9 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 	})
 	if e != nil {
 		return e
+	}
+	if handUp {
+		s.meetingLiveChanged(ConnectMeetingOccurrence{ID: ended.OccurrenceID, CompanyID: ended.CompanyID, ConversationID: ended.ConversationID}, "hands", nil)
 	}
 	return respond(w, 200, map[string]any{"guest": out})
 }
@@ -1239,8 +1254,15 @@ func (s *Server) guestLeave(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	now := time.Now().UTC()
+	handUp := false
+	var ended ConnectMeetingGuest
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		before := gc.Guest.State
+		var e error
+		if handUp, e = guestHasRaisedHand(tx, gc.Guest); e != nil {
+			return e
+		}
+		ended = gc.Guest
 		if e := endGuestsLocked(tx, []ConnectMeetingGuest{gc.Guest}, guestLeft, "left", gc.Guest.ID, now); e != nil {
 			return e
 		}
@@ -1248,6 +1270,9 @@ func (s *Server) guestLeave(w http.ResponseWriter, r *http.Request) error {
 	})
 	if e != nil {
 		return e
+	}
+	if handUp {
+		s.meetingLiveChanged(ConnectMeetingOccurrence{ID: ended.OccurrenceID, CompanyID: ended.CompanyID, ConversationID: ended.ConversationID}, "hands", nil)
 	}
 	s.clearGuestCookie(w)
 	return ok(w, "")

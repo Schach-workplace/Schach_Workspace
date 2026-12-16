@@ -1,10 +1,15 @@
 // T040 on mobile: the meeting chat, raised hands, reactions and polls of ONE
 // meeting occurrence, for members. The server decides who is admitted, whether
 // the meeting is live and who is a host; this sheet shows its answer and
-// polls the live view (chat and reaction cursors) while it is open.
+// polls the live view (chat and reaction cursors) while it is open, by the
+// shared rule (meetingLivePollDelay): the server's pace (2 s live, 15 s
+// before, never after the meeting), paused while the app is in the
+// background, stopped after 401/404. Mobile has no meeting socket. A host can
+// remove a chat line.
 // Reactions are never stored: they show for a few seconds, and the client
 // throttle keeps a burst of taps under the server limit.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
@@ -16,8 +21,10 @@ import {
   handLabel,
   liveStateLabel,
   meetingChatProblem,
+  meetingLiveAccessEnded,
   meetingLiveErrorText,
   meetingLivePaths,
+  meetingLivePollDelay,
   meetingPollProblem,
   meetingPollRequest,
   mergeChat,
@@ -60,6 +67,9 @@ export default function MeetingLiveSheet({
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const [reads, setReads] = useState(0);
+  const [background, setBackground] = useState(AppState.currentState === "background" || AppState.currentState === "inactive");
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
   const pending = useRef<{ id: string; body: string } | null>(null);
@@ -72,23 +82,41 @@ export default function MeetingLiveSheet({
       if (!next) throw new Error("The meeting could not be read.");
       cursors.current = { chat: next.chatCursor, reaction: next.reactionCursor };
       setView(next);
-      setChat((current) => mergeChat(current, next.chat));
+      setChat((current) => mergeChat(current, next.chat, next.removed));
       if (next.reactions.length) setReactions((current) => [...current, ...next.reactions].slice(-50));
       setLoadError("");
     } catch (e) {
+      // 401/404: access ended: stop polling.
+      if (meetingLiveAccessEnded(e)) setStopped(true);
       setLoadError(errorText(e, "The meeting could not be read. Retry."));
+    } finally {
+      setReads((n) => n + 1);
     }
   }, [company, meetingId, occurrenceId]);
 
-  const loaded = view !== null;
-  const live = view?.live ?? false;
-  const pollMs = view?.pollAfterMs ?? 2000;
   useEffect(() => {
-    if (!loaded) void load();
-    if (loaded && !live) return;
-    const timer = setInterval(() => void load(), pollMs);
-    return () => clearInterval(timer);
-  }, [load, loaded, live, pollMs]);
+    void load();
+  }, [load]);
+
+  // No polling while the app is in the background; read at once on return.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      const away = state === "background" || state === "inactive";
+      setBackground(away);
+      if (!away) void load();
+    });
+    return () => sub.remove();
+  }, [load]);
+
+  // One timer at a time, re-armed after every read.
+  useEffect(() => {
+    if (reads === 0) return;
+    const delay = meetingLivePollDelay(view, { stopped, hidden: background });
+    if (delay === null) return;
+    const timer = setTimeout(() => void load(), delay);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reads, stopped, background, load]);
 
   async function act(key: string, run: () => Promise<unknown>) {
     setBusy(key);
@@ -230,11 +258,22 @@ export default function MeetingLiveSheet({
           )}
           <Text style={ui.subtitle}>Meeting chat</Text>
           {chat.length === 0 && <Text style={copyStyle.text}>No messages yet.</Text>}
-          {chat.map((l) => (
-            <Text key={l.id} style={copyStyle.text}>
-              {`${l.mine ? "You" : l.guest ? `${l.authorName} (guest)` : l.authorName || "Member"}: ${l.body}`}
-            </Text>
-          ))}
+          {chat.map((l) => {
+            const author = l.mine ? "You" : l.guest ? `${l.authorName} (guest)` : l.authorName || "Member";
+            return (
+              <Box key={l.id} style={copyStyle.stack}>
+                <Text style={copyStyle.text}>{`${author}: ${l.body}`}</Text>
+                {view.canHost && view.live && (
+                  <Action
+                    title="Remove"
+                    accessibilityLabel={`Remove message from ${author}`}
+                    disabled={!!busy}
+                    onPress={() => void act("remove" + l.id, () => post(meetingLivePaths.removeLine(company, meetingId, occurrenceId, l.id), {}))}
+                  />
+                )}
+              </Box>
+            );
+          })}
           {canAct && (
             <Box style={copyStyle.stack}>
               <TextInput accessibilityLabel="Message" value={draft} maxLength={2000} multiline onChangeText={setDraft} />

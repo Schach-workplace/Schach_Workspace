@@ -2,6 +2,7 @@ DROP INDEX connect_meeting_poll_voters_participant;
 DROP TABLE connect_meeting_poll_voters;
 DROP INDEX connect_meeting_polls_occurrence;
 DROP TABLE connect_meeting_polls;
+DROP INDEX connect_meeting_hands_retention;
 DROP INDEX connect_meeting_hands_queue;
 DROP TABLE connect_meeting_hands;
 DROP INDEX connect_meeting_chat_messages_retention;

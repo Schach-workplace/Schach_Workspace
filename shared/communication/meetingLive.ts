@@ -17,9 +17,15 @@
 //     (the server answers 429 beyond it; ReactionThrottle keeps the client
 //     under it), shown for a few seconds.
 //
-// Members get "meeting_live" realtime frames; everyone also polls the live
-// view (pollAfterMs) with chat and reaction cursors, which is how guests
-// (no socket) stay current.
+// Members get "meeting_live" realtime frames; clients also poll the live
+// view with chat and reaction cursors, which is how guests (no socket) stay
+// current. meetingLivePollDelay is the one polling rule: the server's
+// pollAfterMs (2 s live, 15 s before the meeting, 0 = stop after it), slower
+// while a live socket is connected, never in the background and never again
+// after the server answered 401 or 404.
+//
+// A host may remove a chat line; clients drop the seqs the view lists in
+// "removed". Nobody edits or deletes their own lines.
 
 export type MeetingLiveState = "upcoming" | "live" | "ended" | "cancelled";
 export type MeetingParticipantKind = "member" | "guest";
@@ -42,6 +48,8 @@ export const MEETING_CHAT_MAX = 2000;
 export const MEETING_POLL_QUESTION_MAX = 240;
 export const MEETING_POLL_OPTION_MAX = 120;
 export const MEETING_LIVE_POLL_MS = 2000;
+/** Polling while a live socket is connected (frames trigger re-reads). */
+export const MEETING_SOCKET_POLL_MS = 15_000;
 
 export interface MeetingChatLine {
   id: string;
@@ -109,7 +117,10 @@ export interface MeetingLiveView {
   reactionCursor: number;
   reactionEmoji: string[];
   retentionDays: number;
+  /** 0: do not poll (the meeting is over). */
   pollAfterMs: number;
+  /** Seqs of lines a host removed or retention purged (drop them). */
+  removed: number[];
 }
 
 /** A realtime "meeting_live" frame (members only). */
@@ -138,6 +149,8 @@ export const meetingLivePaths = {
     `${meetingLivePaths.base(company, meeting, occurrence)}/polls/${enc(poll)}/vote`,
   close: (company: string, meeting: string, occurrence: string, poll: string) =>
     `${meetingLivePaths.base(company, meeting, occurrence)}/polls/${enc(poll)}/close`,
+  removeLine: (company: string, meeting: string, occurrence: string, line: string) =>
+    `${meetingLivePaths.base(company, meeting, occurrence)}/chat/${enc(line)}/remove`,
 };
 
 /** Guest routes (relative to /api); nothing in them names a company or meeting. */
@@ -174,6 +187,7 @@ export function meetingLiveRoutes(
       polls: "",
       vote: guestLivePaths.vote,
       close: (_poll: string) => "",
+      removeLine: (_line: string) => "",
     };
   }
   const { company, meeting, occurrence } = target;
@@ -186,6 +200,7 @@ export function meetingLiveRoutes(
     polls: meetingLivePaths.polls(company, meeting, occurrence),
     vote: (poll: string) => meetingLivePaths.vote(company, meeting, occurrence, poll),
     close: (poll: string) => meetingLivePaths.close(company, meeting, occurrence, poll),
+    removeLine: (line: string) => meetingLivePaths.removeLine(company, meeting, occurrence, line),
   };
 }
 
@@ -254,10 +269,36 @@ export class ReactionThrottle {
 
 // --- Merging -------------------------------------------------------------------
 
-/** Appends newer chat lines (by seq) to the lines already shown. */
-export function mergeChat(current: readonly MeetingChatLine[], next: readonly MeetingChatLine[]): MeetingChatLine[] {
+/** Appends newer chat lines (by seq) to the lines already shown and drops
+ * the lines the server lists as removed. */
+export function mergeChat(current: readonly MeetingChatLine[], next: readonly MeetingChatLine[], removed: readonly number[] = []): MeetingChatLine[] {
   const seen = new Set(current.map((l) => l.id));
-  return [...current, ...next.filter((l) => !seen.has(l.id))].sort((a, b) => a.seq - b.seq);
+  const gone = new Set(removed);
+  return [...current, ...next.filter((l) => !seen.has(l.id))].filter((l) => !gone.has(l.seq)).sort((a, b) => a.seq - b.seq);
+}
+
+/**
+ * The polling rule: the delay before the next read of the live view, or null
+ * to stop. stopped: the server answered 401 or 404 (access ended); hidden:
+ * the app or tab is in the background; socket: a live realtime socket is
+ * connected (its frames trigger reads, so polling is only a safety net).
+ */
+export function meetingLivePollDelay(
+  view: Pick<MeetingLiveView, "pollAfterMs" | "live"> | null,
+  opts: { stopped?: boolean; hidden?: boolean; socket?: boolean } = {},
+): number | null {
+  if (opts.stopped || opts.hidden) return null;
+  if (!view) return MEETING_LIVE_POLL_MS;
+  if (view.pollAfterMs <= 0) return null;
+  if (opts.socket && view.live) return Math.max(view.pollAfterMs, MEETING_SOCKET_POLL_MS);
+  return view.pollAfterMs;
+}
+
+/** Whether an error means the reader's access ended (stop polling). */
+export function meetingLiveAccessEnded(e: unknown): boolean {
+  const status = e && typeof e === "object" && "status" in e ? Number((e as { status: unknown }).status) : 0;
+  const code = e && typeof e === "object" && "code" in e ? String((e as { code: unknown }).code) : "";
+  return status === 401 || status === 404 || code === "not_found" || code === "guest_session_ended" || code === "guest_unauthenticated";
 }
 
 /** Reactions still on screen at now (newest last), deduplicated by seq. */
@@ -438,7 +479,8 @@ export function parseMeetingLiveView(raw: unknown): MeetingLiveView | null {
       (e): e is string => typeof e === "string" && isMeetingReaction(e),
     ),
     retentionDays: Math.max(0, num(v.retentionDays)),
-    pollAfterMs: poll >= 1000 && poll <= 60000 ? poll : MEETING_LIVE_POLL_MS,
+    pollAfterMs: v.pollAfterMs === 0 ? 0 : poll >= 1000 && poll <= 60000 ? poll : MEETING_LIVE_POLL_MS,
+    removed: (Array.isArray(v.removed) ? v.removed : []).filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0).slice(0, 500),
   };
 }
 

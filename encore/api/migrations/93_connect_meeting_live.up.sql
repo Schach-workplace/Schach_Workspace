@@ -61,6 +61,7 @@ CREATE TABLE connect_meeting_hands (
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id)
 );
 CREATE INDEX connect_meeting_hands_queue ON connect_meeting_hands(company_id,occurrence_id,raised_at) WHERE raised;
+CREATE INDEX connect_meeting_hands_retention ON connect_meeting_hands(company_id,conversation_id,raised_at);
 CREATE TABLE connect_meeting_polls (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,

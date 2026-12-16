@@ -2,8 +2,11 @@
 // meeting occurrence. Members open it from the calendar; an admitted guest
 // sees it on the guest meeting page. The server decides everything (who is
 // admitted, whether the meeting is live, who is a host); this panel shows
-// its answer, polls the live view and, for members with a realtime socket,
-// re-reads on "meeting_live" frames and shows reactions as they arrive.
+// its answer, polls the live view (meetingLivePollDelay: the server's pace,
+// slower while a live socket is open, paused in a hidden tab, stopped after
+// 401/404 or once the meeting is over) and, for members with a realtime
+// socket, re-reads on "meeting_live" frames and shows reactions as they
+// arrive. A host can remove a chat line.
 // It never imports the member API client: the guest page uses it too, with a
 // guest transport (MemberMeetingLivePanel wires the member one).
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -17,6 +20,8 @@ import {
   meetingLiveErrorText,
   meetingPollProblem,
   meetingPollRequest,
+  meetingLiveAccessEnded,
+  meetingLivePollDelay,
   mergeChat,
   newMeetingClientId,
   parseMeetingChatLine,
@@ -37,6 +42,19 @@ type Target = Parameters<typeof meetingLiveRoutes>[0];
 
 export interface MeetingLiveRealtime {
   onMeetingLive(listener: (frame: MeetingLiveFrame) => void): () => void;
+  /** The socket's state ("open" when frames flow); optional for tests. */
+  status?: string;
+  onStatus?(listener: (status: string) => void): () => void;
+}
+
+function useDocumentHidden() {
+  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.visibilityState === 'hidden');
+  useEffect(() => {
+    const update = () => setHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', update);
+    return () => document.removeEventListener('visibilitychange', update);
+  }, []);
+  return hidden;
 }
 
 function codeOf(e: unknown): string {
@@ -72,6 +90,10 @@ export function MeetingLivePanel({
   const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState('');
+  const [stopped, setStopped] = useState(false);
+  const [reads, setReads] = useState(0);
+  const [socketOpen, setSocketOpen] = useState(false);
+  const hidden = useDocumentHidden();
   const [, setTick] = useState(0);
   const cursors = useRef({ chat: 0, reaction: 0 });
   const throttle = useRef(new ReactionThrottle()).current;
@@ -83,23 +105,40 @@ export function MeetingLivePanel({
       if (!next) throw new Error('The meeting could not be read.');
       cursors.current = { chat: next.chatCursor, reaction: next.reactionCursor };
       setView(next);
-      setChat((current) => mergeChat(current, next.chat));
+      setChat((current) => mergeChat(current, next.chat, next.removed));
       if (next.reactions.length) setReactions((current) => [...current, ...next.reactions].slice(-50));
       setLoadError('');
     } catch (e) {
+      // 401/404: access ended (left, removed, meeting over): stop polling.
+      if (meetingLiveAccessEnded(e)) setStopped(true);
       setLoadError(errorText(e, 'The meeting could not be read. Retry.'));
+    } finally {
+      setReads((n) => n + 1);
     }
   }, [transport, routes]);
 
-  const live = view?.live ?? false;
-  const pollMs = view?.pollAfterMs ?? 2000;
-  const loaded = view !== null;
   useEffect(() => {
-    if (!loaded) void load();
-    if (loaded && !live) return; // after the meeting: read once
-    const timer = window.setInterval(() => void load(), pollMs);
-    return () => window.clearInterval(timer);
-  }, [load, live, pollMs, loaded]);
+    void load();
+  }, [load]);
+
+  // The socket's state: while it is open, frames trigger reads and polling
+  // is only a slow safety net.
+  useEffect(() => {
+    if (!realtime) return setSocketOpen(false);
+    setSocketOpen(realtime.status === 'open');
+    return realtime.onStatus?.((status) => setSocketOpen(status === 'open'));
+  }, [realtime]);
+
+  // One timer at a time, re-armed after every read.
+  useEffect(() => {
+    if (reads === 0) return; // the first read is in flight
+    const delay = meetingLivePollDelay(view, { stopped, hidden, socket: socketOpen });
+    if (delay === null) return;
+    const timer = window.setTimeout(() => void load(), delay);
+    return () => window.clearTimeout(timer);
+    // view is read through reads: every read re-arms the timer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reads, stopped, hidden, socketOpen, load]);
 
   // Members: realtime frames re-read at once and carry reactions.
   useEffect(() => {
@@ -310,6 +349,18 @@ export function MeetingLivePanel({
             {chat.map((l) => (
               <li key={l.id} className={l.mine ? 'mine' : undefined}>
                 <strong>{l.mine ? 'You' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'Member'}</strong>: <span>{l.body}</span>
+                {view.canHost && view.live && routes.removeLine(l.id) && (
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    disabled={!!busy}
+                    aria-label={`Remove message from ${l.mine ? 'you' : l.guest ? `${l.authorName} (guest)` : l.authorName || 'a member'}`}
+                    onClick={() => void act('remove' + l.id, () => transport.post(routes.removeLine(l.id), {}))}
+                  >
+                    Remove
+                  </Button>
+                )}
               </li>
             ))}
           </ol>

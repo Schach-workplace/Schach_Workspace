@@ -13,6 +13,10 @@ import {
   meetingLiveRoutes,
   meetingPollProblem,
   meetingPollRequest,
+  MEETING_LIVE_POLL_MS,
+  MEETING_SOCKET_POLL_MS,
+  meetingLiveAccessEnded,
+  meetingLivePollDelay,
   mergeChat,
   parseMeetingLiveFrame,
   parseMeetingLiveView,
@@ -131,5 +135,31 @@ export function registerMeetingLiveCases(it: any, expect: any) {
     expect(liveStateLabel({ state: "ended", retentionDays: 365 })).toContain("365 days");
     expect(meetingLiveErrorText("reaction_rate_limited", "x")).toContain("Too many reactions");
     expect(meetingLiveErrorText("other", "fallback")).toBe("fallback");
+  });
+
+  it("polls by the server's pace, slower with a socket, never in the background or after access ended", () => {
+    expect(meetingLivePollDelay(null)).toBe(MEETING_LIVE_POLL_MS);
+    expect(meetingLivePollDelay({ pollAfterMs: 2000, live: true })).toBe(2000);
+    expect(meetingLivePollDelay({ pollAfterMs: 15000, live: false })).toBe(15000);
+    expect(meetingLivePollDelay({ pollAfterMs: 0, live: false })).toBeNull();
+    expect(meetingLivePollDelay({ pollAfterMs: 2000, live: true }, { socket: true })).toBe(MEETING_SOCKET_POLL_MS);
+    expect(meetingLivePollDelay({ pollAfterMs: 2000, live: true }, { hidden: true })).toBeNull();
+    expect(meetingLivePollDelay({ pollAfterMs: 2000, live: true }, { stopped: true })).toBeNull();
+    expect(meetingLiveAccessEnded({ status: 404, code: "not_found" })).toBe(true);
+    expect(meetingLiveAccessEnded({ status: 401, code: "guest_session_ended" })).toBe(true);
+    expect(meetingLiveAccessEnded({ status: 409, code: "meeting_not_live" })).toBe(false);
+    expect(meetingLiveAccessEnded(new Error("offline"))).toBe(false);
+  });
+
+  it("drops removed lines and parses the stop signal", () => {
+    const a = { id: "a", seq: 1, authorKind: "member", authorName: "A", guest: false, mine: false, body: "x", createdAt: "" } as never;
+    const b = { id: "b", seq: 2, authorKind: "guest", authorName: "B", guest: true, mine: false, body: "y", createdAt: "" } as never;
+    expect(mergeChat([a, b], [], [1]).map((l: { id: string }) => l.id)).toEqual(["b"]);
+    const v = parseMeetingLiveView({ ...VIEW, state: "ended", live: false, pollAfterMs: 0, removed: [3, "x", -1] });
+    expect(v?.pollAfterMs).toBe(0);
+    expect(v?.removed).toEqual([3]);
+    expect(parseMeetingLiveView(VIEW)?.removed).toEqual([]);
+    expect(meetingLiveRoutes({ kind: "member", company: "c", meeting: "m", occurrence: "o" }).removeLine("l 1")).toBe("/companies/c/meetings/m/occurrences/o/chat/l%201/remove");
+    expect(meetingLiveRoutes({ kind: "guest" }).removeLine("l")).toBe("");
   });
 }

@@ -19,9 +19,11 @@ import (
 //
 // Who receives it: sockets subscribed to the meeting's room (explicitly or
 // through the inbox) whose member row is still active with the
-// subscription's room epoch and whose company access epoch is current,
-// re-checked against the database at delivery, like typing. Guests have no
-// socket; they poll /api/meeting-guest/live.
+// subscription's room epoch and whose company access epoch is current, AND
+// who are admitted to the live meeting by the same rule as the HTTP live view
+// (meetingAdmittedMembers: no viewers, no announcement readers, no archived
+// room or blocked DM), re-checked against the database at delivery, like
+// typing. Guests have no socket; they poll /api/meeting-guest/live.
 //
 // Across replicas a change is published as an ephemeral broker entry
 // ("k":"m"); the receiving replica buffers a reaction for its own polling
@@ -91,25 +93,15 @@ func (g *realtimeGateway) deliverMeetingLive(ctx context.Context, job meetingLiv
 	if len(recipients) == 0 {
 		return
 	}
-	members, access := map[string]int64{}, map[string]int64{}
+	var gates map[string]meetingMemberGate
 	e := g.readSnapshot(ctx, func(tx *gorm.DB) error {
-		for _, chunk := range chunkStrings(setKeys(users), 500) {
-			var rows []ConversationMember
-			if e := tx.Where("company_id = ? AND conversation_id = ? AND user_id IN ? AND active = ?", job.company, job.room, chunk, true).Find(&rows).Error; e != nil {
-				return e
-			}
-			for _, row := range rows {
-				members[row.UserID] = row.Epoch
-			}
-			var memberships []Membership
-			if e := tx.Where("company_id = ? AND user_id IN ? AND active = ?", job.company, chunk, true).Find(&memberships).Error; e != nil {
-				return e
-			}
-			for _, row := range memberships {
-				access[row.UserID] = row.AccessEpoch
-			}
+		var c Conversation
+		if e := tx.First(&c, "company_id = ? AND id = ?", job.company, job.room).Error; e != nil {
+			return e
 		}
-		return nil
+		var e error
+		gates, e = meetingAdmittedMembers(tx, c, setKeys(users))
+		return e
 	})
 	if e != nil {
 		if ctx.Err() == nil {
@@ -119,9 +111,9 @@ func (g *realtimeGateway) deliverMeetingLive(ctx context.Context, job meetingLiv
 	}
 	frame := meetingLiveFrame(job)
 	for _, r := range recipients {
-		epoch, member := members[r.conn.userID]
-		current, ok := access[r.conn.userID]
-		if !member || epoch != r.epoch || !ok || current != r.conn.accessEpoch {
+		gate, member := gates[r.conn.userID]
+		// The HTTP rule: only people admitted to the live meeting see it.
+		if !member || !gate.Admitted || gate.Epoch != r.epoch || gate.AccessEpoch != r.conn.accessEpoch {
 			continue
 		}
 		g.enqueue(r.conn, gatewayFrame{room: job.room, gen: r.gen, data: frame, ephemeral: true})

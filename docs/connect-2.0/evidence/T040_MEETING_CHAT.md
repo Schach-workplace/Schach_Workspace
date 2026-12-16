@@ -53,11 +53,11 @@ Two seams stand in for tasks built in parallel. Each is a single function, to be
 
 | Who | During the meeting (live) | After the meeting |
 | --- | --- | --- |
-| Admitted member | Reads all of the occurrence's chat. Posts, raises and lowers own hand, reacts, votes. | Reads chat lines inside their room history window (`room_sequence >= HistoryFromSequence`, so a `from_join` member who joined after the meeting does not read it). Reads polls only if in the poll's fixed audience. Read-only. |
+| Admitted member | Reads all of the occurrence's chat. Posts, raises and lowers own hand, reacts, votes. | Reads chat lines inside their CURRENT membership interval (fix round 1: by room sequence and by join time, see below). Reads polls only if in the poll's fixed audience. Read-only. |
 | Host/co-host | Everything above, plus lowering anyone's hand or all hands, and opening and closing polls. | As a member. |
 | Admitted guest | Everything an admitted member can do except host actions. Sees only display names: no member user ids and no other participants' keys. | Nothing: once `guestDenial` applies (end + 15 min grace), every guest route answers 401. |
 | Guest waiting, removed or left | 403 `guest_not_admitted` on every live route; reads nothing. | Nothing. |
-| Room member without call permission, or preview-only | Reads only within their history window; any write gets 403 `meeting_not_admitted`. Preview-only gets 404. | As left. |
+| Room member without call permission (viewer, announcement reader), or preview-only | Reads nothing of the live meeting (fix round 1); any write gets 403 `meeting_not_admitted`. Preview-only gets 404. | Chat by the history window, polls by audience. |
 | Removed room member, or outsider | 404 (uniform). | 404. |
 | Guest credential on a member route | 401 `guest_not_allowed` (T037 route guard; the new member routes are covered by the route sweep). | Same. |
 
@@ -146,8 +146,83 @@ The PostgreSQL failure, which is not caused by T040, is `TestMeetingGuestCallSta
 ## Concerns and merge notes
 
 - **Dedicated table, not the message pipeline.** Meeting chat does not use `postMessage`, T021 composer features, T022 threads, receipts, search or notifications. If product wants meeting chat inside an occurrence thread (T022), the controller must map these rows at merge. The table is keyed by occurrence, so this is mechanical.
-- **Post-meeting history window.** It is derived from `room_sequence`. In a room with no messages at all, a `from_join` member who joins later sees the meeting chat. Otherwise the rule fails closed.
-- **Poll audience** is every non-viewer room member plus admitted guests, not the people actually in the call, until T038 provides attendance.
+- **Post-meeting history window.** Fixed in round 1 (see below): sequence AND join time of the current interval, so the empty-room case fails closed.
+- **Poll audience** is everyone admitted when the poll opens (the admission rule as a set) plus admitted guests, not the people actually in the call, until T038 provides attendance.
 - **Reaction rate limit and ring are per replica.** With N replicas a person could send up to 10·N per 10 s if load balancing spreads their requests. A Redis counter would close this.
 - **Mobile** polls; it does not use realtime.
 - No client scope store was added. The panel state is component-local, so `scopeStores.ts` and `scopeReset.cases.ts` are unchanged. No `online.go` entry is needed, because all indexes are created together with their new, empty tables.
+
+## Fix round 1
+
+Review verdict: Needs fixes. Every item is addressed below. The migration is still number 93; its only change is a new index.
+
+**1. Purge starvation (important).** The old job could keep picking the same rooms and never reach the rest.
+- `RunMeetingChatRetention` now selects only rooms holding **expired** content: chat or polls with `created_at < cutoff`, and hand rows with `raised_at < cutoff`.
+- The cutoff is `meetingRetentionShortest`.
+- It pages through those rooms in key order with a `(company_id, conversation_id)` keyset cursor, `meetingRetentionPage` (200) at a time, until no page is full. Every room with expired content is therefore reached in one run.
+- Each room is purged with its own exact cutoff from `meetingChatRetention`.
+- Test: `TestMeetingChatRetentionReachesEveryRoom`, with the page size set to 2: three rooms with recent content and three rooms with expired content. All expired content is purged in one run and recent lines are kept. It passes on SQLite and on PostgreSQL 18.
+
+**2. Empty-room case failed open (important).** `visibleChatFloor` is replaced by `memberChatWindow`, which uses the reader's **current** membership interval (`conversation_intervals`).
+- **All lines are visible** in two cases:
+  - a full-history public channel;
+  - a first membership whose window starts at sequence 1 in a room that is not `from_join` (a private room's new member, T002.01).
+- **Otherwise a line is visible only if both hold:** `room_sequence >= floor - 1` AND `created_at >= the interval's join time`.
+- It fails closed when there is no open interval or the join time is unreadable.
+- During the meeting, a member who is not admitted (a viewer or an announcement reader) reads nothing of it.
+- Tests (`TestMeetingChatHistoryWindowFailsClosed`):
+  - an EMPTY group room: a viewer reads nothing during the meeting and everything after it (first membership); a member removed and re-added afterwards (floor 1) reads nothing;
+  - an EMPTY public `from_join` channel: a later joiner and a leave-and-rejoin member read nothing, while the members who were there read the chat.
+- `TestMeetingChatPostMeetingHistoryPolicy` now does a real remove and re-add instead of editing the floor.
+
+**3. Hands follow admission.**
+- `sweepMeetingHandsLocked` lowers the raised hand of anyone no longer admitted, and every hand once the occurrence is over.
+  - Lowering is by the system and audited as `connect_meeting_hand_lowered`, with actor `system:<reason>` and a reason field.
+  - It runs before every live write and in the new `meeting hand sweep` worker job (every minute), which sends a hands frame.
+- Guests who leave or are removed get their hand lowered in the same commit (`endGuestsLocked`), and a hands frame follows.
+- The host's queue (`handViews`) never shows a hand whose person is no longer admitted, even before the sweep runs.
+- Test: `TestMeetingHandsFollowAdmission` covers guest leave, member removal (sweep job), demotion to viewer (next write) and the meeting ending.
+
+**4. Frames follow the HTTP rule.**
+- `deliverMeetingLive` now sends frames only to sockets of members admitted by `meetingAdmittedMembers`. This is the batch form of `!previewOnly() && can(roomCall)`: no viewers by room or company role, no announcement readers, no archived room, no blocked DM, no suspended user. The existing epoch checks still apply.
+- `TestMeetingAdmissionBatchMatchesScope` checks that the batch rule equals `meetingMemberAdmitted` for every member, through a room viewer, a company viewer, an announcement channel (moderator and reader) and an archived room. Suspension is checked by the batch only: the HTTP path never authenticates a suspended user.
+- `TestMeetingLiveFramesFollowTheHTTPRule`: a viewer's socket gets no `meeting_live` frame.
+- The poll audience now uses the same batch rule, so viewers and announcement readers are no longer in it.
+
+**6. Retention content.**
+- A purged or host-removed line also loses its guest `author_name` and its `request_hash`; a purged poll loses its `request_hash`.
+- Hand rows older than the retention are deleted. The new index `connect_meeting_hands_retention (company_id, conversation_id, raised_at)` was added to migration 93 and to its Encore mirror (byte-identical).
+
+**8. Client polling.**
+- One shared rule, `meetingLivePollDelay`, using the server's `pollAfterMs`:
+  - 2 s while live, 15 s before the meeting, 0 after it (stop);
+  - 15 s while a live socket is open on the web, since frames trigger reads;
+  - none while the tab is hidden or the app is in the background (mobile `AppState`);
+  - none after a 401 or 404 (`meetingLiveAccessEnded`).
+- The web panel and the mobile sheet both use it. Tests: the shared cases, `MeetingLivePanel.test.tsx` (fake timers) and `MeetingLiveSheet.test.tsx` (background, 404).
+
+**9. No frames for no-ops.** Live write callbacks report whether anything changed. A chat retry, raising a raised hand, lowering a lowered hand, the same vote again, closing a closed poll and removing a removed line send no frame. Tested in `TestMeetingLiveFramesFollowTheHTTPRule`.
+
+**Moderation (added).**
+- `POST .../occurrences/{oid}/chat/{lid}/remove`, host only (`meetingIsHost`, the T039 seam), while the meeting is live. It clears the body, the guest name and the hash, and is audited as `connect_meeting_chat_removed` without the text. Removing a removed line is a no-op.
+- The live view's `removed` lists removed seqs at or below the reader's cursor, so clients drop lines they already show.
+- Authors cannot edit or delete their own lines (documented, not built).
+- Test: `TestMeetingChatHostRemovesLine`, plus web and mobile tests.
+
+**Documented.**
+- **Reaction sequences are per replica.** A polling client that reaches another replica may see its cursor reset (`since` restarts from 0 when the cursor is ahead of the replica) and see a reaction again. Reactions are cosmetic and expire after 10 s.
+- **Poll audience.** Until T038 records attendance, the audience is everyone the admission rule admits when the poll opens, not the people actually in the call. A room with more than 1,000 such people gets 422 `poll_audience_too_large`. A public-channel reader who never joined is not a member, so is never in an audience: a vote is 404.
+- **Chat lines** cannot be edited or deleted by their authors. Only host moderation exists.
+- **Retention.** No per-channel retention exists yet. `meetingChatRetention()` stays on the global setting. T051 (admin policy, audit and retention) adds per-channel retention, and this function, together with `meetingRetentionShortest()` (the job's candidate bound), must switch to it then.
+
+### Fix round 1 test results
+
+| Command | Result |
+| --- | --- |
+| `go vet ./platform/` | clean |
+| T040, `MeetingGuest*`, `TestRevocationMatrixGuest`, the guest route sweep, frame types and structured records (SQLite, without `-short`) | ok (158 s) |
+| `^TestRevocationMatrix$` (SQLite, without `-short`) | PASS (303 s). `meeting_live` equals `call_join` in all 52 rows (19 allowed). |
+| All T040 tests on PostgreSQL 18, including the new purge query, `TestMeetingChatRetentionReachesEveryRoom` and `TestMigration93MirrorsAndCoversModels` (down/up/down/up with the new index) | PASS (own container; removed afterwards) |
+| Web: `npx tsc --noEmit -p .`, plus `MeetingLivePanel`, `meetingLive` (shared cases) and `GuestMeeting` tests | clean; 21 tests passed |
+| Mobile: `npx tsc --noEmit`, plus `MeetingLiveSheet`, `meetingLive` (shared cases) and `MeetingsSection` tests | clean; 17 tests passed |
+

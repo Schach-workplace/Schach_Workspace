@@ -134,3 +134,70 @@ it('is read-only after the meeting', async () => {
   expect(screen.queryByRole('button', { name: 'Raise hand' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'React: Applause' })).toBeNull();
 });
+
+// Fix round 1: the polling rule and host moderation.
+it('lets a host remove a chat line and drops lines the server lists as removed', async () => {
+  const t = transport(view({ canHost: true }));
+  render(<MeetingLivePanel transport={t} target={target} />);
+  const button = await screen.findByRole('button', { name: 'Remove message from Alice' });
+  // The re-read after the removal lists the line as removed.
+  t.set(view({ canHost: true, chat: [], removed: [1] }));
+  fireEvent.click(button);
+  await waitFor(() => expect(t.posts.some((p) => p.path === '/companies/c1/meetings/m1/occurrences/o1/chat/c1/remove')).toBe(true));
+  await waitFor(() => expect(screen.queryByText('Agenda first')).toBeNull());
+  expect(screen.getByText('Hello')).toBeTruthy();
+});
+
+it('polls by the server pace, slowly with an open socket, and stops after 404 or the meeting', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: false });
+  try {
+    // Live without a socket: every pollAfterMs.
+    const t = transport(view({ pollAfterMs: 2000 }));
+    const { unmount } = render(<MeetingLivePanel transport={t} target={target} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(t.get).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2100);
+    });
+    expect(t.get).toHaveBeenCalledTimes(2);
+    unmount();
+
+    // Live with an open socket: frames drive reads; polling every 15 s.
+    const s = transport(view({ pollAfterMs: 2000 }));
+    const realtime: MeetingLiveRealtime = { status: 'open', onStatus: () => () => undefined, onMeetingLive: () => () => undefined };
+    const second = render(<MeetingLivePanel transport={s} target={target} realtime={realtime} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(s.get).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15500);
+    });
+    expect(s.get).toHaveBeenCalledTimes(2);
+    second.unmount();
+
+    // After the meeting (pollAfterMs 0): one read only.
+    const e = transport(view({ state: 'ended', live: false, admitted: false, pollAfterMs: 0 }));
+    const third = render(<MeetingLivePanel transport={e} target={target} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(e.get).toHaveBeenCalledTimes(1);
+    third.unmount();
+
+    // Access ended (404): one read, then no more.
+    const gone = transport(view());
+    gone.get = vi.fn(async () => {
+      throw Object.assign(new Error('Not found'), { status: 404, code: 'not_found' });
+    });
+    render(<MeetingLivePanel transport={gone} target={target} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60000);
+    });
+    expect(gone.get).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

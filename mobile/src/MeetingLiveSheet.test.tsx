@@ -6,7 +6,18 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ request: vi.fn() }));
+const h = vi.hoisted(() => ({ request: vi.fn(), appState: { current: "active", listeners: [] as ((s: string) => void)[] } }));
+vi.mock("react-native", () => ({
+  AppState: {
+    get currentState() {
+      return h.appState.current;
+    },
+    addEventListener: (_event: string, listener: (s: string) => void) => {
+      h.appState.listeners.push(listener);
+      return { remove: () => (h.appState.listeners = h.appState.listeners.filter((l) => l !== listener)) };
+    },
+  },
+}));
 vi.mock("./client", () => {
   class NativeApiError extends Error {
     constructor(
@@ -74,6 +85,9 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   h.request.mockReset();
+  h.appState.current = "active";
+  h.appState.listeners = [];
+  vi.useRealTimers();
 });
 
 async function flush() {
@@ -122,4 +136,51 @@ it("is read-only after the meeting", async () => {
   expect(button("Raise hand")).toBeNull();
   expect(button("Send")).toBeNull();
   expect(button("React: Applause")).toBeNull();
+});
+
+// Fix round 1: polling pauses in the background and stops after 404 or the
+// meeting; a host removes a line.
+it("pauses polling in the background, stops after a 404, and lets a host remove a line", async () => {
+  vi.useFakeTimers();
+  const gets = () => h.request.mock.calls.filter((c) => c[1] !== "POST").length;
+  h.request.mockImplementation(async (path: string, method?: string) => (method === "POST" ? {} : path.includes("chatAfter=1") ? view({ pollAfterMs: 2000, chat: [], removed: [1] }) : view({ pollAfterMs: 2000 })));
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(gets()).toBe(1);
+  expect(container.textContent).toContain("Sam (guest): Hello");
+  // In the background: no reads.
+  act(() => h.appState.listeners.forEach((l) => l("background")));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10000);
+  });
+  expect(gets()).toBe(1);
+  // Back: read at once and poll again; the re-read drops the removed line.
+  act(() => h.appState.listeners.forEach((l) => l("active")));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(gets()).toBe(2);
+  expect(container.textContent).not.toContain("Hello");
+  // The host removes a line through its own route.
+  h.request.mockImplementation(async (_path: string, method?: string) => (method === "POST" ? {} : view({ pollAfterMs: 2000 })));
+  act(() => root.unmount());
+  root = createRoot(container);
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  await act(async () => button("Remove message from Sam (guest)")!.click());
+  expect(posts().map((c) => c[0])).toContain("/companies/c1/meetings/m1/occurrences/o1/chat/c1/remove");
+  // A 404: one read, then none.
+  h.request.mockReset();
+  h.request.mockRejectedValue(Object.assign(new Error("Not found"), { status: 404, code: "not_found" }));
+  act(() => root.unmount());
+  root = createRoot(container);
+  act(() => root.render(createElement(MeetingLiveSheet, { company: "c1", meetingId: "m1", occurrenceId: "o1", title: "Review", onClose: () => {} })));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(30000);
+  });
+  expect(h.request).toHaveBeenCalledTimes(1);
 });

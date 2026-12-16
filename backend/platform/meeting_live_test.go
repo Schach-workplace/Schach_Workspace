@@ -225,11 +225,12 @@ func TestMeetingChatPostMeetingHistoryPolicy(t *testing.T) {
 	if len(asList(b["hands"])) != 0 || len(asList(b["reactions"])) != 0 {
 		t.Fatalf("live state after the end %v", b)
 	}
-	// Peer rejoined after the meeting: its history window starts after the
-	// room's last message, so the meeting chat is outside it.
-	var c Conversation
-	f.s.db.First(&c, "id=?", f.room)
-	f.s.db.Model(&ConversationMember{}).Where("conversation_id=? AND user_id=?", f.room, f.peer).Update("history_from_sequence", c.NextSequence+1)
+	// Peer is removed and re-added after the meeting: its new window starts
+	// after the room's last message and after the meeting, so the meeting
+	// chat is outside it.
+	f.member(f.room, f.peer, "member", false)
+	time.Sleep(5 * time.Millisecond)
+	f.member(f.room, f.peer, "member", true)
 	if got := chatBodies(f.live(f.peerC)); len(got) != 0 {
 		t.Fatalf("rejoined member reads chat before its window: %v", got)
 	}
