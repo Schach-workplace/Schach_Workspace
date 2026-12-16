@@ -50,6 +50,16 @@ export interface Conversation {
   archived: boolean;
   version: number;
   forwarding: string;
+  // T019 (additive): channel metadata and placement, and the server's
+  // decision of what this user may do in the room (conversation read only).
+  spaceId?: string | null;
+  categoryId?: string | null;
+  topic?: string;
+  description?: string;
+  icon?: string;
+  position?: number;
+  postingPolicy?: "open" | "announcement";
+  permissions?: { post: boolean; manage: boolean; editDetails: boolean; setPostingPolicy: boolean };
 }
 export interface Message {
   conversationId: string;

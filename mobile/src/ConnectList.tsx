@@ -1,17 +1,32 @@
 import { connectStyle, conversationType } from "./ConnectPresentation";
 import { conversationDisplayName as conversationName } from "../../shared/communication/identity";
 import { useCallback, useEffect, useEffectEvent, useState, useRef } from "react";
-import { FlatList, RefreshControl } from "react-native";
+import { FlatList, RefreshControl, type ViewStyle } from "react-native";
 import { Text, TextInput, Box, Pressable } from "./GluestackUI";
 import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
 import { acquireRealtime } from "./realtime";
 import { syncChanges } from "../../shared/communication/receipts";
 import type { RealtimeSync } from "../../shared/communication/realtime";
-import { Page, useWorkspace } from "./Workspace";
+import { Page, useWorkspace, type Conversation } from "./Workspace";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
-import { colors } from "./mobileTheme";
+import { colors, space } from "./mobileTheme";
+import { useConnectNav } from "./navStore";
+import {
+  buildConnectNav,
+  CHANNEL_TYPE_HINTS,
+  CHANNEL_TYPE_LABELS,
+  channelTypeRequest,
+  compareCategories,
+  compareSpaces,
+  flattenNav,
+  roomSubtitle,
+  type ChannelType,
+  type NavRoom,
+  type NavSection,
+  type NavSnapshot,
+} from "../../shared/communication/spaces";
 import { FilterBar, ScreenHeading } from "./MobileUI";
 import {
   applyAttention,
@@ -25,6 +40,25 @@ const conversationFilters = [
   { value: "chats", label: "Chats" },
   { value: "channels", label: "Channels" },
 ] as const;
+
+// T019: rooms grouped by the shared navigation order (favorites, spaces and
+// their categories, channels, groups, direct messages).
+type NavConversation = Conversation & NavRoom;
+const navStyle = {
+  section: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: space.sm,
+    paddingVertical: space.sm,
+    minHeight: 44,
+  } as ViewStyle,
+  sectionRow: { flexDirection: "row", alignItems: "center", gap: space.sm } as ViewStyle,
+  nested: { marginLeft: space.lg } as ViewStyle,
+  nestedTwice: { marginLeft: space.lg * 2 } as ViewStyle,
+};
+const roomCount = (s: NavSection): number =>
+  s.rooms.length + s.children.reduce((n, c) => n + roomCount(c), 0);
 
 type ConversationSummary = {
   conversationId: string;
@@ -55,6 +89,8 @@ function List() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<(typeof conversationFilters)[number]["value"]>("all");
   const [creating, setCreating] = useState(false);
+  // T019: "New channel" from a space or category header preselects it.
+  const [target, setTarget] = useState<{ spaceId?: string; categoryId?: string } | null>(null);
   const [search, setSearch] = useState(false);
   const [summaries, setSummaries] = useState<Record<string, ConversationSummary>>({});
   // Until the first summary request answers, a missing count is "loading",
@@ -71,6 +107,21 @@ function List() {
     };
   }, []);
   const { company, foreground, setError } = w;
+  const navState = useConnectNav(company, w.session?.user.id ?? "", foreground);
+  const reloadNav = navState.reload;
+  // Returning to the list (for example after changing a favorite in a
+  // room's details) re-reads the navigation snapshot; the first focus is
+  // the hook's own initial load.
+  const firstFocus = useRef(true);
+  useFocusEffect(
+    useCallback(() => {
+      if (firstFocus.current) {
+        firstFocus.current = false;
+        return;
+      }
+      void reloadNav().catch(() => {});
+    }, [reloadNav]),
+  );
   const conversationIds = w.conversations.map((c) => c.id).join(",");
   useFocusEffect(
     useCallback(() => {
@@ -171,6 +222,63 @@ function List() {
         (filter === "channels" && c.kind === "channel") ||
         (filter === "chats" && c.kind !== "channel")),
   );
+  // While filtering, every section is expanded and empty ones are hidden,
+  // so a match is never inside a collapsed section.
+  const filtering = !!query || filter !== "all";
+  const items = flattenNav(
+    buildConnectNav(rows as NavConversation[], navState.nav, {
+      expandAll: filtering,
+      hideEmpty: filtering,
+    }),
+  );
+  function toggleSection(section: NavSection) {
+    void navState
+      .toggleSection(section.key, !section.collapsed)
+      .catch((e) => alive.current && setError((e as Error).message));
+  }
+  function renderSection(section: NavSection, depth: 0 | 1) {
+    const count = roomCount(section);
+    const expanded = filtering || !section.collapsed;
+    return (
+      <Box
+        key={section.key}
+        style={[navStyle.section, depth === 1 && navStyle.nested]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${section.title}, ${count} ${count === 1 ? "conversation" : "conversations"}`}
+          accessibilityHint={
+            filtering ? undefined : expanded ? "Hides this section." : "Shows this section."
+          }
+          accessibilityState={{ expanded, disabled: filtering }}
+          disabled={filtering}
+          onPress={() => toggleSection(section)}
+          style={({ pressed }) => [
+            navStyle.sectionRow,
+            { flex: 1 },
+            pressed && connectStyle.pressed,
+          ]}
+        >
+          <Text style={connectStyle.sectionTitle}>
+            {`${expanded ? "▾" : "▸"} ${section.icon ? section.icon + " " : ""}${section.title} · ${count}`}
+          </Text>
+        </Pressable>
+        {canStartConversation &&
+          section.canCreateChannel &&
+          (section.kind === "space" || section.kind === "category") && (
+            <Action
+              quiet
+              title="New channel"
+              accessibilityLabel={`New channel in ${section.title}`}
+              onPress={() => {
+                setTarget({ spaceId: section.spaceId, categoryId: section.categoryId });
+                setCreating(true);
+              }}
+            />
+          )}
+      </Box>
+    );
+  }
   return (
     <Page scroll={false}>
       <FlatList
@@ -225,8 +333,8 @@ function List() {
             </Box>
           </Box>
         }
-        data={rows}
-        keyExtractor={(c) => c.id}
+        data={items}
+        keyExtractor={(item) => item.key}
         style={{ flex: 1 }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -235,7 +343,9 @@ function List() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={pullToRefresh} />
         }
-        renderItem={({ item: c }) => {
+        renderItem={({ item }) => {
+          if (item.type === "section") return renderSection(item.section, item.depth);
+          const c = item.room;
           const summary = summaries[c.id];
           const known = unread(c.id);
           const count = known ?? 0;
@@ -245,10 +355,11 @@ function List() {
             !c.archived && summary?.latestSenderId
               ? `${summary.latestSenderId === w.session?.user.id ? "You: " : ""}${text || "Attachment"}`
               : "";
-          const subtitle = latest || conversationType(c);
+          const subtitle =
+            latest || (c.kind === "channel" ? roomSubtitle(c) : conversationType(c));
           return (
             <Pressable
-              key={c.id}
+              key={item.key}
               accessibilityRole="button"
               accessibilityLabel={
                 name +
@@ -267,9 +378,11 @@ function List() {
                 connectStyle.conversation,
                 count > 0 && connectStyle.unread,
                 pressed && connectStyle.pressed,
+                item.depth === 1 && navStyle.nested,
+                item.depth === 2 && navStyle.nestedTwice,
               ]}
             >
-              <PersonAvatar name={c.kind === "channel" ? "#" : name} />
+              <PersonAvatar name={c.kind === "channel" ? c.icon || "#" : name} />
               <Box style={connectStyle.conversationText}>
                 <Text style={ui.name}>{name}</Text>
                 <Text style={ui.subtitle} numberOfLines={2}>
@@ -349,9 +462,16 @@ function List() {
       />
       {creating && (
         <NewChat
-          onClose={() => setCreating(false)}
+          nav={navState.nav}
+          initial={target}
+          onClose={() => {
+            setCreating(false);
+            setTarget(null);
+          }}
           onOpen={(id) => {
             setCreating(false);
+            setTarget(null);
+            void reloadNav().catch(() => {});
             open(id);
           }}
         />
@@ -369,18 +489,35 @@ function List() {
   );
 }
 function NewChat({
+  nav,
+  initial,
   onClose,
   onOpen,
 }: {
+  nav: NavSnapshot;
+  initial: { spaceId?: string; categoryId?: string } | null;
   onClose: () => void;
   onOpen: (id: string) => void;
 }) {
   const w = useWorkspace();
-  const [kind, setKind] = useState("dm");
+  const [kind, setKind] = useState(initial ? "channel" : "dm");
   const [title, setTitle] = useState("");
   const [q, setQ] = useState("");
   const [ids, setIds] = useState<string[]>([]);
-  const [publicChannel, setPublic] = useState(false);
+  // T019: standard (company-visible), private or announcement channel,
+  // optional topic, and placement in a space and category. The server
+  // decides whether this user may create a channel there.
+  const [channelKind, setChannelKind] = useState<ChannelType>("private");
+  const [topic, setTopic] = useState("");
+  const [spaceId, setSpaceId] = useState(initial?.spaceId ?? "");
+  const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
+  const spaces = nav.spaces
+    .filter((s) => !s.archived && (s.canCreateChannel || s.id === initial?.spaceId))
+    .sort(compareSpaces);
+  const categories = nav.categories
+    .filter((c) => c.spaceId === spaceId)
+    .sort(compareCategories);
+  const publicChannel = kind === "channel" && channelTypeRequest(channelKind).public;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
@@ -412,6 +549,12 @@ function NewChat({
           ...(kind !== "dm" ? { title: title.trim() } : {}),
           public: kind === "channel" && publicChannel,
           participantIds,
+          ...(kind === "channel" && channelKind === "announcement"
+            ? { postingPolicy: "announcement" }
+            : {}),
+          ...(kind === "channel" && spaceId ? { spaceId } : {}),
+          ...(kind === "channel" && spaceId && categoryId ? { categoryId } : {}),
+          ...(kind === "channel" && topic.trim() ? { topic: topic.trim() } : {}),
         },
       );
       if (!alive.current) return;
@@ -433,10 +576,14 @@ function NewChat({
         <Action
           primary
           busy={busy}
-          title="Create conversation"
+          title={
+            kind === "channel"
+              ? `Create ${CHANNEL_TYPE_LABELS[channelKind].toLowerCase()}`
+              : "Create conversation"
+          }
           disabled={
             !title.trim() ||
-            (!(kind === "channel" && publicChannel) && !ids.length)
+            (!publicChannel && !ids.length)
           }
           onPress={() => void create()}
         />
@@ -480,17 +627,87 @@ function NewChat({
         </Box>
       )}
       {kind === "channel" && (
-        <Action
-          title={publicChannel ? "Company channel ✓" : "Private channel"}
-          selected={publicChannel}
-          disabled={busy}
-          onPress={() => setPublic((v) => !v)}
-        />
-      )}
-      {kind === "channel" && publicChannel && (
-        <Text style={ui.subtitle}>
-          Every active company member can read retained history.
-        </Text>
+        <Box style={connectStyle.field}>
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Channel type</Text>
+          <Box style={ui.row}>
+            {(["standard", "private", "announcement"] as const).map((type) => (
+              <Action
+                key={type}
+                title={CHANNEL_TYPE_LABELS[type]}
+                selected={channelKind === type}
+                disabled={busy}
+                onPress={() => setChannelKind(type)}
+              />
+            ))}
+          </Box>
+          <Text style={ui.subtitle}>{CHANNEL_TYPE_HINTS[channelKind]}</Text>
+          {publicChannel && (
+            <Text style={ui.subtitle}>
+              Every active company member can read retained history.
+            </Text>
+          )}
+          <Text style={connectStyle.sectionTitle}>Topic (optional)</Text>
+          <TextInput
+            placeholderTextColor={colors.secondary}
+            accessibilityLabel="Channel topic"
+            placeholder="What this channel is for"
+            maxLength={250}
+            style={[ui.input, connectStyle.search]}
+            editable={!busy}
+            value={topic}
+            onChangeText={setTopic}
+          />
+          {spaces.length > 0 && (
+            <>
+              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Space</Text>
+              <Box style={ui.row}>
+                <Action
+                  title="No space"
+                  selected={!spaceId}
+                  disabled={busy}
+                  onPress={() => {
+                    setSpaceId("");
+                    setCategoryId("");
+                  }}
+                />
+                {spaces.map((s) => (
+                  <Action
+                    key={s.id}
+                    title={s.name}
+                    selected={spaceId === s.id}
+                    disabled={busy}
+                    onPress={() => {
+                      setSpaceId(s.id);
+                      setCategoryId("");
+                    }}
+                  />
+                ))}
+              </Box>
+            </>
+          )}
+          {!!spaceId && categories.length > 0 && (
+            <>
+              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Category</Text>
+              <Box style={ui.row}>
+                <Action
+                  title="Uncategorized"
+                  selected={!categoryId}
+                  disabled={busy}
+                  onPress={() => setCategoryId("")}
+                />
+                {categories.map((c) => (
+                  <Action
+                    key={c.id}
+                    title={c.name}
+                    selected={categoryId === c.id}
+                    disabled={busy}
+                    onPress={() => setCategoryId(c.id)}
+                  />
+                ))}
+              </Box>
+            </>
+          )}
+        </Box>
       )}
       <Box style={connectStyle.field}>
         <Text style={connectStyle.sectionTitle}>Find a person</Text>

@@ -56,6 +56,7 @@ const state = vi.hoisted(() => ({
   receiptCalls: [] as { path: string; method: string; body?: unknown }[],
   receiptView: { available: true, members: [] } as unknown,
   share_receipts: true,
+  announcement: false,
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
 vi.mock("./client", () => ({
@@ -120,8 +121,12 @@ vi.mock("./client", () => ({
           archived: false,
           version: 1,
           forwarding: state.exportAllowed ? "selected" : "deny",
+          ...(state.announcement ? { postingPolicy: "announcement", topic: "Company news" } : {}),
         },
         members: [{ userId: "person", role: state.exportAllowed ? "owner" : "member", epoch: 1 }],
+        ...(state.announcement
+          ? { permissions: { post: false, manage: false, editDetails: false, setPostingPolicy: false } }
+          : {}),
       };
     }),
   },
@@ -317,6 +322,7 @@ beforeEach(() => {
   state.syncFailures = [];
   state.snapshotCursor = undefined;
   state.kind = "group";
+  state.announcement = false;
   state.metadataReads = 0;
   state.receiptCalls = [];
   state.receiptView = { available: true, members: [] };
@@ -1329,6 +1335,21 @@ it("never asks for seen-by in channels or public rooms (T017.03)", async () => {
   expect(seenByReads()).toEqual([]);
   expect(container.textContent).not.toContain("Delivered");
   expect(container.textContent).not.toContain("Seen");
+});
+
+it("shows an announcement channel read-only when the server denies posting (T019.03)", async () => {
+  state.kind = "channel";
+  state.announcement = true;
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10);
+  });
+  expect(container.textContent).toContain("Announcement channel");
+  expect(container.textContent).toContain("Company news");
+  expect(container.textContent).toContain(
+    "This is an announcement channel. Only its owner and moderators post here.",
+  );
+  expect(container.querySelector('[aria-label="Audio call"]')).toBeNull();
 });
 
 it("shows nothing when the server says receipts are unavailable (opt-out or blocked)", async () => {

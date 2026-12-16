@@ -3,6 +3,7 @@ import { act, createElement, Children, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import ConnectList from "./ConnectList";
+import { clearNavCache } from "../../shared/communication/spaces";
 vi.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
 }));
@@ -16,7 +17,10 @@ function container({ children }: any) {
   return createElement("div", {}, children);
 }
 vi.mock("./client", () => ({
-  client: { request: (path: string) => ws.request(path) },
+  client: {
+    request: (path: string, method?: string, body?: unknown) =>
+      method ? ws.request(path, method, body) : ws.request(path),
+  },
 }));
 const rt = vi.hoisted(() => ({
   lease: null as null | {
@@ -28,7 +32,9 @@ const rt = vi.hoisted(() => ({
 }));
 vi.mock("./realtime", () => ({ acquireRealtime: () => rt.lease }));
 const ws = vi.hoisted(() => ({
-  request: async (_path: string): Promise<unknown> => ({ conversations: [] }),
+  request: async (_path: string, _method?: string, _body?: unknown): Promise<unknown> => ({
+    conversations: [],
+  }),
   refresh: (() => Promise.resolve()) as () => Promise<void>,
   conversations: [] as any[],
   focused: true,
@@ -273,6 +279,7 @@ it("shows a pending message search until a failure can be retried for the same q
   let searchesStarted = 0;
   const request = vi.fn(async (path: string) => {
     if (path.endsWith("/communication/attention")) return { conversations: [] };
+    if (path.includes("/connect/v2/nav")) return {};
     if (++searchesStarted === 1) {
       return new Promise<never>((_resolve, reject) => {
         rejectSearch = reject;
@@ -485,5 +492,171 @@ it("keeps rooms with unknown counts in the unread filter without announcing zero
     expect(view.host.textContent).not.toContain("with unread messages");
   } finally {
     await view.done();
+  }
+});
+
+// T019: spaces, categories, favorites and collapsible sections on mobile,
+// in the shared order (shared/communication/spaces.ts).
+const filterTabs = ["All", "Unread", "Chats", "Channels"];
+const navLabels = (host: HTMLElement) =>
+  [...host.querySelectorAll("button[aria-label]")]
+    .map((b) => b.getAttribute("aria-label")!)
+    .filter((l) => !filterTabs.includes(l));
+async function renderNav() {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = [
+    { id: "dm", kind: "dm", peerId: "v", title: "", public: false },
+    { id: "group", kind: "group", title: "Delivery", public: false },
+    { id: "general", kind: "channel", title: "general", public: true },
+    { id: "news", kind: "channel", title: "News", public: true, postingPolicy: "announcement", spaceId: "s1" },
+    { id: "ui", kind: "channel", title: "UI", public: false, spaceId: "s1", categoryId: "k1", topic: "Screens" },
+  ];
+  const calls: { path: string; method?: string; body?: unknown }[] = [];
+  const request = vi.fn(async (path: string, method?: string, body?: unknown) => {
+    calls.push({ path, method, body });
+    if (path.endsWith("/connect/v2/nav"))
+      return {
+        spaces: [{ id: "s1", name: "Project Alpha", kind: "project", position: 0, canCreateChannel: true }],
+        categories: [{ id: "k1", spaceId: "s1", name: "Design", position: 0 }],
+        favorites: ["general"],
+        collapsed: [],
+        canCreateSpace: false,
+      };
+    if (path.endsWith("/conversations") && method === "POST") return { id: "created" };
+    return { conversations: [] };
+  });
+  ws.request = request;
+  await act(async () => root.render(<ConnectList />));
+  const labels = () => navLabels(host);
+  const button = (text: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === text || b.getAttribute("aria-label") === text);
+  return {
+    host,
+    calls,
+    labels,
+    button,
+    async done() {
+      ws.request = previous;
+      ws.conversations = [];
+      clearNavCache();
+      await act(async () => root.unmount());
+    },
+  };
+}
+
+it("groups rooms into favorites, spaces, categories, channels, groups and direct messages (T019.01/.04)", async () => {
+  const view = await renderNav();
+  try {
+    expect(view.labels()).toEqual([
+      "Favorites, 1 conversation",
+      "general, Standard channel",
+      "Project Alpha, 2 conversations",
+      "News, Announcement channel",
+      "Design, 1 conversation",
+      "UI, Screens",
+      "Groups, 1 conversation",
+      "Delivery, Private group",
+      "Direct messages, 1 conversation",
+      "Sam, Direct message",
+    ]);
+  } finally {
+    await view.done();
+  }
+});
+
+it("collapses a section through the navigation preference and expands everything while filtering (T019.04)", async () => {
+  const view = await renderNav();
+  try {
+    await act(async () => view.button("Project Alpha, 2 conversations")!.click());
+    expect(view.calls.at(-1)).toEqual({
+      path: "/companies/c/connect/v2/nav/sections",
+      method: "PUT",
+      body: { key: "space:s1", collapsed: true },
+    });
+    expect(view.labels()).not.toContain("News, Announcement channel");
+    expect(view.labels()).not.toContain("UI, Screens");
+    const input = view.host.querySelector<HTMLInputElement>('input[aria-label="Filter conversations"]')!;
+    await act(async () => {
+      input.value = "ui";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(view.labels()).toEqual([
+      "Project Alpha, 1 conversation",
+      "Design, 1 conversation",
+      "UI, Screens",
+    ]);
+  } finally {
+    await view.done();
+  }
+});
+
+it("creates an announcement channel in a space from its header (QA-019-01)", async () => {
+  const view = await renderNav();
+  try {
+    const create = [...view.host.querySelectorAll("button")].filter((b) => b.textContent === "New channel");
+    // One for the space and one for its category.
+    expect(create).toHaveLength(2);
+    await act(async () => create[0].click());
+    await act(async () => view.button("Announcement channel")!.click());
+    const name = view.host.querySelector<HTMLInputElement>('input[aria-label="Conversation name"]')!;
+    await act(async () => {
+      name.value = "Releases";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const topic = view.host.querySelector<HTMLInputElement>('input[aria-label="Channel topic"]')!;
+    await act(async () => {
+      topic.value = "Release notes";
+      topic.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => view.button("Design")!.click());
+    await act(async () => view.button("Create announcement channel")!.click());
+    expect(view.calls.find((c) => c.method === "POST")).toEqual({
+      path: "/companies/c/conversations",
+      method: "POST",
+      body: {
+        kind: "channel",
+        title: "Releases",
+        public: true,
+        participantIds: [],
+        postingPolicy: "announcement",
+        spaceId: "s1",
+        categoryId: "k1",
+        topic: "Release notes",
+      },
+    });
+  } finally {
+    await view.done();
+  }
+});
+
+it("keeps every room listed when the navigation snapshot cannot load (older servers)", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previous = ws.request;
+  ws.conversations = [
+    { id: "general", kind: "channel", title: "general", public: true, spaceId: "gone" },
+    { id: "group", kind: "group", title: "Delivery", public: false },
+  ];
+  ws.request = async (path: string) => {
+    if (path.includes("/connect/v2/")) throw Error("Not found");
+    return { conversations: [] };
+  };
+  try {
+    await act(async () => root.render(<ConnectList />));
+    expect(navLabels(host)).toEqual([
+      "Channels, 1 conversation",
+      "general, Standard channel",
+      "Groups, 1 conversation",
+      "Delivery, Private group",
+    ]);
+  } finally {
+    ws.request = previous;
+    ws.conversations = [];
+    clearNavCache();
+    await act(async () => root.unmount());
   }
 });

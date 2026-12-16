@@ -42,7 +42,9 @@ export default function ChatControls({
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
     conversation.archived ||
-    conversation.postingBlocked;
+    conversation.postingBlocked ||
+    // T019: announcement channels (the server's decision).
+    conversation.permissions?.post === false;
   const manage =
     w.work?.me.role !== "viewer" &&
     ["owner", "moderator"].includes(mine?.role ?? "");

@@ -81,6 +81,12 @@ import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
+import ChannelDetails from "./ChannelDetails";
+import {
+  CHANNEL_TYPE_LABELS,
+  channelType,
+  type NavRoom,
+} from "../../shared/communication/spaces";
 import ConversationExport from "./ConversationExport";
 import { copy as copyStyle } from "./copy";
 export default function NativeConversation() {
@@ -313,12 +319,18 @@ function ConversationContent() {
     };
   }
   const mine = members.find((m) => m.userId === w.session?.user.id);
+  // T019: in an announcement channel the server lets only owners and
+  // moderators post (messages, media, reactions, responses and calls).
+  const announcementOnly =
+    conversation?.postingPolicy === "announcement" &&
+    conversation.permissions?.post === false;
   const disabled =
     !conversation ||
     w.work?.me.role === "viewer" ||
     mine?.role === "viewer" ||
     !!conversation.archived ||
-    !!conversation.postingBlocked;
+    !!conversation.postingBlocked ||
+    announcementOnly;
   const canExport = w.foreground && !disabled && mine?.role === "owner" &&
     conversation?.forwarding === "selected";
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
@@ -388,8 +400,12 @@ function ConversationContent() {
     const meta = await client.request<{
       conversation: Conversation;
       members: Member[];
+      permissions?: Conversation["permissions"];
     }>(root);
     if (!valid()) return;
+    // T019: the server's room permissions travel with the conversation.
+    if (meta.permissions)
+      meta.conversation = { ...meta.conversation, permissions: meta.permissions };
     const me = meta.members.find((m) => m.userId === w.session?.user.id),
       old = known.current;
     if (
@@ -860,9 +876,17 @@ function ConversationContent() {
               </Text>
               {conversation && (
                 <Text style={ui.subtitle}>
-                  {conversationType(conversation)} ·{" "}
+                  {conversation.kind === "channel" && !conversation.archived
+                    ? CHANNEL_TYPE_LABELS[channelType(conversation as Conversation & NavRoom)!]
+                    : conversationType(conversation)}{" "}
+                  ·{" "}
                   {members.length}{" "}
                   {members.length === 1 ? "participant" : "participants"}
+                </Text>
+              )}
+              {conversation?.kind === "channel" && !!conversation.topic && (
+                <Text style={ui.subtitle} numberOfLines={2}>
+                  {conversation.topic}
                 </Text>
               )}
             </Box>
@@ -1149,7 +1173,9 @@ function ConversationContent() {
                   ? "This conversation is archived. Reopen it in details to send messages."
                   : conversation.postingBlocked
                     ? "Messaging and calls are unavailable in this conversation."
-                    : "You have read-only access."}
+                    : announcementOnly
+                      ? "This is an announcement channel. Only its owner and moderators post here."
+                      : "You have read-only access."}
               </Text>
             ) : (
               <NativeComposer
@@ -1235,6 +1261,13 @@ function ConversationContent() {
             onSource={(id) => {
               setSettings(false);
               openOther(w.selected, id);
+            }}
+          />
+          <ChannelDetails
+            conversation={conversation}
+            onChanged={async () => {
+              await w.refresh();
+              await history();
             }}
           />
           <ChatControls
