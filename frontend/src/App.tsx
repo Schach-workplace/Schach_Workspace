@@ -54,6 +54,7 @@ import {
   History,
   ArrowRightLeft,
 } from 'lucide-react';
+import { routeCalendarReturn } from './calendarReturn';
 import { useWorkspace } from './store';
 import { ApiError } from './data/api';
 import { reportQuestionScope } from './data/reportQuestions';
@@ -190,6 +191,10 @@ function rememberSignInEmail(email: string) {
   } catch {
     // A browser can disable session storage while leaving the form usable.
   }
+}
+function initialView(): View {
+  routeCalendarReturn();
+  return hashView();
 }
 function hashView(): View {
   const value = window.location.hash.replace(/^#\/?/, '').split('?')[0];
@@ -555,7 +560,7 @@ function WorkspaceApp() {
   useEffect(() => {
     if (session) rememberSignInEmail('');
   }, [session]);
-  const [view, setView] = useState<View>(hashView);
+  const [view, setView] = useState<View>(initialView);
   const [filters, setFilters] = useState<TaskFilters>(emptyFilters);
   const [taskId, setTaskId] = useState('');
   useEffect(() => {

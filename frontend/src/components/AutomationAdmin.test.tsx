@@ -34,10 +34,12 @@ vi.mock('../data/api', () => ({
 }));
 
 import AutomationAdmin from './AutomationAdmin';
+import { calendarReturn, routeCalendarReturn, startCalendarSignIn } from '../calendarReturn';
 
 beforeEach(() => {
   api.calls = [];
   sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
 });
 afterEach(cleanup);
 
@@ -87,4 +89,32 @@ it('lets a member connect their calendar when the connector is on', async () => 
   expect(await screen.findByText('Connect calendar')).toBeTruthy();
   expect(screen.queryByText(/off by default/)).toBeNull();
   expect(api.calls.some((c) => c.path.includes('/automation/'))).toBe(false);
+});
+
+it('completes a calendar sign-in this browser started, once, and stays on settings', async () => {
+  api.features = { features: { workflowAutomation: false, calendarConnector: true } };
+  startCalendarSignIn('co-1');
+  window.history.replaceState(null, '', '/?state=state-1&code=code-1');
+  routeCalendarReturn();
+  expect(window.location.hash).toBe('#settings');
+  render(<AutomationAdmin company="co-1" admin={false} />);
+  await screen.findByText('Connect calendar');
+  const callbacks = api.calls.filter((c) => c.path.endsWith('/calendar/callback'));
+  expect(callbacks).toEqual([
+    { path: '/companies/co-1/connect/v2/calendar/callback', method: 'POST', body: { state: 'state-1', code: 'code-1' } },
+  ]);
+  expect(window.location.search).toBe('');
+  expect(window.location.hash).toBe('#settings');
+  expect(calendarReturn()).toBeNull();
+});
+
+it('ignores a calendar return this browser did not start or that belongs to another company', async () => {
+  api.features = { features: { workflowAutomation: false, calendarConnector: true } };
+  window.history.replaceState(null, '', '/?state=state-1&code=code-1');
+  routeCalendarReturn();
+  expect(window.location.hash).toBe('');
+  startCalendarSignIn('co-2');
+  render(<AutomationAdmin company="co-1" admin={false} />);
+  await screen.findByText('Connect calendar');
+  expect(api.calls.some((c) => c.path.endsWith('/calendar/callback'))).toBe(false);
 });

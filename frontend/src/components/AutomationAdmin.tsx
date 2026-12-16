@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useEffect, useRef, useState } from 'react';
 import { request } from '../data/api';
+import { startCalendarSignIn, takeCalendarReturn } from '../calendarReturn';
 import {
   ACTION_LABELS,
   calendarAuthorizePath,
@@ -53,8 +54,6 @@ interface Endpoint {
   status: string;
 }
 
-const CALENDAR_PENDING = 'schach-calendar-pending';
-
 export default function AutomationAdmin({ company, admin }: { company: string; admin: boolean }) {
   const base = `/companies/${encodeURIComponent(company)}`;
   const [features, setFeatures] = useState<TenantFeatures | null>(null);
@@ -98,13 +97,9 @@ export default function AutomationAdmin({ company, admin }: { company: string; a
     alive.current = true;
     void (async () => {
       // Completing a calendar sign-in this browser started (OAuth redirect).
-      const params = new URLSearchParams(window.location.search);
-      const state = params.get('state');
-      const code = params.get('code');
-      if (state && code && sessionStorage.getItem(CALENDAR_PENDING) === company) {
-        sessionStorage.removeItem(CALENDAR_PENDING);
-        window.history.replaceState(null, '', window.location.pathname);
-        await request(base + calendarCallbackPath, { method: 'POST', body: { state, code } }).catch((e) =>
+      const signIn = takeCalendarReturn(company);
+      if (signIn) {
+        await request(base + calendarCallbackPath, { method: 'POST', body: signIn }).catch((e) =>
           setError(e instanceof Error ? e.message : 'The calendar sign-in failed.'),
         );
       }
@@ -355,7 +350,7 @@ export default function AutomationAdmin({ company, admin }: { company: string; a
               onClick={() =>
                 void act(async () => {
                   const r = await request<{ authorizeUrl: string }>(base + calendarAuthorizePath, { method: 'POST', body: {} });
-                  sessionStorage.setItem(CALENDAR_PENDING, company);
+                  startCalendarSignIn(company);
                   window.location.assign(r.authorizeUrl);
                 })
               }
