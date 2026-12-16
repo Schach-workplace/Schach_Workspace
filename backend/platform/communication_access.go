@@ -353,7 +353,9 @@ func revokeCompanyConversations(tx *gorm.DB, cid, uid string) error {
 		if e := tx.Model(&ConversationInterval{}).Where("company_id = ? AND conversation_id = ? AND user_id = ? AND through_sequence IS NULL", cid, c.ID, uid).Updates(map[string]any{"through_sequence": c.NextSequence, "left_at": nowString()}).Error; e != nil {
 			return e
 		}
-		if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ?", cid, c.ID, uid).Updates(map[string]any{"active": false, "left_at": nowString()}).Error; e != nil {
+		if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ?", cid, c.ID, uid).Update("active", false).Error; e != nil {
+			// A company departure is not a choice to unfollow (left_at stays empty):
+			// after reinstatement a public channel behaves as it did before (T020).
 			return e
 		}
 		if e := tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", cid, c.ID).Update("version", c.Version+1).Error; e != nil {

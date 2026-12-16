@@ -61,6 +61,7 @@ export function historyVisibilityOf(room: { historyVisibility?: string } | undef
 /** One-line explanation of what a new member of this room reads (T002.01). */
 export function historyRuleText(room: RoomLike & { historyVisibility?: string }): string {
   if (room.kind === "dm") return "Direct messages keep their full history for both people.";
+  if (room.kind === "group") return "New members read messages from when they are added.";
   if (!room.public) {
     return "New members read the full history; a removed member who rejoins starts with new messages only.";
   }

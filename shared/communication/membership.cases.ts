@@ -73,6 +73,7 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
       "rejoin",
     );
     expect(membership.historyRuleText({ kind: "channel", public: false })).toContain("full history");
+    expect(membership.historyRuleText({ kind: "group", public: false })).toContain("from when they are added");
   });
 
   it("requires an owner to hand over before leaving (T020.03)", () => {

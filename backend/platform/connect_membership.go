@@ -19,8 +19,9 @@ import (
 //     non-member reads everything too (company-visible, legacy behaviour);
 //   - public channel, "from_join": a member reads from its join point; every
 //     rejoin starts a new floor; a non-member reads nothing (it may join);
-//   - private channel and group: the first join reads the full history; a
-//     rejoin after leaving or removal starts a new floor at the rejoin;
+//   - private channel: the first join reads the full history; a rejoin after
+//     leaving or removal starts a new floor at the rejoin;
+//   - group and DM (unchanged): a member reads from the point it was added;
 //   - a public ban denies everything (read, post, join, delivery) until lifted.
 
 const (
@@ -189,10 +190,13 @@ func joinHistoryFloor(c Conversation, rejoin bool) int64 {
 		}
 		return 1
 	}
-	if rejoin {
-		return c.NextSequence + 1
+	// T002.01: a new member of a private channel sees its full history; a
+	// rejoin starts a new floor. Groups and DMs keep their earlier rule: new
+	// content only.
+	if c.Kind == "channel" && !rejoin {
+		return 1
 	}
-	return 1
+	return c.NextSequence + 1
 }
 
 // activateRoomMember makes uid an active member with role. The caller holds

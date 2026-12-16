@@ -250,14 +250,15 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 			if !eligible[m.UserID] {
 				continue
 			}
-			var row *ConversationMember
+			// memberRow, not row: row is the outbox row used below.
+			var memberRow *ConversationMember
 			cm, member := roomMembers[m.UserID]
 			if member {
-				row = &cm
+				memberRow = &cm
 			} else if gone, wasMember := leftMembers[m.UserID]; wasMember {
-				row = &gone
+				memberRow = &gone
 			}
-			window := resolveRoomWindow(c, row, bans[m.UserID])
+			window := resolveRoomWindow(c, memberRow, bans[m.UserID])
 			if !window.Allowed || !window.Deliver {
 				continue
 			}
