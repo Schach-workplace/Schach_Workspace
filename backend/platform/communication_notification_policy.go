@@ -207,14 +207,18 @@ func notificationLevels(tx *gorm.DB, companyID, userID string, rooms map[string]
 
 // followedThreads is the notification policy's "followed thread" check:
 // push, badge and the notification center all ask it, so they stay
-// consistent. It is T022's thread follow rule (followedThreadRoots, the
-// batched form of isThreadFollower without the window check, which every
-// caller here applies through the inbox scope): an explicit follow, or no
-// explicit choice and the user wrote the root, replied or was mentioned in
-// the root or a reply; removed messages do not count, and an explicit
-// unfollow wins until the user replies again.
-func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
-	return followedThreadRoots(tx, companyID, conversationID, userID, roots)
+// consistent. It is T022's thread follow rule (followedThreadPositions, the
+// batched form of isThreadFollower): an explicit follow, or no explicit
+// choice and the user wrote the root, replied or was mentioned in the root
+// or a reply; removed messages do not count, and an explicit unfollow wins
+// until the user replies again. It applies the user's current window to the
+// ROOT (a root before the user's history floor, e.g. after a removal and
+// re-add or a from_join rejoin, is never a followed thread); the callers'
+// inbox scope and scopedMessage check the reply. A reply counts as a
+// followed-thread reply only after the user's thread read position
+// (followedReply), so the badge matches the thread's unread count.
+func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]int64, error) {
+	return followedThreadPositions(tx, companyID, conversationID, userID, roots)
 }
 
 // notifySummary is the recipient's badge in one company: unread inbox events
@@ -235,6 +239,7 @@ type unreadForBadge struct {
 	ConversationID string
 	SenderID       string
 	ReplyToID      string
+	Sequence       int64
 	MentionIDs     []string `gorm:"serializer:json"`
 	MentionAll     bool
 	Kind           string
@@ -252,7 +257,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	var rows []unreadForBadge
 	if e := notificationInboxScope(tx, companyID, userID).
 		Joins("JOIN messages m ON m.company_id=e.company_id AND m.id=e.message_id").
-		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.mention_ids, m.mention_all, c.kind, COALESCE(cm.active,false) AS member").
+		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.sequence, m.mention_ids, m.mention_all, c.kind, COALESCE(cm.active,false) AS member").
 		Where("e.kind=? AND e.actor_id<>? AND i.read=? AND m.removed=? AND m.sender_id<>? AND e.message_sequence>COALESCE(cm.read_sequence,0)", "message_created", userID, false, false, userID).
 		Order("e.created_at DESC, e.id").Limit(notificationBadgeScan + 1).Scan(&rows).Error; e != nil {
 		return out, e
@@ -272,7 +277,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	if e != nil {
 		return out, e
 	}
-	followed := map[string]map[string]bool{}
+	followed := map[string]map[string]int64{}
 	for room, ids := range roots {
 		if followed[room], e = followedThreads(tx, companyID, room, userID, ids); e != nil {
 			return out, e
@@ -280,7 +285,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	}
 	for _, row := range rows {
 		m := Message{ID: row.ID, SenderID: row.SenderID, ReplyToID: row.ReplyToID, MentionIDs: row.MentionIDs, MentionAll: row.MentionAll}
-		reason := classifyMessage(m, userID, row.Kind == "dm", followed[row.ConversationID][row.ReplyToID])
+		reason := classifyMessage(m, userID, row.Kind == "dm", followedReply(followed[row.ConversationID], row.ReplyToID, row.Sequence))
 		if decideNotification(levels[row.ConversationID], reason).Badge {
 			out.Badge++
 			if reason == reasonMention || reason == reasonMentionAll {

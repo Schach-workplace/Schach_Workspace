@@ -106,7 +106,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				roots[m.ConversationID] = append(roots[m.ConversationID], m.ReplyToID)
 			}
 		}
-		followed := map[string]map[string]bool{}
+		followed := map[string]map[string]int64{}
 		for room, ids := range roots {
 			if followed[room], e = followedThreads(tx, a.CompanyID, room, a.UserID, ids); e != nil {
 				return e
@@ -126,7 +126,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 				if !found || m.SenderID == a.UserID {
 					continue // removed, or written by the caller
 				}
-				item.Reason = classifyMessage(m, a.UserID, row.ConversationKind == "dm", followed[row.ConversationID][m.ReplyToID])
+				item.Reason = classifyMessage(m, a.UserID, row.ConversationKind == "dm", followedReply(followed[row.ConversationID], m.ReplyToID, m.Sequence))
 				item.MessageID = m.ID
 				if m.ReplyToID != "" {
 					item.ThreadRootID = m.ReplyToID

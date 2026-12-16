@@ -4,8 +4,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"schach.local/workspace/backend/migrations"
 )
@@ -615,19 +619,36 @@ func TestThreadBackfillDerivesThenWritesRows(t *testing.T) {
 	root := f.post(f.ownerC, room, "root")
 	f.mustReply(f.bobC, room, root, "r1", f.carol)
 	f.remove(f.founderC, room, f.mustReply(f.founderC, room, root, "gone"))
-	last := f.mustReply(f.bobC, room, root, "r3")
+	f.mustReply(f.bobC, room, root, "r3")
+	last := f.mustReply(f.ownerC, room, root, "o4")
 	lonely := f.post(f.ownerC, room, "lonely")
 	f.remove(f.bobC, room, f.mustReply(f.bobC, room, lonely, "lonely-gone"))
 	type view struct {
-		count, lastSeq, unread any
-		followers               []string
+		count, lastSeq                      any
+		carolUnread, bobUnread, ownerUnread any
+		followers                           []string
+		reads                               map[string]int64
 	}
 	snapshot := func() view {
 		_, s := f.thread(f.carolC, room, root)
-		return view{s["replyCount"], s["lastReplySequence"], s["unread"], f.followers(room, root)}
+		_, b := f.thread(f.bobC, room, root)
+		_, o := f.thread(f.ownerC, room, root)
+		var m Message
+		f.s.db.First(&m, "company_id = ? AND id = ?", f.cid, root)
+		states, e := loadThreadStates(f.s.db, f.cid, room, []Message{m}, "")
+		if e != nil {
+			t.Fatal(e)
+		}
+		reads := map[string]int64{}
+		for uid, row := range states[root].follows {
+			if row.follows() { // a removed reply's author keeps a non-following row live
+				reads[uid] = row.ReadSequence
+			}
+		}
+		return view{s["replyCount"], s["lastReplySequence"], s["unread"], b["unread"], o["unread"], f.followers(room, root), reads}
 	}
 	live := snapshot()
-	if live.count != float64(2) || live.unread != float64(2) || !threadSameIDs(live.followers, f.owner, f.bo, f.carol) {
+	if live.count != float64(3) || live.carolUnread != float64(3) || live.bobUnread != float64(1) || !threadSameIDs(live.followers, f.owner, f.bo, f.carol) {
 		t.Fatalf("live thread %+v", live)
 	}
 	// Simulate a database migrated from before T022.
@@ -658,7 +679,7 @@ func TestThreadBackfillDerivesThenWritesRows(t *testing.T) {
 	}
 	var rows []CommunicationThread
 	f.s.db.Where("company_id = ? AND conversation_id = ?", f.cid, room).Find(&rows)
-	if len(rows) != 1 || rows[0].RootID != root || rows[0].ReplyCount != 2 {
+	if len(rows) != 1 || rows[0].RootID != root || rows[0].ReplyCount != 3 {
 		t.Fatalf("backfilled rows %+v", rows)
 	}
 	if got := snapshot(); fmt.Sprint(got) != fmt.Sprint(live) {
@@ -669,12 +690,12 @@ func TestThreadBackfillDerivesThenWritesRows(t *testing.T) {
 		t.Fatal("list after backfill", b["complete"], list)
 	}
 	// Removing the last reply recomputes the last-reply data.
-	f.remove(f.bobC, room, last)
+	f.remove(f.ownerC, room, last)
 	var t2 CommunicationThread
 	f.s.db.First(&t2, "company_id = ? AND root_id = ?", f.cid, root)
 	var r1 Message
-	f.s.db.First(&r1, "company_id = ? AND reply_to_id = ? AND removed = ?", f.cid, root, false)
-	if t2.ReplyCount != 1 || t2.LastReplySequence != r1.Sequence || t2.LastReplyAt != r1.CreatedAt || t2.ActivitySequence != r1.Sequence {
+	f.s.db.Order("sequence DESC").First(&r1, "company_id = ? AND reply_to_id = ? AND removed = ?", f.cid, root, false)
+	if t2.ReplyCount != 2 || t2.LastReplySequence != r1.Sequence || t2.LastReplyAt != r1.CreatedAt || t2.ActivitySequence != r1.Sequence {
 		t.Fatalf("after removing the last reply %+v (want seq %d)", t2, r1.Sequence)
 	}
 }
@@ -771,5 +792,83 @@ func TestThreadListCursorTieBreak(t *testing.T) {
 	}
 	if len(seen) != want {
 		t.Fatal("threads listed", len(seen), want)
+	}
+}
+
+// Fix round 2: a room that is never idle cannot keep the backfill from
+// completing. The first pass skips it (SKIP LOCKED); the next pass waits for
+// it, at most threadBackfillLockWait, and gets it between two writers.
+func TestThreadBackfillCompletesForBusyRoom(t *testing.T) {
+	f := newMembershipFixture(t)
+	if f.s.db.Dialector.Name() != "postgres" {
+		t.Skip("row locks: PostgreSQL only (SQLite has no SKIP LOCKED)")
+	}
+	ctx := t.Context()
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "root")
+	f.mustReply(f.bobC, room, root, "r1")
+	for _, table := range []string{"communication_thread_follows", "communication_threads", "communication_thread_backfill"} {
+		if e := f.s.db.Exec("DELETE FROM " + table).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	f.s.threadsDone.Store(false)
+	if _, e := migrations.ApplyOnline(ctx, f.s.db); e != nil {
+		t.Fatal(e)
+	}
+	lockRoom := func() *gorm.DB {
+		tx := f.s.db.Begin()
+		var c Conversation
+		if e := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&c, "company_id = ? AND id = ?", f.cid, room).Error; e != nil {
+			t.Error(e)
+		}
+		return tx
+	}
+	// Pass 1: the room is locked throughout, so it is skipped and the pass
+	// writes no marker.
+	hold := lockRoom()
+	n, more, e := f.s.RunThreadBackfill(ctx, threadBackfillBatch)
+	hold.Rollback()
+	if e != nil || n != 0 || more || f.s.threadsBackfilled(ctx) {
+		t.Fatal("pass 1", n, more, e)
+	}
+	// Now two writers take turns: the room row is never unlocked.
+	stop := make(chan struct{})
+	var writers sync.WaitGroup
+	for i := 0; i < 2; i++ {
+		writers.Add(1)
+		go func() {
+			defer writers.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				tx := lockRoom()
+				time.Sleep(300 * time.Millisecond)
+				tx.Commit()
+			}
+		}()
+	}
+	time.Sleep(100 * time.Millisecond)
+	for i := 0; !f.s.threadsBackfilled(ctx); i++ {
+		if i > 3 {
+			close(stop)
+			writers.Wait()
+			t.Fatal("the backfill never completed for a busy room")
+		}
+		if _, _, e := f.s.RunThreadBackfill(ctx, threadBackfillBatch); e != nil {
+			close(stop)
+			writers.Wait()
+			t.Fatal(e)
+		}
+	}
+	close(stop)
+	writers.Wait()
+	var rows int64
+	f.s.db.Model(&CommunicationThread{}).Where("company_id = ? AND root_id = ?", f.cid, root).Count(&rows)
+	if rows != 1 {
+		t.Fatal("busy room's thread not written", rows)
 	}
 }

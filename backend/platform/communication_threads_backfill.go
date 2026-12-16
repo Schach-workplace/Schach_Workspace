@@ -3,6 +3,8 @@ package platform
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -28,7 +30,11 @@ import (
 // per room, in short transactions (threadBackfillRoomChunk roots) that take the room row lock
 // FOR UPDATE SKIP LOCKED: sends, edits and retention take the same lock, so a
 // thread is never built while a reply to it is being written, and a busy
-// room is skipped (and retried by the next pass) instead of waited for.
+// room is skipped (and retried by the next pass) instead of waited for. The
+// next pass waits for the rooms the previous pass skipped, but only up to
+// threadBackfillLockWait (lock_timeout): a room that is never idle still
+// gets its turn between two writers, so a pass can complete and write the
+// marker, and no lock is ever waited for long.
 //
 // A pass ends when a batch comes back short. A pass in which no room was
 // skipped has given every thread that existed before migration 78 its rows
@@ -45,6 +51,9 @@ const (
 	// threadBackfillRoomChunk bounds the roots built under one room lock, so
 	// a send to that room waits at most for one short transaction.
 	threadBackfillRoomChunk = 50
+	// threadBackfillLockWait is how long a retry pass waits for a room that
+	// the previous pass found busy.
+	threadBackfillLockWait = 2 * time.Second
 	// threadBackfillTick bounds one worker run: consecutive batches, each
 	// with short per-room transactions, until the roots run out or the tick
 	// is spent.
@@ -60,6 +69,9 @@ type threadBackfillPass struct {
 	active              bool
 	company, room, root string
 	skipped             int
+	// skippedRooms are this pass's busy rooms; retry the previous pass's,
+	// which this pass waits for (briefly) instead of skipping.
+	skippedRooms, retry map[string]bool
 }
 
 // threadsBackfilled reports whether every thread from before migration 78
@@ -155,7 +167,7 @@ func (s *Server) RunThreadBackfill(ctx context.Context, limit int) (int, bool, e
 	defer s.threadBackfillMu.Unlock()
 	p := &s.threadBackfillPass
 	if !p.active {
-		*p = threadBackfillPass{active: true}
+		*p = threadBackfillPass{active: true, skippedRooms: map[string]bool{}, retry: p.retry}
 	}
 	var keys []struct {
 		CompanyID      string
@@ -206,13 +218,15 @@ ORDER BY company_id, conversation_id, reply_to_id LIMIT ?`, p.company, p.room, p
 			continue
 		}
 		for start := 0; start < len(roots); start += threadBackfillRoomChunk {
-			n, busy, e := s.backfillRoomThreads(ctx, key.company, key.room, roots[start:min(start+threadBackfillRoomChunk, len(roots))], postgres)
+			wait := p.retry[key.company+"/"+key.room]
+			n, busy, e := s.backfillRoomThreads(ctx, key.company, key.room, roots[start:min(start+threadBackfillRoomChunk, len(roots))], postgres, wait)
 			written += n
 			if e != nil {
 				return written, false, e
 			}
 			if busy {
 				p.skipped++
+				p.skippedRooms[key.company+"/"+key.room] = true
 			}
 		}
 	}
@@ -223,7 +237,7 @@ ORDER BY company_id, conversation_id, reply_to_id LIMIT ?`, p.company, p.room, p
 	}
 	// The pass is over. Without a skipped room every thread has its rows.
 	clean := p.skipped == 0
-	*p = threadBackfillPass{}
+	*p = threadBackfillPass{retry: p.skippedRooms}
 	if clean {
 		if e := s.db.WithContext(ctx).Clauses(clause.OnConflict{DoNothing: true}).Create(&CommunicationThreadBackfill{ID: 1, CompletedAt: nowString()}).Error; e != nil {
 			return written, false, e
@@ -234,15 +248,25 @@ ORDER BY company_id, conversation_id, reply_to_id LIMIT ?`, p.company, p.room, p
 }
 
 // backfillRoomThreads builds the rows of roots (one room) in one transaction
-// under the room row lock; busy is true when another transaction held it.
-func (s *Server) backfillRoomThreads(ctx context.Context, cid, room string, roots []Message, postgres bool) (written int, busy bool, err error) {
+// under the room row lock; busy is true when another transaction held it
+// (SKIP LOCKED), or, when wait is set, still held it after
+// threadBackfillLockWait.
+func (s *Server) backfillRoomThreads(ctx context.Context, cid, room string, roots []Message, postgres, wait bool) (written int, busy bool, err error) {
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		q := tx.Where("company_id = ? AND id = ?", cid, room)
-		if postgres {
+		if postgres && wait {
+			if e := tx.Exec(fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", threadBackfillLockWait.Milliseconds())).Error; e != nil {
+				return e
+			}
+			q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+		} else if postgres {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
 		}
 		var c Conversation
 		if e := q.First(&c).Error; e != nil {
+			if lockTimedOut(e) {
+				return errThreadRoomBusy
+			}
 			if e != gorm.ErrRecordNotFound {
 				return e
 			}
@@ -306,8 +330,19 @@ func (s *Server) backfillRoomThreads(ctx context.Context, cid, room string, root
 		written = len(threads)
 		return nil
 	})
+	if errors.Is(err, errThreadRoomBusy) {
+		return 0, true, nil
+	}
 	if err != nil {
 		written = 0
 	}
 	return written, busy, err
+}
+
+// errThreadRoomBusy rolls back a room transaction whose lock wait timed out.
+var errThreadRoomBusy = errors.New("thread backfill: room busy")
+
+// lockTimedOut reports PostgreSQL's lock_not_available (lock_timeout).
+func lockTimedOut(e error) bool {
+	return e != nil && strings.Contains(e.Error(), "SQLSTATE 55P03")
 }

@@ -542,9 +542,11 @@ func loadThreadStates(tx *gorm.DB, cid, conversationID string, roots []Message, 
 			out[r.ID] = st
 			continue
 		}
-		for _, uid := range f.users() {
-			if userID == "" || uid == userID {
-				st.follows[uid] = CommunicationThreadFollow{CompanyID: cid, ConversationID: conversationID, RootID: r.ID, UserID: uid, Participated: f.participated[uid], Mentioned: f.mentioned[uid]}
+		// Exactly the rows the backfill (and rebuildThread) would write, read
+		// position included, so unread is the same before and after it.
+		for _, row := range f.followRows(cid, "") {
+			if userID == "" || row.UserID == userID {
+				st.follows[row.UserID] = row
 			}
 		}
 		out[r.ID] = st
@@ -556,28 +558,39 @@ func loadThreadStates(tx *gorm.DB, cid, conversationID string, roots []Message, 
 // receives the room's delivery right now: active company membership, an
 // unsuspended account and the T020 window (bans included).
 func threadReaderAllowed(tx *gorm.DB, c Conversation, uid string, rootSequence int64) (bool, error) {
+	w, e := threadReaderWindow(tx, c, uid)
+	if e != nil {
+		return false, e
+	}
+	return w.Allowed && w.Deliver && rootSequence >= w.From, nil
+}
+
+// threadReaderWindow is uid's current T020 window in room c (bans
+// included), or the zero window (nothing allowed) without an active company
+// membership or with a suspended account.
+func threadReaderWindow(tx *gorm.DB, c Conversation, uid string) (roomWindow, error) {
 	var m Membership
 	if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", c.CompanyID, uid, true).First(&m).Error; e != nil {
 		if e == gorm.ErrRecordNotFound {
-			return false, nil
+			return roomWindow{}, nil
 		}
-		return false, e
+		return roomWindow{}, e
 	}
 	var u User
 	if e := tx.Where("id = ?", uid).First(&u).Error; e != nil {
 		if e == gorm.ErrRecordNotFound {
-			return false, nil
+			return roomWindow{}, nil
 		}
-		return false, e
+		return roomWindow{}, e
 	}
 	if u.Suspended {
-		return false, nil
+		return roomWindow{}, nil
 	}
 	var row *ConversationMember
 	var cm ConversationMember
 	e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", c.CompanyID, c.ID, uid).First(&cm).Error
 	if e != nil && e != gorm.ErrRecordNotFound {
-		return false, e
+		return roomWindow{}, e
 	}
 	if e == nil {
 		row = &cm
@@ -585,11 +598,10 @@ func threadReaderAllowed(tx *gorm.DB, c Conversation, uid string, rootSequence i
 	banned := false
 	if c.Public {
 		if banned, e = roomBanned(tx, c.CompanyID, c.ID, uid); e != nil {
-			return false, e
+			return roomWindow{}, e
 		}
 	}
-	w := resolveRoomWindow(c, row, banned)
-	return w.Allowed && w.Deliver && rootSequence >= w.From, nil
+	return resolveRoomWindow(c, row, banned), nil
 }
 
 // threadRootFor loads a live (not removed) top-level root and its room for
@@ -669,31 +681,67 @@ func threadFollowers(tx *gorm.DB, companyID, conversationID, rootID string) ([]s
 	return out, nil
 }
 
-// followedThreadRoots is the batched follow rule (no window check) for
-// callers that apply the room window themselves: T026's notification
-// policy (followedThreads), whose inbox scope already checks current epochs,
-// T020 delivery and the history floor. For each live top-level root in roots
-// it says whether userID follows it by the same rule as isThreadFollower.
-// Callers without their own window must use isThreadFollower.
-func followedThreadRoots(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
-	out := map[string]bool{}
+// followedThreadPositions is the batched form of isThreadFollower: for each
+// root in roots that userID follows right now it gives the user's thread
+// read position (replies after it are new to them). Like isThreadFollower it
+// applies the user's current window itself: active company membership, an
+// unsuspended account, T020 delivery and the history floor of the ROOT (a
+// root from before a removal and re-add, or before a from_join rejoin, is
+// not followed even though its follow row survives). The reply that asks
+// must still be checked against the window by the caller (T026's inbox
+// scope and scopedMessage do). Fails closed.
+func followedThreadPositions(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]int64, error) {
+	out := map[string]int64{}
 	if len(roots) == 0 || userID == "" {
 		return out, nil
 	}
+	var c Conversation
+	if e := tx.Where("company_id = ? AND id = ?", companyID, conversationID).First(&c).Error; e != nil {
+		if e == gorm.ErrRecordNotFound {
+			return out, nil
+		}
+		return map[string]int64{}, e
+	}
+	w, e := threadReaderWindow(tx, c, userID)
+	if e != nil {
+		return map[string]int64{}, e
+	}
+	if !w.Allowed || !w.Deliver {
+		return out, nil
+	}
 	var live []Message
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND id IN ? AND removed = ? AND reply_to_id = ''", companyID, conversationID, roots, false).Find(&live).Error; e != nil {
-		return map[string]bool{}, e
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND id IN ? AND removed = ? AND reply_to_id = '' AND sequence >= ?", companyID, conversationID, roots, false, w.From).Find(&live).Error; e != nil {
+		return map[string]int64{}, e
 	}
 	states, e := loadThreadStates(tx, companyID, conversationID, live, userID)
 	if e != nil {
-		return map[string]bool{}, e
+		return map[string]int64{}, e
 	}
 	for id, st := range states {
-		if st.follows[userID].follows() {
-			out[id] = true
+		if row := st.follows[userID]; row.follows() {
+			out[id] = row.ReadSequence
 		}
 	}
 	return out, nil
+}
+
+// followedThreadRoots is followedThreadPositions as a set.
+func followedThreadRoots(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
+	positions, e := followedThreadPositions(tx, companyID, conversationID, userID, roots)
+	out := map[string]bool{}
+	for id := range positions {
+		out[id] = true
+	}
+	return out, e
+}
+
+// followedReply reports whether a reply at sequence in the thread of root is
+// a new reply in a thread its reader follows (positions from
+// followedThreadPositions): following starts from the follow row's read
+// position, so it matches the thread's unread count.
+func followedReply(positions map[string]int64, root string, sequence int64) bool {
+	position, ok := positions[root]
+	return ok && root != "" && sequence > position
 }
 
 // ThreadSummary is a thread as one reader may see it.
