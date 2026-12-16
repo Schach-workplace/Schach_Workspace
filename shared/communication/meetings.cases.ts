@@ -247,4 +247,9 @@ export function registerMeetingCases(it: any, expect: any) {
     expect(meetingPaths.invite("c", "m")).toBe("/companies/c/meetings/m/invite");
     expect(parseMeeting({ id: "m2", conversationId: "c", title: "T", kind: "recurring", state: "scheduled", previousSeriesId: "m1" })?.previousSeriesId).toBe("m1");
   });
+
+  it("explains a room call that belongs to another meeting", () => {
+    expect(meetingErrorText("room_call_busy", "x")).toBe("A call is already in progress in this room.");
+    expect(meetingNeedsRefresh("room_call_busy")).toBe(false);
+  });
 }

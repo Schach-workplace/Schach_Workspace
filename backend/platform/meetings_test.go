@@ -695,7 +695,9 @@ func TestMeetingStartAndJoinThroughSeam(t *testing.T) {
 	if second := financeOK(t, f.s, "POST", path(again), body(again), f.ownerC)["callId"]; second == first {
 		t.Fatalf("ended call returned again")
 	}
-	// Instant meeting: created and started in one request, idempotently.
+	// Instant meeting: created and started in one request, idempotently (once
+	// the other meeting's call ended: its call is not the instant meeting's).
+	f.s.db.Model(&CommunicationCall{}).Where("conversation_id=? AND state=?", f.room, "active").Update("state", "ended")
 	instant := map[string]any{"conversationId": f.room, "retryKey": "instant-1", "title": "Quick sync", "kind": "instant", "timeZone": "Asia/Kolkata", "durationMinutes": 30, "inviteeIds": []string{f.alice}, "callKind": "audio"}
 	made := financeOK(t, f.s, "POST", f.root+"/meetings", instant, f.ownerC)
 	again2 := financeOK(t, f.s, "POST", f.root+"/meetings", instant, f.ownerC)

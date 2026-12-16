@@ -150,7 +150,7 @@ func (s *Server) createMeeting(w http.ResponseWriter, r *http.Request) error {
 			if e := tx.First(&occurrence, "company_id=? AND meeting_id=?", m.CompanyID, m.ID).Error; e != nil {
 				return e
 			}
-			if callID, e = startMeetingCall(tx, a, &occurrence, input.CallKind); e != nil {
+			if callID, e = startMeetingCall(tx, a, &occurrence, input.CallKind, now); e != nil {
 				return e
 			}
 			if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", occurrence.ID).Update("call_id", callID).Error; e != nil {
@@ -798,7 +798,7 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 			return meetingNotOpenError()
 		}
 		previous := o.CallID
-		if callID, e = startMeetingCall(tx, a, &o, input.CallKind); e != nil {
+		if callID, e = startMeetingCall(tx, a, &o, input.CallKind, now); e != nil {
 			return e
 		}
 		if callID == previous {
