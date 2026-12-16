@@ -214,6 +214,21 @@ QA and E019 mapping (automated parts):
 
 Tests (`backend/platform/meeting_guests_fix2_test.go`): `TestMeetingGuestRevivedOccurrenceStaysEnded` (series edit removes then revives the occurrence: old guest and old link stay out; a new link needs redemption and admission), `TestMeetingGuestCancelEndsGuestsAndLinks` (occurrence and meeting cancel: persisted in the same commit, still out after the rows are restored), `TestMeetingGuestHostReaddedOldGuestStaysOut` (requesting guest ended by the request, quiet guest by the job; after the host is back the old guest stays out and the link redeems into the lobby), `TestMeetingGuestRescheduleFollowsCurrentEnd` (later: default link expiry and cookie follow the new end, redemption works; earlier: an explicit expiry is capped by the new end, access holds inside the grace and ends after it, persisted as `meeting_ended`, and stays ended when moved later again), `TestMeetingGuestPresenceFailsClosed`, `TestMeetingGuestOnlyGuestsInRoomIsAlone`, `TestMigration84MirrorsAndCoversModels`.
 
+### Fix round 2 results (2026-12-17, code at `8ffb496`)
+
+| Run | Result |
+| --- | --- |
+| Full Go suite, SQLite: `go vet ./... && go test -short -count=1 -timeout 50m ./...` | vet clean; every package passes except the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
+| `^TestRevocationMatrix$`, non-short, SQLite | pass (268 s) |
+| Guest, meeting and member-identity tests, `TestRevocationMatrixGuest`, `TestCommunicationWorkerJobs*`, non-short, SQLite | 41 pass, 1 skip (`TestMeetingGuestModelsMatchMigration84`, PostgreSQL only) |
+| Same set on PostgreSQL 18 (own container) | 42 pass, including `TestMeetingGuestCallStatesComeFromTheSeam` (uses the real call state `missed` and checks the update error since `b8e7c23`), `TestMeetingGuestModelsMatchMigration84` and every fix round 2 test |
+| `^TestRevocationMatrix$`, non-short, PostgreSQL 18 | pass (1477 s, a busy shared machine) |
+| Migration 84 on PostgreSQL 18: all 79 up files, 84 down, 84 up | 3 / 0 / 3 guest tables; `links.expires_at` nullable, `guests.checked_at` and `grants.presence_failures` NOT NULL; `encore` copy byte-identical (`cmp`) |
+| Web: `npx tsc --noEmit -p .`; `Root.test.tsx` and the shared guest cases | clean; 2 files, 11 tests pass |
+| Mobile: `npx tsc --noEmit`; `meetingGuests.test.ts` (shared cases) | clean; 9 tests pass |
+
+`TestRevocationMatrixGuest` verdicts on PostgreSQL 18 are unchanged from fix round 1 (every row as in the table above, no `UNEXPECTED` cell). Removal latencies this run were 49-1131 ms on a heavily shared machine.
+
 ### Merge notes (fix round 2)
 
 - **T036:** `endOccurrenceGuests` is called at these sites on this branch's base, each in the same transaction right after the occurrence write: `scheduleOccurrences` removal loop (`meetings.go`, reason `occurrence_removed`), `cancelMeeting` single occurrence (`occurrence_cancelled`); `cancelMeeting` whole meeting calls `endMeetingGuests` (`meeting_cancelled`). T036's final series-split code must call `endOccurrenceGuests` wherever it removes, cancels or supersedes occurrences (and `endMeetingGuests` for a superseded series' remaining occurrences if it cancels them in bulk).
