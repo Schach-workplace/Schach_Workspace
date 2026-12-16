@@ -93,6 +93,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	var accessEpoch int64
+	shareLastSeen := false
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var m Membership
 		if e := tx.Where("company_id = ? AND user_id = ? AND active = ?", a.CompanyID, a.UserID, true).First(&m).Error; e != nil {
@@ -102,6 +103,12 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		accessEpoch = m.AccessEpoch
+		// T025.04: whether this person shares last seen (no row: not shared).
+		var setting CommunicationPresenceSetting
+		if e := tx.Where("company_id = ? AND user_id = ?", a.CompanyID, a.UserID).Limit(1).Find(&setting).Error; e != nil {
+			return e
+		}
+		shareLastSeen = setting.ShareLastSeen
 		return nil
 	}); e != nil {
 		return e
@@ -114,7 +121,7 @@ func (s *Server) streamRealtime(w http.ResponseWriter, r *http.Request) error {
 	ws.SetReadLimit(64 << 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{})}
+	c := &gatewayConn{companyID: r.PathValue("cid"), userID: u.ID, sessionHash: hash, accessEpoch: accessEpoch, request: r, ws: ws, ctx: ctx, cancel: cancel, subs: map[string]*gatewaySub{}, notify: make(chan struct{}, 1), done: make(chan struct{}), shareLastSeen: shareLastSeen}
 	c.lastSeen.Store(time.Now().UnixNano())
 	if !g.register(c) {
 		_ = ws.Close(websocket.StatusGoingAway, "Server restarting.")
@@ -167,6 +174,10 @@ func (g *realtimeGateway) readLoop(c *gatewayConn) {
 					sub.explicit = false
 					if !sub.inbox {
 						g.detach(c, room.ID)
+					} else {
+						// Still followed through the inbox, but no longer
+						// open: this socket's typing there ends (T025).
+						g.typingDetachedLocked(c, room.ID)
 					}
 				}
 			}

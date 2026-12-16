@@ -14,12 +14,14 @@ import (
 // Client: {"type":"typing","conversationId":"c1","state":"start"|"stop"}.
 // Server: {"type":"typing","conversationId":"c1","userId":"u1","state":"start"|"stop","ttlMs":6000}.
 //
-// Who may type: a socket with a current member subscription to the room
-// (public-room readers who are not members neither send nor see typing), and
-// at the moment of a start, a fresh read boundary check (session, company
-// access epoch, room epoch, and permission to post: not a viewer, not an
-// archived room, not a blocked DM). Rooms with more than TypingMaxRoomMembers
-// active members get no typing at all.
+// Who may type: a socket with the room open (an explicit, current member
+// subscription; public-room readers who are not members neither send nor see
+// typing) that passes a read boundary check (session, company access epoch,
+// room epoch, and permission to post: not a viewer, not an archived room, not
+// a blocked DM). The check is cached on the subscription for its generation
+// and typingAuthTTL, and runs before the room's limiter, so a denied socket
+// can neither drain the room's budget nor force a read per frame. Rooms with
+// more than TypingMaxRoomMembers active members get no typing at all.
 //
 // Who sees it: current members of the room who have it open (an explicit
 // subscription; the passive inbox gets no typing), re-checked against the database
@@ -30,10 +32,13 @@ import (
 //
 // Expiry: an indicator lasts TypingTTL (6 s) after the last start; clients
 // refresh at most every 3 s while typing and the server forwards at most one
-// start per person and room per TypingMinGap. Stop is sent on an explicit stop,
-// when the person posts a message, when the subscription ends (leaving,
-// removal, revocation) and when the socket closes. Server state expires at the
-// same TTL, so a lost stop never leaves a typist behind.
+// start per person and room per TypingMinGap, across all of the person's
+// sockets. Stop is sent on an explicit stop, when the person posts a message,
+// when the room is closed on that socket (unsubscribe, also while the inbox
+// still follows it), when the subscription ends (leaving, removal,
+// revocation), when the socket closes, and by the sweep when the indicator
+// expires on the server (TypingTTL after the last start). Clients expire it on
+// their own clock as well, so a lost stop never leaves a typist behind.
 //
 // Bounded fan-out: per-socket token bucket (burst 10, 2/s), per-room token
 // bucket (burst 5, 5/s), one delivery job queue of fixed size; jobs older than
@@ -48,6 +53,8 @@ const (
 	typingJobQueue                    = 1024
 	typingJobBatch                    = 64
 	typingJobMaxAge                   = 2 * time.Second
+	// typingAuthTTL is how long a sender's typing authorization is reused.
+	typingAuthTTL = 5 * time.Second
 )
 
 // typingEntry is one person typing in one room. conn is the local socket that
@@ -91,7 +98,7 @@ func (g *realtimeGateway) receiveTyping(c *gatewayConn, frame realtimeClientFram
 	key := roomKey{c.companyID, room}
 	g.mu.Lock()
 	sub := c.subs[room]
-	if g.conns[c.id] != c || sub == nil || sub.roomEpoch == 0 {
+	if g.conns[c.id] != c || sub == nil || sub.roomEpoch == 0 || !sub.explicit {
 		g.mu.Unlock()
 		g.stats.typingDenied.Add(1)
 		return
@@ -108,36 +115,47 @@ func (g *realtimeGateway) receiveTyping(c *gatewayConn, frame realtimeClientFram
 		g.queueTyping(typingJob{company: c.companyID, room: room, user: c.userID, state: typingStop, publish: true, at: now})
 		return
 	}
-	if !c.typingBucket.allow(now, typingFrameRate, typingFrameBurst) || entry != nil && entry.conn == c.id && now.Sub(entry.sent) < g.cfg.TypingMinGap {
+	if !c.typingBucket.allow(now, typingFrameRate, typingFrameBurst) {
 		g.mu.Unlock()
 		g.stats.typingThrottled.Add(1)
 		g.throttled(c, now)
 		return
 	}
-	bucket := g.typingRooms[key]
-	if bucket == nil {
-		bucket = &tokenBucket{}
-		g.typingRooms[key] = bucket
-	}
-	if !bucket.allow(now, typingRoomRate, typingRoomBurst) {
+	if entry != nil && now.Sub(entry.sent) < g.cfg.TypingMinGap {
+		// Already forwarded for this person (from any of their devices).
 		g.mu.Unlock()
 		g.stats.typingThrottled.Add(1)
 		return
 	}
+	cached := sub.typingAuthGen == gen && now.Sub(sub.typingAuthAt) < typingAuthTTL
+	allowed, members := sub.typingAllowed, sub.typingRoomMembers
 	g.mu.Unlock()
-	// A fresh read boundary for the sender: session, company access epoch,
-	// room epoch and the right to post.
-	r := c.request.Clone(context.WithoutCancel(c.ctx))
-	r.SetPathValue("id", room)
-	allowed, members := false, int64(0)
-	e := g.s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		allowed = a.Epoch > 0 && a.Epoch == epoch && a.AccessEpoch == c.accessEpoch && a.canPost()
-		if !allowed {
-			return nil
+	if !cached {
+		// A fresh read boundary for the sender: session, company access
+		// epoch, room epoch and the right to post.
+		r := c.request.Clone(context.WithoutCancel(c.ctx))
+		r.SetPathValue("id", room)
+		allowed, members = false, 0
+		g.stats.typingAuthReads.Add(1)
+		e := g.s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+			allowed = a.Epoch > 0 && a.Epoch == epoch && a.AccessEpoch == c.accessEpoch && a.canPost()
+			if !allowed {
+				return nil
+			}
+			return tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND active = ?", a.CompanyID, room, true).Count(&members).Error
+		})
+		if e != nil {
+			// Not cached: a failed read says nothing about the sender.
+			g.stats.typingDenied.Add(1)
+			return
 		}
-		return tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND active = ?", a.CompanyID, room, true).Count(&members).Error
-	})
-	if e != nil || !allowed {
+		g.mu.Lock()
+		if current := c.subs[room]; current != nil && current.gen == gen {
+			current.typingAuthGen, current.typingAuthAt, current.typingAllowed, current.typingRoomMembers = gen, now, allowed, members
+		}
+		g.mu.Unlock()
+	}
+	if !allowed {
 		g.stats.typingDenied.Add(1)
 		return
 	}
@@ -149,6 +167,22 @@ func (g *realtimeGateway) receiveTyping(c *gatewayConn, frame realtimeClientFram
 	if current := c.subs[room]; g.conns[c.id] != c || current == nil || current.gen != gen {
 		g.mu.Unlock()
 		g.stats.typingDenied.Add(1)
+		return
+	}
+	// The room's limiter is spent only by authorized senders.
+	bucket := g.typingRooms[key]
+	if bucket == nil {
+		bucket = &tokenBucket{}
+		g.typingRooms[key] = bucket
+	}
+	if !bucket.allow(now, typingRoomRate, typingRoomBurst) {
+		g.mu.Unlock()
+		g.stats.typingThrottled.Add(1)
+		return
+	}
+	if entry := g.typing[key][c.userID]; entry != nil && now.Sub(entry.sent) < g.cfg.TypingMinGap {
+		g.mu.Unlock()
+		g.stats.typingThrottled.Add(1)
 		return
 	}
 	if g.typing[key] == nil {
@@ -219,13 +253,18 @@ func (g *realtimeGateway) receiveRemoteTyping(company, room, user, state string,
 	g.queueTyping(typingJob{company: company, room: room, user: user, state: state, ttl: ttl, at: now})
 }
 
-// sweepTypingLocked forgets expired indicators (clients expire them on their
-// own) and idle room limiters. Callers hold g.mu.
+// sweepTypingLocked ends expired indicators and forgets idle room limiters.
+// A local indicator's stop is sent (and published); one from another replica
+// is only forgotten here, its own replica sends the stop. Clients expire
+// indicators on their own clock too. Callers hold g.mu.
 func (g *realtimeGateway) sweepTypingLocked(now time.Time) {
 	for key, entries := range g.typing {
 		for user, entry := range entries {
 			if !entry.expires.After(now) {
 				delete(entries, user)
+				if entry.conn != 0 {
+					g.queueTyping(typingJob{company: key.company, room: key.room, user: user, state: typingStop, publish: true, at: now})
+				}
 			}
 		}
 		if len(entries) == 0 {
@@ -247,7 +286,7 @@ func (g *realtimeGateway) typingSnapshotLocked(c *gatewayConn, room string, gen 
 		if user == c.userID || !entry.expires.After(now) {
 			continue
 		}
-		out = append(out, gatewayFrame{room: room, gen: gen, data: typingFrame(room, user, typingStart, entry.expires.Sub(now))})
+		out = append(out, gatewayFrame{room: room, gen: gen, data: typingFrame(room, user, typingStart, entry.expires.Sub(now)), ephemeral: true})
 	}
 	return out
 }
@@ -385,7 +424,7 @@ func (g *realtimeGateway) deliverTyping(ctx context.Context, batch []typingJob) 
 				if !member || epoch != r.epoch || !ok || current != r.conn.accessEpoch {
 					continue
 				}
-				g.enqueue(r.conn, gatewayFrame{room: job.room, gen: r.gen, data: frame})
+				g.enqueue(r.conn, gatewayFrame{room: job.room, gen: r.gen, data: frame, ephemeral: true})
 			}
 		}
 	}

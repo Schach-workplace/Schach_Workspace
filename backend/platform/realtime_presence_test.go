@@ -259,9 +259,10 @@ func TestPresenceRemoteDeviceExpiresWithoutRefresh(t *testing.T) {
 	}
 }
 
-// QA-025-02 (presence): another tenant gets no answer, blocked people are
-// left out both ways, a departed person becomes unknown, and the roster is
-// bounded.
+// QA-025-02 (presence): another tenant gets no answer, a blocked person looks
+// exactly like an offline person without last seen (both ways, so the block is
+// not revealed), unblocking and reactivation are picked up by revalidation, a
+// departed person becomes unknown, and the roster is bounded.
 func TestPresenceVisibilityIsTenantScopedAndRespectsBlocks(t *testing.T) {
 	f := realtimeFixture(t, presenceOptions)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -294,25 +295,45 @@ func TestPresenceVisibilityIsTenantScopedAndRespectsBlocks(t *testing.T) {
 	}
 	_ = ownerB
 
-	// Blocks hide presence in both directions.
+	// Blocks: both people share last seen and are online, yet each sees the
+	// other exactly like an offline person who does not share it.
+	preference := "/api/companies/" + f.cid + "/connect/v2/presence/preference"
+	financeOK(t, f.s, "PATCH", preference, map[string]any{"shareLastSeen": true}, f.mc.c)
+	financeOK(t, f.s, "PATCH", preference, map[string]any{"shareLastSeen": true}, f.mc2.c)
+	second := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
 	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.uid2, "blocked": true}, f.mc.c)
 	member := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
 	member.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid2, f.owner}})
-	if got := snapshotUsers(member.waitSnapshot(0, 3*time.Second)); got[f.uid2] != nil || got[f.owner] == nil {
+	offlineOnly := func(user string) map[string]any { return map[string]any{"userId": user, "status": presenceOffline} }
+	if got := snapshotUsers(member.waitSnapshot(0, 3*time.Second)); fmt.Sprint(got[f.uid2]) != fmt.Sprint(offlineOnly(f.uid2)) || got[f.owner]["status"] != presenceOnline {
 		t.Fatalf("blocker's roster %v", got)
 	}
-	second := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
 	second.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid}})
-	if got := snapshotUsers(second.waitSnapshot(0, 3*time.Second)); len(got) != 0 {
-		t.Fatalf("blocked person sees the blocker: %v", got)
+	if got := snapshotUsers(second.waitSnapshot(0, 3*time.Second)); len(got) != 1 || fmt.Sprint(got[f.uid]) != fmt.Sprint(offlineOnly(f.uid)) {
+		t.Fatalf("blocked person's view of the online blocker: %v", got)
 	}
+	// A blocked person's changes are never sent.
+	from := len(member.snapshot())
+	second.send(map[string]any{"type": "presence", "activity": "idle"})
+	time.Sleep(400 * time.Millisecond)
+	if n := len(member.presenceEntries(f.uid2, from)); n != 0 {
+		t.Fatalf("a blocked person's change reached the blocker: %v", member.raw())
+	}
+	// Unblocking is picked up by revalidation, without a new subscription.
+	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.uid2, "blocked": false}, f.mc.c)
+	member.waitPresence(f.uid2, presenceAway, 3*time.Second)
+	second.waitPresence(f.uid, presenceOnline, 3*time.Second)
 
 	// The owner watches the second member, who then leaves the company.
 	ownerA.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid2}})
 	ownerA.waitSnapshot(0, 3*time.Second)
-	ownerA.waitPresence(f.uid2, presenceOnline, 2*time.Second)
+	ownerA.waitPresence(f.uid2, presenceAway, 2*time.Second)
 	financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.uid2, map[string]any{"active": false}, f.oc.c)
 	ownerA.waitPresence(f.uid2, presenceUnknown, 3*time.Second)
+	// Reactivation is picked up by revalidation too (the old socket was
+	// closed by the departure, so the person is offline now).
+	financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.uid2, map[string]any{"active": true}, f.oc.c)
+	ownerA.waitPresence(f.uid2, presenceOffline, 3*time.Second)
 
 	// The roster is bounded.
 	many := make([]string, 201)
@@ -488,6 +509,8 @@ func TestTypingServerExpiryAndSnapshotOnSubscribe(t *testing.T) {
 	if ttl := snap.body["ttlMs"].(float64); ttl <= 0 || ttl > 600 {
 		t.Fatalf("remaining TTL %v", ttl)
 	}
+	// The server ends the expired indicator with a stop of its own.
+	late.waitFor(isTyping(room, f.uid, "stop"), 2*time.Second)
 	time.Sleep(800 * time.Millisecond)
 	expired := mustDialV2(t, ctx, f.server, f.cid, f.oc.c)
 	expired.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
@@ -577,6 +600,9 @@ func crossReplicaEphemeral(t *testing.T, address string) {
 		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, address, stream
 		o.PresenceRefresh = 200 * time.Millisecond
 		o.PresenceGrace = 1500 * time.Millisecond
+		// A short cold-start warm-up (during it, offline is reported as
+		// unknown; see TestPresenceColdStartAsksPeersAndNeverReportsFalseOffline).
+		o.PresenceWarmup = 200 * time.Millisecond
 	}
 	f := realtimeFixture(t, options)
 	replica, e := New(f.s.db, Options{AllowedOrigins: []string{"http://localhost:5173"}})
@@ -748,9 +774,16 @@ func (f *presenceMatrix) probeSurface(name string) string {
 			return false
 		}, from, window))
 	case "presence_visible":
+		// The peer learns the probe's true status: an entry that matches the
+		// gateway's own aggregate (a blocked person is masked as offline).
 		from := len(f.peerSock.snapshot())
 		f.peerSock.send(map[string]any{"type": "presence_subscribe", "users": []string{f.probeUser}})
-		return verdict(snapshotUsers(f.peerSock.waitSnapshot(from, 3*time.Second))[f.probeUser] != nil)
+		entry := snapshotUsers(f.peerSock.waitSnapshot(from, 3*time.Second))[f.probeUser]
+		g := f.s.realtime
+		g.mu.Lock()
+		truth := g.userStatusLocked(userKey{f.cid, f.probeUser}, time.Now())
+		g.mu.Unlock()
+		return verdict(entry != nil && entry["status"] == truth)
 	}
 	f.t.Fatalf("unknown surface %s", name)
 	return ""
@@ -781,7 +814,8 @@ var presenceRows = []presenceRow{
 	{"company_departure", func(f *presenceMatrix) {
 		financeOK(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": false}, f.ownerC)
 	}, expect(false, false, false, false)},
-	// A block hides presence both ways; group typing follows group posting.
+	// A block masks presence both ways (the blocked person looks offline);
+	// group typing follows group posting.
 	{"blocked_by_peer", func(f *presenceMatrix) {
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
 	}, expect(true, true, false, false)},
@@ -812,4 +846,413 @@ func TestPresenceTypingRevocationMatrix(t *testing.T) {
 		})
 	}
 	t.Log(table.String())
+}
+
+// Review fix 1: roster requests above the rate limit are not lost. Switching
+// quickly through direct messages sends one roster per screen; the burst is
+// applied at once and the latest request after the throttle (latest wins).
+func TestPresenceThrottledRosterAppliesTheLatestRequest(t *testing.T) {
+	f := realtimeFixture(t, presenceOptions)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	peer := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
+	_ = peer
+	watcher := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	targets := []string{f.uid2, f.owner}
+	for i := 0; i < 8; i++ {
+		watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{targets[i%2]}})
+	}
+	snapshots := func() []map[string]any {
+		out := []map[string]any{}
+		for _, frame := range watcher.snapshot() {
+			if frame.body["type"] == "presence" && frame.body["snapshot"] == true {
+				out = append(out, frame.body)
+			}
+		}
+		return out
+	}
+	// Five within the burst, then the eighth (the owner) when a token frees up.
+	waitUntil(t, 4*time.Second, func() bool { return len(snapshots()) == 6 })
+	last := snapshotUsers(snapshots()[5])
+	if len(last) != 1 || last[f.owner] == nil {
+		t.Fatalf("the latest roster was not applied: %v", watcher.raw())
+	}
+	time.Sleep(2500 * time.Millisecond)
+	if n := len(snapshots()); n != 6 {
+		t.Fatalf("%d roster snapshots, want 6 (stale requests applied)", n)
+	}
+	if n := f.s.RealtimeStats().PresenceThrottled; n != 3 {
+		t.Fatalf("throttled roster requests %d, want 3", n)
+	}
+	if watcher.count(func(m map[string]any) bool { return m["type"] == "error" }, 0) != 0 {
+		t.Fatalf("a deferred roster produced an error: %v", watcher.raw())
+	}
+}
+
+// Review fix 3: ephemeral frames never take the last quarter of a socket's
+// queue and are evicted before a durable frame would overflow it, so they can
+// cause neither refetch_required nor a slow-consumer close.
+func TestEphemeralFramesNeverOverflowTheSocketQueue(t *testing.T) {
+	g := newRealtimeGateway(nil, RealtimeOptions{QueueLimit: 16})
+	c := &gatewayConn{notify: make(chan struct{}, 1)}
+	for i := 0; i < 100; i++ {
+		g.enqueue(c, gatewayFrame{room: "r", data: []byte(`{"type":"typing"}`), ephemeral: true})
+	}
+	if len(c.queue) != 12 {
+		t.Fatalf("ephemeral frames fill %d of 16, want 12", len(c.queue))
+	}
+	for i := 0; i < 16; i++ {
+		if !g.enqueue(c, gatewayFrame{room: "r", data: []byte(`{"type":"hint"}`)}) {
+			t.Fatalf("durable frame %d refused", i)
+		}
+	}
+	for _, f := range c.queue {
+		if f.ephemeral || string(f.data) != `{"type":"hint"}` {
+			t.Fatalf("queue %q, want 16 hints", f.data)
+		}
+	}
+	stats := (&Server{realtime: g}).RealtimeStats()
+	if len(c.queue) != 16 || stats.Overflows != 0 || c.closing {
+		t.Fatalf("queue %d overflows %d closing %v", len(c.queue), stats.Overflows, c.closing)
+	}
+	if stats.HintsQueued != 16 || stats.TypingQueued != 12 || stats.EphemeralDropped != 100 {
+		t.Fatalf("counters %+v", stats)
+	}
+	// A durable overflow still collapses to one refetch_required, as before.
+	g.enqueue(c, gatewayFrame{room: "r", data: []byte(`{"type":"hint"}`)})
+	if len(c.queue) != 1 || string(c.queue[0].data) != string(frameRefetchAll) {
+		t.Fatalf("durable overflow %v", c.queue)
+	}
+}
+
+// Review fix 3 (end to end): while a socket's writer is stuck, a flood of
+// presence and typing frames to it does not displace the room's hints, and
+// nothing is refetched or disconnected.
+func TestEphemeralFloodKeepsHintsFlowingWithoutRefetch(t *testing.T) {
+	f := realtimeFixture(t, func(o *RealtimeOptions) {
+		presenceOptions(o)
+		o.QueueLimit = 32
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid}, "group")
+	reader := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	reader.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+	reader.waitFor(isRoomType("ready", room), 3*time.Second)
+	g := f.s.realtime
+	var conn *gatewayConn
+	var gen uint64
+	g.mu.Lock()
+	for _, c := range g.conns {
+		if c.userID == f.uid {
+			conn, gen = c, c.subs[room].gen
+		}
+	}
+	g.mu.Unlock()
+	release := make(chan struct{})
+	g.setBeforeWrite(func() { <-release })
+	before := f.s.RealtimeStats()
+	stop := make(chan struct{})
+	flooded := make(chan int)
+	go func() {
+		n := 0
+		for {
+			select {
+			case <-stop:
+				flooded <- n
+				return
+			default:
+			}
+			g.enqueue(conn, gatewayFrame{data: realtimeFrame(map[string]any{"type": "presence", "users": []any{}}), ephemeral: true})
+			g.enqueue(conn, gatewayFrame{room: room, gen: gen, data: typingFrame(room, f.owner, typingStart, time.Second), ephemeral: true})
+			n += 2
+			time.Sleep(50 * time.Microsecond)
+		}
+	}()
+	for i := 0; i < 5; i++ {
+		sendMessage(t, f.s, f.oc.c, f.cid, room, fmt.Sprintf("flood-%d", i), "Still delivered")
+	}
+	waitUntil(t, 5*time.Second, func() bool { return f.s.RealtimeStats().HintsQueued >= before.HintsQueued+5 })
+	close(stop)
+	n := <-flooded
+	g.setBeforeWrite(func() {})
+	close(release)
+	waitUntil(t, 5*time.Second, func() bool { return len(reader.hints(room)) >= 5 })
+	after := f.s.RealtimeStats()
+	if after.Overflows != before.Overflows || after.SlowDisconnects != before.SlowDisconnects {
+		t.Fatalf("ephemeral flood overflowed: %+v", after)
+	}
+	if reader.count(isType("refetch_required"), 0) != 0 {
+		t.Fatalf("refetch_required during an ephemeral flood: %v", reader.raw())
+	}
+	select {
+	case <-reader.closed:
+		t.Fatal("socket closed during an ephemeral flood")
+	default:
+	}
+	t.Logf("flood of %d ephemeral frames: %d dropped, 5 hints delivered, overflows 0", n, after.EphemeralDropped-before.EphemeralDropped)
+}
+
+// Review fix 3 (broker): presence and typing entries wait in their own
+// bounded queue behind room wake-ups, so a flood neither drops nor delays a
+// wake-up for another replica.
+func TestBrokerEphemeralFloodDoesNotDisplaceWakeups(t *testing.T) {
+	address, stream := startFakeRedis(t).addr, newID("t025-flood")
+	options := func(o *RealtimeOptions) {
+		presenceOptions(o)
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, address, stream
+	}
+	f := realtimeFixture(t, options)
+	replica := secondReplica(t, f.s, options)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid}, "group")
+	onA := mustDialV2(t, ctx, f.server, f.cid, f.oc.c)
+	_ = onA
+	onB := mustDialV2(t, ctx, replica.server, f.cid, f.mc.c)
+	onB.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+	onB.waitFor(isRoomType("ready", room), 3*time.Second)
+	waitUntil(t, 3*time.Second, func() bool { return f.s.realtime.broker.consuming() && replica.s.realtime.broker.consuming() })
+	a := f.s.realtime
+	for i := 0; i < 20000; i++ {
+		a.broker.publishEphemeral("k", "z", "c", f.cid, "u", f.owner, "o", a.replicaID)
+	}
+	begin := time.Now()
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "behind-flood", "Wake-up first")
+	// Well under the 5 s safety sweep: the wake-up came through the broker.
+	deadline := time.Now().Add(2 * time.Second)
+	for len(onB.hints(room)) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("no broker wake-up behind the flood: A %+v B %+v frames %v", f.s.RealtimeStats(), replica.s.RealtimeStats(), onB.raw())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	latency := time.Since(begin)
+	stats := f.s.RealtimeStats()
+	if stats.BrokerPublishDropped != 0 {
+		t.Fatalf("a wake-up was dropped during an ephemeral flood: %+v", stats)
+	}
+	t.Logf("wake-up behind 20000 ephemeral entries: %s; ephemeral dropped %d, wake-ups dropped 0", latency.Round(time.Millisecond), stats.EphemeralDropped)
+}
+
+type replicaServer struct {
+	s      *Server
+	server *httptest.Server
+}
+
+// secondReplica starts another gateway on the same database.
+func secondReplica(t *testing.T, s *Server, tune func(*RealtimeOptions)) replicaServer {
+	t.Helper()
+	replica, e := New(s.db, Options{AllowedOrigins: []string{"http://localhost:5173"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	o := RealtimeOptions{PollInterval: 50 * time.Millisecond, RevalidateInterval: 100 * time.Millisecond, Heartbeat: 5 * time.Second}
+	tune(&o)
+	replica.useRealtime(o)
+	server := httptest.NewServer(replica)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = replica.DrainRealtime(ctx)
+		server.Close()
+	})
+	return replicaServer{replica, server}
+}
+
+// streamFields lists the field maps of a fake Redis stream.
+func (f *fakeRedis) streamFields(stream string) []map[string]string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []map[string]string{}
+	for _, entry := range f.streams[stream] {
+		fields := map[string]string{}
+		for i := 0; i+1 < len(entry.fields); i += 2 {
+			fields[entry.fields[i]] = entry.fields[i+1]
+		}
+		out = append(out, fields)
+	}
+	return out
+}
+
+// Review fix 3 and last-seen review: the periodic refresh is one heartbeat
+// entry per replica (not one per socket), and a disconnect carries last seen
+// only for people who share it.
+func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing.T) {
+	fake := startFakeRedis(t)
+	stream := newID("t025-heartbeat")
+	f := realtimeFixture(t, func(o *RealtimeOptions) {
+		presenceOptions(o)
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, fake.addr, stream
+		o.PresenceRefresh = 300 * time.Millisecond
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/connect/v2/presence/preference", map[string]any{"shareLastSeen": true}, f.mc2.c)
+	a1 := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	a2 := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	a3 := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
+	g := f.s.realtime
+	mine := func(kind string) []map[string]string {
+		out := []map[string]string{}
+		for _, fields := range fake.streamFields(stream) {
+			if fields["o"] == g.replicaID && fields["k"] == kind {
+				out = append(out, fields)
+			}
+		}
+		return out
+	}
+	full := func() int {
+		n := 0
+		for _, h := range mine("h") {
+			if len(strings.Split(h["v"], "\n")) == 3 {
+				n++
+			}
+		}
+		return n
+	}
+	waitUntil(t, 5*time.Second, func() bool { return full() >= 3 })
+	if n := len(mine("p")); n != 3 {
+		t.Fatalf("%d per-device entries for 3 connects, want 3 (refreshes must be heartbeats)", n)
+	}
+	for _, line := range strings.Split(mine("h")[len(mine("h"))-1]["v"], "\n") {
+		if parts := strings.Split(line, "\t"); len(parts) != 7 || parts[0] != f.cid {
+			t.Fatalf("heartbeat record %q", line)
+		}
+	}
+	// Last seen leaves the replica only for a person who shares it.
+	a1.ws.Close(websocket.StatusNormalClosure, "")
+	a3.ws.Close(websocket.StatusNormalClosure, "")
+	waitUntil(t, 3*time.Second, func() bool {
+		n := 0
+		for _, p := range mine("p") {
+			if p["g"] == "1" {
+				n++
+			}
+		}
+		return n == 2
+	})
+	for _, p := range mine("p") {
+		if p["g"] != "1" {
+			continue
+		}
+		switch p["u"] {
+		case f.uid:
+			if _, ok := p["l"]; ok {
+				t.Fatalf("last seen published without consent: %v", p)
+			}
+		case f.uid2:
+			if p["l"] == "" {
+				t.Fatalf("last seen missing for a person who shares it: %v", p)
+			}
+		}
+	}
+	g.mu.Lock()
+	kept := g.presence[userKey{f.cid, f.uid}]
+	g.mu.Unlock()
+	if kept != nil && !kept.lastSeen.IsZero() {
+		t.Fatal("last seen kept in memory without consent")
+	}
+	_ = a2
+}
+
+// Review: a replica that starts consuming asks its peers for their devices
+// and, until they answer, reports people without a known device as unknown,
+// never offline.
+func TestPresenceColdStartAsksPeersAndNeverReportsFalseOffline(t *testing.T) {
+	t.Run("fake_redis", func(t *testing.T) { coldStartPresence(t, startFakeRedis(t).addr) })
+	t.Run("redis", func(t *testing.T) {
+		address := os.Getenv("TEST_REDIS_ADDR")
+		if address == "" {
+			t.Skip("needs TEST_REDIS_ADDR")
+		}
+		coldStartPresence(t, address)
+	})
+}
+
+func coldStartPresence(t *testing.T, address string) {
+	stream := newID("t025-cold")
+	options := func(o *RealtimeOptions) {
+		presenceOptions(o)
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, address, stream
+		// No periodic refresh within the test: only the peer request helps.
+		o.PresenceRefresh = time.Minute
+		o.PresenceWarmup = time.Second
+	}
+	f := realtimeFixture(t, options)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	onA := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	_ = onA
+	waitUntil(t, 3*time.Second, func() bool { return f.s.realtime.broker.consuming() })
+	time.Sleep(300 * time.Millisecond)
+	// Replica B starts after A published its device: B never saw that entry.
+	begin := time.Now()
+	replica := secondReplica(t, f.s, options)
+	watcher := mustDialV2(t, ctx, replica.server, f.cid, f.oc.c)
+	watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid}})
+	watcher.waitPresence(f.uid, presenceOnline, 5*time.Second)
+	for _, entry := range watcher.presenceEntries(f.uid, 0) {
+		if entry["status"] == presenceOffline {
+			t.Fatalf("an online person on another replica was reported offline during the cold start: %v", watcher.raw())
+		}
+	}
+	t.Logf("cold start: remote device known %s after the replica started (refresh period 1 min)", time.Since(begin).Round(time.Millisecond))
+	// A person with no device anywhere becomes offline once the warm-up ends.
+	watcher.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid, f.uid2}})
+	watcher.waitPresence(f.uid2, presenceOffline, 4*time.Second)
+}
+
+// Review: typing authorization is cached per subscription generation and runs
+// before the room limiter, so a member who may not post (viewer) neither
+// drains the room's budget nor forces a read per frame; the start gap is per
+// person across devices; closing a room that the inbox still follows ends the
+// indicator.
+func TestTypingDenialsAreCachedAndGapIsPerPerson(t *testing.T) {
+	f := realtimeFixture(t, presenceOptions)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	room := newConversation(t, f.s, f.oc.c, f.cid, []string{f.owner, f.uid}, "group")
+	var conv Conversation
+	if e := f.s.db.First(&conv, "company_id=? AND id=?", f.cid, room).Error; e != nil {
+		t.Fatal(e)
+	}
+	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/members", map[string]any{"expectedVersion": conv.Version, "userId": f.uid2, "role": "viewer", "active": true}, f.oc.c)
+	owner := mustDialV2(t, ctx, f.server, f.cid, f.oc.c)
+	viewer := mustDialV2(t, ctx, f.server, f.cid, f.mc2.c)
+	first := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	second := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	for _, c := range []*v2Client{owner, viewer, second} {
+		c.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+		c.waitFor(isRoomType("ready", room), 3*time.Second)
+	}
+	first.send(map[string]any{"type": "subscribe", "inbox": true, "rooms": []map[string]any{{"id": room}}})
+	first.waitFor(isRoomType("ready", room), 3*time.Second)
+	g := f.s.realtime
+	reads := g.stats.typingAuthReads.Load()
+	for i := 0; i < 10; i++ {
+		viewer.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
+	}
+	waitUntil(t, 3*time.Second, func() bool { return f.s.RealtimeStats().TypingDenied >= 10 })
+	if n := g.stats.typingAuthReads.Load() - reads; n != 1 {
+		t.Fatalf("10 denied starts made %d authorization reads, want 1 (cached)", n)
+	}
+	// The room's budget is intact: the member's starts go through.
+	first.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
+	second.send(map[string]any{"type": "typing", "conversationId": room, "state": "start"})
+	owner.waitFor(isTyping(room, f.uid, "start"), 2*time.Second)
+	time.Sleep(300 * time.Millisecond)
+	if n := owner.count(isTyping(room, f.uid, "start"), 0); n != 1 {
+		t.Fatalf("two devices within the gap forwarded %d starts, want 1", n)
+	}
+	if owner.count(isTyping(room, f.uid2, "start"), 0) != 0 {
+		t.Fatal("a viewer's typing was delivered")
+	}
+	// Closing the room on the first device (still followed by its inbox)
+	// ends its indicator.
+	from := len(owner.snapshot())
+	first.send(map[string]any{"type": "unsubscribe", "rooms": []map[string]any{{"id": room}}})
+	if !owner.seenWithin(isTyping(room, f.uid, "stop"), from, 2*time.Second) {
+		t.Fatalf("unsubscribing an inbox room did not end typing: %v", owner.raw())
+	}
 }

@@ -4,8 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -25,8 +27,12 @@ import (
 // closes a silent socket after two periods. A closed socket keeps its last
 // state for PresenceGrace, so a reconnect does not flap; a revoked socket
 // (logout, departure) has no grace. Devices on other replicas are learned from
-// the broker, refreshed every PresenceRefresh and dropped after
-// PresenceDeviceTTL without a refresh, so a crashed replica's devices expire.
+// the broker, refreshed every PresenceRefresh (one heartbeat entry per
+// replica) and dropped after PresenceDeviceTTL without a refresh, so a crashed
+// replica's devices expire. A replica that starts consuming the broker asks
+// its peers for a heartbeat and, for PresenceWarmup, reports people without a
+// known device as "unknown" (not offline); so does a replica with a
+// configured broker that is not consuming it.
 //
 // Aggregation per company and user (presence is never shared across
 // companies, so activity in one tenant is invisible in another): offline
@@ -35,16 +41,20 @@ import (
 //
 // Visibility (T002). {"type":"presence_subscribe","users":[...]} replaces the
 // connection's roster (at most PresenceRosterMax). Only active members of the
-// same company who have not blocked the watcher (and whom the watcher has not
-// blocked) are accepted; others are left out silently, so the answer is no
-// oracle for other tenants. Rosters are re-checked with every revalidation
-// pass and a person who is no longer visible is sent as "unknown". The
+// same company are accepted; others are left out silently, so the answer is
+// no oracle for other tenants. A person blocked in either direction is
+// reported exactly like an offline person without last seen, and none of
+// their changes are sent, so a block is not revealed. The requested roster is
+// re-checked with every revalidation pass: a person who left is sent as
+// "unknown", and an unblock or a reactivation is picked up there too. The
 // watcher's own access is re-checked by the 1 s authority pass, which closes
-// the socket and discards queued frames.
+// the socket and discards queued frames. A roster request above the rate
+// limit is not lost: the latest one is applied when a token frees up.
 //
 // Last seen (T025.04) is opt-in and reciprocal, like receipts: it is stored
-// only for people who share it, and shown only to watchers who share their
-// own, only while the person is offline, at minute precision.
+// (in the database, in memory and on the broker) only for people who share
+// it, and shown only to watchers who share their own, only while the person
+// is offline, at minute precision. Opting in or out drops earlier values.
 //
 // Bounded work: presence frames to one socket are coalesced to one per
 // PresenceInterval; client presence and roster frames are rate-limited per
@@ -117,6 +127,9 @@ type presenceState struct {
 type rosterEntry struct {
 	shares   bool
 	lastSeen time.Time
+	// blocked: a block in either direction. The person stays on the roster
+	// but is always reported offline without last seen and is not watched.
+	blocked bool
 }
 
 // tokenBucket is a small rate limiter (burst tokens, refilled at rate/s).
@@ -137,6 +150,14 @@ func (b *tokenBucket) allow(now time.Time, rate, burst float64) bool {
 	}
 	b.tokens--
 	return true
+}
+
+// wait is how long until the next token, right after a refused allow.
+func (b *tokenBucket) wait(rate float64) time.Duration {
+	if b.tokens >= 1 {
+		return 0
+	}
+	return time.Duration((1-b.tokens)/rate*float64(time.Second)) + 5*time.Millisecond
 }
 
 // Per-socket client frame limits.
@@ -266,9 +287,16 @@ func (g *realtimeGateway) presenceFrameLocked(c *gatewayConn, users []string, no
 			continue
 		}
 		key := userKey{c.companyID, user}
-		status := g.userStatusLocked(key, now)
+		status := presenceOffline
+		if !entry.blocked {
+			status = g.userStatusLocked(key, now)
+		}
+		if status == presenceOffline && !g.presenceRemoteKnown {
+			// Other replicas' devices are not known yet (or no longer).
+			status = presenceUnknown
+		}
 		item := map[string]any{"userId": user, "status": status}
-		if status == presenceOffline && c.shareLastSeen && entry.shares {
+		if status == presenceOffline && !entry.blocked && c.shareLastSeen && entry.shares {
 			seen := entry.lastSeen
 			if state := g.presence[key]; state != nil && state.lastSeen.After(seen) {
 				seen = state.lastSeen
@@ -288,8 +316,9 @@ func (g *realtimeGateway) presenceFrameLocked(c *gatewayConn, users []string, no
 
 func (g *realtimeGateway) enqueuePresence(list ...presenceQueued) {
 	for _, q := range list {
-		g.stats.presenceFrames.Add(1)
-		g.enqueue(q.conn, gatewayFrame{data: q.frame})
+		if g.enqueue(q.conn, gatewayFrame{data: q.frame, ephemeral: true}) {
+			g.stats.presenceFrames.Add(1)
+		}
 	}
 }
 
@@ -298,7 +327,7 @@ func (g *realtimeGateway) enqueuePresence(list ...presenceQueued) {
 func (g *realtimeGateway) throttled(c *gatewayConn, now time.Time) {
 	if now.Sub(c.rateLimitedAt) >= rateLimitedNoticeGap {
 		c.rateLimitedAt = now
-		g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "error", "code": "rate_limited"})})
+		g.enqueue(c, gatewayFrame{data: realtimeFrame(map[string]any{"type": "error", "code": "rate_limited"}), ephemeral: true})
 	}
 }
 
@@ -307,10 +336,11 @@ func (g *realtimeGateway) presenceConnected(c *gatewayConn) {
 	now := time.Now()
 	g.mu.Lock()
 	out := g.recomputeLocked(userKey{c.companyID, c.userID}, now)
-	device := connDevice(c)
+	// Published under g.mu (it never blocks), so a heartbeat built before or
+	// after this change is ordered with it on the broker.
+	g.publishDevice(c, connDevice(c), g.cfg.PresenceDeviceTTL, false, time.Time{})
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
-	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, now)
 }
 
 // reportPresence applies a device's own report (rate-limited per socket).
@@ -332,9 +362,9 @@ func (g *realtimeGateway) reportPresence(c *gatewayConn, frame realtimeClientFra
 	}
 	c.device, c.presenceReported = device, true
 	out := g.recomputeLocked(userKey{c.companyID, c.userID}, now)
+	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, time.Time{})
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
-	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, now)
 }
 
 // presenceDisconnectedLocked moves a closing socket into its grace window (no
@@ -347,7 +377,10 @@ func (g *realtimeGateway) presenceDisconnectedLocked(c *gatewayConn, now time.Ti
 	key := userKey{c.companyID, c.userID}
 	device := connDevice(c)
 	state := g.presenceStateLocked(key)
-	state.lastSeen = now
+	if c.shareLastSeen {
+		// Kept in memory only for people who share it.
+		state.lastSeen = now
+	}
 	grace := !c.revoked
 	if grace {
 		state.held[localDeviceID(c)] = presenceHeld{device: device, expires: now.Add(g.cfg.PresenceGrace)}
@@ -367,15 +400,11 @@ func (g *realtimeGateway) unwatchLocked(c *gatewayConn, user string) {
 	}
 }
 
-// subscribePresence validates and replaces the connection's roster, then
-// sends a snapshot. It returns false only when the socket must end.
+// subscribePresence validates a roster request and applies it, or, above the
+// rate limit, keeps it as the latest request and applies it when a token
+// frees up (latest wins, nothing is lost). It returns false only when the
+// socket must end.
 func (g *realtimeGateway) subscribePresence(c *gatewayConn, requested []string) bool {
-	now := time.Now()
-	if !c.rosterBucket.allow(now, rosterFrameRate, rosterFrameBurst) {
-		g.stats.presenceThrottled.Add(1)
-		g.throttled(c, now)
-		return true
-	}
 	seen := map[string]bool{}
 	users := []string{}
 	for _, id := range requested {
@@ -389,6 +418,47 @@ func (g *realtimeGateway) subscribePresence(c *gatewayConn, requested []string) 
 		seen[id] = true
 		users = append(users, id)
 	}
+	c.rosterMu.Lock()
+	defer c.rosterMu.Unlock()
+	if !c.rosterBucket.allow(time.Now(), rosterFrameRate, rosterFrameBurst) {
+		g.stats.presenceThrottled.Add(1)
+		c.rosterLatest, c.rosterHasLatest = users, true
+		g.armRosterLocked(c)
+		return true
+	}
+	c.rosterLatest, c.rosterHasLatest = nil, false
+	return g.applyRosterLocked(c, users)
+}
+
+// armRosterLocked schedules the deferred roster. Callers hold c.rosterMu.
+func (g *realtimeGateway) armRosterLocked(c *gatewayConn) {
+	if c.rosterTimer {
+		return
+	}
+	c.rosterTimer = true
+	time.AfterFunc(c.rosterBucket.wait(rosterFrameRate), func() { g.applyDeferredRoster(c) })
+}
+
+// applyDeferredRoster applies the latest throttled roster request.
+func (g *realtimeGateway) applyDeferredRoster(c *gatewayConn) {
+	c.rosterMu.Lock()
+	defer c.rosterMu.Unlock()
+	c.rosterTimer = false
+	if !c.rosterHasLatest || c.ctx.Err() != nil {
+		return
+	}
+	if !c.rosterBucket.allow(time.Now(), rosterFrameRate, rosterFrameBurst) {
+		g.armRosterLocked(c)
+		return
+	}
+	users := c.rosterLatest
+	c.rosterLatest, c.rosterHasLatest = nil, false
+	g.applyRosterLocked(c, users)
+}
+
+// applyRosterLocked replaces the connection's roster and sends a snapshot.
+// Callers hold c.rosterMu (roster changes are applied in order).
+func (g *realtimeGateway) applyRosterLocked(c *gatewayConn, users []string) bool {
 	var visible map[string]rosterEntry
 	var shares bool
 	e := g.readSnapshot(c.ctx, func(tx *gorm.DB) error {
@@ -406,29 +476,34 @@ func (g *realtimeGateway) subscribePresence(c *gatewayConn, requested []string) 
 		}
 		return true
 	}
+	now := time.Now()
 	g.mu.Lock()
 	if g.conns[c.id] != c {
 		g.mu.Unlock()
 		return false
 	}
 	for user := range c.roster {
-		if _, keep := visible[user]; !keep {
-			g.unwatchLocked(c, user)
-		}
+		g.unwatchLocked(c, user)
 	}
-	c.roster, c.shareLastSeen = visible, shares
-	for user := range visible {
-		key := userKey{c.companyID, user}
-		if g.watchers[key] == nil {
-			g.watchers[key] = map[uint64]*gatewayConn{}
+	c.roster, c.shareLastSeen, c.rosterRequested = visible, shares, users
+	for user, entry := range visible {
+		if !entry.blocked {
+			g.watchLocked(c, user)
 		}
-		g.watchers[key][c.id] = c
 		delete(c.presencePending, user)
 	}
 	frame := g.presenceFrameLocked(c, setKeys(rosterUsers(visible)), now, true)
 	g.mu.Unlock()
 	g.enqueuePresence(presenceQueued{c, frame})
 	return true
+}
+
+func (g *realtimeGateway) watchLocked(c *gatewayConn, user string) {
+	key := userKey{c.companyID, user}
+	if g.watchers[key] == nil {
+		g.watchers[key] = map[uint64]*gatewayConn{}
+	}
+	g.watchers[key][c.id] = c
 }
 
 func rosterUsers(roster map[string]rosterEntry) map[string]bool {
@@ -446,9 +521,10 @@ type presenceVisibility struct {
 	shares  map[string]bool
 }
 
-// loadPresenceVisibility applies T002 to presence: same company, active
-// membership, no block in either direction. It reads memberships, blocks and
-// last-seen settings in one snapshot, with a bounded number of queries.
+// loadPresenceVisibility applies T002 to presence: same company and active
+// membership; a block in either direction marks the entry blocked. It reads
+// memberships, blocks and last-seen settings in one snapshot, with a bounded
+// number of queries.
 func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]string) (presenceVisibility, error) {
 	out := presenceVisibility{visible: map[string]map[string]rosterEntry{}, shares: map[string]bool{}}
 	all := map[string]bool{}
@@ -497,7 +573,11 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 		visible := map[string]rosterEntry{}
 		if active[watcher] {
 			for _, user := range users {
-				if !active[user] || blocked[[2]string{watcher, user}] || blocked[[2]string{user, watcher}] {
+				if !active[user] {
+					continue
+				}
+				if blocked[[2]string{watcher, user}] || blocked[[2]string{user, watcher}] {
+					visible[user] = rosterEntry{blocked: true}
 					continue
 				}
 				entry := rosterEntry{}
@@ -515,26 +595,23 @@ func loadPresenceVisibility(tx *gorm.DB, company string, rosters map[string][]st
 	return out, nil
 }
 
-// revalidatePresence re-applies visibility to every roster (part of the
-// revalidation pass). People who are no longer visible are sent as
-// "unknown"; changed last-seen sharing is re-sent.
+// revalidatePresence re-applies visibility to every requested roster (part of
+// the revalidation pass). People who are no longer visible are sent as
+// "unknown"; people who became visible again (unblock, reactivation), a new
+// block and changed last-seen sharing are re-sent.
 func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 	g.mu.Lock()
 	byCompany := map[string][]*gatewayConn{}
 	rosters := map[string]map[string][]string{}
 	for _, c := range g.conns {
-		if len(c.roster) == 0 {
+		if len(c.rosterRequested) == 0 {
 			continue
 		}
 		byCompany[c.companyID] = append(byCompany[c.companyID], c)
 		if rosters[c.companyID] == nil {
 			rosters[c.companyID] = map[string][]string{}
 		}
-		users := rosters[c.companyID][c.userID]
-		for user := range c.roster {
-			users = append(users, user)
-		}
-		rosters[c.companyID][c.userID] = users
+		rosters[c.companyID][c.userID] = append(rosters[c.companyID][c.userID], c.rosterRequested...)
 	}
 	g.mu.Unlock()
 	for company, conns := range byCompany {
@@ -560,21 +637,29 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 			visible := result.visible[c.userID]
 			shares := result.shares[c.userID]
 			changed := []string{}
-			for user, old := range c.roster {
+			for _, user := range c.rosterRequested {
+				old, had := c.roster[user]
 				entry, ok := visible[user]
-				if !ok {
+				switch {
+				case !ok && !had:
+					continue
+				case !ok:
 					delete(c.roster, user)
 					g.unwatchLocked(c, user)
 					changed = append(changed, user)
 					continue
-				}
-				if entry.shares != old.shares || shares != c.shareLastSeen || entry.lastSeen.After(old.lastSeen) {
+				case !had || entry.blocked != old.blocked || entry.shares != old.shares || shares != c.shareLastSeen || entry.lastSeen.After(old.lastSeen):
 					changed = append(changed, user)
 				}
-				if old.lastSeen.After(entry.lastSeen) && entry.shares {
+				if had && old.lastSeen.After(entry.lastSeen) && entry.shares {
 					entry.lastSeen = old.lastSeen
 				}
 				c.roster[user] = entry
+				if entry.blocked {
+					g.unwatchLocked(c, user)
+				} else {
+					g.watchLocked(c, user)
+				}
 			}
 			c.shareLastSeen = shares
 			for _, user := range changed {
@@ -589,15 +674,15 @@ func (g *realtimeGateway) revalidatePresence(ctx context.Context) {
 }
 
 // presencePreferenceChanged applies a user's new last-seen choice on this
-// replica at once (the broker carries it to the others).
+// replica at once (the broker carries it to the others). Either way, a time
+// kept from before the change is dropped: after an opt-out nothing is kept,
+// after an opt-in only times from then on count.
 func (g *realtimeGateway) presencePreferenceChanged(company, user string, shares bool, now time.Time) {
 	out := []presenceQueued{}
 	key := userKey{company, user}
 	g.mu.Lock()
-	if !shares {
-		if state := g.presence[key]; state != nil {
-			state.lastSeen = time.Time{}
-		}
+	if state := g.presence[key]; state != nil {
+		state.lastSeen = time.Time{}
 	}
 	for _, c := range g.users[key] {
 		c.shareLastSeen = shares
@@ -608,11 +693,8 @@ func (g *realtimeGateway) presencePreferenceChanged(company, user string, shares
 		}
 	}
 	for _, c := range g.watchers[key] {
-		if entry, ok := c.roster[user]; ok {
-			entry.shares = shares
-			if !shares {
-				entry.lastSeen = time.Time{}
-			}
+		if entry, ok := c.roster[user]; ok && !entry.blocked {
+			entry.shares, entry.lastSeen = shares, time.Time{}
 			c.roster[user] = entry
 			if q, ok := g.markPresencePendingLocked(c, user, now); ok {
 				out = append(out, q)
@@ -623,15 +705,52 @@ func (g *realtimeGateway) presencePreferenceChanged(company, user string, shares
 	g.enqueuePresence(out...)
 }
 
-// sweepEphemeral expires held devices and typing entries, prunes idle state
-// and republishes local devices to the broker. It reads no database.
+// remoteKnownLocked: other replicas' devices are known, because there is no
+// broker, or this replica consumes it and its warm-up is over.
+func (g *realtimeGateway) remoteKnownLocked(now time.Time) bool {
+	return !g.broker.configured() || g.broker.consuming() && !now.Before(g.presenceWarmUntil)
+}
+
+// presenceConsumerStarted runs when this replica starts consuming the broker:
+// it asks its peers to republish their devices and reports people without a
+// known device as unknown until the warm-up ends.
+func (g *realtimeGateway) presenceConsumerStarted() {
+	now := time.Now()
+	g.mu.Lock()
+	g.presenceWarmUntil = now.Add(g.cfg.PresenceWarmup)
+	out := g.setRemoteKnownLocked(false, now)
+	g.mu.Unlock()
+	g.enqueuePresence(out...)
+	g.broker.publishEphemeral("k", "q", "o", g.replicaID)
+}
+
+// setRemoteKnownLocked records a change of remoteKnown and re-sends every
+// roster, so offline and unknown are corrected. Callers hold g.mu.
+func (g *realtimeGateway) setRemoteKnownLocked(known bool, now time.Time) []presenceQueued {
+	if g.presenceRemoteKnown == known {
+		return nil
+	}
+	g.presenceRemoteKnown = known
+	out := []presenceQueued{}
+	for _, c := range g.conns {
+		for user := range c.roster {
+			if q, ok := g.markPresencePendingLocked(c, user, now); ok {
+				out = append(out, q)
+			}
+		}
+	}
+	return out
+}
+
+// presenceHeartbeatChunk bounds the devices in one heartbeat entry.
+const presenceHeartbeatChunk = 500
+
+// sweepEphemeral expires held devices and typing entries, prunes idle state,
+// re-evaluates whether remote devices are known and sends this replica's
+// heartbeat to the broker. It reads no database.
 func (g *realtimeGateway) sweepEphemeral(now time.Time) {
 	out := []presenceQueued{}
-	type device struct {
-		c *gatewayConn
-		d presenceDevice
-	}
-	refresh := []device{}
+	records := []string{}
 	g.mu.Lock()
 	for key, state := range g.presence {
 		expired := false
@@ -649,30 +768,54 @@ func (g *realtimeGateway) sweepEphemeral(now time.Time) {
 		}
 	}
 	g.sweepTypingLocked(now)
-	if g.broker.configured() && now.Sub(g.presenceRefreshedAt) >= g.cfg.PresenceRefresh {
-		g.presenceRefreshedAt = now
+	out = append(out, g.setRemoteKnownLocked(g.remoteKnownLocked(now), now)...)
+	since := now.Sub(g.presenceRefreshedAt)
+	if g.broker.configured() && (since >= g.cfg.PresenceRefresh || g.heartbeatDue && since >= time.Second) {
+		g.presenceRefreshedAt, g.heartbeatDue = now, false
 		for _, c := range g.conns {
-			refresh = append(refresh, device{c, connDevice(c)})
+			records = append(records, heartbeatRecord(c.companyID, c.userID, strconv.FormatUint(c.id, 10), connDevice(c), g.cfg.PresenceDeviceTTL))
 		}
+		// Local sockets within their grace window, with the time left.
+		for key, state := range g.presence {
+			for id, h := range state.held {
+				if local, ok := strings.CutPrefix(id, "local:"); ok {
+					records = append(records, heartbeatRecord(key.company, key.user, local, h.device, h.expires.Sub(now)))
+				}
+			}
+		}
+	}
+	// Published under g.mu, like every device change, so a heartbeat never
+	// overtakes a later disconnect of the same device on the broker.
+	for chunk := range slices.Chunk(records, presenceHeartbeatChunk) {
+		g.broker.publishEphemeral("k", "h", "o", g.replicaID, "v", strings.Join(chunk, "\n"))
 	}
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
-	for _, r := range refresh {
-		g.publishDevice(r.c, r.d, g.cfg.PresenceDeviceTTL, false, now)
-	}
 }
 
-// publishDevice tells other replicas about a local device (refresh, change
-// or disconnect) and how long to hold it: the device TTL, the grace window
-// after a close, or 0 after a revocation (drop it now). Nothing is published
-// without a configured broker.
-func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl time.Duration, gone bool, now time.Time) {
+// heartbeatRecord is one device in a heartbeat entry: company, user, device
+// (unique within the replica), activity, dnd, in call and TTL in ms,
+// tab-separated (IDs never contain tabs or newlines).
+func heartbeatRecord(company, user, device string, d presenceDevice, ttl time.Duration) string {
+	return strings.Join([]string{company, user, device, d.Activity, boolFlag(d.DND), boolFlag(d.InCall), strconv.FormatInt(max(ttl.Milliseconds(), 1), 10)}, "\t")
+}
+
+// publishDevice tells other replicas about one local device change (connect,
+// report or disconnect) and how long to hold it: the device TTL, the grace
+// window after a close, or 0 after a revocation (drop it now). seen is set
+// only for a person who shares last seen. Nothing is published without a
+// configured broker. Callers hold g.mu (publishing never blocks), which
+// orders device changes with heartbeats.
+func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl time.Duration, gone bool, seen time.Time) {
 	if !g.broker.configured() {
 		return
 	}
 	fields := []string{"c", c.companyID, "k", "p", "u", c.userID, "d", g.replicaID + ":" + strconv.FormatUint(c.id, 10), "a", d.Activity, "n", boolFlag(d.DND), "i", boolFlag(d.InCall), "x", strconv.FormatInt(ttl.Milliseconds(), 10), "o", g.replicaID}
 	if gone {
-		fields = append(fields, "g", "1", "l", strconv.FormatInt(now.UnixMilli(), 10))
+		fields = append(fields, "g", "1")
+		if !seen.IsZero() {
+			fields = append(fields, "l", strconv.FormatInt(seen.UnixMilli(), 10))
+		}
 	}
 	g.broker.publishEphemeral(fields...)
 }
@@ -684,14 +827,28 @@ func boolFlag(v bool) string {
 	return "0"
 }
 
-// receiveEphemeral applies a presence, typing or setting entry from another
-// replica. Entries this replica published are ignored.
+// receiveEphemeral applies a presence, heartbeat, typing or setting entry
+// from another replica, or a peer's request for a heartbeat. Entries this
+// replica published are ignored.
 func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
-	if fields["o"] == g.replicaID || fields["c"] == "" || fields["u"] == "" {
+	if fields["o"] == "" || fields["o"] == g.replicaID {
+		return
+	}
+	now := time.Now()
+	switch fields["k"] {
+	case "q":
+		g.mu.Lock()
+		g.heartbeatDue = true
+		g.mu.Unlock()
+		return
+	case "h":
+		g.receiveHeartbeat(fields["o"], fields["v"], now)
+		return
+	}
+	if fields["c"] == "" || fields["u"] == "" {
 		return
 	}
 	company, user := fields["c"], fields["u"]
-	now := time.Now()
 	ttl, _ := strconv.ParseInt(fields["x"], 10, 64)
 	switch fields["k"] {
 	case "p":
@@ -708,6 +865,7 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 			state.held[fields["d"]] = presenceHeld{device: presenceDevice{Activity: fields["a"], DND: fields["n"] == "1", InCall: fields["i"] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
 		}
 		if fields["g"] == "1" {
+			// Sent only for people who share last seen.
 			if at, e := strconv.ParseInt(fields["l"], 10, 64); e == nil && at > 0 {
 				if seen := time.UnixMilli(at); seen.After(state.lastSeen) && !seen.After(now.Add(time.Minute)) {
 					state.lastSeen = seen
@@ -722,6 +880,27 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 	case "s":
 		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
 	}
+}
+
+// receiveHeartbeat holds every device of a peer's heartbeat.
+func (g *realtimeGateway) receiveHeartbeat(origin, body string, now time.Time) {
+	out := []presenceQueued{}
+	g.mu.Lock()
+	for _, line := range strings.Split(body, "\n") {
+		parts := strings.Split(line, "\t")
+		if len(parts) != 7 || parts[0] == "" || parts[1] == "" || parts[2] == "" || !validActivity(parts[3]) {
+			continue
+		}
+		ttl, e := strconv.ParseInt(parts[6], 10, 64)
+		if e != nil || ttl <= 0 {
+			continue
+		}
+		key := userKey{parts[0], parts[1]}
+		g.presenceStateLocked(key).held[origin+":"+parts[2]] = presenceHeld{device: presenceDevice{Activity: parts[3], DND: parts[4] == "1", InCall: parts[5] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
+		out = append(out, g.recomputeLocked(key, now)...)
+	}
+	g.mu.Unlock()
+	g.enqueuePresence(out...)
 }
 
 // CommunicationPresenceSetting is a user's choice to share last seen in a

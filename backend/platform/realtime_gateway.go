@@ -45,7 +45,9 @@ import (
 // Bounded resources. Each connection has a bounded frame queue. A consumer
 // that cannot keep up gets one refetch_required instead of an ever-growing
 // queue and is disconnected after repeated overflows. Heartbeats close
-// half-open sockets.
+// half-open sockets. Ephemeral frames (T025 presence and typing) give way to
+// durable ones: they never fill the last quarter of a queue and are evicted
+// before a durable frame would overflow it.
 
 const (
 	realtimeBrokerInProcess = "inprocess"
@@ -131,6 +133,10 @@ type RealtimeOptions struct {
 	// TypingMaxRoomMembers: rooms with more active members get no typing
 	// (default 100).
 	TypingMaxRoomMembers int
+	// PresenceWarmup: after this replica starts consuming the broker it asks
+	// its peers to republish their devices and, for this long (default 3 s),
+	// reports people with no known device as "unknown" instead of offline.
+	PresenceWarmup time.Duration
 }
 
 func (o RealtimeOptions) withDefaults() RealtimeOptions {
@@ -143,7 +149,7 @@ func (o RealtimeOptions) withDefaults() RealtimeOptions {
 	defaults := []struct {
 		value    *time.Duration
 		fallback time.Duration
-	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.AuthorityInterval, time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}, {&o.PresenceGrace, 30 * time.Second}, {&o.PresenceDeviceTTL, 60 * time.Second}, {&o.PresenceRefresh, 20 * time.Second}, {&o.PresenceInterval, time.Second}, {&o.PresenceSweep, 500 * time.Millisecond}, {&o.TypingTTL, 6 * time.Second}, {&o.TypingMinGap, 2 * time.Second}}
+	}{{&o.PollInterval, 500 * time.Millisecond}, {&o.SafetyInterval, 5 * time.Second}, {&o.RevalidateInterval, 5 * time.Second}, {&o.AuthorityInterval, time.Second}, {&o.ReprobeInterval, 5 * time.Second}, {&o.Heartbeat, 25 * time.Second}, {&o.WriteTimeout, 5 * time.Second}, {&o.SyncInterval, time.Second}, {&o.PresenceGrace, 30 * time.Second}, {&o.PresenceDeviceTTL, 60 * time.Second}, {&o.PresenceRefresh, 20 * time.Second}, {&o.PresenceInterval, time.Second}, {&o.PresenceSweep, 500 * time.Millisecond}, {&o.TypingTTL, 6 * time.Second}, {&o.TypingMinGap, 2 * time.Second}, {&o.PresenceWarmup, 3 * time.Second}}
 	for _, d := range defaults {
 		if *d.value <= 0 {
 			*d.value = d.fallback
@@ -212,7 +218,11 @@ type RealtimeStats struct {
 	TypingThrottled   int64 `json:"typingThrottled"`
 	TypingDenied      int64 `json:"typingDenied"`
 	TypingSuppressed  int64 `json:"typingSuppressed"`
-	EphemeralDropped  int64 `json:"ephemeralDropped"`
+	// TypingQueued counts typing frames queued to sockets (kept out of
+	// HintsQueued); EphemeralDropped counts presence and typing frames or
+	// broker entries dropped to protect the durable path.
+	TypingQueued     int64 `json:"typingQueued"`
+	EphemeralDropped int64 `json:"ephemeralDropped"`
 }
 
 type roomKey struct{ company, room string }
@@ -232,12 +242,22 @@ type gatewaySub struct {
 	roomEpoch int64
 	explicit  bool
 	inbox     bool
+	// T025: the sender's typing authorization, cached for this generation
+	// (typingAuthTTL) so a denied socket cannot force repeated reads.
+	typingAuthGen     uint64
+	typingAuthAt      time.Time
+	typingAllowed     bool
+	typingRoomMembers int64
 }
 
 type gatewayFrame struct {
 	room string // "" for connection-level frames
 	gen  uint64
 	data []byte
+	// ephemeral frames (presence, typing, rate notices) are dropped first:
+	// they never take the last quarter of a queue and are evicted before a
+	// durable frame would overflow it (T025).
+	ephemeral bool
 }
 
 type gatewayConn struct {
@@ -271,9 +291,19 @@ type gatewayConn struct {
 	presenceSentAt    time.Time
 	presenceScheduled bool
 	revoked           bool
+	// rosterRequested is the validated roster the client asked for (also
+	// people not visible now), re-checked by every revalidation pass.
+	rosterRequested []string
 	// Client frame limiters, used only by the connection's read loop.
-	presenceBucket, rosterBucket, typingBucket tokenBucket
-	rateLimitedAt                              time.Time
+	presenceBucket, typingBucket tokenBucket
+	rateLimitedAt                time.Time
+	// rosterMu serializes roster changes (read loop and the deferred apply
+	// of a throttled request: latest wins) and guards the fields below.
+	rosterMu        sync.Mutex
+	rosterBucket    tokenBucket
+	rosterLatest    []string
+	rosterHasLatest bool
+	rosterTimer     bool
 
 	qmu         sync.Mutex
 	queue       []gatewayFrame
@@ -289,7 +319,9 @@ type gatewayCounters struct {
 	queueDepthMax                                                              atomic.Int64
 	presenceFrames, presenceThrottled                                          atomic.Int64
 	typingAccepted, typingThrottled, typingDenied, typingSuppressed            atomic.Int64
-	ephemeralDropped                                                           atomic.Int64
+	ephemeralDropped, typingQueued                                             atomic.Int64
+	// typingAuthReads counts typing authorization reads (tests).
+	typingAuthReads atomic.Int64
 }
 
 type realtimeGateway struct {
@@ -320,6 +352,12 @@ type realtimeGateway struct {
 	typing              map[roomKey]map[string]*typingEntry
 	typingRooms         map[roomKey]*tokenBucket
 	presenceRefreshedAt time.Time
+	// heartbeatDue: a peer asked for our devices (it just started consuming).
+	heartbeatDue bool
+	// presenceWarmUntil ends the warm-up after the consumer started;
+	// presenceRemoteKnown is the last evaluation of remoteKnownLocked.
+	presenceWarmUntil   time.Time
+	presenceRemoteKnown bool
 	// replicaID marks this replica's broker entries (T025).
 	replicaID  string
 	typingJobs chan typingJob
@@ -337,6 +375,8 @@ func newRealtimeGateway(s *Server, options RealtimeOptions) *realtimeGateway {
 	g := &realtimeGateway{s: s, cfg: options.withDefaults(), conns: map[uint64]*gatewayConn{}, rooms: map[roomKey]map[uint64]*gatewayConn{}, dirty: map[roomKey]bool{}, users: map[userKey]map[uint64]*gatewayConn{}, dirtyUsers: map[userKey]bool{}, wake: make(chan struct{}, 1),
 		presence: map[userKey]*presenceState{}, watchers: map[userKey]map[uint64]*gatewayConn{}, typing: map[roomKey]map[string]*typingEntry{}, typingRooms: map[roomKey]*tokenBucket{}, replicaID: newID("rt"), typingJobs: make(chan typingJob, typingJobQueue)}
 	g.broker = newRealtimeBroker(g)
+	// With a broker, other replicas' devices are unknown until it is consumed.
+	g.presenceRemoteKnown = !g.broker.configured()
 	return g
 }
 
@@ -448,8 +488,6 @@ func (g *realtimeGateway) register(c *gatewayConn) bool {
 
 func (g *realtimeGateway) unregister(c *gatewayConn) {
 	var presence []presenceQueued
-	var device presenceDevice
-	grace, published := false, false
 	now := time.Now()
 	g.mu.Lock()
 	if _, ok := g.conns[c.id]; ok {
@@ -466,8 +504,19 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 			}
 		}
 		// T025: the device keeps its state for the grace window.
+		var device presenceDevice
+		var grace bool
 		presence, device, grace = g.presenceDisconnectedLocked(c, now)
-		published = true
+		var seen time.Time
+		if c.shareLastSeen {
+			seen = now
+		}
+		ttl := g.cfg.PresenceGrace
+		if !grace {
+			ttl = 0
+		}
+		// Under g.mu: ordered with heartbeats (see publishDevice).
+		g.publishDevice(c, device, ttl, true, seen)
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
 			g.running = false
@@ -476,13 +525,6 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 	}
 	g.mu.Unlock()
 	g.enqueuePresence(presence...)
-	if published {
-		ttl := g.cfg.PresenceGrace
-		if !grace {
-			ttl = 0
-		}
-		g.publishDevice(c, device, ttl, true, now)
-	}
 }
 
 // attach and detach maintain the room index. Callers hold g.mu.
@@ -510,13 +552,33 @@ func (g *realtimeGateway) detach(c *gatewayConn, room string) {
 // queue collapses to one connection-wide refetch_required; repeated overflow
 // within a minute disconnects the consumer. Memory per connection is
 // therefore bounded by QueueLimit frames.
-func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) {
+func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) bool {
 	c.qmu.Lock()
 	if c.closing {
 		c.qmu.Unlock()
-		return
+		return false
+	}
+	if f.ephemeral && len(c.queue) >= g.ephemeralQueueLimit() {
+		// Near full: presence and typing give way to durable frames.
+		c.qmu.Unlock()
+		g.stats.ephemeralDropped.Add(1)
+		return false
 	}
 	if len(c.queue) >= g.cfg.QueueLimit {
+		// Evict ephemeral frames before a durable one would overflow.
+		kept := c.queue[:0]
+		for _, q := range c.queue {
+			if q.ephemeral {
+				g.stats.ephemeralDropped.Add(1)
+				continue
+			}
+			kept = append(kept, q)
+		}
+		c.queue = kept
+	}
+	queued := true
+	if len(c.queue) >= g.cfg.QueueLimit {
+		queued = false
 		now := time.Now()
 		recent := c.overflowAt[:0]
 		for _, at := range c.overflowAt {
@@ -533,7 +595,10 @@ func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) {
 		}
 	} else {
 		c.queue = append(c.queue, f)
-		if f.room != "" {
+		switch {
+		case f.room != "" && f.ephemeral:
+			g.stats.typingQueued.Add(1)
+		case f.room != "":
 			g.stats.hintsQueued.Add(1)
 		}
 	}
@@ -549,6 +614,13 @@ func (g *realtimeGateway) enqueue(c *gatewayConn, f gatewayFrame) {
 	case c.notify <- struct{}{}:
 	default:
 	}
+	return queued
+}
+
+// ephemeralQueueLimit is the queue depth from which ephemeral frames are
+// dropped: three quarters of QueueLimit, so durable frames keep the rest.
+func (g *realtimeGateway) ephemeralQueueLimit() int {
+	return max(1, g.cfg.QueueLimit*3/4)
 }
 
 // closeWith asks the writer to close the socket. flush keeps queued frames;
@@ -1426,7 +1498,7 @@ func (s *Server) RealtimeStats() RealtimeStats {
 	stats.PresenceFrames, stats.PresenceThrottled = g.stats.presenceFrames.Load(), g.stats.presenceThrottled.Load()
 	stats.TypingAccepted, stats.TypingThrottled = g.stats.typingAccepted.Load(), g.stats.typingThrottled.Load()
 	stats.TypingDenied, stats.TypingSuppressed = g.stats.typingDenied.Load(), g.stats.typingSuppressed.Load()
-	stats.EphemeralDropped = g.stats.ephemeralDropped.Load()
+	stats.EphemeralDropped, stats.TypingQueued = g.stats.ephemeralDropped.Load(), g.stats.typingQueued.Load()
 	stats.QueueDepthMax = int(g.stats.queueDepthMax.Load())
 	stats.HintsQueued, stats.HintsDropped = g.stats.hintsQueued.Load(), g.stats.hintsDropped.Load()
 	stats.Overflows, stats.SlowDisconnects = g.stats.overflows.Load(), g.stats.slowDisconnects.Load()
