@@ -1,0 +1,114 @@
+# Scale and reliability runbook (T053)
+
+Harness: `backend/cmd/loadtest` (Go, no new dependencies). Real target-scale runs are lab-gated. This runbook says how to run the harness, what each environment is for, which numbers it checks, and how to read the output.
+
+A run labelled `local-smoke` is a harness sanity check. It is **not evidence of the targets**. Only a run with `LOADTEST_ENV_CLASS=lab`, on production-like isolated PostgreSQL at the agreed tier, counts, and none has been done yet (see Pending lab).
+
+## Environments
+
+| Class | Purpose | Where | Evidence |
+|---|---|---|---|
+| `local-smoke` | Prove the harness works after a change | Developer machine, own `postgres:18` container and a server you start yourself | No |
+| `lab` | Pilot and scale tiers, chaos, 8 h soak | Isolated lab, production-like PostgreSQL, real object store and scanner, monitoring on | Yes, once signed off |
+
+Never point it at production or at employee accounts. It creates rooms titled `loadtest <runId> ...` and posts messages and uploads in them; run it against a database you can discard.
+
+## Prerequisites
+
+1. A running server with the demo seed (`--demo` on an empty development database, or `SEED_DEMO=true`). The seed gives five fictional accounts (see the README demo table).
+2. `ALLOWED_ORIGINS` includes the base URL you pass, because the harness sends an `Origin` header the way a browser does.
+3. At least two accounts in one company. Every account is made a member of every room.
+4. For the upload `complete` step: a media scanner (`CLAMAV_ADDRESS`). Without it `complete` answers 503 and media stays quarantined; the harness counts that as `complete_blocked_scanner_unconfigured`, not as a part error.
+5. For the gateway stats time series: the first account must be a platform admin; otherwise sampling stops quietly.
+
+## Credentials
+
+Never put credentials in a file or on a command line you keep. Export them in the shell:
+
+```
+export LOADTEST_BASE_URL=http://127.0.0.1:18080
+export LOADTEST_ACCOUNTS=founder@schach.demo,ceo@schach.demo,finance@schach.demo,head@schach.demo,member@schach.demo
+export LOADTEST_PASSWORD=<the seeded demo password from the README>
+export LOADTEST_ENV_CLASS=local-smoke        # or lab
+```
+
+Optional: `LOADTEST_COMPANY_ID` (default: the first company of the first account), `LOADTEST_CORPUS_MESSAGES` (the size of the synthetic message corpus, for the search target), `LOADTEST_CHAOS_RESTART_CMD`, `LOADTEST_CHAOS_DB_CMD`.
+
+The harness logs each account in once and reuses the session. The password and session tokens are never written to `results.json` or `summary.md`.
+
+## Running
+
+```
+cd backend
+go run ./cmd/loadtest -tier smoke -out out/smoke          # about 5 minutes for the default scenarios
+go run ./cmd/loadtest -tier pilot -scenarios fanout,reconnect,search,notifications,upload -out out/pilot
+go run ./cmd/loadtest -tier scale -scenarios fanout,reconnect -out out/scale
+go run ./cmd/loadtest -tier pilot -scenarios fanout -duration 8h -out out/soak   # 8 h soak
+```
+
+Flags (`-h` lists all): `-tier smoke|pilot|scale`, `-scenarios`, `-sockets`, `-rooms`, `-duration` (per scenario), `-rate`, `-burst-rate`, `-workers`, `-hot-share`, `-retry-pct`, `-upload-mib`, `-search-seed`, `-chaos-after`, `-sample-every`, `-out`. Every tier value can be overridden. The process exits 2 when any scenario fails.
+
+### Tiers
+
+| Tier | Sockets | Rooms | Sustained | Burst | Reconnect | Source |
+|---|---|---|---|---|---|---|
+| smoke | 30 | 4 | 5 msg/s | 12 msg/s for 5 s | 10% every 10 s | local sanity only |
+| pilot | 150 | 10 | 10 msg/s | 30 msg/s for 30 s | 10% per minute | 04_DELIVERY_AND_GATES.md, E029 steps 1-3 |
+| scale | 2,000 | 50 | 50 msg/s | 150 msg/s for 30 s | 10% per minute | 04_DELIVERY_AND_GATES.md scale tier |
+
+The load model follows the plan: the hot channel (room 0) takes 50% of sends (`-hot-share`), sockets are spread over accounts so most are passive receivers, and the burst window starts at half the run. The plan also has two devices per user; use more sockets than accounts to approximate it.
+
+### Scenarios
+
+| Scenario | What it does | Pass criteria |
+|---|---|---|
+| `fanout` | Opens N v2 gateway websockets (`inbox` subscription), sends at the tier rate with a burst, binds each send to the hint it causes and measures POST to hint on every receiving socket. Re-posts a share of sends with the same `clientMessageId` to prove idempotency | Send commit and visibility targets; 0 lost acknowledged events; 0 duplicate visible effects |
+| `reconnect` | `fanout` plus a reconnect storm: a fraction of sockets is closed on an interval and resumes with its replay cursor (`after`) while sends continue | The above, plus reconnect catch-up p95 |
+| `search` | Seeds messages, then runs closed-loop search queries with the configured workers | Search p95, only meaningful against the 1M corpus |
+| `notifications` | Sends messages mentioning a recipient and polls the recipient's inbox until the mention appears | Fan-out p95; 0 lost notifications |
+| `upload` | Reserve, multipart part PUTs with SHA-256, complete, with up to 8 workers | No numeric target in the plan: a baseline (part latency, KiB/s) |
+| `chaos_gateway` | `fanout` while `LOADTEST_CHAOS_RESTART_CMD` runs once (default one third into the run) | Recovery p95; 0 lost; 0 duplicates |
+| `chaos_db` | The same with `LOADTEST_CHAOS_DB_CMD`, a command that interrupts and restores PostgreSQL | The same |
+| `call_join`, `meeting_fanout` | Stubs: skipped with "requires T028/T036". Wire them when calls and meetings merge | n/a |
+
+Chaos commands are yours to define so the harness stays environment neutral. Examples: `docker restart <your app container>`; for a database failover simulation `docker pause <your pg container> && sleep 5 && docker unpause <your pg container>` (a 5 s outage, which is what the recovery target assumes). Only target containers you started.
+
+## Targets checked
+
+Verbatim from `docs/connect-2.0/04_DELIVERY_AND_GATES.md`:
+
+| Metric | Target | Harness metric |
+|---|---|---|
+| Send commit | p95 <= 300 ms, p99 <= 1 s under pilot load | `send_commit` (client-observed POST round trip) |
+| Online message visibility | p95 <= 1 s, p99 <= 3 s, commit to authorized recipient render | `visibility` (POST start to hint frame, single clock; render time not included) |
+| Reconnect catch-up | p95 <= 5 s for 100 missed events; 0 lost acknowledged writes; 0 visible duplicates | `reconnect_catchup`, `lost_acknowledged_events`, `duplicate_visible_effects` |
+| Search | p95 <= 750 ms at 1M synthetic messages | `search` |
+| Worker | p95 committed event to fan-out <= 1 s | `notification_fanout` |
+| Recovery | p95 <= 10 s after a 5 s outage | `recovery` |
+
+Other lab-only targets (call setup, ring delivery, revocation to RTC eviction, SFU egress, web UI interaction) need calls, devices or browsers and are Pending lab. Acceptance for T053 is: no acknowledged loss or duplicate visible effect.
+
+## Reading the results
+
+`summary.md` is for people, `results.json` for tooling. Both start with the environment class.
+
+- **Overall**: `pass`, `fail`, `error` (a scenario could not run) or `no-data` (everything skipped). Skipped is never a pass.
+- **Per scenario**: a target table (limit, measured p95/p99, error rate, samples, met) and a metric table (n, errors, p50/p95/p99/max).
+- **Error causes**: `errorCauses` in the JSON, for example `http_503_scanner_unconfigured`, `timeout`, `connection`.
+- **Counters that must be 0**: `lost_acknowledged_events` (an acknowledged event some connected socket neither applied nor was told to refetch), `duplicate_visible_effects` (an idempotent retry that produced a different message), `sockets_failed_to_connect`, `lost_notifications`.
+- **Informational counters**: `duplicate_hints_received` (the same event twice on one socket; the client dedupes by sequence, so this is not a visible duplicate), `missing_but_refetch_signalled` (resume limit exceeded, the gateway told the client to refetch), `unbound_hints` (hints not tied to an in-flight send, expected after retries and chaos), `ack_without_hint_in_5s`, `sender_behind_ticks` (the harness could not hold the rate, so the measured load is lower than configured), `max_missed_events_per_reconnect` (compare with the 100 the target is defined at), `harness_heap_mib`.
+- **Gateway samples**: the admin stats time series (connections, queue depth, overflows, broker lag) for the bounded queue/memory assertion in E029.
+
+Harness caveats to keep in mind when reading numbers: sends within one room are serialized so each can be matched to its hint, so a single hot room cannot exceed one send per round trip; run the harness on a separate machine from the server in the lab, because it shares CPU otherwise; the visibility figure includes the POST, so it is conservative.
+
+## Pending lab
+
+Not done and not claimed:
+
+1. Pilot and scale tier runs on production-like isolated PostgreSQL, with p50/p95/p99 evidence and the 8 h soak.
+2. Search at 1M synthetic messages (needs the corpus generator extension).
+3. Real object store and ClamAV for upload completion; real S3 throughput.
+4. Calls and meetings (T028/T036): call setup, ring delivery, SFU egress, LiveKit and TURN outage, RTC eviction.
+5. Worker, broker and PostgreSQL outage injection on lab infrastructure (the chaos hooks exist; the lab supplies the commands), DB lock measurement (`pg_locks`, `pg_stat_activity` sampling alongside a run) and alert-fires-and-recovers checks.
+6. Real device and browser measurements (render time, UI interaction p95).
+7. Sign-off.
