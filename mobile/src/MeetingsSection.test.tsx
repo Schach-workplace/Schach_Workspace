@@ -93,6 +93,14 @@ beforeEach(() => {
   h.request.mockImplementation(async (path: string) => {
     if (path.includes("/meetings?")) return { timeZone: "UTC", complete: true, occurrences: h.occurrences };
     if (path.endsWith("/start")) return { callId: "call-1", occurrenceId: "occ-1" };
+    // T038: the lobby view and the join request (an invitee enters directly).
+    if (path.includes("/lobby"))
+      return {
+        lobby: { occurrenceId: "occ-1", locked: false, lobbyMode: "guests", capacity: 100, seatsTaken: 0, version: 0, canManage: false },
+        you: { state: path.endsWith("/lobby/join") ? "admitted" : "none", canRequest: true },
+        entries: [],
+        pollAfterMs: 3000,
+      };
     return {};
   });
   node = document.createElement("div");
@@ -126,11 +134,17 @@ it("lists the device-zone calendar, answers one occurrence with its version and 
   expect(h.share.mock.calls[0][1]).toContain("BEGIN:VCALENDAR");
 });
 
-it("joins through start inside the window and never offers join for a cancelled occurrence", async () => {
+it("joins through the prejoin, the lobby and start inside the window and never offers join for a cancelled occurrence", async () => {
   const now = () => Date.parse("2027-03-17T13:50:00Z");
-  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={now} />));
+  const devices = { check: vi.fn(async () => ({ ok: true, blocking: "", audioOnly: false, warning: "" })), release: vi.fn() };
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={now} prejoinDevices={devices} />));
   await act(async () => button("Join")!.click());
+  expect(h.request).not.toHaveBeenCalledWith("/companies/co/meetings/meet-1/start", "POST", expect.anything());
+  await act(async () => button("Join meeting")!.click());
+  const paths = h.request.mock.calls.map((c) => c[0]);
+  expect(paths.indexOf("/companies/co/meetings/meet-1/lobby/join")).toBeLessThan(paths.indexOf("/companies/co/meetings/meet-1/start"));
   expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/start", "POST", { occurrenceId: "occ-1", callKind: "video" });
+  expect(devices.release).toHaveBeenCalled();
   expect(h.push).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "room-1", company: "co" } });
   h.occurrences = [occurrence({ state: "cancelled" })];
   await act(async () => root.render(<MeetingsSection from="2027-03-02" to="2027-03-31" fallbackZone="UTC" now={now} />));
