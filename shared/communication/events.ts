@@ -32,6 +32,8 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T036: meeting series/occurrence changes and occurrence reminders.
   "meeting_updated",
   "meeting_reminder",
+  // T044: a call recording changed state or consent (hints and replay only).
+  "call_recording_changed",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];
@@ -85,6 +87,7 @@ export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = [
   "call_missed",
   "call_state_changed",
   "call_invitation_changed",
+  "call_recording_changed",
 ];
 
 export function isCallEventKind(kind: string | undefined): boolean {
