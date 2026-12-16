@@ -1,4 +1,5 @@
 import { RealtimeConnection, type RealtimeSocket } from '../../../shared/communication/realtime';
+import { ActivityMonitor } from '../../../shared/communication/presence';
 
 // One v2 socket per company and user in this tab (T015), shared by the
 // conversation view and the incoming-call host. The session cookie
@@ -29,6 +30,30 @@ interface Shared {
   connection: RealtimeConnection;
   refs: number;
   idle?: ReturnType<typeof setTimeout>;
+  stopActivity: () => void;
+}
+
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'] as const;
+
+/**
+ * T025: the tab's presence on its socket: active on input, idle (shown as
+ * away) after 5 minutes without input. The server shows the person online if
+ * any of their devices is active.
+ */
+function followActivity(connection: RealtimeConnection): () => void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  const monitor = new ActivityMonitor((activity) => connection.setPresence({ activity }));
+  const input = () => monitor.input();
+  const visibility = () => {
+    if (document.visibilityState === 'visible') monitor.input();
+  };
+  for (const name of ACTIVITY_EVENTS) window.addEventListener(name, input, { passive: true });
+  document.addEventListener('visibilitychange', visibility);
+  return () => {
+    for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, input);
+    document.removeEventListener('visibilitychange', visibility);
+    monitor.dispose();
+  };
 }
 
 const shared = new Map<string, Shared>();
@@ -47,14 +72,12 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
   const key = company + ':' + user;
   let entry = shared.get(key);
   if (!entry || entry.connection.ended) {
-    entry = {
-      connection: new RealtimeConnection({
-        open: () => new WebSocket(realtimeURL(company)) as unknown as RealtimeSocket,
-        inbox: true,
-        probe: () => probeRealtime(company),
-      }),
-      refs: 0,
-    };
+    const connection = new RealtimeConnection({
+      open: () => new WebSocket(realtimeURL(company)) as unknown as RealtimeSocket,
+      inbox: true,
+      probe: () => probeRealtime(company),
+    });
+    entry = { connection, refs: 0, stopActivity: followActivity(connection) };
     shared.set(key, entry);
   }
   const current = entry;
@@ -71,6 +94,7 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
       if (current.refs > 0) return;
       current.idle = setTimeout(() => {
         if (current.refs > 0) return;
+        current.stopActivity();
         current.connection.close();
         if (shared.get(key) === current) shared.delete(key);
       }, IDLE_CLOSE_MS);
@@ -82,6 +106,7 @@ export function acquireRealtime(company: string, user: string): RealtimeLease | 
 export function resetRealtime() {
   for (const entry of shared.values()) {
     if (entry.idle) clearTimeout(entry.idle);
+    entry.stopActivity();
     entry.connection.close();
   }
   shared.clear();

@@ -521,6 +521,13 @@ func TestTypingFloodIsThrottledAndLargeRoomsSuppressed(t *testing.T) {
 		c.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": small}, {"id": large}}})
 		c.waitFor(isRoomType("ready", large), 3*time.Second)
 	}
+	durable := func() (n int64) {
+		var events, outbox int64
+		f.s.db.Model(&CommunicationEvent{}).Count(&events)
+		f.s.db.Model(&CommunicationOutbox{}).Count(&outbox)
+		return events + outbox
+	}
+	before := durable()
 	sender.send(map[string]any{"type": "typing", "conversationId": large, "state": "start"})
 	waitUntil(t, 2*time.Second, func() bool { return f.s.RealtimeStats().TypingSuppressed == 1 })
 	begin := time.Now()
@@ -539,6 +546,10 @@ func TestTypingFloodIsThrottledAndLargeRoomsSuppressed(t *testing.T) {
 	}
 	if stats.TypingThrottled < 400 || stats.PresenceThrottled < 400 || stats.QueueDepthMax > 16 {
 		t.Fatalf("flood not bounded: %+v", stats)
+	}
+	// Ephemeral: nothing reached the event log or the outbox.
+	if after := durable(); after != before {
+		t.Fatalf("typing and presence wrote %d durable rows", after-before)
 	}
 	if n := sender.count(func(m map[string]any) bool { return m["type"] == "error" && m["code"] == "rate_limited" }, 0); n != 1 {
 		t.Fatalf("rate_limited notices %d, want 1", n)

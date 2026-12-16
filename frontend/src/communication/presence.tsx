@@ -1,7 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { RealtimeConnection } from '../../../shared/communication/realtime';
 import {
-  ActivityMonitor,
   TypingEmitter,
   followDraftTyping,
   presenceLabel,
@@ -11,30 +10,8 @@ import { readDraft, subscribeDraft, type DraftScope } from './drafts';
 import { acquireRealtime } from './realtime';
 
 // T025: presence and typing on the web. Both ride the shared v2 socket; where
-// v2 is unavailable (v1 fallback, no WebSocket) nothing is shown or sent.
-
-const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'] as const;
-
-/** Reports this tab's activity (active on input, idle after 5 minutes). */
-export function usePresenceReporter(company: string, userId: string) {
-  useEffect(() => {
-    const lease = acquireRealtime(company, userId);
-    if (!lease) return;
-    const monitor = new ActivityMonitor((activity) => lease.connection.setPresence({ activity }));
-    const input = () => monitor.input();
-    const visibility = () => {
-      if (document.visibilityState === 'visible') monitor.input();
-    };
-    for (const name of ACTIVITY_EVENTS) window.addEventListener(name, input, { passive: true });
-    document.addEventListener('visibilitychange', visibility);
-    return () => {
-      for (const name of ACTIVITY_EVENTS) window.removeEventListener(name, input);
-      document.removeEventListener('visibilitychange', visibility);
-      monitor.dispose();
-      lease.release();
-    };
-  }, [company, userId]);
-}
+// v2 is unavailable (v1 fallback, no WebSocket) nothing is shown or sent. The
+// tab's own activity is reported by the socket lease (realtime.ts).
 
 /**
  * The open conversation's live line: who is typing there, and for a direct
