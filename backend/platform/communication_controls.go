@@ -203,7 +203,9 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Table("conversations c").
 			Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).
-			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND ("+publicFullReadSQL("c", "?")+" OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", false, a.UserID, true, a.UserID, true).
+			// T020: a reader who left a full public channel can still open it,
+			// but is not following it, so its new messages are not unread.
+			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (("+publicFullReadSQL("c", "?")+" AND (cm.active=? OR COALESCE(cm.left_at,'')='')) OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", false, a.UserID, true, a.UserID, true, true).
 			Where("c.company_id=? AND ("+publicVisibleSQL("c", "?")+" OR cm.active=?)", a.CompanyID, true, a.UserID, true)
 		columns := "c.id AS conversation_id,COALESCE(cm.read_sequence,0) AS read_sequence,COUNT(m.id) AS unread"
 		group := "c.id,cm.read_sequence"

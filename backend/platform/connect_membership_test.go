@@ -188,6 +188,64 @@ func TestPublicUnfollowPreservesReadPolicy(t *testing.T) {
 	f.post(f.bobC, room, "back")
 }
 
+// unreadIn returns the unread count of room in c's attention summary.
+func (f *membershipFixture) unreadIn(c *http.Cookie, room string) int {
+	f.t.Helper()
+	b := financeOK(f.t, f.s, "GET", f.root()+"/communication/attention?conversationIds="+room, nil, c)
+	for _, raw := range b["conversations"].([]any) {
+		row := raw.(map[string]any)
+		if row["conversationId"] == room {
+			return int(row["unread"].(float64))
+		}
+	}
+	return 0
+}
+
+// Leaving a full public channel stops the badge, the inbox and push: the
+// channel stays readable on demand, but new messages are not unread.
+// (Push is probed per device by the revocation matrix row public_leave.)
+func TestPublicLeaveStopsUnreadAndInbox(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.publicChannel(historyFull)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/join", map[string]any{}, f.bobC)
+	first := f.post(f.ownerC, room, "while-following")
+	if got := f.unreadIn(f.bobC, room); got != 1 {
+		t.Fatalf("follower unread %d, want 1", got)
+	}
+	// Carol never joined: the legacy implicit reader keeps her badge.
+	if got := f.unreadIn(f.carolC, room); got != 1 {
+		t.Fatalf("implicit reader unread %d, want 1", got)
+	}
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/leave", map[string]any{}, f.bobC)
+	var c Conversation
+	f.s.db.First(&c, "id = ?", room)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/read", map[string]any{"sequence": c.NextSequence}, f.bobC)
+	fresh := f.post(f.ownerC, room, "after-leave")
+	if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
+		t.Fatal(e)
+	}
+	if got := f.unreadIn(f.bobC, room); got != 0 {
+		t.Fatalf("unread after leave %d, want 0", got)
+	}
+	var event CommunicationEvent
+	f.s.db.Where("conversation_id = ? AND message_id = ?", room, fresh).First(&event)
+	var inbox, pushes int64
+	f.s.db.Model(&CommunicationInbox{}).Where("event_id = ? AND user_id = ?", event.ID, f.bo).Count(&inbox)
+	f.s.db.Model(&CommunicationPush{}).Where("event_id = ? AND user_id = ?", event.ID, f.bo).Count(&pushes)
+	if inbox != 0 || pushes != 0 {
+		t.Fatalf("delivery after leave: inbox %d push %d", inbox, pushes)
+	}
+	if _, seen := f.visible(f.bobC, room); !seen[first] || !seen[fresh] {
+		t.Fatalf("left reader cannot read on demand: %v", seen)
+	}
+	// Rejoining restores the badge for new messages.
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/join", map[string]any{}, f.bobC)
+	f.post(f.ownerC, room, "after-rejoin")
+	if got := f.unreadIn(f.bobC, room); got != 2 {
+		t.Fatalf("unread after rejoin %d, want 2 (the message while away was never read)", got)
+	}
+}
+
 // R05: reading a public channel never turns the reader into a member.
 func TestPublicReadDoesNotCreateMembership(t *testing.T) {
 	f := newMembershipFixture(t)
@@ -247,6 +305,18 @@ func TestHistoryVisibilityChange(t *testing.T) {
 	}
 	st, _, w = f.do("PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": version(), "historyVisibility": "full"}, f.ownerC)
 	f.expect(st, 403, w, "channel owner opens history")
+	// The permissions say so per direction, so clients never offer a change
+	// the server refuses.
+	for _, want := range []struct {
+		c              *http.Cookie
+		fromJoin, full bool
+	}{{f.ownerC, true, false}, {f.founderC, true, true}, {f.bobC, false, false}} {
+		_, details, _ := f.do("GET", f.root()+"/conversations/"+room, nil, want.c)
+		p := details["permissions"].(map[string]any)
+		if p["setHistoryFromJoin"] != want.fromJoin || p["setHistoryFull"] != want.full || p["setHistoryVisibility"] != (want.fromJoin || want.full) {
+			t.Fatalf("visibility permissions %v, want from_join %v full %v", p, want.fromJoin, want.full)
+		}
+	}
 	financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": version(), "historyVisibility": "full"}, f.founderC)
 	if _, seen := f.visible(f.carolC, room); !seen[early] {
 		t.Fatal("from_join -> full by an admin must open the history")
@@ -528,4 +598,102 @@ func TestMembershipCrossTenant(t *testing.T) {
 	f.expect(st, 404, w, "token used in the other company")
 	st, _, w = f.do("POST", f.root()+"/conversations/"+public+"/bans", map[string]any{"userId": eve}, f.ownerC)
 	f.expect(st, 422, w, "ban someone from another company")
+}
+
+// setRole makes uid an active member of room with role, as the room owner.
+func (f *membershipFixture) setRole(room, uid, role string) {
+	f.t.Helper()
+	var c Conversation
+	f.s.db.First(&c, "id = ?", room)
+	financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": c.Version, "userId": uid, "role": role, "active": true}, f.ownerC)
+}
+
+// Review M1: concurrent accepts of one invitation: exactly one wins, the
+// others get 410, and only one acceptance is audited.
+func TestInvitationAcceptIsSingleUseUnderConcurrency(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Board room", "kind": "channel", "participantIds": []string{f.carol}})
+	token := financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/invitations", map[string]any{"userId": f.bo}, f.ownerC)["token"].(string)
+	const n = 8
+	codes := make(chan int, n)
+	start := make(chan struct{})
+	for i := 0; i < n; i++ {
+		go func() {
+			<-start
+			st, _, _ := req(t, f.s, "POST", f.root()+"/connect/v2/room-invitations/accept", map[string]any{"token": token}, f.bobC)
+			codes <- st
+		}()
+	}
+	close(start)
+	won, gone := 0, 0
+	for i := 0; i < n; i++ {
+		switch st := <-codes; st {
+		case 200:
+			won++
+		case 410:
+			gone++
+		default:
+			t.Fatalf("concurrent accept answered %d", st)
+		}
+	}
+	if won != 1 || gone != n-1 {
+		t.Fatalf("accepts: %d won, %d unavailable", won, gone)
+	}
+	if got := len(connectAudits(t, f.s, f.cid, "connect_room_invitation_accepted")); got != 1 {
+		t.Fatalf("accept audits %d, want 1", got)
+	}
+	if got := len(connectAudits(t, f.s, f.cid, "connect_room_joined")) + len(connectAudits(t, f.s, f.cid, "connect_room_member_added")); got > 1 {
+		t.Fatalf("membership audits %d", got)
+	}
+}
+
+// Review M2: an invitation carries its inviter's authority, so it fails
+// closed once the inviter can no longer manage the room.
+func TestInvitationFailsClosedWhenInviterLosesAuthority(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Board room", "kind": "channel", "participantIds": []string{f.carol}})
+	f.setRole(room, f.carol, "moderator")
+	token := financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/invitations", map[string]any{"userId": f.bo}, f.carolC)["token"].(string)
+	f.setRole(room, f.carol, "member")
+	st, _, w := f.do("POST", f.root()+"/connect/v2/room-invitations/accept", map[string]any{"token": token}, f.bobC)
+	f.expect(st, 410, w, "accept after the inviter was demoted")
+	if m := f.member(room, f.bo); m.Active {
+		t.Fatal("demoted inviter's invitation still admitted the invitee")
+	}
+	if got := len(connectAudits(t, f.s, f.cid, "connect_room_invitation_accepted")); got != 0 {
+		t.Fatalf("accept audits %d", got)
+	}
+	// Inviter removed from the room altogether.
+	f.setRole(room, f.carol, "moderator")
+	b := financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/invitations", map[string]any{"userId": f.bo}, f.carolC)
+	var c Conversation
+	f.s.db.First(&c, "id = ?", room)
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": c.Version, "userId": f.carol, "role": "member", "active": false}, f.ownerC)
+	st, _, w = f.do("POST", f.root()+"/connect/v2/room-invitations/"+b["invitation"].(map[string]any)["id"].(string)+"/accept", map[string]any{}, f.bobC)
+	f.expect(st, 410, w, "accept after the inviter left the room")
+	// The owner's own invitation still works.
+	ownerToken := financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/invitations", map[string]any{"userId": f.bo}, f.ownerC)["token"].(string)
+	financeOK(t, f.s, "POST", f.root()+"/connect/v2/room-invitations/accept", map[string]any{"token": ownerToken}, f.bobC)
+	if m := f.member(room, f.bo); !m.Active {
+		t.Fatal("a valid invitation did not admit the invitee")
+	}
+}
+
+// Review M3: room owners and moderators cannot ban company leadership.
+func TestRoomModeratorCannotBanLeadership(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.publicChannel(historyFull)
+	f.setRole(room, f.carol, "moderator")
+	bans := f.root() + "/conversations/" + room + "/bans"
+	for _, c := range []*http.Cookie{f.carolC, f.ownerC} {
+		st, _, w := f.do("POST", bans, map[string]any{"userId": f.founder}, c)
+		f.expect(st, 403, w, "room-level ban of the founder")
+	}
+	var n int64
+	f.s.db.Model(&ConnectRoomBan{}).Where("conversation_id = ?", room).Count(&n)
+	if n != 0 {
+		t.Fatalf("leadership banned: %d rows", n)
+	}
+	// A moderator still bans a plain member.
+	financeOK(t, f.s, "POST", bans, map[string]any{"userId": f.bo}, f.carolC)
 }

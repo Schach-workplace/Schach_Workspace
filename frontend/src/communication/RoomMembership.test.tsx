@@ -117,6 +117,31 @@ describe('RoomMembership', () => {
     );
   });
 
+  it('hides the visibility control when the only change is not allowed (owner of a from_join channel)', () => {
+    const owner = { joined: true, setHistoryVisibility: true, setHistoryFromJoin: true, setHistoryFull: false };
+    const { unmount } = render(
+      <RoomMembership
+        conversation={room({ public: true, historyVisibility: 'from_join', permissions: owner })}
+        members={members}
+        data={data}
+        command={vi.fn(async () => ({})) as any}
+        companyId="c1"
+      />,
+    );
+    expect(screen.queryByTestId('select')).toBeNull();
+    unmount();
+    render(
+      <RoomMembership
+        conversation={room({ public: true, permissions: owner })}
+        members={members}
+        data={data}
+        command={vi.fn(async () => ({})) as any}
+        companyId="c1"
+      />,
+    );
+    expect(screen.queryByTestId('select')).not.toBeNull();
+  });
+
   it('invites a person and shows the link once, with the token only in the fragment', async () => {
     const command = vi.fn(async (path: string, _body: unknown, method?: string) => {
       if (method === 'GET') return { invitations: [] };

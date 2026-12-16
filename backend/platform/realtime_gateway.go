@@ -799,6 +799,10 @@ func (a gatewayAuthority) roomAccess(conv Conversation, user string) (bool, int6
 		row = &cm
 	}
 	w := resolveRoomWindow(conv, row, a.bans[conv.ID][user])
+	if w.previewOnly() {
+		// T020: no live subscription without readable history (see subscribe).
+		return false, 0, 0
+	}
 	return w.Allowed, w.Epoch, w.From
 }
 

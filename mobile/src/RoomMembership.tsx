@@ -11,6 +11,7 @@ import { confirmAction } from "./confirmAction";
 import { client, NativeApiError } from "./client";
 import type { Conversation } from "./Workspace";
 import {
+  canChooseHistoryVisibility,
   historyRuleText,
   historyVisibilityOf,
   membershipActions,
@@ -22,6 +23,7 @@ import {
   rememberRoomInvitations,
   rememberedRoomInvitations,
   roomInvitationLink,
+  showHistoryVisibilityControl,
   visibilityChangeOpensHistory,
   type HistoryVisibility,
   type RoomBan,
@@ -150,12 +152,19 @@ export function RoomMembership({
     <Box style={connectStyle.sheetSection}>
       <Text accessibilityRole="header" style={ui.title}>Membership</Text>
       <Text style={ui.subtitle}>{historyRuleText(conversation)}</Text>
-      {actions.canSetHistoryVisibility && (
+      {showHistoryVisibilityControl(actions, visibility) && (
         <Box style={ui.row}>
-          <Button title="Full history" selected={visibility === "full"} onPress={() => void setVisibility("full")} />
+          {/* Only leadership may reopen full history (T002.01). */}
+          <Button
+            title="Full history"
+            selected={visibility === "full"}
+            disabled={visibility !== "full" && !canChooseHistoryVisibility(actions, "full")}
+            onPress={() => void setVisibility("full")}
+          />
           <Button
             title="From when they join"
             selected={visibility === "from_join"}
+            disabled={visibility !== "from_join" && !canChooseHistoryVisibility(actions, "from_join")}
             onPress={() => void setVisibility("from_join")}
           />
         </Box>

@@ -397,12 +397,22 @@ func TestReplaySourcesRespectHistoryWindow(t *testing.T) {
 	third := addPerson(t, s, c, cid, "late@example.com", "member")
 	lc := login(t, s, "late@example.com")
 	id := newConversation(t, s, c, cid, []string{owner, uid}, "group")
-	early := sendMessage(t, s, mc, cid, id, "early", "Before the late member joined")
+	first := sendMessage(t, s, mc, cid, id, "first", "Before the late member was added")
+	// T002.01: a new group member reads the group's full history.
+	setMembership(t, s, c, cid, id, third, true)
+	st, b, _ := req(t, s, "GET", replayRoot(cid, id)+"/messages", nil, lc)
+	if st != 200 || len(b["messages"].([]any)) != 1 || b["messages"].([]any)[0].(map[string]any)["id"] != first["id"] {
+		t.Fatalf("new group member does not read the full history: %d %v", st, b)
+	}
+	// Removed, then re-added: the rejoin starts a new window, so what was
+	// posted while the member was out stays hidden.
+	setMembership(t, s, c, cid, id, third, false)
+	early := sendMessage(t, s, mc, cid, id, "early", "While the late member was out")
 	setMembership(t, s, c, cid, id, third, true)
 	cursor := snapshotCursor(t, s, lc, cid, id)
 	// An edit and a reply to history before the window produce events, but
 	// replay must not reveal the old message.
-	st, b, _ := req(t, s, "PATCH", replayRoot(cid, id)+"/messages/"+early["id"].(string), map[string]any{"expectedRevision": 1, "body": "Edited before window"}, mc)
+	st, b, _ = req(t, s, "PATCH", replayRoot(cid, id)+"/messages/"+early["id"].(string), map[string]any{"expectedRevision": 1, "body": "Edited before window"}, mc)
 	if st != 200 {
 		t.Fatal(st, b)
 	}

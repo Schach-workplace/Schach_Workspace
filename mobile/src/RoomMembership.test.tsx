@@ -185,6 +185,26 @@ it("offers only what the server's permissions allow, and an old server offers no
   expect(request).toHaveBeenCalledWith("/companies/c1/conversations/r1/join", "POST", {});
 });
 
+it("shows the history visibility control only when the change away from the current value is allowed", async () => {
+  const owner = { joined: true, setHistoryVisibility: true, setHistoryFromJoin: true, setHistoryFull: false };
+  const props = (historyVisibility: string) => ({
+    company: "c1",
+    conversation: room({ public: true, historyVisibility, permissions: owner }),
+    members: [],
+    me: "me",
+    people,
+    onChanged: () => {},
+    onError: () => {},
+    request: vi.fn(async () => ({})) as any,
+  });
+  await render(createElement(RoomMembership, props("from_join")));
+  expect(labels()).not.toContain("Full history");
+  act(() => root!.unmount());
+  host!.remove();
+  await render(createElement(RoomMembership, props("full")));
+  expect(labels()).toContain("From when they join");
+});
+
 it("a moderator bans only after confirming, and a ban error reads plainly", async () => {
   const request = vi.fn(async (path: string, method?: string) => {
     if (method === "POST") throw new NativeApiError(403, "room_banned", "forbidden");

@@ -9,6 +9,7 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { useConfirmation } from '../components/ConfirmationDialog';
 import { ApiError } from '../data/api';
 import {
+  canChooseHistoryVisibility,
   historyRuleText,
   historyVisibilityOf,
   membershipActions,
@@ -16,6 +17,7 @@ import {
   ownerCandidates,
   planLeave,
   roomInvitationLink,
+  showHistoryVisibilityControl,
   visibilityChangeOpensHistory,
   type HistoryVisibility,
   type RoomBan,
@@ -146,15 +148,23 @@ export default function RoomMembership({
     <div className="connect-settings-block" aria-label="Membership">
       <h3>Membership</h3>
       <p className="connect-settings-hint">{historyRuleText(conversation)}</p>
-      {actions.canSetHistoryVisibility && (
+      {showHistoryVisibilityControl(actions, visibility) && (
         <Label>
           History for new members
           <WorkspaceSelect
             value={visibility}
             onValueChange={(v) => void setVisibility(v as HistoryVisibility)}
           >
-            <SelectOption value="full">Full history</SelectOption>
-            <SelectOption value="from_join">From when they join</SelectOption>
+            {/* Only leadership may reopen full history (T002.01). */}
+            <SelectOption value="full" disabled={visibility !== 'full' && !canChooseHistoryVisibility(actions, 'full')}>
+              Full history
+            </SelectOption>
+            <SelectOption
+              value="from_join"
+              disabled={visibility !== 'from_join' && !canChooseHistoryVisibility(actions, 'from_join')}
+            >
+              From when they join
+            </SelectOption>
           </WorkspaceSelect>
         </Label>
       )}

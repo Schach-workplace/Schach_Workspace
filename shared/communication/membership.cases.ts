@@ -27,6 +27,8 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
       canInvite: false,
       canBan: false,
       canSetHistoryVisibility: false,
+      canSetHistoryFromJoin: false,
+      canSetHistoryFull: false,
     });
     expect(
       membership.membershipActions(
@@ -41,6 +43,9 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
       canInvite: false,
       canBan: true,
       canSetHistoryVisibility: true,
+      // An older T020 server only reported the owner's right (to from_join).
+      canSetHistoryFromJoin: true,
+      canSetHistoryFull: false,
     });
     const privateRoom = { kind: "channel", public: false };
     const priv = membership.membershipActions({ invite: true, leave: true, joined: true, ban: true }, privateRoom);
@@ -48,6 +53,27 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
     // A DM is never left; an archived channel is never joined.
     expect(membership.membershipActions({ leave: true, joined: true }, { kind: "dm" }).canLeave).toBe(false);
     expect(membership.membershipActions({ join: true }, { ...publicRoom, archived: true }).canJoin).toBe(false);
+  });
+
+  it("offers each history visibility direction only when the server allows it (T002.01)", () => {
+    const publicRoom = { kind: "channel", public: true };
+    // A channel owner: may switch to from_join, but only leadership goes back to full.
+    const owner = membership.membershipActions(
+      { joined: true, setHistoryVisibility: true, setHistoryFromJoin: true, setHistoryFull: false },
+      publicRoom,
+    );
+    expect(membership.showHistoryVisibilityControl(owner, "full")).toBe(true);
+    expect(membership.showHistoryVisibilityControl(owner, "from_join")).toBe(false);
+    expect(membership.canChooseHistoryVisibility(owner, "full")).toBe(false);
+    const admin = membership.membershipActions(
+      { joined: true, setHistoryVisibility: true, setHistoryFromJoin: true, setHistoryFull: true },
+      publicRoom,
+    );
+    expect(membership.showHistoryVisibilityControl(admin, "from_join")).toBe(true);
+    expect(membership.canChooseHistoryVisibility(admin, "full")).toBe(true);
+    // Private rooms have no visibility setting.
+    const priv = membership.membershipActions({ joined: true, setHistoryFromJoin: true, setHistoryFull: true }, { kind: "channel" });
+    expect(priv.canSetHistoryVisibility).toBe(false);
   });
 
   it("treats an older server (no T020 keys) as joined and offers nothing new", () => {
@@ -58,6 +84,8 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
       canInvite: false,
       canBan: false,
       canSetHistoryVisibility: false,
+      canSetHistoryFromJoin: false,
+      canSetHistoryFull: false,
     });
     expect(membership.membershipActions(undefined).joined).toBe(true);
   });
@@ -73,7 +101,7 @@ export function registerMembershipCases(it: any, expect: any, membership: Member
       "rejoin",
     );
     expect(membership.historyRuleText({ kind: "channel", public: false })).toContain("full history");
-    expect(membership.historyRuleText({ kind: "group", public: false })).toContain("from when they are added");
+    expect(membership.historyRuleText({ kind: "group", public: false })).toContain("full history");
   });
 
   it("requires an owner to hand over before leaving (T020.03)", () => {

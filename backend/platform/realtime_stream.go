@@ -193,6 +193,12 @@ func (g *realtimeGateway) subscribe(c *gatewayConn, frame realtimeClientFrame) b
 		r.SetPathValue("id", id)
 		var high, epoch, access int64
 		e := g.s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+			if a.previewOnly() {
+				// T020: a from_join non-member reads nothing; a live
+				// subscription would only reveal the room's activity (its
+				// event high-water mark and refetch bursts).
+				return denied()
+			}
 			high, epoch, access = a.Conversation.NextEvent, a.Epoch, a.AccessEpoch
 			return nil
 		})

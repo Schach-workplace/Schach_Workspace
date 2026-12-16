@@ -1127,7 +1127,11 @@ func roomPermissions(a *conversationScope) map[string]bool {
 		"invite":               canInvite(a),
 		"ban":                  canBan(a),
 		"joined":               a.Joined,
-		"setHistoryVisibility": canSetHistoryVisibility(a, historyFromJoin),
+		"setHistoryVisibility": canSetHistoryVisibility(a, historyFromJoin) || canSetHistoryVisibility(a, historyFull),
+		// Per direction (T002.01): to from_join by the owner or leadership,
+		// back to full by company leadership only.
+		"setHistoryFromJoin": canSetHistoryVisibility(a, historyFromJoin),
+		"setHistoryFull":     canSetHistoryVisibility(a, historyFull),
 	}
 }
 

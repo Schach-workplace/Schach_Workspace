@@ -19,9 +19,8 @@ import (
 //     non-member reads everything too (company-visible, legacy behaviour);
 //   - public channel, "from_join": a member reads from its join point; every
 //     rejoin starts a new floor; a non-member reads nothing (it may join);
-//   - private channel: the first join reads the full history; a rejoin after
-//     leaving or removal starts a new floor at the rejoin;
-//   - group and DM (unchanged): a member reads from the point it was added;
+//   - private channel, group and DM: the first join reads the full history;
+//     a rejoin after leaving or removal starts a new floor at the rejoin;
 //   - a public ban denies everything (read, post, join, delivery) until lifted.
 
 const (
@@ -125,6 +124,14 @@ func resolveRoomWindow(c Conversation, row *ConversationMember, banned bool) roo
 	return roomWindow{Allowed: true, From: 1, Deliver: row == nil || row.LeftAt == ""}
 }
 
+// previewOnly: a non-member of a from_join channel, who may see that the
+// channel exists and join it, but reads nothing and gets no live subscription.
+func (w roomWindow) previewOnly() bool { return w.Allowed && !w.Joined && w.From >= previewFloor }
+
+func (a *conversationScope) previewOnly() bool {
+	return !a.Joined && a.HistoryFromSequence >= previewFloor
+}
+
 // fullPublic: the room is a public channel whose history every reader sees.
 func (c Conversation) fullPublic() bool {
 	return c.Public && c.HistoryVisibility != historyFromJoin
@@ -190,13 +197,14 @@ func joinHistoryFloor(c Conversation, rejoin bool) int64 {
 		}
 		return 1
 	}
-	// T002.01: a new member of a private channel sees its full history; a
-	// rejoin starts a new floor. Groups and DMs keep their earlier rule: new
-	// content only.
-	if c.Kind == "channel" && !rejoin {
-		return 1
+	// T002.01: a new member of a private channel, a group or a DM sees its
+	// full history. Recorded interpretation (QA-020-01, E007): a rejoin after
+	// leaving or removal starts a new floor at the rejoin, so nothing posted
+	// while the person was out becomes readable.
+	if rejoin {
+		return c.NextSequence + 1
 	}
-	return c.NextSequence + 1
+	return 1
 }
 
 // activateRoomMember makes uid an active member with role. The caller holds
@@ -505,6 +513,11 @@ func (s *Server) banRoomUser(w http.ResponseWriter, r *http.Request) error {
 		if row.Role == "moderator" && a.Role != "owner" && !leadership(a.CompanyRole) {
 			return denied()
 		}
+		// Company leadership (founder, CEO, admin) is never room-banned by a
+		// room owner or moderator; only leadership can ban leadership.
+		if leadership(target.Role) && !leadership(a.CompanyRole) {
+			return denied()
+		}
 		banned, e := roomBanned(tx, a.CompanyID, c.ID, input.UserID)
 		if e != nil {
 			return e
@@ -684,6 +697,30 @@ func (s *Server) revokeRoomInvitation(w http.ResponseWriter, r *http.Request) er
 	return ok(w, iid)
 }
 
+// inviterStillAllowed: the inviter is still an active, unsuspended, non-viewer
+// member of the company and still owns or moderates the room (canInvite).
+func inviterStillAllowed(tx *gorm.DB, c Conversation, inviter string) (bool, error) {
+	var m Membership
+	if e := tx.Where("company_id = ? AND user_id = ?", c.CompanyID, inviter).Limit(1).Find(&m).Error; e != nil {
+		return false, e
+	}
+	if m.UserID == "" || !m.Active || m.Role == "viewer" {
+		return false, nil
+	}
+	var u User
+	if e := tx.Where("id = ?", inviter).Limit(1).Find(&u).Error; e != nil {
+		return false, e
+	}
+	if u.ID == "" || u.Suspended {
+		return false, nil
+	}
+	var row ConversationMember
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", c.CompanyID, c.ID, inviter).Limit(1).Find(&row).Error; e != nil {
+		return false, e
+	}
+	return row.UserID != "" && row.Active && in(row.Role, "owner", "moderator"), nil
+}
+
 func invitationUnavailable() error {
 	return &apiError{Status: 410, Code: "invitation_unavailable", Message: "This invitation was already used, revoked or has expired."}
 }
@@ -785,9 +822,23 @@ func (s *Server) respondRoomInvitation(accept bool) endpoint {
 			status := "declined"
 			if accept {
 				status = "accepted"
+				// Fail closed: the invitation carries the inviter's authority,
+				// which must still hold when it is used.
+				if allowed, e := inviterStillAllowed(tx, c, inv.InvitedBy); e != nil || !allowed {
+					if e != nil {
+						return e
+					}
+					return invitationUnavailable()
+				}
 			}
-			if e := tx.Model(&ConnectRoomInvitation{}).Where("id = ? AND status = ?", inv.ID, "pending").Updates(map[string]any{"status": status, "responded_at": now.Format(time.RFC3339Nano)}).Error; e != nil {
-				return e
+			// Exactly one response wins: a concurrent accept or decline that
+			// already settled the invitation leaves nothing to update.
+			settled := tx.Model(&ConnectRoomInvitation{}).Where("id = ? AND status = ?", inv.ID, "pending").Updates(map[string]any{"status": status, "responded_at": now.Format(time.RFC3339Nano)})
+			if settled.Error != nil {
+				return settled.Error
+			}
+			if settled.RowsAffected != 1 {
+				return invitationUnavailable()
 			}
 			scope := &conversationScope{CompanyID: a.CompanyID, UserID: a.UserID, Conversation: c}
 			if e := connectAudit(tx, a.CompanyID, a.UserID, "room:"+c.ID, "connect_room_invitation_"+status, map[string]any{"invitationId": inv.ID, "status": "pending"}, map[string]any{"invitationId": inv.ID, "status": status}); e != nil {

@@ -13,6 +13,9 @@ export interface MembershipPermissions {
   ban?: boolean;
   joined?: boolean;
   setHistoryVisibility?: boolean;
+  /** Per direction: to from_join (owner or leadership), to full (leadership). */
+  setHistoryFromJoin?: boolean;
+  setHistoryFull?: boolean;
   manage?: boolean;
 }
 
@@ -23,7 +26,10 @@ export interface MembershipActions {
   canLeave: boolean;
   canInvite: boolean;
   canBan: boolean;
+  /** Some visibility change is allowed (either direction). */
   canSetHistoryVisibility: boolean;
+  canSetHistoryFromJoin: boolean;
+  canSetHistoryFull: boolean;
 }
 
 interface RoomLike {
@@ -49,8 +55,31 @@ export function membershipActions(
     canLeave: p.leave === true && room.kind !== "dm",
     canInvite: p.invite === true && room.public !== true && room.kind !== "dm",
     canBan: p.ban === true && room.public === true,
-    canSetHistoryVisibility: p.setHistoryVisibility === true && room.public === true,
+    ...historyRights(p, room.public === true),
   };
+}
+
+function historyRights(p: MembershipPermissions, isPublic: boolean) {
+  // A server that predates the per-direction keys only reported the
+  // owner's right (to from_join).
+  const perDirection = typeof p.setHistoryFull === "boolean" || typeof p.setHistoryFromJoin === "boolean";
+  const fromJoin = isPublic && (perDirection ? p.setHistoryFromJoin === true : p.setHistoryVisibility === true);
+  const full = isPublic && perDirection && p.setHistoryFull === true;
+  return { canSetHistoryVisibility: fromJoin || full, canSetHistoryFromJoin: fromJoin, canSetHistoryFull: full };
+}
+
+/** Whether the user may switch the room's history visibility to `next`. */
+export function canChooseHistoryVisibility(actions: MembershipActions, next: HistoryVisibility): boolean {
+  return next === "full" ? actions.canSetHistoryFull : actions.canSetHistoryFromJoin;
+}
+
+/**
+ * Whether to show the visibility control at all: only when the user may
+ * change it away from its current value (otherwise the one choice would be
+ * refused by the server).
+ */
+export function showHistoryVisibilityControl(actions: MembershipActions, current: HistoryVisibility): boolean {
+  return canChooseHistoryVisibility(actions, current === "full" ? "from_join" : "full");
 }
 
 /** The visibility of a room; older servers send none, which means full. */
@@ -60,9 +89,10 @@ export function historyVisibilityOf(room: { historyVisibility?: string } | undef
 
 /** One-line explanation of what a new member of this room reads (T002.01). */
 export function historyRuleText(room: RoomLike & { historyVisibility?: string }): string {
-  if (room.kind === "dm") return "Direct messages keep their full history for both people.";
-  if (room.kind === "group") return "New members read messages from when they are added.";
   if (!room.public) {
+    // T002.01: DMs, groups and private channels give a new member the full
+    // history; a rejoin after removal starts a new floor (recorded interpretation).
+    if (room.kind === "dm") return "Direct messages keep their full history for both people.";
     return "New members read the full history; a removed member who rejoins starts with new messages only.";
   }
   return historyVisibilityOf(room) === "from_join"
