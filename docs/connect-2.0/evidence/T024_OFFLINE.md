@@ -92,6 +92,7 @@ Client rules:
 3. The attempt counter is written before each request.
 4. The item is removed only after the server's answer, and the removal is persisted.
 5. Flushes are single-flight. A second call waits for the running one and then re-checks (at most 5 rounds).
+6. A flush belongs to the scope it started in. Every scope reset bumps a generation; a running flush stops at the next step once its generation is gone and never starts another round. The runner's requests are also bound to their scope (`FlushDeps.scope`), so a late kick of the previous company's runner sends nothing. Before fix round 1, a flush hanging in company A could start another round after a switch to B and POST B's queue to A's paths (test "never sends the next company's queue through a flush that started before a company switch").
 
 ### Crash-step matrix (`offline.cases.ts`, run on web and mobile)
 
@@ -111,7 +112,12 @@ Other exactly-once tests:
 - an online send that was waiting for its answer when the app died continues under the same ID;
 - overlapping flushes send each message once;
 - transient failures keep the item and its ID;
-- mutation checks: restoring with new client IDs fails 5 tests; skipping the vault wipe on reset fails the scope-reset and wipe tests; removing the hold after a failure fails the ordering test; on mobile, disabling the adoption of an unanswered send fails the composer test.
+- mutation checks: restoring with new client IDs fails 5 tests; skipping the vault wipe on reset fails the scope-reset and wipe tests; removing the hold after a failure fails the ordering test; on mobile, disabling the adoption of an unanswered send fails the composer test. Fix round 1 checks:
+  - removing the generation fence fails the company-switch test;
+  - treating every capabilities error as final fails the 503, 429 and network cases;
+  - marking offline on a 5xx fails 2 tests;
+  - warning on every attempted item (ignoring `answered`) fails 3 tests;
+  - not clearing the inferred offline flag when the queue empties fails the offline-flag test.
 
 ## Policy at flush
 
@@ -123,13 +129,13 @@ For each room with queued items, before the first send:
 2. The item's format must still be supported (`connect.rich.v1` from capabilities). If not, it fails as `format_unsupported`. Restored drafts in a format that is no longer supported are converted to plain text.
 3. Send with the frozen payload:
    - success → removed, and the room view reloads;
-   - no answer, 408, 425, 429 or 5xx → stays queued (backoff for HTTP answers; the store is marked offline for network errors);
+   - no answer, 408, 425, 429 or 5xx → stays queued (backoff for HTTP answers). Only a request without any answer marks the store offline, which disables Attach and queues new sends. A 5xx or 429 does not. The flag is cleared by the next answered request, by the browser `online` event, and when no send is waiting any more (sent, cancelled or edited);
    - 401 → stops (the session flow takes over);
-   - 403/404/410 → the room is checked again: gone → purge as above; otherwise the message fails (`source_missing` for a 404 about its reply source, else `not_allowed`). If an earlier attempt of a now-refused item had left the device, the row adds "An earlier attempt may have been delivered.";
+   - 403/404/410 → the room is checked again: gone → purge as above; otherwise the message fails (`source_missing` for a 404 about its reply source, else `not_allowed`). A failed row adds "An earlier attempt may have been delivered." whenever any attempt got no definite answer: an unanswered attempt before a refusal, or an expired or refused-at-preflight item that had been tried. Edit sends the text under a new client ID, so the warning comes first. An attempt the server answered with a refusal does not count;
    - 409 → `conflict` (not retryable); other 4xx → `invalid`, showing the server's message.
 4. A failed item holds the room's later items ("Waiting: an earlier message was not sent.") until the user edits, retries or discards it, so order within a room is kept.
 
-The tenant policy itself is read from capabilities on every attach. Switching to `memory` wipes the vault at once. A network error while reading capabilities keeps the policy stored with the record; an HTTP error counts as "no policy" (memory).
+The tenant policy itself is read from capabilities on every attach. Switching to `memory` wipes the vault at once. Only a definite answer turns device storage off: a 404 (an older server without the endpoint) or another final 4xx means memory. A request without an answer, 408, 425, 429, a 5xx or a 401 keeps the policy restored with the record and is retried every 30 s, so a server blip at start never wipes restored drafts (`watchOfflinePolicy`, shared by both clients).
 
 On web, a 403 on any `/companies/` path is a T018 hard denial (`schach-api-hard-denial` → `resetConnectScope('denied')`); mobile treats 401/403/404 outside the contextual reads the same way. Such a denial wipes every queue of the scope, not only the room's, and the notice says "your company, account or access changed".
 
@@ -151,7 +157,8 @@ On web, a 403 on any `/companies/` path is a T018 hard denial (`schach-api-hard-
 
 | Suite | Command | Result |
 |---|---|---|
-| Shared offline cases (27) | `cd frontend && npx vitest run src/communication/offline.test.ts` and `cd mobile && npx vitest run src/offline.test.ts` | 27/27 on each |
+| Shared offline cases (34 after fix round 1) | `cd frontend && npx vitest run src/communication/offline.test.ts` and `cd mobile && npx vitest run src/offline.test.ts` | 34/34 on each |
+| Capabilities error wiring (404, 503, 429, network) | `cd frontend && npx vitest run src/communication/offlineQueue.test.tsx` and `cd mobile && npx vitest run src/offlineQueue.test.tsx` | 4/4 on each |
 | Web vault (node, real WebCrypto) | `cd frontend && npx vitest run src/communication/offlineVault.test.ts` | 2/2 |
 | Native vault (node AES in place of expo-crypto) | `cd mobile && npx vitest run src/offlineVault.test.ts` | 2/2 |
 | Web composer | `cd frontend && npx vitest run src/communication/ComposerOffline.test.tsx` | 4/4 |

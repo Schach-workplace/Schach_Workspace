@@ -32,6 +32,7 @@ import {
   type SendInput,
 } from "./drafts";
 import { messagePlainText } from "./richText";
+import { parseMessageCapabilities, type MessageCapabilities } from "./messageCapabilities";
 import { offlineRecordName, type OfflineVault } from "./offlineVault";
 import type { ScopeResetReason } from "./scopeReset";
 
@@ -84,6 +85,11 @@ export interface QueuedSend extends OfflineNamespace {
   failure?: OfflineFailure;
   failureMessage?: string;
   nextAttemptAt?: number;
+  /**
+   * The latest attempt got a definite answer from the server (a refusal), so
+   * only the attempts before it have an unknown outcome.
+   */
+  answered?: boolean;
 }
 
 export type OfflineNoticeReason = "access_lost" | "scope_reset" | "expired";
@@ -109,6 +115,11 @@ export interface FlushDeps {
   checkRoom(conversationId: string): Promise<RoomCheck>;
   /** The formats the server negotiated now, or null when not known yet. */
   formats?(): readonly string[] | null;
+  /**
+   * The scope these requests are bound to (their company paths). A flush for
+   * another scope than the active one sends nothing.
+   */
+  scope?: OfflineNamespace;
 }
 
 export interface FlushResult {
@@ -210,8 +221,9 @@ function view(item: QueuedSend, held: boolean, offline: boolean): QueuedView {
     status =
       "Not sent. " +
       (item.failure === "invalid" && item.failureMessage ? item.failureMessage : FAILURE_TEXT[item.failure ?? "invalid"]);
-    if (item.attempts > 1 && (item.failure === "not_allowed" || item.failure === "source_missing"))
-      status += " An earlier attempt may have been delivered.";
+    // Any attempt without a definite answer may have been stored: editing
+    // sends the text again under a new client ID, so say so (T024 M2).
+    if (item.attempts - (item.answered ? 1 : 0) > 0) status += " An earlier attempt may have been delivered.";
   } else if (item.state === "sending") status = "Sending…";
   else if (held) status = "Waiting: an earlier message was not sent.";
   else if (offline) status = "Waiting for a connection. It is sent automatically.";
@@ -342,6 +354,7 @@ function parseRecord(raw: string | null, scope: OfflineNamespace): OfflineRecord
       ...(Number.isSafeInteger(q.memberEpoch) ? { memberEpoch: q.memberEpoch } : {}),
       ...(q.state === "failed" && q.failure ? { failure: q.failure } : {}),
       ...(q.state === "failed" && isString(q.failureMessage) ? { failureMessage: q.failureMessage } : {}),
+      ...(q.state === "failed" && q.answered === true ? { answered: true } : {}),
     });
   }
   return {
@@ -400,7 +413,10 @@ export class OfflineStore {
   private noticeSeq = 0;
   private flushing: Promise<FlushResult> | null = null;
   private again = false;
-  private offlineFlag = false;
+  /** Connectivity the platform reports (browser online/offline events). */
+  private deviceOffline = false;
+  /** Inferred from a request that got no answer; cleared by any answer. */
+  private inferredOffline = false;
   private version = 0;
   private views = new Map<string, { version: number; rows: QueuedView[] }>();
   private noticeView: { version: number; rows: OfflineNotice[] } | null = null;
@@ -435,14 +451,25 @@ export class OfflineStore {
     return !this.dead && !!this.vault && this.policyValue === "device";
   }
 
+  /** No connection: reported by the platform, or seen by a request without an answer. */
   get offline(): boolean {
-    return this.offlineFlag;
+    return this.deviceOffline || this.inferredOffline;
   }
 
-  /** Clients report connectivity they observe (browser events, failed requests). */
+  /**
+   * Clients report connectivity they observe (browser events). Coming back
+   * online also clears what failed requests implied.
+   */
   setOffline(offline: boolean) {
-    if (this.offlineFlag === offline) return;
-    this.offlineFlag = offline;
+    if (this.deviceOffline === offline && (offline || !this.inferredOffline)) return;
+    this.deviceOffline = offline;
+    if (!offline) this.inferredOffline = false;
+    this.changed();
+  }
+
+  private setInferredOffline(offline: boolean) {
+    if (this.inferredOffline === offline) return;
+    this.inferredOffline = offline;
     this.changed();
   }
 
@@ -514,6 +541,9 @@ export class OfflineStore {
   }
 
   private changed() {
+    // Only a waiting send implies the connection is down; with none left
+    // (sent, cancelled, edited) the composer behaves as online again.
+    if (this.inferredOffline && !this.items().some((q) => q.state !== "failed")) this.inferredOffline = false;
     this.version++;
     this.listeners.forEach((l) => l());
   }
@@ -541,7 +571,7 @@ export class OfflineStore {
     let held = false;
     const rows: QueuedView[] = [];
     for (const item of room) {
-      if (item.threadRootId === threadRootId) rows.push(view(item, held && item.state !== "failed", this.offlineFlag));
+      if (item.threadRootId === threadRootId) rows.push(view(item, held && item.state !== "failed", this.offline));
       if (item.state === "failed") held = true;
     }
     this.views.set(k, { version: this.version, rows });
@@ -647,6 +677,7 @@ export class OfflineStore {
     delete item.failure;
     delete item.failureMessage;
     delete item.nextAttemptAt;
+    delete item.answered;
     // A send that expired gets a new window when the user asks again.
     if (this.now() - item.createdAt > OFFLINE_SEND_WINDOW_MS) item.createdAt = this.now();
     this.changed();
@@ -713,13 +744,16 @@ export class OfflineStore {
       this.again = true;
       return this.flushing;
     }
+    // A reset (company switch, logout, denial) ends this run: its requests are
+    // bound to the old scope and must never carry the next scope's items.
+    const gen = this.generation;
     const run = (async () => {
       let result: FlushResult;
       let rounds = 0;
       do {
         this.again = false;
-        result = await this.flushOnce(deps);
-      } while (this.again && !result.offline && !this.dead && ++rounds < 5);
+        result = await this.flushOnce(deps, gen);
+      } while (this.again && !result.offline && gen === this.generation && !this.dead && ++rounds < 5);
       return result;
     })();
     const done = run.finally(() => {
@@ -729,16 +763,18 @@ export class OfflineStore {
     return done;
   }
 
-  private async flushOnce(deps: FlushDeps): Promise<FlushResult> {
+  private async flushOnce(deps: FlushDeps, gen: number): Promise<FlushResult> {
     const result: FlushResult = { delivered: [], failed: [], purged: 0, offline: false };
     const ns = this.active;
-    if (!ns || this.dead) return result;
+    if (!ns || this.dead || gen !== this.generation) return result;
+    if (deps.scope && !sameNs(deps.scope, ns)) return result;
     await this.hydrations.get(nsKey(ns));
-    const gen = this.generation;
     const live = () => gen === this.generation && !this.dead && !!this.active && sameNs(this.active, ns);
-    const offline = () => {
+    // Stops this flush for now. Only a request without any answer means the
+    // connection is down; a 5xx or 429 is retried later without that claim.
+    const offline = (e: unknown) => {
       result.offline = true;
-      this.setOffline(true);
+      if (!(e as { status?: number } | null)?.status) this.setInferredOffline(true);
       return result;
     };
     const rooms = [...new Set(this.items().map((q) => q.conversationId))];
@@ -763,13 +799,13 @@ export class OfflineStore {
       } catch (e) {
         if (!live()) return result;
         const kind = classifySendError(e);
-        if (kind === "transient") return offline();
+        if (kind === "transient") return offline(e);
         if (kind === "session") return result;
         if (kind === "access") check = { access: "gone" };
         else continue;
       }
       if (!live()) return result;
-      this.setOffline(false);
+      this.setInferredOffline(false);
       items = this.items(room);
       if (
         check.access === "gone" ||
@@ -803,6 +839,7 @@ export class OfflineStore {
         item.state = "sending";
         item.attempts++;
         delete item.nextAttemptAt;
+        delete item.answered;
         this.changed();
         // The attempt is on the device before the request leaves it.
         await this.persist();
@@ -822,8 +859,11 @@ export class OfflineStore {
               item.nextAttemptAt = this.now() + Math.min(60_000, 1000 * 2 ** Math.min(item.attempts, 6));
             this.changed();
             await this.persist();
-            return kind === "transient" ? offline() : result;
+            return kind === "transient" ? offline(e) : result;
           }
+          // The server answered this attempt: it was not stored under this ID
+          // now (only earlier attempts can have an unknown outcome).
+          item.answered = true;
           if (kind === "access") {
             // 403/404 can mean the room is gone or only this message's reply
             // source: an authorized read of the room decides (T016 pattern).
@@ -836,7 +876,7 @@ export class OfflineStore {
                 item.state = "queued";
                 this.changed();
                 await this.persist();
-                return offline();
+                return offline(e2);
               }
               again = { access: "gone" };
             }
@@ -853,6 +893,7 @@ export class OfflineStore {
           break;
         }
         if (!live()) return result;
+        this.setInferredOffline(false);
         this.queue = this.queue.filter((q) => q !== item);
         this.settled.add(item.id);
         result.delivered.push(item.id);
@@ -882,6 +923,7 @@ export class OfflineStore {
     this.draftTimes.clear();
     this.flushing = null;
     this.again = false;
+    this.inferredOffline = false;
     if (this.draftTimer !== null) {
       this.clearTimer(this.draftTimer);
       this.draftTimer = null;
@@ -1087,6 +1129,60 @@ export class OfflineStore {
 
 /** The process-wide store both clients use (registered as a scope store). */
 export const offlineStore = new OfflineStore();
+
+/**
+ * T024: reads the tenant's offline storage policy (connect/v2/capabilities)
+ * and applies it with the negotiated formats. Only a definite answer turns
+ * device storage off: a 404 (an older server without the endpoint) or another
+ * final 4xx means memory only. A request without an answer, 408, 425, 429, a
+ * 5xx or a 401 keeps the policy restored with the vault record and is tried
+ * again later, so a server blip at start never wipes restored drafts.
+ * Returns a stop function.
+ */
+export function watchOfflinePolicy(
+  store: OfflineStore,
+  options: {
+    recall(): MessageCapabilities | null;
+    remember(capabilities: MessageCapabilities): void;
+    load(): Promise<unknown>;
+    retryMs?: number;
+    setTimer?: (fn: () => void, ms: number) => unknown;
+    clearTimer?: (handle: unknown) => void;
+  },
+): () => void {
+  const setTimer = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const clearTimer = options.clearTimer ?? ((h: unknown) => clearTimeout(h as ReturnType<typeof setTimeout>));
+  let live = true;
+  let timer: unknown = null;
+  const apply = () => {
+    const known = options.recall();
+    if (!known) return false;
+    store.setPolicy(known.offlineStorage);
+    store.setFormats(["", ...known.messageFormats]);
+    return true;
+  };
+  const fetch = () => {
+    timer = null;
+    options
+      .load()
+      .then((raw) => {
+        if (!live) return;
+        options.remember(parseMessageCapabilities(raw));
+        apply();
+      })
+      .catch((e) => {
+        if (!live) return;
+        const kind = classifySendError(e);
+        if (kind === "transient" || kind === "session") timer = setTimer(fetch, options.retryMs ?? OFFLINE_RETRY_INTERVAL_MS);
+        else store.setPolicy(undefined);
+      });
+  };
+  if (!apply()) fetch();
+  return () => {
+    live = false;
+    if (timer !== null) clearTimer(timer);
+  };
+}
 
 /**
  * Drives flushes: now, on demand (reconnect, foreground, a new item) and on an

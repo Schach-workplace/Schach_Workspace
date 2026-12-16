@@ -9,7 +9,6 @@ import { communicationRequest } from './api';
 import { browserOfflineVault } from './offlineVault';
 import {
   capabilityKey,
-  parseMessageCapabilities,
   recallMessageCapabilities,
   rememberMessageCapabilities,
 } from '../../../shared/communication/messageCapabilities';
@@ -17,6 +16,7 @@ import {
   offlineStore,
   roomCheckFromMeta,
   startOfflineRunner,
+  watchOfflinePolicy,
   type QueuedSend,
 } from '../../../shared/communication/offline';
 
@@ -36,28 +36,14 @@ export function useOfflineQueue(companyId: string, userId: string, enabled: bool
     configureWebOfflineStore();
     const ns = { serverOrigin: webServerOrigin(), companyId, userId };
     const key = capabilityKey(ns);
-    let live = true;
     void offlineStore.attach(ns);
-    const applyCapabilities = () => {
-      const known = recallMessageCapabilities(key);
-      if (!known) return false;
-      offlineStore.setPolicy(known.offlineStorage);
-      offlineStore.setFormats(['', ...known.messageFormats]);
-      return true;
-    };
-    if (!applyCapabilities())
-      communicationRequest<unknown>(companyId, '/connect/v2/capabilities')
-        .then((raw) => {
-          if (!live) return;
-          rememberMessageCapabilities(key, parseMessageCapabilities(raw));
-          applyCapabilities();
-        })
-        .catch((e) => {
-          // An older server (404) has no durable policy: memory only. A
-          // network error leaves the policy restored with the vault record.
-          if (live && (e as { status?: number }).status) offlineStore.setPolicy(undefined);
-        });
+    const stopPolicy = watchOfflinePolicy(offlineStore, {
+      recall: () => recallMessageCapabilities(key),
+      remember: (capabilities) => rememberMessageCapabilities(key, capabilities),
+      load: () => communicationRequest<unknown>(companyId, '/connect/v2/capabilities'),
+    });
     const runner = startOfflineRunner(offlineStore, {
+      scope: ns,
       async checkRoom(conversationId) {
         const meta = await communicationRequest<Parameters<typeof roomCheckFromMeta>[0]>(
           companyId,
@@ -89,7 +75,7 @@ export function useOfflineQueue(companyId: string, userId: string, enabled: bool
     window.addEventListener('offline', offline);
     document.addEventListener('visibilitychange', visible);
     return () => {
-      live = false;
+      stopPolicy();
       runner.stop();
       window.removeEventListener('online', online);
       window.removeEventListener('offline', offline);

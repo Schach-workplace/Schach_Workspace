@@ -11,11 +11,10 @@ import { useEffect } from "react";
 import { client } from "./client";
 import {
   capabilityKey,
-  parseMessageCapabilities,
   recallMessageCapabilities,
   rememberMessageCapabilities,
 } from "../../shared/communication/messageCapabilities";
-import { offlineStore, roomCheckFromMeta, startOfflineRunner } from "../../shared/communication/offline";
+import { offlineStore, roomCheckFromMeta, startOfflineRunner, watchOfflinePolicy } from "../../shared/communication/offline";
 
 let configured: Promise<void> | null = null;
 /**
@@ -39,30 +38,17 @@ export function useOfflineQueue(companyId: string, userId: string, enabled: bool
     const key = capabilityKey(ns);
     let live = true;
     let runner: ReturnType<typeof startOfflineRunner> | null = null;
-    const applyCapabilities = () => {
-      const known = recallMessageCapabilities(key);
-      if (!known) return false;
-      offlineStore.setPolicy(known.offlineStorage);
-      offlineStore.setFormats(["", ...known.messageFormats]);
-      return true;
-    };
+    let stopPolicy: (() => void) | null = null;
     void configureNativeOfflineStore().then(() => {
       if (!live) return;
       void offlineStore.attach(ns);
-      if (!applyCapabilities())
-        client
-          .requestCapabilities<unknown>(companyId)
-          .then((raw) => {
-            if (!live) return;
-            rememberMessageCapabilities(key, parseMessageCapabilities(raw));
-            applyCapabilities();
-          })
-          .catch((e) => {
-            // An older server has no durable policy (memory only); a network
-            // error keeps the policy restored with the vault record.
-            if (live && (e as { status?: number }).status) offlineStore.setPolicy(undefined);
-          });
+      stopPolicy = watchOfflinePolicy(offlineStore, {
+        recall: () => recallMessageCapabilities(key),
+        remember: (capabilities) => rememberMessageCapabilities(key, capabilities),
+        load: () => client.requestCapabilities<unknown>(companyId),
+      });
       runner = startOfflineRunner(offlineStore, {
+        scope: ns,
         async checkRoom(conversationId) {
           const meta = await client.request<Parameters<typeof roomCheckFromMeta>[0]>(path(companyId, conversationId));
           return roomCheckFromMeta(meta, userId, companyViewer);
@@ -76,6 +62,7 @@ export function useOfflineQueue(companyId: string, userId: string, enabled: bool
     });
     return () => {
       live = false;
+      stopPolicy?.();
       runner?.stop();
     };
   }, [companyId, userId, enabled, companyViewer]);

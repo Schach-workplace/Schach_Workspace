@@ -15,12 +15,14 @@ import {
   noticeText,
   roomCheckFromMeta,
   startOfflineRunner,
+  watchOfflinePolicy,
   type FlushDeps,
   type QueuedSend,
   type RoomCheck,
 } from "./offline";
 import { offlineRecordName, sealedVault, type OfflineCipher, type RawOfflineStore } from "./offlineVault";
 import { RICH_TEXT_FORMAT } from "./richText";
+import type { MessageCapabilities } from "./messageCapabilities";
 
 /** Device storage that can stop mid-write (the crash point). */
 export function fakeDeviceStore() {
@@ -88,17 +90,26 @@ export function fakeServer() {
     reject: new Map<string, { status: number; message: string }>(),
     rooms: new Map<string, RoomCheck | "gone">(),
     requests: 0,
+    /** Bodies of every send request, in order. */
+    sent: [] as string[],
+    /** While set, sends wait for it before the server handles them. */
+    gate: null as Promise<void> | null,
+    /** Errors (with status) the room read throws while set. */
+    roomError: null as null | { status?: number },
   };
   const never = new Promise<never>(() => {});
   const deps: FlushDeps = {
     async checkRoom(room) {
       if (control.down) throw Object.assign(new Error("offline"), { status: 0 });
+      if (control.roomError) throw Object.assign(new Error("room read failed"), control.roomError);
       const r = control.rooms.get(room);
       if (r === "gone") throw Object.assign(new Error("not found"), { status: 404 });
       return r ?? { access: "ok", canPost: true };
     },
     async send(item: QueuedSend) {
       control.requests++;
+      control.sent.push(item.payload.body);
+      if (control.gate) await control.gate;
       if (control.down) throw Object.assign(new Error("offline"), { status: 0 });
       if (control.hang === "before") return never;
       const rejected = control.reject.get(item.payload.body);
@@ -438,7 +449,9 @@ export function registerOfflineCases(it: any, expect: any) {
     expect(d.store.rows("room-1")[0]).toMatchObject({ canCancel: true, status: "Queued." });
     s.control.reject.set("retry me", { status: 503, message: "busy" });
     expect((await d.store.flush(s.deps)).offline).toBe(true);
-    expect(d.store.rows("room-1")[0]).toMatchObject({ canCancel: false, status: "Waiting for a connection. It is sent automatically." });
+    // A 5xx is an answer, not a lost connection (T024 M1).
+    expect(d.store.rows("room-1")[0]).toMatchObject({ canCancel: false, status: "Waiting to retry." });
+    expect(d.store.offline).toBe(false);
     s.control.reject.clear();
     d.clock.now += 120_000;
     await d.store.flush(s.deps);
@@ -659,5 +672,180 @@ export function registerOfflineCases(it: any, expect: any) {
     await runner.kick();
     expect(s.messages.map((m) => m.body)).toEqual(["auto", "later"]);
     runner.stop();
+  });
+
+  const settle = async (until: () => boolean = () => false) => {
+    for (let i = 0; i < 50 && !until(); i++) await new Promise((r) => setTimeout(r, 0));
+  };
+
+  it("never sends the next company's queue through a flush that started before a company switch", async () => {
+    drafts.clearAllDrafts();
+    const d = device();
+    const a = fakeServer();
+    const b = fakeServer();
+    await d.store.attach(nsA);
+    await d.store.enqueue(room(nsA), payload("for company A"));
+    let releaseA!: () => void;
+    a.control.gate = new Promise((r) => (releaseA = r));
+    const flushA = d.store.flush(a.deps);
+    await settle(() => a.control.sent.length > 0);
+    expect(a.control.sent).toEqual(["for company A"]);
+    // The user switches company while A's request hangs.
+    d.store.reset("company_switch");
+    await d.store.attach(nsB);
+    await d.store.enqueue(room(nsB), payload("for company B"));
+    let releaseB!: () => void;
+    b.control.gate = new Promise((r) => (releaseB = r));
+    // Two kicks in B (runner start and restore): the second asks for another round.
+    const kicks = [d.store.flush(b.deps), d.store.flush(b.deps)];
+    await settle(() => b.control.sent.length > 0);
+    releaseA();
+    await flushA;
+    await settle();
+    // Nothing of B ever went to A's paths.
+    expect(a.control.sent).toEqual(["for company A"]);
+    releaseB();
+    await Promise.all(kicks);
+    expect(b.messages.map((m) => m.body)).toEqual(["for company B"]);
+    expect(d.store.notices().filter((n) => n.reason === "access_lost")).toEqual([]);
+    // A late kick of the old runner, whose requests are bound to A, sends nothing in B.
+    a.deps.scope = nsA;
+    b.control.gate = null;
+    await d.store.enqueue(room(nsB), payload("B again"));
+    const late = await d.store.flush(a.deps);
+    expect(late.delivered).toEqual([]);
+    expect(a.control.sent).toEqual(["for company A"]);
+    expect(d.store.items().map((q) => q.payload.body)).toEqual(["B again"]);
+    b.deps.scope = nsB;
+    await d.store.flush(b.deps);
+    expect(b.messages.map((m) => m.body)).toEqual(["for company B", "B again"]);
+  });
+
+  const capabilityErrors = [
+    { name: "404 (an older server)", error: { status: 404 }, memory: true },
+    { name: "503", error: { status: 503 }, memory: false },
+    { name: "429", error: { status: 429 }, memory: false },
+    { name: "network error", error: { status: 0 }, memory: false },
+  ];
+  for (const { name, error, memory } of capabilityErrors)
+    it(`${memory ? "turns device storage off" : "keeps restored drafts and sends"} after a capabilities ${name}`, async () => {
+      drafts.clearAllDrafts();
+      const d = device();
+      await d.store.attach(nsA);
+      await typeDraft(d, "Restored draft", room(nsA, "room-2"));
+      await d.store.enqueue(room(nsA), payload("Restored send"));
+      await d.store.idle();
+      d.restart();
+      await d.store.attach(nsA);
+      expect(d.store.items().map((q) => q.payload.body)).toEqual(["Restored send"]);
+      const timers: (() => void)[] = [];
+      let calls = 0;
+      let known: MessageCapabilities | null = null;
+      const stop = watchOfflinePolicy(d.store, {
+        recall: () => known,
+        remember: (c) => {
+          known = c;
+        },
+        load: async () => {
+          calls++;
+          if (calls === 1) throw Object.assign(new Error("capabilities failed"), error);
+          return { messageFormats: [RICH_TEXT_FORMAT], offlineStorage: "device" };
+        },
+        setTimer: (fn) => timers.push(fn),
+        clearTimer: () => {},
+      });
+      await settle(() => calls > 0);
+      await settle();
+      await d.store.idle();
+      if (memory) {
+        expect(d.store.policy).toBe("memory");
+        expect(await d.readable()).toEqual([]);
+        expect(timers).toHaveLength(0);
+      } else {
+        // The policy restored with the record stays; the read is tried again.
+        expect(d.store.policy).toBe("device");
+        const opened = (await d.readable()).join("\n");
+        expect(opened).toContain("Restored send");
+        expect(opened).toContain("Restored draft");
+        expect(timers).toHaveLength(1);
+        timers[0]();
+        await settle(() => known !== null);
+        await d.store.idle();
+        expect(calls).toBe(2);
+        expect(d.store.policy).toBe("device");
+        expect(d.store.items().map((q) => q.payload.body)).toEqual(["Restored send"]);
+        expect(drafts.readDraft(room(nsA, "room-2")).body).toBe("Restored draft");
+      }
+      stop();
+    });
+
+  it("treats only a request without an answer as offline, and forgets it when nothing waits", async () => {
+    drafts.clearAllDrafts();
+    const d = device();
+    const s = fakeServer();
+    await d.store.attach(nsA);
+    // A 5xx is an answer: the item waits for a retry, the composer stays online.
+    await d.store.enqueue(room(nsA), payload("server busy"));
+    s.control.reject.set("server busy", { status: 503, message: "busy" });
+    await d.store.flush(s.deps);
+    expect(d.store.items()[0]).toMatchObject({ state: "queued", attempts: 1 });
+    expect(d.store.offline).toBe(false);
+    s.control.roomError = { status: 502 };
+    d.clock.now += 120_000;
+    await d.store.flush(s.deps);
+    expect(d.store.offline).toBe(false);
+    // No answer at all: offline.
+    s.control.roomError = { status: 0 };
+    await d.store.flush(s.deps);
+    expect(d.store.offline).toBe(true);
+    // The next answered request clears it (and delivers the item).
+    s.control.roomError = null;
+    s.control.reject.clear();
+    await d.store.flush(s.deps);
+    expect(d.store.offline).toBe(false);
+    expect(s.messages.map((m) => m.body)).toEqual(["server busy"]);
+    // Offline again with one waiting item; cancelling it leaves nothing waiting.
+    s.control.down = true;
+    const waiting = await d.store.enqueue(room(nsA), payload("cancel me"));
+    await d.store.flush(s.deps);
+    expect(d.store.offline).toBe(true);
+    expect(d.store.cancel(waiting.id)).toBe(true);
+    expect(d.store.offline).toBe(false);
+    // What the platform reports (browser offline event) is not overridden.
+    d.store.setOffline(true);
+    expect(d.store.offline).toBe(true);
+    d.store.setOffline(false);
+    expect(d.store.offline).toBe(false);
+  });
+
+  it("warns that an earlier attempt may have been delivered whenever an attempt got no answer", async () => {
+    drafts.clearAllDrafts();
+    const d = device();
+    const s = fakeServer();
+    await d.store.attach(nsA);
+    const warning = "An earlier attempt may have been delivered.";
+    // Refused at its only attempt: the server answered, nothing was stored.
+    await d.store.enqueue(room(nsA), payload("refused"));
+    s.control.reject.set("refused", { status: 422, message: "Too long." });
+    await d.store.flush(s.deps);
+    expect(d.store.rows("room-1")[0].status).toBe("Not sent. Too long.");
+    // An unanswered attempt, then a refusal: the first may have been stored,
+    // and Edit would send the text again under a new client ID.
+    await d.store.enqueue(room(nsA, "room-2"), payload("lost then refused"), { attempts: 1 });
+    s.control.reject.set("lost then refused", { status: 422, message: "Too long." });
+    await d.store.flush(s.deps);
+    expect(d.store.rows("room-2")[0].status).toBe(`Not sent. Too long. ${warning}`);
+    // Expired after an unanswered attempt.
+    await d.store.enqueue(room(nsA, "room-3"), payload("expired"), { attempts: 1 });
+    d.clock.now += OFFLINE_SEND_WINDOW_MS + 1;
+    await d.store.flush(s.deps);
+    expect(d.store.rows("room-3")[0]).toMatchObject({ failed: true });
+    expect(d.store.rows("room-3")[0].status).toContain(warning);
+    // The distinction survives a restart.
+    await d.store.idle();
+    d.restart();
+    await d.store.attach(nsA);
+    expect(d.store.rows("room-1")[0].status).not.toContain(warning);
+    expect(d.store.rows("room-2")[0].status).toContain(warning);
   });
 }
