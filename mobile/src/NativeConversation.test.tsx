@@ -62,6 +62,7 @@ vi.mock("./client", () => ({
   NativeApiError: class extends Error {},
   client: {
     endpoint: "https://fixture.test",
+    requestCapabilities: vi.fn(async () => ({ messageFormats: [] })),
     requestThread: vi.fn((path: string) => state.thread(path)),
     requestReceipt: vi.fn(async (path: string, method = "GET", body?: unknown) => {
       state.receiptCalls.push({ path, method, body });

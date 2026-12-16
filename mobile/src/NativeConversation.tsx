@@ -81,6 +81,10 @@ import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
+import RichText from "./RichText";
+import { useMessageFormat } from "./messageFormat";
+import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
+import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ConversationExport from "./ConversationExport";
 import { copy as copyStyle } from "./copy";
 export default function NativeConversation() {
@@ -95,6 +99,7 @@ function displayBody(message: Message) {
 function ConversationContent() {
   const w = useWorkspace();
   const root = `/companies/${w.company}/conversations/${w.selected}`;
+  const messageFormat = useMessageFormat(w.company, w.session?.user.id ?? "");
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
@@ -808,6 +813,14 @@ function ConversationContent() {
   const title = conversation
     ? conversationName(conversation, w.work?.people ?? [])
     : "Checking access…";
+  /** T021.03: a message link opens through the scoped thread read. */
+  function openMessageLink(target: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
+    if (target.companyId && target.companyId !== w.company) {
+      w.setError("This message link belongs to another workspace. Switch workspace to open it.");
+      return;
+    }
+    openOther(target.conversationId, target.messageId);
+  }
   function openOther(id: string, messageId?: string) {
     w.select(id);
     router.replace({
@@ -905,7 +918,7 @@ function ConversationContent() {
             onClose={() => setAssistance(false)}
             choices={messages.filter((m) => !m.removed).flatMap((m) => [
               {
-                label: "Message: " + m.body.slice(0, 100),
+                label: "Message: " + messagePreview(m.body, { format: m.format }),
                 source: {
                   kind: "message" as const,
                   id: m.id,
@@ -1083,7 +1096,11 @@ function ConversationContent() {
                         accessibilityLabel={
                           m.removed
                             ? "Message removed"
-                            : `${own ? "You" : name}: ${body || "Media"}`
+                            : `${own ? "You" : name}: ${
+                                (body === m.body
+                                  ? messagePreview(body, { format: m.format, mentions: messageMentionTargets(m, names) }, 1000)
+                                  : body) || "Media"
+                              }`
                         }
                         accessibilityHint={
                           m.removed ? undefined : "Opens message actions."
@@ -1103,9 +1120,22 @@ function ConversationContent() {
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
                         <Box style={connectStyle.messageRow}>
-                          <Text style={[ui.body, connectStyle.bubbleBody]}>
-                            {body}
-                          </Text>
+                          {m.removed || body !== m.body ? (
+                            <Text style={[ui.body, connectStyle.bubbleBody]}>
+                              {body}
+                            </Text>
+                          ) : (
+                            <Box style={connectStyle.bubbleBody}>
+                              <RichText
+                                body={body}
+                                format={m.format}
+                                mentions={messageMentionTargets(m, names)}
+                                server={client.endpoint}
+                                onMessageLink={openMessageLink}
+                                textStyle={ui.body}
+                              />
+                            </Box>
+                          )}
                           {!m.removed && (
                             <Text accessible={false} style={ui.metadata}>⋯</Text>
                           )}
@@ -1153,6 +1183,7 @@ function ConversationContent() {
               </Text>
             ) : (
               <NativeComposer
+                format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
                 reply={reply}
@@ -1210,7 +1241,7 @@ function ConversationContent() {
             }
             renderItem={({ item: m }) => (
               <Action
-                title={(m.mentionAll ? "@all · " : "") + m.body.slice(0, 100)}
+                title={(m.mentionAll ? "@all · " : "") + messagePreview(m.body, { format: m.format })}
                 onPress={() => {
                   setShowMentions(false);
                   openOther(w.selected, m.id);
@@ -1366,6 +1397,7 @@ function ConversationContent() {
             conversation={conversation}
             members={members}
             message={controls}
+            format={messageFormat}
             onRefresh={history}
             onClose={() => setControls(null)}
           />
@@ -1420,7 +1452,19 @@ function ConversationContent() {
                     <Text style={ui.name}>
                       {own ? "You" : names[m.senderId] ?? "Company member"}
                     </Text>
-                    {!!displayBody(m) && <Text style={ui.body}>{displayBody(m)}</Text>}
+                    {!!displayBody(m) &&
+                      (m.removed || displayBody(m) !== m.body ? (
+                        <Text style={ui.body}>{displayBody(m)}</Text>
+                      ) : (
+                        <RichText
+                          body={m.body}
+                          format={m.format}
+                          mentions={messageMentionTargets(m, names)}
+                          server={client.endpoint}
+                          onMessageLink={openMessageLink}
+                          textStyle={ui.body}
+                        />
+                      ))}
                     {attachments(m, "thread")}
                   </Box>
                 </Box>
@@ -1428,6 +1472,7 @@ function ConversationContent() {
             }}
           />
           <NativeComposer
+            format={messageFormat}
             scope={{ ...draftScope, threadRootId: thread.root.id }}
             disabled={disabled}
             reply={thread.root}
@@ -1460,9 +1505,23 @@ function ConversationContent() {
       )}
       {actions && (
         <Sheet title="Message actions" onClose={() => setActions(null)}>
-          <Text style={ui.quote} numberOfLines={4}>
-            {actions.body}
-          </Text>
+          {/* T021: links inside a bubble are reachable here, outside the bubble button. */}
+          <Box style={ui.quote}>
+            {displayBody(actions) === actions.body ? (
+              <RichText
+                body={actions.body}
+                format={actions.format}
+                mentions={messageMentionTargets(actions, names)}
+                server={client.endpoint}
+                onMessageLink={(target) => {
+                  setActions(null);
+                  openMessageLink(target);
+                }}
+              />
+            ) : (
+              <Text numberOfLines={4}>{displayBody(actions)}</Text>
+            )}
+          </Box>
           <Box style={connectStyle.sheetSection}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Conversation</Text>
             <Action

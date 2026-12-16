@@ -26,6 +26,15 @@ import {
   readMentionQuery,
   suggestedMentions,
 } from "../../shared/communication/mentions";
+import {
+  applyRichFormat,
+  insertAtSelection,
+  messageBodyProblem,
+  messagePreview,
+  sanitizeRichInput,
+  type RichFormat,
+} from "../../shared/communication/richText";
+import { EmojiSheet, FormatBar } from "./RichComposerTools";
 import paperclip from "../assets/tabs/paperclip.png";
 interface Input {
   body: string;
@@ -33,6 +42,7 @@ interface Input {
   replyToId: string;
   mentionIds: string[];
   mentionAll: boolean;
+  format?: string;
 }
 export default function NativeComposer({
   scope: providedScope,
@@ -44,6 +54,7 @@ export default function NativeComposer({
   names,
   canMentionAll,
   onMedia,
+  format,
 }: {
   scope?: DraftScope;
   disabled: boolean;
@@ -54,6 +65,8 @@ export default function NativeComposer({
   names: Record<string, string>;
   canMentionAll: boolean;
   onMedia?: () => void;
+  /** The negotiated rich format (T021); absent against an older server. */
+  format?: string;
 }) {
   const id = useId();
   const scope = providedScope ?? {
@@ -82,18 +95,44 @@ export default function NativeComposer({
   const setDraft = (body: string) => {
     const { start, end } = selection.current;
     const next = body.length - (draft.length - end);
-    setInsertion(undefined);
-    setCaret(
+    const caretAt =
       next >= start && body.startsWith(draft.slice(0, start)) && body.slice(next) === draft.slice(end)
         ? next
-        : body.length,
-    );
+        : body.length;
+    setInsertion(undefined);
+    setCaret(caretAt);
+    // Until the platform reports the new selection, toolbar edits use the caret.
+    selection.current = { start: caretAt, end: caretAt };
     writeDraft(scope, {
       body,
       mentionIds: editedMentions(draft, body, mentions, names),
       mentionAll: editedMentionAll(draft, body, all),
     });
   };
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  /** Replaces the draft after a toolbar edit and places the caret. */
+  function replaceDraft(body: string, caretAt: number) {
+    if (body.length > 20000) return;
+    writeDraft(scope, {
+      body,
+      mentionIds: editedMentions(draft, body, mentions, names),
+      mentionAll: editedMentionAll(draft, body, all),
+    });
+    selection.current = { start: caretAt, end: caretAt };
+    setCaret(caretAt);
+    setInsertion(caretAt);
+  }
+  function applyFormat(kind: RichFormat) {
+    const { start, end } = selection.current;
+    const result = applyRichFormat(draft, start, end, kind);
+    replaceDraft(result.body, result.end);
+  }
+  function insertEmoji(emoji: string) {
+    const { start, end } = selection.current;
+    const result = insertAtSelection(draft, start, end, emoji);
+    replaceDraft(result.body, result.end);
+    setEmojiOpen(false);
+  }
   function chooseMention(name: string, userId?: string) {
     if (!mention) return;
     const added = insertMention(draft, mention, name);
@@ -116,13 +155,21 @@ export default function NativeComposer({
   }, []);
   async function send() {
     if (disabled || readDraft(scope).busy || !draft.trim()) return;
+    // T021: a rich message drops hidden controls and is checked like the server.
+    const body = format ? sanitizeRichInput(draft) : draft;
+    const problem = pending ? "" : messageBodyProblem(body, format ?? "");
+    if (problem) {
+      writeDraft(scope, { error: problem });
+      return;
+    }
     const input = Object.freeze({
       ...(pending ?? {
-        body: draft,
+        body,
         clientMessageId: Crypto.randomUUID(),
         replyToId: reply?.id ?? scope.threadRootId ?? "",
         mentionIds: mentions,
         mentionAll: all,
+        ...(format ? { format } : {}),
       }),
       mentionIds: [...mentions],
     });
@@ -157,7 +204,7 @@ export default function NativeComposer({
       {reply && (
         <Box style={ui.quote}>
           <Text numberOfLines={2} style={ui.subtitle}>
-            Reply to {reply.body}
+            Reply to {messagePreview(reply.body, { format: reply.format })}
           </Text>
           {onClearReply && (
             <Action
@@ -212,6 +259,16 @@ export default function NativeComposer({
           {pending && " Your message is waiting for confirmation."}
         </Text>
       )}
+      {!disabled && (
+        <FormatBar
+          formatting={!!format}
+          disabled={busy || !!pending}
+          emojiOpen={emojiOpen}
+          onFormat={applyFormat}
+          onEmoji={() => setEmojiOpen((open) => !open)}
+        />
+      )}
+      {emojiOpen && !disabled && <EmojiSheet onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
       <Box style={connectStyle.composerRow}>
         {onMedia && (
           <Pressable

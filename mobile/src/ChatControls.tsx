@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Share } from "react-native";
 import { Text, TextInput, Box } from "./GluestackUI";
 import { conversationParticipantNames } from "../../shared/communication/identity";
 import { confirmAction } from "./confirmAction";
@@ -12,6 +13,15 @@ import {
 import { colors } from "./mobileTheme";
 import { connectStyle } from "./ConnectPresentation";
 import MessageInteractions from "./MessageInteractions";
+import { messageEdit } from "../../shared/communication/messageEdit";
+import { messageLink } from "../../shared/communication/messageLink";
+import {
+  applyRichFormat,
+  insertAtSelection,
+  messageBodyProblem,
+  type RichFormat,
+} from "../../shared/communication/richText";
+import { EmojiSheet, FormatBar } from "./RichComposerTools";
 export interface Member {
   displayName?: string;
   userId: string;
@@ -27,7 +37,10 @@ export default function ChatControls({
   message,
   onRefresh,
   onClose,
+  format,
 }: {
+  /** The negotiated rich format (T021); absent against an older server. */
+  format?: string;
   conversation: Conversation;
   members: Member[];
   message: Message | null;
@@ -37,6 +50,30 @@ export default function ChatControls({
   const w = useWorkspace();
   const [edit, setEdit] = useState(message?.body ?? "");
   const [remind, setRemind] = useState("");
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const [editSelection, setEditSelection] = useState<{ start: number; end: number }>();
+  const selection = useRef({ start: edit.length, end: edit.length });
+  function changeEdit(result: { body: string; end: number }) {
+    if (result.body.length > 20000) return;
+    setEdit(result.body);
+    selection.current = { start: result.end, end: result.end };
+    setEditSelection({ start: result.end, end: result.end });
+  }
+  const formatEdit = (kind: RichFormat) =>
+    changeEdit(applyRichFormat(edit, selection.current.start, selection.current.end, kind));
+  const insertEmoji = (emoji: string) => {
+    changeEdit(insertAtSelection(edit, selection.current.start, selection.current.end, emoji));
+    setEmojiOpen(false);
+  };
+  /** T021.03: share through the system sheet (copy is one of its targets). */
+  async function share(text: string) {
+    if (!text) return;
+    try {
+      await Share.share({ message: text });
+    } catch (e) {
+      w.setError((e as Error).message);
+    }
+  }
   const mine = members.find((m) => m.userId === w.session?.user.id);
   const readOnly =
     w.work?.me.role === "viewer" ||
@@ -68,23 +105,39 @@ export default function ChatControls({
           {message.senderId === w.session?.user.id && !readOnly && (
             <>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
+              <FormatBar
+                formatting={!!format}
+                disabled={false}
+                emojiOpen={emojiOpen}
+                onFormat={formatEdit}
+                onEmoji={() => setEmojiOpen((open) => !open)}
+              />
+              {emojiOpen && <EmojiSheet onPick={insertEmoji} onClose={() => setEmojiOpen(false)} />}
               <TextInput
                 placeholderTextColor={colors.secondary}
                 accessibilityLabel="Edit selected message"
                 multiline
                 style={[ui.input, connectStyle.composerInput]}
+                maxLength={20000}
                 value={edit}
+                selection={editSelection}
+                onSelectionChange={({ nativeEvent }) => {
+                  selection.current = nativeEvent.selection;
+                  setEditSelection(undefined);
+                }}
                 onChangeText={setEdit}
               />
               <Button
                 title="Save edited revision"
-                onPress={() =>
-                  void act(
-                    root + "/messages/" + message.id,
-                    { expectedRevision: message.revision, body: edit },
-                    "PATCH",
-                  )
-                }
+                onPress={() => {
+                  const payload = messageEdit(message, edit, format, names);
+                  const problem = messageBodyProblem(payload.body, format ?? message.format ?? "");
+                  if (problem) {
+                    w.setError(problem);
+                    return;
+                  }
+                  void act(root + "/messages/" + message.id, payload, "PATCH");
+                }}
               />
               <Button
                 title="Remove selected message"
@@ -109,6 +162,24 @@ export default function ChatControls({
                 }}
               />
             </>
+          )}
+          {!message.removed && (
+            <Box style={connectStyle.field}>
+              <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Share</Text>
+              <Button title="Share message text" onPress={() => void share(message.body)} />
+              <Button
+                title="Share message link"
+                onPress={() =>
+                  void share(
+                    messageLink(client.endpoint, {
+                      companyId: w.company,
+                      conversationId: conversation.id,
+                      messageId: message.id,
+                    }),
+                  )
+                }
+              />
+            </Box>
           )}
           <MessageInteractions
             root={root}

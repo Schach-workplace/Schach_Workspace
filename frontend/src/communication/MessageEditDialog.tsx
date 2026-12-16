@@ -4,40 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '../components/UI';
-import { editedMentionAll, editedMentions } from '../../../shared/communication/mentions';
-import { messageBodyProblem, sanitizeRichInput } from '../../../shared/communication/richText';
+import { messageEdit, type MessageEdit } from '../../../shared/communication/messageEdit';
+import { messageBodyProblem } from '../../../shared/communication/richText';
 import { EmojiPicker, FormattingToolbar, useRichEditing } from './RichComposerTools';
 import type { Message } from './types';
 
-export interface MessageEdit {
-  expectedRevision: number;
-  body: string;
-  format?: string;
-  mentionIds?: string[];
-  mentionAll?: boolean;
-}
-
-/**
- * The edit payload for a message. With a negotiated format (a server that
- * knows T021) the edit carries the format and the narrowed mentions; against
- * an older server it is exactly the legacy {expectedRevision, body}.
- */
-export function messageEdit(
-  message: Message,
-  body: string,
-  format: string | undefined,
-  names: Record<string, string>,
-): MessageEdit {
-  if (!format) return { expectedRevision: message.revision, body };
-  const clean = sanitizeRichInput(body);
-  return {
-    expectedRevision: message.revision,
-    body: clean,
-    format,
-    mentionIds: editedMentions(message.body, clean, message.mentionIds ?? [], names),
-    ...(message.mentionAll ? { mentionAll: editedMentionAll(message.body, clean, true) } : {}),
-  };
-}
+export { messageEdit, type MessageEdit };
 
 /** Connect 2.0 T021.02: edit a message with the same tools as the composer. */
 export default function MessageEditDialog({
