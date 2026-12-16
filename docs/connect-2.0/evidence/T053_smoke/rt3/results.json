@@ -1,0 +1,231 @@
+{
+  "started": "2026-12-16T20:03:58.57321121Z",
+  "finished": "2026-12-16T20:04:32.717935429Z",
+  "environmentClass": "local-smoke",
+  "tier": "smoke",
+  "targetHost": "c2t053-app:8080",
+  "runId": "e759a29e",
+  "harnessGo": "go1.26.12",
+  "harnessCPUs": 22,
+  "overall": "pass",
+  "scenarios": [
+    {
+      "name": "fanout",
+      "status": "pass",
+      "config": {
+        "burstRate": 12,
+        "burstSeconds": 5,
+        "durationSec": 30,
+        "hotShare": 0.5,
+        "rate": 5,
+        "reconnectPct": 0.1,
+        "retryPct": 0.05,
+        "rooms": 4,
+        "sockets": 30
+      },
+      "durationSec": 34.133819653,
+      "metrics": {
+        "send_commit": {
+          "count": 173,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 13.63,
+          "meanMs": 36.08,
+          "p50Ms": 32.38,
+          "p95Ms": 75.51,
+          "p99Ms": 100.54,
+          "maxMs": 113.49
+        },
+        "send_commit_calibration": {
+          "count": 8,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 28.85,
+          "meanMs": 72.38,
+          "p50Ms": 53.4,
+          "p95Ms": 223.86,
+          "p99Ms": 223.86,
+          "maxMs": 223.86
+        },
+        "send_queue_wait": {
+          "count": 173,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 0.08,
+          "meanMs": 1.56,
+          "p50Ms": 0.88,
+          "p95Ms": 6.32,
+          "p99Ms": 12.53,
+          "maxMs": 12.57
+        },
+        "send_queue_wait_calibration": {
+          "count": 8,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 0.49,
+          "meanMs": 1.15,
+          "p50Ms": 1,
+          "p95Ms": 2.12,
+          "p99Ms": 2.12,
+          "maxMs": 2.12
+        },
+        "send_service": {
+          "count": 173,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 12.85,
+          "meanMs": 34.5,
+          "p50Ms": 30.11,
+          "p95Ms": 67.98,
+          "p99Ms": 97.29,
+          "maxMs": 112.74
+        },
+        "send_service_calibration": {
+          "count": 8,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 26.69,
+          "meanMs": 71.21,
+          "p50Ms": 52.28,
+          "p95Ms": 221.81,
+          "p99Ms": 221.81,
+          "maxMs": 221.81
+        },
+        "visibility": {
+          "count": 5305,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 17.7,
+          "meanMs": 46.91,
+          "p50Ms": 42.17,
+          "p95Ms": 94.9,
+          "p99Ms": 123.5,
+          "maxMs": 156.54
+        },
+        "visibility_calibration": {
+          "count": 125,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 35.31,
+          "meanMs": 103.64,
+          "p50Ms": 59.78,
+          "p95Ms": 238.3,
+          "p99Ms": 238.33,
+          "maxMs": 238.33
+        },
+        "ws_connect": {
+          "count": 30,
+          "errors": 0,
+          "errorRate": 0,
+          "minMs": 59.46,
+          "meanMs": 251.78,
+          "p50Ms": 291.12,
+          "p95Ms": 332.04,
+          "p99Ms": 332.23,
+          "maxMs": 332.23
+        }
+      },
+      "slos": [
+        {
+          "name": "Send commit",
+          "metric": "send_commit",
+          "p95MaxMs": 300,
+          "p99MaxMs": 1000,
+          "maxErrorRate": 0,
+          "source": "04_DELIVERY_AND_GATES.md",
+          "condition": "pilot load: 150 sockets, 10 msg/s, 10 rooms",
+          "measuredP95Ms": 75.51,
+          "measuredP99Ms": 100.54,
+          "measuredErrorRate": 0,
+          "samples": 173,
+          "met": true
+        },
+        {
+          "name": "Online message visibility",
+          "metric": "visibility",
+          "p95MaxMs": 1000,
+          "p99MaxMs": 3000,
+          "maxErrorRate": 0,
+          "source": "04_DELIVERY_AND_GATES.md",
+          "condition": "commit to authorized recipient; here: POST start to hint frame on one clock (render time excluded)",
+          "measuredP95Ms": 94.9,
+          "measuredP99Ms": 123.5,
+          "measuredErrorRate": 0,
+          "samples": 5305,
+          "met": true
+        },
+        {
+          "name": "Harness send queue wait",
+          "metric": "send_queue_wait",
+          "p95MaxMs": 100,
+          "p99MaxMs": 500,
+          "maxErrorRate": 0,
+          "source": "harness validity, not a plan target",
+          "condition": "scheduled send instant to actual send start; above this the harness did not hold the configured open-loop rate",
+          "measuredP95Ms": 6.32,
+          "measuredP99Ms": 12.53,
+          "measuredErrorRate": 0,
+          "samples": 173,
+          "met": true
+        }
+      ],
+      "counters": {
+        "acks_verified_by_rest": 181,
+        "duplicate_hints_received": 0,
+        "events_audited": 181,
+        "harness_heap_mib": 2,
+        "idempotent_retries": 5,
+        "messages_acknowledged": 181,
+        "room_calibrations": 4,
+        "sockets_connected_at_start": 30,
+        "sockets_not_live_at_end": 0,
+        "unverified_acks": 0
+      },
+      "gatewaySamples": [
+        {
+          "at": "2026-12-16T20:03:59Z",
+          "broker": "inprocess",
+          "brokerBestEffortErrors": 0,
+          "brokerBestEffortPublished": 0,
+          "brokerConfigured": false,
+          "brokerConsumed": 0,
+          "brokerErrors": 0,
+          "brokerFallbacks": 0,
+          "brokerLagMaxMs": 0,
+          "brokerLagMs": 0,
+          "brokerPending": 0,
+          "brokerPinned": false,
+          "brokerPublishDropped": 0,
+          "brokerPublished": 0,
+          "brokerRepromotions": 0,
+          "connections": 30,
+          "disabled": false,
+          "dispatchPasses": 654,
+          "draining": false,
+          "ephemeralDropped": 0,
+          "hintsDropped": 0,
+          "hintsQueued": 10884,
+          "overflows": 0,
+          "presenceFrames": 0,
+          "presenceThrottled": 0,
+          "presenceWatched": 0,
+          "queueDepthMax": 7,
+          "queueLimit": 256,
+          "revocations": 0,
+          "slowDisconnects": 0,
+          "subscriptions": 360,
+          "typingAccepted": 0,
+          "typingDenied": 0,
+          "typingQueued": 0,
+          "typingSuppressed": 0,
+          "typingThrottled": 0
+        }
+      ],
+      "notes": [
+        "Open loop: sends are scheduled at the configured rate and every latency is measured from the scheduled instant, so server stalls are not hidden. send_commit includes the queue wait; send_service is the bare POST round trip; send_queue_wait is checked against a harness-validity limit.",
+        "visibility is the scheduled send instant to the hint frame on one machine clock; browser render time is not included.",
+        "Loss audit: every acknowledged send is verified against the REST message list (lost_acked_messages, unverified_acks, duplicate_visible_effects); hints are checked per socket (lost_acknowledged_events). An ack with no hint in 5 s is a suspected loss and fails the run unless REST confirms the message."
+      ]
+    }
+  ]
+}
