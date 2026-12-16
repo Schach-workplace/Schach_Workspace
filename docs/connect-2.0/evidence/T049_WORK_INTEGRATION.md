@@ -143,6 +143,17 @@ Existing tests that guard the rest: `communication_conversion_test.go`, `communi
 | Web `tsc --noEmit` + `vitest run --maxWorkers=2` | tsc clean; 152 files / 1011 tests pass (shared work-link cases + WorkflowTools tab/link tests included) |
 | Mobile `tsc --noEmit` + `vitest run --maxWorkers=2` | tsc clean; 132 files / 1096 tests pass (shared cases + LinkedWork tab test included) |
 
+### Fix round 1 (d751757)
+
+| Suite | Result |
+|---|---|
+| Focused T049 Go tests on PostgreSQL 18 (12 tests, incl. the new record-omission and seam concurrency tests) | pass |
+| `TestRevocationMatrix` (not -short), SQLite, with the `room_tab_remove` column and the new cross-tenant probes | pass (336 s) |
+| `TestRevocationMatrix` (not -short), PostgreSQL 18 | pass (1684 s) |
+| `go vet ./... && go test -short ./...` (SQLite) | vet clean; pass except the known unrelated `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg not in the image; same as before the fix round) |
+| Web `tsc --noEmit` + `vitest run --maxWorkers=2` | tsc clean; 152 files / 1012 tests pass |
+| Mobile `tsc --noEmit` + `vitest run --maxWorkers=2` | tsc clean; 132 files / 1097 tests pass |
+
 ## Pending lab
 
 - QA-049-01 and QA-049-02 on a real web browser and real iOS and Android devices:
