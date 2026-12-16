@@ -1,4 +1,5 @@
 import CalendarExport from "./CalendarExport";
+import MeetingsSection from "./MeetingsSection";
 import DeadlinePicker from "./DeadlinePicker";
 import {
   EmptyState,
@@ -128,6 +129,7 @@ export default function DeadlineAgenda() {
                 onPress={() => setExporting(true)}
               />
             </Surface>
+            <MeetingsSection from={from} to={to} fallbackZone={zone} />
             {agenda.loading && (
               <Text style={ui.subtitle} accessibilityRole="progressbar">
                 Loading current deadlines…

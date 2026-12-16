@@ -219,6 +219,18 @@ export class NativeClient {
       return bytes;
     });
   }
+  /** T036: one meeting's calendar file (text/calendar, at most 1 MiB). */
+  async requestMeetingIcs(company: string, meeting: string) {
+    const path = `/companies/${encodeURIComponent(company)}/meetings/${encodeURIComponent(meeting)}/ics`;
+    return this.send<string>(path, "GET", undefined, false, undefined, async (response) => {
+      const type = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+      if (type !== "text/calendar") throw Error("The server returned an invalid calendar file.");
+      const text = await response.text();
+      if (!text.startsWith("BEGIN:VCALENDAR") || text.length > 1024 * 1024)
+        throw Error("The server returned an invalid calendar file.");
+      return text;
+    });
+  }
   async requestReportQuestion<T>(
     companyId: string,
     endpoint:
