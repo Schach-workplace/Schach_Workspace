@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -9,11 +9,21 @@ import {
   isTrackReference,
   useIsMuted,
   useRemoteParticipants,
+  useMaybeRoomContext,
   useTrackRefContext,
   useTracks,
 } from '@livekit/components-react';
 import { Phone } from 'lucide-react';
 import { Track } from 'livekit-client';
+import {
+  CALL_GONE_CODES,
+  bindCallLifecycleRoom,
+  callReporterForConnection,
+  createCallReporterLifetime,
+  type CallReportBody,
+  type CallReportOptions,
+  type CallReporter,
+} from '../../../shared/communication/callLifecycle';
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
@@ -29,6 +39,9 @@ export interface CallSummary {
   version: number;
   state: string;
   createdBy?: string;
+  /** T028 canonical phase and end reason (absent from older servers). */
+  phase?: string;
+  endReason?: string;
 }
 
 export interface CallConnection {
@@ -36,6 +49,25 @@ export interface CallConnection {
   url: string;
   call: CallSummary;
   canEnd?: boolean;
+  /** T028: this device's answer reservation (absent from older servers). */
+  participant?: { reservationId?: string; state?: string };
+  /** The registered device the token was issued to (set by the client). */
+  deviceId?: string;
+}
+
+/**
+ * Sends one participant report for the call (T028.02/.03). `keepalive`
+ * asks the transport to outlive the page (a leave on tab close).
+ */
+export type CallReport = (callId: string, body: CallReportBody, options?: CallReportOptions) => Promise<unknown>;
+
+const isGone = (e: unknown) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code);
+
+/** Binds the LiveKit room of this call to the shared lifecycle reporter. */
+function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
+  const room = useMaybeRoomContext();
+  useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
+  return null;
 }
 
 function VideoStage() {
@@ -85,6 +117,7 @@ export default function CallRoom({
   onClose,
   onDisconnected,
   endCall,
+  report,
 }: {
   connection: CallConnection;
   name: string;
@@ -92,7 +125,42 @@ export default function CallRoom({
   onClose: () => void;
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
+  report?: CallReport;
 }) {
+  // T028: one reporter per reservation; leaving (any way) is reported once.
+  // The report callback may be a new function on every parent render; the
+  // reporter (and its sequence) lives as long as the connection.
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const canReport = !!report;
+  const reporter = useMemo(
+    () =>
+      callReporterForConnection(
+        connection,
+        canReport ? (id, body, options) => reportRef.current!(id, body, options) : undefined,
+        isGone,
+      ),
+    [connection, canReport],
+  );
+  const lifetime = useRef(createCallReporterLifetime()).current;
+  useEffect(() => {
+    lifetime.mount(reporter);
+    // Deferred in the shared lifetime so a StrictMode remount is not a leave.
+    return () => lifetime.unmount(reporter);
+  }, [lifetime, reporter]);
+  useEffect(() => {
+    if (!reporter) return;
+    // Closing the tab: the leave goes out at once with fetch keepalive, so
+    // it is not lost with the page (the server would otherwise wait for the
+    // reconnect grace or the provider).
+    const gone = () => void reporter.report('left', 'app_closed', { immediate: true });
+    window.addEventListener('pagehide', gone);
+    return () => window.removeEventListener('pagehide', gone);
+  }, [reporter]);
+  const leave = (reason: 'user_left' | 'disconnected') => {
+    void reporter?.report('left', reason);
+    onClose();
+  };
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
@@ -111,10 +179,14 @@ export default function CallRoom({
     setError('');
     try {
       await endCall(connection.call);
+      reporter?.stop();
       onClose();
     } catch (e) {
       // Already ended, missed or declined elsewhere: the goal is met.
-      if (e instanceof ApiError && CALL_GONE.includes(e.status)) onClose();
+      if (e instanceof ApiError && CALL_GONE.includes(e.status)) {
+        reporter?.stop();
+        onClose();
+      }
       else setError((e as Error).message);
     } finally {
       setEnding(false);
@@ -132,7 +204,7 @@ export default function CallRoom({
       open
       title={video ? 'Video call' : 'Audio call'}
       description={name}
-      onClose={onClose}
+      onClose={() => leave('user_left')}
       className="connect-call-screen"
       showClose={false}
     >
@@ -146,12 +218,13 @@ export default function CallRoom({
         className="connect-call-room"
         onConnected={() => setConnected(true)}
         onDisconnected={() => {
-          onClose();
+          leave('disconnected');
           onDisconnected?.();
         }}
         onError={(e) => setError(e.message)}
       >
         <RoomAudioRenderer />
+        {reporter && <LifecycleEvents reporter={reporter} />}
         <RemoteCount onChange={onRemote} />
         {video ? (
           <VideoStage />
@@ -188,7 +261,7 @@ export default function CallRoom({
             variant="secondary"
             size="workspace"
             className="button button-secondary"
-            onClick={onClose}
+            onClick={() => leave('user_left')}
           >
             Leave call
           </Button>

@@ -93,12 +93,41 @@ func (s *Server) liveKitRoomOccupancy(ctx context.Context, room string) (int, er
 		return 0, nil
 	}
 	var listed struct {
-		Participants []json.RawMessage `json:"participants"`
+		Participants []liveKitParticipant `json:"participants"`
 	}
 	if e := json.Unmarshal(data, &listed); e != nil {
 		return 0, errors.New("call provider occupancy unreadable")
 	}
-	return len(listed.Participants), nil
+	return liveKitHumanCount(listed.Participants), nil
+}
+
+// liveKitParticipant is the part of a provider ParticipantInfo occupancy
+// needs. Kind is the protojson enum: a name or a number.
+type liveKitParticipant struct {
+	Identity string `json:"identity"`
+	Kind     any    `json:"kind"`
+}
+
+// liveKitHumanCount counts the people in a room (T028, E015): standard and
+// SIP participants. Egress recorders, ingress and agents are not humans and
+// never keep an empty call alive.
+func liveKitHumanCount(participants []liveKitParticipant) int {
+	n := 0
+	for _, p := range participants {
+		switch kind := p.Kind.(type) {
+		case nil:
+			n++
+		case string:
+			if in(kind, "", "STANDARD", "SIP") {
+				n++
+			}
+		case float64:
+			if kind == 0 || kind == 3 {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // liveKitRoomService calls a server-only Twirp RoomService operation and

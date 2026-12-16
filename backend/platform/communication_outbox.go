@@ -55,7 +55,31 @@ func appendCommunicationEvent(tx *gorm.DB, a *conversationScope, kind, mid strin
 	return appendCommunicationEventWithCall(tx, a, kind, mid, messageSequence, "")
 }
 
+// appendCommunicationEventFor appends a call event whose audience is one
+// person (T028): only that person's devices get the hint, and the event is
+// left out of every other reader's live stream and replay
+// (personalEventFilter). It is used for call_invitation_changed, so an answer
+// or decline on one device stops that person's other devices from ringing
+// without making the whole room resynchronise.
+func appendCommunicationEventFor(tx *gorm.DB, a *conversationScope, kind, callID, userID string) error {
+	return appendCommunicationEventTo(tx, a, kind, "", 0, callID, userID)
+}
+
+// communicationPersonalEventKinds reach only their captured audience.
+var communicationPersonalEventKinds = []string{eventCallInvitationChanged}
+
+// personalEventFilter keeps a person-scoped event out of a room event read
+// unless the reader is in its audience. table is the events table name or
+// alias used by the query.
+func personalEventFilter(table, userID string) (string, []any) {
+	return "(" + table + ".kind NOT IN ? OR EXISTS (SELECT 1 FROM communication_audiences pa WHERE pa.event_id=" + table + ".id AND pa.user_id=?))", []any{communicationPersonalEventKinds, userID}
+}
+
 func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) error {
+	return appendCommunicationEventTo(tx, a, kind, mid, messageSequence, callID, "")
+}
+
+func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID, only string) error {
 	if communicationEventInvalidatesIntelligence(kind) {
 		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, communicationEventPurgesIntelligence(kind)); e != nil {
 			return e
@@ -71,6 +95,11 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	}
 	if e := captureCommunicationAudience(tx, event); e != nil {
 		return e
+	}
+	if only != "" {
+		if e := tx.Where("event_id=? AND user_id<>?", event.ID, only).Delete(&CommunicationAudience{}).Error; e != nil {
+			return e
+		}
 	}
 	if e := tx.Create(&CommunicationOutbox{EventID: event.ID, CompanyID: a.CompanyID, ConversationID: c.ID}).Error; e != nil {
 		return e
@@ -281,6 +310,10 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 				continue
 			}
 			inbox = append(inbox, CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID})
+		}
+		if communicationEventControlOnly(event.Kind) {
+			// T028: call control events are hints, not notifications.
+			inbox = nil
 		}
 		if len(inbox) > 0 {
 			if e := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&inbox, 500).Error; e != nil {

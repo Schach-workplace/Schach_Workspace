@@ -58,6 +58,8 @@ const (
 	jobMissedCalls   = "missed_calls"
 	jobCallOccupancy = "call_occupancy"
 	jobMediaCleanup  = "media_cleanup"
+	// jobParticipantExpiry is the call participant expiry sweeper (T028).
+	jobParticipantExpiry = "participant_expiry"
 )
 
 // CommunicationJobFailure records backoff and dead-letter state for one item
@@ -305,7 +307,7 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 		}
 	}
 	out = append(out, b)
-	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup} {
+	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry} {
 		b = workerBacklog{Queue: job}
 		if e := db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NULL", job).Count(&b.Pending).Error; e != nil {
 			return nil, e
@@ -354,7 +356,7 @@ type deadLetterView struct {
 
 // call_jobs_overdue lists call provider jobs that still retry past the
 // overdue threshold; they are never dead-lettered.
-var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", "call_jobs_overdue", "scheduled_messages", jobMissedCalls, jobCallOccupancy, jobMediaCleanup}
+var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", "call_jobs_overdue", "scheduled_messages", jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry}
 
 // keysetAfter builds "(c1 > ?) OR (c1 = ? AND c2 > ?) ..." for keyset paging.
 func keysetAfter(cols, after []string) (string, []any) {
@@ -490,7 +492,7 @@ func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) e
 			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("done=? AND dead_lettered_at IS NULL AND attempts>=?", false, communicationCallJobOverdueAttempts), callCols, after, limit, callJobView("call_jobs_overdue", true))
 		}},
 	}
-	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup} {
+	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup, jobParticipantExpiry} {
 		sources[job] = source{[]string{"item_id"}, func(after []string) ([]deadLetterView, []string, error) {
 			return pageDeadLetters(db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NOT NULL", job), []string{"item_id"}, after, limit, func(row CommunicationJobFailure) (deadLetterView, []string) {
 				return deadLetterView{Queue: job, ID: row.ItemID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.ItemID}

@@ -260,7 +260,20 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
-  call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
+  call: {
+    id: string;
+    kind: string;
+    version: number;
+    conversationId?: string;
+    createdBy?: string;
+    /** T028 canonical phase and end reason (absent from older servers). */
+    phase?: string;
+    endReason?: string;
+  };
+  /** T028: this device's answer reservation (absent from older servers). */
+  participant?: { reservationId?: string; state?: string };
+  /** The registered device the token was issued to (set by the client). */
+  deviceId?: string;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

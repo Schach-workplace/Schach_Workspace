@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
-import CallRoom, { type CallConnection, type CallSummary } from './CallRoom';
+import CallRoom, { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -86,6 +86,7 @@ export default function Calls({
   readiness,
   onRecheck,
   capabilities,
+  report,
 }: {
   conversation: string;
   name?: string;
@@ -94,6 +95,12 @@ export default function Calls({
   readiness?: CommunicationReadiness | null;
   onRecheck?: () => Promise<CommunicationReadiness | null>;
   capabilities?: BrowserCapabilities;
+  /**
+   * Sends participant reports directly (T028): no room refresh per report,
+   * and keepalive for a leave on tab close. Without it, reports go through
+   * `command`.
+   */
+  report?: CallReport;
 }) {
   const userId = useSignedInUserId();
   const noticeId = useId();
@@ -156,10 +163,13 @@ export default function Calls({
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
+    // The token takes this device's answer reservation (T028); this client
+    // sends lifecycle reports, so the server bounds its connecting state.
     const result = await command<CallConnection>(`/calls/${id}/token`, {
       deviceId,
+      lifecycleReports: true,
     });
-    if (alive.current) setConnection(result);
+    if (alive.current) setConnection({ ...result, deviceId });
   }
   async function joinAdmitted(id: string) {
     if (await admitted()) await join(id);
@@ -200,6 +210,7 @@ export default function Calls({
           onClose={() => leave(connection.call.id)}
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
+          report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
         />
       ) : (
         <>

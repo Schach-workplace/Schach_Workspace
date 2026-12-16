@@ -757,6 +757,40 @@ var matrixSurfaces = []matrixSurface{
 		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)
 		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
 	}},
+	// T028: the canonical call state, the per-user answer reservation and
+	// the participant reports follow exactly the call_join rule.
+	{"call_state", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call, nil, f.actorC)
+		call, _ := b["call"].(map[string]any)
+		return verdict(st == 200 && call != nil && call["id"] == f.call)
+	}},
+	{"call_answer", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/answer", map[string]any{"deviceId": f.device}, f.actorC)
+		p, _ := b["participant"].(map[string]any)
+		return verdict(st == 200 && p != nil && p["reservationId"] != nil && p["reservationId"] != "")
+	}},
+	// The report always names a real reservation: the one the actor's join
+	// in the fixture took before the transition (or the one a later allowed
+	// answer took), so a deny here proves the authorization check, not a
+	// missing reservation. A deny must therefore be an access answer
+	// (401/403/404), never a reservation conflict.
+	{"call_report", func(f *matrixFixture) string {
+		var p CommunicationCallParticipant
+		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e != nil || p.ReservationID == "" {
+			f.t.Errorf("the actor holds no reservation to report on: %v", e)
+			return probeDeny
+		}
+		// Relogin rows register a new device while the reservation still names
+		// the old one: if access wrongly passed, the answer would be a 409.
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": p.ReservationID, "seq": p.ReportSeq + 1, "event": "signaling", "reason": ""}, f.actorC)
+		if st == 200 && b["duplicate"] != true {
+			return probeAllow
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") {
+			f.t.Errorf("call_report denied by %d, not by access: %s", st, w.Body.String())
+		}
+		return probeDeny
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	{"receipts", func(f *matrixFixture) string {
@@ -1194,6 +1228,11 @@ func TestRevocationMatrix(t *testing.T) {
 				// scope that keeps the room discoverable.
 				allowed["upload_status"] = allowed["room_search"]
 				allowed["upload_abort"] = allowed["room_search"]
+				// T028: reading the call, answering and reporting are
+				// allowed exactly when joining is.
+				for _, name := range []string{"call_state", "call_answer", "call_report"} {
+					allowed[name] = allowed["call_join"]
+				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

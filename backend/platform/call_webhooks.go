@@ -54,13 +54,26 @@ func (n *providerInt) UnmarshalJSON(data []byte) error {
 type liveKitWebhookEvent struct {
 	Event string `json:"event"`
 	ID    string `json:"id"`
-	Room  *struct {
+	// CreatedAt is the provider's event time (unix seconds); it orders
+	// participant events of one device (T028).
+	CreatedAt providerInt `json:"createdAt"`
+	Room      *struct {
 		SID             string      `json:"sid"`
 		Name            string      `json:"name"`
 		NumParticipants providerInt `json:"numParticipants"`
 		CreationTime    providerInt `json:"creationTime"`
 		CreationTimeMs  providerInt `json:"creationTimeMs"`
 	} `json:"room"`
+	// Participant names the provider participant of participant_* events;
+	// its identity is the Schach grant identity (user.device.grant).
+	// SID is the provider participant session (a full reconnect with the same
+	// identity is a new session); JoinedAt/JoinedAtMs its join time.
+	Participant *struct {
+		Identity   string      `json:"identity"`
+		SID        string      `json:"sid"`
+		JoinedAt   providerInt `json:"joinedAt"`
+		JoinedAtMs providerInt `json:"joinedAtMs"`
+	} `json:"participant"`
 }
 
 func webhookUnauthorized() error {
@@ -116,7 +129,8 @@ func (s *Server) liveKitWebhook(w http.ResponseWriter, r *http.Request) error {
 	}
 	var event liveKitWebhookEvent
 	if json.Unmarshal(body, &event) != nil || !clean(event.ID, 120) || !clean(event.Event, 60) ||
-		event.Room != nil && (len(event.Room.Name) > 120 || len(event.Room.SID) > 80) {
+		event.Room != nil && (len(event.Room.Name) > 120 || len(event.Room.SID) > 80) ||
+		event.Participant != nil && len(event.Participant.Identity) > 180 {
 		return invalid("Webhook event is malformed.")
 	}
 	sum := sha256.Sum256(body)
@@ -204,8 +218,166 @@ func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (s
 			updates["occupancy_checked_at"] = nil
 		}
 	}
+	if e := applyLiveKitParticipant(tx, conv, &call, event, now); e != nil {
+		return "", "", e
+	}
 	if len(updates) == 0 {
 		return "applied", call.ID, nil
 	}
 	return "applied", call.ID, tx.Model(&call).Updates(updates).Error
+}
+
+// updateParticipantColumns writes bookkeeping columns without touching
+// updated_at (the age of the participant's state).
+func updateParticipantColumns(tx *gorm.DB, p CommunicationCallParticipant, columns map[string]any) error {
+	if len(columns) == 0 {
+		return nil
+	}
+	return tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).UpdateColumns(columns).Error
+}
+
+// applyLiveKitParticipant maps a participant_* event of the current room
+// generation onto the reserved device that owns the grant identity (T028.03).
+// A provider join is signaling only, never media. A provider leave is a
+// reconnect, never an end: the expiry sweeper (after the reconnect grace) and
+// the occupancy reconciliation decide that.
+//
+// Only the device's current transport counts: an event for a grant that is no
+// longer active (superseded by a newer token of the same device, taken over,
+// revoked) or that belongs to another device is ignored, and so is an event
+// older than the last applied provider event of the participant. Duplicates
+// are no-ops because the transitions are idempotent.
+//
+// A full reconnect keeps the grant identity but opens a new provider session
+// (sid), and provider event times have second resolution. So sessions are
+// ordered by their join time, and event times only within one session: an
+// event of an older session is ignored (a join does not signal, a leave does
+// not move), and a newer session's join or leave replaces the current
+// session whatever its event time. When the previous session's leave had
+// moved a media-active device to reconnecting, the newer session's join
+// restores it. A leave of the current session stamped within
+// callProviderClockSkew before the last client report is held back (the
+// client is fresher evidence) but arms the reconnect check. Ignored events
+// record nothing; bookkeeping never touches updated_at.
+func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *CommunicationCall, event liveKitWebhookEvent, now time.Time) error {
+	if event.Participant == nil || event.Participant.Identity == "" || !in(event.Event, "participant_joined", "participant_left", "participant_connection_aborted") {
+		return nil
+	}
+	var grant CommunicationCallGrant
+	if e := tx.First(&grant, "company_id=? AND call_id=? AND identity=? AND active=?", call.CompanyID, call.ID, event.Participant.Identity, true).Error; e == gorm.ErrRecordNotFound {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	var p CommunicationCallParticipant
+	if e := lockCommunicationRow(tx, "UPDATE").First(&p, "call_id=? AND user_id=?", call.ID, grant.UserID).Error; e == gorm.ErrRecordNotFound {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	if p.DeviceID != grant.DeviceID || !in(p.State, liveParticipantStates...) {
+		return nil
+	}
+	at := max(int64(event.CreatedAt), 0)
+	sid := event.Participant.SID
+	if len(sid) > 80 {
+		return nil // not a provider session id: never stored, never fences
+	}
+	joined := int64(event.Participant.JoinedAtMs)
+	if joined <= 0 {
+		joined = int64(event.Participant.JoinedAt) * 1000
+	}
+	joined = max(joined, 0)
+	columns := map[string]any{}
+	switched := false
+	switch {
+	case sid == p.ProviderSID:
+		// The current session (or, while no session id is known, the
+		// session-less stream): ordered by the provider event time.
+		if at < p.ProviderEventAt {
+			return nil
+		}
+	case sid == "" || !newerProviderSession(p, joined, at):
+		// An event without a session id once a session is known, or of an
+		// older session: ignored, and nothing is recorded.
+		return nil
+	default:
+		// A newer session replaces the current one; event times are ordered
+		// within a session only.
+		switched = true
+		p.ProviderSID, p.ProviderJoinedMs, p.ProviderEventAt = sid, joined, 0
+		columns["provider_sid"], columns["provider_joined_ms"] = sid, joined
+	}
+	if event.Event == "participant_joined" {
+		p.ProviderEventAt, columns["provider_event_at"] = at, at
+		if p.ProviderLeftAt != nil {
+			p.ProviderLeftAt, columns["provider_left_at"] = nil, nil
+		}
+		if e := updateParticipantColumns(tx, p, columns); e != nil {
+			return e
+		}
+		if switched && p.State == participantReconnecting && p.Reason == "provider_left" && p.ProviderLeftFrom == participantMediaActive {
+			// The leave of the previous session and this join are one
+			// provider-side session handover of a device whose client had
+			// media and has not reported trouble since: restore it.
+			moved, e := moveParticipant(tx, &p, participantMediaActive, "", "provider_rejoined", "provider", now)
+			if e != nil || !moved {
+				return e
+			}
+			return settleProviderChange(tx, conv, call, now)
+		}
+		_, e := recordSignaling(tx, &p, "", "provider", now)
+		return e
+	}
+	if !switched && p.ClientReportAt != nil {
+		reported := p.ClientReportAt.Unix()
+		if at <= reported && reported-at <= int64(callProviderClockSkew/time.Second) {
+			// The client reported in the same moment (within the clock skew
+			// bound): hold the leave back, but arm the reconnect check, so a
+			// genuine leave still ends the participation after the grace
+			// unless a client report or a provider join follows.
+			if p.ProviderLeftAt == nil {
+				columns["provider_left_at"] = now
+			}
+			return updateParticipantColumns(tx, p, columns)
+		}
+	}
+	p.ProviderEventAt, columns["provider_event_at"] = at, at
+	if e := updateParticipantColumns(tx, p, columns); e != nil {
+		return e
+	}
+	previous := p.ProviderLeftFrom
+	p.ProviderLeftFrom = p.State
+	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)
+	if e != nil || !moved {
+		p.ProviderLeftFrom = previous
+		return e
+	}
+	return settleProviderChange(tx, conv, call, now)
+}
+
+// newerProviderSession orders a provider session against the participant's
+// current one by join time (joinedAtMs, else joinedAt in seconds). Without
+// join times on both sides, or with equal ones, it falls back to the provider
+// event time: a session seen at or after the current session's last event is
+// taken as newer (arrival order within a second).
+func newerProviderSession(p CommunicationCallParticipant, joined, at int64) bool {
+	if p.ProviderSID == "" {
+		return true
+	}
+	if joined > 0 && p.ProviderJoinedMs > 0 && joined != p.ProviderJoinedMs {
+		return joined > p.ProviderJoinedMs
+	}
+	return at >= p.ProviderEventAt
+}
+
+// settleProviderChange settles the call phase after a provider-driven
+// participant change; a provider event never ends the call.
+func settleProviderChange(tx *gorm.DB, conv Conversation, call *CommunicationCall, now time.Time) error {
+	scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
+	kind, e := settleCallPhase(tx, scope, call, false, "provider", now)
+	if e != nil || kind == "" {
+		return e
+	}
+	return appendCommunicationEventWithCall(tx, scope, kind, "", 0, call.ID)
 }

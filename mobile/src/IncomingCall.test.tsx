@@ -3,7 +3,14 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ requests: [] as string[] }));
+const state = vi.hoisted(() => ({
+  requests: [] as string[],
+  bodies: [] as unknown[],
+  respond: undefined as undefined | ((path: string) => unknown),
+  answer: undefined as undefined | ((...args: unknown[]) => unknown),
+  setCall: undefined as undefined | ((value: unknown) => void),
+  setError: undefined as undefined | ((value: unknown) => void),
+}));
 // The company socket (T015) is driven by the test: hints and status changes.
 const realtime = vi.hoisted(() => {
   const hints = new Set<(hint: { kind: string; conversationId: string; eventKind?: string }) => void>();
@@ -46,12 +53,26 @@ const realtime = vi.hoisted(() => {
   return s;
 });
 vi.mock("./realtime", () => ({ acquireRealtime: () => realtime.lease() }));
-vi.mock("react-native", () => ({ Modal: () => null, Vibration: { vibrate: vi.fn(), cancel: vi.fn() } }));
-vi.mock("./GluestackUI", () => ({ Text: () => null, Box: () => null }));
-vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: () => null }));
+const pass = ({ children }: { children?: unknown }) => createElement("div", {}, children as never);
+// Rendered lazily: the factories run before this module's top level.
+vi.mock("react-native", () => ({
+  Modal: (p: never) => pass(p),
+  Vibration: { vibrate: vi.fn(), cancel: vi.fn() },
+}));
+vi.mock("./GluestackUI", () => ({ Text: (p: never) => pass(p), Box: (p: never) => pass(p) }));
+vi.mock("react-native-safe-area-context", () => ({ SafeAreaView: (p: never) => pass(p) }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
-vi.mock("./CallRuntime", () => ({ answerNativeCall: vi.fn(), supportsNativeCalls: () => true }));
-vi.mock("./ConnectPresentation", () => ({ CallIconButton: () => null }));
+vi.mock("./CallRuntime", () => ({
+  answerNativeCall: (...args: unknown[]) => {
+    state.requests.push("native-join");
+    return state.answer?.(...args);
+  },
+  supportsNativeCalls: () => true,
+}));
+vi.mock("./ConnectPresentation", () => ({
+  CallIconButton: ({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) =>
+    createElement("button", { "aria-label": label, onClick: onPress, disabled }),
+}));
 vi.mock("./ConnectUI", () => ({ PersonAvatar: () => null }));
 vi.mock("./mobileTheme", () => ({ colors: {}, space: {}, typeScale: {} }));
 vi.mock("../assets/tabs/phone.png", () => ({ default: 1 }));
@@ -65,14 +86,17 @@ vi.mock("./Workspace", () => ({
     foreground: true,
     device: "device",
     call: null,
-    setCall: vi.fn(),
+    setCall: (value: unknown) => state.setCall?.(value),
+    setError: (value: unknown) => state.setError?.(value),
   }),
 }));
 vi.mock("./client", () => ({
   client: {
     generation: 1,
-    request: vi.fn(async (path: string) => {
+    request: vi.fn(async (path: string, _method?: string, body?: unknown) => {
       state.requests.push(path);
+      state.bodies.push(body);
+      if (state.respond) return state.respond(path);
       return { calls: [] };
     }),
   },
@@ -81,6 +105,7 @@ vi.mock("./client", () => ({
 import IncomingCall from "./IncomingCall";
 
 let root: Root;
+let container: HTMLDivElement;
 const polls = () => state.requests.filter((p) => p.endsWith("/calls/incoming")).length;
 const tick = (ms: number) =>
   act(async () => {
@@ -91,8 +116,14 @@ beforeEach(() => {
   vi.useFakeTimers();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   state.requests = [];
+  state.bodies = [];
+  state.respond = undefined;
+  state.answer = undefined;
+  state.setCall = undefined;
+  state.setError = undefined;
   realtime.reset();
-  root = createRoot(document.createElement("div"));
+  container = document.createElement("div");
+  root = createRoot(container);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -133,4 +164,64 @@ it("releases the company socket when it stops (T015)", async () => {
   await tick(0);
   await act(async () => root.render(createElement("div")));
   expect(realtime.released).toBe(1);
+});
+
+const ringing = (path: string) =>
+  path.endsWith("/calls/incoming")
+    ? { calls: [{ id: "call-1", kind: "audio", callerName: "Alice" }] }
+    : {};
+const press = (label: string) =>
+  act(async () => {
+    (container.querySelector(`[aria-label="${label}"]`) as HTMLButtonElement).click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+it("takes the answer reservation for this device before joining (T028)", async () => {
+  state.respond = ringing;
+  const calls: unknown[] = [];
+  state.setCall = (value) => calls.push(value);
+  state.answer = async () => ({ token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } });
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  const answer = state.requests.indexOf("/companies/company/calls/call-1/answer");
+  expect(answer).toBeGreaterThanOrEqual(0);
+  expect(state.bodies[answer]).toEqual({ deviceId: "device", lifecycleReports: true });
+  expect(state.requests.indexOf("native-join")).toBeGreaterThan(answer);
+  expect(calls).toHaveLength(1);
+});
+
+it("stops ringing when the call was answered on another device (QA-028-01)", async () => {
+  state.respond = (path) => {
+    if (path.endsWith("/answer"))
+      throw Object.assign(new Error("Answered on another device."), { status: 409, code: "answered_elsewhere" });
+    return ringing(path);
+  };
+  const errors: unknown[] = [];
+  state.setError = (value) => errors.push(value);
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).not.toBeNull();
+  await press("Answer voice call");
+  expect(state.requests).not.toContain("native-join");
+  expect(errors).toEqual(["The call from Alice was answered on another device."]);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
+  // A later poll that still lists the call does not ring it again.
+  await tick(3000);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
+});
+
+it("dismisses an invitation that expired before the answer (QA-028-02)", async () => {
+  state.respond = (path) => {
+    if (path.endsWith("/answer"))
+      throw Object.assign(new Error("The call is no longer ringing."), { status: 410, code: "call_expired" });
+    return ringing(path);
+  };
+  const errors: unknown[] = [];
+  state.setError = (value) => errors.push(value);
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  expect(errors).toEqual(["The call from Alice is no longer available."]);
+  expect(container.querySelector('[aria-label="Answer voice call"]')).toBeNull();
 });

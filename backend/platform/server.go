@@ -218,6 +218,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
 		return err
 	}
+	// T028: call participants and their lifecycle history (migration 81).
+	if err := db.AutoMigrate(&CommunicationCallParticipant{}, &CommunicationCallParticipantEvent{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}

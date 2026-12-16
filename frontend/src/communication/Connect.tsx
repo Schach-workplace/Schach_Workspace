@@ -8,6 +8,7 @@ import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select'
 import { Textarea } from '@/components/ui/textarea';
 import IntelligenceLauncher from '../components/IntelligenceLauncher';
 import ChatPicture from './ChatPicture';
+import { communicationRequest } from './api';
 import ChatRecording from './ChatRecording';
 import {
   attachmentTransferLabel,
@@ -1342,6 +1343,13 @@ function ConnectView({
                         name={label(conversation)}
                         revision={chat.callRevision}
                         command={chat.command}
+                        report={(id, body, options) =>
+                          communicationRequest(
+                            workspace.companyId,
+                            `/calls/${encodeURIComponent(id)}/participant`,
+                            { method: 'POST', body, keepalive: options?.keepalive },
+                          )
+                        }
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
                       />
