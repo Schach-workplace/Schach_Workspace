@@ -610,6 +610,10 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 			if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=? AND version=?", o.ID, o.Version).Updates(clear).Error; e != nil {
 				return e
 			}
+			// T037: a cancelled occurrence's guests and links end for good.
+			if e := endOccurrenceGuests(tx, o.ID, "occurrence_cancelled"); e != nil {
+				return e
+			}
 			if e := tx.Model(&ConnectMeeting{}).Where("id=?", current.ID).Updates(map[string]any{"sequence": sequence, "updated_at": now.Format(time.RFC3339Nano)}).Error; e != nil {
 				return e
 			}
@@ -625,6 +629,10 @@ func (s *Server) cancelMeeting(w http.ResponseWriter, r *http.Request) error {
 			}
 			if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state=? AND end_at>?", a.CompanyID, current.ID, meetingScheduled, now).
 				Updates(map[string]any{"state": meetingCancelled, "sequence": sequence, "version": gorm.Expr("version+1"), "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
+				return e
+			}
+			// T037: a cancelled meeting's guests and links end for good.
+			if e := endMeetingGuests(tx, current.ID, "meeting_cancelled"); e != nil {
 				return e
 			}
 			if e := tx.Model(&ConnectMeeting{}).Where("id=? AND version=?", current.ID, current.Version).Updates(map[string]any{"state": meetingCancelled, "version": current.Version + 1, "sequence": sequence, "updated_at": now.Format(time.RFC3339Nano)}).Error; e != nil {

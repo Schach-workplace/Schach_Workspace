@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+// T037 on mobile: members manage guest links and see guests labelled.
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({ request: vi.fn(), share: vi.fn(async () => ({})) }));
+vi.mock("react-native", () => ({ Share: { share: h.share } }));
+vi.mock("./client", () => {
+  class NativeApiError extends Error {
+    constructor(
+      public status: number,
+      public code: string,
+      message: string,
+    ) {
+      super(message);
+    }
+  }
+  return { NativeApiError, client: { request: h.request } };
+});
+vi.mock("./GluestackUI", () => ({
+  Text: ({ children }: any) => createElement("span", {}, children),
+  Box: ({ children, accessibilityLabel }: any) => createElement("div", { "aria-label": accessibilityLabel }, children),
+  TextInput: ({ accessibilityLabel, value, onChangeText }: any) =>
+    createElement("input", { "aria-label": accessibilityLabel, value, onChange: (e: any) => onChangeText(e.target.value) }),
+}));
+vi.mock("./ConnectUI", () => ({
+  ui: {},
+  Sheet: ({ children, title }: any) => createElement("section", { "aria-label": title }, children),
+  Action: ({ title, onPress, disabled }: any) => createElement("button", { onClick: onPress, disabled }, title),
+}));
+vi.mock("./MobileUI", () => ({
+  StatusNotice: ({ children }: any) => createElement("p", { role: "alert" }, children),
+}));
+vi.mock("./copy", () => ({ copy: {} }));
+
+import MeetingGuestsSheet from "./MeetingGuestsSheet";
+
+const INVITE = "cmg_" + "cd".repeat(32);
+const guests = {
+  guests: [
+    { id: "g1", occurrenceId: "o1", displayName: "Sam", guest: true, state: "waiting", version: 1 },
+    { id: "g2", occurrenceId: "o1", displayName: "Ann", guest: true, state: "removed", endReason: "link_revoked", version: 3 },
+  ],
+};
+const link = { id: "l1", occurrenceId: "o1", label: "Supplier", state: "active", maxUses: 1, useCount: 0, expiresAt: "2027-01-01T11:00:00Z", createdAt: "2027-01-01T09:00:00Z" };
+
+let container: HTMLElement;
+let root: ReturnType<typeof createRoot>;
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  h.request.mockReset();
+  h.share.mockClear();
+});
+
+async function flush() {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
+function button(name: string) {
+  return [...container.querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
+}
+
+it("shows guests labelled as guests, read-only for a non-organizer", async () => {
+  h.request.mockImplementation(async (path: string) => {
+    if (path.includes("/guest-links")) throw new Error("not for non-organizers");
+    return guests;
+  });
+  act(() => root.render(createElement(MeetingGuestsSheet, { company: "co", meetingId: "m1", occurrenceId: "o1", title: "Review", canManage: false, onClose: () => {} })));
+  await flush();
+  expect(container.querySelector('[aria-label="Sam, guest, Waiting in the lobby"]')).toBeTruthy();
+  expect(container.querySelector('[aria-label="Ann, guest, Link revoked"]')).toBeTruthy();
+  expect(container.textContent).toContain("Sam · Guest");
+  expect(button("Admit")).toBeUndefined();
+  expect(button("Create and share guest link")).toBeUndefined();
+});
+
+it("lets the organizer admit, create and share a link once, and revoke", async () => {
+  h.request.mockImplementation(async (path: string, method?: string) => {
+    if (method === "POST" && path.endsWith("/guest-links")) return { link, token: INVITE, url: `https://app.example/#/meet?invite=${INVITE}` };
+    if (method === "POST") return { ok: true };
+    if (path.includes("/guest-links")) return { links: [link] };
+    return guests;
+  });
+  act(() => root.render(createElement(MeetingGuestsSheet, { company: "co", meetingId: "m1", occurrenceId: "o1", title: "Review", canManage: true, onClose: () => {} })));
+  await flush();
+  act(() => button("Admit")!.click());
+  await flush();
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/guests/g1/admit", "POST", { expectedVersion: 1 });
+  act(() => button("Create and share guest link")!.click());
+  await flush();
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/guest-links", "POST", { occurrenceId: "o1", maxUses: 1 });
+  expect(h.share).toHaveBeenCalledWith({ message: `https://app.example/#/meet?invite=${INVITE}` });
+  expect(container.textContent).toContain("shown only once");
+  act(() => button("Revoke")!.click());
+  await flush();
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/m1/guest-links/l1/revoke", "POST", {});
+});

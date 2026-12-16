@@ -96,3 +96,36 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 	occurrence.CallID = call.ID
 	return call.ID, nil
 }
+
+// meetingCallForGuest is the ONLY place where a meeting guest (T037) reaches
+// a call: the sibling of startMeetingCall for a principal that is not a
+// member. Everything before it (the guest's credential, its lobby admission,
+// its link, the meeting, the occurrence and the organizer's current right to
+// host calls in the room) is decided by meeting_guests.go; everything after
+// it (the guest's own, separate grant and transport) too.
+//
+// Contract (rewired onto T028 at the batch 3 integration):
+//   - runs inside a guest transaction (grant issue, the guest's lobby view,
+//     every guest transport authorization and the guest revocation job all
+//     call it; none reads a call state anywhere else);
+//   - a guest never starts a call: it returns the occurrence's call only
+//     while guestCallUsable holds for it (T028's meetingCallLive: legacy
+//     state active and a non-terminal lifecycle phase), otherwise
+//     meeting_not_started;
+//   - it never changes the meeting, the occurrence or the call.
+func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (CommunicationCall, error) {
+	var call CommunicationCall
+	if occurrence.CallID == "" {
+		return call, meetingNotStartedError()
+	}
+	e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", occurrence.CompanyID, occurrence.ConversationID, occurrence.CallID).Error
+	if e == gorm.ErrRecordNotFound || (e == nil && !guestCallUsable(call)) {
+		return CommunicationCall{}, meetingNotStartedError()
+	}
+	return call, e
+}
+
+// guestCallUsable decides whether a meeting guest may be given or keep media
+// in a call. It is the one definition (read only by meetingCallForGuest) and
+// is T028's lifecycle rule, the same one a meeting start joins by.
+var guestCallUsable = meetingCallLive

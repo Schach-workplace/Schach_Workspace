@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
@@ -187,8 +186,13 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		grant = CommunicationCallGrant{CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
 		// Provider cleanup addresses an immutable grant identity, so old leased
-		// jobs cannot remove a later authorized rejoin on the same device.
-		grant.Identity = a.UserID + "." + device.ID + "." + grant.ID
+		// jobs cannot remove a later authorized rejoin on the same device. It is
+		// opaque (T037: meeting guests see it), see call_identity.go.
+		grant.Identity = newMemberCallIdentity()
+		name, e := memberCallDisplayName(tx, a.UserID)
+		if e != nil {
+			return e
+		}
 		var older []CommunicationCallGrant
 		if e := tx.Where("call_id=? AND user_id=? AND device_id=? AND active=?", call.ID, a.UserID, device.ID, true).Find(&older).Error; e != nil {
 			return e
@@ -204,10 +208,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
 		}
-		metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
 		// T032: the grant's publishable sources follow the room policy.
 		sources = callPublishSources(call.Kind, a)
-		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
 		}
@@ -235,10 +238,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 	if joining && (claims.Issuer != s.opts.LiveKitAPIKey || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix()) {
 		return denied()
 	}
-	var metadata struct {
-		GrantID string `json:"schachGrant"`
-	}
-	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || metadata.GrantID == "" {
+	if _, _, ok := memberCallGrantRef(claims); !ok {
 		return denied()
 	}
 	// The per-second presence check (fn == nil) only reads: it uses one
@@ -253,8 +253,8 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		}
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var grant CommunicationCallGrant
-		if e := tx.First(&grant, "id=? AND company_id=? AND call_id=? AND active=?", metadata.GrantID, cid, callID, true).Error; e != nil {
+		grant, e := memberCallGrant(tx, claims, cid, callID)
+		if e != nil {
 			return missing()
 		}
 		if grant.Identity != claims.Subject {
