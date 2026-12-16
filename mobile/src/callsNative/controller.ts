@@ -88,6 +88,8 @@ async function applyDecision(ctx: NativeCallContext, action: Pick<NativeCallActi
 }
 
 export interface AnswerContext extends NativeCallContext {
+  /** callState: the answer goes on only while the native call is still being answered. */
+  native: NativeCallContext["native"] & Pick<SchachNativeCallsModule, "callState">;
   /** T029.02 prejoin: runs before the reservation, so a blocked device never takes it. */
   prejoin(kind: string): Promise<PrejoinResult>;
   /** T028 join on this device (connectNativeCall), with the prejoin already run (never again). */
@@ -112,11 +114,24 @@ interface AnswerReply {
  * the call: the join continues only if the reservation is this device's. A
  * join that fails after the reservation releases it (reported as left), so
  * the person is not held as "answered" on a device that never joined.
+ * The native call must still be "answering" before /answer (a stale queued
+ * answer after the native timeout takes nothing) and after it (a call the
+ * native timeout dismissed meanwhile gives the reservation back).
  */
 export async function answerFromNative(ctx: AnswerContext, action: NativeCallAction): Promise<AnswerResult> {
   const { callId, companyId } = action;
   const kind = action.kind === "video" ? "video" : "audio";
   const base = `/companies/${encodeURIComponent(companyId)}/calls/${encodeURIComponent(callId)}`;
+  const nativeState = () => ctx.native.callState(callId).catch(() => "");
+  const late = async (): Promise<AnswerResult> => {
+    nativeCallMirror.delete(callId);
+    await ctx.native.dismissIncoming(callId, "failed").catch(() => {});
+    return { ok: false, reason: "failed", message: "The call was not answered in time." };
+  };
+  const before = await nativeState();
+  // Already joined (the same answer delivered twice): nothing to do.
+  if (before === "active") return { ok: true };
+  if (before !== "answering") return late();
   nativeCallMirror.set({ callId, companyId, state: "answering" });
   const fail = async (reason: NativeDismissReason, message: string): Promise<AnswerResult> => {
     nativeCallMirror.delete(callId);
@@ -148,6 +163,12 @@ export async function answerFromNative(ctx: AnswerContext, action: NativeCallAct
     if (decision.type !== "answered_here") return fail("failed", e instanceof Error ? e.message : "Could not answer the call.");
     const mine = state && state !== "gone" ? state.participants.find((p) => p.userId === ctx.userId) : undefined;
     reservationId = (mine as { reservationId?: string } | undefined)?.reservationId ?? "";
+  }
+  // The native timeout (or a dismissal) ended the call while /answer was in
+  // flight: give the reservation back instead of joining a call nobody sees.
+  if ((await nativeState()) !== "answering") {
+    await releaseReservation(ctx, base, reservationId);
+    return late();
   }
   await ctx.native.markAnswered(callId).catch(() => {});
   try {

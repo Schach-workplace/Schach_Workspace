@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NativeClient, companyNetworkMessage, logoutWaitMs } from "./client";
+import { CALL_REQUEST_TIMEOUT_MS, NativeClient, callRoute, companyNetworkMessage, logoutWaitMs } from "./client";
 const storage = vi.hoisted(() => new Map<string, string>());
 vi.mock("expo-secure-store", () => ({
   getItemAsync: vi.fn(async (k: string) => storage.get(k) ?? null),
@@ -533,5 +533,37 @@ describe("T030 native call requests", () => {
     }));
     await expect(d.requestCall("/companies/co/calls/incoming")).rejects.toThrow("account changed");
     await expect(d.requestCall("/companies/co/conversations/x")).rejects.toThrow("Choose a call path.");
+  });
+  // T030 fix round 2: (method, path) pairs, no dot segments, bounded in time.
+  it("accepts only the call routes with their method and no dot segments", () => {
+    expect(callRoute("GET", "/companies/co/calls/incoming")).toBe(true);
+    expect(callRoute("GET", "/companies/co/calls/call-1")).toBe(true);
+    for (const action of ["answer", "decline", "participant", "token"])
+      expect(callRoute("POST", `/companies/co/calls/call-1/${action}`)).toBe(true);
+    expect(callRoute("POST", "/companies/co/calls/incoming")).toBe(false);
+    expect(callRoute("DELETE", "/companies/co/calls/call-1")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1/answer")).toBe(false);
+    expect(callRoute("POST", "/companies/co/calls/call-1/end")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/..")).toBe(false);
+    expect(callRoute("POST", "/companies/../calls/x/answer")).toBe(false);
+    expect(callRoute("POST", "/companies/co/calls/%2E%2e/token")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/.")).toBe(false);
+    expect(callRoute("GET", "/companies/co/calls/call-1?x=1")).toBe(false);
+  });
+  it("gives up after its timeout with an unknown outcome (status 0), never hanging", async () => {
+    vi.useFakeTimers();
+    try {
+      const c = callClient();
+      vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+      ));
+      const answer = c.requestCall("/companies/co/calls/call-1/answer", "POST", { deviceId: "d" });
+      const outcome = expect(answer).rejects.toMatchObject({ status: 0, code: "timeout" });
+      await vi.advanceTimersByTimeAsync(CALL_REQUEST_TIMEOUT_MS);
+      await outcome;
+      expect(c.onPolicyChange).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

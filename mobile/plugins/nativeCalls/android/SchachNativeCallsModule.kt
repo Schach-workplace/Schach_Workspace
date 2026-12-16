@@ -73,6 +73,9 @@ class SchachNativeCallsModule(private val context: ReactApplicationContext) : Re
     null
   }
 
+  /** The native state of a call ("" when gone): an answer goes on only while it is "answering". */
+  @ReactMethod fun callState(callId: String, promise: Promise) = onMain(promise) { NativeCallStore.get(callId)?.state ?: "" }
+
   @ReactMethod fun markAnswered(callId: String, promise: Promise) = onMain(promise) {
     NativeCallEngine.markAnswered(callId)
     null

@@ -152,4 +152,31 @@ describe("Kotlin templates agree with the JS bridge and the server payload", () 
     const activity = kotlin("SchachIncomingCallActivity.kt");
     expect(activity).toMatch(/NativeCallEngine\.locked\(this@SchachIncomingCallActivity\) -> "Unlock to see who is calling"/);
   });
+
+  it("fix round 2 (N1, N2): queued answers die with their call; audio state is kept per call", () => {
+    const engine = kotlin("NativeCallEngine.kt");
+    const store = kotlin("NativeCallStore.kt");
+    const section = (from: string, to: string) => engine.slice(engine.indexOf(from), engine.indexOf(to));
+    // N1: finishing or quietly removing a call purges its queued answer.
+    expect(store).toMatch(/fun purgePending\(context: Context, callId: String\)/);
+    expect(section("private fun finish(", "private fun scheduleExpiry")).toContain("NativeCallStore.purgePending(context, call.callId)");
+    expect(section("private fun quietRemove(", "private fun scheduleAnswerTimeout")).toContain("NativeCallStore.purgePending(context, call.callId)");
+    // The app reads the native state before and after /answer.
+    expect(kotlin("SchachNativeCallsModule.kt")).toMatch(/fun callState\(callId: String, promise: Promise\) = onMain\(promise\) \{ NativeCallStore\.get\(callId\)\?\.state \?: "" \}/);
+    // N2: the collectors store state for the call at all times, and publish only while it owns audio.
+    const bind = section("private fun bind(", "private fun disconnect(");
+    for (const field of ["state.route = routeName(it)", "state.available = it", "state.muted = it"]) expect(bind).toContain(field);
+    expect(bind).not.toMatch(/if \(audioOwner == callId\) \{ *(currentRoute|available|muted) =/);
+    // Taking ownership publishes what Telecom reported while the call rang.
+    expect(section("fun startActive(", "fun onResume(")).toMatch(/audioOwner = callId\s+emitAudio\(\)/);
+    // A finished call's mute never carries over.
+    expect(section("private fun finish(", "private fun scheduleExpiry")).toContain("audio.remove(call.callId)?.muted = false");
+    // The unlock starts a fresh answer budget.
+    expect(section("private fun awaitUnlock(", "private fun stopAwaitingUnlock(")).toContain("scheduleAnswerTimeout(context, call)");
+    // The placeholder gives way to a call that still needs the service.
+    const service = kotlin("SchachTelecomCallService.kt");
+    const placeholder = service.slice(service.indexOf("private fun stopPlaceholder"), service.indexOf("private fun stopIfIdle"));
+    expect(placeholder).toMatch(/start\(notificationFor\(remaining\), withMicrophone = false\)/);
+    expect(placeholder).toContain("cancel(it.first)");
+  });
 });

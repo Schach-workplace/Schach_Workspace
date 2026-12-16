@@ -63,6 +63,7 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 | 8 | Locked | Answer with the Bluetooth headset button (no unlock) | Ring stops; "Unlock your phone to join the call"; no media and no mic indicator until unlock; unlock within 30 s joins; without unlock the call is dismissed after 30 s (fix round 1, I4/I3) |
 | 9 | Locked | Look at the full-screen call screen | Fixed copy "Unlock to see who is calling", no caller name above the keyguard |
 | 10 | Answered from the notification, then app sent to background before the join | Ongoing notification: "Tap to open Workspace to enable the microphone" if Android refused the microphone service type; opening the app enables it (I5). Record the Android version |
+| 11 | Unlocked, app not running: answer with the headset button, ignore the "connecting" notification for 35 s, then open Workspace | The call is dismissed at 30 s; opening the app takes no reservation ("The call was not answered in time."); Alice's web tab, if it rings, can still answer (fix round 2, N1) |
 
 ### QA-030-02: denial and force-stop (run each separately)
 
@@ -102,6 +103,7 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 | 5 | Plug a wired headset | Route becomes Wired headset; unplug returns to earpiece/speaker as the OS decides |
 | 6 | Mute from the OS (headset button / system UI) | The app's mic shows muted; Alice stops hearing Bob |
 | 6b | Mute in the app, then switch speaker / connect Bluetooth | Stays muted (an OS route event never un-mutes) (I6) |
+| 6c | Bluetooth headset connected while it rings, then answer in the app | The route row shows Bluetooth and the other endpoints at once, without a route change (fix round 2, N2); a second call afterwards starts unmuted |
 | 7 | Another app plays music during the call | Music ducks or pauses (call audio focus); resumes after hang-up |
 | 8 | A cellular call arrives during the Workspace call | OS offers hold/answer; record what happens to the Workspace call (expected: set inactive, media continues or mutes per OS) |
 | 9 | DND on, Workspace not allowed | Call does not ring audibly; notification is silent; missed in history |

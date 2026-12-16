@@ -222,6 +222,19 @@ export function registerScopeResetCases(
     for (const probe of probes) expect(cleared).toContain(probe.name);
   });
 
+  // T030: the native_calls probe reports ringing; arming is checked here.
+  it("disarms the OS call surface on logout only (a denial or a switch keeps it armed)", () => {
+    for (const reason of ["company_switch", "denied"] as const) {
+      seedAll();
+      resetConnectScope(reason);
+      expect([reason, nativeSurface.armed]).toEqual([reason, true]);
+    }
+    seedAll();
+    resetConnectScope("logout");
+    expect(nativeSurface.armed).toBe(false);
+    expect(nativeSurface.ringing).toBe(false);
+  });
+
   for (const reason of ["company_switch", "denied"] as const) {
     it(`clears all company data on ${reason}, keeping only declared survivors`, () => {
       seedAll();

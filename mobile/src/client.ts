@@ -12,6 +12,22 @@ export interface Session {
   user: { id: string; name: string; isPlatformAdmin?: boolean };
   companies: { id: string; name: string }[];
 }
+/** How long one native call request may take before its outcome counts as unknown. */
+export const CALL_REQUEST_TIMEOUT_MS = 15_000;
+
+const CALL_SEGMENT = "[^/?#]+";
+const CALL_ROUTES: readonly [string, RegExp][] = [
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/incoming$`)],
+  ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}$`)],
+  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token)$`)],
+];
+
+/** T030: the (method, path) pairs requestCall accepts; no dot segments. */
+export function callRoute(method: string, path: string) {
+  if (path.split("/").some((segment) => /^(\.|%2e){1,2}$/i.test(segment))) return false;
+  return CALL_ROUTES.some(([m, route]) => m === method && route.test(path));
+}
+
 export class NativeApiError extends Error {
   constructor(
     public status: number,
@@ -208,50 +224,67 @@ export class NativeClient {
     return this.send<T>(path, "GET", undefined, true);
   }
   /**
-   * T030 native call requests (the incoming list, one call's state, answer,
-   * decline, and the release of a reservation whose join failed). A 403 or 404 here means "this call is gone for you", never a
-   * change of company access, so the global scope reset does not run. They
-   * run in their own abort scope: clearGeneration (the app going to the
-   * background, a company switch) does not cancel an answer in flight; only
-   * the caller's signal or a change of account does. A 401 still ends the
-   * session as everywhere else.
+   * T030 native call requests: GET the incoming list or one call's state, and
+   * POST answer, decline, participant (the release of a reservation whose join
+   * failed) or token (the join). Only these (method, path) pairs pass; a "."
+   * or ".." segment (also percent-encoded) never does. A 403 or 404 here means
+   * "this call is gone for you", never a change of company access, so the
+   * global scope reset does not run. They run in their own abort scope:
+   * clearGeneration (the app going to the background, a company switch) does
+   * not cancel one in flight; the caller's signal, the timeout
+   * (CALL_REQUEST_TIMEOUT_MS) or a change of account does. A 401 still ends
+   * the session as everywhere else.
    */
   async requestCall<T>(path: string, method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
-    if (!/^\/companies\/[^/?]+\/calls\/(incoming|[^/?]+(\/(answer|decline|participant))?)$/.test(path))
-      throw Error("Choose a call path.");
+    if (!callRoute(method, path)) throw Error("Choose a call path.");
     const { endpoint, token } = this;
-    let response: Response;
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, CALL_REQUEST_TIMEOUT_MS);
+    const forward = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener("abort", forward);
     try {
-      response = await fetch(endpoint + "/api" + path, {
-        method,
-        signal,
-        headers: {
-          Accept: "application/json",
-          ...(token ? { Authorization: "Bearer " + token } : {}),
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body === undefined ? undefined : JSON.stringify(body),
-      });
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      throw new NativeApiError(0, "network", companyNetworkMessage);
-    }
-    const value = await response.json().catch(() => ({}));
-    if (endpoint !== this.endpoint || token !== this.token)
-      throw new Error("The account changed during the call request.");
-    if (!response.ok) {
-      if (response.status === 401) {
-        this.forgetToken();
-        this.clearGeneration();
-        this.onPolicyChange?.(401);
+      let response: Response;
+      try {
+        response = await fetch(endpoint + "/api" + path, {
+          method,
+          signal: controller.signal,
+          headers: {
+            Accept: "application/json",
+            ...(token ? { Authorization: "Bearer " + token } : {}),
+            ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          },
+          body: body === undefined ? undefined : JSON.stringify(body),
+        });
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A timeout or a lost connection: the outcome is unknown to the caller.
+        throw new NativeApiError(0, timedOut ? "timeout" : "network", companyNetworkMessage);
       }
-      throw new NativeApiError(
-        response.status,
-        value.error?.code ?? "",
-        value.error?.message ?? "The call is no longer available.",
-      );
+      const value = await response.json().catch(() => ({}));
+      if (endpoint !== this.endpoint || token !== this.token)
+        throw new Error("The account changed during the call request.");
+      if (!response.ok) {
+        if (response.status === 401) {
+          this.forgetToken();
+          this.clearGeneration();
+          this.onPolicyChange?.(401);
+        }
+        throw new NativeApiError(
+          response.status,
+          value.error?.code ?? "",
+          value.error?.message ?? "The call is no longer available.",
+        );
+      }
+      return value as T;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", forward);
     }
-    return value as T;
   }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;

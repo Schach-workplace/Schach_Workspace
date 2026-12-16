@@ -49,7 +49,7 @@ server: RunCallPushCancels ─► call_cancel push to every other native device 
 | `platform/call_native_delivery.go` | Payload builder, ring-stop worker `RunCallPushCancels`, its authorization |
 | `platform/push_providers.go` | For a native-call device and a call hint, the FCM message is replaced by the data-only message below. A ring-stop hint is never sent to any other device (`ErrPushExpired`) |
 | `platform/communication_notifications.go` | The push hint carries the call kind (unexported; set from the authorized call) |
-| `platform/communication_runtime.go`, `server.go` | Worker job "call push cancels" (1 s, budgeted); AutoMigrate for SQLite |
+| `platform/communication_runtime.go`, `server.go` | Worker job "call push cancels" (every 2 s, budgeted, keyset cursor so one busy call cannot starve the rest); AutoMigrate for SQLite |
 | `platform/permission_revocation.go`, `communication_devices.go` | The session revocation (sign-out, device and session revocation) already deactivated the session's devices and cleared their `push_token` (unchanged since before T030); it now also clears `call_delivery`. `auth.go` is unchanged (fix round 1, I10) |
 | `platform/call_lifecycle.go`, `communication_calls.go` | `/answer` and `/token` accept the optional `lifecycleReports` flag (T028's fix-round field, identical lines; ignored on this branch) so the native client can send it (merge prep) |
 
@@ -105,10 +105,16 @@ The plugin adds permissions (`MANAGE_OWN_CALLS`, `FOREGROUND_SERVICE_PHONE_CALL`
 | answered on another device | dismissed, "answered elsewhere" |
 | cancelled / declined / missed / ended / 404 / 410 / access lost | dismissed with that reason |
 | Offline | provisional ring continues; retries; ends at `expiresAt` as missed |
+| Answer pressed (notification, call screen, accessory) | **answering**: ring stops, "connecting" notification (phoneCall FGS); an accessory answer on a locked phone waits for the unlock first |
+| No join within 30 s of the answer (a fresh 30 s after an unlock) | dismissed (`failed`): Telecom call, FGS and notification end; its queued answer is purged |
+| The app finds the native call no longer answering before `/answer` | no reservation is taken |
+| Native call dismissed while `/answer` was in flight | the reservation is released (`/participant` `left`/`error`), no join |
 | `/answer` refused (`call_answered_elsewhere`, gone codes) | dismissed with the mapped reason, no media |
-| `/answer` ok | Telecom answer, then join, then `setActive` |
+| `/answer` ok | Telecom answer, then join (**active**: audio routes and mute published), then `setActive` |
 | Call left/ended in the room | Telecom disconnect, FGS stops |
-| Signed out / denied | native reset: all calls disconnected, notifications cancelled, disarmed |
+| Signed out | native reset: all calls disconnected, notifications cancelled, queued actions dropped, disarmed |
+| Denied (session kept) | provisional and ringing calls dismissed (`unavailable`); stays armed; an answering or active call is left to the call room |
+| Company switch | nothing changes (a ringing call of another company keeps ringing; answering switches back) |
 
 Ring stops arrive by three paths, any one is enough: the ring-stop push, T028's realtime (person-scoped `call_invitation_changed` once T028's fix round is merged) observed by the 3 s re-validation while the app process lives, and the local expiry at `expiresAt`.
 
@@ -119,16 +125,16 @@ When Telecom owns the call, the app does not start the legacy `SchachCallService
 ## Sign-out
 
 - Server: sign-out runs the session revocation, which (as before T030) deactivates the session's devices and clears their `push_token`, and now also clears `call_delivery`. No invitation and no ring stop reaches a signed-out device: it is no longer a ring-stop candidate, and a device whose session ended otherwise (expiry, revocation elsewhere) is denied at send time.
-- Client: the `native_calls` scope store resets on logout/denial: native calls end, ringing stops, the native side is disarmed (an invite arriving later is ignored until the next successful registration arms it).
+- Client: on logout the `native_calls` scope store clears the mirror and resets the native side: native calls end, ringing stops, queued actions are dropped and the surface is disarmed (an invite arriving later is ignored until the next successful registration arms it). A denial that keeps the session only stops ringing and stays armed (fix round 1, C1).
 - Push after signing in again: the server has never kept the token across a sign-out (T026 behaviour, unchanged). The app now remembers locally (`mobile/src/callsNative/pushResume.ts`, SecureStore `schach.push.<userId>`, no token) that the person enabled pushes on this phone and, at the next sign-in, registers a fresh token without a prompt if the OS permission is still granted. Push stays opt-in: nothing is resumed for a person who never enabled it.
 
 ## Tests
 
 | Suite | Result |
 |---|---|
-| Go `call_native_delivery_test.go` (8 tests): registration (accepted/invalid/omitted/non-Android), data-only payload with ids only (no names, no content), ring stop answered elsewhere (one row per other device, none for answered here, none for legacy/web), caller cancel, decline and ring timeout, fail closed (logout clears token and capability and the phone gets nothing; a phone whose session ended is denied at send time), room policy (left group gets no invite), migration 85 mirror check and PostgreSQL down/up | see "Runs" below |
+| Go `call_native_delivery_test.go` (9 tests, the ninth is the ring-stop scan starvation test of fix round 1): registration (accepted/invalid/omitted/non-Android), data-only payload with ids only (no names, no content), ring stop answered elsewhere (one row per other device, none for answered here, none for legacy/web), caller cancel, decline and ring timeout, fail closed (logout clears token and capability and the phone gets nothing; a phone whose session ended is denied at send time), room policy (left group gets no invite), migration 85 mirror check and PostgreSQL down/up | see "Runs" below |
 | Revocation matrix: new surface `call_push` (invite only when `push` and `call_join` are allowed for the cell, exactly one ring stop iff invited) | see "Runs" below |
-| Mobile vitest `src/callsNative` (45 tests: mirror and parser 9, controller 11, headless 7, active call 7, plugin 8, push resume 3) | pass |
+| Mobile vitest `src/callsNative` (68 tests after fix round 2: controller 20, active call 11, plugin 11, mirror and parser 10, headless 7, host 5, push resume 3, in-app 1) | pass |
 | Plugin structural tests: manifest entries, Gradle deps, MainApplication package, rendered package line, bridge ↔ Kotlin method parity, push key parity with the Go payload, event and task names, FGS types | pass |
 
 ### Runs
@@ -191,6 +197,35 @@ All Go runs are in Docker (`golang:1.26`, worktree mounted at `/src`, working di
 
 New or changed tests: `TestNativeCallRingStopScanDoesNotStarve`; native kind `video` asserted in the answered-elsewhere test; fail-closed test covers sign-out (`push_token` and `call_delivery` cleared, as the session revocation already did before T030) and an ended session; `client.test.ts` (`requestCall`: 403/404 contextual, 401 global, not aborted by `clearGeneration`); `controller.test.ts` (video answer, prejoin once, unknown answer outcome both ways, reservation release); `NativeCallHost.test.tsx` (switch then answer, concurrent answer queued, company gone); `inApp.test.ts`; `activeCall.test.ts` (I6, I7); `nativeCallMirror.test.ts` (C1); `plugin.test.ts` (I3, I4, I5, I8, I9 structure, Android-only headless task); `Calls.test.tsx` (`lifecycleReports`, no second prejoin).
 
+## Fix round 2
+
+Re-review: C1 and I1–I10 confirmed fixed (I10: the revert of `auth.go` stands). Two Important findings and minors, all fixed. Kotlin is still uncompiled; its changes are covered by structural tests in `plugin.test.ts` and are lab items.
+
+| Item | Change | Test |
+|---|---|---|
+| **N1** a stale queued answer could take the reservation after the native 30 s timeout | Native: `finish` and `quietRemove` purge the call's queued actions (`NativeCallStore.purgePending`), so no later app start answers a dismissed call. New native `callState(callId)`. JS: `answerFromNative` reads it before `/answer` (not "answering": no reservation, "The call was not answered in time."; already "active": nothing to do) and again after `/answer` (or after the unknown-outcome read): if the native call was dismissed meanwhile, the reservation is released (`/participant` `left`/`error`) and nothing joins. The host's `dismissed` handler also drops the call from the cold-start queue | `controller.test.ts` (no reservation when not answering; duplicate answer; release after a dismissal during `/answer`; release on the unknown-outcome path), `NativeCallHost.test.tsx` (queued answer dropped on dismissal), `plugin.test.ts` (purge in `finish`/`quietRemove`, `callState`) |
+| **N2** routes and mute lost for an adopted call | Telecom's endpoint, endpoint list and mute are kept per call from registration on (ringing included); they are published while the call owns audio, and taking ownership in `startActive` publishes them at once. `finish` drops the call's state and resets its mute, so a later call starts unmuted; `reset` clears all | `plugin.test.ts` (collectors store per call, publish only when owner, `emitAudio` on ownership, mute reset) |
+| `/token` through `requestCall` | `connectNativeCall` asks for the join token with `client.requestCall` (contextual 403/404, not aborted by the read generation, own timeout). The native answer passes its own scope (`isCurrent`: same company and person) so the app going to the background does not abort the join; other callers keep the generation check | `Calls.test.tsx` (token via `requestCall`; generation change survived with a scope, refused when the scope changed or without one) |
+| `requestCall` allow-list | (method, path) pairs: `GET incoming`, `GET {id}`, `POST {id}/answer|decline|participant|token`; any `.`/`..` segment, also `%2e`, is refused; each request times out after 15 s (`CALL_REQUEST_TIMEOUT_MS`) as an unknown outcome (status 0), which the answer resolves by reading the call | `client.test.ts` (route pairs, dot segments, timeout) |
+| `stopPlaceholder` | When the started service's call is gone but another call remains, the service shows that call's notification (by state) instead of the placeholder and cancels the placeholder | `plugin.test.ts` |
+| 30 s answer budget | Documented: it covers the cold start, permission dialogs, the reservation and the join. The unlock after an accessory answer starts a fresh 30 s (at most 60 s in total) | `plugin.test.ts`; lab QA-030-02 #7 |
+| Stale evidence | State table (answering, timeout, the two N1 paths, denial vs sign-out vs switch), sign-out bullet (denial keeps the surface armed), ring-stop worker every 2 s, test counts | — |
+| Logout-disarms probe | `scopeReset.cases.ts`: logout disarms the OS call surface; a denial or a switch keeps it armed (web and mobile scope tests) | `scope.test.ts` (both clients) |
+
+Merge note: `connectNativeCall` gained a sixth parameter (`isCurrent`) and its `/token` call moved to `requestCall`; both are in the `Calls.tsx` hotspot listed in fix round 1.
+
+### Fix round 2 runs
+
+Go was not touched in this round (no Go run needed; fix round 1 results above stand).
+
+| Command | Result |
+|---|---|
+| `mobile: npx tsc --noEmit` | clean |
+| `mobile: npx vitest run src/callsNative src/client.test.ts src/Calls.test.tsx src/scope.test.ts src/IncomingCall.test.tsx` | 12 files, 141 tests passed |
+| `mobile: npx vitest run` (full suite) | 136 files, 1167 tests passed |
+| `frontend: npx tsc --noEmit -p .` | clean |
+| `frontend: npx vitest run src/communication` | 56 files, 530 tests passed |
+
 ## Pending lab evidence (T030.04 and all device behaviour)
 
 Not done here, and not claimed: Kotlin compilation and `core-telecom` API/version resolution; FCM delivery in cold/background/locked states on Android 10–15; full-screen intent on the lock screen and Android 14 full-screen-intent permission; keyguard dismissal before answer; real audio both ways with the phone as callee; Telecom endpoint routing with Bluetooth/wired/speaker; OS mute and hang-up from accessories; audio focus with other apps and a cellular call; notification/mic denial and force-stop behaviour; vendor battery restrictions; one-reservation race on two phones. Procedure: [`lab/ANDROID_NATIVE_CALLS.md`](../lab/ANDROID_NATIVE_CALLS.md).
@@ -204,6 +239,7 @@ None yet.
 - The phone rings provisionally (generic title) before the server confirmed the invitation; a stale invite (call answered elsewhere during FCM delay) can ring for the time the re-validation takes. FCM's TTL and the collapse key limit this.
 - Force-stopped apps receive no FCM (Android rule): the call is missed and shows in history.
 - Answering on a locked phone requires unlocking (deliberate: the call screen and app hold company data).
+- An answered call must join within 30 s (a fresh 30 s after an unlock); a very slow cold start or a long permission dialog can run out of it, and the call then ends on this phone without a reservation; the server decides the rest (other devices keep ringing until the invitation expires).
 - A person who enabled pushes on a build older than this one has no local "enabled" mark yet: after their next sign-out and sign-in they tap "Enable private notification hints" once more (as before T030).
 - A denial reset stops a ringing native call even when the denial concerned another company (fail closed); the call still rings on the person's other devices and in the in-app list while the app is open.
 - One native call at a time; a second invitation during an active call stays in the in-app list.

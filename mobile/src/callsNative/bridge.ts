@@ -52,6 +52,8 @@ export interface SchachNativeCallsModule {
   confirmIncoming(callId: string, callerName: string, conversationName: string, kind: string): Promise<boolean>;
   /** Stops ringing for a call that is gone (answered elsewhere, cancelled, ...). */
   dismissIncoming(callId: string, reason: string): Promise<void>;
+  /** The native state of a call ("provisional", "ringing", "answering", "connecting", "active"), "" when gone. */
+  callState(callId: string): Promise<string>;
   /** The server reservation was taken on this device: Telecom answers the call. */
   markAnswered(callId: string): Promise<void>;
   /** Registers (or adopts) the call with Telecom for media; true when Telecom owns audio. */

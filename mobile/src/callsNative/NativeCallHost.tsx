@@ -79,8 +79,13 @@ function Host() {
         deviceId: ws.device,
         // Loaded on demand: Expo Go and startup never evaluate the media modules.
         prejoin: async (kind) => (await import("../callPrejoin")).nativePrejoin(kind),
-        // The prejoin ran before /answer: the join honours it and never runs it again.
-        connect: (company, device, id, kind, check) => answerNativeCall(company, device, id, kind === "video" ? "video" : "audio", check),
+        // The prejoin ran before /answer: the join honours it and never runs it
+        // again. Its scope is this company and person (the app going to the
+        // background does not abort the join; a switch or sign-out does).
+        connect: (company, device, id, kind, check) =>
+          answerNativeCall(company, device, id, kind === "video" ? "video" : "audio", check, () =>
+            latest.current.company === company && latest.current.session?.user.id === userId,
+          ),
         setCall: (connection) => latest.current.setCall(connection as never),
       };
       const result = await answerFromNative(ctx, action);
@@ -97,8 +102,12 @@ function Host() {
   function handle(action: NativeCallAction) {
     if (action.action === "answer") void answer(action);
     else if (action.action === "dismissed") {
+      // A dismissed call (the native answer timeout, a cancel) is never
+      // answered later from a queue; an answer already in flight sees the
+      // native state and gives its reservation back (answerFromNative).
       nativeCallMirror.delete(action.callId);
       waiting.current = waiting.current.filter((a) => a.callId !== action.callId);
+      queued.current = queued.current.filter((a) => a.callId !== action.callId);
     }
     // validate and decline run in the headless task; hangup in the call room.
   }

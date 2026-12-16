@@ -165,6 +165,10 @@ export async function connectNativeCall(
   kind: string,
   // true: the caller already checked (older call sites); or the check itself.
   checked: boolean | PrejoinResult = false,
+  // T030: the native answer's own scope (company and person still current).
+  // Given, a read-generation change (the app backgrounded) does not abort
+  // the join; without it the generation decides, as before.
+  isCurrent?: () => boolean,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -175,11 +179,14 @@ export async function connectNativeCall(
     throw new Error("The account changed during call setup.");
   const generation = client.generation;
   const check = () => {
-    if (generation !== client.generation || token !== client.token)
+    const current = isCurrent ? isCurrent() : generation === client.generation;
+    if (!current || token !== client.token || endpoint !== client.endpoint)
       throw new Error("Company or session changed during call setup.");
   };
   try {
-    const connection = await client.request<CallConnection>(
+    // T030: a call request (contextual 403/404, not cancelled by the read
+    // generation, bounded by its own timeout).
+    const connection = await client.requestCall<CallConnection>(
       `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
     );
     // T030: a check passed in ran before /answer and never runs again after

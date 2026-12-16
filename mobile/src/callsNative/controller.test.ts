@@ -10,8 +10,12 @@ class ApiError extends Error {
 
 function fakeNative() {
   const calls: string[] = [];
+  // The native state answerFromNative reads before and after /answer.
+  const native = { state: "answering" };
   return {
     calls,
+    native,
+    callState: vi.fn(async (_id: string) => native.state),
     confirmIncoming: vi.fn(async (id: string, caller: string, room: string, kind: string) => {
       calls.push(`confirm:${id}:${caller}:${room}:${kind}`);
       return true;
@@ -259,5 +263,68 @@ describe("declineFromNative", () => {
     const native = fakeNative();
     const s = server({ "POST /companies/co_1/calls/call_1/decline": () => { throw new ApiError(410, "call_ended"); } });
     expect(await declineFromNative({ native, request: s.request, userId: "bob", deviceId: "dev_phone" }, { ...action, action: "decline" })).toBe(true);
+  });
+});
+
+// T030 fix round 2 (N1): a late answer after the native timeout never takes
+// the reservation, and a dismissal while /answer is in flight gives it back.
+describe("answerFromNative, fix round 2", () => {
+  it("takes no reservation when the native call is no longer being answered", async () => {
+    const t = answerContext({ "POST /companies/co_1/calls/call_1/answer": () => ({ participant: { reservationId: "rsv_1" } }) });
+    t.native.native.state = "";
+    const result = await answerFromNative(t.ctx, { ...action, action: "answer" });
+    expect(result).toMatchObject({ ok: false, reason: "failed", message: "The call was not answered in time." });
+    expect(t.order).toEqual([]);
+    expect(t.log).toEqual([]);
+    expect(nativeCallMirror.get("call_1")).toBeUndefined();
+  });
+
+  it("does nothing for an answer delivered twice to a call already joined", async () => {
+    const t = answerContext({});
+    t.native.native.state = "active";
+    await expect(answerFromNative(t.ctx, { ...action, action: "answer" })).resolves.toEqual({ ok: true });
+    expect(t.order).toEqual([]);
+  });
+
+  it("releases the reservation when the native timeout dismissed the call during /answer", async () => {
+    const native = { state: "answering" };
+    const t = answerContext({
+      "POST /companies/co_1/calls/call_1/answer": () => {
+        native.state = "";
+        return { participant: { reservationId: "rsv_9" } };
+      },
+      "POST /companies/co_1/calls/call_1/participant": (body) => body,
+    });
+    t.native.callState.mockImplementation(async () => native.state);
+    const result = await answerFromNative(t.ctx, { ...action, action: "answer" });
+    expect(result).toMatchObject({ ok: false, reason: "failed" });
+    expect(t.order).toEqual([
+      "prejoin:video",
+      "POST /companies/co_1/calls/call_1/answer",
+      "POST /companies/co_1/calls/call_1/participant",
+    ]);
+    expect(t.ctx.connect).not.toHaveBeenCalled();
+    expect(t.native.calls).not.toContain("answered:call_1");
+    expect(nativeCallMirror.get("call_1")).toBeUndefined();
+  });
+
+  it("releases the reservation the unknown-outcome path found when the call was dismissed meanwhile", async () => {
+    const native = { state: "answering" };
+    const bodies: unknown[] = [];
+    const t = answerContext({
+      "POST /companies/co_1/calls/call_1/answer": () => {
+        native.state = "";
+        throw new ApiError(0, "timeout");
+      },
+      "GET /companies/co_1/calls/call_1": () => ({
+        call: { id: "call_1", state: "active", phase: "connecting" },
+        participants: [{ userId: "bob", state: "accepted", deviceId: "dev_phone", reservationId: "rsv_7" }],
+      }),
+      "POST /companies/co_1/calls/call_1/participant": (body) => void bodies.push(body),
+    });
+    t.native.callState.mockImplementation(async () => native.state);
+    await expect(answerFromNative(t.ctx, { ...action, action: "answer" })).resolves.toMatchObject({ ok: false });
+    expect(bodies).toEqual([{ deviceId: "dev_phone", reservationId: "rsv_7", seq: 1, event: "left", reason: "error" }]);
+    expect(t.ctx.connect).not.toHaveBeenCalled();
   });
 });

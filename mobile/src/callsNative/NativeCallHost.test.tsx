@@ -10,6 +10,8 @@ const h = vi.hoisted(() => {
     onPending: undefined as undefined | (() => void),
     workspace: {} as Record<string, unknown>,
     answerGate: undefined as undefined | Promise<void>,
+    onAction: undefined as undefined | ((action: unknown) => void),
+    isCurrent: undefined as undefined | (() => boolean),
   };
   return s;
 });
@@ -17,7 +19,8 @@ const h = vi.hoisted(() => {
 vi.mock("../Workspace", () => ({ useWorkspace: () => h.workspace }));
 vi.mock("../CallRuntime", () => ({
   supportsNativeCalls: () => true,
-  answerNativeCall: vi.fn(async (company: string, _device: string, id: string, kind: string, check: unknown) => {
+  answerNativeCall: vi.fn(async (company: string, _device: string, id: string, kind: string, check: unknown, isCurrent?: () => boolean) => {
+    h.isCurrent = isCurrent;
     h.log.push(`connect:${company}:${id}:${kind}:${check ? "checked" : "unchecked"}`);
     return { call: { id } };
   }),
@@ -46,11 +49,15 @@ vi.mock("./bridge", () => {
     dismissIncoming: vi.fn(async (id: string, reason: string) => void h.log.push(`dismiss:${id}:${reason}`)),
     markAnswered: vi.fn(async (id: string) => void h.log.push(`answered:${id}`)),
     confirmIncoming: vi.fn(async () => true),
+    callState: vi.fn(async () => "answering"),
   };
   return {
     nativeCalls: () => module,
     dismissNative: (id: string, reason: string) => void h.log.push(`dismiss:${id}:${reason}`),
-    onNativeCallAction: () => () => {},
+    onNativeCallAction: (listener: (action: unknown) => void) => {
+      h.onAction = listener;
+      return () => {};
+    },
     onNativeCallPending: (listener: () => void) => {
       h.onPending = listener;
       return () => {};
@@ -144,4 +151,31 @@ it("refuses a call of a company the person no longer has", async () => {
   act(() => rerender());
   await flush();
   expect(h.log).toEqual(["dismiss:call_9:unavailable", "error:The call is no longer available."]);
+});
+
+// T030 fix round 2 (N1): a call dismissed natively (the answer timeout) is
+// never answered later from the cold-start queue.
+it("drops a queued answer when its native call is dismissed before the device is ready", async () => {
+  workspace("co_1");
+  h.workspace = { ...h.workspace, device: "" };
+  h.pending = [answer("call_1", "co_1")];
+  act(() => rerender());
+  await flush(4);
+  await act(async () => h.onAction?.({ action: "dismissed", callId: "call_1", companyId: "co_1", reason: "failed" }));
+  h.workspace = { ...h.workspace, device: "dev_phone" };
+  act(() => rerender());
+  await flush();
+  expect(h.log.filter((l) => l.startsWith("POST"))).toEqual([]);
+});
+
+// T030 fix round 2: the join's own scope is this company and person, not the read generation.
+it("joins with a scope that follows the company and the person", async () => {
+  workspace("co_1");
+  h.pending = [answer("call_1", "co_1")];
+  act(() => rerender());
+  await flush();
+  expect(h.isCurrent?.()).toBe(true);
+  h.workspace = { ...h.workspace, company: "co_2" };
+  act(() => rerender());
+  expect(h.isCurrent?.()).toBe(false);
 });

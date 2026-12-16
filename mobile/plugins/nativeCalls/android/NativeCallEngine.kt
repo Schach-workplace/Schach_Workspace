@@ -73,18 +73,31 @@ object NativeCallEngine {
   private val answerTimeouts = HashMap<String, Runnable>()
   private val registrations = HashMap<String, CompletableDeferred<Boolean>>()
 
-  /** An answered call must join within this time (unlock, open, reservation, connect). */
+  /**
+   * An answered call must join within this time: opening the app (a cold
+   * start), permission dialogs, the reservation and the join. Waiting for the
+   * unlock after an accessory answer uses one budget; the unlock starts a
+   * fresh one (so at most twice this in total).
+   */
   const val ANSWER_TIMEOUT_MS = 30_000L
   private const val REGISTER_TIMEOUT_MS = 5_000L
   private var react: WeakReference<ReactApplicationContext>? = null
   private var manager: CallsManager? = null
   private var telecomReady = false
 
-  // Audio state of the call that owns audio (Telecom endpoints).
+  /**
+   * Telecom's audio state of one call (endpoints and mute), kept from its
+   * registration on, ringing included, so a call adopted when it becomes
+   * active already has its routes; published while the call owns audio.
+   */
+  private class CallAudio {
+    @Volatile var route = ""
+    @Volatile var available: List<CallEndpointCompat> = emptyList()
+    @Volatile var muted = false
+  }
+  private val audio = java.util.concurrent.ConcurrentHashMap<String, CallAudio>()
   @Volatile private var audioOwner: String? = null
-  @Volatile private var currentRoute = ""
-  @Volatile private var available: List<CallEndpointCompat> = emptyList()
-  @Volatile private var muted = false
+  private fun ownerAudio(): CallAudio? = audioOwner?.let { audio[it] }
 
   /**
    * Runs on the main thread (Telecom, notifications and this state are only
@@ -227,6 +240,9 @@ object NativeCallEngine {
         stopAwaitingUnlock(context)
         for (call in NativeCallStore.all().filter { it.state == "answering" && it.awaitingUnlock }) {
           call.awaitingUnlock = false
+          // The 30 s budget covers opening the app, the reservation and the
+          // join; waiting for the unlock used the first one: start afresh.
+          scheduleAnswerTimeout(context, call)
           notify(context, connectingNotification(context, call))
           handOver(context, call)
         }
@@ -308,7 +324,10 @@ object NativeCallEngine {
       if (ok && NativeCallStore.get(callId) === call) {
         cancelAnswerTimeout(callId)
         call.state = "active"
+        // Owning audio publishes the routes and mute Telecom reported so far
+        // (an adopted call registered while it rang).
         audioOwner = callId
+        emitAudio()
         SchachTelecomCallService.ongoing(context, callId)
         if (!adopted && !outgoing) commands[callId]?.trySend(TelecomCommand.Answer(kind == "video"))
         done(true)
@@ -338,15 +357,17 @@ object NativeCallEngine {
 
   fun requestRoute(route: String): Boolean {
     val owner = audioOwner ?: return false
-    if (available.none { routeName(it) == route }) return false
+    val state = audio[owner] ?: return false
+    if (state.available.none { routeName(it) == route }) return false
     return commands[owner]?.trySend(TelecomCommand.Route(route))?.isSuccess == true
   }
 
   fun audioState(): WritableMap = Arguments.createMap().apply {
+    val state = ownerAudio()
     putBoolean("owned", audioOwner != null)
-    putString("current", currentRoute)
-    putArray("available", Arguments.createArray().apply { available.map { routeName(it) }.distinct().forEach { pushString(it) } })
-    putBoolean("muted", muted)
+    putString("current", state?.route ?: "")
+    putArray("available", Arguments.createArray().apply { (state?.available ?: emptyList()).map { routeName(it) }.distinct().forEach { pushString(it) } })
+    putBoolean("muted", state?.muted == true)
   }
 
   /** Sign-out or hard denial: end everything, stop ringing, forget, disarm. */
@@ -359,6 +380,7 @@ object NativeCallEngine {
       SchachIncomingCallActivity.close(call.callId)
     }
     registrations.clear()
+    audio.clear()
     stopAwaitingUnlock(context.applicationContext)
     NativeCallStore.clear(context)
     audioOwner = null
@@ -373,6 +395,8 @@ object NativeCallEngine {
     commands[call.callId] = channel
     val registered = CompletableDeferred<Boolean>()
     registrations[call.callId] = registered
+    val state = CallAudio()
+    audio[call.callId] = state
     val attributes = CallAttributesCompat(
       displayName = if (call.callerName.isNotEmpty()) call.callerName else "Workspace",
       address = Uri.parse("workspace:call/" + call.callId),
@@ -405,11 +429,12 @@ object NativeCallEngine {
           onSetInactive = {},
         ) {
           registered.complete(true)
-          bind(this, call.callId, channel)
+          bind(this, call.callId, channel, state)
         }
       } catch (e: Exception) {
         registered.complete(false)
         commands.remove(call.callId)
+        audio.remove(call.callId, state)
         if (audioOwner == call.callId) audioOwner = null
       } finally {
         // Never registered (cancelled before the scope was entered): not owned.
@@ -418,20 +443,24 @@ object NativeCallEngine {
     }
   }
 
-  private fun bind(control: CallControlScope, callId: String, channel: Channel<TelecomCommand>) {
+  private fun bind(control: CallControlScope, callId: String, channel: Channel<TelecomCommand>, state: CallAudio) {
+    // Kept for the call at all times (ringing too); published only while it owns audio.
     control.launch {
       control.currentCallEndpoint.collect {
-        if (audioOwner == callId) { currentRoute = routeName(it); emitAudio() }
+        state.route = routeName(it)
+        if (audioOwner == callId) emitAudio()
       }
     }
     control.launch {
       control.availableEndpoints.collect {
-        if (audioOwner == callId) { available = it; emitAudio() }
+        state.available = it
+        if (audioOwner == callId) emitAudio()
       }
     }
     control.launch {
       control.isMuted.collect {
-        if (audioOwner == callId) { muted = it; emitAudio() }
+        state.muted = it
+        if (audioOwner == callId) emitAudio()
       }
     }
     control.launch {
@@ -439,7 +468,7 @@ object NativeCallEngine {
         when (command) {
           is TelecomCommand.Answer -> control.answer(if (command.video) CallAttributesCompat.CALL_TYPE_VIDEO_CALL else CallAttributesCompat.CALL_TYPE_AUDIO_CALL)
           is TelecomCommand.SetActive -> control.setActive()
-          is TelecomCommand.Route -> available.firstOrNull { routeName(it) == command.route }?.let { control.requestEndpointChange(it) }
+          is TelecomCommand.Route -> state.available.firstOrNull { routeName(it) == command.route }?.let { control.requestEndpointChange(it) }
           is TelecomCommand.Disconnect -> {
             control.disconnect(DisconnectCause(command.code))
             channel.close()
@@ -478,8 +507,11 @@ object NativeCallEngine {
     cancelExpiry(call.callId)
     cancelAnswerTimeout(call.callId)
     registrations.remove(call.callId)
+    audio.remove(call.callId)
     NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
     NativeCallStore.remove(context, call.callId)
+    // A queued answer of this call is never taken later.
+    NativeCallStore.purgePending(context, call.callId)
     if (audioOwner == call.callId) audioOwner = null
     SchachIncomingCallActivity.close(call.callId)
     if (NativeCallStore.all().none { it.awaitingUnlock }) stopAwaitingUnlock(context)
@@ -508,11 +540,14 @@ object NativeCallEngine {
     registrations.remove(call.callId)
     NotificationManagerCompat.from(context).cancel(notificationId(call.callId))
     NativeCallStore.remove(context, call.callId)
+    // A dismissed or timed-out call: its queued answer is never taken later
+    // (a late app start would otherwise take a stale reservation).
+    NativeCallStore.purgePending(context, call.callId)
     if (NativeCallStore.all().none { it.awaitingUnlock }) stopAwaitingUnlock(context)
+    // The call's routes and mute go with it; a later call starts unmuted.
+    audio.remove(call.callId)?.muted = false
     if (audioOwner == call.callId) {
       audioOwner = null
-      available = emptyList()
-      currentRoute = ""
       emitAudio()
     }
     emit(ACTION_EVENT, actionMap("dismissed", call).apply { putString("reason", reason) })

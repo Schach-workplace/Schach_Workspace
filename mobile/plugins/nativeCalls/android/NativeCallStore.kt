@@ -83,6 +83,20 @@ object NativeCallStore {
   }
 
   /**
+   * Forgets every queued action of a call that ended here (dismissed, timed
+   * out, removed): a later app start never answers it from the queue.
+   */
+  @Synchronized fun purgePending(context: Context, callId: String) {
+    val queue = JSONArray(prefs(context).getString(PENDING, "[]") ?: "[]")
+    val keep = JSONArray()
+    for (i in 0 until queue.length()) {
+      val action = queue.optJSONObject(i) ?: continue
+      if (action.optString("callId") != callId) keep.put(action)
+    }
+    if (keep.length() != queue.length()) prefs(context).edit().putString(PENDING, keep.toString()).apply()
+  }
+
+  /**
    * Takes every queued action whose call has not expired. Expired answers are
    * returned separately so their native call is dismissed, never left behind.
    */

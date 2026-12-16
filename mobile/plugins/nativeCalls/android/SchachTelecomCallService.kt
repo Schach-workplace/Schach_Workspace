@@ -99,17 +99,35 @@ class SchachTelecomCallService : Service() {
     }
   }
 
-  /** startForegroundService was called but there is nothing to show: satisfy the contract, then stop. */
+  /**
+   * startForegroundService was called but its call is gone: satisfy the
+   * contract first. Another call that still needs the service then replaces
+   * the placeholder with its own notification; otherwise the service stops.
+   */
   private fun stopPlaceholder() {
+    var placeholder: Pair<Int, Notification>? = null
     if (!foreground) {
       try {
-        val placeholder = NativeCallEngine.placeholderNotification(this)
+        placeholder = NativeCallEngine.placeholderNotification(this)
         ServiceCompat.startForeground(this, placeholder.first, placeholder.second, type(false))
         foreground = true
       } catch (_: Exception) {
       }
     }
-    stopIfIdle()
+    val remaining = NativeCallStore.all().lastOrNull()
+    if (remaining == null) {
+      stopIfIdle()
+      return
+    }
+    start(notificationFor(remaining), withMicrophone = false)
+    placeholder?.let { NotificationManagerCompat.from(this).cancel(it.first) }
+  }
+
+  /** The notification a call shows in its current state. */
+  private fun notificationFor(call: NativeCall): Pair<Int, Notification> = when (call.state) {
+    "active" -> NativeCallEngine.ongoingNotification(this, call, microphoneBlocked = false)
+    "answering", "connecting" -> NativeCallEngine.connectingNotification(this, call)
+    else -> NativeCallEngine.ringingNotification(this, call)
   }
 
   private fun stopIfIdle() {

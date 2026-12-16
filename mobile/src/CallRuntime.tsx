@@ -54,10 +54,11 @@ export async function answerNativeCall(
   kind: CallKind,
   // T030: the prejoin the caller already ran before /answer (never re-run after it).
   checked?: Parameters<NonNullable<NativeCallRuntime["connectNativeCall"]>>[4],
+  isCurrent?: () => boolean,
 ) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind, checked);
+  return connectNativeCall(company, device, id, kind, checked, isCurrent);
 }
 
 export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {
