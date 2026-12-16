@@ -672,7 +672,11 @@ func releaseParticipantForGrant(tx *gorm.DB, grant CommunicationCallGrant, reaso
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// The grant releases only the reservation it was issued for: the same
+	// device and the same room epoch. A fresh reservation taken at a newer
+	// epoch (the person was re-added and joined again) is not released by
+	// revoking the older grant.
+	if p.DeviceID != grant.DeviceID || p.ReservationEpoch != grant.MemberEpoch {
 		return nil
 	}
 	_, e := moveParticipant(tx, &p, participantLeft, "", reason, "server", now)

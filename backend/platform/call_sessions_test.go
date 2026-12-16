@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
 	"schach.local/workspace/backend/migrations"
 )
 
@@ -781,5 +782,46 @@ func TestSessionAbandonedSQLMatchesParticipantPresent(t *testing.T) {
 				t.Fatalf("SQL abandoned=%v, Go not present=%v for %+v", n == 1, want, p)
 			}
 		})
+	}
+}
+
+// Batch 2 integration (epoch fence): revoking an older grant never releases a
+// fresh reservation the same device took at a newer room epoch (the person
+// was re-added and joined again); the grant's own reservation is released.
+func TestRevokingAnOldGrantKeepsAFreshReservation(t *testing.T) {
+	f := newHuddleFixture(t, "group")
+	call, _ := f.mustStart(t, f.aliceC)
+	f.join(t, call, f.aliceC, f.aliceD)
+	f.join(t, call, f.bobC, f.bobD)
+	var grant CommunicationCallGrant
+	if e := f.s.db.First(&grant, "call_id=? AND user_id=? AND active=?", call, f.bob, true).Error; e != nil {
+		t.Fatal(e)
+	}
+	// A fresh reservation on the same device at a newer epoch.
+	if e := f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", call, f.bob).UpdateColumn("reservation_epoch", grant.MemberEpoch+1).Error; e != nil {
+		t.Fatal(e)
+	}
+	release := func() CommunicationCallParticipant {
+		t.Helper()
+		if e := f.s.db.Transaction(func(tx *gorm.DB) error {
+			return releaseParticipantForGrant(tx, grant, "access_revoked", time.Now().UTC())
+		}); e != nil {
+			t.Fatal(e)
+		}
+		var p CommunicationCallParticipant
+		if e := f.s.db.First(&p, "call_id=? AND user_id=?", call, f.bob).Error; e != nil {
+			t.Fatal(e)
+		}
+		return p
+	}
+	if p := release(); p.State != participantMediaActive {
+		t.Fatalf("the old grant released a fresh reservation: %+v", p)
+	}
+	// The grant's own reservation (same device, same epoch) is released.
+	if e := f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", call, f.bob).UpdateColumn("reservation_epoch", grant.MemberEpoch).Error; e != nil {
+		t.Fatal(e)
+	}
+	if p := release(); p.State != participantLeft || p.Reason != "access_revoked" {
+		t.Fatalf("the grant's own reservation was kept: %+v", p)
 	}
 }
