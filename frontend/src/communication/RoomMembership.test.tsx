@@ -68,7 +68,7 @@ describe('RoomMembership', () => {
         conversation={room({ permissions: { leave: true, joined: true } })}
         members={members}
         data={data}
-        command={command}
+        command={command as any}
         companyId="c1"
       />,
     );
@@ -87,7 +87,7 @@ describe('RoomMembership', () => {
         conversation={room({ public: true, historyVisibility: 'from_join', permissions: { join: true, joined: false } })}
         members={[]}
         data={data}
-        command={command}
+        command={command as any}
         companyId="c1"
       />,
     );
@@ -103,7 +103,7 @@ describe('RoomMembership', () => {
         conversation={room({ public: true, permissions: { setHistoryVisibility: true, joined: true } })}
         members={members}
         data={data}
-        command={command}
+        command={command as any}
         companyId="c1"
       />,
     );
@@ -128,7 +128,7 @@ describe('RoomMembership', () => {
         conversation={room({ permissions: { invite: true, joined: true, manage: true } })}
         members={members}
         data={data}
-        command={command}
+        command={command as any}
         companyId="c1"
         origin="https://work.example.test"
       />,
@@ -153,7 +153,7 @@ describe('RoomMembership', () => {
         conversation={room({ public: true, permissions: { ban: true, joined: true } })}
         members={members}
         data={data}
-        command={command}
+        command={command as any}
         companyId="c1"
       />,
     );
@@ -202,7 +202,7 @@ describe('RoomInvitations', () => {
           ? { conversationId: 'r1' }
           : {},
     );
-    render(<RoomInvitations command={command} companyId="c1" userId="bob" onJoined={onJoined} />);
+    render(<RoomInvitations command={command as any} companyId="c1" userId="bob" onJoined={onJoined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation to Board' }));
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith('r1'));
     expect(command).toHaveBeenCalledWith('/connect/v2/room-invitations/rinv_1/accept', {});
@@ -214,7 +214,7 @@ describe('RoomInvitations', () => {
     const command = vi.fn(async (_path: string, _body: unknown, method?: string) =>
       method === 'GET' ? { invitations: [] } : { conversationId: 'r9' },
     );
-    render(<RoomInvitations command={command} companyId="c1" userId="bob" onJoined={onJoined} />);
+    render(<RoomInvitations command={command as any} companyId="c1" userId="bob" onJoined={onJoined} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Accept invitation' }));
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith('r9'));
     expect(command).toHaveBeenCalledWith('/connect/v2/room-invitations/accept', { token: TOKEN });
@@ -224,7 +224,7 @@ describe('RoomInvitations', () => {
   it('ignores a link for another company', async () => {
     window.location.hash = `#connect?company=other&roomInvite=${TOKEN}`;
     const command = vi.fn(async () => ({ invitations: [] }));
-    render(<RoomInvitations command={command} companyId="c1" userId="bob" onJoined={vi.fn()} />);
+    render(<RoomInvitations command={command as any} companyId="c1" userId="bob" onJoined={vi.fn()} />);
     await waitFor(() => expect(command).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'Accept invitation' })).toBeNull();
   });
