@@ -68,6 +68,8 @@ export interface SchachNativeCallsModule {
 
 export const NATIVE_CALL_ACTION_EVENT = "SchachNativeCallAction";
 export const NATIVE_CALL_AUDIO_EVENT = "SchachNativeCallAudio";
+/** Actions were queued (an answer): take them with takePendingNativeActions. */
+export const NATIVE_CALL_PENDING_EVENT = "SchachNativeCallPending";
 
 /** The native module on Android builds that include it, else undefined. */
 export function nativeCalls(): SchachNativeCallsModule | undefined {
@@ -88,6 +90,12 @@ export function onNativeCallAction(listener: (action: NativeCallAction) => void)
     const action = parseNativeCallAction(raw);
     if (action) listener(action);
   });
+  return () => subscription?.remove();
+}
+
+/** One drain path for queued actions, so an answer is never handled twice. */
+export function onNativeCallPending(listener: () => void): () => void {
+  const subscription = events()?.addListener(NATIVE_CALL_PENDING_EVENT, () => listener());
   return () => subscription?.remove();
 }
 

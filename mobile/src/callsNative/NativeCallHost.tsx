@@ -8,7 +8,7 @@ import { nativePrejoin } from "../callPrejoin";
 import { answerNativeCall, supportsNativeCalls } from "../CallRuntime";
 import { useWorkspace } from "../Workspace";
 import { nativeCallMirror } from "../../../shared/communication/nativeCallMirror";
-import { nativeCalls, onNativeCallAction, takePendingNativeActions, type NativeCallAction } from "./bridge";
+import { nativeCalls, onNativeCallAction, onNativeCallPending, takePendingNativeActions, type NativeCallAction } from "./bridge";
 import { answerFromNative, validateNativeCall, type AnswerContext } from "./controller";
 
 /** How often natively ringing calls are re-checked while the app runs. */
@@ -57,6 +57,8 @@ function Host() {
     }
   }
 
+  // Answers arrive only through the native queue (one drain path); the
+  // event stream carries dismissals and hang-ups.
   function handle(action: NativeCallAction) {
     if (action.action === "answer") void answer(action);
     else if (action.action === "dismissed") nativeCallMirror.delete(action.callId);
@@ -64,9 +66,14 @@ function Host() {
   }
 
   useEffect(() => {
-    const stop = onNativeCallAction(handle);
-    void takePendingNativeActions().then((actions) => actions.forEach(handle));
-    return stop;
+    const drain = () => void takePendingNativeActions().then((actions) => actions.forEach(handle));
+    const stopActions = onNativeCallAction(handle);
+    const stopPending = onNativeCallPending(drain);
+    drain();
+    return () => {
+      stopActions();
+      stopPending();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

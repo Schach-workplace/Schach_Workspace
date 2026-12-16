@@ -125,6 +125,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-asset",
     "expo-image",
     "./plugins/withCallService",
+    // T030: Android native call delivery (Telecom, FCM data messages).
+    "./plugins/withNativeCalls",
     "@react-native-community/datetimepicker",
     [
       "expo-image-picker",
