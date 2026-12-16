@@ -13,6 +13,12 @@ const s = vi.hoisted(() => ({
 }));
 vi.mock('../store', () => ({ useWorkspace: () => s.w }));
 vi.mock('../components/PlanningView', () => ({ default: () => null }));
+// T036: these cases count task-range requests; meetings in the calendar are
+// covered by CalendarMeetings.test.tsx.
+vi.mock('../communication/MeetingScheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../communication/MeetingScheduler')>()),
+  useMeetingCalendar: () => ({ calendar: null, error: '', reload: async () => {} }),
+}));
 const tasks = Array.from({ length: 109 }, (_, i) => ({
   id: 'cal-' + i,
   code: 'C-' + i,
