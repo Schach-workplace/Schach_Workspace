@@ -305,7 +305,7 @@ That message means `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` are empty. Call signal
    docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.livekit.yaml up -d
    docker compose -f compose.yaml -f compose.production.yaml -f deploy/compose.livekit.yaml logs livekit --tail 30
    ```
-6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay: a DNS name such as `turn.schachengineers.com`, the `turn:` section in `deploy/livekit.yaml` (`enabled: true`, `domain`, `udp_port: 3478`, `tls_port: 5349`, TLS certificate), and those ports opened and published.
+6. Test two phones on Wi-Fi first, then on mobile data. If Wi-Fi works but mobile data fails, add a **TURN** relay with TLS on 443: either LiveKit's own (`turn:` section in `deploy/livekit.yaml`) or an external coturn (`deploy/coturn.example.conf` plus `CALL_TURN_URLS` and `CALL_TURN_SHARED_SECRET` in `.env`). The server refuses to start on an inconsistent relay setting. Ports, choices and checks: [`docs/connect-2.0/lab/RTC_CONNECTIVITY.md`](../connect-2.0/lab/RTC_CONNECTIVITY.md).
 7. Phone browsers must be allowed microphone (and camera) access. Native apps need a development or release build, not Expo Go.
 
 ## 11. Updating to a new version

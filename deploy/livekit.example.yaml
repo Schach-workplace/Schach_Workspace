@@ -1,14 +1,34 @@
 # Copy to ignored deploy/livekit.yaml, restrict it to 0600 and replace secrets.
-# Signaling 7880 stays private. Configure advertised RTC address and TLS TURN
-# for the actual India deployment; this template alone is not a TURN setup.
+# Signaling 7880 stays private (the app proxies it over HTTPS 443).
+# Media routes (T029.01, see docs/connect-2.0/lab/RTC_CONNECTIVITY.md):
+#   1. direct UDP 7882 (best), 2. direct TCP 7881 (UDP blocked),
+#   3. TURN relay: UDP 3478 and TLS on 443 (only 443 open, proxies, DPI).
 port: 7880
 bind_addresses: ["0.0.0.0"]
 rtc:
   tcp_port: 7881
   udp_port: 7882
+  # Public deployment: discover the public address. Isolated lab: set
+  # use_external_ip: false and node_ip to the LAN address.
   use_external_ip: true
 keys:
   replace-with-private-api-key: replace-with-a-random-secret-of-at-least-32-characters
+# Option A: LiveKit's embedded TURN. LiveKit then announces these relay routes
+# in its own join response, and the app's CALL_TURN_* settings stay empty.
+# TLS on 443 needs its own DNS name (turn.example.com) and certificate and a
+# host where 443 is free (or an L4 load balancer that terminates TLS and sets
+# external_tls: true). Certificate and key files live outside git.
+# turn:
+#   enabled: true
+#   domain: turn.example.com
+#   tls_port: 443
+#   udp_port: 3478
+#   cert_file: /etc/livekit-turn/turn.pem
+#   key_file: /etc/livekit-turn/turn-key.pem
+#   # external_tls: true   # when a load balancer terminates TLS
+# Option B: an external TURN server (coturn, deploy/coturn.example.conf) with
+# CALL_TURN_URLS / CALL_TURN_SHARED_SECRET set on the app; the app then mints
+# short-lived per-grant credentials and delivers them with the join grant.
 # Signed room/participant events let Schach close answered calls everyone left
 # (reconnect grace, then a provider occupancy check). Keep this URL private.
 webhook:

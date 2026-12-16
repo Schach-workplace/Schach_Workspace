@@ -27,7 +27,7 @@ import (
 //
 // When no external TURN is configured the grant carries an empty ICE server
 // list and clients keep the servers LiveKit sends in its join response
-// (LiveKit's embedded TURN, see docs/connect-2.0/deploy/RTC_CONNECTIVITY.md).
+// (LiveKit's embedded TURN, see docs/connect-2.0/lab/RTC_CONNECTIVITY.md).
 
 const (
 	defaultTURNCredentialTTL = 10 * time.Minute
