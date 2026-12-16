@@ -14,6 +14,7 @@ offlineStore.configure(sealedVault(offlineDevice, offlineKeys));
 const offlineReadable = () =>
   [...offlineDevice.map.values()].some((v) => v.startsWith(`k${offlineKeys.chain.key}:`));
 import * as membership from "./membership";
+import * as nativeCalls from "./nativeCallMirror";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -66,6 +67,12 @@ export function registerScopeResetCases(
     companyId: "company-a",
     userId: "user-a",
     formId: "task:new",
+  };
+  const nativeSurface = {
+    armed: false,
+    reset() {
+      nativeSurface.armed = false;
+    },
   };
   const typing = new TypingIndicators();
   const roster = new PresenceRoster();
@@ -175,6 +182,18 @@ export function registerScopeResetCases(
         offlineDevice.map.set("scope-earlier.a", `k${offlineKeys.chain.key}:sealed`);
       },
       present: () => offlineStore.items().length > 0 || offlineReadable(),
+    },
+    {
+      // T030: a call the OS call surface shows (ids of company A's call).
+      // The surface itself is told to reset (end, stop ringing, disarm).
+      name: "native_calls",
+      seed: () => {
+        nativeSurface.armed = true;
+        nativeCalls.setNativeCallSurface(nativeSurface);
+        nativeCalls.nativeCallMirror.set({ callId: "call-a", companyId: "company-a", state: "ringing" });
+      },
+      present: () => nativeCalls.nativeCallMirror.size() > 0 || nativeSurface.armed,
+      keepOn: ["company_switch"],
     },
     ...clientStores,
   ];

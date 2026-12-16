@@ -38,6 +38,8 @@ import {
 import { copy as copyStyle } from "./copy";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { CallIconButton } from "./ConnectPresentation";
+import { beginNativeCallAudio, endNativeCallAudio } from "./callsNative/activeCall";
+import { NativeAudioRoutes, NativeCallSession } from "./callsNative/NativeCallSession";
 import { conversationName } from "./ConnectList";
 import {
   EmptyState,
@@ -51,8 +53,6 @@ import micIcon from "../assets/tabs/mic.png";
 import micOffIcon from "../assets/tabs/mic-off.png";
 import videoIcon from "../assets/tabs/video.png";
 import videoOffIcon from "../assets/tabs/video-off.png";
-import speakerIcon from "../assets/tabs/speaker.png";
-import headphonesIcon from "../assets/tabs/headphones.png";
 import leaveIcon from "../assets/tabs/log-out.png";
 import endIcon from "../assets/tabs/phone-off.png";
 import switchCameraIcon from "../assets/tabs/switch-camera.png";
@@ -146,6 +146,7 @@ export async function requestCallPermissions(kind: string) {
 }
 
 function stopNativeCall() {
+  endNativeCallAudio();
   void AudioSession.stopAudioSession();
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
@@ -183,13 +184,19 @@ export async function connectNativeCall(
     );
     if (connection.call.kind !== kind) prejoin = await prejoinOrThrow(connection.call.kind);
     check();
-    if (Platform.OS === "android") {
+    // T030.03: Android Telecom owns audio focus and routing when it accepts
+    // the call; otherwise the previous foreground service and AudioSession.
+    const telecom = Platform.OS === "android" &&
+      (await beginNativeCallAudio(company, id, connection.call.kind, !!connection.call.createdBy && connection.call.createdBy === client.userId));
+    if (Platform.OS === "android" && !telecom) {
       if (!NativeModules.SchachCallService)
         throw new Error("Install the current native development build to use calling.");
       await NativeModules.SchachCallService.start();
     }
-    await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
-    await AudioSession.startAudioSession();
+    if (!telecom) {
+      await AudioSession.configureAudio({ ios: { defaultOutput: "earpiece" } });
+      await AudioSession.startAudioSession();
+    }
     check();
     // The token took this device's answer reservation (T028); reports name it.
     return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
@@ -396,8 +403,7 @@ function CallControls({ video, connected, canEnd, ending, facing, onFacingChange
                 />
               </>
             )}
-            <CallIconButton label="Use speaker" icon={speakerIcon} tone="inCall" onPress={() => output("speaker")} />
-            <CallIconButton label="Use headset / earpiece" icon={headphonesIcon} tone="inCall" onPress={() => output("earpiece")} />
+            <NativeAudioRoutes callId={w.call?.call.id ?? ""} legacy={output} />
           </>
         )}
         <CallIconButton
@@ -528,6 +534,8 @@ export function ActiveCall() {
     void reporter?.report("left", reason);
     w.setCall(null);
   };
+  // T030: a hang-up from the OS call surface leaves like the Leave button.
+  const hangUp = () => leave();
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -574,6 +582,7 @@ export function ActiveCall() {
         />
         <PrivacyCallState />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>

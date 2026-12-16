@@ -11,6 +11,7 @@ import { registerScopeReset } from "./scopeReset";
 import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
 import { offlineStore } from "./offline";
+import { resetNativeCalls } from "./nativeCallMirror";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -23,6 +24,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "room_invitations",
+  "native_calls",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -44,6 +46,9 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T020: the invitee's pending room invitations (private room titles).
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
+// T030: calls shown by the OS call surface (Android Telecom). Logout and a
+// hard denial end them and disarm the surface; a company switch keeps them.
+registerScopeReset("native_calls", (reason) => resetNativeCalls(reason));
 
 export {
   registerScopeReset,
