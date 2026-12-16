@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useId, useRef, useState } from 'react';
-import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
+import { Suspense, lazy, useEffect, useId, useRef, useState } from 'react';
+import { Phone, PhoneCall, Video, CircleDot, FileText } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
 import CallRoom, { type CallConnection, type CallSummary } from './CallRoom';
@@ -13,6 +13,10 @@ import {
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
 import '../styles/connect-dialogs.css';
+import type { RecapPerson } from './MeetingRecap';
+
+// T046: loaded only when someone opens a recap.
+const MeetingRecap = lazy(() => import('./MeetingRecap'));
 
 interface Call extends CallSummary {
   createdAt?: string;
@@ -28,11 +32,13 @@ function CallHistory({
   userId,
   disabled,
   onRedial,
+  onRecap,
 }: {
   calls: Call[];
   userId: string;
   disabled: boolean;
   onRedial?: (kind: string) => void;
+  onRecap?: (call: string) => void;
 }) {
   if (!calls.length) return null;
   return (
@@ -60,6 +66,16 @@ function CallHistory({
                 {time ? ` · ${time}` : ''}
               </span>
             </span>
+            {status === 'Completed' && onRecap && (
+              <Button
+                className="button button-secondary button-small"
+                aria-label={`Recap: ${details}`}
+                onClick={() => onRecap(call.id)}
+              >
+                <FileText size={14} aria-hidden="true" />
+                Recap
+              </Button>
+            )}
             {status !== 'In progress' && onRedial && (
               <Button
                 className="button button-secondary button-small"
@@ -86,6 +102,8 @@ export default function Calls({
   readiness,
   onRecheck,
   capabilities,
+  company,
+  people,
 }: {
   conversation: string;
   name?: string;
@@ -94,6 +112,9 @@ export default function Calls({
   readiness?: CommunicationReadiness | null;
   onRecheck?: () => Promise<CommunicationReadiness | null>;
   capabilities?: BrowserCapabilities;
+  /** T046: with both, a completed call offers its recap. */
+  company?: string;
+  people?: readonly RecapPerson[];
 }) {
   const userId = useSignedInUserId();
   const noticeId = useId();
@@ -118,6 +139,7 @@ export default function Calls({
   const [available, setAvailable] = useState<Call[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [recapCall, setRecapCall] = useState('');
   const attempt = useRef<{ kind: string; retryKey: string; id?: string } | null>(null);
   const alive = useRef(true);
   const loadSequence = useRef(0);
@@ -264,8 +286,20 @@ export default function Calls({
             userId={userId}
             disabled={busy || !!browserBlocked}
             onRedial={attempt.current ? undefined : (kind) => void start(kind)}
+            onRecap={company ? setRecapCall : undefined}
           />
         </>
+      )}
+      {company && recapCall && (
+        <Suspense fallback={null}>
+          <MeetingRecap
+            key={recapCall}
+            company={company}
+            call={recapCall}
+            people={people ?? []}
+            onClose={() => setRecapCall('')}
+          />
+        </Suspense>
       )}
       {error && !connection && (
         <p role="alert" className="connect-error">

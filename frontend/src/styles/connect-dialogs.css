@@ -878,6 +878,50 @@
 .connect-call-history-missed {
   color: #b42318;
 }
+/* T046 meeting recap */
+.connect-recap {
+  display: grid;
+  gap: 12px;
+}
+.connect-recap h3 {
+  margin: 12px 0 0;
+  font-size: 15px;
+}
+.connect-recap-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connect-recap-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.connect-recap-segments {
+  display: grid;
+  gap: 8px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.connect-recap-segments label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  font-weight: 400;
+}
+.connect-recap-entry {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.connect-recap-entry :where(input:not([type='checkbox']), textarea) {
+  width: 100%;
+}
 
 @media (max-width: 760px) {
   .connect-conversion {

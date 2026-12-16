@@ -1350,6 +1350,8 @@ function ConnectView({
                         command={chat.command}
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
+                        company={data.company.id}
+                        people={data.people}
                       />
                     </Suspense>
                   </CollapsibleContent>

@@ -97,6 +97,7 @@ import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
+import MeetingRecap from "./MeetingRecap";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import RichText from "./RichText";
@@ -143,6 +144,7 @@ function ConversationContent() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
   const [startingCall, setStartingCall] = useState(false);
+  const [recapCall, setRecapCall] = useState("");
   const callAttempt = useRef<{ root: string; kind: CallKind; retryKey: string } | undefined>(undefined);
   const starting = useRef(false);
   const [members, setMembers] = useState<Member[]>([]);
@@ -1319,6 +1321,7 @@ function ConversationContent() {
                     call={m}
                     user={w.session?.user.id}
                     onCall={!disabled && !w.call && !startingCall && m.state !== "active" ? () => void callChat(m.kind) : undefined}
+                    onRecap={() => setRecapCall(m.id)}
                   />
                 </Box>
               );
@@ -1581,6 +1584,9 @@ function ConversationContent() {
             />
           )}
         </Sheet>
+      )}
+      {!!recapCall && conversation && (
+        <MeetingRecap key={recapCall} call={recapCall} onClose={() => setRecapCall("")} />
       )}
       {settings && conversation && (
         <Sheet title="Conversation details" onClose={() => setSettings(false)}>
