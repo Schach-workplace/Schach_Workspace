@@ -139,6 +139,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
+		{"meeting chat retention", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingChatRetention(c)) }},
+		{"meeting hand sweep", minute, budget, func(c context.Context) error { return ignore(s.RunMeetingHandSweep(c)) }},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())

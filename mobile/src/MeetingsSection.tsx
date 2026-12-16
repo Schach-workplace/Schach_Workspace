@@ -17,6 +17,7 @@ import { useWorkspace } from "./Workspace";
 import { client, NativeApiError } from "./client";
 import { shareDocument } from "./shareDocument";
 import MeetingGuestsSheet from "./MeetingGuestsSheet";
+import MeetingLiveSheet from "./MeetingLiveSheet";
 import { copy as copyStyle } from "./copy";
 import {
   MEETING_REMINDER_CHOICES,
@@ -108,6 +109,8 @@ export default function MeetingsSection({
   const [editing, setEditing] = useState<Editing | null>(null);
   // T037: the occurrence whose guests (lobby and links) are open.
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  // T040: the occurrence whose meeting chat, hands and polls are open.
+  const [liveFor, setLiveFor] = useState<MeetingOccurrence | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -236,6 +239,7 @@ export default function MeetingsSection({
                       />
                     )}
                     <Action title="Guests" disabled={!!busy} onPress={() => setGuestsFor(o)} />
+                    <Action title="Meeting chat" disabled={!!busy} onPress={() => setLiveFor(o)} />
                     {o.canManage && (
                       <Action
                         title={o.recurring ? "Edit series" : "Edit meeting"}
@@ -298,6 +302,15 @@ export default function MeetingsSection({
           })}
         </Box>
       ))}
+      {liveFor && (
+        <MeetingLiveSheet
+          company={company}
+          meetingId={liveFor.meetingId}
+          occurrenceId={liveFor.id}
+          title={liveFor.title ?? "Meeting"}
+          onClose={() => setLiveFor(null)}
+        />
+      )}
       {guestsFor && (
         <MeetingGuestsSheet
           company={company}

@@ -898,6 +898,9 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.receiveRemoteTyping(company, fields["e"], user, fields["s"], time.Duration(ttl)*time.Millisecond, now)
 	case "s":
 		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
+	case "m":
+		// T040: a meeting live change or reaction (realtime_meeting.go).
+		g.receiveRemoteMeetingLive(fields)
 	}
 }
 

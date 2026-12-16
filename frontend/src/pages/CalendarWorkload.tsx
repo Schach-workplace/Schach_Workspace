@@ -357,6 +357,7 @@ export function CalendarPage({ onTask }: { onTask: (id: string) => void }) {
               names={(id) => personName(data, id)}
               onChanged={() => void meetings.reload()}
               onOpenRoom={openRoom}
+              userId={session?.user.id ?? ''}
             />
           )}
         </Card>

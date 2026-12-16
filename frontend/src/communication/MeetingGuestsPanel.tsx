@@ -165,7 +165,7 @@ export function MeetingGuestsPanel({
         )}
         {live.length > 0 && (
           <p className="meeting-meta">
-            Guests see only this meeting: no chat, files, people or other work.
+            Guests see only this meeting and its meeting chat: no room messages, files, people or other work.
           </p>
         )}
       </section>

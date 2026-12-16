@@ -4,7 +4,7 @@
 // guestRequest with the guest cookie only, so a refused guest credential can
 // never look like a member's session ending, and nothing of the workspace is
 // loaded for a guest.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -29,12 +29,15 @@ import {
   type GuestCallConnection,
   type GuestSession,
 } from '../../../shared/communication/meetingGuests';
+import { MeetingLivePanel } from './MeetingLivePanel';
+import type { MeetingLiveTransport } from '../../../shared/communication/meetingLive';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '');
 
 type Phase = 'loading' | 'join' | 'lobby' | 'call' | 'ended';
+const GUEST_TARGET = { kind: 'guest' as const };
 
 function errorText(e: unknown, fallback: string) {
   return e instanceof GuestRequestError ? e.message : fallback;
@@ -102,6 +105,12 @@ export default function GuestMeetingPage({
     <T,>(path: string, body?: unknown) =>
       guestRequest<T>(fetchImpl, apiBase, path, body === undefined ? {} : { method: 'POST', body }),
     [fetchImpl, apiBase],
+  );
+  // T040: the admitted guest's meeting chat, hand, reactions and polls go
+  // through the same guest-only requests.
+  const liveTransport = useMemo<MeetingLiveTransport>(
+    () => ({ get: (path) => call<unknown>(path), post: (path, body) => call<unknown>(path, body) }),
+    [call],
   );
   const ended = useCallback((message: string) => {
     setConnection(null);
@@ -208,7 +217,7 @@ export default function GuestMeetingPage({
           </p>
         )}
         <p className="guest-meeting-note">
-          You are joining as a guest. You can only see and hear this meeting.
+          You are joining as a guest. You can only see and hear this meeting and use its meeting chat.
         </p>
       </header>
       {error && (
@@ -308,6 +317,11 @@ export default function GuestMeetingPage({
           >
             Leave meeting
           </Button>
+        </section>
+      )}
+      {(phase === 'lobby' || phase === 'call') && state === 'admitted' && (
+        <section className="guest-meeting-live" aria-label="Meeting chat, hands and polls">
+          <MeetingLivePanel transport={liveTransport} target={GUEST_TARGET} />
         </section>
       )}
       {phase === 'ended' && <p className="guest-meeting-ended">You can close this page.</p>}

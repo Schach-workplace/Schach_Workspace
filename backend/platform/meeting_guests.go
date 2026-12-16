@@ -695,6 +695,7 @@ func endGuestGrantsLocked(tx *gorm.DB, guestIDs []string) error {
 // endGuestsLocked moves live guests to a terminal state and ends their grants.
 func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, by string, now time.Time) error {
 	ids := []string{}
+	ended := []ConnectMeetingGuest{}
 	for _, g := range guests {
 		if g.State != guestWaiting && g.State != guestAdmitted {
 			continue
@@ -707,6 +708,11 @@ func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, b
 			return conflict()
 		}
 		ids = append(ids, g.ID)
+		ended = append(ended, g)
+	}
+	// T040: a guest who leaves or is removed has its raised hand lowered.
+	if e := lowerEndedGuestHandsLocked(tx, ended, state, now); e != nil {
+		return e
 	}
 	return endGuestGrantsLocked(tx, ids)
 }
@@ -722,6 +728,10 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
 	var occurrence ConnectMeetingOccurrence
+	// The removed guests' raised hands are lowered in this commit; their
+	// hands frame goes out after it (T040).
+	ctx, frames := withMeetingHandFrames(r.Context())
+	r = r.WithContext(ctx)
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
 		if e != nil {
@@ -766,6 +776,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	s.sendMeetingHandFrames(frames)
 	return respond(w, 200, map[string]any{"link": viewGuestLink(link, occurrence, now)})
 }
 
@@ -926,6 +937,8 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 	}
 	now := time.Now().UTC()
 	var out meetingGuestView
+	handUp := false
+	var ended ConnectMeetingGuest
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
 		if e != nil {
@@ -949,6 +962,10 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 			reason = "denied"
 		}
 		before := g.State
+		if handUp, e = guestHasRaisedHand(tx, g); e != nil {
+			return e
+		}
+		ended = g
 		if e := endGuestsLocked(tx, []ConnectMeetingGuest{g}, guestRemoved, reason, a.UserID, now); e != nil {
 			return e
 		}
@@ -961,6 +978,9 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 	})
 	if e != nil {
 		return e
+	}
+	if handUp {
+		s.meetingLiveChanged(ConnectMeetingOccurrence{ID: ended.OccurrenceID, CompanyID: ended.CompanyID, ConversationID: ended.ConversationID}, "hands", nil)
 	}
 	return respond(w, 200, map[string]any{"guest": out})
 }
@@ -1021,7 +1041,10 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	now := time.Now().UTC()
 	var gc *guestContext
 	token := ""
-	e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	// A replaced session's raised hand is lowered in this commit; its hands
+	// frame goes out after it (T040).
+	ctx, frames := withMeetingHandFrames(r.Context())
+	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Lock order, the same as the meeting writes that end an occurrence's
 		// guests (endOccurrenceGuests): the occurrence (which serializes every
 		// redemption of the occurrence, whatever the link, so the per
@@ -1107,6 +1130,7 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	s.guestRedeems.refund(address)
+	s.sendMeetingHandFrames(frames)
 	var view guestSessionView
 	if e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var e error
@@ -1173,7 +1197,8 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 		return e
 	}
 	ended := false
-	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	ctx, frames := withMeetingHandFrames(r.Context())
+	e = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var g ConnectMeetingGuest
 		if e := tx.First(&g, "session_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -1215,6 +1240,8 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 		return fn(tx, gc)
 	})
 	if e == nil && ended {
+		// T040: the ended guest's raised hand was lowered in that commit.
+		s.sendMeetingHandFrames(frames)
 		return guestSessionEnded()
 	}
 	return e
@@ -1326,8 +1353,15 @@ func (s *Server) guestLeave(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	now := time.Now().UTC()
+	handUp := false
+	var ended ConnectMeetingGuest
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		before := gc.Guest.State
+		var e error
+		if handUp, e = guestHasRaisedHand(tx, gc.Guest); e != nil {
+			return e
+		}
+		ended = gc.Guest
 		if e := endGuestsLocked(tx, []ConnectMeetingGuest{gc.Guest}, guestLeft, "left", gc.Guest.ID, now); e != nil {
 			return e
 		}
@@ -1341,6 +1375,9 @@ func (s *Server) guestLeave(w http.ResponseWriter, r *http.Request) error {
 			s.clearGuestCookie(w)
 		}
 		return e
+	}
+	if handUp {
+		s.meetingLiveChanged(ConnectMeetingOccurrence{ID: ended.OccurrenceID, CompanyID: ended.CompanyID, ConversationID: ended.ConversationID}, "hands", nil)
 	}
 	s.clearGuestCookie(w)
 	return ok(w, "")
@@ -1513,6 +1550,22 @@ func (s *Server) revokeMeetingGuestGrant(ctx context.Context, grant ConnectMeeti
 			return e
 		}
 		revoked = true
+		// A guest still admitted whose access is gone (host unavailable,
+		// occurrence cancelled or over) no longer counts in the hand queue
+		// (staleMeetingHands): wake the admitted members after the commit.
+		var g ConnectMeetingGuest
+		if e := tx.Where("company_id=? AND id=?", current.CompanyID, current.GuestID).Limit(1).Find(&g).Error; e != nil {
+			return e
+		}
+		if g.ID != "" {
+			up, e := guestHasRaisedHand(tx, g)
+			if e != nil {
+				return e
+			}
+			if up {
+				noteMeetingHandFrame(tx, ConnectMeetingOccurrence{ID: g.OccurrenceID, CompanyID: g.CompanyID, ConversationID: g.ConversationID})
+			}
+		}
 		return nil
 	})
 	return revoked, e
@@ -1538,6 +1591,10 @@ func endGuestGrantLocked(tx *gorm.DB, g ConnectMeetingGuestGrant) error {
 // then sweeps live guests (sweepMeetingGuests) and persists every final
 // denial it finds, with or without a grant.
 func (s *Server) RunMeetingGuestRevocations(ctx context.Context) (int, error) {
+	// Hands frames for guests whose hand stopped counting (T040) go out
+	// after this run's commits.
+	ctx, frames := withMeetingHandFrames(ctx)
+	defer s.sendMeetingHandFrames(frames)
 	var grants []ConnectMeetingGuestGrant
 	if e := s.db.WithContext(ctx).Where("active=?", true).Order("checked_at,id").Limit(500).Find(&grants).Error; e != nil {
 		return 0, e

@@ -149,7 +149,7 @@ export default function MeetingGuestsSheet({
           )}
         </Box>
       ))}
-      <Text style={copyStyle.text}>Guests see only this meeting: no chat, files, people or other work.</Text>
+      <Text style={copyStyle.text}>Guests see only this meeting and its meeting chat: no room messages, files, people or other work.</Text>
       {canManage && (
         <Box style={copyStyle.stack}>
           <Text style={ui.subtitle}>Guest links</Text>
