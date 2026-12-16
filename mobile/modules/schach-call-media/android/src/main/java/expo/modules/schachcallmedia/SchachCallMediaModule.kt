@@ -260,9 +260,12 @@ class SchachCallMediaModule : Module() {
 
   private fun hideShareNotice() {
     val manager = context?.getSystemService(NotificationManager::class.java) ?: return
-    // The service's own notification cannot be cancelled while it runs; it
-    // goes with the service. A separate notice is cancelled here.
-    if (shownNoticeId == SHARE_NOTICE_ID) manager.cancel(SHARE_NOTICE_ID)
+    // Always cancel the id that was used. A separate notice goes at once.
+    // For the projection service's id, the system ignores the cancel while
+    // the service still runs (its notification goes with the service), and
+    // it removes a notice re-posted by a late notify() after the service
+    // stopped, so no stale ongoing notice is left behind.
+    manager.cancel(shownNoticeId)
     shownNoticeId = SHARE_NOTICE_ID
   }
 

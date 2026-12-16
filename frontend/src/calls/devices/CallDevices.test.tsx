@@ -44,7 +44,7 @@ import { CallDeviceControls } from './CallDeviceControls';
 import { CallShareControl } from './CallShareControl';
 import { CallStage } from './CallStage';
 import { DEVICE_ROOM_EVENTS, WEB_DEVICE_STORAGE_KEY, resetWebDevicePreferencesForTest } from './webDevices';
-import { callDevicePreferences } from '../../../../shared/communication/callDevices';
+import { callDevicePreferences, saveCallDeviceChoice } from '../../../../shared/communication/callDevices';
 import { resetConnectScope } from '../../communication/scope';
 
 let deviceList: MediaDeviceInfo[] = [];
@@ -144,30 +144,34 @@ it('falls back when the microphone in use is unplugged and explains a denied per
   expect(screen.queryByLabelText('Camera')).toBeNull();
 });
 
-it('keeps a device picked outside the settings across a device-list change and hides LiveKit\'s own menu', async () => {
+it('remembers only explicit picks, not LiveKit\'s own device switches, and hides LiveKit\'s own menu', async () => {
   deviceList.push(device('usb-2', 'audioinput', 'USB microphone'));
+  const scope = `${location.origin}|u1`;
   localStorage.setItem(
     WEB_DEVICE_STORAGE_KEY,
-    JSON.stringify({ [`${location.origin}|u1`]: { audioinput: { deviceId: 'mic-1', label: 'Built-in microphone' } } }),
+    JSON.stringify({ [scope]: { audioinput: { deviceId: 'mic-1', label: 'Built-in microphone' } } }),
   );
   localStorage.setItem('lk-user-choices', JSON.stringify({ audioDeviceId: 'usb-2' }));
   render(<CallDeviceControls userId="u1" video />);
   await waitFor(() => expect(env.room.switchActiveDevice).toHaveBeenCalledWith('audioinput', 'mic-1'));
   await waitFor(() => expect(deviceChange).toBeDefined());
-  // Picked somewhere else in the call (LiveKit's device menu): remembered.
+  // livekit-client switches on its own (first publish, track restart, Firefox/Safari system device): not a choice.
   env.room.active.audioinput = 'usb-2';
   act(() => env.room.emit('activeDeviceChanged', 'audioinput', 'usb-2'));
-  // LiveKit returning to the system default is not a choice.
-  act(() => env.room.emit('activeDeviceChanged', 'videoinput', 'default'));
-  expect(callDevicePreferences.get(`${location.origin}|u1`)).toEqual({
-    audioinput: { deviceId: 'usb-2', label: 'USB microphone' },
-  });
+  expect(callDevicePreferences.get(scope)).toEqual({ audioinput: { deviceId: 'mic-1', label: 'Built-in microphone' } });
+  // A device-list change returns to the remembered microphone.
+  await act(async () => deviceChange!());
+  await waitFor(() => expect(env.room.active.audioinput).toBe('mic-1'));
+  // An explicit pick elsewhere (T038's pre-join picker) goes through saveCallDeviceChoice and is kept.
+  saveCallDeviceChoice(scope, 'audioinput', { deviceId: 'usb-2', label: 'USB microphone' });
+  await act(async () => deviceChange!());
+  await waitFor(() => expect(env.room.active.audioinput).toBe('usb-2'));
   (env.room.switchActiveDevice as ReturnType<typeof vi.fn>).mockClear();
   deviceList.push(device('cam-2', 'videoinput', 'USB camera'));
   await act(async () => deviceChange!());
   await act(async () => {});
   expect(env.room.switchActiveDevice).not.toHaveBeenCalledWith('audioinput', 'mic-1');
-  expect(env.room.active.audioinput).toBe('usb-2');
+  expect(callDevicePreferences.get(scope).audioinput).toEqual({ deviceId: 'usb-2', label: 'USB microphone' });
   // LiveKit's unscoped choices from before T032 go at sign-out.
   resetConnectScope('logout');
   expect(localStorage.getItem('lk-user-choices')).toBeNull();

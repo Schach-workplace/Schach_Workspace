@@ -9,6 +9,9 @@ Pod::Spec.new do |s|
   s.platforms      = { :ios => '16.4' }
   s.source         = { git: '' }
   s.static_framework = true
+  # Swift 5 language mode (ExpoModulesCore itself builds in Swift 6 mode;
+  # this module keeps the Swift 5 concurrency checks).
+  s.swift_version  = '5.9'
 
   s.dependency 'ExpoModulesCore'
 

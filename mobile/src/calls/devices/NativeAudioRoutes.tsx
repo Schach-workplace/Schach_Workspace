@@ -17,8 +17,9 @@ import { currentAudioOutput, loadNativeDevicePreferences, onCallMediaEvent } fro
 import speakerIcon from "../../../assets/tabs/speaker.png";
 import headphonesIcon from "../../../assets/tabs/headphones.png";
 
-// The route applied per call: the controls unmount while the app is in the
-// background, and coming back must not undo a choice made during the call.
+// The route applied per call. The controls stay mounted for the whole call,
+// but the call screen itself can remount (for example the call modal after a
+// navigation change); a remount must not undo a choice made during the call.
 const appliedRoutes = new Map<string, NativeAudioRoute>();
 
 type Session = typeof AudioSession & {
