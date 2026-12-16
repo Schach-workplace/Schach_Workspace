@@ -236,7 +236,8 @@ func TestVoIPRingReplacesOrdinaryCallAlertWithMinimalPayload(t *testing.T) {
 	if !got {
 		t.Fatal("android phone lost its ordinary call alert")
 	}
-	if row := f.row(t); row.RingOutcome != voipOutcomeAccepted || row.RungAt == nil || !row.ExpiresAt.Equal(created.Add(callRingWindow).UTC()) {
+	// PostgreSQL keeps microseconds, the call row nanoseconds.
+	if row := f.row(t); row.RingOutcome != voipOutcomeAccepted || row.RungAt == nil || row.ExpiresAt.Sub(created.Add(callRingWindow)).Abs() > time.Millisecond {
 		t.Fatalf("ring row %+v", row)
 	}
 	// Idempotent: the next tick rings nobody again.
