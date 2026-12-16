@@ -13,6 +13,7 @@ import type { RealtimeHint, RealtimeSync } from '../../../shared/communication/r
 import { ReceiptReporter, syncChanges } from '../../../shared/communication/receipts';
 import { acquireRealtime, type RealtimeLease } from './realtime';
 import { registerWebDevice } from './webDevice';
+import { offlineStore } from '../../../shared/communication/offline';
 import {
   clearConversationDrafts,
   clearDraftSources,
@@ -126,6 +127,15 @@ export function useCommunication(company: string, user: string, enabled = true) 
   }, [key, enabled, company, user]);
   const syncRef = useRef<() => Promise<void>>(async () => {});
   const refresh = useCallback(async () => syncRef.current(), []);
+  // T024: a queued send the server just stored appears in the open room.
+  useEffect(
+    () =>
+      offlineStore.onDelivered((item) => {
+        if (item.companyId === company && item.userId === user && item.conversationId === selected)
+          void syncRef.current();
+      }),
+    [company, user, selected],
+  );
   useEffect(() => {
     generation.current++;
     listGeneration.current++;
