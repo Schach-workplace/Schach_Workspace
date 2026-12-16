@@ -1,8 +1,12 @@
 // T036 on mobile: meetings in the existing calendar screen. The server
 // expands every series and resolves every occurrence to UTC; this section
-// shows them in the device's own zone, answers for the signed-in person only,
-// joins through POST /meetings/{id}/start (the server's T028 seam) and then
-// opens the meeting's conversation, and shares the server's .ics file.
+// shows them in the device's own zone (a meeting over midnight on every day
+// it spans), answers for the signed-in person only, joins through
+// POST /meetings/{id}/start (the server's T028 seam) and then opens the
+// meeting's conversation, and shares the server's .ics file. Organizers edit
+// a series (a running series changes for this and following meetings), move
+// or cancel one occurrence and invite room members through /invite; a
+// refusal because the meeting changed meanwhile offers Refresh.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { randomUUID } from "expo-crypto";
 import { router } from "expo-router";
@@ -17,16 +21,21 @@ import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
   canJoinNow,
+  editScopeNote,
   emptyMeetingForm,
   forgetMeetingDraft,
   meetingDraftKey,
+  meetingEditForm,
+  meetingEditRequest,
   meetingErrorText,
   meetingFormProblem,
+  meetingNeedsRefresh,
   meetingPaths,
   meetingRequest,
   meetingRetryKey,
-  occurrenceDate,
+  occurrenceDays,
   occurrenceLabel,
+  occurrenceMoveRequest,
   parseCalendar,
   parseMeeting,
   reminderLabel,
@@ -34,6 +43,7 @@ import {
   resolveWallTime,
   responseLabels,
   wallTimeIn,
+  type Meeting,
   type MeetingCalendar,
   type MeetingForm,
   type MeetingOccurrence,
@@ -54,7 +64,26 @@ function errorText(e: unknown, fallback: string) {
   return (e as Error)?.message || fallback;
 }
 
+/** A refusal, and whether a refresh resolves it (the meeting changed meanwhile). */
+interface Problem {
+  text: string;
+  refresh: boolean;
+}
+function problemOf(e: unknown, fallback: string): Problem {
+  return { text: errorText(e, fallback), refresh: e instanceof NativeApiError && meetingNeedsRefresh(e.code) };
+}
+function ProblemNotice({ problem, onRefresh }: { problem: Problem | null; onRefresh: () => void }) {
+  if (!problem) return null;
+  return (
+    <StatusNotice tone="error" action={problem.refresh ? <Action title="Refresh" onPress={onRefresh} /> : undefined}>
+      {problem.text}
+    </StatusNotice>
+  );
+}
+
 const responses: MeetingResponse[] = ["accepted", "tentative", "declined"];
+
+type Editing = { kind: "edit" | "move" | "invite"; occurrence: MeetingOccurrence };
 
 export default function MeetingsSection({
   from,
@@ -72,9 +101,10 @@ export default function MeetingsSection({
   const zone = deviceTimeZone(fallbackZone);
   const [calendar, setCalendar] = useState<MeetingCalendar | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<Problem | null>(null);
   const [busy, setBusy] = useState("");
   const [scheduling, setScheduling] = useState(false);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const generation = useRef(0);
   const load = useCallback(async () => {
     if (!company) return;
@@ -98,12 +128,12 @@ export default function MeetingsSection({
   }, [load]);
   async function act(key: string, run: () => Promise<unknown>, after?: () => void) {
     setBusy(key);
-    setNotice("");
+    setNotice(null);
     try {
       await run();
       after?.();
     } catch (e) {
-      setNotice(errorText(e, "The meeting could not be updated. Retry."));
+      setNotice(problemOf(e, "The meeting could not be updated. Retry."));
     } finally {
       setBusy("");
       void load();
@@ -116,12 +146,19 @@ export default function MeetingsSection({
   const days = useMemo(() => {
     const out = new Map<string, MeetingOccurrence[]>();
     for (const o of calendar?.occurrences ?? []) {
-      const day = o.viewerLocalStart?.slice(0, 10) || occurrenceDate(o, zone);
-      out.set(day, [...(out.get(day) ?? []), o]);
+      // A meeting over midnight is listed on every day it spans.
+      for (const day of occurrenceDays(o, zone)) {
+        if (day < from || day > to) continue;
+        out.set(day, [...(out.get(day) ?? []), o]);
+      }
     }
     return [...out.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [calendar, zone]);
+  }, [calendar, zone, from, to]);
   const name = (id: string) => w.work?.people.find((p) => p.id === id)?.name || "Organizer";
+  const done = () => {
+    setEditing(null);
+    void load();
+  };
   return (
     <Surface>
       <SectionHeading title="Meetings" description={`Your times · ${zone}`} />
@@ -131,13 +168,20 @@ export default function MeetingsSection({
           {error}
         </StatusNotice>
       )}
-      {!!notice && <StatusNotice tone="error">{notice}</StatusNotice>}
+      <ProblemNotice
+        problem={notice}
+        onRefresh={() => {
+          setNotice(null);
+          void load();
+        }}
+      />
       {calendar && days.length === 0 && <Text style={copyStyle.text}>No meetings in this range.</Text>}
       {days.map(([day, rows]) => (
         <Box key={day} style={copyStyle.stack}>
           <Text style={ui.subtitle}>{day}</Text>
           {rows.map((o) => {
             const cancelled = o.state === "cancelled" || o.meetingState === "cancelled";
+            const started = Date.parse(o.startAt) <= now() || !!o.callId;
             return (
               <Box key={o.id} accessibilityLabel={`${o.title ?? "Meeting"}, ${occurrenceLabel(o, zone)}${cancelled ? ", cancelled" : ""}`}>
                 <Text style={ui.title}>{o.title ?? "Meeting"}</Text>
@@ -148,6 +192,7 @@ export default function MeetingsSection({
                 <Text style={ui.subtitle}>
                   {cancelled ? "Cancelled" : responseLabels[o.response ?? "needs_action"]}
                   {o.recurring ? " · Repeats" : ""}
+                  {o.overridden ? " · Moved" : ""}
                   {o.organizerId ? ` · Organizer ${name(o.organizerId)}` : ""}
                 </Text>
                 {!cancelled && (
@@ -186,6 +231,19 @@ export default function MeetingsSection({
                           )
                         }
                       />
+                    )}
+                    {o.canManage && (
+                      <>
+                        <Action
+                          title={o.recurring ? "Edit series" : "Edit meeting"}
+                          disabled={!!busy}
+                          onPress={() => setEditing({ kind: "edit", occurrence: o })}
+                        />
+                        {o.recurring && !started && (
+                          <Action title="Move this one" disabled={!!busy} onPress={() => setEditing({ kind: "move", occurrence: o })} />
+                        )}
+                        <Action title="Invite" disabled={!!busy} onPress={() => setEditing({ kind: "invite", occurrence: o })} />
+                      </>
                     )}
                     {o.canManage && o.recurring && (
                       <Action
@@ -247,6 +305,18 @@ export default function MeetingsSection({
           }}
         />
       )}
+      {editing?.kind === "edit" && (
+        <EditMeetingSheet meetingId={editing.occurrence.meetingId} zone={zone} now={now} onClose={() => setEditing(null)} onSaved={done} />
+      )}
+      {editing?.kind === "move" && <MoveOccurrenceSheet occurrence={editing.occurrence} onClose={() => setEditing(null)} onSaved={done} />}
+      {editing?.kind === "invite" && (
+        <InviteSheet
+          meetingId={editing.occurrence.meetingId}
+          conversationId={editing.occurrence.conversationId}
+          onClose={() => setEditing(null)}
+          onSaved={done}
+        />
+      )}
     </Surface>
   );
 }
@@ -260,6 +330,385 @@ interface Member {
   userId: string;
   displayName?: string;
   active?: boolean;
+}
+
+/** Active members of a room, without `exclude` (the signed-in person when scheduling). */
+function useRoomMembers(company: string, conversationId: string, exclude: string) {
+  const [members, setMembers] = useState<Member[]>([]);
+  useEffect(() => {
+    if (!conversationId) {
+      setMembers([]);
+      return;
+    }
+    let live = true;
+    client
+      .request<{ members?: Member[] }>(`/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(conversationId)}`)
+      .then((b) => live && setMembers((b.members ?? []).filter((m) => m && m.userId !== exclude && m.active !== false)))
+      .catch(() => live && setMembers([]));
+    return () => {
+      live = false;
+    };
+  }, [company, conversationId, exclude]);
+  return members;
+}
+
+const number = (value: string) => Number(value.replace(/[^0-9]/g, "")) || 0;
+
+/** Date, time, zone, duration, repeat rule and reminder (schedule and edit). */
+function MeetingTimeFields({
+  form,
+  set,
+  zone,
+  repeat,
+}: {
+  form: MeetingForm;
+  set: (patch: Partial<MeetingForm>) => void;
+  zone: string;
+  repeat: boolean;
+}) {
+  const preview = form.kind === "instant" ? null : resolveWallTime(`${form.date}T${form.time}`, form.timeZone);
+  return (
+    <>
+      {form.kind !== "instant" && (
+        <>
+          <TextInput accessibilityLabel="Date (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={form.date} onChangeText={(v: string) => set({ date: v.trim() })} />
+          <TextInput accessibilityLabel="Time (HH:MM)" placeholder="HH:MM" value={form.time} onChangeText={(v: string) => set({ time: v.trim() })} />
+        </>
+      )}
+      <TextInput accessibilityLabel="Time zone" value={form.timeZone} onChangeText={(v: string) => set({ timeZone: v.trim() })} />
+      {preview && (
+        <Text style={copyStyle.text} accessibilityRole="text">
+          {resolutionNote(`${form.date}T${form.time}`, form.timeZone, preview.resolution) ||
+            `Starts ${wallTimeIn(preview.ms, zone).replace("T", " ")} your time (${zone}).`}
+        </Text>
+      )}
+      <TextInput
+        accessibilityLabel="Duration (minutes)"
+        keyboardType="number-pad"
+        value={String(form.durationMinutes)}
+        onChangeText={(v: string) => set({ durationMinutes: number(v) })}
+      />
+      {repeat && (
+        <>
+          <Box style={ui.row}>
+            {(["daily", "weekly", "monthly"] as const).map((frequency) => (
+              <Action
+                key={frequency}
+                title={frequency === "daily" ? "Daily" : frequency === "weekly" ? "Weekly" : "Monthly"}
+                selected={form.frequency === frequency}
+                onPress={() => set({ frequency, byDay: [] })}
+              />
+            ))}
+          </Box>
+          <TextInput
+            accessibilityLabel="Every (interval)"
+            keyboardType="number-pad"
+            value={String(form.interval)}
+            onChangeText={(v: string) => set({ interval: number(v) })}
+          />
+          {form.frequency === "weekly" && (
+            <Box style={ui.row}>
+              {MEETING_WEEKDAYS.map((d) => (
+                <Action
+                  key={d}
+                  title={d}
+                  selected={form.byDay.includes(d)}
+                  onPress={() => set({ byDay: form.byDay.includes(d) ? form.byDay.filter((x) => x !== d) : [...form.byDay, d] })}
+                />
+              ))}
+            </Box>
+          )}
+          <TextInput
+            accessibilityLabel="Number of meetings"
+            keyboardType="number-pad"
+            value={String(form.count)}
+            onChangeText={(v: string) => set({ end: "count", count: number(v), until: "" })}
+          />
+        </>
+      )}
+      {form.kind !== "instant" && (
+        <Box style={ui.row}>
+          {MEETING_REMINDER_CHOICES.map((m) => (
+            <Action key={m} title={reminderLabel(m)} selected={form.reminderMinutes === m} onPress={() => set({ reminderMinutes: m })} />
+          ))}
+        </Box>
+      )}
+    </>
+  );
+}
+
+/** Edits a meeting; a running series changes from its next meeting on. */
+export function EditMeetingSheet({
+  meetingId,
+  zone,
+  now = () => Date.now(),
+  onClose,
+  onSaved,
+}: {
+  meetingId: string;
+  zone: string;
+  now?: () => number;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const w = useWorkspace();
+  const company = w.company;
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [initial, setInitial] = useState<MeetingForm | null>(null);
+  const [form, setForm] = useState<MeetingForm | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const clock = useRef(now);
+  clock.current = now;
+  const load = useCallback(async () => {
+    setProblem(null);
+    try {
+      const m = parseMeeting(await client.request<unknown>(meetingPaths.one(company, meetingId)));
+      if (!m) throw new Error("This meeting is no longer available.");
+      const f = meetingEditForm(m, clock.current());
+      setMeeting(m);
+      setInitial(f);
+      setForm(f);
+    } catch (e) {
+      setProblem(problemOf(e, "The meeting could not be loaded. Retry."));
+    }
+  }, [company, meetingId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const set = (patch: Partial<MeetingForm>) => setForm((f) => (f ? { ...f, ...patch } : f));
+  async function submit() {
+    if (!meeting || !initial || !form) return;
+    const issue = meetingFormProblem(form);
+    if (issue) {
+      setProblem({ text: issue, refresh: false });
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      await client.request(meetingPaths.one(company, meeting.id), "PATCH", meetingEditRequest(meeting, initial, form));
+      onSaved();
+    } catch (e) {
+      setProblem(problemOf(e, "The meeting could not be saved. Retry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  const scope = meeting ? editScopeNote(meeting, now()) : "";
+  return (
+    <Sheet title={meeting?.kind === "recurring" ? "Edit series" : "Edit meeting"} onClose={onClose} busy={busy}>
+      <Text style={copyStyle.text}>Invitees see the change in their calendar.</Text>
+      {!!scope && (
+        <Text style={copyStyle.text} accessibilityRole="text" accessibilityLabel="Change scope">
+          {scope}
+        </Text>
+      )}
+      {form && (
+        <>
+          <TextInput accessibilityLabel="Title" placeholder="Title" value={form.title} maxLength={200} onChangeText={(title: string) => set({ title })} />
+          <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} />
+        </>
+      )}
+      <ProblemNotice problem={problem} onRefresh={() => void load()} />
+      <Action primary busy={busy} disabled={busy || !form} title="Save" onPress={() => void submit()} />
+    </Sheet>
+  );
+}
+
+/** Moves one occurrence (its wall time in its own zone). */
+export function MoveOccurrenceSheet({
+  occurrence,
+  onClose,
+  onSaved,
+}: {
+  occurrence: MeetingOccurrence;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const w = useWorkspace();
+  const company = w.company;
+  const [date, setDate] = useState(occurrence.localStart.slice(0, 10));
+  const [time, setTime] = useState(occurrence.localStart.slice(11, 16));
+  const [duration, setDuration] = useState(Math.round((Date.parse(occurrence.endAt) - Date.parse(occurrence.startAt)) / 60000));
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const preview = resolveWallTime(`${date}T${time}`, occurrence.timeZone);
+  async function submit() {
+    if (!preview) {
+      setProblem({ text: "Choose a valid date and time.", refresh: false });
+      return;
+    }
+    setBusy(true);
+    setProblem(null);
+    try {
+      await client.request(
+        meetingPaths.occurrence(company, occurrence.meetingId, occurrence.id),
+        "PATCH",
+        occurrenceMoveRequest(occurrence, date, time, duration),
+      );
+      onSaved();
+    } catch (e) {
+      setProblem(problemOf(e, "The meeting could not be moved. Retry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet title="Move this meeting" onClose={onClose} busy={busy}>
+      <Text style={copyStyle.text}>{`Only this meeting moves. Time in ${occurrence.timeZone}.`}</Text>
+      <TextInput accessibilityLabel="Date (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={date} onChangeText={(v: string) => setDate(v.trim())} />
+      <TextInput accessibilityLabel="Time (HH:MM)" placeholder="HH:MM" value={time} onChangeText={(v: string) => setTime(v.trim())} />
+      <TextInput
+        accessibilityLabel="Duration (minutes)"
+        keyboardType="number-pad"
+        value={String(duration)}
+        onChangeText={(v: string) => setDuration(number(v))}
+      />
+      {preview && preview.resolution !== "exact" && (
+        <Text style={copyStyle.text} accessibilityRole="text">
+          {resolutionNote(`${date}T${time}`, occurrence.timeZone, preview.resolution)}
+        </Text>
+      )}
+      <ProblemNotice problem={problem} onRefresh={onSaved} />
+      <Action primary busy={busy} disabled={busy} title="Move" onPress={() => void submit()} />
+    </Sheet>
+  );
+}
+
+/** Invites room members who are not invited yet (POST /invite). */
+export function InviteSheet({
+  meetingId,
+  conversationId,
+  onClose,
+  onSaved,
+}: {
+  meetingId: string;
+  conversationId: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const w = useWorkspace();
+  const company = w.company;
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const members = useRoomMembers(company, conversationId, "");
+  const load = useCallback(async () => {
+    setProblem(null);
+    try {
+      setMeeting(parseMeeting(await client.request<unknown>(meetingPaths.one(company, meetingId))));
+      setChosen([]);
+    } catch (e) {
+      setProblem(problemOf(e, "The meeting could not be loaded. Retry."));
+    }
+  }, [company, meetingId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const invited = new Set(meeting?.invitees.map((i) => i.userId) ?? []);
+  const candidates = members.filter((m) => !invited.has(m.userId));
+  const name = (m: Member) => m.displayName || w.work?.people.find((p) => p.id === m.userId)?.name || "Member";
+  async function submit() {
+    if (!meeting || chosen.length === 0) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await client.request(meetingPaths.invite(company, meeting.id), "POST", { expectedVersion: meeting.version, inviteeIds: chosen });
+      onSaved();
+    } catch (e) {
+      setProblem(problemOf(e, "People could not be invited. Retry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet title="Invite people" onClose={onClose} busy={busy}>
+      <Text style={copyStyle.text}>Only members of the meeting's conversation can be invited.</Text>
+      {meeting && candidates.length === 0 && <Text style={copyStyle.text}>Everyone in this conversation is invited.</Text>}
+      <Box style={ui.row}>
+        {candidates.map((m) => (
+          <Action
+            key={m.userId}
+            title={name(m)}
+            selected={chosen.includes(m.userId)}
+            onPress={() => setChosen(chosen.includes(m.userId) ? chosen.filter((x) => x !== m.userId) : [...chosen, m.userId])}
+          />
+        ))}
+      </Box>
+      <ProblemNotice problem={problem} onRefresh={() => void load()} />
+      <Action primary busy={busy} disabled={busy || chosen.length === 0} title="Send invitations" onPress={() => void submit()} />
+    </Sheet>
+  );
+}
+
+/**
+ * Opening a meeting reminder: the reminded occurrence with Join (when it is
+ * open), re-read from the server for this session (a cancelled or moved
+ * occurrence says so instead of offering Join).
+ */
+export function MeetingOccurrenceScreen({
+  meetingId,
+  occurrenceId,
+  fallbackZone = "UTC",
+  now = () => Date.now(),
+}: {
+  meetingId: string;
+  occurrenceId: string;
+  fallbackZone?: string;
+  now?: () => number;
+}) {
+  const w = useWorkspace();
+  const company = w.company;
+  const zone = deviceTimeZone(fallbackZone);
+  const [meeting, setMeeting] = useState<Meeting | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    setProblem(null);
+    try {
+      setMeeting(parseMeeting(await client.request<unknown>(`${meetingPaths.one(company, meetingId)}?${new URLSearchParams({ timeZone: zone })}`)));
+    } catch (e) {
+      setProblem(problemOf(e, "This meeting is no longer available."));
+    }
+  }, [company, meetingId, zone]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const occurrence = meeting?.occurrences.find((o) => o.id === occurrenceId);
+  const cancelled = !occurrence || occurrence.state !== "scheduled" || meeting?.state !== "scheduled";
+  const open = !!occurrence && !cancelled && canJoinNow(occurrence, now());
+  async function join() {
+    if (!meeting || !occurrence) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await client.request(meetingPaths.start(company, meeting.id), "POST", { occurrenceId: occurrence.id, callKind: "video" });
+      w.select?.(meeting.conversationId);
+      router.push({ pathname: "/chat/[id]", params: { id: meeting.conversationId, company } });
+    } catch (e) {
+      setProblem(problemOf(e, "The meeting could not be joined. Retry."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Surface>
+      <SectionHeading title={meeting?.title ?? "Meeting"} description="Meeting reminder" />
+      {meeting && occurrence && <Text style={copyStyle.text}>{`${occurrenceLabel(occurrence, zone)} · ${zone}`}</Text>}
+      {meeting && cancelled && <StatusNotice>This meeting was cancelled or moved.</StatusNotice>}
+      <ProblemNotice problem={problem} onRefresh={() => void load()} />
+      {meeting && open && meeting.canJoin && <Action primary busy={busy} disabled={busy} title="Join" onPress={() => void join()} />}
+      {meeting && occurrence && !cancelled && !open && (
+        <Text style={copyStyle.text}>You can join from 15 minutes before the start until the end.</Text>
+      )}
+      {meeting && <Action title="Open conversation" onPress={() => {
+        w.select?.(meeting.conversationId);
+        router.push({ pathname: "/chat/[id]", params: { id: meeting.conversationId, company } });
+      }} />}
+    </Surface>
+  );
 }
 
 export function ScheduleMeetingSheet({
@@ -279,7 +728,7 @@ export function ScheduleMeetingSheet({
   const draftKey = meetingDraftKey({ companyId: company, userId });
   const [form, setForm] = useState<MeetingForm>(() => emptyMeetingForm(zone, date));
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
+  const members = useRoomMembers(company, form.conversationId, userId);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<MeetingForm>) => setForm((f) => ({ ...f, ...patch }));
@@ -289,19 +738,6 @@ export function ScheduleMeetingSheet({
       .then((b) => setRooms((b.conversations ?? []).filter((r) => r && typeof r.id === "string")))
       .catch(() => setProblem("Conversations could not be loaded. Retry."));
   }, [company]);
-  useEffect(() => {
-    if (!form.conversationId) {
-      setMembers([]);
-      return;
-    }
-    client
-      .request<{ members?: Member[] }>(
-        `/companies/${encodeURIComponent(company)}/conversations/${encodeURIComponent(form.conversationId)}`,
-      )
-      .then((b) => setMembers((b.members ?? []).filter((m) => m.userId !== userId && m.active !== false)))
-      .catch(() => setMembers([]));
-  }, [company, form.conversationId, userId]);
-  const preview = form.kind === "instant" ? null : resolveWallTime(`${form.date}T${form.time}`, form.timeZone);
   async function submit() {
     const issue = meetingFormProblem(form);
     if (issue) {
@@ -324,7 +760,6 @@ export function ScheduleMeetingSheet({
       setBusy(false);
     }
   }
-  const number = (value: string) => Number(value.replace(/[^0-9]/g, "")) || 0;
   return (
     <Sheet title="Schedule meeting" onClose={onClose} busy={busy}>
       <Text style={ui.subtitle}>Conversation</Text>
@@ -349,66 +784,7 @@ export function ScheduleMeetingSheet({
           />
         ))}
       </Box>
-      {form.kind !== "instant" && (
-        <>
-          <TextInput accessibilityLabel="Date (YYYY-MM-DD)" placeholder="YYYY-MM-DD" value={form.date} onChangeText={(v: string) => set({ date: v.trim() })} />
-          <TextInput accessibilityLabel="Time (HH:MM)" placeholder="HH:MM" value={form.time} onChangeText={(v: string) => set({ time: v.trim() })} />
-        </>
-      )}
-      <TextInput accessibilityLabel="Time zone" value={form.timeZone} onChangeText={(v: string) => set({ timeZone: v.trim() })} />
-      {preview && (
-        <Text style={copyStyle.text} accessibilityRole="text">
-          {resolutionNote(`${form.date}T${form.time}`, form.timeZone, preview.resolution) ||
-            `Starts ${wallTimeIn(preview.ms, zone).replace("T", " ")} your time (${zone}).`}
-        </Text>
-      )}
-      <TextInput
-        accessibilityLabel="Duration (minutes)"
-        keyboardType="number-pad"
-        value={String(form.durationMinutes)}
-        onChangeText={(v: string) => set({ durationMinutes: number(v) })}
-      />
-      {form.kind === "recurring" && (
-        <>
-          <Box style={ui.row}>
-            {(["daily", "weekly", "monthly"] as const).map((frequency) => (
-              <Action
-                key={frequency}
-                title={frequency === "daily" ? "Daily" : frequency === "weekly" ? "Weekly" : "Monthly"}
-                selected={form.frequency === frequency}
-                onPress={() => set({ frequency, byDay: [] })}
-              />
-            ))}
-          </Box>
-          {form.frequency === "weekly" && (
-            <Box style={ui.row}>
-              {MEETING_WEEKDAYS.map((d) => (
-                <Action
-                  key={d}
-                  title={d}
-                  selected={form.byDay.includes(d)}
-                  onPress={() =>
-                    set({ byDay: form.byDay.includes(d) ? form.byDay.filter((x) => x !== d) : [...form.byDay, d] })
-                  }
-                />
-              ))}
-            </Box>
-          )}
-          <TextInput
-            accessibilityLabel="Number of meetings"
-            keyboardType="number-pad"
-            value={String(form.count)}
-            onChangeText={(v: string) => set({ end: "count", count: number(v) })}
-          />
-        </>
-      )}
-      {form.kind !== "instant" && (
-        <Box style={ui.row}>
-          {MEETING_REMINDER_CHOICES.map((m) => (
-            <Action key={m} title={reminderLabel(m)} selected={form.reminderMinutes === m} onPress={() => set({ reminderMinutes: m })} />
-          ))}
-        </Box>
-      )}
+      <MeetingTimeFields form={form} set={set} zone={zone} repeat={form.kind === "recurring"} />
       {members.length > 0 && (
         <>
           <Text style={ui.subtitle}>Invite</Text>

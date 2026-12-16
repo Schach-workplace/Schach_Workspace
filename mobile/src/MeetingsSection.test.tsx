@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
   push: vi.fn(),
   select: vi.fn(),
   occurrences: [] as unknown[],
+  detail: [] as unknown[],
+  meetingState: "scheduled",
 }));
 vi.mock("./client", () => {
   class NativeApiError extends Error {
@@ -53,7 +55,35 @@ vi.mock("./MobileUI", () => ({
 }));
 vi.mock("./copy", () => ({ copy: {} }));
 
-import MeetingsSection from "./MeetingsSection";
+import MeetingsSection, { MeetingOccurrenceScreen } from "./MeetingsSection";
+
+function meetingDetail() {
+  return {
+    id: "meet-1",
+    conversationId: "room-1",
+    organizerId: "owner",
+    title: "Weekly sync",
+    description: "",
+    kind: "recurring",
+    timeZone: "Asia/Kolkata",
+    localStart: "2027-03-03T19:30",
+    durationMinutes: 30,
+    rrule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=WE;WKST=MO;COUNT=4",
+    recurrence: { frequency: "weekly", interval: 1, byDay: ["WE"], count: 4 },
+    reminderMinutes: 10,
+    state: h.meetingState,
+    version: 4,
+    sequence: 2,
+    invitees: [
+      { userId: "owner", role: "organizer", response: "accepted" },
+      { userId: "alice", role: "attendee", response: "needs_action" },
+    ],
+    occurrences: h.detail,
+    invited: true,
+    canManage: true,
+    canJoin: true,
+  };
+}
 
 function occurrence(over: Record<string, unknown> = {}) {
   return {
@@ -90,11 +120,25 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   h.occurrences = [occurrence()];
   for (const f of [h.request, h.ics, h.share, h.push, h.select]) f.mockReset();
-  h.request.mockImplementation(async (path: string) => {
+  h.request.mockImplementation(async (path: string, method?: string) => {
     if (path.includes("/meetings?")) return { timeZone: "UTC", complete: true, occurrences: h.occurrences };
     if (path.endsWith("/start")) return { callId: "call-1", occurrenceId: "occ-1" };
+    if (/\/meetings\/meet-1(\?|$)/.test(path) && !method) return meetingDetail();
+    if (path === "/companies/co/conversations/room-1")
+      return {
+        members: [
+          { userId: "owner", active: true },
+          { userId: "alice", displayName: "Alice", active: true },
+          { userId: "peer", displayName: "Peer", active: true },
+          { userId: "gone", displayName: "Gone", active: false },
+        ],
+      };
     return {};
   });
+  h.meetingState = "scheduled";
+  h.detail = ["2027-03-03", "2027-03-10", "2027-03-17", "2027-03-24"].map((day, i) =>
+    occurrence({ id: `occ-${i}`, recurrenceLocal: `${day}T19:30`, localStart: `${day}T19:30`, startAt: `${day}T14:00:00Z`, endAt: `${day}T14:30:00Z` }),
+  );
   node = document.createElement("div");
   root = createRoot(node);
 });
@@ -171,4 +215,96 @@ it("schedules with a retry key from the scoped draft store", async () => {
   await act(async () => button("Schedule")!.click());
   const create = h.request.mock.calls.find(([path, method]) => path === "/companies/co/meetings" && method === "POST");
   expect(create?.[2]).toMatchObject({ conversationId: "room-1", title: "Planning", inviteeIds: ["bob"], retryKey: "uuid-1" });
+});
+
+async function type(label: string, value: string) {
+  const input = node.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+const flush = () => act(async () => {});
+
+it("lists a meeting over midnight on both device days", async () => {
+  h.occurrences = [occurrence({ viewerLocalStart: "2027-03-16T23:30", viewerLocalEnd: "2027-03-17T00:30" })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" />));
+  expect(node.textContent).toContain("2027-03-16");
+  expect(node.textContent).toContain("2027-03-17");
+  expect(node.textContent!.split("Weekly sync").length - 1).toBe(2);
+});
+
+it("edits a running series for this and following meetings, sending only the changed rule", async () => {
+  const now = () => Date.parse("2027-03-12T00:00:00Z");
+  h.occurrences = [occurrence({ id: "occ-2" })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={now} />));
+  await act(async () => button("Edit series")!.click());
+  await flush();
+  expect(node.textContent).toContain(
+    "Changes to the time or repeat apply to this and following meetings from 2027-03-17. Earlier meetings stay as they were.",
+  );
+  expect(node.querySelector<HTMLInputElement>('input[aria-label="Date (YYYY-MM-DD)"]')!.value).toBe("2027-03-17");
+  await act(async () => button("FR")!.click());
+  await act(async () => button("Save")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1", "PATCH", {
+    expectedVersion: 4,
+    recurrence: { frequency: "weekly", interval: 1, byDay: ["WE", "FR"], count: 4 },
+  });
+  expect(node.querySelector('section[aria-label="Edit series"]')).toBeNull();
+});
+
+it("offers Refresh when the meeting changed meanwhile, and refresh re-reads it", async () => {
+  const { NativeApiError } = await import("./client");
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  await act(async () => button("Edit series")!.click());
+  await flush();
+  await type("Title", "Renamed");
+  h.request.mockImplementationOnce(async () => {
+    throw new NativeApiError(409, "meeting_superseded", "superseded");
+  });
+  await act(async () => button("Save")!.click());
+  expect(node.querySelector('[role="alert"]')?.textContent).toMatch(/Refresh to open the current series/);
+  const reads = () => h.request.mock.calls.filter(([path, method]) => path === "/companies/co/meetings/meet-1" && !method).length;
+  const before = reads();
+  await act(async () => button("Refresh")!.click());
+  await flush();
+  expect(reads()).toBe(before + 1);
+});
+
+it("moves one occurrence in its own zone and invites people through /invite", async () => {
+  h.occurrences = [occurrence({ id: "occ-2" })];
+  await act(async () => root.render(<MeetingsSection from="2027-03-01" to="2027-03-31" fallbackZone="UTC" now={() => Date.parse("2027-03-01T00:00:00Z")} />));
+  await act(async () => button("Move this one")!.click());
+  expect(node.textContent).toContain("Only this meeting moves. Time in Asia/Kolkata.");
+  await type("Time (HH:MM)", "20:00");
+  await act(async () => button("Move")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/occurrences/occ-2", "PATCH", {
+    expectedVersion: 3,
+    localStart: "2027-03-17T20:00",
+  });
+  await act(async () => button("Invite")!.click());
+  await flush();
+  // Already invited (owner, alice) and inactive members are not offered.
+  expect(button("Alice")).toBeUndefined();
+  expect(button("Gone")).toBeUndefined();
+  await act(async () => button("Peer")!.click());
+  await act(async () => button("Send invitations")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/invite", "POST", { expectedVersion: 4, inviteeIds: ["peer"] });
+});
+
+it("an opened reminder shows its occurrence with Join, and says so when it was cancelled", async () => {
+  const now = () => Date.parse("2027-03-17T13:50:00Z");
+  await act(async () => root.render(<MeetingOccurrenceScreen meetingId="meet-1" occurrenceId="occ-2" fallbackZone="UTC" now={now} />));
+  await flush();
+  expect(h.request.mock.calls[0][0]).toMatch(/^\/companies\/co\/meetings\/meet-1\?timeZone=/);
+  await act(async () => button("Join")!.click());
+  expect(h.request).toHaveBeenCalledWith("/companies/co/meetings/meet-1/start", "POST", { occurrenceId: "occ-2", callKind: "video" });
+  expect(h.push).toHaveBeenCalledWith({ pathname: "/chat/[id]", params: { id: "room-1", company: "co" } });
+  await act(async () => root.unmount());
+  root = createRoot(node);
+  h.meetingState = "cancelled";
+  await act(async () => root.render(<MeetingOccurrenceScreen meetingId="meet-1" occurrenceId="occ-2" fallbackZone="UTC" now={now} />));
+  await flush();
+  expect(node.textContent).toContain("This meeting was cancelled or moved.");
+  expect(button("Join")).toBeUndefined();
 });

@@ -765,6 +765,14 @@ function useController() {
                 return;
               }
               setSelected(target.conversationId);
+              if (target.meetingId && target.occurrenceId) {
+                // T036: a meeting reminder opens its occurrence with Join.
+                router.push({
+                  pathname: "/meeting/[id]",
+                  params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                });
+                return;
+              }
               router.push({
                 pathname: "/chat/[id]",
                 params: {
