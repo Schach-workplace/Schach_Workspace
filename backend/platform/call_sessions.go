@@ -62,6 +62,9 @@ type CommunicationVoiceRoom struct {
 func voiceRoomClosed() error {
 	return &apiError{410, "voice_room_closed", "This voice room is archived.", nil}
 }
+func voiceRoomArchivedError() error {
+	return &apiError{409, "voice_room_archived", "Restore this voice room before changing it.", nil}
+}
 func voiceRoomExists() error {
 	return &apiError{409, "voice_room_exists", "This channel already has a voice room.", nil}
 }
@@ -443,9 +446,23 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		before := map[string]any{"name": room.Name, "state": room.State}
 		now := time.Now().UTC()
 		action := "connect_voice_room_updated"
+		name := room.Name
 		if input.Name != nil {
-			room.Name = strings.TrimSpace(*input.Name)
+			name = strings.TrimSpace(*input.Name)
 		}
+		restore := input.Archived != nil && !*input.Archived && room.State == voiceRoomArchived
+		// An archived voice room is read-only: the only change it accepts is
+		// being restored (a rename may come with the restore).
+		if room.State == voiceRoomArchived && !restore && name != room.Name {
+			return voiceRoomArchivedError()
+		}
+		archive := input.Archived != nil && *input.Archived && room.State == voiceRoomOpen
+		// A request that changes nothing writes nothing: no version bump, no
+		// audit row, no event.
+		if name == room.Name && !restore && !archive {
+			return nil
+		}
+		room.Name = name
 		if input.Archived != nil {
 			switch {
 			case *input.Archived && room.State == voiceRoomOpen:
