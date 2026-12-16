@@ -116,7 +116,9 @@ type roomTabInput struct {
 }
 
 func roomTabView(tx *gorm.DB, a *access, scope *conversationScope, tab ConnectRoomTab) (map[string]any, error) {
-	canRemove := scope.Role != "viewer" && (tab.CreatedBy == scope.UserID || scope.canManage())
+	// The same rule as removeRoomTab: a contribution by the creator or a
+	// room owner/moderator (an archived room keeps its tabs as they are).
+	canRemove := scope.canPost() && (tab.CreatedBy == scope.UserID || scope.canManage())
 	view := map[string]any{"id": tab.ID, "position": tab.Position, "implicit": false, "canRemove": canRemove}
 	switch {
 	case tab.TaskID != nil:
@@ -633,8 +635,10 @@ func (s *Server) createTaskFromApprovedActionItem(tx *gorm.DB, a *access, item A
 	if e = insertTask(tx, a, &task); e != nil {
 		return out, e
 	}
+	// The call row lock serializes one meeting; the same hash raced through
+	// another meeting meets the primary key and answers 409.
 	if e = tx.Create(&CommunicationActionItemTask{CompanyID: a.Company.ID, SourceHash: item.SourceHash, CallID: call.ID, ConversationID: call.ConversationID, TaskID: task.ID, RequestHash: requestHash, ApprovedBy: a.User.ID, CreatedAt: nowString()}).Error; e != nil {
-		return out, e
+		return out, constraintConflict(e)
 	}
 	if e = connectAudit(tx, a.Company.ID, a.User.ID, "meeting:"+call.ID, "action_item_task_created", nil, map[string]any{"taskId": task.ID, "sourceHash": item.SourceHash}); e != nil {
 		return out, e

@@ -120,6 +120,20 @@ func TestRoomTabsLinkExistingIDsAndCheckAccessAtReadTime(t *testing.T) {
 	if audits < 5 {
 		t.Fatal("tab changes not audited", audits)
 	}
+	// An archived room keeps its tabs readable but frozen.
+	financeOK(t, s, "PATCH", base+"/conversations/"+room, map[string]any{"expectedVersion": 1, "archived": true}, c)
+	founder, _ = byID(c)
+	for id, tab := range founder {
+		if tab["canRemove"] != false {
+			t.Fatal("archived tab removable", tab)
+		}
+		if st, _, _ := req(t, s, "DELETE", tabs+"/"+id, nil, c); st != 403 {
+			t.Fatal("archived tab removed", st)
+		}
+	}
+	if st, _, _ := req(t, s, "POST", tabs, map[string]any{"kind": "project", "targetId": project}, c); st != 403 {
+		t.Fatal("pinned in an archived room", st)
+	}
 }
 
 func keys(m map[string]any) string {
