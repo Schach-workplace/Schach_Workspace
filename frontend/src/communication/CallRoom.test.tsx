@@ -284,3 +284,100 @@ it('turns a connection failure into an actionable message and keeps it on screen
   expect(onClose).toHaveBeenCalled();
   expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(1);
 });
+
+// T033: a provider drop renews the grant on the same reservation and the
+// room reconnects with it; the call stays open and nobody is re-invited.
+it('renews the grant on the same reservation after a provider drop and reconnects with it', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(1));
+  act(() => roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  await waitFor(() => expect(renew).toHaveBeenCalledWith('call', { deviceId: 'dev-1', reservationId: 'rsv-1', cause: 'signal_lost' }));
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'));
+  expect(roomProps.serverUrl).toBe('wss://rtc.test/2');
+  expect(roomProps.connect).toBe(true);
+  expect(screen.getByRole('status').textContent).toBe('Reconnecting…');
+  act(() => roomProps.onConnected());
+  act(() => room.emit('localTrackPublished'));
+  await waitFor(() => expect(report).toHaveBeenCalledTimes(3));
+  expect(report.mock.calls.map(([, body]) => `${body.seq}:${body.event}:${body.reservationId}`)).toEqual([
+    '1:media_active:rsv-1',
+    '2:reconnecting:rsv-1',
+    '3:media_active:rsv-1',
+  ]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('ends quietly when the call moved to another device', async () => {
+  const report = vi.fn().mockResolvedValue({});
+  const renew = vi.fn().mockRejectedValue(new ApiError('This call moved to another of your devices.', 410, 'handed_off'));
+  const onClose = vi.fn();
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(4)); // PARTICIPANT_REMOVED
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('This call moved to your other device.'));
+  expect(renew).toHaveBeenCalledWith('call', expect.objectContaining({ cause: 'removed' }));
+  expect(roomProps.connect).toBe(false);
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: /End call/ })).toBeNull();
+  act(() => roomProps.onDisconnected(1));
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(onClose).toHaveBeenCalled();
+  await act(async () => {});
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
+});
+
+it('leaves when the renewal is refused for good, and on a local disconnect without renewing', async () => {
+  const renew = vi.fn().mockRejectedValue(new ApiError('This device was away too long.', 410, 'reconnect_expired'));
+  const onClose = vi.fn();
+  const onDisconnected = vi.fn();
+  const props = {
+    connection: { ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } },
+    name: 'Alice',
+    userId: 'carol',
+    onClose,
+    onDisconnected,
+    endCall: vi.fn(),
+    report: vi.fn().mockResolvedValue({}),
+    renew,
+  };
+  const { unmount } = render(<CallRoom {...props} />);
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(15)); // MEDIA_FAILURE
+  await waitFor(() => expect(onClose).toHaveBeenCalled());
+  expect(onDisconnected).toHaveBeenCalled();
+  expect(renew).toHaveBeenCalledTimes(1);
+  unmount();
+  renew.mockClear();
+  onClose.mockClear();
+  render(<CallRoom {...props} />);
+  await screen.findByRole('status');
+  act(() => roomProps.onDisconnected(1)); // CLIENT_INITIATED
+  expect(onClose).toHaveBeenCalled();
+  expect(renew).not.toHaveBeenCalled();
+});

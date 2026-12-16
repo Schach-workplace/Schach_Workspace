@@ -14,7 +14,6 @@ import {
   type BrowserCapabilities,
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
-import { ApiError } from '../data/api';
 import { canOfferHandoff } from '../../../shared/communication/callReconnect';
 import '../styles/connect-dialogs.css';
 
@@ -179,7 +178,7 @@ export default function Calls({
       if (await admitted()) await join(id, kind);
     } catch (e) {
       // T033: the person is in this call on another device: offer to move it.
-      if (e instanceof ApiError && canOfferHandoff(e.code)) {
+      if (canOfferHandoff((e as { code?: string } | null)?.code)) {
         if (alive.current) setHandoff({ id, kind });
         return;
       }

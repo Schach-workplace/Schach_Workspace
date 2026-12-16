@@ -833,3 +833,82 @@ it("checks the microphone before asking for a join token and joins audio only wi
   const connection = await connectNativeCall("c", "device-7", "call-1", "video");
   expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
 });
+
+// T033: a provider drop renews the grant on the same reservation; the room
+// reconnects with it and the call stays open.
+it("renews the grant on the same reservation after a provider drop (T033)", async () => {
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_7" },
+    call: { id: "call-7", kind: "audio", version: 1 },
+  };
+  env.respond = (path) => (path.endsWith("/renew") ? { ...call, token: "t2", url: "u2" } : {});
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => env.room.emit("localTrackPublished"));
+  await act(async () => env.roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  await act(async () => {});
+  const renew = env.requests.find((r) => r.path.endsWith("/renew"));
+  expect(renew).toEqual({
+    path: "/companies/c/calls/call-7/renew",
+    method: "POST",
+    body: { deviceId: "device", reservationId: "rsv_7", cause: "signal_lost" },
+  });
+  expect(env.roomProps.token).toBe("t2");
+  expect(env.roomProps.serverUrl).toBe("u2");
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  expect(reports().map((r: any) => `${r.seq}:${r.event}`)).toEqual(["1:media_active", "2:reconnecting"]);
+});
+
+it("ends quietly when the call moved to another device (T033)", async () => {
+  vi.useFakeTimers();
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_8" },
+    call: { id: "call-8", kind: "audio", version: 1 },
+  };
+  env.respond = (path) => {
+    if (path.endsWith("/renew")) throw Object.assign(new Error("moved"), { status: 410, code: "handed_off" });
+    return {};
+  };
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => env.roomProps.onDisconnected(4)); // PARTICIPANT_REMOVED
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(container.textContent).toContain("This call moved to your other device.");
+  expect(env.roomProps.connect).toBe(false);
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("End call for everyone");
+  await press("Leave call");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  expect(reports().filter((r: any) => r.event === "left")).toEqual([]);
+});
+
+// T033.03: the person's call is live on another device: offer to move it to
+// this phone through /handoff (no new call, no ringing).
+it("offers to move a call that is live on another device to this phone (T033)", async () => {
+  const active = [{ id: "x", kind: "audio", state: "active" }];
+  env.respond = (path, method) => {
+    if (path.endsWith("/token")) throw Object.assign(new Error("answered elsewhere"), { status: 409, code: "answered_elsewhere" });
+    if (path.endsWith("/handoff")) return { token: "moved", url: "wss://x", call: { id: "x", kind: "audio", version: 1 }, participant: { reservationId: "rsv_phone" } };
+    if (method === "POST" && path.endsWith("/calls")) throw new Error("no new call expected");
+    return { calls: active };
+  };
+  workspace({ selected: "a" });
+  await render(createElement(Calls, { focused: true }));
+  await press("Join audio call");
+  expect(container.textContent).toContain("You are in this call on another device.");
+  expect(env.w.setError).not.toHaveBeenCalled();
+  await press("Move call here");
+  const handoff = env.requests.find((r) => r.path.endsWith("/handoff"));
+  expect(handoff).toEqual({ path: "/companies/c/calls/x/handoff", method: "POST", body: { deviceId: "device" } });
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ token: "moved", deviceId: "device" }));
+  expect(posts()).toHaveLength(0);
+});

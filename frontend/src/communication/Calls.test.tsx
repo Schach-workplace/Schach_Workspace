@@ -111,3 +111,26 @@ it('joins audio-only with the prejoin notice when the camera is unavailable', as
   fireEvent.click(await screen.findByRole('button', { name: 'Join video call' }));
   expect(await screen.findByText('No camera was found, so you joined with audio only.')).toBeTruthy();
 });
+
+// T033.03: the person is in this call on another device (phone): the web
+// offers to move it here, and the handoff answer joins this browser.
+it('offers to move a call that is live on another device and joins with the handoff grant', async () => {
+  const call = { id: 'call', kind: 'audio', version: 1, state: 'active' };
+  const command = vi.fn(async (path: string, _body?: unknown, _method?: string) => {
+    if (path.endsWith('/token')) throw Object.assign(new Error('This call was answered on another of your devices.'), { status: 409, code: 'answered_elsewhere' });
+    if (path.endsWith('/handoff')) return { token: 'moved', url: 'ws://localhost', call, canEnd: false, participant: { reservationId: 'rsv-web' } };
+    return { calls: [call] };
+  });
+  const prejoin = vi.fn().mockResolvedValue({ ok: true, blocking: '', audioOnly: false, warning: '' });
+  render(<Calls conversation="private" command={command as never} prejoin={prejoin} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Join audio call' }));
+  expect(await screen.findByText('You are in this call on another device.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Move call here' }));
+  await screen.findByRole('button', { name: 'Leave call' });
+  const handoff = command.mock.calls.find(([path]) => path.endsWith('/handoff'));
+  expect(handoff?.[0]).toBe('/calls/call/handoff');
+  expect(handoff?.[1]).toEqual({ deviceId: 'device' });
+  // No new call is created and nobody is re-invited.
+  expect(command.mock.calls.filter(([path, , method]: unknown[]) => String(path).endsWith('/calls') && method !== 'GET')).toHaveLength(0);
+});
