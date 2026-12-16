@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1095,7 +1096,7 @@ func TestPresenceHeartbeatIsOneEntryPerReplicaAndLastSeenNeedsConsent(t *testing
 	g := f.s.realtime
 	mine := func(kind string) []map[string]string {
 		out := []map[string]string{}
-		for _, fields := range fake.streamFields(stream) {
+		for _, fields := range fake.streamFields(ephemeralStream(stream)) {
 			if fields["o"] == g.replicaID && fields["k"] == kind {
 				out = append(out, fields)
 			}
@@ -1256,5 +1257,151 @@ func TestTypingDenialsAreCachedAndGapIsPerPerson(t *testing.T) {
 	first.send(map[string]any{"type": "unsubscribe", "rooms": []map[string]any{{"id": room}}})
 	if !owner.seenWithin(isTyping(room, f.uid, "stop"), from, 2*time.Second) {
 		t.Fatalf("unsubscribing an inbox room did not end typing: %v", owner.raw())
+	}
+}
+
+// Fix round 2 (N1): ephemeral entries have their own stream, bounded by
+// count (every XADD trims it to about realtimeEphemeralMaxLen), by entry size
+// (a heartbeat holds at most presenceHeartbeatChunk devices) and by age (an
+// XTRIM MINID of two minutes at most every realtimeEphemeralTrimEvery). The
+// wake-up stream receives none of them.
+func TestBrokerEphemeralStreamIsBoundedByCountSizeAndAge(t *testing.T) {
+	limit, e := strconv.Atoi(realtimeEphemeralMaxLen)
+	if e != nil {
+		t.Fatal(e)
+	}
+	// Entry size: a full heartbeat chunk with the longest IDs the schema allows.
+	record := heartbeatRecord(strings.Repeat("c", 80), strings.Repeat("u", 80), "18446744073709551615", presenceDevice{Activity: "active", DND: true, InCall: true}, time.Minute)
+	entryBytes := presenceHeartbeatChunk * (len(record) + 1)
+	worst := entryBytes * limit
+	t.Logf("ephemeral stream: at most ~%d entries of at most %d bytes = %.1f MB worst case", limit, entryBytes, float64(worst)/(1<<20))
+	if entryBytes > 32<<10 || worst > 64<<20 {
+		t.Fatalf("heartbeat entry %d bytes, worst case %d bytes", entryBytes, worst)
+	}
+	publish := func(t *testing.T, address, stream string, n int) *realtimeGateway {
+		t.Helper()
+		g := newRealtimeGateway(nil, RealtimeOptions{Broker: realtimeBrokerRedis, RedisAddr: address, RedisStream: stream})
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			g.broker.close(ctx)
+		})
+		for i := 0; i < n; i++ {
+			g.broker.publishEphemeral("k", "t", "o", "other", "c", "c1", "r", "r1", "u", "u1", "s", "start", "l", "6000")
+			if i%500 == 499 || i == n-1 {
+				waitUntil(t, 10*time.Second, func() bool { return len(g.broker.ephemeral) == 0 && !g.broker.publishing.Load() })
+			}
+		}
+		if dropped := g.stats.ephemeralDropped.Load(); dropped != 0 {
+			t.Fatalf("%d ephemeral entries dropped before reaching the broker", dropped)
+		}
+		if published := g.broker.published.Load(); published != int64(n) {
+			t.Fatalf("published %d of %d", published, n)
+		}
+		return g
+	}
+	t.Run("fake_redis", func(t *testing.T) {
+		fake := startFakeRedis(t)
+		stream := newID("t025-bound")
+		before := time.Now()
+		publish(t, fake.addr, stream, limit+1500)
+		after := time.Now()
+		if n := fake.entries(ephemeralStream(stream)); n != limit {
+			t.Fatalf("ephemeral stream holds %d entries after %d publishes, want %d", n, limit+1500, limit)
+		}
+		if n := fake.entries(stream); n != 0 {
+			t.Fatalf("%d ephemeral entries reached the wake-up stream", n)
+		}
+		fake.mu.Lock()
+		trims := append([][]string(nil), fake.trims...)
+		fake.mu.Unlock()
+		// One age trim for a burst shorter than realtimeEphemeralTrimEvery.
+		if len(trims) != 1 || len(trims[0]) != 4 || trims[0][0] != ephemeralStream(stream) || trims[0][1] != "MINID" || trims[0][2] != "~" {
+			t.Fatalf("age trims %v", trims)
+		}
+		ms, e := strconv.ParseInt(strings.TrimSuffix(trims[0][3], "-0"), 10, 64)
+		if e != nil || ms < before.Add(-realtimeEphemeralMaxAge).UnixMilli() || ms > after.Add(-realtimeEphemeralMaxAge).UnixMilli() {
+			t.Fatalf("age trim MINID %q, want now-%s", trims[0][3], realtimeEphemeralMaxAge)
+		}
+	})
+	t.Run("redis", func(t *testing.T) {
+		address := os.Getenv("TEST_REDIS_ADDR")
+		if address == "" {
+			t.Skip("needs TEST_REDIS_ADDR")
+		}
+		stream := newID("t025-bound")
+		publish(t, address, stream, limit+3000)
+		c, e := dialRESP(t.Context(), address, "", "", 0, 2*time.Second)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer c.close()
+		defer func() { _, _ = c.do(2*time.Second, "DEL", stream, ephemeralStream(stream)) }()
+		v, e := c.do(2*time.Second, "XLEN", ephemeralStream(stream))
+		n, _ := v.(int64)
+		// MAXLEN ~ trims whole stream nodes (100 entries by default).
+		if e != nil || n < int64(limit) || n > int64(limit)+200 {
+			t.Fatalf("ephemeral stream XLEN %v (%v) after %d publishes, want about %d", v, e, limit+3000, limit)
+		}
+		if v, e := c.do(2*time.Second, "XLEN", stream); e != nil || v != int64(0) {
+			t.Fatalf("wake-up stream XLEN %v (%v), want 0", v, e)
+		}
+		// Redis accepts the age trim as the broker sends it.
+		if _, e := c.do(2*time.Second, ephemeralTrimArgs(stream, time.Now())...); e != nil {
+			t.Fatalf("XTRIM MINID refused: %v", e)
+		}
+		t.Logf("redis: ephemeral stream %d entries after %d publishes", n, limit+3000)
+	})
+}
+
+// Fix round 2 (N3): when the last socket leaves, the run loop and the broker
+// consumer stop, so other replicas' devices are no longer known. The next
+// socket's snapshot reports a remote person as unknown (no entry) until the
+// new consumer has asked its peers, never as offline.
+func TestPresenceRemoteStateIsUnknownAfterTheConsumerRestarts(t *testing.T) {
+	address, stream := startFakeRedis(t).addr, newID("t025-restart")
+	options := func(o *RealtimeOptions) {
+		presenceOptions(o)
+		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, address, stream
+		// No periodic refresh, and remote devices expire quickly: only the
+		// peer request after the restart makes the person known again.
+		o.PresenceRefresh = time.Minute
+		o.PresenceDeviceTTL = time.Second
+		o.PresenceWarmup = time.Second
+	}
+	f := realtimeFixture(t, options)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	_ = mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	waitUntil(t, 3*time.Second, func() bool { return f.s.realtime.broker.consuming() })
+	replica := secondReplica(t, f.s, options)
+	b := replica.s.realtime
+	first := mustDialV2(t, ctx, replica.server, f.cid, f.oc.c)
+	first.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid}})
+	first.waitPresence(f.uid, presenceOnline, 5*time.Second)
+	waitUntil(t, 3*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return b.presenceRemoteKnown
+	})
+	// The last socket on B leaves: B stops consuming and forgets that it knew.
+	first.ws.Close(websocket.StatusNormalClosure, "")
+	waitUntil(t, 3*time.Second, func() bool {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return !b.running && !b.presenceRemoteKnown
+	})
+	// Meanwhile A's device entry on B expires (TTL 1 s, no refresh).
+	time.Sleep(1500 * time.Millisecond)
+	second := mustDialV2(t, ctx, replica.server, f.cid, f.oc.c)
+	second.send(map[string]any{"type": "presence_subscribe", "users": []string{f.uid}})
+	second.waitPresence(f.uid, presenceOnline, 5*time.Second)
+	for _, entry := range second.presenceEntries(f.uid, 0) {
+		if entry["status"] == presenceOffline {
+			t.Fatalf("an online person on another replica was reported offline after the consumer restarted: %v", second.raw())
+		}
+		if entry["status"] == presenceOnline {
+			break
+		}
 	}
 }

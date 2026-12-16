@@ -43,11 +43,16 @@ import (
 //     Redis traffic, unset CONNECT_REDIS_URL. Selecting redis (which probes
 //     first) clears the pin.
 //
-// T025 adds ephemeral entries to the same stream: presence of devices, typing
-// changes and last-seen setting changes ("k" names the kind, "o" the
-// publishing replica, which ignores its own entries). They carry IDs and
-// states only, never content. They have no "r" field, so a replica that does
-// not know them yet treats them as a wake-up for no room, which is a no-op.
+// T025 adds ephemeral entries: presence of devices, typing changes and
+// last-seen setting changes ("k" names the kind, "o" the publishing replica,
+// which ignores its own entries). They carry IDs and states only, never
+// content. They go to their own stream (RedisStream + ":ephemeral"), read in
+// the same XREAD as the wake-ups, so their memory is bounded on its own: each
+// XADD trims it to about realtimeEphemeralMaxLen entries, and at most every
+// realtimeEphemeralTrimEvery an XTRIM MINID drops entries older than
+// realtimeEphemeralMaxAge (nothing there matters after a device TTL). Entry
+// size is bounded too (a heartbeat holds at most presenceHeartbeatChunk
+// devices), so the wake-up stream stays as small as before T025.
 // They are published only while Redis is configured and are never recovered
 // from the database: a lost entry is corrected by the next refresh or expiry.
 // They wait in their own bounded queue (brokerEphemeralQueue), which the
@@ -66,7 +71,24 @@ const (
 	// brokerEphemeralQueue bounds presence and typing entries waiting for the
 	// publisher, separately from the 4096 room wake-ups.
 	brokerEphemeralQueue = 1024
+	// The ephemeral stream's bounds: about 2048 entries of at most one full
+	// heartbeat chunk (~11 KB with today's IDs, ~20 KB at the schema's
+	// longest IDs), so ~23 MB (at most ~40 MB) in the worst case, and nothing
+	// older than two minutes once trimmed. Before T025's own entries the
+	// wake-up stream alone held up to 100000 entries of ~100 bytes.
+	realtimeEphemeralMaxLen    = "2048"
+	realtimeEphemeralMaxAge    = 2 * time.Minute
+	realtimeEphemeralTrimEvery = 10 * time.Second
 )
+
+// ephemeralStream is the stream for presence, typing and setting entries.
+func ephemeralStream(stream string) string { return stream + ":ephemeral" }
+
+// ephemeralTrimArgs is the age trim of the ephemeral stream at now.
+func ephemeralTrimArgs(stream string, now time.Time) []string {
+	minID := strconv.FormatInt(now.Add(-realtimeEphemeralMaxAge).UnixMilli(), 10) + "-0"
+	return []string{"XTRIM", ephemeralStream(stream), "MINID", "~", minID}
+}
 
 var (
 	errBrokerNotConfigured = &apiError{409, "broker_not_configured", "No Redis broker is configured for this process.", nil}
@@ -85,6 +107,7 @@ type realtimeBroker struct {
 
 	pubMu      sync.Mutex
 	pub        *respConn
+	trimmedAt  time.Time // guarded by pubMu: last ephemeral age trim
 	pending    chan brokerItem
 	ephemeral  chan []string
 	publishing atomic.Bool
@@ -377,20 +400,38 @@ func (b *realtimeBroker) xadd(item brokerItem) error {
 		}
 		b.pub = c
 	}
-	args := []string{"XADD", b.cfg.RedisStream, "MAXLEN", "~", realtimeStreamMaxLen, "*"}
+	now := time.Now()
+	var args []string
 	if item.fields != nil {
-		args = append(args, item.fields...)
+		args = append([]string{"XADD", ephemeralStream(b.cfg.RedisStream), "MAXLEN", "~", realtimeEphemeralMaxLen, "*"}, item.fields...)
 	} else {
-		args = append(args, "c", item.key.company, "r", item.key.room)
+		args = []string{"XADD", b.cfg.RedisStream, "MAXLEN", "~", realtimeStreamMaxLen, "*", "c", item.key.company, "r", item.key.room}
 	}
-	args = append(args, "t", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	args = append(args, "t", strconv.FormatInt(now.UnixMilli(), 10))
 	if _, e := b.pub.do(2*time.Second, args...); e != nil {
 		b.pub.close()
 		b.pub = nil
 		return e
 	}
 	b.published.Add(1)
+	if item.fields != nil && now.Sub(b.trimmedAt) >= realtimeEphemeralTrimEvery {
+		b.trimmedAt = now
+		b.trimEphemeralLocked(now)
+	}
 	return nil
+}
+
+// trimEphemeralLocked drops ephemeral entries older than
+// realtimeEphemeralMaxAge (stream IDs start with the Redis clock in ms). The
+// entry itself was published already: a Redis that refuses the command keeps
+// the count bound only, and an I/O error just makes the next publish redial.
+func (b *realtimeBroker) trimEphemeralLocked(now time.Time) {
+	if _, e := b.pub.do(2*time.Second, ephemeralTrimArgs(b.cfg.RedisStream, now)...); e != nil {
+		if _, refused := e.(respError); !refused {
+			b.pub.close()
+			b.pub = nil
+		}
+	}
 }
 
 // consume reads every wake-up after the stream's current end until ctx ends.
@@ -408,17 +449,22 @@ func (b *realtimeBroker) consume(ctx context.Context) {
 	defer c.close()
 	stop := context.AfterFunc(ctx, c.close)
 	defer stop()
-	last := "0-0"
-	v, e := c.do(2*time.Second, "XREVRANGE", b.cfg.RedisStream, "+", "-", "COUNT", "1")
-	if e != nil {
-		if ctx.Err() == nil {
-			b.fail("consume", e)
+	// Wake-ups and ephemeral entries (T025) are read from the end of their
+	// own streams, in one XREAD.
+	streams := []string{b.cfg.RedisStream, ephemeralStream(b.cfg.RedisStream)}
+	lasts := []string{"0-0", "0-0"}
+	for i, stream := range streams {
+		v, e := c.do(2*time.Second, "XREVRANGE", stream, "+", "-", "COUNT", "1")
+		if e != nil {
+			if ctx.Err() == nil {
+				b.fail("consume", e)
+			}
+			return
 		}
-		return
-	}
-	if items, ok := v.([]any); ok && len(items) == 1 {
-		if entry, ok := items[0].([]any); ok && len(entry) == 2 {
-			last, _ = entry[0].(string)
+		if items, ok := v.([]any); ok && len(items) == 1 {
+			if entry, ok := items[0].([]any); ok && len(entry) == 2 {
+				lasts[i], _ = entry[0].(string)
+			}
 		}
 	}
 	b.reading.Store(true)
@@ -427,7 +473,7 @@ func (b *realtimeBroker) consume(ctx context.Context) {
 	// reported as unknown rather than offline.
 	b.g.presenceConsumerStarted()
 	for ctx.Err() == nil {
-		v, e := c.do(3*time.Second, "XREAD", "COUNT", "256", "BLOCK", "1000", "STREAMS", b.cfg.RedisStream, last)
+		v, e := c.do(3*time.Second, "XREAD", "COUNT", "256", "BLOCK", "1000", "STREAMS", streams[0], streams[1], lasts[0], lasts[1])
 		if ctx.Err() != nil {
 			return
 		}
@@ -437,7 +483,11 @@ func (b *realtimeBroker) consume(ctx context.Context) {
 		}
 		now := time.Now().UnixMilli()
 		for _, entry := range parseXREAD(v) {
-			last = entry.id
+			if entry.stream == streams[1] {
+				lasts[1] = entry.id
+			} else {
+				lasts[0] = entry.id
+			}
 			b.consumed.Add(1)
 			if at, e := strconv.ParseInt(entry.fields["t"], 10, 64); e == nil {
 				lag := max(now-at, 0)
@@ -482,6 +532,7 @@ func (b *realtimeBroker) close(ctx context.Context) {
 }
 
 type xreadEntry struct {
+	stream string
 	id     string
 	fields map[string]string
 }
@@ -495,6 +546,7 @@ func parseXREAD(v any) []xreadEntry {
 		if len(pair) != 2 {
 			continue
 		}
+		name, _ := pair[0].(string)
 		entries, _ := pair[1].([]any)
 		for _, raw := range entries {
 			entry, _ := raw.([]any)
@@ -509,7 +561,7 @@ func parseXREAD(v any) []xreadEntry {
 				value, _ := list[i+1].(string)
 				fields[k] = value
 			}
-			out = append(out, xreadEntry{id: id, fields: fields})
+			out = append(out, xreadEntry{stream: name, id: id, fields: fields})
 		}
 	}
 	return out

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// fakeRedis speaks the part of RESP2 the broker uses (AUTH, PING, XADD,
-// XREVRANGE, XREAD with BLOCK) over one in-memory stream per key, so broker
+// fakeRedis speaks the part of RESP2 the broker uses (AUTH, PING, XADD with
+// MAXLEN, XTRIM (recorded), XREVRANGE, XREAD over several streams with BLOCK) over one in-memory stream per key, so broker
 // outage, fallback and re-promotion are tested without a Redis container.
 // down() closes the listener and every client connection (an outage); up()
 // listens again on the same address.
@@ -24,7 +24,8 @@ type fakeRedis struct {
 	conns   map[net.Conn]bool
 	streams map[string][]fakeEntry
 	seq     int64
-	auth    []string // last AUTH arguments seen
+	auth    []string   // last AUTH arguments seen
+	trims   [][]string // XTRIM arguments seen
 }
 
 type fakeEntry struct {
@@ -161,11 +162,22 @@ func (f *fakeRedis) reply(conn net.Conn, args []string) (string, bool) {
 	case "SELECT":
 		return "+OK\r\n", true
 	case "XADD":
-		// XADD stream MAXLEN ~ n * k v ...
+		// XADD stream MAXLEN ~ n * k v ... (trimmed exactly to n here; Redis
+		// trims approximately).
 		f.seq++
-		f.streams[args[1]] = append(f.streams[args[1]], fakeEntry{id: f.seq, fields: append([]string(nil), args[6:]...)})
+		list := append(f.streams[args[1]], fakeEntry{id: f.seq, fields: append([]string(nil), args[6:]...)})
+		if strings.EqualFold(args[2], "MAXLEN") {
+			if n, e := strconv.Atoi(args[4]); e == nil && len(list) > n {
+				list = append([]fakeEntry(nil), list[len(list)-n:]...)
+			}
+		}
+		f.streams[args[1]] = list
 		f.cond.Broadcast()
 		return respBulk(strconv.FormatInt(f.seq, 10) + "-0"), true
+	case "XTRIM":
+		// Recorded only: fake IDs are a counter, not a clock.
+		f.trims = append(f.trims, append([]string(nil), args[1:]...))
+		return ":0\r\n", true
 	case "XREVRANGE":
 		list := f.streams[args[1]]
 		if len(list) == 0 {
@@ -173,12 +185,34 @@ func (f *fakeRedis) reply(conn net.Conn, args []string) (string, bool) {
 		}
 		return respEntries(list[len(list)-1:]), true
 	case "XREAD":
-		// XREAD COUNT n BLOCK ms STREAMS stream last
-		block, _ := strconv.Atoi(args[4])
-		stream, last := args[6], args[7]
-		after, _ := strconv.ParseInt(strings.TrimSuffix(last, "-0"), 10, 64)
-		deadline := time.Now().Add(time.Duration(block) * time.Millisecond)
-		timer := time.AfterFunc(time.Duration(block)*time.Millisecond, func() {
+		// XREAD [COUNT n] [BLOCK ms] STREAMS s1 .. sN id1 .. idN
+		block := -1
+		var names, lasts []string
+		for i := 1; i < len(args); i++ {
+			switch strings.ToUpper(args[i]) {
+			case "COUNT":
+				i++
+			case "BLOCK":
+				i++
+				block, _ = strconv.Atoi(args[i])
+			case "STREAMS":
+				rest := args[i+1:]
+				names, lasts = rest[:len(rest)/2], rest[len(rest)/2:]
+				i = len(args)
+			}
+		}
+		after := make([]int64, len(names))
+		for i, last := range lasts {
+			if last == "$" {
+				if list := f.streams[names[i]]; len(list) > 0 {
+					after[i] = list[len(list)-1].id
+				}
+				continue
+			}
+			after[i], _ = strconv.ParseInt(strings.TrimSuffix(last, "-0"), 10, 64)
+		}
+		deadline := time.Now().Add(time.Duration(max(block, 0)) * time.Millisecond)
+		timer := time.AfterFunc(time.Duration(max(block, 0))*time.Millisecond, func() {
 			f.mu.Lock()
 			f.cond.Broadcast()
 			f.mu.Unlock()
@@ -188,16 +222,23 @@ func (f *fakeRedis) reply(conn net.Conn, args []string) (string, bool) {
 			if !f.alive(conn) {
 				return "", false
 			}
-			fresh := []fakeEntry{}
-			for _, entry := range f.streams[stream] {
-				if entry.id > after {
-					fresh = append(fresh, entry)
+			out, found := "", 0
+			for i, name := range names {
+				fresh := []fakeEntry{}
+				for _, entry := range f.streams[name] {
+					if entry.id > after[i] {
+						fresh = append(fresh, entry)
+					}
+				}
+				if len(fresh) > 0 {
+					found++
+					out += "*2\r\n" + respBulk(name) + respEntries(fresh)
 				}
 			}
-			if len(fresh) > 0 {
-				return "*1\r\n*2\r\n" + respBulk(stream) + respEntries(fresh), true
+			if found > 0 {
+				return "*" + strconv.Itoa(found) + "\r\n" + out, true
 			}
-			if !time.Now().Before(deadline) {
+			if block < 0 || !time.Now().Before(deadline) {
 				return "*-1\r\n", true
 			}
 			f.cond.Wait()

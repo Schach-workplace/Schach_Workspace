@@ -477,6 +477,7 @@ func (g *realtimeGateway) register(c *gatewayConn) bool {
 	if !g.running {
 		ctx, cancel := context.WithCancel(context.Background())
 		g.running, g.stopRun = true, cancel
+		g.resetRemoteKnownLocked()
 		g.runners.Add(1)
 		go func() {
 			defer g.runners.Done()
@@ -520,6 +521,7 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 		if len(g.conns) == 0 && g.running {
 			g.stopRun()
 			g.running = false
+			g.resetRemoteKnownLocked()
 		}
 		g.handlers.Done()
 	}
@@ -1460,6 +1462,7 @@ func (g *realtimeGateway) drain(ctx context.Context) error {
 	if g.running {
 		g.stopRun()
 		g.running = false
+		g.resetRemoteKnownLocked()
 	}
 	g.mu.Unlock()
 	// Wait for an in-flight dispatcher pass, so nothing reads the database

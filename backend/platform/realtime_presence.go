@@ -724,6 +724,15 @@ func (g *realtimeGateway) presenceConsumerStarted() {
 	g.broker.publishEphemeral("k", "q", "o", g.replicaID)
 }
 
+// resetRemoteKnownLocked runs when the run loop, and with it the broker
+// consumer, starts or stops: with a broker, other replicas' devices are
+// unknown again until the next consumer has started and warmed up, so a
+// snapshot in between reports unknown rather than a false offline. No socket
+// has a roster at either point, so nothing needs re-sending. Callers hold g.mu.
+func (g *realtimeGateway) resetRemoteKnownLocked() {
+	g.presenceRemoteKnown = !g.broker.configured()
+}
+
 // setRemoteKnownLocked records a change of remoteKnown and re-sends every
 // roster, so offline and unknown are corrected. Callers hold g.mu.
 func (g *realtimeGateway) setRemoteKnownLocked(known bool, now time.Time) []presenceQueued {
@@ -743,7 +752,7 @@ func (g *realtimeGateway) setRemoteKnownLocked(known bool, now time.Time) []pres
 }
 
 // presenceHeartbeatChunk bounds the devices in one heartbeat entry.
-const presenceHeartbeatChunk = 500
+const presenceHeartbeatChunk = 100
 
 // sweepEphemeral expires held devices and typing entries, prunes idle state,
 // re-evaluates whether remote devices are known and sends this replica's
