@@ -168,7 +168,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		participant = p
 		if kind != "" {
-			if e := appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID); e != nil {
+			if e := appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID); e != nil {
 				return e
 			}
 		}

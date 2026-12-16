@@ -78,7 +78,8 @@ func (s *Server) replayRoom(tx *gorm.DB, a *conversationScope, raw string, sourc
 			return page, &replayRejection{replayWindowExceeded}
 		}
 	}
-	if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ? AND (message_sequence = 0 OR message_sequence >= ?)", a.CompanyID, a.Conversation.ID, after, a.HistoryFromSequence).Order("sequence").Limit(replayPageSize).Find(&page.Events).Error; e != nil {
+	personal, args := personalEventFilter("communication_events", a.UserID)
+	if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ? AND (message_sequence = 0 OR message_sequence >= ?)", a.CompanyID, a.Conversation.ID, after, a.HistoryFromSequence).Where(personal, args...).Order("sequence").Limit(replayPageSize).Find(&page.Events).Error; e != nil {
 		return page, e
 	}
 	for _, event := range page.Events {

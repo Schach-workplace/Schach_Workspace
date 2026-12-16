@@ -21,16 +21,26 @@ type lifecycleFixture struct {
 	ownerDevice           string
 	web, phone            string
 	lk                    *fakeLiveKit
+	// extra room members (by email), with their user ids and cookies.
+	extra  []string
+	extraC []*http.Cookie
 }
 
-func newLifecycleFixture(t *testing.T, kind string) *lifecycleFixture {
+func newLifecycleFixture(t *testing.T, kind string, extra ...string) *lifecycleFixture {
 	t.Helper()
 	s, c, cid, owner, uid, mc := conversationFixture(t)
 	lk := newFakeLiveKit(t)
 	configureTestLiveKit(s, lk.server.URL)
 	f := &lifecycleFixture{s: s, cid: cid, owner: owner, member: uid, ownerC: c, webC: mc, lk: lk, root: "/api/companies/" + cid}
 	f.phoneC = login(t, s, "member@example.com")
-	f.conv = newConversation(t, s, c, cid, []string{owner, uid}, kind)
+	members := []string{owner, uid}
+	for _, email := range extra {
+		id := addPerson(t, s, c, cid, email, "member")
+		f.extra = append(f.extra, id)
+		f.extraC = append(f.extraC, login(t, s, email))
+		members = append(members, id)
+	}
+	f.conv = newConversation(t, s, c, cid, members, kind)
 	f.ownerDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Alice web"}, c)["id"].(string)
 	f.web = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Bob web"}, f.webC)["id"].(string)
 	f.phone = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Bob phone"}, f.phoneC)["id"].(string)
@@ -105,6 +115,22 @@ func (f *lifecycleFixture) events(t *testing.T, kinds ...string) []Communication
 	var rows []CommunicationEvent
 	f.s.db.Where("conversation_id=? AND kind IN ?", f.conv, kinds).Order("sequence").Find(&rows)
 	return rows
+}
+
+// audiences lists, per event of the kind in order, the users it reaches.
+func (f *lifecycleFixture) audiences(t *testing.T, kind string) [][]string {
+	t.Helper()
+	out := [][]string{}
+	for _, event := range f.events(t, kind) {
+		var rows []CommunicationAudience
+		f.s.db.Where("event_id=?", event.ID).Order("user_id").Find(&rows)
+		users := []string{}
+		for _, r := range rows {
+			users = append(users, r.UserID)
+		}
+		out = append(out, users)
+	}
+	return out
 }
 
 func (f *lifecycleFixture) history(t *testing.T, user string) []string {
@@ -252,8 +278,13 @@ func TestAnswerReservationExactlyOneDeviceWins(t *testing.T) {
 	if call.Phase != callPhaseConnecting || call.State != "active" || call.AnsweredAt == nil || call.Version != 1 || call.LifecycleVersion != 2 {
 		t.Fatalf("call after answer %+v", call)
 	}
-	if n := len(f.events(t, eventCallStateChanged)); n != 1 {
-		t.Fatal("one call_state_changed for the answer", n)
+	// The answer tells only Bob's own devices (they stop ringing); the room
+	// hears nothing until the call is active.
+	if n := len(f.events(t, eventCallStateChanged)); n != 0 {
+		t.Fatal("an answer is not a room-wide state change", n)
+	}
+	if got := f.audiences(t, eventCallInvitationChanged); fmt.Sprint(got) != fmt.Sprint([][]string{{f.member}}) {
+		t.Fatal("call_invitation_changed audience", got)
 	}
 	// Answer and decline from the other device after the reservation are no-ops.
 	financeOK(t, f.s, "POST", f.path("/decline"), nil, loserC)
@@ -283,6 +314,38 @@ func TestAnswerAfterExpiryCancelOrEndIsRefused(t *testing.T) {
 	}
 
 	t.Run("cancel", func(t *testing.T) { answerAfterCancel(t) })
+	t.Run("end", func(t *testing.T) { answerAfterEnd(t) })
+}
+
+// An answered call ended for everyone refuses every later answer and join.
+func answerAfterEnd(t *testing.T) {
+	g := newLifecycleFixture(t, "dm")
+	g.token(t, g.ownerC, g.ownerDevice)
+	if st, _, _ := g.answer(t, g.webC, g.web); st != 200 {
+		t.Fatal("answer", st)
+	}
+	financeOK(t, g.s, "POST", g.path("/end"), map[string]any{"expectedVersion": 1}, g.ownerC)
+	call := g.load(t)
+	if call.Phase != callPhaseEnded || call.EndReason != "ended_for_everyone" {
+		t.Fatalf("end after answer %+v", call)
+	}
+	for _, d := range []struct {
+		c      *http.Cookie
+		device string
+	}{{g.phoneC, g.phone}, {g.webC, g.web}} {
+		if st, code, _ := g.answer(t, d.c, d.device); st != 410 || code != "call_ended" {
+			t.Fatal("answer after end", d.device, st, code)
+		}
+		if st, b := g.token(t, d.c, d.device); st == 200 {
+			t.Fatal("join token after end", d.device, b)
+		}
+	}
+	if again := g.load(t); again.Version != call.Version || again.LifecycleVersion != call.LifecycleVersion {
+		t.Fatal("a refused answer changed the ended call")
+	}
+	if n := len(g.events(t, "call_ended")); n != 1 {
+		t.Fatal("terminal events after end", n)
+	}
 }
 
 func answerAfterCancel(t *testing.T) {
@@ -577,8 +640,8 @@ func TestDeclineGroupLocalAndDirectEnds(t *testing.T) {
 	if p := f.participant(t, f.member); p.State != participantDeclined {
 		t.Fatalf("decline state %+v", p)
 	}
-	if n := len(f.events(t, eventCallInvitationChanged)); n != 1 {
-		t.Fatal("decline must tell the other devices", n)
+	if got := f.audiences(t, eventCallInvitationChanged); fmt.Sprint(got) != fmt.Sprint([][]string{{f.member}}) {
+		t.Fatal("decline must tell only the decliner's devices", got)
 	}
 	// A group decliner may still join the call later.
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {
@@ -629,7 +692,7 @@ func TestCallLifecycleAccessIsFailClosed(t *testing.T) {
 
 // Migration 80 is mirrored byte for byte into encore/api/migrations and, on
 // PostgreSQL, goes down and up again without losing a call: rows written
-// before it keep their legacy state and read as phase '' (derived in code).
+// before it keep their legacy state and read with an empty phase (derived in code).
 func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	for _, name := range []string{"80_call_lifecycle.up.sql", "80_call_lifecycle.down.sql"} {
 		a, e := os.ReadFile("../migrations/" + name)
@@ -679,7 +742,7 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	}
 }
 
-// A call written before migration 80 (phase '', no participant rows) is
+// A call written before migration 80 (empty phase, no participant rows) is
 // still ringing at upgrade time: it can be answered, joined and ended.
 func TestLegacyRingingCallIsAnsweredThroughTheLifecycle(t *testing.T) {
 	f := newLifecycleFixture(t, "dm")

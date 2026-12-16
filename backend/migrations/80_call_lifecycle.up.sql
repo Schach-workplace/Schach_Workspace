@@ -5,16 +5,24 @@
 -- An empty phase marks a call written before this migration: readers derive it
 -- from state, so no existing row is rewritten. lifecycle_version moves on every
 -- phase change; version keeps its meaning (the End precondition).
-ALTER TABLE communication_calls ADD COLUMN phase varchar(20) NOT NULL DEFAULT '' CHECK (phase IN ('','ringing','connecting','active','reconnecting','ended','missed','cancelled','declined','failed'));
+-- The new columns have constant defaults (no table rewrite on PostgreSQL 11+).
+-- Their CHECK constraints are added NOT VALID so this migration never scans
+-- communication_calls under ACCESS EXCLUSIVE; new and updated rows are checked
+-- at once, and the online constraint runner validates existing rows later
+-- (SHARE UPDATE EXCLUSIVE, concurrent with reads and writes).
+ALTER TABLE communication_calls ADD COLUMN phase varchar(20) NOT NULL DEFAULT '';
 ALTER TABLE communication_calls ADD COLUMN end_reason varchar(40) NOT NULL DEFAULT '';
-ALTER TABLE communication_calls ADD COLUMN lifecycle_version bigint NOT NULL DEFAULT 0 CHECK (lifecycle_version >= 0);
+ALTER TABLE communication_calls ADD COLUMN lifecycle_version bigint NOT NULL DEFAULT 0;
 ALTER TABLE communication_calls ADD COLUMN answered_at timestamptz;
 ALTER TABLE communication_calls ADD COLUMN connected_at timestamptz;
+ALTER TABLE communication_calls ADD CONSTRAINT communication_calls_phase_check CHECK (phase IN ('','ringing','connecting','active','reconnecting','ended','missed','cancelled','declined','failed')) NOT VALID;
+ALTER TABLE communication_calls ADD CONSTRAINT communication_calls_lifecycle_version_check CHECK (lifecycle_version >= 0) NOT VALID;
 -- One row per call and person. device_id/reservation_id hold the per-user
 -- answer reservation: exactly one device of a person owns the call at a time.
 -- signaling_at, media_active_at and first_audio_at/first_video_at are separate
 -- observations of the current reservation (T028.03). report_seq fences
--- duplicate and out-of-order client reports.
+-- duplicate and out-of-order client reports; provider_event_at (provider event
+-- time, unix seconds) fences late provider participant events.
 CREATE TABLE communication_call_participants (
  call_id varchar(80) NOT NULL,
  user_id varchar(80) NOT NULL,
@@ -26,6 +34,7 @@ CREATE TABLE communication_call_participants (
  reservation_id varchar(80) NOT NULL DEFAULT '',
  reservation_epoch bigint NOT NULL DEFAULT 0 CHECK (reservation_epoch >= 0),
  report_seq bigint NOT NULL DEFAULT 0 CHECK (report_seq >= 0),
+ provider_event_at bigint NOT NULL DEFAULT 0 CHECK (provider_event_at >= 0),
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  reserved_at timestamptz,
  signaling_at timestamptz,

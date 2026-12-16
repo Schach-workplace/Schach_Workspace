@@ -333,6 +333,85 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 	return count, errors.Join(failures...)
 }
 
+// RunCallParticipantExpiry ends participations that stopped progressing
+// (T028.04): a device reconnecting for longer than callReconnectGrace is
+// marked left (reconnect_timeout), and a reporting device stuck connecting
+// for longer than callConnectWindow is marked left (connect_timeout). Then
+// the call is settled; when nobody is present any more it ends through
+// finishCall (last_leave, or caller_left before any answer). It runs in the
+// "call outcomes" worker job next to RunMissedCalls; failures are recorded
+// per call under the same job. A device that never reported (older client)
+// is left to RunCallOccupancy, which asks the provider.
+func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (int, error) {
+	now = now.UTC()
+	failed, failedArgs := jobFailureFilter(jobMissedCalls, "communication_calls", now)
+	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND p.report_seq>0 AND p.updated_at<?)))"
+	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, now.Add(-callConnectWindow)}, failedArgs...)
+	rows := []CommunicationCall{}
+	if e := s.db.WithContext(ctx).Where("state=? AND "+expired+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
+		return 0, e
+	}
+	count := 0
+	var failures []error
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
+		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
+		moved := 0
+		e := s.db.WithContext(item).Transaction(func(tx *gorm.DB) error {
+			var conv Conversation
+			if e := lockCommunicationRow(tx, "UPDATE").First(&conv, "company_id=? AND id=?", row.CompanyID, row.ConversationID).Error; e != nil {
+				return e
+			}
+			var call CommunicationCall
+			if e := lockCommunicationRow(tx, "UPDATE").First(&call, "id=?", row.ID).Error; e != nil {
+				return e
+			}
+			if call.State != "active" || callPhaseTerminal(callPhase(call)) {
+				return nil
+			}
+			var participants []CommunicationCallParticipant
+			if e := lockCommunicationRow(tx, "UPDATE").Where("call_id=?", call.ID).Order("user_id").Find(&participants).Error; e != nil {
+				return e
+			}
+			for i := range participants {
+				// Re-evaluated under the locks: a report since the scan wins.
+				reason := participantExpiry(participants[i], now)
+				if reason == "" {
+					continue
+				}
+				ok, e := moveParticipant(tx, &participants[i], participantLeft, "", reason, "worker", now)
+				if e != nil {
+					return e
+				}
+				if ok {
+					moved++
+				}
+			}
+			if moved == 0 {
+				return nil
+			}
+			scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
+			kind, e := settleCallPhase(tx, scope, &call, true, "worker", now)
+			if e != nil || kind == "" {
+				return e
+			}
+			return appendCommunicationEventWithCall(tx, scope, kind, "", 0, call.ID)
+		})
+		cancel()
+		if e != nil {
+			failures = append(failures, e)
+			if r := s.recordJobFailure(ctx, jobMissedCalls, row.ID, row.CompanyID, e, now); r != nil {
+				failures = append(failures, r)
+			}
+			continue
+		}
+		count += moved
+	}
+	return count, errors.Join(failures...)
+}
+
 const (
 	callOccupancyInterval = 10 * time.Second
 	defaultCallEmptyGrace = 30 * time.Second

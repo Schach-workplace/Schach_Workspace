@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"net/url"
 	"os"
 	"strconv"
@@ -113,7 +114,11 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"communication outbox", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationOutbox(c, 100)) }},
 		{"email outbox", second, budget, func(c context.Context) error { return ignore(s.RunEmailOutbox(c, 20)) }},
 		{"call revocation", second, budget, func(c context.Context) error { return ignore(s.RunCallRevocations(c)) }},
-		{"call outcomes", second, budget, func(c context.Context) error { return ignore(s.RunMissedCalls(c, now())) }},
+		{"call outcomes", second, budget, func(c context.Context) error {
+			_, missed := s.RunMissedCalls(c, now())
+			_, expired := s.RunCallParticipantExpiry(c, now())
+			return errors.Join(missed, expired)
+		}},
 		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
 		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},

@@ -49,8 +49,13 @@ const (
 	// within this window no longer holds the reservation or keeps an
 	// unanswered call open (architecture: grace 30 s, ring 60 s).
 	callConnectWindow = 30 * time.Second
-	// callReconnectGrace: a reconnecting device keeps the reservation this long.
+	// callReconnectGrace: a reconnecting device keeps the reservation, and
+	// counts as present, this long; then the sweeper marks it left.
 	callReconnectGrace = 30 * time.Second
+	// callParticipantHistoryCap bounds the history rows of one person in one
+	// call: past it, repeated media/reconnect flips are no longer recorded
+	// (reservations and terminal changes always are).
+	callParticipantHistoryCap = 64
 )
 
 // callPhaseTransitions is the call state machine (02_ARCHITECTURE "Call/meeting
@@ -133,6 +138,7 @@ type CommunicationCallParticipant struct {
 	ReservationID    string `gorm:"size:80;not null;default:''"`
 	ReservationEpoch int64  `gorm:"not null;default:0"`
 	ReportSeq        int64  `gorm:"not null;default:0"`
+	ProviderEventAt  int64  `gorm:"not null;default:0"`
 	Version          int64  `gorm:"not null;default:1"`
 	ReservedAt       *time.Time
 	SignalingAt      *time.Time
@@ -171,7 +177,19 @@ func staleReservation() error {
 	return &apiError{409, "stale_reservation", "This device no longer holds the call.", nil}
 }
 
+// participantHistory appends one history row. Past callParticipantHistoryCap
+// rows for the person in the call, only reservations and terminal changes are
+// still recorded, so a flapping network cannot grow the table without bound.
 func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from, reason, source string, now time.Time) error {
+	if !in(event, "accepted", participantLeft, participantDeclined, participantMissed, participantKicked) {
+		var n int64
+		if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Count(&n).Error; e != nil {
+			return e
+		}
+		if n >= callParticipantHistoryCap {
+			return nil
+		}
+	}
 	return tx.Create(&CommunicationCallParticipantEvent{ID: newID("cpe"), CompanyID: p.CompanyID, CallID: p.CallID, UserID: p.UserID, DeviceID: p.DeviceID,
 		Event: event, FromState: from, ToState: p.State, Reason: reason, Source: source, CreatedAt: now}).Error
 }
@@ -207,16 +225,36 @@ func moveParticipant(tx *gorm.DB, p *CommunicationCallParticipant, to, event, re
 	return true, participantHistory(tx, *p, event, from, reason, source, now)
 }
 
-// participantPresent: the person is in, or is joining, the call. Accepted
-// counts only while the answer is inside the connect window.
+// participantPresent: the person is in, or is joining, the call. Every
+// transient state is bounded: accepted and connecting count only inside the
+// connect window, reconnecting only inside the reconnect grace (measured from
+// the last state change). A connecting device that never sent a report (a
+// client older than T028) is left to the provider occupancy reconciliation,
+// which sees whether it is really in the room.
 func participantPresent(p CommunicationCallParticipant, now time.Time) bool {
 	switch p.State {
-	case participantConnecting, participantMediaActive, participantReconnecting, participantAdmitted:
+	case participantMediaActive, participantAdmitted:
 		return true
+	case participantReconnecting:
+		return now.Sub(p.UpdatedAt) < callReconnectGrace
+	case participantConnecting:
+		return p.ReportSeq == 0 || now.Sub(p.UpdatedAt) < callConnectWindow
 	case participantAccepted:
 		return p.DeviceID != "" && p.ReservedAt != nil && now.Sub(*p.ReservedAt) < callConnectWindow
 	}
 	return false
+}
+
+// participantExpiry is the reason the sweeper marks a participant left, or
+// "" while the participant is still present or is not the sweeper's to end.
+func participantExpiry(p CommunicationCallParticipant, now time.Time) string {
+	switch {
+	case p.State == participantReconnecting && now.Sub(p.UpdatedAt) >= callReconnectGrace:
+		return "reconnect_timeout"
+	case p.State == participantConnecting && p.ReportSeq > 0 && now.Sub(p.UpdatedAt) >= callConnectWindow:
+		return "connect_timeout"
+	}
+	return ""
 }
 
 // reservationHeld reports whether another device's reservation still binds
@@ -262,7 +300,7 @@ func reservationHeld(tx *gorm.DB, p CommunicationCallParticipant, epoch int64, n
 	case participantReconnecting:
 		return since(&p.UpdatedAt) < callReconnectGrace, nil
 	default:
-		return since(p.ReservedAt, p.SignalingAt) < callConnectWindow, nil
+		return since(p.ReservedAt, p.SignalingAt, &p.UpdatedAt) < callConnectWindow, nil
 	}
 }
 
@@ -337,8 +375,10 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 // reconnecting participant below that makes it reconnecting. With allowEnd,
 // a call nobody is present in any more ends deterministically: cancelled when
 // nobody else ever answered, ended (last_leave) otherwise. Provider events
-// pass allowEnd=false: only explicit leaves or the occupancy reconciliation
-// end a call. It returns the event kind to append ("" for none).
+// pass allowEnd=false: only explicit leaves, the participant expiry sweeper or
+// the occupancy reconciliation end a call. It returns the event kind to append
+// to the room ("" for none): only the first time the call becomes active.
+// Reconnect flips change the phase silently; clients read it with the call.
 func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, allowEnd bool, source string, now time.Time) (string, error) {
 	current := callPhase(*call)
 	if call.State != "active" || callPhaseTerminal(current) {
@@ -387,8 +427,12 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 	if next == current {
 		return "", nil
 	}
+	firstActive := next == callPhaseActive && call.ConnectedAt == nil
 	if e := setCallPhase(call, next, now); e != nil {
 		return "", e
+	}
+	if !firstActive {
+		return "", saveCallLifecycle(tx, call)
 	}
 	return eventCallStateChanged, saveCallLifecycle(tx, call)
 }
@@ -397,7 +441,9 @@ func settleCallPhase(tx *gorm.DB, scope *conversationScope, call *CommunicationC
 // reservation for one device (T028.01). It runs under the room row lock
 // (FOR UPDATE on PostgreSQL) and the participant row lock, so of concurrent
 // answers from one person's devices exactly one wins; the others get
-// answered_elsewhere. It returns the event kind to append ("" for none).
+// answered_elsewhere. It returns the event kind to append for the answering
+// person only ("" for none): call_invitation_changed, so that person's other
+// devices stop ringing. The room hears nothing until the call is active.
 func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *CommunicationCall, device CommunicationDevice, now time.Time) (*CommunicationCallParticipant, string, error) {
 	phase := callPhase(*call)
 	if call.State != "active" || callPhaseTerminal(phase) {
@@ -506,7 +552,6 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 		if e := setCallPhase(call, callPhaseConnecting, now); e != nil {
 			return nil, "", e
 		}
-		kind = eventCallStateChanged
 	}
 	if call.AnsweredAt == nil {
 		call.AnsweredAt = &now
@@ -526,18 +571,25 @@ func markParticipantSignaling(tx *gorm.DB, grant CommunicationCallGrant, source 
 	if p.DeviceID != grant.DeviceID {
 		return nil
 	}
-	if p.State == participantAccepted {
-		_, e := moveParticipant(tx, &p, participantConnecting, "signaling", "", source, now)
-		return e
+	_, e := recordSignaling(tx, &p, "", source, now)
+	return e
+}
+
+// recordSignaling applies one signaling observation (gateway upgrade,
+// provider join or client report): an accepted or reconnecting device moves
+// to connecting; otherwise only the first signaling time is recorded.
+func recordSignaling(tx *gorm.DB, p *CommunicationCallParticipant, reason, source string, now time.Time) (bool, error) {
+	if in(p.State, participantAccepted, participantReconnecting) {
+		return moveParticipant(tx, p, participantConnecting, "signaling", reason, source, now)
 	}
 	if p.SignalingAt == nil && in(p.State, liveParticipantStates...) {
 		p.SignalingAt = &now
 		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Update("signaling_at", now).Error; e != nil {
-			return e
+			return false, e
 		}
-		return participantHistory(tx, p, "signaling", p.State, "", source, now)
+		return true, participantHistory(tx, *p, "signaling", p.State, reason, source, now)
 	}
-	return nil
+	return false, nil
 }
 
 // releaseParticipantForGrant ends the participation of a grant's device when
@@ -611,7 +663,7 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		}
 		participant = p
 		if kind != "" {
-			return appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID)
+			return appendCommunicationEventFor(tx, a, kind, call.ID, a.UserID)
 		}
 		return nil
 	})
@@ -699,17 +751,7 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event, reason string, now time.Time) (bool, error) {
 	switch event {
 	case "signaling":
-		if p.State == participantAccepted {
-			return moveParticipant(tx, p, participantConnecting, "signaling", reason, "client", now)
-		}
-		if p.SignalingAt == nil && in(p.State, liveParticipantStates...) {
-			p.SignalingAt = &now
-			if e := tx.Save(p).Error; e != nil {
-				return false, e
-			}
-			return true, participantHistory(tx, *p, "signaling", p.State, reason, "client", now)
-		}
-		return false, nil
+		return recordSignaling(tx, p, reason, "client", now)
 	case "media_active":
 		return moveParticipant(tx, p, participantMediaActive, "", reason, "client", now)
 	case "first_audio", "first_video":

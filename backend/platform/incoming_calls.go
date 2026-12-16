@@ -139,8 +139,9 @@ func (s *Server) declineCall(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		if a.Conversation.Kind != "dm" {
-			// Group declines are local; the decliner's other devices stop.
-			return appendCommunicationEventWithCall(tx, a, eventCallInvitationChanged, "", 0, call.ID)
+			// Group declines are local; only the decliner's other devices hear
+			// it (and stop ringing).
+			return appendCommunicationEventFor(tx, a, eventCallInvitationChanged, call.ID, a.UserID)
 		}
 		_, e = finishCall(tx, a, &call, callPhaseDeclined, "declined", "server", now)
 		return e

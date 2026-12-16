@@ -54,7 +54,10 @@ func (n *providerInt) UnmarshalJSON(data []byte) error {
 type liveKitWebhookEvent struct {
 	Event string `json:"event"`
 	ID    string `json:"id"`
-	Room  *struct {
+	// CreatedAt is the provider's event time (unix seconds); it orders
+	// participant events of one device (T028).
+	CreatedAt providerInt `json:"createdAt"`
+	Room      *struct {
 		SID             string      `json:"sid"`
 		Name            string      `json:"name"`
 		NumParticipants providerInt `json:"numParticipants"`
@@ -222,19 +225,23 @@ func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (s
 // applyLiveKitParticipant maps a participant_* event of the current room
 // generation onto the reserved device that owns the grant identity (T028.03).
 // A provider join is signaling only, never media. A provider leave is a
-// reconnect, never an end: the occupancy reconciliation decides that.
+// reconnect, never an end: the expiry sweeper (after the reconnect grace) and
+// the occupancy reconciliation decide that.
+//
+// Only the device's current transport counts: an event for a grant that is no
+// longer active (superseded by a newer token of the same device, taken over,
+// revoked) or that belongs to another device is ignored, and so is an event
+// older than the last applied provider event of the participant. Duplicates
+// are no-ops because the transitions are idempotent.
 func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *CommunicationCall, event liveKitWebhookEvent, now time.Time) error {
 	if event.Participant == nil || event.Participant.Identity == "" || !in(event.Event, "participant_joined", "participant_left", "participant_connection_aborted") {
 		return nil
 	}
 	var grant CommunicationCallGrant
-	if e := tx.First(&grant, "company_id=? AND call_id=? AND identity=?", call.CompanyID, call.ID, event.Participant.Identity).Error; e == gorm.ErrRecordNotFound {
+	if e := tx.First(&grant, "company_id=? AND call_id=? AND identity=? AND active=?", call.CompanyID, call.ID, event.Participant.Identity, true).Error; e == gorm.ErrRecordNotFound {
 		return nil
 	} else if e != nil {
 		return e
-	}
-	if event.Event == "participant_joined" {
-		return markParticipantSignaling(tx, grant, "provider", now)
 	}
 	var p CommunicationCallParticipant
 	if e := lockCommunicationRow(tx, "UPDATE").First(&p, "call_id=? AND user_id=?", call.ID, grant.UserID).Error; e == gorm.ErrRecordNotFound {
@@ -242,8 +249,25 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	if p.DeviceID != grant.DeviceID || !in(p.State, liveParticipantStates...) {
 		return nil
+	}
+	at := int64(event.CreatedAt)
+	if at < 0 {
+		at = 0
+	}
+	if at < p.ProviderEventAt {
+		return nil // an older provider observation of this participant
+	}
+	if at > p.ProviderEventAt {
+		p.ProviderEventAt = at
+		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Update("provider_event_at", at).Error; e != nil {
+			return e
+		}
+	}
+	if event.Event == "participant_joined" {
+		_, e := recordSignaling(tx, &p, "", "provider", now)
+		return e
 	}
 	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)
 	if e != nil || !moved {
