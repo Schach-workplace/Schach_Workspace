@@ -1334,6 +1334,12 @@ func (s *Server) guestLeave(w http.ResponseWriter, r *http.Request) error {
 		return connectAudit(tx, gc.Guest.CompanyID, gc.Guest.ID, "meeting:"+gc.Meeting.ID, "connect_meeting_guest_left", map[string]any{"guestId": gc.Guest.ID, "state": before}, map[string]any{"guestId": gc.Guest.ID, "state": guestLeft})
 	})
 	if e != nil {
+		// A session that has already ended (a final denial, persisted by the
+		// boundary) still leaves the browser without its cookie.
+		var refused *apiError
+		if errors.As(e, &refused) && refused.Status == 401 {
+			s.clearGuestCookie(w)
+		}
 		return e
 	}
 	s.clearGuestCookie(w)
@@ -1570,7 +1576,7 @@ func (s *Server) RunMeetingGuestRevocations(ctx context.Context) (int, error) {
 			return n, e
 		}
 	}
-	ended, e := s.sweepMeetingGuests(ctx)
+	ended, e := s.sweepMeetingGuests(ctx, time.Now())
 	return n + ended, e
 }
 
