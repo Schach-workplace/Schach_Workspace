@@ -7,9 +7,17 @@ import { clearExportRetryKeys } from "./exportSelection";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { registerScopeReset } from "./scopeReset";
 import { clearNavCache } from "./spaces";
+import { offlineStore } from "./offline";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities", "connect_nav"];
+export const sharedScopeStores = [
+  "drafts",
+  "business_attempts",
+  "export_retry_keys",
+  "message_capabilities",
+  "connect_nav",
+  "offline_queue",
+];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -21,6 +29,9 @@ registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
 registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 // T019: the last navigation snapshot (space and category names, favorites).
 registerScopeReset("connect_nav", () => clearNavCache());
+// T024: queued sends in memory and every durable draft and queue record on
+// the device (the vault is wiped, key first). Every reason clears it.
+registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 
 export {
   registerScopeReset,
