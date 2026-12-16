@@ -222,7 +222,7 @@ func validIcon(s string) bool {
 	return true
 }
 
-// Positions are bounded to a 32-bit range (also a CHECK in migration 72), so
+// Positions are bounded to a 32-bit range (also a CHECK in migration 73), so
 // every client can hold them exactly.
 const (
 	minPosition = -1 << 31
