@@ -25,6 +25,11 @@ type PushHint struct {
 	Badge       *int `json:"badge,omitempty"`
 	callExpires time.Time
 	alertKind   string // Selects fixed display copy and is never serialized.
+	// T030: callKind is audio/video for an incoming call; callCancel is the
+	// fixed reason class of a ring-stop hint (RunCallPushCancels). Both only
+	// shape the native data message of a device with a native call bridge.
+	callKind   string
+	callCancel string
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error

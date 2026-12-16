@@ -18,6 +18,9 @@ type CommunicationDevice struct {
 	Name         string `json:"name"`
 	PushProvider string `json:"-"`
 	PushToken    string `json:"-"`
+	// T030: the native call capability this build declared ('' for older
+	// builds, browsers and iOS); see callDeliveryAndroidTelecom.
+	CallDelivery string `json:"-" gorm:"size:40;not null;default:''"`
 	Active       bool   `json:"active"`
 	CreatedAt    string `json:"createdAt"`
 	LastSeenAt   string `json:"lastSeenAt"`
@@ -52,6 +55,8 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 		Name         string  `json:"name"`
 		PushProvider *string `json:"pushProvider"`
 		PushToken    *string `json:"pushToken"`
+		// T030: optional; nil keeps the stored capability (older builds never send it).
+		CallDelivery *string `json:"callDelivery"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -61,6 +66,9 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 	}
 	// T026.02: a browser registers its Web Push subscription. It is stored in
 	// canonical form, so the same subscription always compares equal.
+	if !validCallDelivery(input.Platform, input.CallDelivery) {
+		return invalid("This device declared an unknown native call capability.")
+	}
 	if input.PushProvider != nil && *input.PushProvider == "webpush" && *input.PushToken != "" {
 		if input.Platform != "web" {
 			return invalid("Web Push is only for browser devices.")
@@ -102,7 +110,14 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 		if input.PushProvider != nil {
 			provider, token = *input.PushProvider, *input.PushToken
 		}
-		if e := tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error; e != nil {
+		delivery := existing.CallDelivery
+		if input.CallDelivery != nil {
+			delivery = *input.CallDelivery
+		}
+		if input.Platform != "android" {
+			delivery = ""
+		}
+		if e := tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, CallDelivery: delivery, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error; e != nil {
 			return e
 		}
 		// T026.03: a push token belongs to one device registration. When it

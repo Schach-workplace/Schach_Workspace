@@ -202,6 +202,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationCallMedia{}, &CommunicationCallStat{}); err != nil {
 		return err
 	}
+	// T030: native call delivery ring stops (migration 85).
+	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
