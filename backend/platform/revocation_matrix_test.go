@@ -44,7 +44,13 @@ type matrixLiveKit struct {
 	// answers them with a body cut short, so the reverse proxy reaches its
 	// own error logging (the redaction test checks that path).
 	transports atomic.Int64
+	// only, when set, makes ListParticipants report exactly these
+	// identities (for example only meeting guests: "guest.*").
+	only atomic.Pointer[[]string]
 }
+
+// listOnly makes the provider room report exactly these participants.
+func (f *matrixLiveKit) listOnly(identities ...string) { f.only.Store(&identities) }
 
 type matrixProviderCall struct {
 	op, room, identity string
@@ -86,6 +92,14 @@ func newMatrixLiveKit(t *testing.T) *matrixLiveKit {
 		f.ops = append(f.ops, matrixProviderCall{op: op, room: body["room"], identity: body["identity"], at: time.Now()})
 		f.mu.Unlock()
 		if op == "ListParticipants" {
+			if only := f.only.Load(); only != nil {
+				listed := []map[string]string{}
+				for _, identity := range *only {
+					listed = append(listed, map[string]string{"identity": identity})
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"participants": listed})
+				return
+			}
 			if f.occupied.Load() {
 				_, _ = w.Write([]byte(`{"participants":[{"identity":"present"}]}`))
 				return
@@ -1252,7 +1266,8 @@ func TestRevocationMatrixGuest(t *testing.T) {
 		// cannot rejoin until a member is back.
 		{"members_left_call", func(f *guestMatrixFixture) {
 			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("guest_id=? AND active=?", f.guestID, true).Update("joined_at", time.Now().UTC())
-			f.lk.occupied.Store(false)
+			// The room still has the guest itself: only guest identities.
+			f.lk.listOnly(f.claims.Subject)
 			now := time.Now().UTC()
 			if _, e := f.s.RunMeetingGuestPresence(f.t.Context(), now); e != nil {
 				f.t.Fatal(e)

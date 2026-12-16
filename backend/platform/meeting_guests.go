@@ -90,20 +90,23 @@ const (
 )
 
 type ConnectMeetingGuestLink struct {
-	ID             string     `gorm:"primaryKey;size:80"`
-	CompanyID      string     `gorm:"size:80;not null;index:connect_meeting_guest_links_occurrence,priority:1"`
-	MeetingID      string     `gorm:"size:80;not null"`
-	OccurrenceID   string     `gorm:"size:80;not null;index:connect_meeting_guest_links_occurrence,priority:2"`
-	ConversationID string     `gorm:"size:80;not null"`
-	TokenHash      string     `gorm:"size:64;not null;uniqueIndex:connect_meeting_guest_links_token_hash_key"`
-	CreatedBy      string     `gorm:"size:80;not null"`
-	Label          string     `gorm:"size:80;not null;default:''"`
-	MaxUses        int        `gorm:"type:integer;not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
-	UseCount       int        `gorm:"type:integer;not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
-	ExpiresAt      time.Time  `gorm:"not null"`
-	RevokedAt      *time.Time `gorm:""`
-	RevokedBy      string     `gorm:"size:80;not null;default:''"`
-	CreatedAt      time.Time  `gorm:"not null"`
+	ID             string `gorm:"primaryKey;size:80"`
+	CompanyID      string `gorm:"size:80;not null;index:connect_meeting_guest_links_occurrence,priority:1"`
+	MeetingID      string `gorm:"size:80;not null"`
+	OccurrenceID   string `gorm:"size:80;not null;index:connect_meeting_guest_links_occurrence,priority:2"`
+	ConversationID string `gorm:"size:80;not null"`
+	TokenHash      string `gorm:"size:64;not null;uniqueIndex:connect_meeting_guest_links_token_hash_key"`
+	CreatedBy      string `gorm:"size:80;not null"`
+	Label          string `gorm:"size:80;not null;default:''"`
+	MaxUses        int    `gorm:"type:integer;not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
+	UseCount       int    `gorm:"type:integer;not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
+	// ExpiresAt is the organizer's explicit expiry, or nil for "until the
+	// occurrence ends". Either way the link expires no later than the
+	// occurrence's CURRENT end (linkExpiry): a reschedule moves it.
+	ExpiresAt *time.Time `gorm:""`
+	RevokedAt *time.Time `gorm:""`
+	RevokedBy string     `gorm:"size:80;not null;default:''"`
+	CreatedAt time.Time  `gorm:"not null"`
 }
 
 func (ConnectMeetingGuestLink) TableName() string { return "connect_meeting_guest_links" }
@@ -117,7 +120,7 @@ type ConnectMeetingGuest struct {
 	LinkID         string     `gorm:"size:80;not null;index:connect_meeting_guests_link"`
 	DisplayName    string     `gorm:"size:60;not null"`
 	SessionHash    string     `gorm:"size:64;not null;uniqueIndex:connect_meeting_guests_session_hash_key"`
-	State          string     `gorm:"size:16;not null;check:connect_meeting_guests_state_check,state IN ('waiting','admitted','removed','left')"`
+	State          string     `gorm:"size:16;not null;index:connect_meeting_guests_live,priority:1;check:connect_meeting_guests_state_check,state IN ('waiting','admitted','removed','left')"`
 	Version        int64      `gorm:"not null"`
 	EndReason      string     `gorm:"size:32;not null;default:''"`
 	AdmittedBy     string     `gorm:"size:80;not null;default:''"`
@@ -125,6 +128,8 @@ type ConnectMeetingGuest struct {
 	CreatedAt      time.Time  `gorm:"not null"`
 	AdmittedAt     *time.Time `gorm:""`
 	EndedAt        *time.Time `gorm:""`
+	// CheckedAt orders the revocation job's sweep of live guests.
+	CheckedAt time.Time `gorm:"not null;index:connect_meeting_guests_live,priority:2"`
 }
 
 func (ConnectMeetingGuest) TableName() string { return "connect_meeting_guests" }
@@ -148,7 +153,10 @@ type ConnectMeetingGuestGrant struct {
 	// since when this joined guest has had no member in the room.
 	PresenceCheckedAt *time.Time `gorm:""`
 	AloneSince        *time.Time `gorm:""`
-	CreatedAt         time.Time  `gorm:"not null"`
+	// PresenceFailures counts consecutive unanswered provider checks; at
+	// guestPresenceMaxFailures the guest's media ends (fail closed).
+	PresenceFailures int       `gorm:"type:integer;not null;default:0"`
+	CreatedAt        time.Time `gorm:"not null"`
 }
 
 func (ConnectMeetingGuestGrant) TableName() string { return "connect_meeting_guest_grants" }
@@ -190,6 +198,12 @@ func meetingEndedError() error {
 }
 func meetingHostAbsentError() error {
 	return &apiError{409, "meeting_host_absent", "Nobody from the meeting is in the call right now. Wait in the lobby and try again.", nil}
+}
+
+// callProviderUnavailableError: the call provider could not say whether a
+// member is in the call, so no guest grant is made (fail closed).
+func callProviderUnavailableError() error {
+	return &apiError{503, "call_provider_unavailable", "The call service is not answering. Try again in a moment.", nil}
 }
 
 // --- Credentials ---------------------------------------------------------------
@@ -383,11 +397,22 @@ type guestLinkView struct {
 	CreatedAt    time.Time  `json:"createdAt"`
 }
 
-func linkState(l ConnectMeetingGuestLink, now time.Time) string {
+// linkExpiry: when the link stops admitting new redemptions. The
+// organizer's explicit expiry, never later than the occurrence's CURRENT end
+// (read at check time, so a reschedule moves it both ways).
+func linkExpiry(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence) time.Time {
+	if l.ExpiresAt != nil && l.ExpiresAt.Before(o.EndAt) {
+		return *l.ExpiresAt
+	}
+	return o.EndAt
+}
+
+// linkState: the link's state for o, its occurrence (as it is now).
+func linkState(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) string {
 	switch {
 	case l.RevokedAt != nil:
 		return "revoked"
-	case !now.Before(l.ExpiresAt):
+	case !now.Before(linkExpiry(l, o)):
 		return "expired"
 	case l.UseCount >= l.MaxUses:
 		return "used_up"
@@ -395,8 +420,8 @@ func linkState(l ConnectMeetingGuestLink, now time.Time) string {
 	return "active"
 }
 
-func viewGuestLink(l ConnectMeetingGuestLink, now time.Time) guestLinkView {
-	return guestLinkView{ID: l.ID, OccurrenceID: l.OccurrenceID, Label: l.Label, State: linkState(l, now), MaxUses: l.MaxUses, UseCount: l.UseCount, ExpiresAt: l.ExpiresAt, RevokedAt: l.RevokedAt, CreatedAt: l.CreatedAt}
+func viewGuestLink(l ConnectMeetingGuestLink, o ConnectMeetingOccurrence, now time.Time) guestLinkView {
+	return guestLinkView{ID: l.ID, OccurrenceID: l.OccurrenceID, Label: l.Label, State: linkState(l, o, now), MaxUses: l.MaxUses, UseCount: l.UseCount, ExpiresAt: linkExpiry(l, o), RevokedAt: l.RevokedAt, CreatedAt: l.CreatedAt}
 }
 
 // meetingGuestView is what members see of a guest: a display name, always
@@ -542,6 +567,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
+	var occurrence ConnectMeetingOccurrence
 	token := ""
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
@@ -568,18 +594,20 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 			return meetingEndedError()
 		}
 		var live int64
-		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("company_id=? AND occurrence_id=? AND revoked_at IS NULL AND expires_at>? AND use_count<max_uses", a.CompanyID, o.ID, now).Count(&live).Error; e != nil {
+		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("company_id=? AND occurrence_id=? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>?) AND use_count<max_uses", a.CompanyID, o.ID, now).Count(&live).Error; e != nil {
 			return e
 		}
 		if live >= maxGuestLinksPerOccurrence {
 			return &apiError{409, "too_many_guest_links", "This meeting already has 20 open guest links. Revoke one first.", nil}
 		}
-		expires := o.EndAt
+		// An explicit expiry is stored as chosen; none means "until the
+		// occurrence ends". linkExpiry caps both at the current end.
+		var expires *time.Time
 		if input.ExpiresInMinutes != nil {
-			if until := now.Add(time.Duration(*input.ExpiresInMinutes) * time.Minute); until.Before(expires) {
-				expires = until
-			}
+			until := now.Add(time.Duration(*input.ExpiresInMinutes) * time.Minute)
+			expires = &until
 		}
+		occurrence = o
 		var hash string
 		if token, hash, e = newMeetingGuestToken(guestInvitePrefix); e != nil {
 			return e
@@ -588,12 +616,12 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&link).Error; e != nil {
 			return e
 		}
-		return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_link_issued", nil, map[string]any{"linkId": link.ID, "occurrenceId": o.ID, "maxUses": uses, "expiresAt": expires, "label": label})
+		return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_link_issued", nil, map[string]any{"linkId": link.ID, "occurrenceId": o.ID, "maxUses": uses, "expiresAt": linkExpiry(link, o), "label": label})
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"link": viewGuestLink(link, now), "token": token, "url": guestJoinURL(base, token)})
+	return respond(w, 200, map[string]any{"link": viewGuestLink(link, occurrence, now), "token": token, "url": guestJoinURL(base, token)})
 }
 
 // listGuestLinks: GET /meetings/{mid}/guest-links[?occurrenceId=]. Organizer only.
@@ -619,9 +647,24 @@ func (s *Server) listGuestLinks(w http.ResponseWriter, r *http.Request) error {
 		if e := q.Order("created_at DESC, id").Limit(200).Find(&rows).Error; e != nil {
 			return e
 		}
+		if len(rows) == 0 {
+			return nil
+		}
+		occurrenceIDs := []string{}
+		for _, l := range rows {
+			occurrenceIDs = append(occurrenceIDs, l.OccurrenceID)
+		}
+		var occurrences []ConnectMeetingOccurrence
+		if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, occurrenceIDs).Find(&occurrences).Error; e != nil {
+			return e
+		}
+		occurrenceByID := map[string]ConnectMeetingOccurrence{}
+		for _, o := range occurrences {
+			occurrenceByID[o.ID] = o
+		}
 		now := time.Now().UTC()
 		for _, l := range rows {
-			out = append(out, viewGuestLink(l, now))
+			out = append(out, viewGuestLink(l, occurrenceByID[l.OccurrenceID], now))
 		}
 		return nil
 	})
@@ -678,6 +721,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 	}
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
+	var occurrence ConnectMeetingOccurrence
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, e := lockMeeting(tx, a, m.ID)
 		if e != nil {
@@ -695,7 +739,10 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if link.RevokedAt != nil {
 			return &apiError{409, "guest_link_revoked", "This link was already revoked.", nil}
 		}
-		before := linkState(link, now)
+		if e := tx.First(&occurrence, "company_id=? AND meeting_id=? AND id=?", a.CompanyID, current.ID, link.OccurrenceID).Error; e != nil {
+			return e
+		}
+		before := linkState(link, occurrence, now)
 		if e := tx.Model(&ConnectMeetingGuestLink{}).Where("id=?", link.ID).Updates(map[string]any{"revoked_at": now, "revoked_by": a.UserID}).Error; e != nil {
 			return e
 		}
@@ -719,7 +766,7 @@ func (s *Server) revokeGuestLink(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"link": viewGuestLink(link, now)})
+	return respond(w, 200, map[string]any{"link": viewGuestLink(link, occurrence, now)})
 }
 
 // listMeetingGuests: GET /meetings/{mid}/guests[?occurrenceId=]. Anyone who
@@ -975,11 +1022,13 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	var gc *guestContext
 	token := ""
 	e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
-		// Lock order: the link, then its occurrence (which serializes every
+		// Lock order, the same as the meeting writes that end an occurrence's
+		// guests (endOccurrenceGuests): the occurrence (which serializes every
 		// redemption of the occurrence, whatever the link, so the per
-		// occurrence guest limit holds), then a replaced guest session.
+		// occurrence guest limit holds), then the link (read again under its
+		// lock), then a replaced guest session.
 		var link ConnectMeetingGuestLink
-		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "token_hash=?", hash).Error; e != nil {
+		if e := tx.First(&link, "token_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
 				return guestLinkUnavailable()
 			}
@@ -993,8 +1042,11 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&o, "company_id=? AND meeting_id=? AND id=?", link.CompanyID, link.MeetingID, link.OccurrenceID).Error; e != nil {
 			return e
 		}
+		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "id=? AND token_hash=?", link.ID, hash).Error; e != nil {
+			return e
+		}
 		reason := ""
-		if state := linkState(link, now); state != "active" {
+		if state := linkState(link, o, now); state != "active" {
 			reason = state
 		} else if !now.Before(o.EndAt) {
 			reason = "meeting_ended"
@@ -1034,7 +1086,7 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if token, sessionHash, e = newMeetingGuestToken(guestSessionPrefix); e != nil {
 			return e
 		}
-		g := ConnectMeetingGuest{ID: newID("mgst"), CompanyID: link.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, ConversationID: m.ConversationID, LinkID: link.ID, DisplayName: name, SessionHash: sessionHash, State: guestWaiting, Version: 1, CreatedAt: now}
+		g := ConnectMeetingGuest{ID: newID("mgst"), CompanyID: link.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, ConversationID: m.ConversationID, LinkID: link.ID, DisplayName: name, SessionHash: sessionHash, State: guestWaiting, Version: 1, CreatedAt: now, CheckedAt: now}
 		if e := tx.Create(&g).Error; e != nil {
 			return e
 		}
@@ -1078,7 +1130,8 @@ func (s *Server) withMeetingGuestRead(r *http.Request, fn func(*gorm.DB, *guestC
 	if s.db.Dialector.Name() == "postgres" {
 		options = append(options, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	}
-	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	ended := ""
+	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var g ConnectMeetingGuest
 		if e := tx.First(&g, "session_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -1093,10 +1146,21 @@ func (s *Server) withMeetingGuestRead(r *http.Request, fn func(*gorm.DB, *guestC
 		if denial, e := guestDenial(tx, gc, time.Now().UTC()); e != nil {
 			return e
 		} else if denial != "" {
+			if isLiveGuest(g) {
+				ended = g.ID
+			}
 			return guestSessionEnded()
 		}
 		return fn(tx, gc)
 	}, options...)
+	if ended != "" {
+		// The read snapshot cannot write: the denial is persisted in its own
+		// transaction (which checks it again under the locks).
+		if _, fe := s.finalizeGuestDenial(r.Context(), ended); fe != nil {
+			return fe
+		}
+	}
+	return e
 }
 
 // withMeetingGuestWrite is the guest write boundary, in the communication
@@ -1108,7 +1172,8 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 	if e != nil {
 		return e
 	}
-	return s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	ended := false
+	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
 		var g ConnectMeetingGuest
 		if e := tx.First(&g, "session_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -1135,25 +1200,43 @@ func (s *Server) withMeetingGuestWrite(r *http.Request, fn func(*gorm.DB, *guest
 		if e != nil {
 			return e
 		}
-		if denial, e := guestDenial(tx, gc, time.Now().UTC()); e != nil {
+		now := time.Now().UTC()
+		if denial, e := guestDenial(tx, gc, now); e != nil {
 			return e
 		} else if denial != "" {
-			return guestSessionEnded()
+			if !isLiveGuest(g) {
+				return guestSessionEnded()
+			}
+			// Persisted in this commit (the locks are already held), so the
+			// answer below is final.
+			ended = true
+			return endGuestForGood(tx, g, denial, now)
 		}
 		return fn(tx, gc)
 	})
+	if e == nil && ended {
+		return guestSessionEnded()
+	}
+	return e
 }
 
 // guestSession: GET /api/meeting-guest/session. The lobby polls it.
 func (s *Server) guestSession(w http.ResponseWriter, r *http.Request) error {
 	var view guestSessionView
+	var until time.Time
 	e := s.withMeetingGuestRead(r, func(tx *gorm.DB, gc *guestContext) error {
 		var e error
 		view, e = loadGuestSessionView(tx, gc)
+		until = gc.Occurrence.EndAt.Add(meetingGuestOverrun)
 		return e
 	})
 	if e != nil {
 		return e
+	}
+	// The cookie follows the occurrence's current end (a reschedule moves
+	// it); the session itself is checked against that end on every request.
+	if cookie, ce := r.Cookie(guestCookieName); ce == nil {
+		s.setGuestCookie(w, cookie.Value, until)
 	}
 	return respond(w, 200, view)
 }
@@ -1184,14 +1267,18 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	}); e != nil {
 		return e
 	}
-	if present, e := s.meetingCallHasMember(r.Context(), checked.Room); e != nil || !present {
+	present, e := s.meetingCallHasMember(r.Context(), checked.Room)
+	if e != nil {
+		return callProviderUnavailableError()
+	}
+	if !present {
 		return meetingHostAbsentError()
 	}
 	now := time.Now().UTC()
 	var grant ConnectMeetingGuestGrant
 	var call CommunicationCall
 	token := ""
-	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
+	e = s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		if gc.Guest.State != guestAdmitted {
 			return guestNotAdmitted()
 		}
@@ -1441,7 +1528,9 @@ func endGuestGrantLocked(tx *gorm.DB, g ConnectMeetingGuestGrant) error {
 // (with provider removal) each one whose access is gone: a cancelled meeting
 // or occurrence, an occurrence that is over, an organizer who can no longer
 // host, an ended call. Host actions and link revocation end grants in their
-// own commit; this worker bounds everything else to about one second.
+// own commit; this worker bounds everything else to about one second. It
+// then sweeps live guests (sweepMeetingGuests) and persists every final
+// denial it finds, with or without a grant.
 func (s *Server) RunMeetingGuestRevocations(ctx context.Context) (int, error) {
 	var grants []ConnectMeetingGuestGrant
 	if e := s.db.WithContext(ctx).Where("active=?", true).Order("checked_at,id").Limit(500).Find(&grants).Error; e != nil {
@@ -1476,8 +1565,13 @@ func (s *Server) RunMeetingGuestRevocations(ctx context.Context) (int, error) {
 		if revoked {
 			n++
 		}
+		// A final guest denial (not just an ended call) is persisted now.
+		if _, e := s.finalizeGuestDenial(ctx, g.GuestID); e != nil {
+			return n, e
+		}
 	}
-	return n, nil
+	ended, e := s.sweepMeetingGuests(ctx)
+	return n + ended, e
 }
 
 func (s *Server) meetingGuestRoutes() {

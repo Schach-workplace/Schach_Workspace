@@ -199,6 +199,8 @@ export function guestErrorText(code: string | undefined, fallback: string): stri
       return "Nobody from the meeting is in the call right now. Wait here and try again.";
     case "guest_links_unconfigured":
       return "Guest links need the server's public address. Ask your administrator.";
+    case "call_provider_unavailable":
+      return "The call service is not answering. Try again in a moment.";
     case "calls_unconfigured":
       return "Calling is not available on this server.";
     case "too_many_guest_links":

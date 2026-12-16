@@ -121,8 +121,8 @@ func TestMeetingGuestLinkIssueStoresOnlyHash(t *testing.T) {
 	}
 	var o ConnectMeetingOccurrence
 	f.s.db.First(&o, "id=?", f.occurrence)
-	if row.ExpiresAt.After(o.EndAt) {
-		t.Fatalf("link outlives occurrence: %v > %v", row.ExpiresAt, o.EndAt)
+	if at, _ := time.Parse(time.RFC3339Nano, link["expiresAt"].(string)); at.After(o.EndAt) || linkExpiry(row, o).After(o.EndAt) {
+		t.Fatalf("link outlives occurrence: %v > %v", at, o.EndAt)
 	}
 	// The list never shows a token again.
 	list := financeOK(t, f.s, "GET", f.linksPath()+"?occurrenceId="+f.occurrence, nil, f.ownerC)
@@ -469,8 +469,15 @@ func TestMeetingGuestDynamicRevocation(t *testing.T) {
 			if st, _, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, gC); st == 200 {
 				t.Fatalf("new grant after %s", c.name)
 			}
-			if n, e := f.s.RunMeetingGuestRevocations(t.Context()); e != nil || n != 1 {
-				t.Fatalf("revocation job: %d %v", n, e)
+			// The guest's own request above already ended the grant (fix 2:
+			// final denials are persisted); otherwise the job does.
+			if _, e := f.s.RunMeetingGuestRevocations(t.Context()); e != nil {
+				t.Fatalf("revocation job: %v", e)
+			}
+			var live int64
+			f.s.db.Model(&ConnectMeetingGuestGrant{}).Where("call_id=? AND identity=? AND active=?", callID, claims.Subject, true).Count(&live)
+			if live != 0 {
+				t.Fatalf("grant still active after %s", c.name)
 			}
 			var job CommunicationCallJob
 			if e := f.s.db.First(&job, "call_id=? AND operation=? AND identity=?", callID, "RemoveParticipant", claims.Subject).Error; e != nil {

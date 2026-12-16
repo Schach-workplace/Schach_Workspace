@@ -122,4 +122,8 @@ export function registerMeetingGuestCases(it: any, expect: any) {
     expect(guestErrorText("meeting_host_absent", "x")).toMatch(/Nobody from the meeting is in the call/);
     expect(guestErrorText("guest_links_unconfigured", "x")).toMatch(/public address/);
   });
+
+  it("explains a call service that does not answer", () => {
+    expect(guestErrorText("call_provider_unavailable", "x")).toMatch(/call service is not answering/);
+  });
 }

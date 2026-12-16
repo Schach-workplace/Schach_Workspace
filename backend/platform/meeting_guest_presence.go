@@ -19,6 +19,11 @@ import (
 // alive (the occupancy job counts every participant) until the occurrence
 // end plus the grace. The guest stays admitted: when a member is back in the
 // call it can join again from the lobby.
+//
+// T037 fix 2: the check fails closed. A guest already marked alone for
+// guestAloneWindow is evicted at the next check whatever the provider
+// answers (an error included), and guestPresenceMaxFailures checks in a row
+// that the provider leaves unanswered evict the call's guests too.
 
 const (
 	// guestPresenceInterval is how often one call's room is asked.
@@ -26,6 +31,9 @@ const (
 	// guestAloneWindow is how long a guest may be in a call without a member
 	// (a member's reconnect or a short drop does not evict guests).
 	guestAloneWindow = 2 * time.Minute
+	// guestPresenceMaxFailures consecutive failed provider checks end the
+	// guests' media (fail closed: about 30 seconds of provider outage).
+	guestPresenceMaxFailures = 3
 )
 
 // meetingCallHasMember reports whether the provider room has a participant
@@ -59,11 +67,12 @@ func (s *Server) meetingCallHasMember(ctx context.Context, room string) (bool, e
 }
 
 // RunMeetingGuestPresence checks, at most every guestPresenceInterval per
-// call, the rooms that have joined guests. A room with a member clears the
-// guests' alone mark; a room without one marks them, and guests marked for
-// guestAloneWindow lose their grant (with provider removal). An unanswered
-// provider query changes nothing: guest media is then bounded by the other
-// checks (revocation job, occurrence end plus grace).
+// call, the rooms that have joined guests. Guests marked alone for
+// guestAloneWindow lose their grant (with provider removal) before the room
+// is asked. A room with a member then clears the guests' alone mark and
+// failure count; a room without one marks them (and evicts those now past
+// the window); an unanswered query counts a failure, and
+// guestPresenceMaxFailures in a row evict.
 func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (int, error) {
 	if !s.callsConfigured() {
 		return 0, nil
@@ -84,23 +93,45 @@ func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (in
 		if ctx.Err() != nil {
 			break
 		}
-		var call CommunicationCall
-		if e := s.db.WithContext(ctx).Where("id=?", callID).Limit(1).Find(&call).Error; e != nil {
-			failures = append(failures, e)
-			continue
+		// evict ends the media of the call's joined guests matching where.
+		evict := func(where string, args ...any) {
+			var grants []ConnectMeetingGuestGrant
+			if e := joined(callID).Where(where, args...).Order("id").Find(&grants).Error; e != nil {
+				failures = append(failures, e)
+				return
+			}
+			for _, g := range grants {
+				revoked, e := s.revokeMeetingGuestGrant(ctx, g)
+				if e != nil {
+					failures = append(failures, e)
+					continue
+				}
+				if revoked {
+					n++
+				}
+			}
 		}
-		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
-		present, e := s.meetingCallHasMember(item, call.Room)
-		cancel()
+		overdue := now.Add(-guestAloneWindow)
+		evict("alone_since IS NOT NULL AND alone_since<=?", overdue)
+		var call CommunicationCall
+		e := s.db.WithContext(ctx).Where("id=?", callID).Limit(1).Find(&call).Error
+		present := false
+		if e == nil {
+			item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+			present, e = s.meetingCallHasMember(item, call.Room)
+			cancel()
+		}
 		if e != nil {
 			failures = append(failures, e)
-			if e := joined(callID).Update("presence_checked_at", now).Error; e != nil {
+			if e := joined(callID).Updates(map[string]any{"presence_checked_at": now, "presence_failures": gorm.Expr("presence_failures+1")}).Error; e != nil {
 				failures = append(failures, e)
+				continue
 			}
+			evict("presence_failures>=?", guestPresenceMaxFailures)
 			continue
 		}
 		if present {
-			if e := joined(callID).Updates(map[string]any{"alone_since": nil, "presence_checked_at": now}).Error; e != nil {
+			if e := joined(callID).Updates(map[string]any{"alone_since": nil, "presence_checked_at": now, "presence_failures": 0}).Error; e != nil {
 				failures = append(failures, e)
 			}
 			continue
@@ -109,25 +140,11 @@ func (s *Server) RunMeetingGuestPresence(ctx context.Context, now time.Time) (in
 			failures = append(failures, e)
 			continue
 		}
-		if e := joined(callID).Update("presence_checked_at", now).Error; e != nil {
+		if e := joined(callID).Updates(map[string]any{"presence_checked_at": now, "presence_failures": 0}).Error; e != nil {
 			failures = append(failures, e)
 			continue
 		}
-		var alone []ConnectMeetingGuestGrant
-		if e := joined(callID).Where("alone_since<=?", now.Add(-guestAloneWindow)).Order("id").Find(&alone).Error; e != nil {
-			failures = append(failures, e)
-			continue
-		}
-		for _, g := range alone {
-			revoked, e := s.revokeMeetingGuestGrant(ctx, g)
-			if e != nil {
-				failures = append(failures, e)
-				continue
-			}
-			if revoked {
-				n++
-			}
-		}
+		evict("alone_since<=?", overdue)
 	}
 	return n, errors.Join(failures...)
 }

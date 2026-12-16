@@ -153,7 +153,7 @@ func TestMeetingGuestGraceIsFifteenMinutes(t *testing.T) {
 		t.Fatalf("grace %v", meetingGuestOverrun)
 	}
 	f := newGuestFixture(t)
-	gC, _, callID, claims := f.admittedWithGrant("Late")
+	gC, gid, callID, claims := f.admittedWithGrant("Late")
 	end := func(ago time.Duration) {
 		now := time.Now().UTC()
 		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", f.occurrence).Updates(map[string]any{"start_at": now.Add(-time.Hour - ago), "end_at": now.Add(-ago)})
@@ -169,8 +169,13 @@ func TestMeetingGuestGraceIsFifteenMinutes(t *testing.T) {
 	if st, b, _ := guestReq(t, f.s, "GET", "/api/meeting-guest/session", nil, gC); st != 401 || errorCode(b) != "guest_session_ended" {
 		t.Fatalf("after the grace: %d %v", st, b)
 	}
-	if n, e := f.s.RunMeetingGuestRevocations(t.Context()); e != nil || n != 1 {
-		t.Fatalf("media after the grace: %d %v", n, e)
+	// The session request persisted the end (fix 2), grant included.
+	if e := f.s.authorizeMeetingGuestGrant(t.Context(), claims, callID, false); e == nil {
+		t.Fatalf("media after the grace")
+	}
+	var g ConnectMeetingGuest
+	if f.s.db.First(&g, "id=?", gid); g.State != guestRemoved || g.EndReason != "meeting_ended" {
+		t.Fatalf("guest after the grace: %+v", g)
 	}
 }
 
