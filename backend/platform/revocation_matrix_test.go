@@ -139,6 +139,8 @@ type matrixFixture struct {
 	server                      *httptest.Server
 	lk                          *matrixLiveKit
 	push                        *matrixPush
+	voip                        *fakeVoIP
+	voipDevice                  string
 	role                        string
 	cid, otherCID               string
 	owner, actor, peer, eve     string
@@ -208,6 +210,13 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.device = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix actor", "pushProvider": "fcm", "pushToken": "matrix-actor-push"}, f.actorC)["id"].(string)
 	f.pushDevice = f.device
 	f.eveDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix eve", "pushProvider": "fcm", "pushToken": "matrix-eve-push"}, f.eveC)["id"].(string)
+	// T031: the actor's iPhone under the original session, with a PushKit
+	// VoIP registration (no ordinary push token, so the push column is
+	// unaffected).
+	f.voip = &fakeVoIP{}
+	s.opts.VoIPSender = f.voip
+	f.voipDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "ios", "name": "Matrix actor iPhone"}, f.actorC)["id"].(string)
+	financeOK(t, s, "PUT", "/api/devices/"+f.voipDevice+"/voip", map[string]any{"token": voipToken("ab"), "environment": "production"}, f.actorC)
 	f.word = matrixWord
 	f.media = []byte("matrix private attachment bytes")
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
@@ -501,6 +510,28 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return verdict(delivered)
 	}},
+	// T031: a call started after the transition rings the actor's iPhone
+	// through a VoIP push only while the actor may still join calls in the
+	// room and still receives its notifications, under the original session.
+	{"voip_ring", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-voip"}, f.posterC)
+		if st != 200 {
+			return probeDeny
+		}
+		call, _ := b["id"].(string)
+		if _, e := f.s.RunCallVoIPPush(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		rung := false
+		for _, push := range f.voip.pushes(f.voipDevice) {
+			if push.Type == "ring" && push.CallID == call {
+				rung = true
+			} else if push.Type == "ring" {
+				f.t.Errorf("VoIP ring for a call the actor had already answered: %+v", push)
+			}
+		}
+		return verdict(rung)
+	}},
 	// T026: opening a notification for the secret message. The deep link
 	// re-authorizes the room, the history window and the inbox row's company
 	// access and room epochs, so it is allowed only while the notification
@@ -661,6 +692,27 @@ var matrixSurfaces = []matrixSurface{
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
+	// T031: registering, removing and registering again the PushKit VoIP
+	// token of the actor's iPhone. Device registrations are not company
+	// scoped: this needs the session the device is bound to.
+	{"voip_token", func(f *matrixFixture) string {
+		path := "/api/devices/" + f.voipDevice + "/voip"
+		body := map[string]any{"token": voipToken("cd"), "environment": "production"}
+		for _, step := range []struct {
+			method string
+			body   any
+		}{{"PUT", body}, {"DELETE", nil}, {"PUT", body}} {
+			st, _, w := req(f.t, f.s, step.method, path, step.body, f.actorC)
+			if st == 200 {
+				continue
+			}
+			if !in(fmt.Sprint(st), "401", "403", "404") {
+				f.t.Errorf("voip_token %s answered %d %s", step.method, st, w.Body.String())
+			}
+			return probeDeny
+		}
+		return probeAllow
+	}},
 	{"receipts", func(f *matrixFixture) string {
 		head := f.conversationHead()
 		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/connect/v2/receipts", map[string]any{"deviceId": f.device, "conversationId": f.target, "applied": head}, f.actorC)
@@ -970,6 +1022,11 @@ func TestRevocationMatrix(t *testing.T) {
 				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
 					allowed[name] = allowed["call_join"]
 				}
+				// T031: a VoIP ring needs both delivery (push) and the right
+				// to join calls in the room; the VoIP registration lives as
+				// long as the session it is bound to.
+				allowed["voip_ring"] = allowed["push"] && allowed["call_join"]
+				allowed["voip_token"] = !in(transition.name, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
