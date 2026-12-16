@@ -2,9 +2,18 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
-import { useEffect, useId, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type MouseEvent,
+} from 'react';
 import { Camera, FileUp, Image as ImageIcon, Mic, Square } from 'lucide-react';
-import { communicationRequest } from './api';
+import { fileUploadSource, listenForUploadResume, webSha256, webUploadTransport } from './uploads';
+import { mediaUploads, UploadCancelledError } from '../../../shared/communication/resumableUpload';
 import { businessKey } from '../data/businessAttempts';
 import {
   attachmentKind,
@@ -86,7 +95,12 @@ export default function MediaComposer({
   const pending = useRef<Pending | null>(null);
   const alive = useRef(true);
   const discard = useRef(false);
+  // T047.03: transfers live in the shared resumable queue (progress, cancel).
+  const uploads = useSyncExternalStore(mediaUploads.subscribe, mediaUploads.snapshot);
+  const [uploadKey, setUploadKey] = useState('');
+  const progress = uploads.find((u) => u.key === uploadKey);
   useEffect(() => {
+    listenForUploadResume();
     alive.current = true;
     return () => {
       alive.current = false;
@@ -117,7 +131,10 @@ export default function MediaComposer({
       if (alive.current) setError(scanning);
       return;
     }
+    let last: AttachmentTransfer['stage'] | null = null;
     function stage(value: AttachmentTransfer['stage']) {
+      if (value === last) return;
+      last = value;
       const update = {
         fileName: file.name,
         kind: attachmentKind(file.name, file.type),
@@ -140,55 +157,41 @@ export default function MediaComposer({
       };
       pending.current = attempt;
       setRetry(true);
-      const root = `/conversations/${conversation}/media`;
-      if (!attempt.reservation) {
-        const hash = Array.from(
-          new Uint8Array(await crypto.subtle.digest('SHA-256', await attempt.file.arrayBuffer())),
-        )
-          .map((v) => v.toString(16).padStart(2, '0'))
-          .join('');
-        current();
-        const reserved = await communicationRequest<{ id: string }>(company, root, {
-          method: 'POST',
-          body: {
-            clientUploadId: attempt.clientMessageId,
-            fileName: attempt.file.name,
-            size: attempt.file.size,
-            sha256: hash,
+      if (!attempt.clean) {
+        // Reserve, send verified parts (resuming from the server's list after
+        // an interruption), complete and scan; older servers get the
+        // single-request upload. Retries reuse the same reservation.
+        setUploadKey(attempt.clientMessageId);
+        attempt.reservation = await mediaUploads.start(
+          { serverOrigin: window.location.origin, companyId: company, userId: '', conversationId: conversation },
+          fileUploadSource(attempt.file),
+          {
+            key: attempt.clientMessageId,
+            transport: webUploadTransport(company, attempt.file),
+            sha256: webSha256,
+            onPhase: (phase) => {
+              if (phase === 'preparing' || phase === 'uploading' || phase === 'checking') stage(phase);
+            },
           },
-        });
-        current();
-        attempt.reservation = reserved.id;
-      }
-      if (!attempt.uploaded) {
-        stage('uploading');
-        const response = await fetch(
-          `${(import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')}/api/companies/${company}${root}/${attempt.reservation}/upload`,
-          { method: 'POST', credentials: 'include', body: attempt.file },
         );
         current();
-        if (!response.ok) throw new Error('Upload failed. Keep the file and retry.');
-        attempt.uploaded = true;
-      }
-      if (!attempt.clean) {
-        stage('checking');
-        await communicationRequest(company, `${root}/${attempt.reservation}/finalize`, {
-          method: 'POST',
-          body: {},
-        });
-        current();
-        attempt.clean = true;
+        attempt.uploaded = attempt.clean = true;
       }
       stage('sending');
-      await onSend(attempt.file.name, [attempt.reservation], attempt.clientMessageId);
+      await onSend(attempt.file.name, [attempt.reservation!], attempt.clientMessageId);
       current();
       pending.current = null;
       setRetry(false);
       setPreview(null);
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      if (e instanceof UploadCancelledError) {
+        // Cancelled: the next send starts a new upload.
+        pending.current = null;
+        if (alive.current) setRetry(false);
+      } else if (alive.current) setError((e as Error).message);
     } finally {
       inFlight.current = false;
+      if (alive.current) setUploadKey('');
       if (alive.current) {
         setBusy(false);
         setTransfer(null);
@@ -359,7 +362,15 @@ export default function MediaComposer({
         <div className="connect-media-transfer" role="status">
           <strong>{attachmentTransferLabel(transfer)}</strong>
           <small>{transfer.fileName}</small>
-          <Progress aria-label={attachmentTransferLabel(transfer)} />
+          <Progress
+            aria-label={attachmentTransferLabel(transfer)}
+            value={progress && progress.size > 0 ? Math.round((progress.sentBytes / progress.size) * 100) : undefined}
+          />
+          {transfer.stage === 'uploading' && uploadKey && (
+            <Button type="button" onClick={() => void mediaUploads.cancel(uploadKey)}>
+              Cancel upload
+            </Button>
+          )}
         </div>
       )}
       {error && <p role="alert">{error}</p>}

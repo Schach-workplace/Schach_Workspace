@@ -14,6 +14,8 @@ offlineStore.configure(sealedVault(offlineDevice, offlineKeys));
 const offlineReadable = () =>
   [...offlineDevice.map.values()].some((v) => v.startsWith(`k${offlineKeys.chain.key}:`));
 import * as membership from "./membership";
+import { mediaUploads } from "./resumableUpload";
+import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -176,6 +178,22 @@ export function registerScopeResetCases(
       },
       present: () => offlineStore.items().length > 0 || offlineReadable(),
     },
+    {
+      // T047: a resumable upload of company A's file, blocked mid-transfer.
+      name: "media_uploads",
+      seed: () => {
+        const server = fakeMediaServer();
+        server.block(/parts/);
+        void mediaUploads
+          .start(
+            { serverOrigin: draftScope.serverOrigin, companyId: "company-a", userId: "user-a", conversationId: "room-a" },
+            bytesSource("Board minutes.pdf", 40),
+            { key: "upload-a", transport: server.transport, sha256 },
+          )
+          .catch(() => undefined);
+      },
+      present: () => mediaUploads.size() > 0,
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -204,7 +222,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "media_uploads"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

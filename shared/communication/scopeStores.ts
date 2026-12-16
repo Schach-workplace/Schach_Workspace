@@ -11,6 +11,7 @@ import { registerScopeReset } from "./scopeReset";
 import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
 import { offlineStore } from "./offline";
+import { mediaUploads } from "./resumableUpload";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -23,6 +24,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "room_invitations",
+  "media_uploads",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -44,6 +46,9 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T020: the invitee's pending room invitations (private room titles).
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
+// T047: resumable uploads in flight are aborted and forgotten; the server
+// expires and reconciles what was left (every reason clears it).
+registerScopeReset("media_uploads", () => mediaUploads.reset());
 
 export {
   registerScopeReset,

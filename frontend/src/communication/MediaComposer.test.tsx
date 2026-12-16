@@ -94,3 +94,73 @@ it('accepts media at exactly the shared limit and rejects one byte over', async 
   expect(await screen.findByRole('button', { name: 'Send selected media' })).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+// T047.03: resumable upload in verified parts, with cancellation.
+function multipartServer(partCount = 3) {
+  request.mockImplementation((_company: string, path: string) => {
+    if (path.endsWith('/media')) return Promise.resolve({ id: 'm1', multipart: { partSize: 4, partCount } });
+    if (path.endsWith('/parts')) return Promise.resolve({ state: 'reserved', partSize: 4, partCount, parts: [] });
+    return Promise.resolve({ ok: true, id: 'm1' });
+  });
+}
+
+it('sends a file in verified parts, completes it and sends the message', async () => {
+  multipartServer();
+  const puts: { url: string; digest: string }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init: RequestInit) => {
+      puts.push({ url, digest: (init.headers as Record<string, string>)['X-Part-SHA256'] });
+      return Promise.resolve({ ok: true });
+    }),
+  );
+  const send = vi.fn().mockResolvedValue({});
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} />);
+  fireEvent.change(screen.getByLabelText('Attach media'), {
+    target: { files: [new File(['twelve bytes'], 'notes.txt', { type: 'text/plain' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send selected media' }));
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+  expect(send.mock.calls[0][1]).toEqual(['m1']);
+  expect(puts.map((p) => p.url.replace(/^.*\/api/, ''))).toEqual([
+    '/companies/a/conversations/b/media/m1/parts/1',
+    '/companies/a/conversations/b/media/m1/parts/2',
+    '/companies/a/conversations/b/media/m1/parts/3',
+  ]);
+  const first = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('twel'))))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  expect(puts[0].digest).toBe(first);
+  expect(request.mock.calls.map((c) => c[1])).toContain('/conversations/b/media/m1/complete');
+});
+
+it('cancels an upload in flight and asks the server to discard it', async () => {
+  multipartServer();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string, init: RequestInit) =>
+      url.endsWith('/parts/2')
+        ? new Promise((_, reject) => {
+            const abort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+            if (init.signal!.aborted) abort();
+            init.signal!.addEventListener('abort', abort);
+          })
+        : Promise.resolve({ ok: true }),
+    ),
+  );
+  const send = vi.fn().mockResolvedValue({});
+  render(<MediaComposer company="a" conversation="b" disabled={false} onSend={send} />);
+  fireEvent.change(screen.getByLabelText('Attach media'), {
+    target: { files: [new File(['twelve bytes'], 'notes.txt', { type: 'text/plain' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Send selected media' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel upload' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('a', '/conversations/b/media/m1/abort', expect.objectContaining({ method: 'POST' })),
+  );
+  await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull());
+  expect(send).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Send selected media' })).toBeTruthy();
+  expect((fetch as unknown as { mock: { calls: string[][] } }).mock.calls.some(([url]) => url.endsWith('/parts/3'))).toBe(false);
+});

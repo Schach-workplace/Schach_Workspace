@@ -456,10 +456,12 @@ export class NativeClient {
       this.requests.delete(abort);
     }
   }
-  async upload(company: string, conversation: string, id: string, file: Blob) {
+  async upload(company: string, conversation: string, id: string, file: Blob, signal?: AbortSignal) {
     const current = this.generation;
     const { endpoint, token } = this;
     const abort = new AbortController();
+    if (signal?.aborted) abort.abort();
+    signal?.addEventListener("abort", () => abort.abort(), { once: true });
     this.requests.add(abort);
     try {
       const { fetch: uploadFetch } = await import("expo/fetch");
@@ -478,7 +480,43 @@ export class NativeClient {
       if (current !== this.generation)
         throw new Error("Company changed during upload.");
       if (!response.ok)
-        throw new Error("Media upload failed. Keep the original and retry.");
+        throw new NativeApiError(response.status, "", "Media upload failed. Keep the original and retry.");
+    } finally {
+      this.requests.delete(abort);
+    }
+  }
+  /**
+   * T047.03: sends one part of a resumable upload with its SHA-256. The
+   * request is cancelled with the signal and by a sign-out or company switch
+   * (like every request of this client).
+   */
+  async putMediaPart(company: string, path: string, bytes: Uint8Array, sha256: string, signal: AbortSignal) {
+    if (!/^\/conversations\/[^/]+\/media\/[^/]+\/parts\/\d+$/.test(path)) throw Error("Choose a media part.");
+    const current = this.generation;
+    const { endpoint, token } = this;
+    const abort = new AbortController();
+    if (signal.aborted) abort.abort();
+    signal.addEventListener("abort", () => abort.abort(), { once: true });
+    this.requests.add(abort);
+    try {
+      const { fetch: uploadFetch } = await import("expo/fetch");
+      if (abort.signal.aborted || endpoint !== this.endpoint || token !== this.token)
+        throw Error("Company changed during upload.");
+      let response: Awaited<ReturnType<typeof uploadFetch>>;
+      try {
+        response = await uploadFetch(endpoint + `/api/companies/${encodeURIComponent(company)}${path}`, {
+          method: "PUT",
+          signal: abort.signal,
+          headers: { Authorization: "Bearer " + token, "X-Part-SHA256": sha256 },
+          body: bytes as unknown as BodyInit,
+        });
+      } catch (error) {
+        if (abort.signal.aborted) throw error;
+        throw new NativeApiError(0, "network", "Cannot reach the server. The upload resumes when the connection is back.");
+      }
+      if (current !== this.generation) throw new Error("Company changed during upload.");
+      if (!response.ok)
+        throw new NativeApiError(response.status, "", "Part of the file was not accepted. Retry the upload.");
     } finally {
       this.requests.delete(abort);
     }
