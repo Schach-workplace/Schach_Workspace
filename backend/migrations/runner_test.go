@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -152,5 +153,32 @@ func TestApplyFSRefusesFailingAndRewrittenMigrations(t *testing.T) {
 	rewritten := overlay(t, map[string][]byte{original[0]: append(append([]byte{}, data...), []byte("\n-- edited\n")...)})
 	if e := ApplyFS(t.Context(), db, rewritten, 0, 0); e == nil || !strings.Contains(e.Error(), "checksum changed") {
 		t.Fatal("rewritten migration accepted", e)
+	}
+}
+
+// Every constraint a migration adds NOT VALID must be registered in
+// OnlineConstraints, or nothing ever validates it (found by the T055
+// rehearsal for 72 and 77).
+func TestEveryNotValidConstraintIsRegisteredOnline(t *testing.T) {
+	comment := regexp.MustCompile(`--[^\n]*`)
+	add := regexp.MustCompile(`(?is)^ALTER TABLE (?:ONLY )?"?(\w+)"? .*ADD CONSTRAINT "?(\w+)"? .* NOT VALID$`)
+	registered := map[string]OnlineConstraint{}
+	for _, c := range OnlineConstraints {
+		registered[c.Name] = c
+	}
+	names, _ := fs.Glob(Scripts(), "*.up.sql")
+	for _, name := range names {
+		version, _ := strconv.Atoi(strings.SplitN(name, "_", 2)[0])
+		data, _ := fs.ReadFile(Scripts(), name)
+		for _, stmt := range strings.Split(comment.ReplaceAllString(string(data), ""), ";") {
+			m := add.FindStringSubmatch(strings.TrimSpace(stmt))
+			if m == nil {
+				continue
+			}
+			c, ok := registered[m[2]]
+			if !ok || c.Table != m[1] || c.Version != version {
+				t.Errorf("%s adds %s.%s NOT VALID; register {%d, %q, %q} in OnlineConstraints", name, m[1], m[2], version, m[1], m[2])
+			}
+		}
 	}
 }

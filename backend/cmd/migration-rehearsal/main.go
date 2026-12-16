@@ -305,7 +305,12 @@ func (r *rehearsal) run(set MigrationSet) error {
 			}
 		}
 		details["onlineIndexes"], details["onlineConstraints"], details["onlineRegistryOutOfRange"] = len(migrations.OnlineIndexes), len(migrations.OnlineConstraints), bad
-		return details, pass && len(bad) == 0, nil
+		unregistered, e := unregisteredNotValid(set, migrations.OnlineConstraints)
+		if e != nil {
+			return nil, false, e
+		}
+		details["notValidUnregistered"] = unregistered
+		return details, pass && len(bad) == 0 && len(unregistered) == 0, nil
 	}); e != nil {
 		return e
 	}

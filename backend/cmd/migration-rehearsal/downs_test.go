@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 func TestClassifyDownFindsEveryLossyStatement(t *testing.T) {
@@ -101,4 +103,28 @@ func mapFS(files map[string]string) fstest.MapFS {
 		out[name] = &fstest.MapFile{Data: []byte(body)}
 	}
 	return out
+}
+
+func TestUnregisteredNotValidConstraintsAreReported(t *testing.T) {
+	set, e := loadMigrationSet(mapFS(map[string]string{
+		"1_a.up.sql":   "CREATE TABLE a(id int, n int);\n-- ADD CONSTRAINT in a comment NOT VALID;\nALTER TABLE a ADD CONSTRAINT a_n CHECK (n > 0) NOT VALID;",
+		"1_a.down.sql": "DROP TABLE a;",
+		"2_b.up.sql":   "ALTER TABLE a\n ADD CONSTRAINT a_fk FOREIGN KEY (id) REFERENCES a(id) NOT VALID;\nALTER TABLE a ADD CONSTRAINT a_ok CHECK (n < 9);",
+		"2_b.down.sql": "ALTER TABLE a DROP CONSTRAINT a_fk;",
+	}))
+	if e != nil {
+		t.Fatal(e)
+	}
+	got, e := unregisteredNotValid(set, []migrations.OnlineConstraint{{Version: 1, Table: "a", Name: "a_n"}})
+	if e != nil || !reflect.DeepEqual(got, []string{"2 a.a_fk"}) {
+		t.Fatal(got, e)
+	}
+	if got, _ := unregisteredNotValid(set, []migrations.OnlineConstraint{{Version: 1, Table: "a", Name: "a_n"}, {Version: 2, Table: "a", Name: "a_fk"}}); len(got) != 0 {
+		t.Fatal("registered constraints reported", got)
+	}
+	// The embedded tree must be fully registered.
+	embedded, _ := loadMigrationSet(migrations.Scripts())
+	if got, _ := unregisteredNotValid(embedded, migrations.OnlineConstraints); len(got) != 0 {
+		t.Fatal("unregistered NOT VALID constraints in backend/migrations:", got)
+	}
 }

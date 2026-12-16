@@ -65,6 +65,12 @@ type OnlineConstraint struct {
 
 // OnlineConstraints lists the constraints to validate, in version order.
 var OnlineConstraints = []OnlineConstraint{
+	// T021 formats (72) and T026 Web Push (77) predate this registry; their
+	// files leave VALIDATE to an operator. Registered by T055 so cmd/migrate
+	// validates them (every existing row satisfies them by construction).
+	{72, "messages", "messages_format_check"},
+	{72, "message_revisions", "message_revisions_format_check"},
+	{77, "communication_devices", "communication_devices_push_provider_check"},
 	{78, "conversations", "conversation_layout"},
 	{78, "communication_threads", "communication_threads_room"},
 	{78, "communication_thread_tags", "communication_thread_tags_thread"},

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"schach.local/workspace/backend/migrations"
 )
 
 // MigrationSet is the numbered SQL tree: version -> file name.
@@ -423,4 +424,33 @@ func rollbackTo(ctx context.Context, db *gorm.DB, set MigrationSet, target int) 
 		}
 	}
 	return runs, nil
+}
+
+var notValidRe = regexp.MustCompile(`(?i)^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?("?\w+"?) .*ADD CONSTRAINT ("?\w+"?) .* NOT VALID$`)
+
+// unregisteredNotValid lists constraints an up file adds NOT VALID that the
+// online registry does not validate (version, table and name must match).
+func unregisteredNotValid(set MigrationSet, registry []migrations.OnlineConstraint) ([]string, error) {
+	known := map[string]migrations.OnlineConstraint{}
+	for _, c := range registry {
+		known[c.Name] = c
+	}
+	missing := []string{}
+	for v := 1; v <= set.Head; v++ {
+		data, e := fs.ReadFile(set.FS, set.Up[v])
+		if e != nil {
+			return nil, e
+		}
+		for _, stmt := range splitStatements(string(data)) {
+			m := notValidRe.FindStringSubmatch(stmt)
+			if m == nil {
+				continue
+			}
+			table, name := unquote(m[1]), unquote(m[2])
+			if c, ok := known[name]; !ok || c.Table != table || c.Version != v {
+				missing = append(missing, fmt.Sprintf("%d %s.%s", v, table, name))
+			}
+		}
+	}
+	return missing, nil
 }
