@@ -268,6 +268,13 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 			c.Title = strings.TrimSpace(*in.Title)
 		}
 		if in.Archived != nil {
+			// An archived room accepts no posts or calls: its grants end in
+			// this commit rather than at the next sweep (T018.03).
+			if *in.Archived && !c.Archived {
+				if e := revokeRoomCallGrantsLocked(tx, a.CompanyID, c.ID, ""); e != nil {
+					return e
+				}
+			}
 			c.Archived = *in.Archived
 		}
 		if in.Forwarding != nil {
@@ -336,6 +343,13 @@ func (s *Server) changeConversationMember(w http.ResponseWriter, r *http.Request
 		}
 		if input.Role == "owner" && input.UserID != a.UserID {
 			if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND role = ?", a.CompanyID, c.ID, "owner").Update("role", "member").Error; e != nil {
+				return e
+			}
+		}
+		// Removal, or demotion to a role that cannot post, ends the member's
+		// call grants in this commit (T018.03).
+		if old.Active && (!input.Active || input.Role == "viewer") {
+			if e := revokeRoomCallGrantsLocked(tx, a.CompanyID, c.ID, input.UserID); e != nil {
 				return e
 			}
 		}

@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"gorm.io/gorm"
+	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -293,9 +295,12 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
 		http.Error(w, "Call transport unavailable.", 503)
 	}
+	// The proxied URL carries the participant token (access_token); the
+	// proxy's own diagnostics are reduced to a fixed line (T018.04, R04).
+	proxy.ErrorLog = callProxyLog
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
@@ -314,6 +319,18 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	proxy.ServeHTTP(w, r.WithContext(ctx))
 	return nil
 }
+
+// callProxyLog replaces the reverse proxy's default logger, whose messages
+// can include provider errors for the token-bearing transport URL.
+var callProxyLog = log.New(callProxyLogWriter{}, "", 0)
+
+type callProxyLogWriter struct{}
+
+func (callProxyLogWriter) Write(p []byte) (int, error) {
+	slog.Warn("call transport proxy error")
+	return len(p), nil
+}
+
 func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 	call, e := s.callScope(r)
 	if e != nil {

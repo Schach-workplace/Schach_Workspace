@@ -59,10 +59,13 @@ type Options struct {
 	CallEmptyGrace                   time.Duration
 	MediaStore                       MediaStore
 	MediaScanner                     MediaScanner
-	AllowedOrigins                   []string
-	TrustedProxies                   []netip.Prefix
-	SecureCookies                    bool
-	SessionHours                     int
+	// MediaStreamRecheck is how often an in-flight media download is
+	// re-authorized (T018.03); zero means one second.
+	MediaStreamRecheck time.Duration
+	AllowedOrigins     []string
+	TrustedProxies     []netip.Prefix
+	SecureCookies      bool
+	SessionHours       int
 	// Mailer sends queued email; nil disables password reset by email.
 	Mailer Mailer
 	// PublicBaseURL is the browser address used in emailed links.

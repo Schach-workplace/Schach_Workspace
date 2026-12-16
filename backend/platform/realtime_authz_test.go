@@ -13,7 +13,9 @@ import (
 // Revalidation is slowed to an hour in these tests so every drop below is
 // made by the dispatcher's delivery-time checks, not the periodic sweep.
 
-func slowRevalidation(o *RealtimeOptions) { o.RevalidateInterval = time.Hour }
+func slowRevalidation(o *RealtimeOptions) {
+	o.RevalidateInterval, o.AuthorityInterval = time.Hour, time.Hour
+}
 
 // noHintAfter fails if c received a hint for room with a sequence above max.
 func noHintAfter(t *testing.T, c *v2Client, room string, max float64) {

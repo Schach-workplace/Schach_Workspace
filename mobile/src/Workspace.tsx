@@ -1,7 +1,6 @@
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
@@ -36,8 +35,8 @@ import {
   sameNativeReadBasis,
   confirmedNativeWork,
 } from "./readScopes";
-import { clearCaptures, setCaptureContext, recoverCamera } from "./capture";
-import { clearAllDrafts } from "./conversationDrafts";
+import { setCaptureContext, recoverCamera } from "./capture";
+import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
 export interface Conversation {
   peerId?: string;
@@ -297,12 +296,12 @@ function useController() {
   // Drafts are cleared on 401/403/404 too: the server answers 404 when access
   // was withdrawn, and drafts can hold company data. Contextual 404s (a source
   // that no longer exists) are excluded in the client.
-  function clearPrivate() {
+  // T018.02: every registered scoped store (drafts, retry intents, export keys,
+  // captures and, on sign-out or a switch, the shared sockets) is reset here.
+  function clearPrivate(reason: ScopeResetReason) {
     pendingRefresh.current?.abort();
     pendingRefresh.current = null;
-    clearAllDrafts();
-    clearAllBusinessAttempts();
-    clearCaptures();
+    resetConnectScope(reason);
     confirmedBasis.current = null;
     confirmedActor.current = null;
     sessionAuthorized.current = false;
@@ -331,11 +330,12 @@ function useController() {
         ? currentScope.current.company
         : (value.companies[0]?.id ?? "");
       if (
-        (currentScope.current.sessionId &&
-          currentScope.current.sessionId !== value.user.id) ||
-        (currentScope.current.company && currentScope.current.company !== next)
+        currentScope.current.sessionId &&
+        currentScope.current.sessionId !== value.user.id
       )
-        clearPrivate();
+        clearPrivate("logout");
+      else if (currentScope.current.company && currentScope.current.company !== next)
+        clearPrivate("company_switch");
       currentScope.current.sessionId = value.user.id;
       client.userId = value.user.id;
       currentScope.current.company = next;
@@ -353,7 +353,7 @@ function useController() {
       if (e instanceof NativeApiError && [401, 403, 404].includes(e.status)) {
         setSession(null);
         setCall(null);
-        clearPrivate();
+        clearPrivate("logout");
       }
     }
   }
@@ -440,16 +440,18 @@ function useController() {
         setSelected("");
         setCall(null);
         setListMore(false);
-        clearAllDrafts();
-        if (sameBusinessActorBasis(confirmedActor.current, bootstrap.me))
+        // T018 review: every scoped store is reset (drafts, export retry
+        // keys, captures, ...); the same actor's retry intents are narrowed
+        // to the new graph instead of dropped. Sockets stay for mounted views.
+        const sameActor = sameBusinessActorBasis(confirmedActor.current, bootstrap.me);
+        resetConnectScope("denied", sameActor ? ["business_attempts"] : []);
+        if (sameActor)
           filterBusinessAttemptsForGraph(
             client.endpoint,
             company,
             userId,
             bootstrap.me,
           );
-        else clearAllBusinessAttempts();
-        clearCaptures();
         setPolicyEpoch((p) => p + 1);
       }
       confirmedBasis.current = nextBasis;
@@ -612,7 +614,7 @@ function useController() {
   const sessionId = session?.user.id;
   useEffect(() => {
     client.onPolicyChange = (status) => {
-      clearEvent();
+      clearEvent(status === 401 ? "logout" : "denied");
       setPolicyEpoch((p) => p + 1);
       if (status === 401) {
         deviceRegistration.current = null;
@@ -822,9 +824,7 @@ function useController() {
     code: string,
     recovery: string,
   ) {
-    clearAllDrafts();
-    clearAllBusinessAttempts();
-    clearCaptures();
+    resetConnectScope("logout");
     const value = await client.login(endpoint, email, password, code, recovery);
     sessionAuthorized.current = true;
     setSession(value);
@@ -838,7 +838,7 @@ function useController() {
     restoreSequence.current++;
     setCall(null);
     deviceRegistration.current = null;
-    clearPrivate();
+    clearPrivate("logout");
     setSession(null);
     setCompany("");
     setDevice("");
@@ -881,7 +881,7 @@ function useController() {
     setListMore(false);
     currentScope.current.company = id;
     setCall(null);
-    clearPrivate();
+    clearPrivate("company_switch");
     setError("");
     sessionAuthorized.current = true;
     setCompany(id);

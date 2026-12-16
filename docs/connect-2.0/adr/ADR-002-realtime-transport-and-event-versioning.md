@@ -78,6 +78,19 @@ T017 adds no `receipt_changed` event kind and appends nothing to the room event 
 
 See [T017 evidence](../evidence/T017_RECEIPTS.md).
 
+### Implementation note (2026-12-16, T018): revocation fences
+
+- **Gateway authority check.** Besides the 5 s room revalidation, the v2 gateway re-checks session, account and company access epoch for every connection once a second (`RealtimeOptions.AuthorityInterval`, default 1 s). A logout or a company-level change now closes sockets within about 1 s, even on sockets that are not subscribed to any room.
+- **v1 stream fence.** The legacy per-room stream records the room epoch and company access epoch when it opens. If either changes, it sends `refetch_required` and closes with 1008. Before this, a stream opened before a room-epoch bump kept delivering hints. The frame is one that every client build already handles.
+- No frame, kind or endpoint was added.
+- **Close codes (2026-12-16, T018 review round 2).** A real revocation closes the gateway socket with 1008 and the connection-wide `revoked` frame. The client then refetches every room. When the authority check itself fails, that is not a revocation: after 2 consecutive failed passes, about 2 s, the gateway fails closed. It ends every subscription at once and discards the queued hints, but it sends no `revoked` frame and closes with **1012 (Service Restart)**.
+  - Clients since T015 treat 1012 as a drain: they spread the first reconnect over 0.5–5 s, keep their room cursors and do not refetch. A database failover therefore does not set off a synchronized reconnect-and-refetch storm.
+  - Access is re-checked from scratch on reconnect.
+  - Builds that only use v1 never open the v2 gateway, so the change is additive.
+  - 1013 is not used here because the client gives it the ordinary 0.5–1 s backoff.
+
+See [T018 evidence](../evidence/T018_REVOCATION.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.

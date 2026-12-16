@@ -11,7 +11,10 @@
 // intervals closes the socket), reconnect with exponential backoff and
 // jitter, and resume from the last applied sequence per room. After a server
 // drain (close 1001/1012) the first reconnect is spread over a few seconds so
-// clients do not return together. v2 is reported "unavailable" (callers then
+// clients do not return together; the server also uses 1012 when it fails
+// closed because it cannot confirm access (database outage, T018), so that
+// close keeps room cursors and does not refetch. Only 1008 (revocation)
+// refetches everything. v2 is reported "unavailable" (callers then
 // use the v1 stream) only on a definitive signal: the probe reports that the
 // server does not offer it (404 when disabled or on an older server). A
 // transient failure before hello (network, restart) is retried with backoff;

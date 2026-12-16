@@ -146,6 +146,47 @@ func (s *Server) RunCallRevocations(ctx context.Context) (int, error) {
 	return count, errors.Join(failures...)
 }
 
+// revokeRoomCallGrantsLocked ends active call grants in one room inside the
+// transaction that removed or demoted their holder (user), or archived the
+// room (user ""), and queues the provider participant removal in the same
+// commit (T018.03). The grant stops authorizing at commit instead of at the
+// next revocation sweep. The caller holds the room row lock; this follows the
+// sweep's order (room, grant, job).
+func revokeRoomCallGrantsLocked(tx *gorm.DB, cid, conversation, user string) error {
+	var grants []CommunicationCallGrant
+	q := tx.Where("company_id=? AND conversation_id=? AND active=?", cid, conversation, true)
+	if user != "" {
+		q = q.Where("user_id=?", user)
+	}
+	if e := q.Order("call_id,id").Find(&grants).Error; e != nil {
+		return e
+	}
+	calls := map[string]CommunicationCall{}
+	for _, g := range grants {
+		if _, ok := calls[g.CallID]; ok {
+			continue
+		}
+		var c CommunicationCall
+		if e := tx.First(&c, "company_id=? AND id=?", cid, g.CallID).Error; e != nil {
+			return e
+		}
+		calls[g.CallID] = c
+	}
+	for _, g := range grants {
+		res := tx.Model(&CommunicationCallGrant{}).Where("id=? AND active=?", g.ID, true).Update("active", false)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			continue
+		}
+		if e := enqueueCallJob(tx, calls[g.CallID], "RemoveParticipant", g.Identity); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
 // revokeCallGrantIfDenied re-authorizes one active grant and, when access is
 // gone, deactivates it and queues the provider participant removal.
 func (s *Server) revokeCallGrantIfDenied(ctx context.Context, grant CommunicationCallGrant) (bool, error) {

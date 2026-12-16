@@ -1,10 +1,9 @@
 import {
-  clearAllBusinessAttempts,
   filterBusinessAttemptsForGraph,
   sameBusinessActorBasis,
   type BusinessActorBasis,
 } from '../../shared/business/attempts';
-import { clearAllDrafts as clearConnectDrafts } from './communication/drafts';
+import { resetConnectScope } from './communication/scope';
 import {
   createContext,
   useCallback,
@@ -72,8 +71,7 @@ function Store({ children }: { children: ReactNode }) {
       const { status, path } = (event as CustomEvent<{ status: number; path: string }>).detail;
       const deniedCompany = path.match(/^\/companies\/([^/]+)/)?.[1];
       if (status !== 401 && deniedCompany !== encodeURIComponent(companyId)) return;
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+      resetConnectScope(status === 401 ? 'logout' : 'denied');
       if (status === 401) {
         authGeneration.current++;
         applySession(null);
@@ -161,9 +159,20 @@ function Store({ children }: { children: ReactNode }) {
   const connectOwner = useRef('');
   const nextConnectOwner = (session?.user.id ?? '') + ':' + companyId;
   useLayoutEffect(() => {
-    if (connectOwner.current && connectOwner.current !== nextConnectOwner) {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
+    const previous = connectOwner.current;
+    if (previous && previous !== nextConnectOwner) {
+      // T018.02: a new user or company starts from empty scoped stores and
+      // closed sockets; the previous company's cached reads are dropped too.
+      const split = previous.indexOf(':');
+      const previousUser = previous.slice(0, split);
+      const previousCompany = previous.slice(split + 1);
+      resetConnectScope(
+        previousUser && previousUser !== (session?.user.id ?? '') ? 'logout' : 'company_switch',
+      );
+      if (previousCompany && previousCompany !== companyId)
+        client.removeQueries({
+          predicate: (query) => JSON.stringify(query.queryKey).includes(previousCompany),
+        });
     }
     connectOwner.current = nextConnectOwner;
   }, [nextConnectOwner]);
@@ -210,15 +219,18 @@ function Store({ children }: { children: ReactNode }) {
     if (!authorized || !roleBasis) return;
     const previous = connectAuthorization.current;
     if (previous && previous.owner === nextConnectOwner && previous.basis !== roleBasis) {
-      clearConnectDrafts();
-      if (sameBusinessActorBasis(previous.actor, workspace.data?.me))
+      // T018 review: the access basis changed. Every scoped store is reset
+      // (drafts, export retry keys, ...); retry intents of the same actor are
+      // narrowed to the new graph instead of dropped.
+      const sameActor = sameBusinessActorBasis(previous.actor, workspace.data?.me);
+      resetConnectScope('denied', sameActor ? ['business_attempts'] : []);
+      if (sameActor)
         filterBusinessAttemptsForGraph(
           (import.meta.env.VITE_API_URL ?? window.location.origin) + ':' + MODE,
           companyId,
           session?.user.id ?? '',
           workspace.data!.me,
         );
-      else clearAllBusinessAttempts();
     }
     connectAuthorization.current = {
       owner: nextConnectOwner,
@@ -408,13 +420,13 @@ function Store({ children }: { children: ReactNode }) {
     [client, applySession, notify],
   );
   const logout = useCallback(async () => {
-    {
-      clearConnectDrafts();
-      clearAllBusinessAttempts();
-    }
+    // Private data goes first; sockets close once the server ended the session,
+    // so a failed sign-out leaves the still-signed-in views working.
+    resetConnectScope('denied');
     try {
       if (MODE === 'demo') await demoLogout();
       else await request('/auth/logout', { method: 'POST' });
+      resetConnectScope('logout');
       authGeneration.current++;
       applySession(null);
       client.clear();
