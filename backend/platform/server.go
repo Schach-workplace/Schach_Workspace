@@ -27,6 +27,7 @@ type Options struct {
 	ReportQuestionsEnabled           bool
 	ReportQuestionRouter             ReportQuestionRouter
 	Intelligence                     *IntelligenceConfig
+	Transcripts                      TranscriptSource // T045's store, read by recaps (T046); nil: recaps unavailable
 	CredentialRetryActiveKeyID       string
 	CredentialRetryKeys              map[string][]byte
 	CredentialRetryActorCompanyLimit int
@@ -223,6 +224,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
+	// T046: meeting recaps (migration 101).
+	if err := db.AutoMigrate(&ConnectMeetingRecap{}, &ConnectMeetingRecapSource{}, &ConnectMeetingRecapItem{}, &ConnectMeetingRecapRecipient{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}
@@ -359,6 +364,7 @@ func (s *Server) routes() {
 	s.historicalReportRoutes()
 	s.communicationRoutes()
 	s.workIntegrationRoutes()
+	s.meetingRecapRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()

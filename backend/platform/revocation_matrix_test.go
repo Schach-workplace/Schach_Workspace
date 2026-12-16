@@ -171,9 +171,16 @@ type matrixFixture struct {
 	// from an approved action item of the call.
 	workTask, tabID string
 	ownTabID        string
-	blocked         bool
-	transitioned    time.Time
-	latency         map[string]time.Duration
+	// T046: the call's transcript (one segment), an approved recap that
+	// someone else addressed to the actor, and the actor's own draft and
+	// approved recap, each reviewed and ready to submit.
+	transcripts              *fakeTranscripts
+	recapRead                string
+	recapDraft, recapTask    string
+	recapApproval, recapWork map[string]any
+	blocked                  bool
+	transitioned             time.Time
+	latency                  map[string]time.Duration
 }
 
 const matrixWord = "zirconledger"
@@ -300,6 +307,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 			t.Fatal(e)
 		}
 	}
+	f.prepareRecaps()
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -953,6 +961,108 @@ var matrixSurfaces = []matrixSurface{
 	}},
 }
 
+// prepareRecaps builds the T046 recaps through the API (recap routes emit no
+// communication events). The transcript belongs to the room history as it is
+// now, so a reader with a later history floor may not read it (T045 contract).
+func (f *matrixFixture) prepareRecaps() {
+	f.t.Helper()
+	var room Conversation
+	if e := f.s.db.First(&room, "id=?", f.target).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	f.transcripts = newFakeTranscripts(f.cid, f.target, f.call, f.owner, testSegment("seg_matrix", 1000, f.owner, "Matrix transcript "+f.word))
+	f.transcripts.minSeq = room.NextSequence
+	f.s.opts.Transcripts = f.transcripts
+	f.s.opts.Intelligence = &IntelligenceConfig{Summary: &fakeRecapModel{raw: `{"summary":[{"text":"Matrix summary","sourceKeys":["t1"],"confidence":"supported"}],"actionItems":[{"title":"Matrix action","description":"","sourceKeys":["t1"],"unresolved":["owner"]}]}`}, Identity: ProviderIdentity{Name: "fixture", Version: "1"}}
+	draft := func(key string, c *http.Cookie, recipients ...string) (string, map[string]any) {
+		id := financeBody(f.t, f.s, "POST", f.recapRoot(), recapSelectionBody(f.transcripts, key, "seg_matrix"), c, 202)["recap"].(map[string]any)["id"].(string)
+		lease, e := f.s.claimIntelligence(f.t.Context())
+		if e != nil || lease == nil {
+			f.t.Fatal("matrix recap job", e)
+		}
+		if e := f.s.runIntelligenceLease(f.t.Context(), *lease); e != nil {
+			f.t.Fatal(e)
+		}
+		body := recapReviewBody(financeOK(f.t, f.s, "GET", f.recapRoot()+"/"+id, nil, c)["recap"].(map[string]any), f.actor, recipients...)
+		if len(recipients) > 0 {
+			body["items"] = []any{}
+		}
+		p := financeOK(f.t, f.s, "POST", f.recapRoot()+"/"+id+"/preview", body, c)
+		body["intelligenceBasis"].(map[string]any)["reviewHash"] = p["reviewHash"]
+		body["approved"] = true
+		return id, body
+	}
+	id, body := draft("matrix-shared", f.posterC, f.actor)
+	financeOK(f.t, f.s, "POST", f.recapRoot()+"/"+id+"/approve", body, f.posterC)
+	f.recapRead = id
+	id, body = draft("matrix-work", f.actorC)
+	item := asList(financeOK(f.t, f.s, "POST", f.recapRoot()+"/"+id+"/approve", body, f.actorC)["recap"].(map[string]any)["items"])[0].(map[string]any)
+	f.recapTask = f.recapRoot() + "/" + id + "/items/" + item["id"].(string) + "/task"
+	f.recapWork = map[string]any{"reviewHash": financeOK(f.t, f.s, "POST", f.recapTask+"-preview", nil, f.actorC)["reviewHash"], "confirmAudience": true}
+	f.recapDraft, f.recapApproval = draft("matrix-draft", f.actorC)
+}
+
+func (f *matrixFixture) recapRoot() string {
+	return "/api/companies/" + f.cid + "/calls/" + f.call + "/recaps"
+}
+
+// recapVerdict allows only the expected success and denies only a real denial:
+// 401, 403, 404, or the 409 of a draft invalidated by the transition. Anything
+// else (a validation error, a 5xx) is a broken probe, not a deny.
+func (f *matrixFixture) recapVerdict(surface string, ok int, st int, b map[string]any) string {
+	f.t.Helper()
+	if st == ok {
+		return probeAllow
+	}
+	if !in(strconv.Itoa(st), "401", "403", "404") && !(st == 409 && recapErrorCode(b) == "recap_stale") {
+		f.t.Errorf("%s: %d is not a denial: %v", surface, st, b)
+	}
+	return probeDeny
+}
+
+func init() {
+	recap := []matrixSurface{
+		// T046: the call's transcript segments, offered for selection.
+		{"recap_sources", func(f *matrixFixture) string {
+			st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call+"/recap-sources?transcript=cap_1", nil, f.actorC)
+			if leaked := strings.Contains(w.Body.String(), f.word); leaked != (st == 200) {
+				f.t.Errorf("recap sources %d, transcript text present %v", st, leaked)
+			}
+			return f.recapVerdict("recap_sources", 200, st, b)
+		}},
+		// T046: an approved recap addressed to the actor.
+		{"recap_read", func(f *matrixFixture) string {
+			st, b, w := req(f.t, f.s, "GET", f.recapRoot()+"/"+f.recapRead, nil, f.actorC)
+			if shown := strings.Contains(w.Body.String(), "Matrix summary"); shown != (st == 200) {
+				f.t.Errorf("recap read %d, summary present %v", st, shown)
+			}
+			return f.recapVerdict("recap_read", 200, st, b)
+		}},
+		// T046: starting a recap: a contribution made from the transcript.
+		{"recap_create", func(f *matrixFixture) string {
+			st, b, _ := req(f.t, f.s, "POST", f.recapRoot(), recapSelectionBody(f.transcripts, "matrix-new", "seg_matrix"), f.actorC)
+			return f.recapVerdict("recap_create", 202, st, b)
+		}},
+		// T046: approving the draft the actor reviewed before the transition.
+		{"recap_approve", func(f *matrixFixture) string {
+			st, b, _ := req(f.t, f.s, "POST", f.recapRoot()+"/"+f.recapDraft+"/approve", f.recapApproval, f.actorC)
+			return f.recapVerdict("recap_approve", 200, st, b)
+		}},
+		// T046: turning the actor's approved item into a task.
+		{"recap_task", func(f *matrixFixture) string {
+			st, b, _ := req(f.t, f.s, "POST", f.recapTask, f.recapWork, f.actorC)
+			var made int64
+			f.s.db.Model(&Task{}).Where("company_id=? AND title=?", f.cid, "Matrix action").Count(&made)
+			if (made == 1) != (st == 200) {
+				f.t.Errorf("recap task %d, tasks made %d", st, made)
+			}
+			return f.recapVerdict("recap_task", 200, st, b)
+		}},
+	}
+	// Their expected verdicts are derived per row in TestRevocationMatrix.
+	matrixSurfaces = append(matrixSurfaces, recap...)
+}
+
 // t027Mirrors: each T027 surface added after the first review must agree
 // with the surfaces whose authority it shares, in every transition (a
 // mismatch shows as UNEXPECTED); it is allowed when any of them is.
@@ -1006,6 +1116,17 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
 		{"GET", other + "/tasks/" + f.workTask + "/conversation-sources"},
 		{"GET", other + "/calls/" + f.call + "/work-links"},
+	}
+	// T046: every recap route, under both paths.
+	for _, base := range []string{root, other} {
+		call := base + "/calls/" + f.call
+		shared, work := call+"/recaps/"+f.recapRead, call+strings.TrimPrefix(f.recapTask, root+"/calls/"+f.call)
+		for _, p := range []string{call + "/recap-sources", call + "/recaps", shared} {
+			probes = append(probes, struct{ method, path string }{"GET", p})
+		}
+		for _, p := range []string{call + "/recaps", shared + "/preview", shared + "/approve", shared + "/discard", work + "-preview", work} {
+			probes = append(probes, struct{ method, path string }{"POST", p})
+		}
 	}
 	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}}
 	for _, p := range probes {
@@ -1315,6 +1436,19 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["room_tab_remove"] = allowed["rest_write"]
 				allowed["message_links"] = allowed["rest_read"]
 				allowed["task_sources"] = allowed["rest_read"]
+				// T046: the transcript and a recap addressed to the actor
+				// belong to the room history the secret is in (rest_read);
+				// starting a recap also posts (rest_write). Approving a
+				// draft or publishing an item needs, beyond posting, the
+				// unbroken authority the draft was made under. A changed
+				// room policy or membership, or a new session, ends it:
+				// exactly where neither the call grant nor the replay
+				// cursor survives.
+				allowed["recap_sources"] = allowed["rest_read"]
+				allowed["recap_read"] = allowed["rest_read"]
+				allowed["recap_create"] = allowed["rest_write"] && allowed["rest_read"]
+				allowed["recap_approve"] = allowed["rest_write"] && (allowed["call_grant"] || allowed["replay_cursor"])
+				allowed["recap_task"] = allowed["recap_approve"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

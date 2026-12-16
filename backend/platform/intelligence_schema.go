@@ -162,6 +162,12 @@ func validateIntelligenceOutput(operation IntelligenceOperation, raw []byte, man
 		result.Language = body.Language
 		result.Segments = body.Segments
 		result.Uncertain = true
+	case meetingRecapOperation:
+		claims, items, dropped, e := validateMeetingRecapOutput(raw, recapManifestSegments(manifest))
+		if e != nil {
+			return fail()
+		}
+		result.Claims, result.RecapItems, result.Dropped = claims, items, dropped
 	case "report_explanation":
 		var body struct {
 			Items []struct {

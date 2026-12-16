@@ -184,6 +184,9 @@ func (s *Server) runIntelligenceLeaseAdmitted(parent context.Context, lease Inte
 			} // The complete deterministic facts are supplied separately.
 			sources = append(sources, GroundedSource{Key: b.SourceKey, Text: text})
 		}
+		if lease.Job.Operation == meetingRecapOperation {
+			sources = recapGroundedSources(recapManifestSegments(manifest))
+		}
 		var output ProviderOutput
 		output, e = s.opts.Intelligence.Summary.Generate(ctx, GroundedInput{Operation: lease.Job.Operation, Sources: sources, Language: lease.Job.Selection.Language, Facts: facts})
 		raw = output.Raw
@@ -276,6 +279,7 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 		if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
 			slog.Error("intelligence maintenance unavailable")
 		}
+		s.sweepMeetingRecaps(maintenanceCtx)
 		ticker := time.NewTicker(60 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -286,6 +290,7 @@ func (s *Server) RunIntelligenceWorker(ctx context.Context) {
 				if _, e := s.RunIntelligenceMaintenance(maintenanceCtx, time.Now().UTC(), 100); e != nil && maintenanceCtx.Err() == nil {
 					slog.Error("intelligence maintenance unavailable")
 				}
+				s.sweepMeetingRecaps(maintenanceCtx)
 			}
 		}
 	}()

@@ -69,6 +69,8 @@ var OnlineConstraints = []OnlineConstraint{
 	{78, "communication_threads", "communication_threads_room"},
 	{78, "communication_thread_tags", "communication_thread_tags_thread"},
 	{78, "communication_thread_follows", "communication_thread_follows_thread"},
+	// T046 (migration 101): the intelligence operation list with meeting_recap.
+	{101, "intelligence_jobs", "intelligence_jobs_operation_check"},
 }
 
 // OnlineConstraintState reports, per OnlineConstraints name, whether the
