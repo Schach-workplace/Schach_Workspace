@@ -55,9 +55,8 @@ No new event kinds were added: `membership_changed` and `policy_changed` are reu
 
 | Room | First join | Leave or removal | Rejoin |
 |---|---|---|---|
-| Private channel | Full history (floor 1) | No new content; no read, search, media, receipts, calls or notifications | New floor: the next sequence after the room head at rejoin (E007) |
-| Group (unchanged) | From the point they are added | Same as a private channel | New floor at the rejoin point |
-| Public channel, `full` | Full history | Unfollow: no delivery, push or posting; still reads the full history as any company member can | Full history again |
+| DM, group or private channel | Full history (floor 1) | No new content; no read, search, media, receipts, calls or notifications | New floor: the next sequence after the room head at rejoin (E007; recorded interpretation below) |
+| Public channel, `full` | Full history | Unfollow: no delivery, push, unread count or posting; still reads the full history on demand, as any company member can | Full history again |
 | Public channel, `from_join` | From the join point | Unfollow: no delivery or posting; reads nothing beyond what a non-member may read | New floor at the rejoin point |
 
 Rules for changing the setting:
@@ -65,10 +64,12 @@ Rules for changing the setting:
 - `from_join` → `full` needs company leadership (founder, CEO or admin), is audited (`connect_room_history_visibility`) and asks the client to confirm.
 
 Other rules:
-- T002.01 names channels only, so groups keep their earlier rule (`TestReplaySourcesRespectHistoryWindow` pins it).
+- T002.01 (approved policy table, `decisions/T002_ACCESS_AND_PRIVACY_POLICY.md`) gives "Direct message / small group → Full history of that DM/group" and "Private channel → Full history" to a new member. `TestReplaySourcesRespectHistoryWindow` and `TestPrivateInvitationAcceptanceAndExpiry` pin it.
+- **Recorded interpretation (rejoin of a DM, group or private channel).** T002.01 states the rejoin floor only for `from_join` channels. For private rooms, T020 applies the same rule: a rejoin after leaving or removal starts a new floor at the rejoin. Messages posted while the person was out, and history from before their earlier window, stay unreadable. This follows QA-020-01 ("remove/rejoin → new history floor") and E007 ("remove Bob then rejoin → New history floor enforced"). It also fits "Leaving or removal ends access to new content immediately", because re-adding someone does not undo a removal retroactively. A first add after a company reinstatement also counts as a rejoin, as in T018: the earlier interval exists.
 - A company departure is not an unfollow. After reinstatement a public channel behaves as before the departure (`TestPeopleQueuedCommunicationCannotCrossRejoin`).
-- A public non-member who never joined keeps the earlier implicit behaviour for `full` channels (reading, delivery and posting), so existing users see no change.
-- A read receipt by a non-member no longer creates an active membership. It writes an inactive reader row with epoch 0 (R05, "Implicit membership becomes explicit on read").
+- A public non-member who never joined keeps the earlier implicit behaviour for `full` channels (reading, delivery, unread count and posting), so existing users see no change.
+- A non-member of a `from_join` channel sees that the channel exists (the list and details) and can join it. They read nothing and get no live subscription: the v2 gateway refuses the subscription, and the v1 stream answers 403. Otherwise a `ready` frame or `refetch_required` would reveal the room's event high-water mark and activity before their window.
+- A read receipt by a non-member no longer creates an active membership. It writes an inactive reader row (epoch 1, which the schema requires; access never reads the epoch of an inactive row) (R05, "Implicit membership becomes explicit on read").
 - Floors apply to search, export, notifications, call history and files. All read through `resolveRoomWindow` or the SQL predicates built from it.
 - There are no cross-company rooms. A user of another company gets 404 on every membership endpoint (the `cross_tenant` matrix column).
 - There are no chat guests (T002.02). Invitations go only to active members of the same company.
@@ -79,6 +80,7 @@ Other rules:
 - The token is returned once, on create. Lists never return it, and the clients show it only through the share sheet (mobile) or a one-time copy field (web).
 - Each token is single use, scoped to one company and expires after 7 days by default (`expiresInHours`, at most 30 days).
 - Expired, used, declined or revoked invitations answer 410 `invitation_unavailable` with no detail.
+- Accepting re-checks the inviter, and fails closed with 410 when the inviter is no longer an active, unsuspended, non-viewer company member who owns or moderates the room. The invitation is settled by a conditional update; unless exactly one row changes, the answer is 410. Concurrent accepts therefore admit and audit once.
 - Only the invitee can accept. Anyone else, including a user of another company holding the token, gets 404, so a private room's existence is not revealed.
 - Adding someone directly, or removing them, ends their pending invitations.
 - The credential redaction scan (`TestCredentialsNeverInLogsAuditOrErrors`) now creates a room invitation. It drives the following paths and checks that neither the token nor its random part appears in any response body, log line or audit row:
@@ -103,7 +105,7 @@ A ban is a separate row in `connect_room_bans`. It is distinct from removal ("Ex
 | Room list | Still listed as a public channel | Hidden |
 | Lifting | — | The person can read under the history setting and must join again. Lifting does not restore anything beyond the policy. |
 
-Bans apply to public channels only. The channel owner, its moderators and company leadership may ban; only the owner or leadership may ban a moderator. Private rooms use removal. The owner cannot be banned (ownership is transferred first), and nobody can ban themselves.
+Bans apply to public channels only. The channel owner, its moderators and company leadership may ban; only the owner or leadership may ban a moderator. Private rooms use removal. The owner cannot be banned (ownership is transferred first), and nobody can ban themselves. Company leadership (founder, CEO, admin) can be banned only by leadership, never by a room owner or moderator.
 
 ### Revocation matrix rows added (T018 matrix)
 
@@ -211,6 +213,30 @@ Runs:
   - The later full run, made while other agents' Docker test runs loaded the machine, had 15 s timeouts in 5 files that T020 does not touch (`CommitmentTimezoneSelect`, `ui.test`, `a11y.ui`, `finance.ui`, `store.details`). `CommitmentTimezoneSelect` times out even when run alone under that load.
   - The T020 files pass: `RoomMembership.test.tsx` (9 tests) and `membership.test.ts` (shared cases).
 - Mobile: `npx tsc --noEmit` is clean. `npx vitest run --maxWorkers=2` gives 115 files and 930 tests passed. These include `RoomMembership.test.tsx` (6 tests), `membership.test.ts` (shared cases) and `ConnectList.test.tsx` (the inbox placement).
+
+### Review fix round 1 (`6813556`)
+
+New or changed tests:
+
+| Test | Covers |
+|---|---|
+| `TestReplaySourcesRespectHistoryWindow` (changed) | A new group member reads the full history (T002.01). After removal and re-add, the new floor hides what was posted meanwhile. |
+| `TestPublicLeaveStopsUnreadAndInbox` | After leaving a full public channel, the unread count stays at 0 and no inbox or push row is created. The channel stays readable on demand. A rejoin brings the badge back. |
+| `TestInvitationAcceptIsSingleUseUnderConcurrency` | 8 concurrent accepts: one 200, seven 410, one audit |
+| `TestInvitationFailsClosedWhenInviterLosesAuthority` | Accept gives 410 after the inviter is demoted or removed; the owner's own invitation still works |
+| `TestRoomModeratorCannotBanLeadership` | A room moderator or owner gets 403 when banning the founder |
+| `TestHistoryVisibilityChange` (extended) | `setHistoryFromJoin` and `setHistoryFull` per role |
+| `TestRealtimeFromJoinNonMemberGetsNoLiveSubscription` | A `from_join` non-member gets a revoked v2 subscription, no room frames, and 403 on the v1 stream; after joining, the person gets `ready` and hints |
+
+Results:
+- **SQLite:**
+  - `go vet ./... && go test -short ./...` fails only on the known `TestIntelligenceVoiceBoundsAndCleanup`.
+  - The matrix gives `ok … platform 164.6s` with 0 cells `UNEXPECTED`. The T020 rows are identical to the table above.
+- **PostgreSQL 18.7:** all 22 selected tests pass, including the matrix with 0 cells `UNEXPECTED`: `ok … platform 445.4s`.
+- **Web and mobile:**
+  - tsc is clean on both.
+  - Web: `RoomMembership.test.tsx`, `membership.test.ts` and `scope.test.ts` give 26 passed.
+  - Mobile: `RoomMembership.test.tsx`, `membership.test.ts`, `ConnectList.test.tsx` and `ChatControls.test.tsx` give 41 passed.
 
 ## Pending lab and device items
 
