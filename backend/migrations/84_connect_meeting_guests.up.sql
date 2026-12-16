@@ -17,17 +17,20 @@
 --
 -- connect_meeting_guest_grants are the guests' call grants (separate from
 -- communication_call_grants, so no member grant path can ever accept one).
+--
+-- Constraint and index names are spelled out so the GORM models (SQLite
+-- tests, -migrate) declare exactly the same CHECKs, uniques and indexes.
 CREATE TABLE connect_meeting_guest_links (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,
  meeting_id varchar(80) NOT NULL,
  occurrence_id varchar(80) NOT NULL REFERENCES connect_meeting_occurrences(id),
  conversation_id varchar(80) NOT NULL,
- token_hash varchar(64) NOT NULL UNIQUE,
+ token_hash varchar(64) NOT NULL CONSTRAINT connect_meeting_guest_links_token_hash_key UNIQUE,
  created_by varchar(80) NOT NULL,
  label varchar(80) NOT NULL DEFAULT '',
- max_uses integer NOT NULL CHECK (max_uses BETWEEN 1 AND 50),
- use_count integer NOT NULL DEFAULT 0 CHECK (use_count >= 0 AND use_count <= max_uses),
+ max_uses integer NOT NULL CONSTRAINT connect_meeting_guest_links_max_uses_check CHECK (max_uses BETWEEN 1 AND 50),
+ use_count integer NOT NULL DEFAULT 0 CONSTRAINT connect_meeting_guest_links_use_count_check CHECK (use_count >= 0 AND use_count <= max_uses),
  expires_at timestamptz NOT NULL,
  revoked_at timestamptz,
  revoked_by varchar(80) NOT NULL DEFAULT '',
@@ -44,8 +47,8 @@ CREATE TABLE connect_meeting_guests (
  conversation_id varchar(80) NOT NULL,
  link_id varchar(80) NOT NULL REFERENCES connect_meeting_guest_links(id),
  display_name varchar(60) NOT NULL,
- session_hash varchar(64) NOT NULL UNIQUE,
- state varchar(16) NOT NULL CHECK (state IN ('waiting','admitted','removed','left')),
+ session_hash varchar(64) NOT NULL CONSTRAINT connect_meeting_guests_session_hash_key UNIQUE,
+ state varchar(16) NOT NULL CONSTRAINT connect_meeting_guests_state_check CHECK (state IN ('waiting','admitted','removed','left')),
  version bigint NOT NULL,
  end_reason varchar(32) NOT NULL DEFAULT '',
  admitted_by varchar(80) NOT NULL DEFAULT '',
@@ -70,8 +73,12 @@ CREATE TABLE connect_meeting_guest_grants (
  expires_at timestamptz NOT NULL,
  joined_at timestamptz,
  checked_at timestamptz NOT NULL,
+ -- Guest-alone eviction (T037 fix 1): when the provider room was last
+ -- checked for a member, and since when the guest has been without one.
+ presence_checked_at timestamptz,
+ alone_since timestamptz,
  created_at timestamptz NOT NULL
 );
 CREATE INDEX connect_meeting_guest_grants_guest ON connect_meeting_guest_grants(guest_id);
-CREATE INDEX connect_meeting_guest_grants_call ON connect_meeting_guest_grants(call_id);
+CREATE INDEX connect_meeting_guest_grants_call ON connect_meeting_guest_grants(call_id,identity);
 CREATE INDEX connect_meeting_guest_grants_active ON connect_meeting_guest_grants(checked_at) WHERE active;

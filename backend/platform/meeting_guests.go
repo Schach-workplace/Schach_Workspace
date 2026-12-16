@@ -80,6 +80,13 @@ const (
 	guestRedeemAddressLimit = 30
 	guestGrantTTL           = 2 * time.Minute
 	guestLobbyPollMs        = 3000
+	// guestIdentityPrefix starts every guest provider identity, so every
+	// participant can tell a guest (and the server never confuses a guest
+	// with a member, whose identities are opaque "m_" values).
+	guestIdentityPrefix = "guest."
+	// guestCallMetadata is all a guest participant's metadata says. The
+	// transport finds the grant by its identity, so no id is published.
+	guestCallMetadata = `{"schachGuest":true}`
 )
 
 type ConnectMeetingGuestLink struct {
@@ -88,11 +95,11 @@ type ConnectMeetingGuestLink struct {
 	MeetingID      string     `gorm:"size:80;not null"`
 	OccurrenceID   string     `gorm:"size:80;not null;index:connect_meeting_guest_links_occurrence,priority:2"`
 	ConversationID string     `gorm:"size:80;not null"`
-	TokenHash      string     `gorm:"size:64;not null;uniqueIndex"`
+	TokenHash      string     `gorm:"size:64;not null;uniqueIndex:connect_meeting_guest_links_token_hash_key"`
 	CreatedBy      string     `gorm:"size:80;not null"`
 	Label          string     `gorm:"size:80;not null;default:''"`
-	MaxUses        int        `gorm:"not null"`
-	UseCount       int        `gorm:"not null;default:0"`
+	MaxUses        int        `gorm:"not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
+	UseCount       int        `gorm:"not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
 	ExpiresAt      time.Time  `gorm:"not null"`
 	RevokedAt      *time.Time `gorm:""`
 	RevokedBy      string     `gorm:"size:80;not null;default:''"`
@@ -109,8 +116,8 @@ type ConnectMeetingGuest struct {
 	ConversationID string     `gorm:"size:80;not null"`
 	LinkID         string     `gorm:"size:80;not null;index:connect_meeting_guests_link"`
 	DisplayName    string     `gorm:"size:60;not null"`
-	SessionHash    string     `gorm:"size:64;not null;uniqueIndex"`
-	State          string     `gorm:"size:16;not null"`
+	SessionHash    string     `gorm:"size:64;not null;uniqueIndex:connect_meeting_guests_session_hash_key"`
+	State          string     `gorm:"size:16;not null;check:connect_meeting_guests_state_check,state IN ('waiting','admitted','removed','left')"`
 	Version        int64      `gorm:"not null"`
 	EndReason      string     `gorm:"size:32;not null;default:''"`
 	AdmittedBy     string     `gorm:"size:80;not null;default:''"`
@@ -131,17 +138,26 @@ type ConnectMeetingGuestGrant struct {
 	GuestID        string     `gorm:"size:80;not null;index:connect_meeting_guest_grants_guest"`
 	OccurrenceID   string     `gorm:"size:80;not null"`
 	ConversationID string     `gorm:"size:80;not null"`
-	CallID         string     `gorm:"size:80;not null;index:connect_meeting_guest_grants_call"`
-	Identity       string     `gorm:"size:200;not null"`
+	CallID         string     `gorm:"size:80;not null;index:connect_meeting_guest_grants_call,priority:1"`
+	Identity       string     `gorm:"size:200;not null;index:connect_meeting_guest_grants_call,priority:2"`
 	Active         bool       `gorm:"not null"`
 	ExpiresAt      time.Time  `gorm:"not null"`
 	JoinedAt       *time.Time `gorm:""`
-	CheckedAt      time.Time  `gorm:"not null;index:connect_meeting_guest_grants_active"`
-	CreatedAt      time.Time  `gorm:"not null"`
+	CheckedAt      time.Time  `gorm:"not null;index:connect_meeting_guest_grants_active,where:active"`
+	// Guest-alone eviction: the last provider room check for a member, and
+	// since when this joined guest has had no member in the room.
+	PresenceCheckedAt *time.Time `gorm:""`
+	AloneSince        *time.Time `gorm:""`
+	CreatedAt         time.Time  `gorm:"not null"`
 }
 
 func (ConnectMeetingGuestGrant) TableName() string { return "connect_meeting_guest_grants" }
 
+// migrateMeetingGuests creates the T037 tables from the models, which carry
+// the same CHECK constraints, unique and index names as migration 84 (so the
+// SQLite tests exercise the use cap and state CHECKs). The foreign keys are
+// declared in migration 84 only: the project's SQLite schema does not model
+// them (see the T037 evidence).
 func migrateMeetingGuests(db *gorm.DB) error {
 	return db.AutoMigrate(&ConnectMeetingGuestLink{}, &ConnectMeetingGuest{}, &ConnectMeetingGuestGrant{})
 }
@@ -171,6 +187,9 @@ func meetingNotStartedError() error {
 }
 func meetingEndedError() error {
 	return &apiError{409, "meeting_ended", "This meeting is over.", nil}
+}
+func meetingHostAbsentError() error {
+	return &apiError{409, "meeting_host_absent", "Nobody from the meeting is in the call right now. Wait in the lobby and try again.", nil}
 }
 
 // --- Credentials ---------------------------------------------------------------
@@ -302,11 +321,8 @@ func loadGuestContext(tx *gorm.DB, g ConnectMeetingGuest) (*guestContext, error)
 // occurrenceDenial: why a meeting occurrence admits no guest at now ("" when
 // it does). Shared by redemption and every guest request.
 func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) (string, error) {
-	if m.State != meetingScheduled || o.State != meetingScheduled || o.MeetingID != m.ID || o.ConversationID != m.ConversationID {
-		return "meeting_cancelled", nil
-	}
-	if !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
-		return "meeting_ended", nil
+	if denial := occurrenceScheduleDenial(m, o, now); denial != "" {
+		return denial, nil
 	}
 	ok, e := meetingHostAuthorized(tx, m)
 	if e != nil {
@@ -318,13 +334,37 @@ func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence,
 	return "", nil
 }
 
+// occurrenceScheduleDenial: the part of occurrenceDenial that needs no
+// database read. Guest access ends meetingGuestOverrun (15 minutes, a
+// product owner decision of 2026-12-16) after the scheduled occurrence end.
+func occurrenceScheduleDenial(m ConnectMeeting, o ConnectMeetingOccurrence, now time.Time) string {
+	if m.State != meetingScheduled || o.State != meetingScheduled || o.MeetingID != m.ID || o.ConversationID != m.ConversationID {
+		return "meeting_cancelled"
+	}
+	if !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
+		return "meeting_ended"
+	}
+	return ""
+}
+
+// guestRecordDenial: the part of guestDenial read from the guest and its
+// link alone. Link expiry and the use cap only stop new redemptions (product
+// owner decision, 2026-12-16): a redeemed guest keeps access until the
+// occurrence is over unless the host removes it or revokes the link.
+func guestRecordDenial(gc *guestContext) string {
+	if gc.Guest.State != guestWaiting && gc.Guest.State != guestAdmitted {
+		return gc.Guest.State
+	}
+	if gc.Link.ID == "" || gc.Link.RevokedAt != nil || gc.Link.OccurrenceID != gc.Guest.OccurrenceID {
+		return "link_revoked"
+	}
+	return ""
+}
+
 // guestDenial: why this guest has no access right now ("" when it has).
 func guestDenial(tx *gorm.DB, gc *guestContext, now time.Time) (string, error) {
-	if gc.Guest.State != guestWaiting && gc.Guest.State != guestAdmitted {
-		return gc.Guest.State, nil
-	}
-	if gc.Link.RevokedAt != nil || gc.Link.OccurrenceID != gc.Guest.OccurrenceID {
-		return "link_revoked", nil
+	if denial := guestRecordDenial(gc); denial != "" {
+		return denial, nil
 	}
 	return occurrenceDenial(tx, gc.Meeting, gc.Occurrence, now)
 }
@@ -432,6 +472,11 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 
 // --- Host side (members) -----------------------------------------------------------
 
+// requireMeetingOrganizer is the one authority for every host action on
+// guests (issue, list and revoke links; admit and remove guests): the
+// meeting's organizer, with full (not preview) access to the room and the
+// right to host calls in it. Whether the meeting must still be scheduled is
+// decided per action (revoke and remove also work after a cancellation).
 func requireMeetingOrganizer(a *conversationScope, m ConnectMeeting) error {
 	if m.OrganizerID != a.UserID || !a.can(roomCall) || a.previewOnly() {
 		return denied()
@@ -439,12 +484,25 @@ func requireMeetingOrganizer(a *conversationScope, m ConnectMeeting) error {
 	return nil
 }
 
-func (s *Server) guestJoinURL(r *http.Request, token string) string {
-	base := s.opts.PublicBaseURL
-	if base == "" {
-		base = "http://" + r.Host // development only
+// guestJoinBase is the browser origin of a guest join link. Production needs
+// PUBLIC_BASE_URL (fail closed: no link is issued without it); only a
+// non-production server falls back to the request's own host.
+func (s *Server) guestJoinBase(r *http.Request) (string, error) {
+	if base := strings.TrimRight(s.opts.PublicBaseURL, "/"); base != "" {
+		return base, nil
 	}
-	return strings.TrimRight(base, "/") + "/#/meet?invite=" + token
+	if s.opts.Production || r.Host == "" {
+		return "", &apiError{503, "guest_links_unconfigured", "Guest links need the server's public address (PUBLIC_BASE_URL).", nil}
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host, nil
+}
+
+func guestJoinURL(base, token string) string {
+	return base + "/#/meet?invite=" + token
 }
 
 // issueGuestLink: POST /meetings/{mid}/guest-links. Organizer only. The token
@@ -478,6 +536,10 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 			label = cleaned
 		}
 	}
+	base, e := s.guestJoinBase(r)
+	if e != nil {
+		return e
+	}
 	now := time.Now().UTC()
 	var link ConnectMeetingGuestLink
 	token := ""
@@ -486,8 +548,11 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
-		if e := requireOrganizer(a, current); e != nil {
+		if e := requireMeetingOrganizer(a, current); e != nil {
 			return e
+		}
+		if current.State != meetingScheduled {
+			return meetingCancelledError()
 		}
 		o, e := lockOccurrence(tx, a, current.ID, input.OccurrenceID)
 		if e != nil {
@@ -525,7 +590,7 @@ func (s *Server) issueGuestLink(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"link": viewGuestLink(link, now), "token": token, "url": s.guestJoinURL(r, token)})
+	return respond(w, 200, map[string]any{"link": viewGuestLink(link, now), "token": token, "url": guestJoinURL(base, token)})
 }
 
 // listGuestLinks: GET /meetings/{mid}/guest-links[?occurrenceId=]. Organizer only.
@@ -675,15 +740,45 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 		if e := q.Order("created_at, id").Limit(200).Find(&guests).Error; e != nil {
 			return e
 		}
+		if len(guests) == 0 {
+			return nil
+		}
+		// One host check and two batched reads for the whole page (no N+1):
+		// every guest here shares the meeting and so its organizer.
+		hostOK, e := meetingHostAuthorized(tx, current)
+		if e != nil {
+			return e
+		}
+		occurrenceIDs, linkIDs := []string{}, []string{}
+		for _, g := range guests {
+			occurrenceIDs, linkIDs = append(occurrenceIDs, g.OccurrenceID), append(linkIDs, g.LinkID)
+		}
+		var occurrences []ConnectMeetingOccurrence
+		if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, occurrenceIDs).Find(&occurrences).Error; e != nil {
+			return e
+		}
+		var links []ConnectMeetingGuestLink
+		if e := tx.Where("company_id=? AND meeting_id=? AND id IN ?", a.CompanyID, current.ID, linkIDs).Find(&links).Error; e != nil {
+			return e
+		}
+		occurrenceByID := map[string]ConnectMeetingOccurrence{}
+		for _, o := range occurrences {
+			occurrenceByID[o.ID] = o
+		}
+		linkByID := map[string]ConnectMeetingGuestLink{}
+		for _, l := range links {
+			linkByID[l.ID] = l
+		}
 		now := time.Now().UTC()
 		for _, g := range guests {
-			gc, e := loadGuestContext(tx, g)
-			if e != nil {
-				return e
+			gc := &guestContext{Guest: g, Link: linkByID[g.LinkID], Meeting: current, Occurrence: occurrenceByID[g.OccurrenceID]}
+			// A missing link or occurrence reads as revoked or cancelled.
+			denial := guestRecordDenial(gc)
+			if denial == "" {
+				denial = occurrenceScheduleDenial(current, gc.Occurrence, now)
 			}
-			denial, e := guestDenial(tx, gc, now)
-			if e != nil {
-				return e
+			if denial == "" && !hostOK {
+				denial = "host_unavailable"
 			}
 			out = append(out, viewMeetingGuest(g, denial))
 		}
@@ -726,7 +821,7 @@ func (s *Server) admitMeetingGuest(w http.ResponseWriter, r *http.Request) error
 		if e != nil {
 			return e
 		}
-		if e := requireOrganizer(a, current); e != nil {
+		if e := requireMeetingOrganizer(a, current); e != nil {
 			return e
 		}
 		g, e := lockMeetingGuest(tx, a, current.ID, r.PathValue("gid"))
@@ -829,6 +924,23 @@ type guestRefusal struct {
 
 func (g *guestRefusal) Error() string { return "guest link refused" }
 
+// endReplacedGuestSession ends the live guest session a redeeming browser
+// already held (state left, reason "replaced"), with its call grants, audited
+// on the old guest's meeting.
+func endReplacedGuestSession(tx *gorm.DB, sessionHash string, now time.Time) error {
+	var old ConnectMeetingGuest
+	if e := lockCommunicationRow(tx, "UPDATE").Where("session_hash=?", sessionHash).Limit(1).Find(&old).Error; e != nil {
+		return e
+	}
+	if old.ID == "" || (old.State != guestWaiting && old.State != guestAdmitted) {
+		return nil
+	}
+	if e := endGuestsLocked(tx, []ConnectMeetingGuest{old}, guestLeft, "replaced", old.ID, now); e != nil {
+		return e
+	}
+	return connectAudit(tx, old.CompanyID, old.ID, "meeting:"+old.MeetingID, "connect_meeting_guest_left", map[string]any{"guestId": old.ID, "state": old.State}, map[string]any{"guestId": old.ID, "state": guestLeft, "reason": "replaced"})
+}
+
 // redeemGuestLink: POST /api/meeting-guest/redeem {token, displayName}. The
 // only unauthenticated guest surface: limited per client address, one answer
 // for every unusable link, and a refusal of a real link is audited.
@@ -852,10 +964,17 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 	if !ok {
 		return guestLinkUnavailable()
 	}
+	// A browser that already holds a guest session gives it up: the cookie is
+	// replaced below, so the old guest is ended rather than left behind in a
+	// lobby (whatever meeting it was for).
+	previousHash, _ := guestSessionHash(r)
 	now := time.Now().UTC()
 	var gc *guestContext
 	token := ""
 	e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		// Lock order: the link, then its occurrence (which serializes every
+		// redemption of the occurrence, whatever the link, so the per
+		// occurrence guest limit holds), then a replaced guest session.
 		var link ConnectMeetingGuestLink
 		if e := lockCommunicationRow(tx, "UPDATE").First(&link, "token_hash=?", hash).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
@@ -868,7 +987,7 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&m, "company_id=? AND id=?", link.CompanyID, link.MeetingID).Error; e != nil {
 			return e
 		}
-		if e := tx.First(&o, "company_id=? AND meeting_id=? AND id=?", link.CompanyID, link.MeetingID, link.OccurrenceID).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").First(&o, "company_id=? AND meeting_id=? AND id=?", link.CompanyID, link.MeetingID, link.OccurrenceID).Error; e != nil {
 			return e
 		}
 		reason := ""
@@ -887,6 +1006,11 @@ func (s *Server) redeemGuestLink(w http.ResponseWriter, r *http.Request) error {
 		}
 		if now.Before(o.StartAt.Add(-meetingJoinLead)) {
 			return &apiError{409, "meeting_not_open", "This meeting opens 15 minutes before it starts. Use your link again then.", nil}
+		}
+		if previousHash != "" {
+			if e := endReplacedGuestSession(tx, previousHash, now); e != nil {
+				return e
+			}
 		}
 		var live int64
 		if e := tx.Model(&ConnectMeetingGuest{}).Where("company_id=? AND occurrence_id=? AND state IN ?", link.CompanyID, o.ID, []string{guestWaiting, guestAdmitted}).Count(&live).Error; e != nil {
@@ -1043,6 +1167,23 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
+	// A guest never joins (or rejoins) a call no member is in: the provider
+	// room is asked first, outside any transaction (fail closed when it cannot
+	// answer). RunMeetingGuestPresence evicts a guest left alone later.
+	var checked CommunicationCall
+	if e := s.withMeetingGuestRead(r, func(tx *gorm.DB, gc *guestContext) error {
+		if gc.Guest.State != guestAdmitted {
+			return guestNotAdmitted()
+		}
+		var e error
+		checked, e = meetingCallForGuest(tx, gc.Occurrence)
+		return e
+	}); e != nil {
+		return e
+	}
+	if present, e := s.meetingCallHasMember(r.Context(), checked.Room); e != nil || !present {
+		return meetingHostAbsentError()
+	}
 	now := time.Now().UTC()
 	var grant ConnectMeetingGuestGrant
 	var call CommunicationCall
@@ -1055,20 +1196,22 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if call, e = meetingCallForGuest(tx, gc.Occurrence); e != nil {
 			return e
 		}
+		if call.ID != checked.ID {
+			return meetingHostAbsentError()
+		}
 		if e := endGuestGrantsLocked(tx, []string{gc.Guest.ID}); e != nil {
 			return e
 		}
 		grant = ConnectMeetingGuestGrant{ID: newID("mggr"), CompanyID: gc.Guest.CompanyID, GuestID: gc.Guest.ID, OccurrenceID: gc.Occurrence.ID, ConversationID: gc.Guest.ConversationID, CallID: call.ID, Active: true, ExpiresAt: now.Add(guestGrantTTL), CheckedAt: now, CreatedAt: now}
-		grant.Identity = "guest." + gc.Guest.ID + "." + grant.ID
+		grant.Identity = guestIdentityPrefix + gc.Guest.ID + "." + grant.ID
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
 		}
-		metadata, _ := json.Marshal(map[string]any{"schachGrant": grant.ID, "schachGuest": true})
 		sources := []string{"microphone"}
 		if call.Kind == "video" {
 			sources = append(sources, "camera")
 		}
-		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: gc.Guest.DisplayName + " (guest)", JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata),
+		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: gc.Guest.DisplayName + " (guest)", JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: guestCallMetadata,
 			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
@@ -1114,18 +1257,19 @@ func (s *Server) authorizeMeetingGuestGrant(ctx context.Context, claims liveKitC
 }
 
 // withAuthorizedMeetingGuestGrant re-authorizes a guest's call grant: the
-// grant is active and names this call and identity, the guest is admitted and
-// its access is valid (guestDenial), and the call is the occurrence's running
-// call in the token's room.
+// grant is active and is this call's grant for the token's identity, it was
+// joined before its expiry, the guest is admitted and its access is valid
+// (guestDenial), and the call is the occurrence's call as the seam
+// (meetingCallForGuest) defines it, in the token's room.
 func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liveKitClaims, callID string, joining bool, fn func(*gorm.DB, ConnectMeetingGuestGrant) error) error {
-	if joining && (claims.Issuer != s.opts.LiveKitAPIKey || claims.Expires <= time.Now().Unix() || claims.NotBefore > time.Now().Unix()) {
+	now := time.Now().UTC()
+	if joining && (claims.Issuer != s.opts.LiveKitAPIKey || claims.Expires <= now.Unix() || claims.NotBefore > now.Unix()) {
 		return denied()
 	}
 	var metadata struct {
-		GrantID string `json:"schachGrant"`
-		Guest   bool   `json:"schachGuest"`
+		Guest bool `json:"schachGuest"`
 	}
-	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || metadata.GrantID == "" || !metadata.Guest {
+	if json.Unmarshal([]byte(claims.Metadata), &metadata) != nil || !metadata.Guest || !strings.HasPrefix(claims.Subject, guestIdentityPrefix) {
 		return denied()
 	}
 	update := "UPDATE"
@@ -1138,10 +1282,12 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var grant ConnectMeetingGuestGrant
-		if e := lockCommunicationRow(tx, update).First(&grant, "id=? AND call_id=? AND active=?", metadata.GrantID, callID, true).Error; e != nil {
+		if e := lockCommunicationRow(tx, update).First(&grant, "call_id=? AND identity=? AND active=?", callID, claims.Subject, true).Error; e != nil {
 			return missing()
 		}
-		if grant.Identity != claims.Subject {
+		// A grant is joined once, before its expiry; an unjoined grant past
+		// its expiry is dead (the revocation job ends it).
+		if grant.JoinedAt == nil && !now.Before(grant.ExpiresAt) {
 			return denied()
 		}
 		var g ConnectMeetingGuest
@@ -1155,16 +1301,20 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 		if e != nil {
 			return missing()
 		}
-		if denial, e := guestDenial(tx, gc, time.Now().UTC()); e != nil {
+		if denial, e := guestDenial(tx, gc, now); e != nil {
 			return e
 		} else if denial != "" {
 			return denied()
 		}
-		var call CommunicationCall
-		if e := tx.First(&call, "company_id=? AND id=? AND state=?", grant.CompanyID, callID, "active").Error; e != nil {
-			return missing()
+		call, e := meetingCallForGuest(tx, gc.Occurrence)
+		if e != nil {
+			var refused *apiError
+			if errors.As(e, &refused) {
+				return missing()
+			}
+			return e
 		}
-		if call.ID != gc.Occurrence.CallID || call.ConversationID != grant.ConversationID || claims.Video["room"] != call.Room {
+		if call.ID != callID || call.ID != grant.CallID || call.ConversationID != grant.ConversationID || claims.Video["room"] != call.Room {
 			return denied()
 		}
 		if fn != nil {
@@ -1235,7 +1385,7 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 				if e := s.authorizeMeetingGuestGrant(ctx, claims, callID, false); e != nil {
 					cancel()
 					var grant ConnectMeetingGuestGrant
-					if s.db.First(&grant, "id=? AND active=?", claims.JWTID, true).Error == nil {
+					if s.db.First(&grant, "call_id=? AND identity=? AND active=?", callID, claims.Subject, true).Error == nil {
 						_, _ = s.revokeMeetingGuestGrant(context.Background(), grant)
 					}
 					return
@@ -1307,8 +1457,7 @@ func (s *Server) RunMeetingGuestRevocations(ctx context.Context) (int, error) {
 		if s.db.WithContext(ctx).First(&call, "company_id=? AND id=?", g.CompanyID, g.CallID).Error == nil {
 			room = call.Room
 		}
-		metadata, _ := json.Marshal(map[string]any{"schachGrant": g.ID, "schachGuest": true})
-		claims := liveKitClaims{Subject: g.Identity, Metadata: string(metadata), Video: map[string]any{"room": room}}
+		claims := liveKitClaims{Subject: g.Identity, Metadata: guestCallMetadata, Video: map[string]any{"room": room}}
 		e := s.authorizeMeetingGuestGrant(ctx, claims, g.CallID, false)
 		if e == nil {
 			continue

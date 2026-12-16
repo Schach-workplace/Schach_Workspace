@@ -1,6 +1,10 @@
 package platform
 
-import "gorm.io/gorm"
+import (
+	"slices"
+
+	"gorm.io/gorm"
+)
 
 // startMeetingCall is the ONLY place where the meeting scheduler (T036)
 // starts or joins a call. Everything before it (who may start, the join
@@ -61,10 +65,11 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 // it (the guest's own, separate grant and transport) too.
 //
 // T028 SEAM: rewire together with startMeetingCall. Contract:
-//   - runs inside the guest's transaction with the room row locked;
+//   - runs inside a guest transaction (grant issue, the guest's lobby view,
+//     every guest transport authorization and the guest revocation job all
+//     call it; none reads a call state anywhere else);
 //   - a guest never starts a call: it returns the occurrence's call only
-//     while that call is still active (state "active" today; whatever T028
-//     calls a joinable call after the merge), otherwise meeting_not_started;
+//     while that call is in guestCallStates, otherwise meeting_not_started;
 //   - it never changes the meeting, the occurrence or the call.
 func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (CommunicationCall, error) {
 	var call CommunicationCall
@@ -72,8 +77,13 @@ func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (Comm
 		return call, meetingNotStartedError()
 	}
 	e := tx.First(&call, "company_id=? AND conversation_id=? AND id=?", occurrence.CompanyID, occurrence.ConversationID, occurrence.CallID).Error
-	if e == gorm.ErrRecordNotFound || (e == nil && call.State != "active") {
+	if e == gorm.ErrRecordNotFound || (e == nil && !slices.Contains(guestCallStates, call.State)) {
 		return CommunicationCall{}, meetingNotStartedError()
 	}
 	return call, e
 }
+
+// guestCallStates are the call states in which a meeting guest may be given
+// or keep media: "active" today. It is the one definition (read only by
+// meetingCallForGuest); when T028 merges, list its joinable states here.
+var guestCallStates = []string{"active"}
