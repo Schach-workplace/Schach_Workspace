@@ -640,24 +640,13 @@ var matrixSurfaces = []matrixSurface{
 		return verdict(st == 200 && p != nil && p["reservationId"] != nil && p["reservationId"] != "")
 	}},
 	{"call_report", func(f *matrixFixture) string {
-		var p CommunicationCallParticipant
-		reservation, seq := "rsv_matrix", int64(1)
-		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
-			reservation, seq = p.ReservationID, p.ReportSeq+1
-		}
-		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": reservation, "seq": seq, "event": "signaling", "reason": ""}, f.actorC)
-		return verdict(st == 200 && b["duplicate"] != true)
+		return f.participantReport(map[string]any{"event": "signaling", "reason": ""})
 	}},
 	// T029.04: a WebRTC stats sample rides the same sequenced report path
-	// and follows the call_join rule.
+	// (including its unlocked throttle pre-check) and follows the call_join
+	// rule.
 	{"call_stats", func(f *matrixFixture) string {
-		var p CommunicationCallParticipant
-		reservation, seq := "rsv_matrix", int64(1)
-		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
-			reservation, seq = p.ReservationID, p.ReportSeq+1
-		}
-		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": reservation, "seq": seq, "event": "stats", "stats": map[string]any{"kind": "interval", "candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "rttMs": 50}}, f.actorC)
-		return verdict(st == 200 && b["duplicate"] != true)
+		return f.participantReport(map[string]any{"event": "stats", "stats": map[string]any{"kind": "interval", "candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "rttMs": 50}})
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
@@ -1047,4 +1036,20 @@ func TestMatrixSocketProbeOutcomes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// participantReport sends a sequenced participant report (T028/T029) for the
+// actor's current reservation, or a made-up one when the actor has none.
+func (f *matrixFixture) participantReport(body map[string]any) string {
+	var p CommunicationCallParticipant
+	reservation, seq := "rsv_matrix", int64(1)
+	if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
+		reservation, seq = p.ReservationID, p.ReportSeq+1
+	}
+	payload := map[string]any{"deviceId": f.device, "reservationId": reservation, "seq": seq}
+	for k, v := range body {
+		payload[k] = v
+	}
+	st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", payload, f.actorC)
+	return verdict(st == 200 && b["duplicate"] != true)
 }
