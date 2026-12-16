@@ -4,6 +4,7 @@
 import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
+import { clearRoomInvitationCache } from "./membership";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
@@ -21,6 +22,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "notifications",
+  "room_invitations",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -40,6 +42,8 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T026: the remembered notification badge of the previous scope.
 registerScopeReset("notifications", () => clearAllNotifications());
+// T020: the invitee's pending room invitations (private room titles).
+registerScopeReset("room_invitations", () => clearRoomInvitationCache());
 
 export {
   registerScopeReset,

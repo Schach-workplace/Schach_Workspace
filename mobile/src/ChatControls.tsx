@@ -25,6 +25,8 @@ import {
 } from "../../shared/communication/richText";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
 import { roomAllows } from "../../shared/communication/spaces";
+import { historyRuleText } from "../../shared/communication/membership";
+import { RoomMembership } from "./RoomMembership";
 export interface Member {
   displayName?: string;
   userId: string;
@@ -243,12 +245,19 @@ export default function ChatControls({
         <>
           <Text accessibilityRole="header" style={ui.title}>Participants</Text>
           <Text style={ui.subtitle}>
-            {conversation.kind === "dm"
-              ? "A private chat between two people."
-              : conversation.public
-                ? "Available to active company members."
-                : "New and returning participants can see messages sent after they join."}
+            {conversation.kind === "dm" ? "A private chat between two people." : historyRuleText(conversation)}
           </Text>
+          {conversation.kind !== "dm" && w.company && (
+            <RoomMembership
+              company={w.company}
+              conversation={conversation}
+              members={members}
+              me={w.session?.user.id ?? ""}
+              people={w.work?.people ?? []}
+              onChanged={onRefresh}
+              onError={w.setError}
+            />
+          )}
           {members.map((m) => (
             <Box key={m.userId} style={[connectStyle.conversation, connectStyle.sheetSection]}>
               <Box style={ui.conversation}>

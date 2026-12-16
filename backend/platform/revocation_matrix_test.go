@@ -346,22 +346,36 @@ func verdict(allowed bool) string {
 // the post-transition event (allow), was evicted by a revoked frame or a close
 // with no hint (deny; its delay from the committed transition is recorded
 // under name), or did neither (silent).
+//
+// T020: after a rejoin the gateway may give the same socket a fresh inbox
+// subscription at the new room epoch (a "ready" frame for the room after the
+// revocation). Hints on that new subscription are the rejoined member's
+// legitimate delivery, not the old subscription surviving, so they are not
+// counted.
 func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[string]any) bool, revoked func(map[string]any) bool) string {
 	wait := 2500 * time.Millisecond
 	if f.afterSeq < 0 {
 		wait = 1500 * time.Millisecond
 	}
-	deadline := time.Now().Add(wait)
-	for {
-		hinted, ended := false, time.Time{}
+	scan := func() (hinted bool, ended time.Time) {
+		resubscribed := false
 		for _, frame := range c.snapshot() {
-			if f.afterSeq >= 0 && hint(frame.body) {
-				hinted = true
-			}
 			if frame.at.After(f.transitioned) && revoked(frame.body) && ended.IsZero() {
 				ended = frame.at
+				continue
+			}
+			if !ended.IsZero() && frame.body["type"] == "ready" && frame.body["conversationId"] == f.target {
+				resubscribed = true
+			}
+			if f.afterSeq >= 0 && hint(frame.body) && !resubscribed {
+				hinted = true
 			}
 		}
+		return hinted, ended
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		hinted, ended := scan()
 		closed := false
 		select {
 		case <-c.closed:
@@ -378,10 +392,8 @@ func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[stri
 			f.latency[name] = ended.Sub(f.transitioned)
 			// A hint must not follow the revocation either.
 			time.Sleep(150 * time.Millisecond)
-			for _, frame := range c.snapshot() {
-				if f.afterSeq >= 0 && hint(frame.body) {
-					return probeAllow
-				}
+			if again, _ := scan(); again {
+				return probeAllow
 			}
 			return probeDeny
 		}
@@ -598,10 +610,47 @@ var matrixSurfaces = []matrixSurface{
 	}},
 }
 
+// T020: tenant B's Eve probes the target through every membership entry
+// point (read, join, leave, ban, invite, accept) under both company paths.
+// It must deny in every row, so everySurface leaves it out.
+var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) string {
+	root, other := "/api/companies/"+f.cid, "/api/companies/"+f.otherCID
+	probes := []struct{ method, path string }{
+		{"GET", root + "/conversations/" + f.target + "/messages"},
+		{"POST", root + "/conversations/" + f.target + "/join"},
+		{"POST", root + "/conversations/" + f.target + "/leave"},
+		{"POST", root + "/conversations/" + f.target + "/bans"},
+		{"POST", root + "/conversations/" + f.target + "/invitations"},
+		{"GET", other + "/conversations/" + f.target + "/messages"},
+		{"POST", other + "/conversations/" + f.target + "/join"},
+	}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	for _, p := range probes {
+		var body any = map[string]any{}
+		for suffix, b := range bodies {
+			if strings.HasSuffix(p.path, suffix) {
+				body = b
+			}
+		}
+		if p.method == "GET" {
+			body = nil
+		}
+		if st, _, _ := req(f.t, f.s, p.method, p.path, body, f.eveC); st != 404 {
+			return probeAllow
+		}
+	}
+	st, _, _ := req(f.t, f.s, "POST", other+"/connect/v2/room-invitations/accept", map[string]any{"token": "cri_" + strings.Repeat("a", 64)}, f.eveC)
+	return verdict(st != 404)
+}}
+
+func init() { matrixSurfaces = append(matrixSurfaces, crossTenantSurface) }
+
 var everySurface = func() []string {
 	out := []string{}
 	for _, s := range matrixSurfaces {
-		out = append(out, s.name)
+		if s.name != crossTenantSurface.name {
+			out = append(out, s.name)
+		}
 	}
 	return out
 }()
@@ -634,6 +683,47 @@ func (f *matrixFixture) makeChannel() {
 	if e := f.s.db.Model(&Conversation{}).Where("company_id=? AND id=?", f.cid, f.target).Update("kind", "channel").Error; e != nil {
 		f.t.Fatal(e)
 	}
+}
+
+// T020 transitions. The actor is a plain room member (for the admin role
+// too); the owner invites, bans and lifts bans.
+func (f *matrixFixture) makePublic(visibility string) {
+	f.t.Helper()
+	if e := f.s.db.Model(&Conversation{}).Where("company_id=? AND id=?", f.cid, f.target).Updates(map[string]any{"kind": "channel", "public": true, "history_visibility": visibility}).Error; e != nil {
+		f.t.Fatal(e)
+	}
+}
+
+func (f *matrixFixture) leave() {
+	f.t.Helper()
+	financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/leave", map[string]any{}, f.actorC)
+}
+
+func (f *matrixFixture) join() {
+	f.t.Helper()
+	financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/join", map[string]any{}, f.actorC)
+}
+
+func (f *matrixFixture) invite() (string, string) {
+	f.t.Helper()
+	b := financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/invitations", map[string]any{"userId": f.actor}, f.ownerC)
+	return b["token"].(string), b["invitation"].(map[string]any)["id"].(string)
+}
+
+func (f *matrixFixture) accept(token string) int {
+	f.t.Helper()
+	st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/connect/v2/room-invitations/accept", map[string]any{"token": token}, f.actorC)
+	return st
+}
+
+func (f *matrixFixture) ban() {
+	f.t.Helper()
+	financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/bans", map[string]any{"userId": f.actor, "reason": "matrix"}, f.ownerC)
+}
+
+func (f *matrixFixture) unban() {
+	f.t.Helper()
+	financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/bans/"+f.actor, nil, f.ownerC)
 }
 
 func (f *matrixFixture) setPostingPolicy(policy string) {
@@ -701,6 +791,44 @@ var matrixTransitions = []matrixTransition{
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
 		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts")},
+	// T020.01: leaving a private group ends everything, like removal.
+	{"leave", false, func(f *matrixFixture) { f.leave() }, allowing()},
+	// T020.02: leave, then accept a new invitation. The rejoin bumps the
+	// room epoch and starts a new history floor: the old window, cursor,
+	// grant and subscriptions end; only new content is visible.
+	{"invite_rejoin", false, func(f *matrixFixture) {
+		f.leave()
+		token, _ := f.invite()
+		if st := f.accept(token); st != 200 {
+			f.t.Fatalf("accept %d", st)
+		}
+	}, allowing("push", "seen_by", "rest_write", "call_join", "receipts")},
+	// A revoked invitation admits nobody.
+	{"invite_revoked", false, func(f *matrixFixture) {
+		f.leave()
+		token, id := f.invite()
+		financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/invitations/"+id, nil, f.ownerC)
+		if st := f.accept(token); st != 410 {
+			f.t.Fatalf("revoked invitation accepted: %d", st)
+		}
+	}, allowing()},
+	// T020.04: a public ban denies every surface, implicit read included.
+	{"public_ban", false, func(f *matrixFixture) { f.makePublic(historyFull); f.ban() }, allowing()},
+	// Unban (and an unfollow, below) leaves a non-follower of a full public
+	// channel: it reads under the channel's policy (T020 acceptance: public
+	// unfollow preserves read policy), but gets no delivery, must rejoin to
+	// post or call, and every credential of the old membership stays dead.
+	// Seen-by is never offered in channels (T017.03).
+	{"public_unban", false, func(f *matrixFixture) { f.makePublic(historyFull); f.ban(); f.unban() },
+		allowing("rest_read", "search", "media", "receipts")},
+	{"public_leave", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave() },
+		allowing("rest_read", "search", "media", "receipts")},
+	// Rejoining a full channel reads everything again, under a new epoch.
+	{"public_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave(); f.join() },
+		allowing("push", "rest_read", "search", "media", "rest_write", "call_join", "receipts")},
+	// Rejoining a from_join channel starts a new floor (T002.01).
+	{"from_join_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave(); f.join() },
+		allowing("push", "rest_write", "call_join", "receipts")},
 	{"dm_none", true, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// Blocking keeps the DM readable but ends posting and calling, from
 	// either side (T002.04 addendum: a blocked DM also shows no seen-by).

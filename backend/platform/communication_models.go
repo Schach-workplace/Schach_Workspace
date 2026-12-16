@@ -30,6 +30,10 @@ type Conversation struct {
 	Icon          string  `json:"icon" gorm:"size:32;not null;default:''"`
 	Position      int64   `json:"position" gorm:"not null;default:0"`
 	PostingPolicy string  `json:"postingPolicy" gorm:"size:20;not null;default:open"`
+	// T020 (T002.01): history a public channel member reads, "full" or
+	// "from_join". Every other room keeps "full"; its floor comes from
+	// membership (see joinHistoryFloor).
+	HistoryVisibility string `json:"historyVisibility" gorm:"size:20;not null;default:full"`
 }
 type ConversationMember struct {
 	DisplayName         string `json:"displayName,omitempty" gorm:"-"`
@@ -41,6 +45,10 @@ type ConversationMember struct {
 	HistoryFromSequence int64  `json:"historyFromSequence"`
 	ReadSequence        int64  `json:"readSequence"`
 	Epoch               int64  `json:"epoch"`
+	// T020: set when the member left or was removed (an explicit unfollow);
+	// cleared on rejoin. An inactive row without it only holds a public
+	// reader's read position.
+	LeftAt string `json:"-" gorm:"not null;default:''"`
 }
 type ConversationInterval struct {
 	ID              string `json:"id" gorm:"primaryKey;size:80"`

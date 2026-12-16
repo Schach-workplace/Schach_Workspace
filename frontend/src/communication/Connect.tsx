@@ -98,6 +98,7 @@ import NotificationCenter from './NotificationCenter';
 import RoomNotificationSettings from './RoomNotificationSettings';
 import { markNotificationsRead, resolveNotificationTarget, useNotificationCenter } from './notifications';
 import { badgeText, type NotificationItem } from '../../../shared/communication/notifications';
+import RoomInvitations from './RoomInvitations';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
@@ -859,6 +860,17 @@ function ConnectView({
             </Button>
           </div>
         )}
+        {workspace.mode === 'api' && (
+          <RoomInvitations
+            command={chat.command}
+            companyId={workspace.companyId}
+            userId={workspace.session?.user.id ?? ''}
+            onJoined={(id) => {
+              void chat.refreshList().catch(() => {});
+              chat.select(id);
+            }}
+          />
+        )}
         <nav className="connect-conversations">
           <ConnectNav
             sections={buildConnectNav(rows, navState.nav, {
@@ -1518,6 +1530,7 @@ function ConnectView({
               data={data}
               command={chat.command}
               nav={navState.nav}
+              companyId={workspace.companyId}
               onDetailsChanged={() => {
                 void chat.refresh();
                 void chat.refreshList().catch(() => {});

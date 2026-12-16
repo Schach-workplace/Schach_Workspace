@@ -203,16 +203,18 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		q := tx.Table("conversations c").
 			Joins("LEFT JOIN conversation_members cm ON cm.company_id=c.company_id AND cm.conversation_id=c.id AND cm.user_id=?", a.UserID).
-			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (c.public=? OR m.sequence>=cm.history_from_sequence)", false, a.UserID, true).
-			Where("c.company_id=? AND (c.public=? OR cm.active=?)", a.CompanyID, true, true)
+			// T020: a reader who left a full public channel can still open it,
+			// but is not following it, so its new messages are not unread.
+			Joins("LEFT JOIN messages m ON m.company_id=c.company_id AND m.conversation_id=c.id AND m.removed=? AND m.sender_id<>? AND m.sequence>COALESCE(cm.read_sequence,0) AND (("+publicFullReadSQL("c", "?")+" AND (cm.active=? OR COALESCE(cm.left_at,'')='')) OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", false, a.UserID, true, a.UserID, true, true).
+			Where("c.company_id=? AND ("+publicVisibleSQL("c", "?")+" OR cm.active=?)", a.CompanyID, true, a.UserID, true)
 		columns := "c.id AS conversation_id,COALESCE(cm.read_sequence,0) AS read_sequence,COUNT(m.id) AS unread"
 		group := "c.id,cm.read_sequence"
 		if len(ids) > 0 {
 			// Match the conversation history boundary for newly added members.
 			q = q.Where("c.id IN ?", ids).Joins(`LEFT JOIN messages latest ON latest.id = (
 				SELECT p.id FROM messages p WHERE p.company_id=c.company_id AND p.conversation_id=c.id
-				AND p.removed=? AND (c.public=? OR p.sequence>=cm.history_from_sequence)
-				ORDER BY p.sequence DESC LIMIT 1)`, false, true)
+				AND p.removed=? AND (`+publicFullReadSQL("c", "?")+` OR (cm.active=? AND p.sequence>=cm.history_from_sequence))
+				ORDER BY p.sequence DESC LIMIT 1)`, false, true, a.UserID, true)
 			q = q.Joins(`LEFT JOIN communication_media asset ON asset.id=(
 				SELECT f.id FROM communication_media f WHERE f.company_id=c.company_id AND f.conversation_id=c.id
 				AND f.message_id=latest.id AND (f.id=latest.body OR f.file_name=latest.body)

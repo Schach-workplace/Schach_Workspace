@@ -237,7 +237,9 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if e != nil {
 			return e
 		}
-		if !scope.Conversation.Public && scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
+		// T020: public channels too. A grant issued before a leave, ban or
+		// rejoin names an older membership epoch.
+		if scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
 			return denied()
 		}
 		var device CommunicationDevice
@@ -397,7 +399,12 @@ func (s *Server) listCalls(w http.ResponseWriter, r *http.Request) error {
 			EXISTS (SELECT 1 FROM communication_call_grants g WHERE g.call_id=c.id AND g.user_id<>c.created_by AND g.joined_at IS NOT NULL) AS answered,
 			EXISTS (SELECT 1 FROM communication_call_declines d WHERE d.call_id=c.id AND (d.user_id=? OR ?='dm')) AS declined`, a.UserID, a.Conversation.Kind).
 			Where("c.company_id=? AND c.conversation_id=?", a.CompanyID, a.Conversation.ID)
-		if !a.Conversation.Public {
+		if !a.Conversation.fullPublic() {
+			// T020: a from_join channel shows calls from the join on, like
+			// a private room; a non-member there sees none.
+			if !a.Joined {
+				return nil
+			}
 			var interval ConversationInterval
 			if e := tx.Where("company_id=? AND conversation_id=? AND user_id=? AND through_sequence IS NULL", a.CompanyID, a.Conversation.ID, a.UserID).Order("joined_at DESC").First(&interval).Error; e != nil {
 				return e
