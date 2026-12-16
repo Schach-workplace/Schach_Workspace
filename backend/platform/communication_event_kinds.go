@@ -3,7 +3,7 @@ package platform
 // Canonical Connect event kinds (Connect 2.0 T010.01). The client registry is
 // shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
 // keeps both lists and every emitted literal in step.
-const communicationEventSchemaVersion = 1
+const communicationEventSchemaVersion = 2
 
 const (
 	eventMessageCreated          = "message_created"
@@ -25,6 +25,10 @@ const (
 	eventWorkActionsDeclared     = "work_actions_declared"
 	eventExpenseLinked           = "expense_linked"
 	eventSelectedContentExported = "selected_content_exported"
+	// T028: call control kinds. They wake clients (hints) and are replayable,
+	// but they are not notifications: no inbox row, push or unread count.
+	eventCallStateChanged      = "call_state_changed"
+	eventCallInvitationChanged = "call_invitation_changed"
 )
 
 var communicationEventKinds = []string{
@@ -34,6 +38,13 @@ var communicationEventKinds = []string{
 	eventMembershipChanged, eventPolicyChanged,
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
+	eventCallStateChanged, eventCallInvitationChanged,
+}
+
+// communicationEventControlOnly lists kinds that only drive client state
+// (realtime hints and replay) and never become inbox rows or pushes.
+func communicationEventControlOnly(kind string) bool {
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

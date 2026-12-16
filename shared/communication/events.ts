@@ -4,7 +4,7 @@
 // TestCommunicationEventKindsMatchSharedRegistry fails when the two drift or
 // when the backend emits a kind that is not registered here. Bump the schema
 // version whenever a kind is added, renamed or removed.
-export const COMMUNICATION_EVENT_SCHEMA_VERSION = 1;
+export const COMMUNICATION_EVENT_SCHEMA_VERSION = 2;
 
 export const COMMUNICATION_EVENT_KINDS = [
   "message_created",
@@ -26,6 +26,9 @@ export const COMMUNICATION_EVENT_KINDS = [
   "work_actions_declared",
   "expense_linked",
   "selected_content_exported",
+  // T028: call control kinds (hints and replay only; never inbox or push).
+  "call_state_changed",
+  "call_invitation_changed",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];
@@ -73,7 +76,13 @@ export function isKnownCommunicationEventKind(kind: string): kind is Communicati
 }
 
 /** Every call lifecycle transition, terminal ones included, invalidates call state. */
-export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = ["call_started", "call_ended", "call_missed"];
+export const CALL_EVENT_KINDS: readonly CommunicationEventKind[] = [
+  "call_started",
+  "call_ended",
+  "call_missed",
+  "call_state_changed",
+  "call_invitation_changed",
+];
 
 export function isCallEventKind(kind: string | undefined): boolean {
   return !!kind && (CALL_EVENT_KINDS as readonly string[]).includes(kind);

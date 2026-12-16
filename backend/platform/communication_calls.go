@@ -35,6 +35,13 @@ type CommunicationCall struct {
 	// empty, and when occupancy was last queried.
 	EmptySince         *time.Time `json:"-"`
 	OccupancyCheckedAt *time.Time `json:"-"`
+	// T028: canonical lifecycle (see call_lifecycle.go). State above stays the
+	// legacy projection; an empty Phase marks a call written before T028.
+	Phase            string     `json:"phase" gorm:"size:20;not null;default:''"`
+	EndReason        string     `json:"endReason" gorm:"size:40;not null;default:''"`
+	LifecycleVersion int64      `json:"lifecycleVersion" gorm:"not null;default:0"`
+	AnsweredAt       *time.Time `json:"answeredAt,omitempty"`
+	ConnectedAt      *time.Time `json:"connectedAt,omitempty"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -87,8 +94,19 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		id = newID("call")
-		call := CommunicationCall{ID: id, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CreatedBy: a.UserID, RetryKey: input.RetryKey, Kind: input.Kind, Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString()}
+		call := CommunicationCall{ID: id, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CreatedBy: a.UserID, RetryKey: input.RetryKey, Kind: input.Kind, Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString(),
+			Phase: callPhaseRinging, LifecycleVersion: 1}
 		if e := tx.Create(&call).Error; e != nil {
+			return e
+		}
+		// T028: the caller is a participant from the start; the device is
+		// bound when the caller's join token reserves it.
+		now := time.Now().UTC()
+		caller := CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, State: participantAccepted, Reason: "initiator", Version: 1, CreatedAt: now, UpdatedAt: now}
+		if e := tx.Create(&caller).Error; e != nil {
+			return e
+		}
+		if e := participantHistory(tx, caller, "initiated", "", "initiator", "server", now); e != nil {
 			return e
 		}
 		return appendCommunicationEventWithCall(tx, a, "call_started", "", 0, call.ID)
@@ -127,19 +145,32 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	}
 	hash := hashToken(raw)
 	var grant CommunicationCallGrant
+	var participant *CommunicationCallParticipant
 	token := ""
 	canEnd := false
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
 		}
-		if e := tx.First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=? AND state=?", a.CompanyID, call.ID, "active").Error; e != nil {
 			return missing()
 		}
 		canEnd = call.CreatedBy == a.UserID || a.canManage()
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
+		}
+		// T028: a join token requires the person's answer reservation on this
+		// device. Older clients that never call /answer take it here.
+		p, kind, e := reserveCallParticipant(tx, a, &call, device, time.Now().UTC())
+		if e != nil {
+			return e
+		}
+		participant = p
+		if kind != "" {
+			if e := appendCommunicationEventWithCall(tx, a, kind, "", 0, call.ID); e != nil {
+				return e
+			}
 		}
 		grant = CommunicationCallGrant{CheckedAt: time.Now().UTC(), ID: newID("grant"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CallID: call.ID, UserID: a.UserID, DeviceID: device.ID, SessionHash: hash, Identity: "", MemberEpoch: a.Epoch, Active: true, ExpiresAt: time.Now().UTC().Add(2 * time.Minute)}
 		// Provider cleanup addresses an immutable grant identity, so old leased
@@ -165,7 +196,6 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if call.Kind == "video" {
 			sources = append(sources, "camera", "screen_share", "screen_share_audio")
 		}
-		var e error
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		return e
 	})
@@ -177,7 +207,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true)})
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)
@@ -246,6 +276,18 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", grant.DeviceID, grant.UserID, grant.SessionHash, true).Error; e != nil {
 			return denied()
 		}
+		// T028: the answer reservation fences the transport. A device that
+		// lost it (another device answered, it left, access was revoked) is
+		// refused here and by the per-second presence check. Grants issued
+		// before T028 have no participant row and keep their behaviour.
+		var participant CommunicationCallParticipant
+		if e := tx.First(&participant, "call_id=? AND user_id=?", callID, grant.UserID).Error; e == nil {
+			if participant.DeviceID != grant.DeviceID || !in(participant.State, liveParticipantStates...) {
+				return denied()
+			}
+		} else if e != gorm.ErrRecordNotFound {
+			return e
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
@@ -289,7 +331,12 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
-				return tx.Model(&grant).Update("joined_at", time.Now().UTC()).Error
+				now := time.Now().UTC()
+				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				// T028.03: provider signaling is recorded apart from media.
+				return markParticipantSignaling(tx, grant, "gateway", now)
 			})
 		}
 		return nil
@@ -351,22 +398,20 @@ func (s *Server) endCall(w http.ResponseWriter, r *http.Request) error {
 		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
 		}
-		if call.Version != input.ExpectedVersion {
+		if call.Version != input.ExpectedVersion || call.State != "active" {
 			return conflict()
 		}
-		call.State = "ended"
-		call.EndedAt = nowString()
-		call.Version++
-		if e := tx.Save(&call).Error; e != nil {
+		// T028: the caller ending a call nobody answered cancels it; any other
+		// End ends it for everyone.
+		phase, reason, action := callPhaseEnded, "ended_for_everyone", "connect_call_ended"
+		before := callPhase(call)
+		if before == callPhaseRinging && call.CreatedBy == a.UserID {
+			phase, reason, action = callPhaseCancelled, "caller_cancelled", "connect_call_cancelled"
+		}
+		if _, e := finishCall(tx, a, &call, phase, reason, "server", time.Now().UTC()); e != nil {
 			return e
 		}
-		if e := tx.Model(&CommunicationCallGrant{}).Where("company_id=? AND call_id=?", a.CompanyID, call.ID).Update("active", false).Error; e != nil {
-			return e
-		}
-		if e := enqueueCallJob(tx, call, "DeleteRoom", ""); e != nil {
-			return e
-		}
-		return appendCommunicationEvent(tx, a, "call_ended", "", 0)
+		return connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, action, map[string]any{"phase": before}, map[string]any{"phase": phase, "reason": reason})
 	})
 	if e != nil {
 		return e
@@ -383,6 +428,9 @@ func (s *Server) callRoutes() {
 	s.route("POST /api/companies/{cid}/calls/{call}/token", s.callToken)
 	s.route("POST /api/companies/{cid}/calls/{call}/end", s.endCall)
 	s.route("POST /api/companies/{cid}/calls/{call}/decline", s.declineCall)
+	s.route("GET /api/companies/{cid}/calls/{call}", s.getCall)
+	s.route("POST /api/companies/{cid}/calls/{call}/answer", s.answerCall)
+	s.route("POST /api/companies/{cid}/calls/{call}/participant", s.reportCallParticipant)
 	s.route("GET /api/companies/{cid}/calls/{call}/transport/{path...}", s.callGateway)
 	s.route("POST /api/internal/connect/livekit/webhook", s.liveKitWebhook)
 }

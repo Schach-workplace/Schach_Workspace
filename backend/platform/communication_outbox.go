@@ -282,6 +282,10 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 			}
 			inbox = append(inbox, CommunicationInbox{MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch, EventID: event.ID, UserID: m.UserID, CompanyID: row.CompanyID, ConversationID: row.ConversationID})
 		}
+		if communicationEventControlOnly(event.Kind) {
+			// T028: call control events are hints, not notifications.
+			inbox = nil
+		}
 		if len(inbox) > 0 {
 			if e := tx.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(&inbox, 500).Error; e != nil {
 				return e

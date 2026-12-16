@@ -61,6 +61,11 @@ type liveKitWebhookEvent struct {
 		CreationTime    providerInt `json:"creationTime"`
 		CreationTimeMs  providerInt `json:"creationTimeMs"`
 	} `json:"room"`
+	// Participant names the provider participant of participant_* events;
+	// its identity is the Schach grant identity (user.device.grant).
+	Participant *struct {
+		Identity string `json:"identity"`
+	} `json:"participant"`
 }
 
 func webhookUnauthorized() error {
@@ -116,7 +121,8 @@ func (s *Server) liveKitWebhook(w http.ResponseWriter, r *http.Request) error {
 	}
 	var event liveKitWebhookEvent
 	if json.Unmarshal(body, &event) != nil || !clean(event.ID, 120) || !clean(event.Event, 60) ||
-		event.Room != nil && (len(event.Room.Name) > 120 || len(event.Room.SID) > 80) {
+		event.Room != nil && (len(event.Room.Name) > 120 || len(event.Room.SID) > 80) ||
+		event.Participant != nil && len(event.Participant.Identity) > 180 {
 		return invalid("Webhook event is malformed.")
 	}
 	sum := sha256.Sum256(body)
@@ -204,8 +210,49 @@ func applyLiveKitEvent(tx *gorm.DB, event liveKitWebhookEvent, now time.Time) (s
 			updates["occupancy_checked_at"] = nil
 		}
 	}
+	if e := applyLiveKitParticipant(tx, conv, &call, event, now); e != nil {
+		return "", "", e
+	}
 	if len(updates) == 0 {
 		return "applied", call.ID, nil
 	}
 	return "applied", call.ID, tx.Model(&call).Updates(updates).Error
+}
+
+// applyLiveKitParticipant maps a participant_* event of the current room
+// generation onto the reserved device that owns the grant identity (T028.03).
+// A provider join is signaling only, never media. A provider leave is a
+// reconnect, never an end: the occupancy reconciliation decides that.
+func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *CommunicationCall, event liveKitWebhookEvent, now time.Time) error {
+	if event.Participant == nil || event.Participant.Identity == "" || !in(event.Event, "participant_joined", "participant_left", "participant_connection_aborted") {
+		return nil
+	}
+	var grant CommunicationCallGrant
+	if e := tx.First(&grant, "company_id=? AND call_id=? AND identity=?", call.CompanyID, call.ID, event.Participant.Identity).Error; e == gorm.ErrRecordNotFound {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	if event.Event == "participant_joined" {
+		return markParticipantSignaling(tx, grant, "provider", now)
+	}
+	var p CommunicationCallParticipant
+	if e := lockCommunicationRow(tx, "UPDATE").First(&p, "call_id=? AND user_id=?", call.ID, grant.UserID).Error; e == gorm.ErrRecordNotFound {
+		return nil
+	} else if e != nil {
+		return e
+	}
+	if p.DeviceID != grant.DeviceID {
+		return nil
+	}
+	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)
+	if e != nil || !moved {
+		return e
+	}
+	scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
+	kind, e := settleCallPhase(tx, scope, call, false, "provider", now)
+	if e != nil || kind == "" {
+		return e
+	}
+	return appendCommunicationEventWithCall(tx, scope, kind, "", 0, call.ID)
 }
