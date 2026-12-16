@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   olderReads: 0,
   reads: [] as number[],
   list: null as any,
+  listWindow: 0,
   scrolls: [] as number[],
   jumps: [] as number[],
   posts: [] as unknown[],
@@ -236,7 +237,9 @@ vi.mock("react-native", () => ({
       "div",
       {},
       ListHeaderComponent,
-      ...data.map((item: any, index: number) =>
+      // A real FlatList windows its rows; `state.listWindow` lets a test
+      // with a very large fixture do the same instead of mounting every row.
+      ...(state.listWindow ? data.slice(0, state.listWindow) : data).map((item: any, index: number) =>
         props.CellRendererComponent
           ? createElement(
               props.CellRendererComponent,
@@ -343,6 +346,7 @@ beforeEach(() => {
   realtime.lease = null;
   state.reads = [];
   state.list = null;
+  state.listWindow = 0;
   state.scrolls = [];
   state.jumps = [];
   state.w = {
@@ -415,6 +419,11 @@ it("selects at most 100 of 125 loaded messages with limit feedback and the revie
     senderId: "person", createdAt: "2026-12-15T08:00:00Z", mediaIds: [],
   }));
   state.share.mockResolvedValue(undefined);
+  // All 125 rows stay loaded (the cap logic works on them), but like a real
+  // virtualized list only a screenful is mounted. Mounting 125 chat rows plus
+  // 125 export rows on every one of ~6 state changes took ~0.7 s idle and
+  // blew the 5 s default under CPU contention.
+  state.listWindow = 12;
   await act(async () => root.render(<NativeConversation />));
   const tap = (label: string) => act(async () => {
     const button = Array.from(container.querySelectorAll("button"))
@@ -424,6 +433,7 @@ it("selects at most 100 of 125 loaded messages with limit feedback and the revie
   });
   await tap("Conversation menu");
   await tap("Export messages");
+  expect(container.textContent).toContain("0 of 100 messages selected");
   await tap("Select newest 100");
   expect(container.textContent).toContain("100 of 100 messages selected");
   expect(container.textContent).toContain("Selection limit reached");
