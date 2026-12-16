@@ -3,6 +3,9 @@
 let shownBadge = 0;
 export const appBadge = {
   set: async (count: number) => {
+    // Expo Go has no native notification module: never load it there.
+    const { isRunningInExpoGo } = await import("expo");
+    if (isRunningInExpoGo()) return;
     const Notifications = await import("expo-notifications");
     await Notifications.setBadgeCountAsync(count);
   },

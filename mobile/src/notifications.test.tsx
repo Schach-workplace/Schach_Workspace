@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   dnd: { enabled: false, until: "", active: false },
   level: null as string | null,
   roomStatus: 200,
+  total: 3,
 }));
 vi.mock("./client", () => ({
   client: {
@@ -30,6 +31,7 @@ vi.mock("./client", () => ({
         }
         return { level: state.level ?? "all", default: "all", explicit: state.level !== null };
       }
+      if (path.endsWith("/communication/notifications/summary")) return { badge: 1, mentions: 0, total: state.total };
       if (path.endsWith("/communication/notifications"))
         return {
           items: [
@@ -43,7 +45,7 @@ vi.mock("./client", () => ({
               read: false,
             },
           ],
-          summary: { badge: 2, mentions: 1, capped: false },
+          summary: { badge: 2, mentions: 1, total: 5, capped: false },
           dnd: state.dnd,
         };
       return {};
@@ -62,6 +64,7 @@ vi.mock("./ConnectUI", () => ({
 
 import { appBadge, shownAppBadge } from "./appBadge";
 import NotificationCenterPanel from "./NotificationCenterPanel";
+import { notificationsChanged, useAppBadgeSync } from "./notifications";
 import RoomNotificationSettings from "./RoomNotificationSettings";
 
 registerNotificationCases(it, expect);
@@ -88,6 +91,7 @@ afterEach(() => {
   state.dnd = { enabled: false, until: "", active: false };
   state.level = null;
   state.roomStatus = 200;
+  state.total = 3;
   realtime.dnd = [];
   badges.length = 0;
 });
@@ -105,8 +109,9 @@ it("shows reason-only items, sets the app badge and projects DND into presence",
     }),
   );
   expect(state.calls[0]).toMatchObject({ path: "/companies/c1/communication/notifications", method: "GET" });
-  expect(badges).toEqual([2]);
-  expect(shownAppBadge()).toBe(2);
+  // The icon shows the user's total across companies, not this company's 2.
+  expect(badges).toEqual([5]);
+  expect(shownAppBadge()).toBe(5);
   expect(realtime.dnd).toEqual([["c1", false]]);
   const item = [...host.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Mentioned you in Design"))!;
   await act(async () => item.click());
@@ -152,4 +157,25 @@ it("chooses a room level and hides it for a room that is no longer readable", as
   state.roomStatus = 404;
   await mount(createElement(RoomNotificationSettings, { company: "c1", conversationId: "room-1" }));
   expect(host.textContent).toBe("");
+});
+
+it("keeps the icon badge in sync from any screen: foreground, reads and new notifications", async () => {
+  function Sync({ foreground }: { foreground: boolean }) {
+    useAppBadgeSync("c1", "u1", foreground);
+    return null;
+  }
+  await mount(createElement(Sync, { foreground: false }));
+  expect(state.calls).toEqual([]);
+  await act(async () => root!.render(createElement(Sync, { foreground: true })));
+  expect(state.calls.at(-1)).toMatchObject({ path: "/companies/c1/communication/notifications/summary", method: "GET" });
+  expect(badges.at(-1)).toBe(3);
+  // A room read on this device (NativeConversation) or an arriving push.
+  state.total = 1;
+  await act(async () => notificationsChanged());
+  expect(badges.at(-1)).toBe(1);
+  // Back in the background: no more requests.
+  await act(async () => root!.render(createElement(Sync, { foreground: false })));
+  const calls = state.calls.length;
+  await act(async () => notificationsChanged());
+  expect(state.calls.length).toBe(calls);
 });

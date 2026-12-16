@@ -18,14 +18,27 @@ import (
 //
 // The table is reproduced in docs/connect-2.0/evidence/T026_NOTIFICATIONS.md.
 
-// Room notification levels (communication_notification_rules.level).
+// Room notification levels. all, mentions and mute can be stored
+// (communication_notification_rules.level); implicit is only ever a default.
 const (
 	notifyAll      = "all"
 	notifyMentions = "mentions"
 	notifyMute     = "mute"
+	// notifyImplicit is the default of a company member reading a public
+	// channel they never joined or left (an implicit reader). It keeps the
+	// pushes such readers got before T026 (every message alerts) but counts
+	// only what concerns them toward the badge, so the badge and the center
+	// hold the same events. Leaving or a ban ends delivery altogether (T020).
+	notifyImplicit = "implicit"
 )
 
-var notifyLevelRank = map[string]int{notifyAll: 0, notifyMentions: 1, notifyMute: 2}
+// notifyLevelRank orders levels from loudest to quietest.
+var notifyLevelRank = map[string]int{notifyAll: 0, notifyImplicit: 1, notifyMentions: 2, notifyMute: 3}
+
+// storableNotifyLevel reports whether a person may choose level for a room.
+func storableNotifyLevel(level string) bool {
+	return level == notifyAll || level == notifyMentions || level == notifyMute
+}
 
 // Notification reasons: why one event concerns one recipient. A message
 // takes the first reason that applies, in this order.
@@ -48,15 +61,15 @@ var (
 
 // notificationPolicy[reason][rank(level)]. A muted room still reaches a
 // recipient who is named personally; everything else in it stays silent.
-var notificationPolicy = map[string][3]notifyDecision{
-	//                all                                    mentions                               mute
-	reasonMention:    {notifyEverything, notifyEverything, notifyEverything},
-	reasonMentionAll: {notifyEverything, notifyEverything, notifyNothing},
-	reasonThread:     {notifyEverything, notifyEverything, notifyNothing},
-	reasonDirect:     {notifyEverything, notifyNothing, notifyNothing},
-	reasonMessage:    {{Push: true, Badge: true}, notifyNothing, notifyNothing},
-	reasonCall:       {{Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
-	reasonActivity:   {{Push: true}, notifyNothing, notifyNothing},
+var notificationPolicy = map[string][4]notifyDecision{
+	//                all                         implicit                    mentions                    mute
+	reasonMention:    {notifyEverything, notifyEverything, notifyEverything, notifyEverything},
+	reasonMentionAll: {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
+	reasonThread:     {notifyEverything, notifyEverything, notifyEverything, notifyNothing},
+	reasonDirect:     {notifyEverything, notifyEverything, notifyNothing, notifyNothing},
+	reasonMessage:    {{Push: true, Badge: true}, {Push: true}, notifyNothing, notifyNothing},
+	reasonCall:       {{Push: true, Center: true}, {Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
+	reasonActivity:   {{Push: true}, {Push: true}, notifyNothing, notifyNothing},
 }
 
 // decideNotification fails closed: an unknown level or reason notifies nothing.
@@ -82,13 +95,21 @@ func stricterNotifyLevel(a, b string) string {
 	return a
 }
 
-// defaultNotifyLevel: a room member hears everything; a company member who can
-// read a public room without having joined it hears only what concerns them.
+// defaultNotifyLevel: a room member hears everything; an implicit public
+// reader keeps the pushes they had before T026 (see notifyImplicit).
 func defaultNotifyLevel(member bool) string {
 	if member {
 		return notifyAll
 	}
-	return notifyMentions
+	return notifyImplicit
+}
+
+// receivesNotifications is the T020 delivery rule for an authorized scope: a
+// member, or an implicit reader of a full-history public channel who never
+// left it. A from_join non-member, a person who left (or was removed) and a
+// banned person (no scope at all) receive nothing.
+func (a *conversationScope) receivesNotifications() bool {
+	return a.Joined || a.Conversation.fullPublic() && !a.LeftRoom
 }
 
 // classifyMessage names why message m concerns userID. followed reports
@@ -176,7 +197,7 @@ func notificationLevels(tx *gorm.DB, companyID, userID string, rooms map[string]
 		rules = append(rules, part...)
 	}
 	for _, rule := range rules {
-		if _, ok := notifyLevelRank[rule.Level]; ok {
+		if storableNotifyLevel(rule.Level) {
 			out[rule.ConversationID] = rule.Level
 		} else {
 			out[rule.ConversationID] = notifyMute
@@ -220,14 +241,17 @@ func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, root
 	return out, nil
 }
 
-// notifySummary is the recipient's badge: unread messages the policy counts.
+// notifySummary is the recipient's badge in one company: unread inbox events
+// the policy counts. Total is the user's badge across all their companies,
+// the number an app icon shows (notificationBadgeTotal).
 type notifySummary struct {
 	Badge    int  `json:"badge"`
 	Mentions int  `json:"mentions"`
+	Total    int  `json:"total"`
 	Capped   bool `json:"capped,omitempty"`
 }
 
-// notificationBadgeScan bounds the unread messages one badge read examines.
+// notificationBadgeScan bounds the unread events one badge read examines.
 const notificationBadgeScan = 2000
 
 type unreadForBadge struct {
@@ -238,22 +262,23 @@ type unreadForBadge struct {
 	MentionIDs     []string `gorm:"serializer:json"`
 	MentionAll     bool
 	Kind           string
+	Member         bool
 }
 
-// notificationBadge counts, for userID in companyID, the unread messages
-// (after the room's read position, inside the history window, not their own
-// and not removed) in rooms they are an active member of, that the policy
-// counts toward the badge. The caller must already have authorized userID as
-// an active company member.
+// notificationBadge counts, for userID in companyID, the unread message
+// events of the shared inbox authority (notificationInboxScope: current
+// epochs, readable room, T020 delivery, history window) that are not their
+// own, not removed, after the room's read position, and that the policy
+// counts toward the badge. The center lists from the same rows with the same
+// classification, so a mention in the center is a mention in the badge.
 func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, error) {
 	var out notifySummary
 	var rows []unreadForBadge
-	if e := tx.Table("messages m").
-		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.mention_ids, m.mention_all, c.kind").
-		Joins("JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.user_id=? AND cm.active=?", userID, true).
-		Joins("JOIN conversations c ON c.company_id=m.company_id AND c.id=m.conversation_id").
-		Where("m.company_id=? AND m.removed=? AND m.sender_id<>? AND m.sequence>cm.read_sequence AND m.sequence>=cm.history_from_sequence", companyID, false, userID).
-		Order("m.created_at DESC, m.id").Limit(notificationBadgeScan + 1).Scan(&rows).Error; e != nil {
+	if e := notificationInboxScope(tx, companyID, userID).
+		Joins("JOIN messages m ON m.company_id=e.company_id AND m.id=e.message_id").
+		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.mention_ids, m.mention_all, c.kind, COALESCE(cm.active,false) AS member").
+		Where("e.kind=? AND e.actor_id<>? AND i.read=? AND m.removed=? AND m.sender_id<>? AND e.message_sequence>COALESCE(cm.read_sequence,0)", "message_created", userID, false, false, userID).
+		Order("e.created_at DESC, e.id").Limit(notificationBadgeScan + 1).Scan(&rows).Error; e != nil {
 		return out, e
 	}
 	if len(rows) > notificationBadgeScan {
@@ -262,7 +287,7 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 	rooms := map[string]bool{}
 	roots := map[string][]string{}
 	for _, row := range rows {
-		rooms[row.ConversationID] = true
+		rooms[row.ConversationID] = rooms[row.ConversationID] || row.Member
 		if row.ReplyToID != "" && !row.MentionAll && !in(userID, row.MentionIDs...) {
 			roots[row.ConversationID] = append(roots[row.ConversationID], row.ReplyToID)
 		}
@@ -288,6 +313,27 @@ func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, er
 		}
 	}
 	return out, nil
+}
+
+// notificationBadgeTotal is the app icon badge of userID: the sum of their
+// badges in every company where they are an active member. A device belongs
+// to one user and receives that user's pushes from all of their companies,
+// so every push, and every client, sets the icon to this same number; one
+// company's push never overwrites another's count.
+func notificationBadgeTotal(tx *gorm.DB, userID string) (int, error) {
+	var companies []string
+	if e := tx.Model(&Membership{}).Where("user_id=? AND active=?", userID, true).Order("company_id").Pluck("company_id", &companies).Error; e != nil {
+		return 0, e
+	}
+	total := 0
+	for _, company := range companies {
+		summary, e := notificationBadge(tx, company, userID)
+		if e != nil {
+			return 0, e
+		}
+		total += summary.Badge
+	}
+	return total, nil
 }
 
 type dndView struct {
@@ -399,7 +445,7 @@ func (s *Server) setRoomNotificationLevel(w http.ResponseWriter, r *http.Request
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if _, ok := notifyLevelRank[input.Level]; !ok && input.Level != "default" {
+	if !storableNotifyLevel(input.Level) && input.Level != "default" {
 		return invalid("Choose all messages, mentions only, mute or the default.")
 	}
 	var level, fallback string

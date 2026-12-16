@@ -10,7 +10,6 @@ import {
   parseNotificationCenter,
   parseRoomLevel,
   parseTarget,
-  rememberBadge,
   type DndState,
   type NotificationCenter,
   type NotificationLevel,
@@ -88,8 +87,8 @@ const REFRESH_MS = 30_000;
 
 /**
  * The center of the signed-in user in a company: refreshed while the tab is
- * visible, on focus and whenever a notification changed. The badge is kept in
- * the shared scoped store and mirrored to the app badge; DND is projected
+ * visible, on focus and whenever a notification changed. The app badge shows
+ * the user's total across companies (as every push does); DND is projected
  * into this tab's presence.
  */
 export function useNotificationCenter(company: string, userId: string, enabled: boolean) {
@@ -105,8 +104,8 @@ export function useNotificationCenter(company: string, userId: string, enabled: 
       if (current !== generation.current) return;
       setCenter(next);
       setError('');
-      rememberBadge({ serverOrigin: window.location.origin, companyId: company, userId }, next.summary);
-      applyAppBadge(next.summary.badge);
+      // The icon shows the user's total across companies, like every push.
+      applyAppBadge(next.summary.total);
       setRealtimeDnd(company, userId, next.dnd.active);
     } catch (e) {
       if (current === generation.current) setError((e as Error).message);
@@ -230,18 +229,22 @@ export async function browserNotificationsOn(): Promise<boolean> {
 
 /**
  * On a shared browser the next person must never receive the previous
- * person's hints: sign-out unsubscribes this browser. The subscription is per
- * browser and user, not per company, so scope.ts keeps it on a company switch
- * or a denial (the server authorizes every hint per company anyway).
+ * person's hints: sign-out unsubscribes whatever subscription this browser
+ * holds, including one made before a reload (nothing in memory is needed).
+ * The subscription is per browser and user, not per company, so scope.ts
+ * keeps it on a company switch or a denial (the server authorizes every hint
+ * per company anyway). Resolves when the unsubscribe has finished.
  */
-export function forgetWebPush() {
-  if (!webPushOwner) return;
+export function forgetWebPush(): Promise<void> {
   webPushOwner = '';
   applyAppBadge(0);
-  if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
-  void navigator.serviceWorker
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker) return Promise.resolve();
+  return navigator.serviceWorker
     .getRegistration()
     .then((registration) => registration?.pushManager.getSubscription())
     .then((subscription) => subscription?.unsubscribe())
-    .catch(() => {});
+    .then(
+      () => undefined,
+      () => undefined,
+    );
 }

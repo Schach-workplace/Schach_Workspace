@@ -29,8 +29,13 @@ ALTER TABLE communication_pushes ADD COLUMN outcome varchar(24) NOT NULL DEFAULT
 ALTER TABLE communication_pushes ADD COLUMN accepted_at timestamptz;
 ALTER TABLE communication_pushes ADD COLUMN displayed_at timestamptz;
 ALTER TABLE communication_pushes ADD COLUMN opened_at timestamptz;
--- T026.02: browser Web Push subscriptions. The wider check is added NOT VALID
--- and validated separately, so the table is never rewritten or long-locked.
+-- T026.02: browser Web Push subscriptions. The wider check is added NOT VALID,
+-- as in migration 72: it is enforced for every new and updated row, but it is
+-- deliberately not validated here, because both runners apply a migration in
+-- one transaction and a VALIDATE CONSTRAINT in this file would scan the table
+-- under the ACCESS EXCLUSIVE lock of the ALTER. Every existing row already
+-- satisfied the narrower check ('', fcm, apns), so it satisfies this one. An
+-- operator may run, outside a migration (SHARE UPDATE EXCLUSIVE only):
+--   ALTER TABLE communication_devices VALIDATE CONSTRAINT communication_devices_push_provider_check;
 ALTER TABLE communication_devices DROP CONSTRAINT communication_devices_push_provider_check;
 ALTER TABLE communication_devices ADD CONSTRAINT communication_devices_push_provider_check CHECK (push_provider IN ('','fcm','apns','webpush')) NOT VALID;
-ALTER TABLE communication_devices VALIDATE CONSTRAINT communication_devices_push_provider_check;

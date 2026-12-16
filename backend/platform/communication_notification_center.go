@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -45,17 +46,23 @@ type centerRow struct {
 	ReadSequence     int64
 }
 
-// authorizedInbox is the inbox read of communicationInbox (T013/T014): rows
-// of the caller whose company access epoch and room epoch are current, in a
-// room the caller can still read, inside the history window.
-func authorizedInbox(tx *gorm.DB, a *conversationScope) *gorm.DB {
+// notificationInboxScope is the one inbox authority (T013, T014, T020),
+// shared by GET /communication/inbox, the notification center and the badge:
+// rows of the user whose company access epoch and room epoch are current, in
+// a room the user still receives, inside their history window. A full-history
+// public channel counts for an implicit reader who is not banned and never
+// left it (publicFullReadSQL plus the T020 unfollow, as the unread count);
+// every other room needs an active membership and its history floor, so a
+// from_join non-member, a person who left and a banned person get nothing.
+func notificationInboxScope(tx *gorm.DB, companyID, userID string) *gorm.DB {
 	return tx.Table("communication_inboxes AS i").
 		Joins("JOIN communication_events e ON e.id=i.event_id AND e.company_id=i.company_id").
 		Joins("JOIN conversations c ON c.id=i.conversation_id AND c.company_id=i.company_id").
 		Joins("LEFT JOIN conversation_members cm ON cm.company_id=i.company_id AND cm.conversation_id=i.conversation_id AND cm.user_id=i.user_id").
 		Joins("JOIN memberships im ON im.company_id=i.company_id AND im.user_id=i.user_id AND im.active=true AND im.access_epoch=i.membership_epoch").
 		Where("i.recipient_epoch=CASE WHEN cm.active=true THEN cm.epoch ELSE 0 END").
-		Where("i.company_id=? AND i.user_id=? AND (c.public=? OR (cm.active=? AND (e.message_sequence=0 OR e.message_sequence>=cm.history_from_sequence)))", a.CompanyID, a.UserID, true, true)
+		Where("i.company_id=? AND i.user_id=?", companyID, userID).
+		Where("(("+publicFullReadSQL("c", "i.user_id")+" AND (cm.active=? OR COALESCE(cm.left_at,'')='')) OR (cm.active=? AND (e.message_sequence=0 OR e.message_sequence>=cm.history_from_sequence)))", true, true, true)
 }
 
 func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) error {
@@ -64,7 +71,7 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 	var setting CommunicationNotificationSetting
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var rows []centerRow
-		if e := authorizedInbox(tx, a).
+		if e := notificationInboxScope(tx, a.CompanyID, a.UserID).
 			Select("i.event_id, i.conversation_id, i.read, e.kind, e.created_at, e.message_id, e.message_sequence, c.kind AS conversation_kind, COALESCE(cm.active,false) AS member, COALESCE(cm.read_sequence,0) AS read_sequence").
 			Where("e.actor_id<>? AND e.kind IN ?", a.UserID, []string{"message_created", "call_started"}).
 			Order("e.created_at DESC, e.id").Limit(notificationCenterScan).Scan(&rows).Error; e != nil {
@@ -132,6 +139,9 @@ func (s *Server) notificationCenter(w http.ResponseWriter, r *http.Request) erro
 		if summary, e = notificationBadge(tx, a.CompanyID, a.UserID); e != nil {
 			return e
 		}
+		if summary.Total, e = notificationBadgeTotal(tx, a.UserID); e != nil {
+			return e
+		}
 		setting, e = loadNotificationSetting(tx, a.CompanyID, a.UserID)
 		return e
 	})
@@ -146,7 +156,10 @@ func (s *Server) notificationSummary(w http.ResponseWriter, r *http.Request) err
 	var summary notifySummary
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		var e error
-		summary, e = notificationBadge(tx, a.CompanyID, a.UserID)
+		if summary, e = notificationBadge(tx, a.CompanyID, a.UserID); e != nil {
+			return e
+		}
+		summary.Total, e = notificationBadgeTotal(tx, a.UserID)
 		return e
 	})
 	if e != nil {
@@ -196,6 +209,18 @@ func (s *Server) notificationEventScope(r *http.Request) (CommunicationEvent, er
 	return event, nil
 }
 
+// notificationDenial answers every refusal of a notification route that
+// concerns the room with the uniform 404: a banned person learns nothing about
+// which room an event belongs to. Session and company denials keep their own
+// status, which clients use to end the session or the company scope.
+func notificationDenial(e error) error {
+	var api *apiError
+	if errors.As(e, &api) && api.Code == "room_banned" {
+		return missing()
+	}
+	return e
+}
+
 // notificationTarget resolves a notification deep link for the current
 // session (T026.03). The caller must still be able to read the room, the event
 // must be inside the caller's history window, and the caller must hold a
@@ -208,8 +233,10 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) erro
 	}
 	out := map[string]any{"companyId": event.CompanyID, "conversationId": event.ConversationID, "eventId": event.ID, "kind": event.Kind}
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		// A notification is never addressed to the user whose action caused it.
-		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || event.ActorID == a.UserID {
+		// A notification is never addressed to the user whose action caused it,
+		// and never opens for someone T020 no longer delivers to (left, from_join
+		// non-member).
+		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || event.ActorID == a.UserID || !a.receivesNotifications() {
 			return missing()
 		}
 		var current int64
@@ -231,7 +258,7 @@ func (s *Server) notificationTarget(w http.ResponseWriter, r *http.Request) erro
 		return nil
 	})
 	if e != nil {
-		return e
+		return notificationDenial(e)
 	}
 	return respond(w, 200, out)
 }
@@ -250,6 +277,7 @@ const (
 	pushOutcomeGone        = "gone"
 	pushOutcomeUnavailable = "unavailable"
 	pushOutcomeDeadLetter  = "dead_letter"
+	pushOutcomeExpired     = "expired"
 )
 
 // notificationReceipt: POST {deviceId, state: displayed|opened}. The device
@@ -271,7 +299,7 @@ func (s *Server) notificationReceipt(w http.ResponseWriter, r *http.Request) err
 		return e
 	}
 	e = s.communicationTransactionLocked(r, nil, false, "SHARE", func(tx *gorm.DB, a *conversationScope) error {
-		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence {
+		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || !a.receivesNotifications() {
 			return missing()
 		}
 		var device CommunicationDevice
@@ -296,7 +324,7 @@ func (s *Server) notificationReceipt(w http.ResponseWriter, r *http.Request) err
 		return nil
 	})
 	if e != nil {
-		return e
+		return notificationDenial(e)
 	}
 	return ok(w, "")
 }
@@ -340,7 +368,7 @@ func (s *Server) notificationDelivery(w http.ResponseWriter, r *http.Request) er
 	out := []deliveryView{}
 	var read bool
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || event.ActorID == a.UserID {
+		if event.MessageSequence != 0 && event.MessageSequence < a.HistoryFromSequence || event.ActorID == a.UserID || !a.receivesNotifications() {
 			return missing()
 		}
 		var inbox CommunicationInbox
@@ -373,7 +401,7 @@ func (s *Server) notificationDelivery(w http.ResponseWriter, r *http.Request) er
 		return nil
 	})
 	if e != nil {
-		return e
+		return notificationDenial(e)
 	}
 	return respond(w, 200, map[string]any{"eventId": event.ID, "read": read, "devices": out})
 }

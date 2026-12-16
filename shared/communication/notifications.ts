@@ -2,13 +2,19 @@
 //
 // The server decides everything (backend/platform/communication_notification_policy.go):
 // which events interrupt (push), count toward the badge, and appear in the
-// center. Clients only render what the authorized endpoints return, keep a
-// per-scope copy of the badge, and resolve deep links through the server
-// again before opening anything. Items carry identifiers and a fixed reason,
+// center. Clients only render what the authorized endpoints return and
+// resolve deep links through the server again before opening anything. Items carry identifiers and a fixed reason,
 // never message content.
 
+/** The levels a person can choose for a room. */
 export const NOTIFICATION_LEVELS = ["all", "mentions", "mute"] as const;
 export type NotificationLevel = (typeof NOTIFICATION_LEVELS)[number];
+/**
+ * A room's default level: "all" for a member; "implicit" for a reader of a
+ * public channel who never joined it (every message alerts, as before T026,
+ * but only what concerns them counts toward the badge).
+ */
+export type NotificationDefaultLevel = NotificationLevel | "implicit";
 
 export const NOTIFICATION_REASONS = [
   "mention",
@@ -31,8 +37,11 @@ export interface NotificationItem {
   read: boolean;
 }
 export interface NotificationSummary {
+  /** Unread notifications in this company. */
   badge: number;
   mentions: number;
+  /** The app icon badge: the user's total across all their companies. */
+  total: number;
   capped?: boolean;
 }
 export interface DndState {
@@ -46,8 +55,8 @@ export interface NotificationCenter {
   dnd: DndState;
 }
 export interface RoomNotificationLevel {
-  level: NotificationLevel;
-  default: NotificationLevel;
+  level: NotificationDefaultLevel;
+  default: NotificationDefaultLevel;
   explicit: boolean;
 }
 /** A resolved, re-authorized deep link (GET .../notifications/{event}/target). */
@@ -64,21 +73,19 @@ export const notificationPaths = {
   center: (company: string) => `/companies/${enc(company)}/communication/notifications`,
   summary: (company: string) => `/companies/${enc(company)}/communication/notifications/summary`,
   read: (company: string) => `/companies/${enc(company)}/communication/notifications/read`,
-  settings: (company: string) => `/companies/${enc(company)}/communication/notifications/settings`,
   dnd: (company: string) => `/companies/${enc(company)}/communication/notifications/dnd`,
   target: (company: string, event: string) =>
     `/companies/${enc(company)}/communication/notifications/${enc(event)}/target`,
   receipt: (company: string, event: string) =>
     `/companies/${enc(company)}/communication/notifications/${enc(event)}/receipt`,
-  delivery: (company: string, event: string) =>
-    `/companies/${enc(company)}/communication/notifications/${enc(event)}/delivery`,
   room: (company: string, conversation: string) =>
     `/companies/${enc(company)}/conversations/${enc(conversation)}/notifications`,
   webPush: () => `/communication/web-push`,
 };
 
-export const levelLabels: Record<NotificationLevel, string> = {
+export const levelLabels: Record<NotificationDefaultLevel, string> = {
   all: "All messages",
+  implicit: "All messages alert; only mentions count",
   mentions: "Mentions and followed threads",
   mute: "Muted (personal mentions only)",
 };
@@ -115,7 +122,12 @@ function parseItem(raw: unknown): NotificationItem | null {
 export function parseSummary(raw: unknown): NotificationSummary {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const count = (n: unknown) => (typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0);
-  return { badge: count(v.badge), mentions: count(v.mentions), ...(v.capped === true ? { capped: true } : {}) };
+  return {
+    badge: count(v.badge),
+    mentions: count(v.mentions),
+    total: count(v.total),
+    ...(v.capped === true ? { capped: true } : {}),
+  };
 }
 
 export function parseDnd(raw: unknown): DndState {
@@ -138,20 +150,11 @@ export function parseNotificationCenter(raw: unknown): NotificationCenter {
 
 export function parseRoomLevel(raw: unknown): RoomNotificationLevel {
   const v = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  const level = (x: unknown): NotificationLevel =>
-    (NOTIFICATION_LEVELS as readonly unknown[]).includes(x) ? (x as NotificationLevel) : "all";
+  const level = (x: unknown): NotificationDefaultLevel =>
+    x === "implicit" || (NOTIFICATION_LEVELS as readonly unknown[]).includes(x)
+      ? (x as NotificationDefaultLevel)
+      : "all";
   return { level: level(v.level), default: level(v.default), explicit: v.explicit === true };
-}
-
-/**
- * Whether DND is in force now. The server's `active` is authoritative when
- * fresh; `until` lets a client end a timed DND on time without a refetch.
- */
-export function isDndActive(dnd: DndState, now: number = Date.now()): boolean {
-  if (!dnd.enabled) return false;
-  if (!dnd.until) return true;
-  const end = Date.parse(dnd.until);
-  return Number.isNaN(end) || now < end;
 }
 
 /** Badge text: "" for none, "99+" above 99. */
@@ -173,64 +176,4 @@ export function parseTarget(raw: unknown): NotificationTarget | null {
   if (text(v.messageId)) out.messageId = v.messageId;
   if (text(v.threadRootId)) out.threadRootId = v.threadRootId;
   return out;
-}
-
-/**
- * The opaque fields of a push hint (native data or decrypted Web Push
- * payload). Anything else in the payload is ignored; nothing in it authorizes.
- */
-export interface PushHintIds {
-  eventId: string;
-  companyId: string;
-  conversationId?: string;
-  attentionId?: string;
-  callId?: string;
-  deviceId?: string;
-}
-export function parsePushHint(raw: unknown): PushHintIds | null {
-  if (!raw || typeof raw !== "object") return null;
-  const v = raw as Record<string, unknown>;
-  if (!text(v.eventId, 100) || !text(v.companyId, 100)) return null;
-  const out: PushHintIds = { eventId: v.eventId, companyId: v.companyId };
-  for (const key of ["conversationId", "attentionId", "callId", "deviceId"] as const)
-    if (text(v[key], 100)) out[key] = v[key] as string;
-  return out;
-}
-
-/** The web hash route a notification click opens; Connect resolves it again. */
-export function notificationHash(hint: PushHintIds): string {
-  if (hint.attentionId) return "#inbox";
-  const params = new URLSearchParams({ company: hint.companyId, notification: hint.eventId });
-  return "#connect?" + params.toString();
-}
-
-// The badge of the current scope, kept so a badge can be shown before the
-// next refresh. It is scoped by server, company and user and is cleared by
-// every scope reset (registered in scopeStores.ts as "notifications").
-interface BadgeScope {
-  serverOrigin: string;
-  companyId: string;
-  userId: string;
-}
-const badges = new Map<string, NotificationSummary>();
-const badgeKey = (s: BadgeScope) => [s.serverOrigin, s.companyId, s.userId].join("\u0000");
-const listeners = new Set<() => void>();
-
-export function rememberBadge(scope: BadgeScope, summary: NotificationSummary) {
-  badges.set(badgeKey(scope), summary);
-  for (const listener of listeners) listener();
-}
-export function recallBadge(scope: BadgeScope): NotificationSummary | undefined {
-  return badges.get(badgeKey(scope));
-}
-export function onBadgeChange(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-export function badgeCacheSize(): number {
-  return badges.size;
-}
-export function clearAllNotifications() {
-  badges.clear();
-  for (const listener of listeners) listener();
 }

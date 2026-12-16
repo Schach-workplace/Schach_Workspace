@@ -237,7 +237,10 @@ func webPushPayload(device CommunicationDevice, hint PushHint) ([]byte, string) 
 	if hint.CallID != "" {
 		body = "Open Workspace to answer."
 	}
-	payload := map[string]any{"title": nativePushTitle(hint), "body": body, "deviceId": device.ID, "badge": hint.Badge}
+	payload := map[string]any{"title": nativePushTitle(hint), "body": body, "deviceId": device.ID}
+	if hint.Badge != nil {
+		payload["badge"] = *hint.Badge
+	}
 	for k, v := range data {
 		payload[k] = v
 	}
@@ -265,7 +268,7 @@ func (p *WebPushProvider) Send(ctx context.Context, device CommunicationDevice, 
 	if hint.CallID != "" {
 		remaining := int(time.Until(hint.callExpires).Seconds())
 		if remaining <= 0 {
-			return nil
+			return ErrPushExpired
 		}
 		ttl, urgency = remaining, "high"
 	}

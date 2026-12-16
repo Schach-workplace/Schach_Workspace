@@ -11,13 +11,13 @@ import (
 func TestNotificationPolicyTable(t *testing.T) {
 	type cell struct{ push, badge, center bool }
 	want := map[string]map[string]cell{
-		reasonMention:    {notifyAll: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {true, true, true}},
-		reasonMentionAll: {notifyAll: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
-		reasonThread:     {notifyAll: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
-		reasonDirect:     {notifyAll: {true, true, true}, notifyMentions: {}, notifyMute: {}},
-		reasonMessage:    {notifyAll: {true, true, false}, notifyMentions: {}, notifyMute: {}},
-		reasonCall:       {notifyAll: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
-		reasonActivity:   {notifyAll: {true, false, false}, notifyMentions: {}, notifyMute: {}},
+		reasonMention:    {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {true, true, true}},
+		reasonMentionAll: {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
+		reasonThread:     {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {true, true, true}, notifyMute: {}},
+		reasonDirect:     {notifyAll: {true, true, true}, notifyImplicit: {true, true, true}, notifyMentions: {}, notifyMute: {}},
+		reasonMessage:    {notifyAll: {true, true, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
+		reasonCall:       {notifyAll: {true, false, true}, notifyImplicit: {true, false, true}, notifyMentions: {true, false, true}, notifyMute: {}},
+		reasonActivity:   {notifyAll: {true, false, false}, notifyImplicit: {true, false, false}, notifyMentions: {}, notifyMute: {}},
 	}
 	for reason, levels := range want {
 		for level, c := range levels {
@@ -33,7 +33,8 @@ func TestNotificationPolicyTable(t *testing.T) {
 	if d := decideNotification(notifyAll, "unknown"); d != notifyNothing {
 		t.Fatal("unknown reason must notify nothing", d)
 	}
-	if stricterNotifyLevel(notifyAll, notifyMentions) != notifyMentions || stricterNotifyLevel(notifyMute, notifyMentions) != notifyMute || stricterNotifyLevel("x", notifyAll) != notifyMute {
+	if stricterNotifyLevel(notifyImplicit, notifyMentions) != notifyMentions || stricterNotifyLevel(notifyAll, notifyImplicit) != notifyImplicit || !storableNotifyLevel(notifyMute) || storableNotifyLevel(notifyImplicit) ||
+		stricterNotifyLevel(notifyAll, notifyMentions) != notifyMentions || stricterNotifyLevel(notifyMute, notifyMentions) != notifyMute || stricterNotifyLevel("x", notifyAll) != notifyMute {
 		t.Fatal("stricter level")
 	}
 	m := Message{MentionIDs: []string{"u1"}, MentionAll: true, ReplyToID: "root"}
@@ -114,7 +115,7 @@ func TestNotificationPolicyDrivesPush(t *testing.T) {
 	f := newNotifyFixture(t)
 	// Default (room member): every message alerts.
 	plain := f.post(map[string]any{"clientMessageId": "n1", "body": "ordinary private text"})
-	if hints := f.deliver(); len(hints) != 1 || nativePushTitle(hints[0]) != "New chat message" || hints[0].Badge != 1 {
+	if hints := f.deliver(); len(hints) != 1 || nativePushTitle(hints[0]) != "New chat message" || hints[0].Badge == nil || *hints[0].Badge != 1 {
 		t.Fatalf("default level hints %+v", hints)
 	}
 	if p := f.outcome(plain); p.Outcome != pushOutcomeAccepted || p.AcceptedAt == nil || p.DisplayedAt != nil {
@@ -218,8 +219,7 @@ func TestRoomNotificationLevelAccess(t *testing.T) {
 	if st, _, _ := req(t, f.s, "PUT", base, map[string]any{"level": "loud"}, f.member); st != 422 {
 		t.Fatal("invalid level accepted", st)
 	}
-	outsiderID := addPerson(t, f.s, f.owner, f.cid, "outsider@example.com", "member")
-	_ = outsiderID
+	addPerson(t, f.s, f.owner, f.cid, "outsider@example.com", "member")
 	outsider := login(t, f.s, "outsider@example.com")
 	for _, method := range []string{"GET", "PUT"} {
 		st, b, _ := req(t, f.s, method, base, map[string]any{"level": notifyMute}, outsider)
@@ -346,7 +346,7 @@ func TestNotificationOffboardingDeniesEverything(t *testing.T) {
 	f.s.db.First(&event, "company_id=? AND message_id=?", f.cid, msg)
 	base := "/api/companies/" + f.cid + "/communication/notifications/" + event.ID
 	financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.memberID, map[string]any{"active": false}, f.owner)
-	f.post(map[string]any{"clientMessageId": "o2", "body": "@member after exit", "mentionIds": []string{f.ownerID}})
+	f.post(map[string]any{"clientMessageId": "o2", "body": "after exit"})
 	if hints := f.deliver(); len(hints) != 0 {
 		t.Fatalf("offboarded member got hints %+v", hints)
 	}

@@ -266,6 +266,16 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 		if devicePref.Muted {
 			return retire()
 		}
+		// T026: do not disturb is one setting for every alert. The Inbox still
+		// lists the item; only the interruption is suppressed (retired, like a
+		// muted device, so ending DND does not replay a backlog of alerts).
+		setting, e := loadNotificationSetting(tx, job.CompanyID, job.UserID)
+		if e != nil {
+			return e
+		}
+		if setting.dndActive(now) {
+			return retire()
+		}
 		if item.SnoozedUntil != nil && item.SnoozedUntil.After(now) {
 			return later()
 		}

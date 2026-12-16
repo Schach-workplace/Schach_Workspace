@@ -19,9 +19,10 @@ type PushHint struct {
 	ConversationID string `json:"conversationId,omitempty"`
 	AttentionID    string `json:"attentionId,omitempty"`
 	CallID         string `json:"callId,omitempty"`
-	// Badge is the recipient's notification badge when the hint was
-	// authorized (T026.03); a count, never content.
-	Badge       int `json:"badge,omitempty"`
+	// Badge is the recipient's app icon badge (notificationBadgeTotal) when
+	// the hint was sent (T026.03); a count, never content. Nil when unknown
+	// (attention hints), and then providers leave the icon as it is.
+	Badge       *int `json:"badge,omitempty"`
 	callExpires time.Time
 	alertKind   string // Selects fixed display copy and is never serialized.
 }
@@ -30,6 +31,10 @@ type PushSender interface {
 }
 
 var ErrPushDeviceGone = errors.New("push registration expired")
+
+// ErrPushExpired: the hint expired before it could be sent (a call whose ring
+// time ended); the intent is finished as expired, never as accepted.
+var ErrPushExpired = errors.New("push hint expired before sending")
 
 const communicationPushMaxAttempts = 5
 
@@ -172,6 +177,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	}
 	sent := 0
 	var failures []error
+	badges := map[string]*int{}
 	for i, job := range claimed {
 		if ctx.Err() != nil {
 			s.releasePushClaims(ctx, claimed[i:], token)
@@ -188,6 +194,11 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		}
 		if !push.send {
 			continue
+		}
+		// The icon badge is read after the authorizing commit, without any row
+		// lock, once per user per batch (T026.03).
+		if badge, e := s.batchBadge(ctx, badges, job.UserID); e == nil {
+			push.hint.Badge = badge
 		}
 		// No transaction or row lock is held across the provider call (T013.04).
 		// The lease was renewed when the intent was authorized and outlasts the
@@ -208,6 +219,14 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			break
 		}
 		switch {
+		case errors.Is(e, ErrPushExpired):
+			// The ring ended before the send: nothing reached a provider.
+			finish, cancel := workerFinishContext(ctx)
+			e = finishPush(s.db.WithContext(finish), job, token, pushOutcomeExpired)
+			cancel()
+			if e != nil {
+				failures = append(failures, e)
+			}
 		case e != nil && !errors.Is(e, ErrPushDeviceGone):
 			failures = append(failures, e)
 			s.retryPush(ctx, job, token, push.attempts, e, "provider", now)
@@ -234,6 +253,23 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		}
 	}
 	return sent, errors.Join(failures...)
+}
+
+// batchBadge returns userID's icon badge, computed once per push batch in a
+// plain read outside the authorizing transaction. On a read error the hint is
+// sent without a badge (nil) rather than with a wrong one.
+func (s *Server) batchBadge(ctx context.Context, cache map[string]*int, userID string) (*int, error) {
+	if badge, ok := cache[userID]; ok {
+		return badge, nil
+	}
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationPushSendTimeout)
+	defer cancel()
+	total, e := notificationBadgeTotal(s.db.WithContext(read), userID)
+	if e != nil {
+		return nil, e
+	}
+	cache[userID] = &total
+	return &total, nil
 }
 
 // retryPush records a failed attempt: the lease is released until a jittered
@@ -325,7 +361,9 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 			}
 			return e
 		}
-		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
+		// T020: a person who left the room (or reads a from_join channel without
+		// joining it) receives nothing, even for an intent queued earlier.
+		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence || !scope.receivesNotifications() {
 			return finishPush(tx, job, token, pushOutcomeDenied)
 		}
 		var inbox CommunicationInbox
@@ -423,11 +461,6 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				return finishPush(tx, job, token, pushOutcomeSuperseded)
 			}
 		}
-		badge, e := notificationBadge(tx, job.CompanyID, job.UserID)
-		if e != nil {
-			return e
-		}
-		hint.Badge = badge.Badge
 		var intent CommunicationPush
 		if e := lockCommunicationRow(tx, "UPDATE").First(&intent, "event_id=? AND device_id=? AND lease_token=? AND done=?",
 			job.EventID, job.DeviceID, token, false).Error; e != nil {

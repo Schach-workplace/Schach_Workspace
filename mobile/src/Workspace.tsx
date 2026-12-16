@@ -11,7 +11,12 @@ import {
   AuthorizedNotificationTarget,
   type AttentionTarget,
 } from "./notificationTarget";
-import { reportNotificationReceipt, resolveNotificationTarget } from "./notifications";
+import {
+  notificationsChanged,
+  reportNotificationReceipt,
+  resolveNotificationTarget,
+  useAppBadgeSync,
+} from "./notifications";
 import WorkspaceFrame from "./WorkspaceFrame";
 import WorkspaceTaskSearch from "./WorkspaceTaskSearch";
 import { companyLogoPath } from "../../shared/companySettings";
@@ -704,10 +709,14 @@ function useController() {
               typeof hint.eventId === "string" && typeof hint.companyId === "string" &&
               typeof hint.attentionId !== "string"
             )
-              void reportNotificationReceipt(hint.companyId, hint.eventId, id, state);
+              void reportNotificationReceipt(hint.companyId, hint.eventId, id, state).then(() => {
+                // Opening marks the notification read: refresh the icon badge.
+                if (state === "opened") notificationsChanged();
+              });
           };
           const received = Notifications.addNotificationReceivedListener((notification) => {
             receipt(notification.request?.content.data, "displayed");
+            notificationsChanged();
             if (client.token) void restoreEvent();
           });
           const tokenChange = Notifications.addPushTokenListener((token) => {
@@ -925,6 +934,8 @@ function useController() {
   }
   // T024: durable drafts and the offline queue of this company and user.
   useOfflineQueue(company, session?.user.id ?? "", foreground && authorized, work?.me.role === "viewer");
+  // T026.03: the icon badge follows reads and returns to the foreground.
+  useAppBadgeSync(company, session?.user.id ?? "", foreground && authorized);
   return {
     session,
     company,

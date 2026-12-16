@@ -46,7 +46,7 @@ const center = (over: Partial<Center> = {}): Center => ({
       read: true,
     },
   ],
-  summary: { badge: 1, mentions: 1, capped: false },
+  summary: { badge: 1, mentions: 1, total: 1, capped: false },
   dnd: { enabled: false, until: '', active: false },
   ...over,
 });

@@ -10,8 +10,8 @@ import {
   parseDnd,
   parseNotificationCenter,
   parseRoomLevel,
+  parseSummary,
   parseTarget,
-  rememberBadge,
   type DndState,
   type NotificationCenter,
   type NotificationLevel,
@@ -100,8 +100,7 @@ export function useNotificationCenter(company: string, userId: string, enabled: 
       if (current !== generation.current) return;
       setCenter(next);
       setError("");
-      rememberBadge({ serverOrigin: client.endpoint, companyId: company, userId }, next.summary);
-      applyAppBadge(next.summary.badge);
+      applyAppBadge(next.summary.total);
       setRealtimeDnd(company, next.dnd.active);
     } catch (e) {
       if (current === generation.current) setError((e as Error).message);
@@ -122,4 +121,36 @@ export function useNotificationCenter(company: string, userId: string, enabled: 
     };
   }, [company, userId, enabled, refresh]);
   return { center, error, refresh };
+}
+
+const BADGE_REFRESH_MS = 60_000;
+
+/**
+ * Keeps the app icon badge right while the app is in front, whatever screen
+ * is open: on entering the foreground, every minute, and whenever a
+ * notification changed (a room was read, a notification arrived or was
+ * opened, a level or DND changed). The icon shows the user's total across
+ * companies, the same number every push carries. Workspace mounts it once.
+ */
+export function useAppBadgeSync(company: string, userId: string, foreground: boolean) {
+  useEffect(() => {
+    if (!foreground || !company || !userId) return;
+    let current = true;
+    const refresh = () => {
+      client
+        .request<unknown>(notificationPaths.summary(company))
+        .then((raw) => {
+          if (current) applyAppBadge(parseSummary(raw).total);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    const timer = setInterval(refresh, BADGE_REFRESH_MS);
+    changeListeners.add(refresh);
+    return () => {
+      current = false;
+      clearInterval(timer);
+      changeListeners.delete(refresh);
+    };
+  }, [company, userId, foreground]);
 }

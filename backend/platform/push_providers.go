@@ -162,7 +162,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 	channel := "schach-updates"
 	if hint.CallID != "" {
 		if time.Now().After(hint.callExpires) {
-			return nil
+			return ErrPushExpired
 		}
 		expiration = hint.callExpires
 		channel = "schach-incoming-calls"
@@ -180,8 +180,8 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		bearer = token.AccessToken
 		target = "https://fcm.googleapis.com/v1/projects/" + p.FCMProject + "/messages:send"
 		notification := map[string]any{"channel_id": channel}
-		if hint.Badge > 0 {
-			notification["notification_count"] = hint.Badge
+		if hint.Badge != nil {
+			notification["notification_count"] = *hint.Badge
 		}
 		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": notification}
 		if hint.CallID != "" {
@@ -213,8 +213,12 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			host = "https://api.sandbox.push.apple.com"
 		}
 		target = host + "/3/device/" + device.PushToken
-		// T026.03: the app icon badge is a count only; 0 clears it.
-		aps := map[string]any{"alert": alert, "badge": hint.Badge}
+		// T026.03: the app icon badge is a count only; 0 clears it. Without a
+		// known count (attention hints) the icon is left unchanged.
+		aps := map[string]any{"alert": alert}
+		if hint.Badge != nil {
+			aps["badge"] = *hint.Badge
+		}
 		if hint.CallID != "" {
 			aps["sound"] = "default"
 		}

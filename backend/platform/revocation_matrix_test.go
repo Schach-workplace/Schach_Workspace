@@ -791,6 +791,13 @@ var matrixTransitions = []matrixTransition{
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
 		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts")},
+	// T026: notify_open (an old notification deep link) is denied in every
+	// T020 row below. Leaving, a ban and a rejoin all end delivery of the old
+	// notification: leave and ban end the room epoch the inbox row was
+	// written for (and a left or banned person receives nothing, T020), and a
+	// rejoin starts a new epoch, so the pre-leave row never matches again. An
+	// unban or a public unfollow keeps read access to the channel but not
+	// delivery, so the link stays closed there too.
 	// T020.01: leaving a private group ends everything, like removal.
 	{"leave", false, func(f *matrixFixture) { f.leave() }, allowing()},
 	// T020.02: leave, then accept a new invitation. The rejoin bumps the

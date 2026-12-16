@@ -49,7 +49,7 @@ vi.mock('./notifications', () => ({
           read: false,
         },
       ],
-      summary: { badge: 3, mentions: 1, capped: false },
+      summary: { badge: 3, mentions: 1, total: 3, capped: false },
       dnd: { enabled: false, until: '', active: false },
     },
     error: '',
