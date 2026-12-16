@@ -2,16 +2,10 @@ import { Button } from '@/components/ui/button';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LiveKitRoom,
-  GridLayout,
-  ParticipantTile,
   RoomAudioRenderer,
   ControlBar,
-  isTrackReference,
-  useIsMuted,
   useRemoteParticipants,
   useMaybeRoomContext,
-  useTrackRefContext,
-  useTracks,
 } from '@livekit/components-react';
 import { Phone } from 'lucide-react';
 import { RoomEvent, Track } from 'livekit-client';
@@ -27,6 +21,9 @@ import { holdWebCall } from './callPresence';
 import { callStatusLabel } from '../../../shared/communication/callMedia';
 import type { CallMediaSession, CallMediaState } from '../../../shared/communication/callMediaSession';
 import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
+import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
+import { CallShareControl } from '../calls/devices/CallShareControl';
+import { CallStage } from '../calls/devices/CallStage';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -57,6 +54,8 @@ export interface CallConnection {
   rtc?: unknown;
   /** T029.02: the prejoin decision (set by the client). */
   prejoin?: { audioOnly: boolean; warning: string };
+  /** T032: the sources the grant may publish (absent from older servers). */
+  publish?: unknown;
 }
 
 /** Sends one participant report for the call (T028.02/.03). */
@@ -102,35 +101,6 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
     };
   }, [room, reporter]);
   return null;
-}
-
-function VideoStage() {
-  const tracks = useTracks([
-    { source: Track.Source.Camera, withPlaceholder: true },
-    { source: Track.Source.ScreenShare, withPlaceholder: false },
-  ]);
-  return (
-    <GridLayout tracks={tracks} className="connect-call-video" aria-label="Call video feeds">
-      <CallVideoTile />
-    </GridLayout>
-  );
-}
-
-function CallVideoTile() {
-  const track = useTrackRefContext();
-  const muted = useIsMuted(track);
-  if (
-    !track.participant.isLocal &&
-    track.source === Track.Source.Camera &&
-    (muted || !isTrackReference(track))
-  ) {
-    return (
-      <div className="lk-participant-tile connect-call-camera-off">
-        <span role="status">Their camera is off</span>
-      </div>
-    );
-  }
-  return <ParticipantTile />;
 }
 
 function RemoteCount({ onChange }: { onChange: (count: number) => void }) {
@@ -287,7 +257,8 @@ export default function CallRoom({
         {reporter && <LifecycleEvents reporter={reporter} />}
         <RemoteCount onChange={onRemote} />
         {video ? (
-          <VideoStage />
+          // T032.03: speaker/gallery layouts with pin and share recovery.
+          <CallStage />
         ) : (
           <div className="connect-call-audio">
             <span className="connect-call-avatar" aria-hidden="true">
@@ -295,16 +266,25 @@ export default function CallRoom({
             </span>
           </div>
         )}
-        <ControlBar
-          variation="minimal"
-          controls={{
-            microphone: true,
-            camera: video,
-            screenShare: video,
-            chat: false,
-            leave: false,
-          }}
-        />
+        {/* T032.02: the share (grant-aware) with its always-visible stop. */}
+        <CallShareControl kind={connection.call.kind} publish={connection.publish} connected={connected} />
+        <div className="connect-call-controls">
+          <ControlBar
+            variation="minimal"
+            // Device choices are remembered per user by CallDeviceControls
+            // (cleared at sign-out), not in LiveKit's unscoped localStorage.
+            saveUserChoices={false}
+            controls={{
+              microphone: true,
+              camera: video,
+              screenShare: false,
+              chat: false,
+              leave: false,
+            }}
+          />
+          {/* T032.01: microphone, camera and speaker choice. */}
+          <CallDeviceControls userId={userId} video={video} />
+        </div>
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">

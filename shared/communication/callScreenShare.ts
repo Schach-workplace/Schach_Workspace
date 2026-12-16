@@ -132,6 +132,8 @@ export function createShareController(
   options: { allowed: () => boolean; onState: (state: ShareState) => void },
 ): ShareController {
   let current: ShareState = { status: "idle", notice: "" };
+  // Read through a function: the status changes across awaits.
+  const status = (): ShareStatus => current.status;
   const set = (next: ShareState) => {
     current = next;
     options.onState({ ...next });
@@ -151,7 +153,7 @@ export function createShareController(
       try {
         await io.start();
       } catch (error) {
-        if (current.status !== "requesting") return;
+        if (status() !== "requesting") return;
         const message = (error as { message?: unknown } | null)?.message;
         set({
           status: "idle",
@@ -159,7 +161,7 @@ export function createShareController(
         });
         return;
       }
-      if (current.status !== "requesting") {
+      if (status() !== "requesting") {
         // Revoked or ended while the picker was open.
         await stopQuietly();
         return;
@@ -178,7 +180,8 @@ export function createShareController(
       set({ status: "idle", notice: "" });
     },
     ended(cause = "system") {
-      if (current.status === "idle") return;
+      // "stopping": our own stop is unpublishing; it settles the state itself.
+      if (current.status === "idle" || current.status === "stopping") return;
       set({ status: "idle", notice: cause === "policy" ? SHARE_NOTICES.policy : SHARE_NOTICES.ended });
     },
     async revoke() {
@@ -197,5 +200,30 @@ export function sharerBanner(status: ShareStatus, platform: SharePlatform): { te
   return {
     text: `You are sharing ${what} with everyone in the call.`,
     stopLabel: status === "stopping" ? "Stopping…" : "Stop sharing",
+  };
+}
+
+/**
+ * Capture and encoding for a readable shared screen (acceptance: "readable
+ * frame"): text-friendly content hint, resolution kept over frame rate,
+ * 15 fps. Web captures up to 1080p; phones up to 720p (their screens are
+ * small and the encoder is shared with the camera).
+ */
+export function screenShareSettings(platform: SharePlatform) {
+  const phone = platform !== "web";
+  const resolution = phone ? { width: 1280, height: 720, frameRate: 15 } : { width: 1920, height: 1080, frameRate: 15 };
+  return {
+    capture: {
+      // Tab or system audio only where the browser offers it; phones share pictures only.
+      audio: !phone,
+      contentHint: "detail" as const,
+      resolution,
+      ...(phone ? {} : { selfBrowserSurface: "exclude" as const, surfaceSwitching: "include" as const, systemAudio: "exclude" as const }),
+    },
+    publish: {
+      screenShareEncoding: { maxBitrate: phone ? 1_500_000 : 2_500_000, maxFramerate: 15, priority: "high" as const },
+      degradationPreference: "maintain-resolution" as const,
+      simulcast: false,
+    },
   };
 }

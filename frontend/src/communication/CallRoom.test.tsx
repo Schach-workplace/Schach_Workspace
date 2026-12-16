@@ -266,3 +266,27 @@ it('turns a connection failure into an actionable message and keeps it on screen
   expect(onClose).toHaveBeenCalled();
   expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(1);
 });
+
+// T032: the share control follows the grant's publish sources.
+it('offers a screen share in a video call only when the grant allows it', async () => {
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getDisplayMedia: () => Promise.resolve(), enumerateDevices: async () => [] },
+  });
+  const video = { ...call, kind: 'video' };
+  const props = { name: 'Alice', userId: 'bob', onClose: () => {}, endCall: async () => ({}) };
+  const { rerender } = render(
+    <CallRoom {...props} connection={{ ...connection, call: video, publish: { sources: ['microphone', 'camera'] } }} />,
+  );
+  await screen.findByRole('button', { name: 'Audio and video settings' });
+  expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
+  rerender(
+    <CallRoom
+      {...props}
+      connection={{ ...connection, call: video, publish: { sources: ['microphone', 'camera', 'screen_share'] } }}
+    />,
+  );
+  expect(screen.getByRole('button', { name: 'Share screen' })).toBeTruthy();
+  rerender(<CallRoom {...props} connection={connection} />);
+  expect(screen.queryByRole('button', { name: 'Share screen' })).toBeNull();
+});

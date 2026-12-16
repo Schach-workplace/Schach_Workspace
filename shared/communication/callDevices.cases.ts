@@ -172,6 +172,15 @@ export function registerCallDeviceCases(
     expect(share.isMobileBrowser({ userAgent: "Mozilla/5.0 (Windows NT 10.0)", userAgentData: { mobile: false } })).toBe(false);
   });
 
+  it("captures a readable screen: detail hint, resolution kept over frame rate", () => {
+    const web = share.screenShareSettings("web");
+    expect(web.capture).toMatchObject({ audio: true, contentHint: "detail", resolution: { width: 1920, height: 1080, frameRate: 15 }, selfBrowserSurface: "exclude" });
+    expect(web.publish).toMatchObject({ degradationPreference: "maintain-resolution", simulcast: false });
+    const phone = share.screenShareSettings("ios");
+    expect(phone.capture).toMatchObject({ audio: false, resolution: { width: 1280, height: 720 } });
+    expect(phone.capture).not.toHaveProperty("selfBrowserSurface");
+  });
+
   it("publishes a share only after consent and stops it under the person's control", async () => {
     const calls: string[] = [];
     let refuse: unknown = null;
