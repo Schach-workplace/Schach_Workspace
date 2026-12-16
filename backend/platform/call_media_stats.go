@@ -260,7 +260,7 @@ func (s *Server) RunCallStatsRetention(ctx context.Context, now time.Time) (int,
 }
 
 // callStatsThrottled is the unlocked pre-check for a stats report: with the
-// same access, device and reservation checks as the locked report, it tells
+// same fence as the locked report (participantReportFence), it tells
 // whether the sample would be throttled (minimum interval or per-reservation
 // cap). A throttled sample is acknowledged without taking the call row lock
 // or advancing the report sequence; anything else (including a duplicate)
@@ -269,23 +269,8 @@ func (s *Server) callStatsThrottled(r *http.Request, call *CommunicationCall, de
 	var p CommunicationCallParticipant
 	throttled := false
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.can(roomCall) {
-			return denied()
-		}
-		if e := tx.First(call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
-			return missing()
-		}
-		if call.State != "active" || callPhaseTerminal(callPhase(*call)) {
-			return callEnded()
-		}
-		if _, e := callDevice(tx, a, deviceID); e != nil {
+		if e := participantReportFence(tx, a, call, &p, deviceID, reservationID, false); e != nil {
 			return e
-		}
-		if e := tx.First(&p, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e != nil {
-			return staleReservation()
-		}
-		if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
-			return staleReservation()
 		}
 		if seq <= p.ReportSeq || !in(p.State, participantConnecting, participantMediaActive, participantReconnecting) {
 			return nil

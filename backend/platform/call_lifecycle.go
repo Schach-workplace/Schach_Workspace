@@ -667,23 +667,8 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		}
 	}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.can(roomCall) {
-			return denied()
-		}
-		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
-			return missing()
-		}
-		if call.State != "active" || callPhaseTerminal(callPhase(call)) {
-			return callEnded()
-		}
-		if _, e := callDevice(tx, a, input.DeviceID); e != nil {
+		if e := participantReportFence(tx, a, &call, &participant, input.DeviceID, input.ReservationID, true); e != nil {
 			return e
-		}
-		if e := lockCommunicationRow(tx, "UPDATE").First(&participant, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e != nil {
-			return staleReservation()
-		}
-		if participant.DeviceID != input.DeviceID || participant.ReservationID != input.ReservationID || participant.ReservationEpoch != a.Epoch {
-			return staleReservation()
 		}
 		if input.Seq <= participant.ReportSeq {
 			duplicate = true
@@ -720,6 +705,39 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		return e
 	}
 	return respond(w, 200, map[string]any{"call": call, "participant": participantView(participant, true), "duplicate": duplicate, "ignored": ignored, "throttled": throttled})
+}
+
+// participantReportFence is the participant report fence (T028), shared by
+// the locked report path and the unlocked stats throttle pre-check (T029):
+// room call permission, an active call, the session's active device, and
+// the reporting person's current reservation on that device in the current
+// room epoch. It loads call and p; with lock, both rows FOR UPDATE.
+func participantReportFence(tx *gorm.DB, a *conversationScope, call *CommunicationCall, p *CommunicationCallParticipant, deviceID, reservationID string, lock bool) error {
+	read := func() *gorm.DB {
+		if lock {
+			return lockCommunicationRow(tx, "UPDATE")
+		}
+		return tx
+	}
+	if !a.can(roomCall) {
+		return denied()
+	}
+	if e := read().First(call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
+		return missing()
+	}
+	if call.State != "active" || callPhaseTerminal(callPhase(*call)) {
+		return callEnded()
+	}
+	if _, e := callDevice(tx, a, deviceID); e != nil {
+		return e
+	}
+	if e := read().First(p, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e != nil {
+		return staleReservation()
+	}
+	if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
+		return staleReservation()
+	}
+	return nil
 }
 
 func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event, reason string, now time.Time) (bool, error) {

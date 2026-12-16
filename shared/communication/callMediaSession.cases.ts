@@ -177,7 +177,7 @@ export function registerCallMediaSessionCases(
     expect(t.last()).toMatchObject({ connected: true, remoteMedia: false, failure: "" });
     await t.session.tick();
     expect(t.sent.map((b) => b.event)).toEqual([]);
-    // Decode polls back off: 1 s, then 2 s, then every 4 s.
+    // Decode is polled every second early on: "decoded by t", 1 s resolution.
     t.advance(1000);
     t.stats.audioSamples = 4800;
     await t.session.tick();
@@ -190,9 +190,6 @@ export function registerCallMediaSessionCases(
     t.stats.framesDecoded = 3;
     t.stats.bytesIn = 1000;
     await t.session.tick();
-    expect(t.polls.video).toBe(videoPolls);
-    t.advance(1000);
-    await t.session.tick();
     await t.flush();
     expect(t.sent.map((b) => b.event)).toEqual(["first_audio_decoded", "first_video_decoded"]);
     // Audio was already decoded: only the video track was polled.
@@ -204,7 +201,7 @@ export function registerCallMediaSessionCases(
     expect(t.sent.map((b) => b.event)).toEqual(["first_audio_decoded", "first_video_decoded", "stats"]);
     expect(t.polls.audio).toBe(audioPolls + 1);
     const join = t.sent[2].stats;
-    expect(join).toMatchObject({ kind: "join", candidateType: "srflx", protocol: "udp", rttMs: 50, signalingMs: 300, mediaActiveMs: 500, firstAudioMs: 1500, firstVideoMs: 3500 });
+    expect(join).toMatchObject({ kind: "join", candidateType: "srflx", protocol: "udp", rttMs: 50, signalingMs: 300, mediaActiveMs: 500, firstAudioMs: 1500, firstVideoMs: 2500 });
     expect(JSON.stringify(join)).not.toContain("198.51.100");
     // Nothing more until the interval; then an interval sample with bitrate.
     await t.session.tick();
@@ -220,16 +217,44 @@ export function registerCallMediaSessionCases(
     expect(t.room.count()).toBe(0);
   });
 
-  it("backs off decode polling while nothing is decoded", async () => {
+  it("polls decode every second for the first 15 s, then backs off", async () => {
     const t = setup("video");
     t.room.emit(CALL_ROOM_EVENTS.Connected);
-    for (let i = 0; i <= 10; i++) {
+    const polledAt: number[] = [];
+    for (let s = 0; s <= 30; s++) {
+      const before = t.polls.video;
       await t.session.tick();
+      await t.flush();
+      if (t.polls.video > before) polledAt.push(s);
       t.advance(1000);
     }
-    // Polled at 0, 1, 3 and 7 s instead of every second.
-    expect(t.polls.video).toBe(4);
+    // Every second up to 14 s, then 2 s and 4 s gaps; 20 s is the join sample.
+    expect(polledAt).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 21, 25, 29]);
     t.session.stop();
+  });
+
+  it("reports a frame decoded at 3.1 s as decoded by 4 s (L029-COMPAT, E014)", async () => {
+    const t = setup("video");
+    t.room.emit(CALL_ROOM_EVENTS.SignalConnected);
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    for (let s = 0; s <= 6; s++) {
+      if (s === 4) {
+        // Decoded at 3.1 s, between the 3 s and 4 s polls.
+        t.stats.audioSamples = 4800;
+        t.stats.framesDecoded = 2;
+      }
+      await t.session.tick();
+      await t.flush();
+      t.advance(1000);
+    }
+    expect(t.sent.map((b) => b.event).slice(0, 2)).toEqual(["first_audio_decoded", "first_video_decoded"]);
+    const join = t.sent.find((b) => b.event === "stats").stats;
+    expect(join).toMatchObject({ firstAudioMs: 4000, firstVideoMs: 4000 });
+    // Once both kinds are decoded no decode-only poll runs.
+    const polls = t.polls.video;
+    t.advance(10_000);
+    await t.session.tick();
+    expect(t.polls.video).toBe(polls);
   });
 
   it("picks up a room that is already connected when it mounts again", async () => {

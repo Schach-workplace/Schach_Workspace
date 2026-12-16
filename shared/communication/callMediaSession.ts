@@ -103,7 +103,13 @@ const DECODE_WATCH_MS = 120_000;
 const JOIN_SAMPLE_AFTER_MS = 20_000;
 /** A camera that could not start is tried once more after this wait. */
 export const CALL_CAMERA_RETRY_MS = 2_000;
-/** Decode polls back off from CALL_DECODE_POLL_MS, doubling up to this. */
+/**
+ * Decode is polled every CALL_DECODE_POLL_MS for this long after the media
+ * transport connects, so first-frame times read "decoded by t" with 1 s
+ * resolution where joins are measured (L029-COMPAT: within 5 s; E014).
+ */
+export const CALL_DECODE_STEADY_MS = 15_000;
+/** After the steady window, decode polls back off, doubling up to this. */
 export const CALL_DECODE_POLL_MAX_MS = 4_000;
 
 function each<T>(map: Map<string, T> | undefined): T[] {
@@ -309,11 +315,15 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     const decodeDue = watching && now() >= decodePollAt;
     if (!decodeDue && !joinDue && !intervalDue) return;
     // A decode-only poll reads just the remote tracks not decoded yet, and
-    // backs off; a stats sample reads every track.
+    // backs off after the steady window; a stats sample reads every track.
     const full = joinDue || intervalDue;
     if (decodeDue) {
-      decodePollAt = now() + decodeDelay;
-      decodeDelay = Math.min(decodeDelay * 2, CALL_DECODE_POLL_MAX_MS);
+      if (sinceConnected < CALL_DECODE_STEADY_MS) {
+        decodePollAt = now() + CALL_DECODE_POLL_MS;
+      } else {
+        decodeDelay = Math.min(decodeDelay * 2, CALL_DECODE_POLL_MAX_MS);
+        decodePollAt = now() + decodeDelay;
+      }
     }
     sampling = true;
     try {
