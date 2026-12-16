@@ -303,7 +303,7 @@ func TestReadinessProbesRunOnceConcurrentlyForConcurrentCallers(t *testing.T) {
 		go func() {
 			defer group.Done()
 			parts, _, e := s.readinessComponents(context.Background())
-			if e != nil || len(parts) != 6 {
+			if e != nil || len(parts) != 7 {
 				t.Errorf("readiness = %v, %v", parts, e)
 			}
 		}()

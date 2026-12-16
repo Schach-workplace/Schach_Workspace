@@ -84,6 +84,11 @@ func ConfigureCommunication(options *Options) error {
 		return e
 	}
 	options.PushSender = push
+	web, e := webPushFromEnvironment()
+	if e != nil {
+		return e
+	}
+	options.WebPush = web
 	return nil
 }
 

@@ -54,12 +54,17 @@ type Options struct {
 	OfflineStorage                   string // T024: "device" (default) or "memory"; see offlineStoragePolicy
 	MFAEncryptionKey                 []byte
 	PushSender                       PushSender
-	LiveKitURL                       string
-	LiveKitAPIKey                    string
-	LiveKitAPISecret                 string
-	CallEmptyGrace                   time.Duration
-	MediaStore                       MediaStore
-	MediaScanner                     MediaScanner
+
+	// WebPush delivers browser Web Push (T026.02); nil when VAPID keys are
+	// not configured.
+	WebPush *WebPushProvider
+
+	LiveKitURL       string
+	LiveKitAPIKey    string
+	LiveKitAPISecret string
+	CallEmptyGrace   time.Duration
+	MediaStore       MediaStore
+	MediaScanner     MediaScanner
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
@@ -167,6 +172,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T025: opt-in last seen (migration 74).
 	if err := db.AutoMigrate(&CommunicationPresenceSetting{}); err != nil {
+		return err
+	}
+	// T026: notification rules, DND and push delivery states (migration 77).
+	if err := db.AutoMigrate(&CommunicationNotificationRule{}, &CommunicationNotificationSetting{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

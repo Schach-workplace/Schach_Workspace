@@ -1,0 +1,423 @@
+package platform
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+)
+
+// T026.01: the notification policy. One table decides, for every reason a
+// room event concerns a recipient and every room level, whether it may
+// interrupt them (push), counts toward their badge, and appears in the
+// notification center. Push, badge, center and the deep link all evaluate the
+// same table after the T013 room authority has admitted the recipient; the
+// policy only ever narrows what that authority allows.
+//
+// The table is reproduced in docs/connect-2.0/evidence/T026_NOTIFICATIONS.md.
+
+// Room notification levels (communication_notification_rules.level).
+const (
+	notifyAll      = "all"
+	notifyMentions = "mentions"
+	notifyMute     = "mute"
+)
+
+var notifyLevelRank = map[string]int{notifyAll: 0, notifyMentions: 1, notifyMute: 2}
+
+// Notification reasons: why one event concerns one recipient. A message
+// takes the first reason that applies, in this order.
+const (
+	reasonMention    = "mention"      // the message names the recipient
+	reasonMentionAll = "mention_all"  // the message mentions everyone in the room
+	reasonThread     = "thread_reply" // a reply in a thread the recipient follows
+	reasonDirect     = "direct"       // any other message in a direct conversation
+	reasonMessage    = "message"      // any other message
+	reasonCall       = "call"         // an incoming call invitation
+	reasonActivity   = "activity"     // any other room event (reaction, pin, record...)
+)
+
+type notifyDecision struct{ Push, Badge, Center bool }
+
+var (
+	notifyEverything = notifyDecision{Push: true, Badge: true, Center: true}
+	notifyNothing    = notifyDecision{}
+)
+
+// notificationPolicy[reason][rank(level)]. A muted room still reaches a
+// recipient who is named personally; everything else in it stays silent.
+var notificationPolicy = map[string][3]notifyDecision{
+	//                all                                    mentions                               mute
+	reasonMention:    {notifyEverything, notifyEverything, notifyEverything},
+	reasonMentionAll: {notifyEverything, notifyEverything, notifyNothing},
+	reasonThread:     {notifyEverything, notifyEverything, notifyNothing},
+	reasonDirect:     {notifyEverything, notifyNothing, notifyNothing},
+	reasonMessage:    {{Push: true, Badge: true}, notifyNothing, notifyNothing},
+	reasonCall:       {{Push: true, Center: true}, {Push: true, Center: true}, notifyNothing},
+	reasonActivity:   {{Push: true}, notifyNothing, notifyNothing},
+}
+
+// decideNotification fails closed: an unknown level or reason notifies nothing.
+func decideNotification(level, reason string) notifyDecision {
+	rank, known := notifyLevelRank[level]
+	row, listed := notificationPolicy[reason]
+	if !known || !listed {
+		return notifyNothing
+	}
+	return row[rank]
+}
+
+// stricterNotifyLevel combines a room level with a device level.
+func stricterNotifyLevel(a, b string) string {
+	ra, okA := notifyLevelRank[a]
+	rb, okB := notifyLevelRank[b]
+	if !okA || !okB {
+		return notifyMute
+	}
+	if rb > ra {
+		return b
+	}
+	return a
+}
+
+// defaultNotifyLevel: a room member hears everything; a company member who can
+// read a public room without having joined it hears only what concerns them.
+func defaultNotifyLevel(member bool) string {
+	if member {
+		return notifyAll
+	}
+	return notifyMentions
+}
+
+// classifyMessage names why message m concerns userID. followed reports
+// whether userID follows the thread m replies in (followedThreads).
+func classifyMessage(m Message, userID string, direct, followed bool) string {
+	switch {
+	case in(userID, m.MentionIDs...):
+		return reasonMention
+	case m.MentionAll:
+		return reasonMentionAll
+	case m.ReplyToID != "" && followed:
+		return reasonThread
+	case direct:
+		return reasonDirect
+	}
+	return reasonMessage
+}
+
+// CommunicationNotificationRule is one user's level for one room. No row means
+// defaultNotifyLevel. It never grants access.
+type CommunicationNotificationRule struct {
+	CompanyID      string `gorm:"primaryKey;size:80"`
+	UserID         string `gorm:"primaryKey;size:80"`
+	ConversationID string `gorm:"primaryKey;size:80"`
+	Level          string `gorm:"size:20;not null"`
+	UpdatedAt      string `gorm:"not null"`
+}
+
+func (CommunicationNotificationRule) TableName() string { return "communication_notification_rules" }
+
+// CommunicationNotificationSetting holds a user's do-not-disturb choice in a
+// company. It is the single DND state: clients project it into the T025
+// presence "dnd" flag (so peers see the dnd status) and the push worker reads
+// it here, so DND holds even when no device of the user is connected.
+type CommunicationNotificationSetting struct {
+	CompanyID string `gorm:"primaryKey;size:80"`
+	UserID    string `gorm:"primaryKey;size:80"`
+	DND       bool   `gorm:"column:dnd;not null;default:false"`
+	DNDUntil  string `gorm:"column:dnd_until;not null;default:''"`
+	UpdatedAt string `gorm:"not null"`
+}
+
+func (CommunicationNotificationSetting) TableName() string {
+	return "communication_notification_settings"
+}
+
+// dndActive is true while DND is on and its end (if any) is in the future. An
+// unreadable end keeps DND on: the safe failure is silence, not interruption.
+func (s CommunicationNotificationSetting) dndActive(now time.Time) bool {
+	if !s.DND {
+		return false
+	}
+	if s.DNDUntil == "" {
+		return true
+	}
+	until, e := time.Parse(time.RFC3339Nano, s.DNDUntil)
+	return e != nil || now.Before(until)
+}
+
+func loadNotificationSetting(tx *gorm.DB, companyID, userID string) (CommunicationNotificationSetting, error) {
+	var setting CommunicationNotificationSetting
+	e := tx.Where("company_id=? AND user_id=?", companyID, userID).Limit(1).Find(&setting).Error
+	return setting, e
+}
+
+// notificationLevels returns the level of each room for userID. rooms maps a
+// conversation ID to whether userID is an active member of it.
+func notificationLevels(tx *gorm.DB, companyID, userID string, rooms map[string]bool) (map[string]string, error) {
+	out := map[string]string{}
+	if len(rooms) == 0 {
+		return out, nil
+	}
+	ids := make([]string, 0, len(rooms))
+	for id, member := range rooms {
+		ids = append(ids, id)
+		out[id] = defaultNotifyLevel(member)
+	}
+	var rules []CommunicationNotificationRule
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		var part []CommunicationNotificationRule
+		if e := tx.Where("company_id=? AND user_id=? AND conversation_id IN ?", companyID, userID, chunk).Find(&part).Error; e != nil {
+			return nil, e
+		}
+		rules = append(rules, part...)
+	}
+	for _, rule := range rules {
+		if _, ok := notifyLevelRank[rule.Level]; ok {
+			out[rule.ConversationID] = rule.Level
+		} else {
+			out[rule.ConversationID] = notifyMute
+		}
+	}
+	return out, nil
+}
+
+func likeEscape(v string) string {
+	return strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(v)
+}
+
+// followedThreads is the single server-side "followed thread" predicate. A
+// user follows a thread when they wrote its root, replied in it, or were
+// mentioned by name in its root or one of its replies (removed messages do not
+// count). T022 extends this function with explicit follow and unfollow; push,
+// badge and the notification center all ask it, so they stay consistent.
+func followedThreads(tx *gorm.DB, companyID, conversationID, userID string, roots []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	if len(roots) == 0 {
+		return out, nil
+	}
+	var rows []Message
+	pattern := `%"` + likeEscape(userID) + `"%`
+	if e := tx.Select("id", "reply_to_id", "sender_id", "mention_ids").
+		Where("company_id=? AND conversation_id=? AND removed=? AND (id IN ? OR reply_to_id IN ?)", companyID, conversationID, false, roots, roots).
+		Where(`(sender_id=? OR CAST(mention_ids AS TEXT) LIKE ? ESCAPE '\')`, userID, pattern).
+		Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	for _, m := range rows {
+		if m.SenderID != userID && !in(userID, m.MentionIDs...) {
+			continue // the LIKE prefilter matched something else
+		}
+		if in(m.ID, roots...) {
+			out[m.ID] = true
+		} else {
+			out[m.ReplyToID] = true
+		}
+	}
+	return out, nil
+}
+
+// notifySummary is the recipient's badge: unread messages the policy counts.
+type notifySummary struct {
+	Badge    int  `json:"badge"`
+	Mentions int  `json:"mentions"`
+	Capped   bool `json:"capped,omitempty"`
+}
+
+// notificationBadgeScan bounds the unread messages one badge read examines.
+const notificationBadgeScan = 2000
+
+type unreadForBadge struct {
+	ID             string
+	ConversationID string
+	SenderID       string
+	ReplyToID      string
+	MentionIDs     []string `gorm:"serializer:json"`
+	MentionAll     bool
+	Kind           string
+}
+
+// notificationBadge counts, for userID in companyID, the unread messages
+// (after the room's read position, inside the history window, not their own
+// and not removed) in rooms they are an active member of, that the policy
+// counts toward the badge. The caller must already have authorized userID as
+// an active company member.
+func notificationBadge(tx *gorm.DB, companyID, userID string) (notifySummary, error) {
+	var out notifySummary
+	var rows []unreadForBadge
+	if e := tx.Table("messages m").
+		Select("m.id, m.conversation_id, m.sender_id, m.reply_to_id, m.mention_ids, m.mention_all, c.kind").
+		Joins("JOIN conversation_members cm ON cm.company_id=m.company_id AND cm.conversation_id=m.conversation_id AND cm.user_id=? AND cm.active=?", userID, true).
+		Joins("JOIN conversations c ON c.company_id=m.company_id AND c.id=m.conversation_id").
+		Where("m.company_id=? AND m.removed=? AND m.sender_id<>? AND m.sequence>cm.read_sequence AND m.sequence>=cm.history_from_sequence", companyID, false, userID).
+		Order("m.created_at DESC, m.id").Limit(notificationBadgeScan + 1).Scan(&rows).Error; e != nil {
+		return out, e
+	}
+	if len(rows) > notificationBadgeScan {
+		rows, out.Capped = rows[:notificationBadgeScan], true
+	}
+	rooms := map[string]bool{}
+	roots := map[string][]string{}
+	for _, row := range rows {
+		rooms[row.ConversationID] = true
+		if row.ReplyToID != "" && !row.MentionAll && !in(userID, row.MentionIDs...) {
+			roots[row.ConversationID] = append(roots[row.ConversationID], row.ReplyToID)
+		}
+	}
+	levels, e := notificationLevels(tx, companyID, userID, rooms)
+	if e != nil {
+		return out, e
+	}
+	followed := map[string]map[string]bool{}
+	for room, ids := range roots {
+		if followed[room], e = followedThreads(tx, companyID, room, userID, ids); e != nil {
+			return out, e
+		}
+	}
+	for _, row := range rows {
+		m := Message{ID: row.ID, SenderID: row.SenderID, ReplyToID: row.ReplyToID, MentionIDs: row.MentionIDs, MentionAll: row.MentionAll}
+		reason := classifyMessage(m, userID, row.Kind == "dm", followed[row.ConversationID][row.ReplyToID])
+		if decideNotification(levels[row.ConversationID], reason).Badge {
+			out.Badge++
+			if reason == reasonMention || reason == reasonMentionAll {
+				out.Mentions++
+			}
+		}
+	}
+	return out, nil
+}
+
+type dndView struct {
+	Enabled bool   `json:"enabled"`
+	Until   string `json:"until,omitempty"`
+	Active  bool   `json:"active"`
+}
+
+func viewDND(s CommunicationNotificationSetting, now time.Time) dndView {
+	return dndView{Enabled: s.DND, Until: s.DNDUntil, Active: s.dndActive(now)}
+}
+
+// notificationSettings: GET the caller's DND state and room levels in a
+// company. Rules for rooms the caller can no longer read are not listed.
+func (s *Server) notificationSettings(w http.ResponseWriter, r *http.Request) error {
+	type room struct {
+		ConversationID string `json:"conversationId"`
+		Level          string `json:"level"`
+	}
+	rooms := []room{}
+	var setting CommunicationNotificationSetting
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		var e error
+		if setting, e = loadNotificationSetting(tx, a.CompanyID, a.UserID); e != nil {
+			return e
+		}
+		return tx.Table("communication_notification_rules nr").Select("nr.conversation_id, nr.level").
+			Joins("JOIN conversations c ON c.company_id=nr.company_id AND c.id=nr.conversation_id").
+			Joins("LEFT JOIN conversation_members cm ON cm.company_id=nr.company_id AND cm.conversation_id=nr.conversation_id AND cm.user_id=nr.user_id").
+			Where("nr.company_id=? AND nr.user_id=? AND (cm.active=? OR c.public=?)", a.CompanyID, a.UserID, true, true).
+			Order("nr.conversation_id").Limit(1000).Scan(&rooms).Error
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"dnd": viewDND(setting, time.Now().UTC()), "rooms": rooms})
+}
+
+// maxDNDDuration bounds a timed DND.
+const maxDNDDuration = 366 * 24 * time.Hour
+
+// setNotificationDND: PUT {enabled, until?}. until is an RFC 3339 time in the
+// future (at most a year ahead); without it DND stays on until turned off.
+func (s *Server) setNotificationDND(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Enabled bool   `json:"enabled"`
+		Until   string `json:"until"`
+	}
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	now := time.Now().UTC()
+	until := ""
+	if input.Enabled && input.Until != "" {
+		t, e := time.Parse(time.RFC3339, input.Until)
+		if e != nil || !t.After(now) || t.Sub(now) > maxDNDDuration {
+			return invalid("Choose a do-not-disturb end time within the next year.")
+		}
+		until = t.UTC().Format(time.RFC3339)
+	} else if input.Until != "" {
+		return invalid("A do-not-disturb end time needs do-not-disturb turned on.")
+	}
+	setting := CommunicationNotificationSetting{DND: input.Enabled, DNDUntil: until, UpdatedAt: nowString()}
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		setting.CompanyID, setting.UserID = a.CompanyID, a.UserID
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "company_id"}, {Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"dnd", "dnd_until", "updated_at"}),
+		}).Create(&setting).Error
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"dnd": viewDND(setting, now)})
+}
+
+// roomNotificationLevel: GET the caller's level for one room (uniform 404
+// when the caller cannot read the room).
+func (s *Server) roomNotificationLevel(w http.ResponseWriter, r *http.Request) error {
+	var level, fallback string
+	explicit := false
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		fallback = defaultNotifyLevel(a.Epoch != 0)
+		levels, e := notificationLevels(tx, a.CompanyID, a.UserID, map[string]bool{a.Conversation.ID: a.Epoch != 0})
+		if e != nil {
+			return e
+		}
+		level = levels[a.Conversation.ID]
+		var n int64
+		if e := tx.Model(&CommunicationNotificationRule{}).Where("company_id=? AND user_id=? AND conversation_id=?", a.CompanyID, a.UserID, a.Conversation.ID).Count(&n).Error; e != nil {
+			return e
+		}
+		explicit = n > 0
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"level": level, "default": fallback, "explicit": explicit})
+}
+
+// setRoomNotificationLevel: PUT {level: all|mentions|mute|default}. "default"
+// removes the rule. The room is share-locked like a receipt (T017): it never
+// changes the room and must not queue behind its writers for long.
+func (s *Server) setRoomNotificationLevel(w http.ResponseWriter, r *http.Request) error {
+	var input struct {
+		Level string `json:"level"`
+	}
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	if _, ok := notifyLevelRank[input.Level]; !ok && input.Level != "default" {
+		return invalid("Choose all messages, mentions only, mute or the default.")
+	}
+	var level, fallback string
+	e := s.communicationTransactionLocked(r, nil, false, "SHARE", func(tx *gorm.DB, a *conversationScope) error {
+		fallback = defaultNotifyLevel(a.Epoch != 0)
+		where := tx.Where("company_id=? AND user_id=? AND conversation_id=?", a.CompanyID, a.UserID, a.Conversation.ID)
+		if input.Level == "default" {
+			level = fallback
+			return where.Delete(&CommunicationNotificationRule{}).Error
+		}
+		level = input.Level
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "company_id"}, {Name: "user_id"}, {Name: "conversation_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"level", "updated_at"}),
+		}).Create(&CommunicationNotificationRule{CompanyID: a.CompanyID, UserID: a.UserID, ConversationID: a.Conversation.ID, Level: level, UpdatedAt: nowString()}).Error
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"level": level, "default": fallback, "explicit": input.Level != "default"})
+}
