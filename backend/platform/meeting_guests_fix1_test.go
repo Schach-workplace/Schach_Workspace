@@ -120,11 +120,14 @@ func TestMeetingGuestCallStatesComeFromTheSeam(t *testing.T) {
 	gC, _, callID, claims := f.admittedWithGrant("Seam")
 	saved := guestCallStates
 	t.Cleanup(func() { guestCallStates = saved })
-	f.s.db.Model(&CommunicationCall{}).Where("id=?", callID).Update("state", "connecting")
+	// "missed" is a real call state (PostgreSQL checks it) a guest may not use.
+	if e := f.s.db.Model(&CommunicationCall{}).Where("id=?", callID).Update("state", "missed").Error; e != nil {
+		t.Fatal(e)
+	}
 	if e := f.s.authorizeMeetingGuestGrant(t.Context(), claims, callID, false); e == nil {
 		t.Fatalf("a state outside the seam authorized")
 	}
-	guestCallStates = []string{"active", "connecting"}
+	guestCallStates = []string{"active", "missed"}
 	if e := f.s.authorizeMeetingGuestGrant(t.Context(), claims, callID, false); e != nil {
 		t.Fatalf("a state the seam allows was refused: %v", e)
 	}
@@ -363,5 +366,49 @@ func TestMeetingGuestAloneInCallIsEvicted(t *testing.T) {
 	f.lk.occupied.Store(true)
 	if st, _, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, gC); st != 200 {
 		t.Fatalf("rejoin with a member back: %d", st)
+	}
+}
+
+// On PostgreSQL (the production schema comes from migration 84), the GORM
+// models add nothing: same index, unique and CHECK names, no extra columns.
+func TestMeetingGuestModelsMatchMigration84(t *testing.T) {
+	db := testDatabase(t)
+	if db.Dialector.Name() != "postgres" {
+		t.Skip("PostgreSQL only (TEST_DATABASE_URL)")
+	}
+	shape := func() string {
+		var rows []string
+		if e := db.Raw(`SELECT tablename || ':' || indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename LIKE 'connect_meeting_guest%'
+			UNION ALL SELECT conrelid::regclass::text || ':' || conname FROM pg_constraint WHERE connamespace = current_schema()::regnamespace AND conrelid::regclass::text LIKE 'connect_meeting_guest%'
+			UNION ALL SELECT table_name || ':' || column_name || ':' || data_type FROM information_schema.columns WHERE table_schema = current_schema() AND table_name LIKE 'connect_meeting_guest%'
+			ORDER BY 1`).Scan(&rows).Error; e != nil {
+			t.Fatal(e)
+		}
+		return strings.Join(rows, "\n")
+	}
+	before := shape()
+	if e := migrateMeetingGuests(db); e != nil {
+		t.Fatal(e)
+	}
+	after := shape()
+	if !strings.Contains(before, "connect_meeting_guest_links_use_count_check") || !strings.Contains(before, "connect_meeting_guests_session_hash_key") {
+		t.Fatalf("migration 84 shape:\n%s", before)
+	}
+	if after != before {
+		had := map[string]bool{}
+		for _, line := range strings.Split(before, "\n") {
+			had[line] = true
+		}
+		var changed []string
+		for _, line := range strings.Split(after, "\n") {
+			if !had[line] {
+				changed = append(changed, "+ "+line)
+			}
+			delete(had, line)
+		}
+		for line := range had {
+			changed = append(changed, "- "+line)
+		}
+		t.Fatalf("models differ from migration 84:\n%s", strings.Join(changed, "\n"))
 	}
 }

@@ -19,14 +19,16 @@
 -- communication_call_grants, so no member grant path can ever accept one).
 --
 -- Constraint and index names are spelled out so the GORM models (SQLite
--- tests, -migrate) declare exactly the same CHECKs, uniques and indexes.
+-- tests, -migrate) declare exactly the same CHECKs and indexes; the token
+-- and session hashes are unique INDEXES (not UNIQUE constraints), which is
+-- what a GORM uniqueIndex is, so -migrate never tries to change them.
 CREATE TABLE connect_meeting_guest_links (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,
  meeting_id varchar(80) NOT NULL,
  occurrence_id varchar(80) NOT NULL REFERENCES connect_meeting_occurrences(id),
  conversation_id varchar(80) NOT NULL,
- token_hash varchar(64) NOT NULL CONSTRAINT connect_meeting_guest_links_token_hash_key UNIQUE,
+ token_hash varchar(64) NOT NULL,
  created_by varchar(80) NOT NULL,
  label varchar(80) NOT NULL DEFAULT '',
  max_uses integer NOT NULL CONSTRAINT connect_meeting_guest_links_max_uses_check CHECK (max_uses BETWEEN 1 AND 50),
@@ -38,6 +40,7 @@ CREATE TABLE connect_meeting_guest_links (
  FOREIGN KEY (company_id,meeting_id) REFERENCES connect_meetings(company_id,id),
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id)
 );
+CREATE UNIQUE INDEX connect_meeting_guest_links_token_hash_key ON connect_meeting_guest_links(token_hash);
 CREATE INDEX connect_meeting_guest_links_occurrence ON connect_meeting_guest_links(company_id,occurrence_id);
 CREATE TABLE connect_meeting_guests (
  id varchar(80) PRIMARY KEY,
@@ -47,7 +50,7 @@ CREATE TABLE connect_meeting_guests (
  conversation_id varchar(80) NOT NULL,
  link_id varchar(80) NOT NULL REFERENCES connect_meeting_guest_links(id),
  display_name varchar(60) NOT NULL,
- session_hash varchar(64) NOT NULL CONSTRAINT connect_meeting_guests_session_hash_key UNIQUE,
+ session_hash varchar(64) NOT NULL,
  state varchar(16) NOT NULL CONSTRAINT connect_meeting_guests_state_check CHECK (state IN ('waiting','admitted','removed','left')),
  version bigint NOT NULL,
  end_reason varchar(32) NOT NULL DEFAULT '',
@@ -59,6 +62,7 @@ CREATE TABLE connect_meeting_guests (
  FOREIGN KEY (company_id,meeting_id) REFERENCES connect_meetings(company_id,id),
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id)
 );
+CREATE UNIQUE INDEX connect_meeting_guests_session_hash_key ON connect_meeting_guests(session_hash);
 CREATE INDEX connect_meeting_guests_occurrence ON connect_meeting_guests(company_id,occurrence_id);
 CREATE INDEX connect_meeting_guests_link ON connect_meeting_guests(link_id);
 CREATE TABLE connect_meeting_guest_grants (

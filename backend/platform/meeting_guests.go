@@ -98,8 +98,8 @@ type ConnectMeetingGuestLink struct {
 	TokenHash      string     `gorm:"size:64;not null;uniqueIndex:connect_meeting_guest_links_token_hash_key"`
 	CreatedBy      string     `gorm:"size:80;not null"`
 	Label          string     `gorm:"size:80;not null;default:''"`
-	MaxUses        int        `gorm:"not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
-	UseCount       int        `gorm:"not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
+	MaxUses        int        `gorm:"type:integer;not null;check:connect_meeting_guest_links_max_uses_check,max_uses BETWEEN 1 AND 50"`
+	UseCount       int        `gorm:"type:integer;not null;default:0;check:connect_meeting_guest_links_use_count_check,use_count >= 0 AND use_count <= max_uses"`
 	ExpiresAt      time.Time  `gorm:"not null"`
 	RevokedAt      *time.Time `gorm:""`
 	RevokedBy      string     `gorm:"size:80;not null;default:''"`
