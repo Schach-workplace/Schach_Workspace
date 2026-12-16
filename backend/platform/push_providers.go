@@ -111,6 +111,8 @@ func nativePushTitle(hint PushHint) string {
 		return "New chat message"
 	case "message_mention":
 		return "Mentioned in chat"
+	case "thread_reply":
+		return "New reply in a thread you follow"
 	case "call_missed":
 		return "Missed Workspace call"
 	case "incoming_audio_call":
@@ -160,7 +162,7 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 	channel := "schach-updates"
 	if hint.CallID != "" {
 		if time.Now().After(hint.callExpires) {
-			return nil
+			return ErrPushExpired
 		}
 		expiration = hint.callExpires
 		channel = "schach-incoming-calls"
@@ -177,7 +179,11 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 		}
 		bearer = token.AccessToken
 		target = "https://fcm.googleapis.com/v1/projects/" + p.FCMProject + "/messages:send"
-		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": map[string]string{"channel_id": channel}}
+		notification := map[string]any{"channel_id": channel}
+		if hint.Badge != nil {
+			notification["notification_count"] = *hint.Badge
+		}
+		android := map[string]any{"collapse_key": collapse, "ttl": "60s", "notification": notification}
 		if hint.CallID != "" {
 			android["priority"] = "HIGH"
 			android["ttl"] = fmt.Sprintf("%ds", max(0, int(time.Until(expiration).Seconds())))
@@ -207,7 +213,12 @@ func (p *NativePushProviders) Send(ctx context.Context, device CommunicationDevi
 			host = "https://api.sandbox.push.apple.com"
 		}
 		target = host + "/3/device/" + device.PushToken
+		// T026.03: the app icon badge is a count only; 0 clears it. Without a
+		// known count (attention hints) the icon is left unchanged.
 		aps := map[string]any{"alert": alert}
+		if hint.Badge != nil {
+			aps["badge"] = *hint.Badge
+		}
 		if hint.CallID != "" {
 			aps["sound"] = "default"
 		}

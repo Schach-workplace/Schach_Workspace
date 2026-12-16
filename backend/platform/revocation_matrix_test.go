@@ -465,6 +465,11 @@ func matrixMessagesContain(b map[string]any, id string) bool {
 	return false
 }
 
+// matrixSearchHits reports whether a T023 search page lists the message.
+func matrixSearchHits(b map[string]any, id string) bool {
+	return matrixMessagesContain(map[string]any{"messages": b["results"]}, id)
+}
+
 type matrixSurface struct {
 	name  string
 	probe func(f *matrixFixture) string
@@ -511,6 +516,18 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return verdict(delivered)
 	}},
+	// T026: opening a notification for the secret message. The deep link
+	// re-authorizes the room, the history window and the inbox row's company
+	// access and room epochs, so it is allowed only while the notification
+	// is still addressed to the actor's current access.
+	{"notify_open", func(f *matrixFixture) string {
+		var event CommunicationEvent
+		if e := f.s.db.Where("company_id=? AND message_id=? AND kind=?", f.cid, f.secretID, "message_created").First(&event).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/communication/notifications/"+event.ID+"/target", nil, f.actorC)
+		return verdict(st == 200 && b["messageId"] == f.secretID)
+	}},
 	{"call_grant", func(f *matrixFixture) string {
 		started := time.Now()
 		if e := f.s.authorizeCallGrant(f.t.Context(), f.claims, f.cid, f.call, false); e == nil {
@@ -546,6 +563,36 @@ var matrixSurfaces = []matrixSurface{
 	{"search", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/communication/search?q="+url.QueryEscape(f.word), nil, f.actorC)
 		return verdict(st == 200 && matrixMessagesContain(b, f.secretID))
+	}},
+	// T023: the paginated message search, with a room filter variant that
+	// must agree (a hidden room answers 404, never results).
+	{"search_v2", func(f *matrixFixture) string {
+		base := "/api/companies/" + f.cid + "/connect/v2/search/messages?q=" + url.QueryEscape(f.word)
+		st, b, _ := req(f.t, f.s, "GET", base, nil, f.actorC)
+		found := st == 200 && matrixSearchHits(b, f.secretID)
+		st, b, _ = req(f.t, f.s, "GET", base+"&hasFile=true&room="+f.target, nil, f.actorC)
+		if filtered := st == 200 && matrixSearchHits(b, f.secretID); filtered != found {
+			f.t.Errorf("search_v2 with a room filter answered %d (found=%v), unfiltered found=%v", st, filtered, found)
+		}
+		return verdict(found)
+	}},
+	// T023: discovery of the target (a private room) by its title; a DM's
+	// stored title is always "Direct message".
+	{"room_search", func(f *matrixFixture) string {
+		title := "Private coordination"
+		if f.target == f.dm {
+			title = "Direct message"
+		}
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/connect/v2/search/rooms?q="+url.QueryEscape(title), nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["rooms"]) {
+			if raw.(map[string]any)["id"] == f.target {
+				return probeAllow
+			}
+		}
+		return probeDeny
 	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
@@ -776,11 +823,11 @@ var matrixTransitions = []matrixTransition{
 	// cursors are bound to the room policy version (T016), so any archive
 	// change makes an old cursor ask for a fresh snapshot.
 	{"archive", false, func(f *matrixFixture) { f.setArchived(true) },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	// Archiving ended the call grant in its commit; after unarchive the
 	// actor needs a new token (call_join), the old grant stays dead.
 	{"unarchive", false, func(f *matrixFixture) { f.setArchived(true); f.setArchived(false) },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"removal", false, func(f *matrixFixture) { f.setRoomMember(false) }, allowing()},
 	// Removal then re-add bumps the room epoch: the old window, cursor, grant
 	// and subscriptions end; only new content is visible.
@@ -814,7 +861,14 @@ var matrixTransitions = []matrixTransition{
 	// joining and its live call grant end in the switching commit
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
-		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+	// T026: notify_open (an old notification deep link) is denied in every
+	// T020 row below. Leaving, a ban and a rejoin all end delivery of the old
+	// notification: leave and ban end the room epoch the inbox row was
+	// written for (and a left or banned person receives nothing, T020), and a
+	// rejoin starts a new epoch, so the pre-leave row never matches again. An
+	// unban or a public unfollow keeps read access to the channel but not
+	// delivery, so the link stays closed there too.
 	// T020.01: leaving a private group ends everything, like removal.
 	{"leave", false, func(f *matrixFixture) { f.leave() }, allowing()},
 	// T020.02: leave, then accept a new invitation. The rejoin bumps the
@@ -854,6 +908,11 @@ var matrixTransitions = []matrixTransition{
 	// Rejoining a from_join channel starts a new floor (T002.01).
 	{"from_join_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave(); f.join() },
 		allowing("push", "rest_write", "call_join", "receipts")},
+	// T023 x T020: leaving a from_join channel leaves a preview-only
+	// non-member, who reads (and finds) nothing; the channel stays
+	// discoverable and joinable (publicVisibleSQL), like in the room list.
+	{"from_join_leave", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave() },
+		allowing("room_search")},
 	{"dm_none", true, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// Blocking keeps the DM readable but ends posting and calling, from
 	// either side (T002.04 addendum: a blocked DM also shows no seen-by).
@@ -862,11 +921,11 @@ var matrixTransitions = []matrixTransition{
 	{"dm_blocked_by_peer", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"dm_blocked_by_actor", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.peer, "blocked": true}, f.actorC)
-	}, allowing("v2_socket", "v1_stream", "push", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"dm_logout", true, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 	}, allowing()},
@@ -902,6 +961,15 @@ func TestRevocationMatrix(t *testing.T) {
 				for _, name := range transition.allows(role) {
 					allowed[name] = true
 				}
+				// T023 invariants instead of a column per row: the paginated
+				// search must agree with the legacy search in every row, and
+				// a private room is discoverable exactly while the actor is a
+				// current member under a valid session, which is when its
+				// own receipts are accepted. A row may also list room_search
+				// itself: a public channel stays discoverable to a non-banned
+				// non-member who reads nothing (from_join, T020).
+				allowed["search_v2"] = allowed["search"]
+				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

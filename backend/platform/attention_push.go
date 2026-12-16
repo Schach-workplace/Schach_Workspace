@@ -39,14 +39,15 @@ const attentionPushMaxAttempts = 5
 // recipient's attention working/quiet-hour, due and snooze policy allowed it.
 // Every send re-authorizes the recipient exactly as GET /attention does.
 func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, error) {
-	if s.opts.PushSender == nil {
+	providers := s.pushProviders()
+	if len(providers) == 0 {
 		return 0, nil
 	}
 	now = now.UTC()
 	var candidates []AttentionPush
 	if e := s.db.WithContext(ctx).Table("attention_items i").Distinct("i.id AS item_id", "dv.id AS device_id", "i.company_id", "i.recipient_id AS user_id").
 		Joins("JOIN attention_deliveries ad ON ad.company_id=i.company_id AND ad.item_id=i.id AND ad.recipient_id=i.recipient_id AND ad.created_at>?", now.Add(-attentionPushFreshness)).
-		Joins("JOIN communication_devices dv ON dv.user_id=i.recipient_id AND dv.active=? AND dv.push_provider<>'' AND dv.push_token<>''", true).
+		Joins("JOIN communication_devices dv ON dv.user_id=i.recipient_id AND dv.active=? AND dv.push_provider IN ? AND dv.push_token<>''", true, providers).
 		Joins("JOIN sessions ss ON ss.token_hash=dv.session_hash AND ss.user_id=dv.user_id AND ss.expires_at>?", now).
 		Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").
 		Joins("JOIN memberships pm ON pm.user_id=i.recipient_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").
@@ -141,7 +142,7 @@ func (s *Server) RunAttentionPush(ctx context.Context, now time.Time) (int, erro
 		}
 		// No transaction or lock is held across the provider call.
 		bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
-		e = s.opts.PushSender.Send(bounded, device, hint)
+		e = s.sendPush(bounded, device, hint)
 		cancel()
 		if e != nil && !errors.Is(e, ErrPushDeviceGone) && ctx.Err() != nil {
 			release(claimed[i:])
@@ -263,6 +264,16 @@ func (s *Server) authorizeAttentionPush(ctx context.Context, job AttentionPush, 
 			return e
 		}
 		if devicePref.Muted {
+			return retire()
+		}
+		// T026: do not disturb is one setting for every alert. The Inbox still
+		// lists the item; only the interruption is suppressed (retired, like a
+		// muted device, so ending DND does not replay a backlog of alerts).
+		setting, e := loadNotificationSetting(tx, job.CompanyID, job.UserID)
+		if e != nil {
+			return e
+		}
+		if setting.dndActive(now) {
 			return retire()
 		}
 		if item.SnoozedUntil != nil && item.SnoozedUntil.After(now) {

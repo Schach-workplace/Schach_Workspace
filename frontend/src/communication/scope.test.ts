@@ -9,13 +9,15 @@ vi.mock('./realtime', () => ({
 }));
 
 import * as implementation from './scope';
+import { markWebPushOwnerForTest, webPushOwnerForTest } from './notifications';
 import * as drafts from '../../../shared/communication/drafts';
 import * as attempts from '../../../shared/business/attempts';
 import * as exportKeys from '../../../shared/communication/exportSelection';
 import * as spaces from '../../../shared/communication/spaces';
+import * as search from '../../../shared/communication/search';
 import { registerScopeResetCases } from '../../../shared/communication/scopeReset.cases';
 
-registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports: exportKeys, spaces }, [
+registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports: exportKeys, spaces, search }, [
   {
     name: 'realtime',
     keepOn: ['denied'],
@@ -35,6 +37,12 @@ registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports:
       localStorage.getItem('schach.workspace.api.company') !== null ||
       localStorage.getItem('schach.workspace.demo.company') !== null,
   },
+  {
+    name: 'web_push',
+    keepOn: ['company_switch', 'denied'],
+    seed: () => markWebPushOwnerForTest('user-a'),
+    present: () => webPushOwnerForTest() !== '',
+  },
 ]);
 
 it('forgets the remembered company only on logout, and keeps unrelated device keys', () => {
@@ -45,4 +53,23 @@ it('forgets the remembered company only on logout, and keeps unrelated device ke
   implementation.resetConnectScope('logout');
   expect(localStorage.getItem('schach.workspace.api.company')).toBeNull();
   expect(localStorage.getItem('schach.web-device.user-a')).toBe('device-1');
+});
+
+it('T026: after a reload, sign-out still unsubscribes this browser; a company switch or denial does not', async () => {
+  const unsubscribe = vi.fn(async () => true);
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: {
+      getRegistration: async () => ({ pushManager: { getSubscription: async () => ({ unsubscribe }) } }),
+    },
+  });
+  // A fresh page: the subscription exists in the browser, nothing about it in memory.
+  vi.resetModules();
+  const page = await import('./scope');
+  page.resetConnectScope('company_switch');
+  page.resetConnectScope('denied');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(unsubscribe).not.toHaveBeenCalled();
+  page.resetConnectScope('logout');
+  await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
 });

@@ -394,6 +394,8 @@ func TestCrossTenantIDsAreDeniedOnEverySurface(t *testing.T) {
 				{"v1_stream", "GET", b + "/conversations/" + f.target + "/stream", nil},
 				{"seen_by", "GET", b + "/conversations/" + f.target + "/receipts", nil},
 				{"receipts_write", "POST", b + "/connect/v2/receipts", map[string]any{"deviceId": who.device, "conversationId": f.target, "applied": 1}},
+				// T023: a room filter is authorized like a room read.
+				{"search_v2_room_filter", "GET", b + "/connect/v2/search/messages?q=" + url.QueryEscape(f.word) + "&room=" + f.target, nil},
 			}
 			for _, p := range probes {
 				st, body, w := req(t, f.s, p.method, p.path, p.body, who.cookie)
@@ -413,6 +415,14 @@ func TestCrossTenantIDsAreDeniedOnEverySurface(t *testing.T) {
 				t.Errorf("search answered %d: %s", st, w.Body.String())
 			}
 			noLeak("search", w.Body.String())
+			// T023: message, room and people search under B find nothing of A.
+			for _, path := range []string{"/connect/v2/search/messages?q=" + url.QueryEscape(f.word), "/connect/v2/search/messages?q=quarterly&sender=" + f.owner, "/connect/v2/search/rooms?q=private", "/connect/v2/search/rooms", "/connect/v2/search/people?q=actor"} {
+				st, body, w = req(t, f.s, "GET", b+path, nil, who.cookie)
+				if st != 200 || matrixMessagesContain(body, f.secretID) || strings.Contains(w.Body.String(), f.target) || strings.Contains(w.Body.String(), f.actor) {
+					t.Errorf("v2 search %s answered %d: %s", path, st, w.Body.String())
+				}
+				noLeak("search_v2", w.Body.String())
+			}
 			st, _, w = req(t, f.s, "POST", b+"/connect/v2/sync/batch", map[string]any{"rooms": []map[string]any{{"id": f.target, "cursor": f.cursor}}}, who.cookie)
 			if st != 200 && st != 404 {
 				t.Errorf("replay batch answered %d", st)
@@ -445,7 +455,7 @@ func TestCrossTenantIDsAreDeniedOnEverySurface(t *testing.T) {
 	}
 	// Eve is not a member of A at all: A's paths answer 404 and A's socket
 	// refuses her.
-	for _, path := range []string{a + "/conversations", a + "/conversations/" + f.target + "/messages", a + "/communication/search?q=" + f.word} {
+	for _, path := range []string{a + "/conversations", a + "/conversations/" + f.target + "/messages", a + "/communication/search?q=" + f.word, a + "/connect/v2/search/messages?q=" + f.word, a + "/connect/v2/search/rooms", a + "/connect/v2/search/people"} {
 		if st, _, w := req(t, f.s, "GET", path, nil, f.eveC); st != 404 {
 			t.Errorf("non-member read %s answered %d: %s", path, st, w.Body.String())
 		}

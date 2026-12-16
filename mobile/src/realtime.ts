@@ -85,6 +85,7 @@ export function acquireRealtime(company: string): RealtimeLease | null {
       probe: () => probeRealtime(company, token),
     });
     entry = { connection, refs: 0, stopAppState: followAppState(connection) };
+    if (dndByCompany.get(company)) connection.setDnd(true);
     shared.set(key, entry);
   }
   const current = entry;
@@ -109,8 +110,19 @@ export function acquireRealtime(company: string): RealtimeLease | null {
   };
 }
 
+// T026: the server-held DND setting of the signed-in user per company,
+// projected into presence (T025 keeps one DND state; this only mirrors it).
+const dndByCompany = new Map<string, boolean>();
+
+export function setRealtimeDnd(company: string, dnd: boolean) {
+  if (!company) return;
+  dndByCompany.set(company, dnd);
+  shared.get(`${client.generation}:${company}`)?.connection.setDnd(dnd);
+}
+
 /** Closes every shared socket (sign-out and tests). */
 export function resetRealtime() {
+  dndByCompany.clear();
   for (const entry of shared.values()) {
     if (entry.idle) clearTimeout(entry.idle);
     entry.stopAppState();

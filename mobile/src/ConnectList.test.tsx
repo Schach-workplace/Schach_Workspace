@@ -25,8 +25,11 @@ vi.mock("./RoomMembership", () => ({
 }));
 vi.mock("./client", () => ({
   client: {
+    generation: 0,
+    endpoint: "https://server.test",
     request: (path: string, method?: string, body?: unknown) =>
       method ? ws.request(path, method, body) : ws.request(path),
+    requestSearch: (path: string) => ws.request(path),
   },
 }));
 const rt = vi.hoisted(() => ({
@@ -295,8 +298,9 @@ it("shows a pending message search until a failure can be retried for the same q
       });
     }
     return {
-      messages: [
-        { id: "m", conversationId: "chat", body: "Recovered result" },
+      rooms: [],
+      results: [
+        { id: "m", conversationId: "chat", senderId: "v", body: "Recovered result", hasFile: false },
       ],
     };
   });
@@ -326,10 +330,88 @@ it("shows a pending message search until a failure can be retried for the same q
     await press("Retry message search");
     const searches = request.mock.calls.filter(([path]) => path.includes("?q="));
     expect(searches).toEqual([
-      ["/companies/c/communication/search?q=result"],
-      ["/companies/c/communication/search?q=result"],
+      ["/companies/c/connect/v2/search/messages?q=result"],
+      ["/companies/c/connect/v2/search/messages?q=result"],
     ]);
     expect(host.textContent).toContain("Recovered result");
+  } finally {
+    ws.request = previousRequest;
+    await act(async () => root.unmount());
+  }
+});
+
+it("pages message results with highlighted snippets, finds rooms and people, and falls back on older servers", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const previousRequest = ws.request;
+  let v2 = true;
+  const request = vi.fn(async (path: string): Promise<unknown> => {
+    if (path.endsWith("/communication/attention")) return { conversations: [] };
+    if (path.includes("/connect/v2/nav")) return {};
+    if (path.includes("/connect/v2/search/") && !v2)
+      throw Object.assign(new Error("Not found"), { status: 404, code: "" });
+    if (path.includes("/search/messages") && path.includes("cursor=c1"))
+      return { rooms: [], results: [{ id: "m2", conversationId: "chat", senderId: "v", body: "second comet page", hasFile: false }] };
+    if (path.includes("/search/messages"))
+      return {
+        rooms: [],
+        nextCursor: "c1",
+        results: [{ id: "m1", conversationId: "chat", senderId: "v", body: "**Comet** <img src=x> launch", format: "connect.rich.v1", hasFile: false }],
+      };
+    if (path.includes("/search/rooms"))
+      return { rooms: [{ id: "r1", title: "Comet launch", kind: "channel", public: true, archived: false, joined: false }] };
+    if (path.includes("/search/people")) return { people: [{ id: "v", name: "Sam", title: "Lead" }] };
+    if (path.includes("/communication/search?q="))
+      return { messages: [{ id: "old", conversationId: "chat", body: "legacy comet" }] };
+    return {};
+  });
+  ws.request = request;
+  const press = async (title: string) => {
+    const action = [...host.querySelectorAll("button")].find((b) => b.textContent === title);
+    expect(action, title).toBeTruthy();
+    await act(async () => action!.click());
+  };
+  const type = async (label: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  try {
+    await act(async () => root.render(<ConnectList />));
+    await press("Search & saved messages");
+    await type("Search authorized messages", "comet");
+    await press("Search");
+    // Markup never reaches the snippet; the match is a nested text node.
+    expect(host.textContent).toContain("Comet <img src=x> launch");
+    expect(host.textContent).not.toContain("**");
+    expect(host.querySelector("img")).toBeNull();
+    expect(host.textContent).toContain("Search results · 1+");
+    await press("Load more results");
+    expect(host.textContent).toContain("second comet page");
+    expect(host.textContent).toContain("Search results · 2");
+    expect(request.mock.calls.map(([p]) => p)).toContain("/companies/c/connect/v2/search/messages?q=comet&cursor=c1");
+
+    await press("Rooms");
+    await type("Search rooms", "comet");
+    await press("Search");
+    expect(host.textContent).toContain("Public channel · Not joined");
+    await press("People");
+    await type("Search people", "sa");
+    await press("Search");
+    expect(host.textContent).toContain("Lead · Find their messages");
+
+    await press("Messages");
+    v2 = false;
+    await type("Search authorized messages", "comet");
+    await press("Search");
+    expect(host.textContent).toContain("legacy comet");
+    expect(host.textContent).toContain("This server shows the first 100 matches.");
+    await type("Search authorized messages", "comet has:file");
+    await press("Search");
+    expect(host.textContent).toContain("This server supports word search only");
   } finally {
     ws.request = previousRequest;
     await act(async () => root.unmount());

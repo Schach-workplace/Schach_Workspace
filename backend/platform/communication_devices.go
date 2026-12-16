@@ -56,8 +56,23 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Platform, "android", "ios", "web") || !clean(input.Name, 120) || (input.PushToken != nil && len(*input.PushToken) > 4096) || (input.PushProvider != nil && !in(*input.PushProvider, "", "fcm", "apns")) || (input.PushToken == nil) != (input.PushProvider == nil) {
+	if !in(input.Platform, "android", "ios", "web") || !clean(input.Name, 120) || (input.PushToken != nil && len(*input.PushToken) > 4096) || (input.PushProvider != nil && !in(*input.PushProvider, "", "fcm", "apns", "webpush")) || (input.PushToken == nil) != (input.PushProvider == nil) {
 		return invalid("Choose a device platform, name and optional native push provider.")
+	}
+	// T026.02: a browser registers its Web Push subscription. It is stored in
+	// canonical form, so the same subscription always compares equal.
+	if input.PushProvider != nil && *input.PushProvider == "webpush" && *input.PushToken != "" {
+		if input.Platform != "web" {
+			return invalid("Web Push is only for browser devices.")
+		}
+		if s.opts.WebPush == nil {
+			return &apiError{Status: 503, Code: "web_push_unavailable", Message: "Browser notifications are not set up on this server."}
+		}
+		_, canonical, e := s.opts.WebPush.parseSubscription(*input.PushToken)
+		if e != nil {
+			return invalid("This browser returned an unusable notification subscription.")
+		}
+		input.PushToken = &canonical
 	}
 	id := input.DeviceID
 	if id == "" {
@@ -87,7 +102,17 @@ func (s *Server) registerDevice(w http.ResponseWriter, r *http.Request) error {
 		if input.PushProvider != nil {
 			provider, token = *input.PushProvider, *input.PushToken
 		}
-		return tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error
+		if e := tx.Save(&CommunicationDevice{ID: id, UserID: u.ID, SessionHash: hash, Platform: input.Platform, Name: input.Name, PushProvider: provider, PushToken: token, Active: true, CreatedAt: created, LastSeenAt: nowString()}).Error; e != nil {
+			return e
+		}
+		// T026.03: a push token belongs to one device registration. When it
+		// arrives here (token rotation, reinstall or another account signing in
+		// on the same phone), every other registration holding it is retired,
+		// so the previous holder can never receive another hint on it.
+		if token == "" {
+			return nil
+		}
+		return tx.Model(&CommunicationDevice{}).Where("push_provider=? AND push_token=? AND id<>?", provider, token, id).Update("push_token", "").Error
 	})
 	if e != nil {
 		return e
@@ -139,7 +164,8 @@ func (s *Server) communicationInbox(w http.ResponseWriter, r *http.Request) erro
 		MessageID string `json:"messageId,omitempty"`
 	}{}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		query := tx.Table("communication_inboxes AS i").Select("i.*, e.kind AS kind, e.created_at AS created_at, e.message_id AS message_id").Joins("JOIN communication_events e ON e.id=i.event_id AND e.company_id=i.company_id").Joins("JOIN conversations c ON c.id=i.conversation_id AND c.company_id=i.company_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=i.company_id AND cm.conversation_id=i.conversation_id AND cm.user_id=i.user_id").Joins("JOIN memberships im ON im.company_id=i.company_id AND im.user_id=i.user_id AND im.active=true AND im.access_epoch=i.membership_epoch").Where("i.recipient_epoch=CASE WHEN cm.active=true THEN cm.epoch ELSE 0 END").Where("i.company_id=? AND i.user_id=? AND ("+publicFullReadSQL("c", "i.user_id")+" OR (cm.active=? AND (e.message_sequence=0 OR e.message_sequence>=cm.history_from_sequence)))", a.CompanyID, a.UserID, true, true)
+		// The same authority as the notification center and badge (T026).
+		query := notificationInboxScope(tx, a.CompanyID, a.UserID).Select("i.*, e.kind AS kind, e.created_at AS created_at, e.message_id AS message_id")
 		if e := query.Order("e.created_at DESC,e.id").Limit(100).Scan(&rows).Error; e != nil {
 			return e
 		}
@@ -219,6 +245,7 @@ func (s *Server) deviceRoutes() {
 	s.route("POST /api/companies/{cid}/communication/inbox/{event}/ack", s.ackCommunicationInbox)
 	s.route("GET /api/companies/{cid}/communication/inbox", s.communicationInbox)
 	s.notificationHistoryRoutes()
+	s.notificationRoutes()
 }
 
 func (s *Server) listDevices(w http.ResponseWriter, r *http.Request) error {

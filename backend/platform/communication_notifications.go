@@ -19,14 +19,22 @@ type PushHint struct {
 	ConversationID string `json:"conversationId,omitempty"`
 	AttentionID    string `json:"attentionId,omitempty"`
 	CallID         string `json:"callId,omitempty"`
-	callExpires    time.Time
-	alertKind      string // Selects fixed display copy and is never serialized.
+	// Badge is the recipient's app icon badge (notificationBadgeTotal) when
+	// the hint was sent (T026.03); a count, never content. Nil when unknown
+	// (attention hints), and then providers leave the icon as it is.
+	Badge       *int `json:"badge,omitempty"`
+	callExpires time.Time
+	alertKind   string // Selects fixed display copy and is never serialized.
 }
 type PushSender interface {
 	Send(context.Context, CommunicationDevice, PushHint) error
 }
 
 var ErrPushDeviceGone = errors.New("push registration expired")
+
+// ErrPushExpired: the hint expired before it could be sent (a call whose ring
+// time ended); the intent is finished as expired, never as accepted.
+var ErrPushExpired = errors.New("push hint expired before sending")
 
 const communicationPushMaxAttempts = 5
 
@@ -56,6 +64,41 @@ type CommunicationPush struct {
 	// class, never provider text.
 	DeadLetteredAt *time.Time
 	LastError      string `gorm:"size:40;not null;default:''"`
+	// T026.04: Outcome is the fixed class the intent finished with
+	// (pushOutcome*). AcceptedAt is when the provider accepted the hint;
+	// DisplayedAt and OpenedAt are reported by the device itself. A provider
+	// acceptance never implies display.
+	Outcome     string `gorm:"size:24;not null;default:''"`
+	AcceptedAt  *time.Time
+	DisplayedAt *time.Time
+	OpenedAt    *time.Time
+}
+
+// pushProviders lists the providers this server can deliver to. Intents are
+// only created for devices registered with one of them.
+func (s *Server) pushProviders() []string {
+	out := []string{}
+	if s.opts.PushSender != nil {
+		out = append(out, "fcm", "apns")
+	}
+	if s.opts.WebPush != nil {
+		out = append(out, "webpush")
+	}
+	return out
+}
+
+// sendPush hands one authorized hint to the provider of the device.
+func (s *Server) sendPush(ctx context.Context, device CommunicationDevice, hint PushHint) error {
+	if device.PushProvider == "webpush" {
+		if s.opts.WebPush == nil {
+			return errors.New("web push is not configured")
+		}
+		return s.opts.WebPush.Send(ctx, device, hint)
+	}
+	if s.opts.PushSender == nil {
+		return errors.New("native push is not configured")
+	}
+	return s.opts.PushSender.Send(ctx, device, hint)
 }
 
 func quietAttention(p CommunicationPreference, now time.Time) bool {
@@ -90,13 +133,14 @@ func quietAttention(p CommunicationPreference, now time.Time) bool {
 // dead-lettered after communicationPushMaxAttempts; it never aborts the batch.
 // On shutdown unprocessed claims are released.
 func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, error) {
-	if s.opts.PushSender == nil {
+	providers := s.pushProviders()
+	if len(providers) == 0 {
 		return 0, nil
 	}
 	now = now.UTC()
 	// Populate bounded deduplicated device intents. No message body leaves this process.
 	var candidates []CommunicationPush
-	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider<>'' AND d.push_token<>''", true).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
+	if e := s.db.WithContext(ctx).Table("communication_inboxes i").Select("i.event_id,d.id AS device_id,i.company_id,i.user_id").Joins("JOIN communication_devices d ON d.user_id=i.user_id AND d.active=? AND d.push_provider IN ? AND d.push_token<>''", true, providers).Joins("JOIN sessions ss ON ss.token_hash=d.session_hash AND ss.user_id=d.user_id AND ss.expires_at>?", now).Joins("JOIN users pu ON pu.id=ss.user_id AND pu.suspended=false AND pu.session_epoch=ss.session_epoch AND pu.session_epoch>0").Joins("JOIN memberships pm ON pm.user_id=i.user_id AND pm.company_id=i.company_id AND pm.active=true AND pm.access_epoch=i.membership_epoch").Joins("LEFT JOIN communication_pushes p ON p.event_id=i.event_id AND p.device_id=d.id").Joins("JOIN communication_events ev ON ev.id=i.event_id AND ev.actor_id<>i.user_id").Where("i.read=? AND p.event_id IS NULL", false).Order("ev.created_at,ev.sequence,d.id").Limit(100).Scan(&candidates).Error; e != nil {
 		return 0, e
 	}
 	if len(candidates) > 0 {
@@ -133,6 +177,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	}
 	sent := 0
 	var failures []error
+	badges := map[string]*int{}
 	for i, job := range claimed {
 		if ctx.Err() != nil {
 			s.releasePushClaims(ctx, claimed[i:], token)
@@ -150,6 +195,11 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		if !push.send {
 			continue
 		}
+		// The icon badge is read after the authorizing commit, without any row
+		// lock, once per user per batch (T026.03).
+		if badge, e := s.batchBadge(ctx, badges, job.UserID); e == nil {
+			push.hint.Badge = badge
+		}
 		// No transaction or row lock is held across the provider call (T013.04).
 		// The lease was renewed when the intent was authorized and outlasts the
 		// bounded send, so another worker cannot reclaim it meanwhile. Delivery
@@ -157,7 +207,7 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 		// successful send, the intent is retried after its lease expires with
 		// the same event and collapse key, which providers and devices dedup.
 		bounded, cancel := context.WithTimeout(ctx, communicationPushSendTimeout)
-		e = s.opts.PushSender.Send(bounded, push.device, push.hint)
+		e = s.sendPush(bounded, push.device, push.hint)
 		cancel()
 		if e != nil && !errors.Is(e, ErrPushDeviceGone) && ctx.Err() != nil {
 			// Shutdown interrupted the send: hand it back without counting it.
@@ -169,6 +219,14 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 			break
 		}
 		switch {
+		case errors.Is(e, ErrPushExpired):
+			// The ring ended before the send: nothing reached a provider.
+			finish, cancel := workerFinishContext(ctx)
+			e = finishPush(s.db.WithContext(finish), job, token, pushOutcomeExpired)
+			cancel()
+			if e != nil {
+				failures = append(failures, e)
+			}
 		case e != nil && !errors.Is(e, ErrPushDeviceGone):
 			failures = append(failures, e)
 			s.retryPush(ctx, job, token, push.attempts, e, "provider", now)
@@ -180,8 +238,9 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 					if e := retirePushRegistration(tx, push.device); e != nil {
 						return e
 					}
+					return finishPush(tx, job, token, pushOutcomeGone)
 				}
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeAccepted)
 			})
 			cancel()
 			if e != nil {
@@ -196,12 +255,29 @@ func (s *Server) RunCommunicationPush(ctx context.Context, now time.Time) (int, 
 	return sent, errors.Join(failures...)
 }
 
+// batchBadge returns userID's icon badge, computed once per push batch in a
+// plain read outside the authorizing transaction. On a read error the hint is
+// sent without a badge (nil) rather than with a wrong one.
+func (s *Server) batchBadge(ctx context.Context, cache map[string]*int, userID string) (*int, error) {
+	if badge, ok := cache[userID]; ok {
+		return badge, nil
+	}
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationPushSendTimeout)
+	defer cancel()
+	total, e := notificationBadgeTotal(s.db.WithContext(read), userID)
+	if e != nil {
+		return nil, e
+	}
+	cache[userID] = &total
+	return &total, nil
+}
+
 // retryPush records a failed attempt: the lease is released until a jittered
 // exponential backoff passes, or the intent is dead-lettered at the cap.
 func (s *Server) retryPush(ctx context.Context, job CommunicationPush, token string, attempts int, failure error, class string, now time.Time) {
 	updates := map[string]any{"attempts": attempts, "lease_token": "", "last_error": workerErrorClass(failure, class)}
 	if attempts >= communicationPushMaxAttempts {
-		updates["dead_lettered_at"], updates["lease_until"] = time.Now().UTC(), nil
+		updates["dead_lettered_at"], updates["lease_until"], updates["outcome"] = time.Now().UTC(), nil, pushOutcomeDeadLetter
 		slog.Warn("communication push intent dead-lettered", "event", job.EventID, "device", job.DeviceID, "attempts", attempts, "class", updates["last_error"])
 	} else {
 		updates["lease_until"] = now.Add(workerRetryDelay(attempts, 30*time.Second, 15*time.Minute))
@@ -237,29 +313,32 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND active=?", job.DeviceID, job.UserID, true).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
 			return e
 		}
 		if device.PushProvider == "" || device.PushToken == "" {
-			return finishPush(tx, job, token)
+			return finishPush(tx, job, token, pushOutcomeGone)
+		}
+		if !in(device.PushProvider, s.pushProviders()...) {
+			return finishPush(tx, job, token, pushOutcomeUnavailable)
 		}
 		var session SessionRecord
 		if e := lockCommunicationRow(tx, "SHARE").First(&session, "user_id=? AND token_hash=? AND expires_at>?", job.UserID, device.SessionHash, now).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
 			return e
 		}
 		var member Membership
 		if e := lockCommunicationRow(tx, "SHARE").First(&member, "company_id=? AND user_id=? AND active=?", job.CompanyID, job.UserID, true).Error; e != nil {
 			if e == gorm.ErrRecordNotFound {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
 			return e
 		}
 		if _, e := fenceSessionUser(tx, session, "SHARE"); e != nil {
-			return finishPush(tx, job, token)
+			return finishPush(tx, job, token, pushOutcomeDenied)
 		}
 		var event CommunicationEvent
 		if e := tx.First(&event, "id=? AND company_id=?", job.EventID, job.CompanyID).Error; e != nil {
@@ -268,7 +347,7 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		// The sender never gets a push for their own action (T014.04). Their
 		// other devices still sync from the inbox row.
 		if event.ActorID != "" && event.ActorID == job.UserID {
-			return finishPush(tx, job, token)
+			return finishPush(tx, job, token, pushOutcomeSelf)
 		}
 		var c Conversation
 		if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", job.CompanyID, event.ConversationID).Error; e != nil {
@@ -278,19 +357,33 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		if e != nil {
 			var api *apiError
 			if errors.As(e, &api) {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
 			return e
 		}
-		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence {
-			return finishPush(tx, job, token)
+		// T020: a person who left the room (or reads a from_join channel without
+		// joining it) receives nothing, even for an intent queued earlier.
+		if event.MessageSequence != 0 && event.MessageSequence < scope.HistoryFromSequence || !scope.receivesNotifications() {
+			return finishPush(tx, job, token, pushOutcomeDenied)
 		}
 		var inbox CommunicationInbox
 		if e := tx.First(&inbox, "event_id=? AND user_id=?", job.EventID, job.UserID).Error; e != nil {
 			return e
 		}
-		if inbox.Read || inbox.MembershipEpoch != member.AccessEpoch || inbox.RecipientEpoch != scope.Epoch {
-			return finishPush(tx, job, token)
+		if inbox.Read {
+			return finishPush(tx, job, token, pushOutcomeRead)
+		}
+		if inbox.MembershipEpoch != member.AccessEpoch || inbox.RecipientEpoch != scope.Epoch {
+			return finishPush(tx, job, token, pushOutcomeDenied)
+		}
+		// T026.01: the user's do-not-disturb silences every alert. The inbox
+		// row, the center and the badge are unaffected.
+		setting, e := loadNotificationSetting(tx, job.CompanyID, job.UserID)
+		if e != nil {
+			return e
+		}
+		if setting.dndActive(now) {
+			return finishPush(tx, job, token, pushOutcomeDND)
 		}
 		var pref CommunicationPreference
 		e = tx.First(&pref, "company_id=? AND device_id=?", job.CompanyID, job.DeviceID).Error
@@ -300,7 +393,16 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 		if quietAttention(pref, now) {
 			return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"lease_until": now.Add(time.Minute), "lease_token": ""}).Error
 		}
+		levels, e := notificationLevels(tx, job.CompanyID, job.UserID, map[string]bool{c.ID: scope.Epoch != 0})
+		if e != nil {
+			return e
+		}
+		level := levels[c.ID]
+		if pref.MentionsOnly {
+			level = stricterNotifyLevel(level, notifyMentions)
+		}
 		alertKind := event.Kind
+		reason := reasonActivity
 		hint := PushHint{EventID: event.ID, CompanyID: job.CompanyID, ConversationID: c.ID}
 		if event.Kind == "call_started" && event.CallID != "" {
 			var call CommunicationCall
@@ -312,37 +414,51 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				return e
 			}
 			if !eligible {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
+			reason = reasonCall
 			alertKind = "incoming_" + call.Kind + "_call"
 			hint.CallID = call.ID
 			hint.callExpires = now.Add(callRingRemaining(call, now))
-		} else if event.Kind == "message_created" || pref.MentionsOnly {
+		} else if event.Kind == "message_created" {
 			if event.MessageID == "" {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
 			m, e := scopedMessage(tx, scope, event.MessageID)
 			// Events written before actor_id existed fall back to the author.
-			if e != nil || m.Removed || event.ActorID == "" && event.Kind == "message_created" && m.SenderID == job.UserID {
-				return finishPush(tx, job, token)
+			if e != nil || m.Removed || event.ActorID == "" && m.SenderID == job.UserID {
+				return finishPush(tx, job, token, pushOutcomeDenied)
 			}
-			mentioned := m.MentionAll || in(job.UserID, m.MentionIDs...)
-			if pref.MentionsOnly && !mentioned {
-				return finishPush(tx, job, token)
+			followed := false
+			if m.ReplyToID != "" {
+				threads, e := followedThreads(tx, job.CompanyID, c.ID, job.UserID, []string{m.ReplyToID})
+				if e != nil {
+					return e
+				}
+				followed = threads[m.ReplyToID]
 			}
-			if mentioned && event.Kind == "message_created" {
+			reason = classifyMessage(m, job.UserID, c.Kind == "dm", followed)
+			switch reason {
+			case reasonMention, reasonMentionAll:
 				alertKind = "message_mention"
+			case reasonThread:
+				alertKind = "thread_reply"
 			}
 		}
-		// An ordinary alert is stale once a newer event is handled. An unread
-		// mention remains relevant even if a later ordinary event was retired.
-		if alertKind != "message_mention" && hint.CallID == "" {
+		if !decideNotification(level, reason).Push {
+			return finishPush(tx, job, token, pushOutcomePolicy)
+		}
+		// An ordinary alert is stale once a newer event was handled for this
+		// device. A mention or a followed thread reply remains relevant even if
+		// a later ordinary event was retired, and an event the policy kept
+		// silent never makes an older one stale.
+		if alertKind != "message_mention" && alertKind != "thread_reply" && hint.CallID == "" {
 			var newer int64
-			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
+			if e := tx.Table("communication_pushes p").Joins("JOIN communication_events ev ON ev.id=p.event_id").Where("p.device_id=? AND p.done=? AND p.outcome NOT IN ? AND p.event_id<>? AND ev.company_id=? AND ev.conversation_id=? AND ev.sequence>?", job.DeviceID, true, []string{pushOutcomePolicy, pushOutcomeDND}, job.EventID, job.CompanyID, event.ConversationID, event.Sequence).Count(&newer).Error; e != nil {
 				return e
 			}
 			if newer > 0 {
-				return finishPush(tx, job, token)
+				return finishPush(tx, job, token, pushOutcomeSuperseded)
 			}
 		}
 		var intent CommunicationPush
@@ -369,8 +485,15 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 	})
 	return out, e
 }
-func finishPush(tx *gorm.DB, job CommunicationPush, token string) error {
-	return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(map[string]any{"done": true, "lease_until": nil, "lease_token": ""}).Error
+
+// finishPush ends a leased intent with a fixed outcome class. Only a provider
+// acceptance records accepted_at; display and open come from the device.
+func finishPush(tx *gorm.DB, job CommunicationPush, token, outcome string) error {
+	updates := map[string]any{"done": true, "lease_until": nil, "lease_token": "", "outcome": outcome}
+	if outcome == pushOutcomeAccepted {
+		updates["accepted_at"] = time.Now().UTC()
+	}
+	return tx.Model(&CommunicationPush{}).Where("event_id=? AND device_id=? AND lease_token=?", job.EventID, job.DeviceID, token).Updates(updates).Error
 }
 func (s *Server) ackCommunicationInbox(w http.ResponseWriter, r *http.Request) error {
 	var event CommunicationEvent
@@ -427,19 +550,31 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 	byMessage := map[string]Message{}
 	if len(messageIDs) > 0 {
 		var messages []Message
-		if e := db.Select("id", "mention_all", "mention_ids").Where("removed=false AND id IN ?", messageIDs).Find(&messages).Error; e != nil {
+		if e := db.Select("id", "mention_all", "mention_ids", "reply_to_id").Where("removed=false AND id IN ?", messageIDs).Find(&messages).Error; e != nil {
 			return nil, e
 		}
 		for _, message := range messages {
 			byMessage[message.ID] = message
 		}
 	}
-	mention := func(job CommunicationPush) bool {
+	// A personal mention outranks a mention of everyone, which outranks an
+	// ordinary event: a muted room still alerts a personal mention (T026).
+	mention := func(job CommunicationPush) int {
 		event := byID[job.EventID]
 		message := byMessage[event.MessageID]
-		return event.Kind == "message_created" && (message.MentionAll || in(job.UserID, message.MentionIDs...))
+		switch {
+		case event.Kind != "message_created":
+			return 0
+		case in(job.UserID, message.MentionIDs...):
+			return 2
+		case message.MentionAll:
+			return 1
+		}
+		return 0
 	}
-	type key struct{ device, conversation string }
+	// T026: a thread's replies collapse only with each other, so a room
+	// message the policy keeps silent can never swallow a followed reply.
+	type key struct{ device, conversation, thread string }
 	newest := map[key]CommunicationPush{}
 	keep := []CommunicationPush{}
 	for _, job := range claimed {
@@ -452,18 +587,18 @@ func collapseClaimedPushes(db *gorm.DB, claimed []CommunicationPush, token strin
 			keep = append(keep, job)
 			continue
 		}
-		k := key{job.DeviceID, ev.ConversationID}
+		k := key{job.DeviceID, ev.ConversationID, byMessage[ev.MessageID].ReplyToID}
 		prior, exists := newest[k]
 		currentMention, priorMention := mention(job), mention(prior)
-		if !exists || currentMention && !priorMention ||
+		if !exists || currentMention > priorMention ||
 			currentMention == priorMention && byID[prior.EventID].Sequence < ev.Sequence {
 			if exists {
-				if e := finishPush(db, prior, token); e != nil {
+				if e := finishPush(db, prior, token, pushOutcomeSuperseded); e != nil {
 					return nil, e
 				}
 			}
 			newest[k] = job
-		} else if e := finishPush(db, job, token); e != nil {
+		} else if e := finishPush(db, job, token, pushOutcomeSuperseded); e != nil {
 			return nil, e
 		}
 	}

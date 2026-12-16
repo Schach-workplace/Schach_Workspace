@@ -49,6 +49,8 @@ type communicationFeatures struct {
 	Calls         featureReadiness `json:"calls"`
 	MediaScanning featureReadiness `json:"mediaScanning"`
 	PushAlerts    pushReadiness    `json:"pushAlerts"`
+	// WebPush (T026.02) is optional and does not affect "ready".
+	WebPush featureReadiness `json:"webPush"`
 }
 
 // mediaScannerProbe is implemented by scanners that can be checked without
@@ -265,7 +267,11 @@ func (s *Server) pushReadiness() []readinessComponent {
 		fcm = readinessComponent{Name: "fcm", State: readinessConfigured, Detail: "Custom push sender"}
 		apns = readinessComponent{Name: "apns", State: readinessConfigured, Detail: "Custom push sender"}
 	}
-	return []readinessComponent{fcm, apns}
+	web := readinessComponent{Name: "webpush", State: readinessNotConfigured, Missing: []string{"WEB_PUSH_VAPID_PUBLIC_KEY", "WEB_PUSH_VAPID_PRIVATE_KEY", "WEB_PUSH_SUBJECT"}}
+	if s.opts.WebPush != nil {
+		web = readinessComponent{Name: "webpush", State: readinessConfigured}
+	}
+	return []readinessComponent{fcm, apns, web}
 }
 
 func readinessFeature(states ...string) featureReadiness {
@@ -296,5 +302,6 @@ func readinessFeatures(parts []readinessComponent) communicationFeatures {
 		Calls:         readinessFeature(state["livekit"]),
 		MediaScanning: readinessFeature(state["media_store"], state["clamav"]),
 		PushAlerts:    push,
+		WebPush:       readinessFeature(state["webpush"]),
 	}
 }

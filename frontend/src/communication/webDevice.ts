@@ -26,13 +26,21 @@ function remember(userId: string, id: string | undefined) {
   }
 }
 
-export async function registerWebDevice(userId: string): Promise<string> {
+/**
+ * `push` (T026.02) attaches or clears this browser's Web Push subscription:
+ * `{ pushProvider: 'webpush', pushToken }` attaches, both empty clears. Without
+ * it the stored subscription is left as it is.
+ */
+export async function registerWebDevice(
+  userId: string,
+  push?: { pushProvider: '' | 'webpush'; pushToken: string },
+): Promise<string> {
   const known = storedWebDevice(userId);
   if (known) {
     try {
       const reused = await request<{ id: string }>('/devices', {
         method: 'POST',
-        body: { ...registration, deviceId: known },
+        body: { ...registration, ...push, deviceId: known },
       });
       remember(userId, reused.id);
       return reused.id;
@@ -41,7 +49,10 @@ export async function registerWebDevice(userId: string): Promise<string> {
       remember(userId, undefined);
     }
   }
-  const created = await request<{ id: string }>('/devices', { method: 'POST', body: registration });
+  const created = await request<{ id: string }>('/devices', {
+    method: 'POST',
+    body: { ...registration, ...push },
+  });
   remember(userId, created.id);
   return created.id;
 }

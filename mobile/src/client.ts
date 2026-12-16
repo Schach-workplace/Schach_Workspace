@@ -196,6 +196,17 @@ export class NativeClient {
   async requestCapabilities<T>(company: string): Promise<T> {
     return this.send<T>(capabilitiesPath(company), "GET", undefined, true);
   }
+  /**
+   * T023 search: an older server has no v2 search route and answers 404
+   * without an error code, which the caller treats as "use the legacy
+   * search"; it is answered in place and not treated as a change of company
+   * access. Any other answer is thrown as usual.
+   */
+  async requestSearch<T>(path: string): Promise<T> {
+    if (!/^\/companies\/[^/?]+\/connect\/v2\/search\/(messages|rooms|people)(\?|$)/.test(path))
+      throw Error("Choose a search path.");
+    return this.send<T>(path, "GET", undefined, true);
+  }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;
     return this.send<Uint8Array>(path, "GET", undefined, false, undefined, async (response) => {

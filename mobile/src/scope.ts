@@ -4,6 +4,7 @@
 import { registerScopeReset } from "../../shared/communication/scopeStores";
 import { clearCaptures } from "./capture";
 import { resetRealtime } from "./realtime";
+import { applyAppBadge } from "./appBadge";
 
 export {
   registerScopeReset,
@@ -22,3 +23,7 @@ registerScopeReset("captures", () => clearCaptures());
 registerScopeReset("realtime", (reason) => {
   if (reason !== "denied") resetRealtime();
 });
+
+// T026: the app icon badge counts the previous scope's unread notifications.
+// Every reset clears it; the next scope's center sets its own count.
+registerScopeReset("app_badge", () => applyAppBadge(0));

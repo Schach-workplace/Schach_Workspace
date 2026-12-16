@@ -40,6 +40,8 @@ import {
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
 import LastSeenSettings from "./LastSeenSettings";
+import RoomNotificationSettings from "./RoomNotificationSettings";
+import { notificationsChanged } from "./notifications";
 import {
   Page,
   useWorkspace,
@@ -724,6 +726,7 @@ function ConversationContent() {
     readSent.current = sequence;
     try {
       await client.request(root + "/read", "POST", { sequence });
+      notificationsChanged(); // T026: the icon badge follows the read.
     } catch (e) {
       readSent.current = mine?.readSequence ?? 0;
       clear(e as Error);
@@ -1517,6 +1520,7 @@ function ConversationContent() {
             />
           )}
           {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
+          <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
         </Sheet>
       )}
       {search && (
