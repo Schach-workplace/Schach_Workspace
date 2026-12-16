@@ -493,6 +493,15 @@ func TestVoIPProviderFailures(t *testing.T) {
 		if st, b, _ := req(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "production"}, f.iosC); st != 410 || errorCode(b) != "voip_token_retired" {
 			t.Fatalf("retired token re-registered: %d %v", st, b)
 		}
+		// Unregistering (PushKit invalidation during a refresh) keeps the
+		// tombstone: delete-then-put cannot reactivate the dead token.
+		financeOK(t, f.s, "DELETE", "/api/devices/"+f.ios+"/voip", nil, f.iosC)
+		if tok := f.tokenRow(t); tok.Status != voipTokenRetired {
+			t.Fatalf("DELETE removed the tombstone %+v", tok)
+		}
+		if st, b, _ := req(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "sandbox"}, f.iosC); st != 410 || errorCode(b) != "voip_token_retired" {
+			t.Fatalf("retired token reactivated by delete-then-put: %d %v", st, b)
+		}
 		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": voipToken("ef"), "environment": "production"}, f.iosC)
 		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.Token != voipToken("ef") || !f.ringsThroughVoIP(t) {
 			t.Fatalf("new token not active %+v", tok)
@@ -524,6 +533,31 @@ func TestVoIPProviderFailures(t *testing.T) {
 		}
 		if n := len(f.voip.attempts); n != 2 {
 			t.Fatalf("attempts %v", f.voip.attempts)
+		}
+	})
+	t.Run("stale_bad_result_ignored", func(t *testing.T) {
+		f := newVoIPFixture(t, "dm")
+		attempt := f.tokenRow(t)
+		// The device re-registered in the other environment after the push
+		// was sent: the late BadDeviceToken belongs to the old registration.
+		financeOK(t, f.s, "PUT", "/api/devices/"+f.ios+"/voip", map[string]any{"token": f.tokens, "environment": "sandbox"}, f.iosC)
+		if retired, e := f.s.markVoIPTokenBad(t.Context(), attempt); e != nil || retired {
+			t.Fatal(retired, e)
+		}
+		if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.BadTokenCount != 0 {
+			t.Fatalf("stale result applied %+v", tok)
+		}
+		// A bad result for the current registration moves exactly one step,
+		// and one taken while it was still active never retires it.
+		current := f.tokenRow(t)
+		if retired, e := f.s.markVoIPTokenBad(t.Context(), current); e != nil || retired {
+			t.Fatal(retired, e)
+		}
+		if retired, e := f.s.markVoIPTokenBad(t.Context(), current); e != nil || retired {
+			t.Fatal("a result from the active state retired the token", retired, e)
+		}
+		if retired, e := f.s.markVoIPTokenBad(t.Context(), f.tokenRow(t)); e != nil || !retired || f.tokenRow(t).Status != voipTokenRetired {
+			t.Fatal("suspect token not retired", retired, e)
 		}
 	})
 	t.Run("success_clears_suspect", func(t *testing.T) {
@@ -824,5 +858,13 @@ func TestCallVoIPMigration86DownUp(t *testing.T) {
 		if e := f.s.db.Exec(sql).Error; e != nil {
 			t.Fatal(e)
 		}
+	}
+	// Rows written without the fix-round columns (older code paths) default
+	// to an active, never-rejected token.
+	if e := f.s.db.Exec("INSERT INTO communication_voip_tokens(device_id,user_id,session_hash,token,environment,created_at,updated_at) VALUES(?,?,'h',?,'production',now(),now())", f.ios, f.member, voipToken("78")).Error; e != nil {
+		t.Fatal(e)
+	}
+	if tok := f.tokenRow(t); tok.Status != voipTokenActive || tok.BadTokenCount != 0 {
+		t.Fatalf("defaults after down/up/down/up %+v", tok)
 	}
 }

@@ -102,10 +102,15 @@ final class SchachCallKitController: NSObject {
   }
 
   /// The server reported the registered token retired (APNs Unregistered):
-  /// recreate the registry so PushKit hands over its current token.
+  /// recreate the registry so PushKit hands over its current token. PushKit
+  /// usually returns the same token for the life of an install; JavaScript
+  /// calls this at most once per token and session and stops registering
+  /// when the token comes back unchanged. The old registry is detached first
+  /// so its invalidation callback cannot trigger an unregister.
   func refreshVoIP() {
     onMain {
       guard UserDefaults.standard.bool(forKey: Self.enabledKey) else { return }
+      self.registry?.delegate = nil
       self.registry?.desiredPushTypes = []
       self.registry = nil
       self.lock.lock(); self.snapshotToken = nil; self.lock.unlock()

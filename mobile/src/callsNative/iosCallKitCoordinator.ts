@@ -51,6 +51,8 @@ export interface IosCallKitPrejoin {
 export interface IosCallKitHooks {
   /** A session token is available to talk to the server. */
   signedIn(): boolean;
+  /** Identifies the current session (the bearer token); a release is only sent by the session that reserved. */
+  sessionKey?(): string;
   /** T029.02 prejoin (microphone, camera, network) before the reservation. */
   prejoin(kind: "audio" | "video"): Promise<IosCallKitPrejoin>;
   /** The join token for the reserved call (T028/T029). */
@@ -109,6 +111,8 @@ export class IosCallKitCoordinator {
   private registered = "";
   /** The server has no VoIP route (older server) or refuses this device: stop for this session. */
   private voipUnsupported = false;
+  /** Tokens the server reported retired this session; PushKit is refreshed once. */
+  private retiredTokens = new Set<string>();
   /** Calls whose audio session CallKit owns (answered through CallKit); bounded. */
   private audioOwned: string[] = [];
   private engineHeld = false;
@@ -277,6 +281,7 @@ export class IosCallKitCoordinator {
       return;
     }
     const { invitation } = tracked;
+    const session = this.hooks.sessionKey?.() ?? "";
     this.clearTimer(tracked.timer);
     tracked.timer = undefined;
     tracked.phase = "answering";
@@ -320,18 +325,18 @@ export class IosCallKitCoordinator {
         held = "";
       }
       if (!held) return fail(CX_ENDED.failed, answerFailureMessage(error, invitation.callerName));
-      reservation = held === "reserved" ? "" : held;
+      reservation = held;
     }
     // Hung up, or the native answer timeout ended the call, while /answer was
     // in flight: give the reservation back so the person's other devices and
     // the caller do not wait for T028's takeover window.
-    if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation);
+    if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation, session);
     // CallKit now activates the audio session (handed to WebRTC natively).
     this.native.fulfillAnswer(callId);
     tracked.phase = "active";
     try {
       const connection = await this.hooks.connect(invitation, prejoin);
-      if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation);
+      if (this.calls.get(callId) !== tracked) return this.release(invitation, reservation, session);
       this.activeId = callId;
       this.hooks.setCall(connection);
     } catch (error) {
@@ -339,14 +344,16 @@ export class IosCallKitCoordinator {
         this.native.reportEnded(callId, CX_ENDED.failed);
         this.untrack(callId);
       }
-      void this.release(invitation, reservation);
+      void this.release(invitation, reservation, session);
       this.hooks.notify(answerFailureMessage(error, invitation.callerName));
     }
   }
 
   /** Leaves a reserved call this device will not join (T028 "left" report). */
-  private async release(invitation: CallKitInvitation, reservation: string) {
-    if (!reservation || !this.hooks.signedIn()) return;
+  private async release(invitation: CallKitInvitation, reservation: string, session: string) {
+    // Another account signed in meanwhile: its session cannot release the
+    // old account's reservation; T028's reservation window ends it.
+    if (!reservation || !this.hooks.signedIn() || (this.hooks.sessionKey?.() ?? "") !== session) return;
     await this.api.release(invitation.companyId, invitation.callId, invitation.deviceId, reservation).catch(() => {});
   }
 
@@ -439,6 +446,7 @@ export class IosCallKitCoordinator {
     if (this.device !== deviceId || this.user !== userId) {
       this.registered = "";
       this.voipUnsupported = false;
+      this.retiredTokens.clear();
     }
     this.device = deviceId;
     this.user = userId;
@@ -450,6 +458,13 @@ export class IosCallKitCoordinator {
   private async registerToken() {
     const registration = this.native.voipRegistration();
     if (!registration || !this.device || !this.hooks.signedIn() || this.voipUnsupported) return;
+    // PushKit handed back a token the server already retired (it usually
+    // keeps one token for the life of an install): stop for this session.
+    if (this.retiredTokens.has(registration.token)) {
+      this.voipUnsupported = true;
+      setIosCallKitMode(false);
+      return;
+    }
     const key = `${this.device}:${registration.token}`;
     if (key === this.registered) return;
     try {
@@ -465,11 +480,15 @@ export class IosCallKitCoordinator {
         this.voipUnsupported = true;
         setIosCallKitMode(false);
       } else if (status === 410 || code === "voip_token_retired") {
-        // APNs reported the token unregistered: PushKit hands over its
-        // current token ("voipToken" event), which registers again.
+        // APNs reported the token unregistered. Ask PushKit for its current
+        // token once per session; the same token again, or a second retired
+        // one, stops registration for this session (no loop).
         this.registered = "";
         setIosCallKitMode(false);
-        this.native.refreshVoIP();
+        const refreshed = this.retiredTokens.size > 0;
+        this.retiredTokens.add(registration.token);
+        if (refreshed) this.voipUnsupported = true;
+        else this.native.refreshVoIP();
       } else if (status === 503 || code === "voip_unavailable") {
         // The server has no VoIP credentials: keep the in-app ringing.
         setIosCallKitMode(false);
@@ -492,6 +511,7 @@ export class IosCallKitCoordinator {
     this.user = "";
     this.registered = "";
     this.voipUnsupported = false;
+    this.retiredTokens.clear();
     this.activeId = undefined;
     setIosCallKitMode(false);
     setIosCallKitRinging(0);

@@ -281,7 +281,9 @@ func (s *Server) unregisterVoIPToken(w http.ResponseWriter, r *http.Request) err
 		if e != nil {
 			return e
 		}
-		return tx.Where("device_id=? AND user_id=?", device.ID, u.ID).Delete(&CommunicationVoIPToken{}).Error
+		// A retired token stays as a tombstone: deleting it and registering
+		// the same dead token again must not reactivate it.
+		return tx.Where("device_id=? AND user_id=? AND status<>?", device.ID, u.ID, voipTokenRetired).Delete(&CommunicationVoIPToken{}).Error
 	})
 	if e != nil {
 		return e
@@ -644,25 +646,30 @@ func (s *Server) sendVoIP(ctx context.Context, token CommunicationVoIPToken, pus
 func (s *Server) markVoIPTokenBad(ctx context.Context, token CommunicationVoIPToken) (bool, error) {
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
-	retired := false
-	e := s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
-		var current CommunicationVoIPToken
-		if e := tx.First(&current, "device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).Error; e != nil {
-			if e == gorm.ErrRecordNotFound {
-				return nil
-			}
-			return e
+	// Each step is one conditional UPDATE, and only for the registration the
+	// push was sent to (same token, session and environment): a stale result
+	// that arrives after a re-registration (another environment) or after a
+	// success is ignored. suspect -> retired is tried first, so one bad result
+	// moves the state by exactly one step.
+	step := func(from, to string) (bool, error) {
+		res := s.db.WithContext(finish).Model(&CommunicationVoIPToken{}).
+			Where("device_id=? AND token=? AND session_hash=? AND environment=? AND status=?", token.DeviceID, token.Token, token.SessionHash, token.Environment, from).
+			Updates(map[string]any{
+				"status":          to,
+				"bad_token_count": gorm.Expr("CASE WHEN bad_token_count < 10 THEN bad_token_count + 1 ELSE 10 END"),
+				"updated_at":      time.Now().UTC(),
+			})
+		return res.RowsAffected == 1, res.Error
+	}
+	// Only a token that was suspect when this push was attempted retires.
+	if token.Status == voipTokenSuspect {
+		retired, e := step(voipTokenSuspect, voipTokenRetired)
+		if e != nil || retired {
+			return retired, e
 		}
-		count := min(current.BadTokenCount+1, 10)
-		status := voipTokenSuspect
-		if current.Status != voipTokenActive {
-			status = voipTokenRetired
-		}
-		retired = status == voipTokenRetired
-		return tx.Model(&CommunicationVoIPToken{}).Where("device_id=? AND token=? AND session_hash=?", token.DeviceID, token.Token, token.SessionHash).
-			Updates(map[string]any{"status": status, "bad_token_count": count, "updated_at": time.Now().UTC()}).Error
-	})
-	return retired, e
+	}
+	_, e := step(voipTokenActive, voipTokenSuspect)
+	return false, e
 }
 
 // retireVoIPToken marks a token APNs reported unregistered (410), only if it

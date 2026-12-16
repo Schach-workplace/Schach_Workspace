@@ -549,5 +549,7 @@ describe("T031 CallKit requests", () => {
     const c = signedIn();
     await expect(c.requestCallKit("/companies/co/conversations")).rejects.toThrow("Choose a CallKit path.");
     await expect(c.requestCallKit("/devices/../voip")).rejects.toThrow("Choose a CallKit path.");
+    await expect(c.requestCallKit("/companies/co/calls/incoming")).rejects.toThrow("Choose a CallKit path.");
+    await expect(c.requestCallKit("/companies/co/calls/incoming/answer", "POST", {})).rejects.toThrow("Choose a CallKit path.");
   });
 });

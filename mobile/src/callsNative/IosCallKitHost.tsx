@@ -90,6 +90,7 @@ function Host({ native }: { native: IosCallKitNative }) {
   useEffect(() => {
     const hooks: IosCallKitHooks = {
       signedIn: () => !!client.token,
+      sessionKey: () => client.token,
       prejoin: callKitPrejoin,
       connect: (invitation, prejoin) => connectCallKitCall(invitation, prejoin),
       setCall: (connection) => latest.current.setCall(connection),

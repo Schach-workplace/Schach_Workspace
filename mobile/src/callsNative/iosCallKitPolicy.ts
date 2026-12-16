@@ -128,13 +128,15 @@ export function decideFromError(error: unknown): Revalidation {
  * or lost the network (client.requestCallKit rejects those with status 0).
  */
 export function outcomeUnknown(error: unknown) {
-  const { status } = errorFacts(error);
-  return status === 0;
+  const { status, code } = errorFacts(error);
+  // The account changed meanwhile: the old session's outcome is not re-read
+  // under the new account (T028's reservation window releases it).
+  return status === 0 && code !== "account_changed";
 }
 
 /**
  * The reservation this device holds for the call, from T028's call view, or
- * "" when it holds none. Used when an /answer was sent but its answer was
+ * "" when it holds none (or the view carries no reservation id). Used when an /answer was sent but its answer was
  * lost: the device continues only if its reservation is in place.
  */
 export function reservationHeld(view: CallView, deviceId: string) {
@@ -142,7 +144,9 @@ export function reservationHeld(view: CallView, deviceId: string) {
   if (["ended", "cancelled", "failed", "missed", "declined"].includes(phase)) return "";
   const self = (view.participants ?? []).find((p) => "deviceId" in p);
   if (!self || self.deviceId !== deviceId || !ANSWERED.includes(String(self.state ?? ""))) return "";
-  return typeof self.reservationId === "string" && self.reservationId ? self.reservationId : "reserved";
+  // Without a reservation id the device cannot report or release the call:
+  // treat it as not held.
+  return typeof self.reservationId === "string" ? self.reservationId : "";
 }
 
 /** Why T028's answer reservation was refused, as a CallKit end reason. */

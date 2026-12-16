@@ -124,6 +124,7 @@ describe("fix round 1: unknown answer outcome", () => {
     expect(outcomeUnknown(new TypeError("Network request failed"))).toBe(true);
     expect(outcomeUnknown({ status: 409, code: "answered_elsewhere" })).toBe(false);
     expect(outcomeUnknown({ status: 410 })).toBe(false);
+    expect(outcomeUnknown({ status: 0, code: "account_changed" })).toBe(false);
   });
   it("finds this device's reservation only while the call is live", async () => {
     const { reservationHeld } = await import("./iosCallKitPolicy");
@@ -136,5 +137,7 @@ describe("fix round 1: unknown answer outcome", () => {
     expect(reservationHeld(view("connecting", "accepted", "web"), "dev")).toBe("");
     expect(reservationHeld(view("ringing", "invited", ""), "dev")).toBe("");
     expect(reservationHeld(view("ended", "left", "dev"), "dev")).toBe("");
+    // No reservation id in the view: not held (never a placeholder).
+    expect(reservationHeld({ call: { id: "c", phase: "connecting" }, participants: [{ userId: "bob", state: "accepted", deviceId: "dev" }] }, "dev")).toBe("");
   });
 });

@@ -46,9 +46,12 @@ export class NativeApiError extends Error {
 }
 const key = "schach.session";
 const endpointKey = "schach.endpoint";
-/** T031: the only paths iOS CallKit requests may use. */
+/**
+ * T031: the only paths iOS CallKit requests may use. The call segment must be
+ * a call id ("call_…"), never a route literal such as "incoming".
+ */
 const callKitPath =
-  /^\/(devices\/[A-Za-z0-9_-]{1,100}\/voip|companies\/[A-Za-z0-9_-]{1,100}\/calls\/[A-Za-z0-9_-]{1,100}(\/(answer|decline|token|participant))?)$/;
+  /^\/(devices\/[A-Za-z0-9_-]{1,100}\/voip|companies\/[A-Za-z0-9_-]{1,100}\/calls\/call_[A-Za-z0-9_-]{1,95}(\/(answer|decline|token|participant))?)$/;
 export const callKitRequestMs = 20000;
 export class NativeClient {
   endpoint = "";

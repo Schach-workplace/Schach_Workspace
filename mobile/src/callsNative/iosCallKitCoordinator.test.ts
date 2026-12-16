@@ -76,6 +76,7 @@ function setup(options: { pending?: IosCallKitPendingEvent[]; signedIn?: boolean
   } satisfies IosCallKitApi;
   const hooks = {
     signedIn: vi.fn(() => options.signedIn ?? true),
+    sessionKey: vi.fn(() => "session_1"),
     prejoin: vi.fn(async () => {
       log.push("prejoin");
       return { ok: true, blocking: "", audioOnly: false, warning: "" };
@@ -562,5 +563,92 @@ describe("fix round 1: answer outcome, release, audio engine, VoIP registration"
     await t.flush();
     expect(t.api.registerVoip).toHaveBeenLastCalledWith("dev_phone", "c".repeat(64), "production");
     expect(iosCallKitSnapshot().mode).toBe(true);
+  });
+});
+
+describe("fix round 2: no re-registration loop, account change, reservation id", () => {
+  async function ringing(t: ReturnType<typeof setup>) {
+    t.coordinator.start();
+    t.native.emit("incomingPush", ring);
+    await t.flush();
+    t.log.length = 0;
+  }
+
+  it("stops when PushKit hands back the same retired token (no loop)", async () => {
+    const t = setup();
+    const token = "a".repeat(64);
+    t.native.setRegistration({ token, environment: "production" });
+    t.api.registerVoip.mockRejectedValue({ status: 410, code: "voip_token_retired" });
+    t.coordinator.start();
+    await t.coordinator.registerVoip("dev_phone", "bob");
+    expect(t.native.refreshVoIP).toHaveBeenCalledTimes(1);
+    // PushKit keeps one token for the life of an install.
+    for (let i = 0; i < 5; i++) {
+      t.native.emit("voipToken", { token, environment: "production" });
+      await t.flush();
+      await t.coordinator.registerVoip("dev_phone", "bob");
+    }
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(1);
+    expect(t.native.refreshVoIP).toHaveBeenCalledTimes(1);
+    expect(iosCallKitSnapshot().mode).toBe(false);
+    // A new sign-in may try again, once.
+    t.api.registerVoip.mockResolvedValue({ enabled: true });
+    await t.coordinator.registerVoip("dev_phone", "carol");
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops when the refreshed token is retired too", async () => {
+    const t = setup();
+    t.native.setRegistration({ token: "a".repeat(64), environment: "production" });
+    t.api.registerVoip.mockRejectedValue({ status: 410, code: "voip_token_retired" });
+    t.coordinator.start();
+    await t.coordinator.registerVoip("dev_phone", "bob");
+    t.native.setRegistration({ token: "b".repeat(64), environment: "production" });
+    t.native.emit("voipToken", { token: "b".repeat(64), environment: "production" });
+    await t.flush();
+    t.native.setRegistration({ token: "c".repeat(64), environment: "production" });
+    t.native.emit("voipToken", { token: "c".repeat(64), environment: "production" });
+    await t.flush();
+    expect(t.api.registerVoip).toHaveBeenCalledTimes(2);
+    expect(t.native.refreshVoIP).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not re-read the call under a new account after the answer", async () => {
+    const t = setup();
+    await ringing(t);
+    t.api.answer.mockRejectedValueOnce({ status: 0, code: "account_changed" });
+    t.native.emit("answer", { callId: "call_1" });
+    await t.flush();
+    expect(t.api.callState).toHaveBeenCalledTimes(1);
+    expect(t.log).toEqual(["prejoin", `fail:call_1:${CX_ENDED.failed}`]);
+    expect(t.api.release).not.toHaveBeenCalled();
+  });
+
+  it("treats a re-read without a reservation id as not held", async () => {
+    const t = setup();
+    await ringing(t);
+    t.api.answer.mockRejectedValueOnce({ status: 0, code: "cancelled" });
+    t.api.callState.mockResolvedValueOnce({
+      call: { id: "call_1", phase: "connecting" },
+      participants: [{ userId: "bob", state: "accepted", deviceId: "dev_phone" }],
+    });
+    t.native.emit("answer", { callId: "call_1" });
+    await t.flush();
+    expect(t.log).toEqual(["prejoin", `fail:call_1:${CX_ENDED.failed}`]);
+    expect(t.hooks.connect).not.toHaveBeenCalled();
+  });
+
+  it("never releases with another account's session", async () => {
+    const t = setup();
+    await ringing(t);
+    let reply: (v: unknown) => void = () => {};
+    t.api.answer.mockImplementationOnce(() => new Promise((resolve) => (reply = resolve)));
+    t.native.emit("answer", { callId: "call_1" });
+    await t.flush();
+    t.native.emit("end", { callId: "call_1", phase: "answering" });
+    t.hooks.sessionKey.mockReturnValue("session_2");
+    reply({ participant: { reservationId: "rsv_1" } });
+    await t.flush();
+    expect(t.api.release).not.toHaveBeenCalled();
   });
 });
