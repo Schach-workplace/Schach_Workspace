@@ -36,6 +36,16 @@ type Message struct {
 	Removed         bool               `json:"removed"`
 	CreatedAt       string             `json:"createdAt"`
 	UpdatedAt       string             `json:"updatedAt"`
+	// T027.03: a forwarded copy records its source (migration 79). The raw
+	// source columns are never serialized: each reader gets ForwardedFrom,
+	// projected for what that reader can read (projectForwardSources).
+	ForwardConversationID string          `json:"-" gorm:"size:80;not null;default:''"`
+	ForwardMessageID      string          `json:"-" gorm:"size:80;not null;default:''"`
+	ForwardSequence       int64           `json:"-" gorm:"not null;default:0"`
+	ForwardSenderID       string          `json:"-" gorm:"size:80;not null;default:''"`
+	ForwardCreatedAt      string          `json:"-" gorm:"not null;default:''"`
+	ForwardOmittedMedia   int             `json:"-" gorm:"not null;default:0"`
+	ForwardedFrom         *MessageForward `json:"forwardedFrom,omitempty" gorm:"-"`
 }
 type MessageRevision struct {
 	CompanyID      string `json:"-"`
@@ -102,6 +112,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 			m.Recordings = nil
 			m.MentionIDs = []string{}
 			m.MentionAll = false
+			m.ForwardConversationID = ""
 		}
 		if m.ReplyToID != "" {
 			parentIDs = append(parentIDs, m.ReplyToID)
@@ -131,9 +142,11 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 			}
 		}
 	}
+	forwards := projectForwardSources(tx, a, rows)
 	now := time.Now()
 	for i := range rows {
 		m := &rows[i]
+		m.ForwardedFrom = forwards[m.ID]
 		if m.ReplyToID != "" && !visibleParents[m.ReplyToID] {
 			m.ReplyToID = ""
 		}
@@ -182,74 +195,111 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	var result Message
 	e := s.withCommunicationTransaction(r, input.MentionIDs, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
-			return denied()
-		}
-		var old Message
-		e := tx.Where("company_id = ? AND conversation_id = ? AND sender_id = ? AND client_message_id = ?", a.CompanyID, a.Conversation.ID, a.UserID, input.ClientMessageID).First(&old).Error
-		if e == nil {
-			if old.RequestHash != payloadHash(input) {
-				return conflict()
-			}
-			if old.Sequence < a.HistoryFromSequence {
-				return missing()
-			}
-			result = projectMessage(tx, a, old)
-			return nil
-		}
-		if e != gorm.ErrRecordNotFound {
-			return e
-		}
-		if e := verifyMentions(tx, a, input); e != nil {
-			return e
-		}
-		if input.ReplyToID != "" {
-			parent, e := scopedMessage(tx, a, input.ReplyToID)
-			if e != nil {
-				return e
-			}
-			if parent.Removed {
-				return missing()
-			}
-		}
-		media := []CommunicationMedia{}
-		seen := map[string]bool{}
-		for _, id := range input.MediaIDs {
-			if seen[id] {
-				return invalid("Media references must be unique.")
-			}
-			seen[id] = true
-			m, e := s.media(tx, a, id)
-			if e != nil {
-				return e
-			}
-			if m.UserID != a.UserID || m.MessageID != "" || m.State != "clean" {
-				return missing()
-			}
-			media = append(media, m)
-		}
-
-		result = Message{MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, MediaIDs: input.MediaIDs, ID: newID("msg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: payloadHash(input), Body: input.Body, Format: input.Format, ReplyToID: input.ReplyToID, Sequence: a.Conversation.NextSequence + 1, Revision: 1, CreatedAt: nowString(), UpdatedAt: nowString()}
-		if e := tx.Create(&result).Error; e != nil {
-			return e
-		}
-		for _, m := range media {
-			if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)}).Error; e != nil {
-				return e
-			}
-			result.addInlineMedia(m)
-		}
-
-		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, MessageID: result.ID, Revision: 1, Body: result.Body, Format: result.Format, CreatedAt: result.CreatedAt}).Error; e != nil {
-			return e
-		}
-		a.Conversation.NextSequence = result.Sequence
-		return appendCommunicationEvent(tx, a, "message_created", result.ID, result.Sequence)
+		var e error
+		result, _, e = s.postMessage(tx, a, outgoingMessage{Input: input, Hash: payloadHash(input)})
+		return e
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, map[string]any{"message": result})
+}
+
+// outgoingMessage is one new message for postMessage. Hash is its retry
+// identity (the payload hash of a normal send). Forward, when set, makes the
+// message a forwarded copy (T027.03).
+type outgoingMessage struct {
+	Input   SendMessageInput
+	Hash    string
+	Forward *Message
+}
+
+// postMessage is the one send path (T027): an interactive send, a scheduled
+// dispatch and a forward all go through it, so a delivered scheduled message
+// or forward is stored, sequenced, retried and fanned out exactly like a
+// normal send. The caller holds the room lock (withCommunicationTransaction
+// or the scheduled dispatch) and has validated the content. created reports
+// whether a new message was written (false for an idempotent retry).
+func (s *Server) postMessage(tx *gorm.DB, a *conversationScope, out outgoingMessage) (Message, bool, error) {
+	input := out.Input
+	if input.MentionIDs == nil {
+		input.MentionIDs = []string{}
+	}
+	if input.MediaIDs == nil {
+		input.MediaIDs = []string{}
+	}
+	if !a.canPost() {
+		return Message{}, false, denied()
+	}
+	var old Message
+	e := tx.Where("company_id = ? AND conversation_id = ? AND sender_id = ? AND client_message_id = ?", a.CompanyID, a.Conversation.ID, a.UserID, input.ClientMessageID).First(&old).Error
+	if e == nil {
+		if old.RequestHash != out.Hash {
+			return Message{}, false, conflict()
+		}
+		if old.Sequence < a.HistoryFromSequence {
+			return Message{}, false, missing()
+		}
+		return projectMessage(tx, a, old), false, nil
+	}
+	if e != gorm.ErrRecordNotFound {
+		return Message{}, false, e
+	}
+	if e := verifyMentions(tx, a, input); e != nil {
+		return Message{}, false, e
+	}
+	if input.ReplyToID != "" {
+		parent, e := scopedMessage(tx, a, input.ReplyToID)
+		if e != nil {
+			return Message{}, false, e
+		}
+		if parent.Removed {
+			return Message{}, false, missing()
+		}
+	}
+	media := []CommunicationMedia{}
+	seen := map[string]bool{}
+	for _, id := range input.MediaIDs {
+		if seen[id] {
+			return Message{}, false, invalid("Media references must be unique.")
+		}
+		seen[id] = true
+		m, e := s.media(tx, a, id)
+		if e != nil {
+			return Message{}, false, e
+		}
+		if m.UserID != a.UserID || m.MessageID != "" || m.State != "clean" {
+			return Message{}, false, missing()
+		}
+		media = append(media, m)
+	}
+
+	result := Message{MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, MediaIDs: input.MediaIDs, ID: newID("msg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: out.Hash, Body: input.Body, Format: input.Format, ReplyToID: input.ReplyToID, Sequence: a.Conversation.NextSequence + 1, Revision: 1, CreatedAt: nowString(), UpdatedAt: nowString()}
+	if f := out.Forward; f != nil {
+		result.ForwardConversationID, result.ForwardMessageID, result.ForwardSequence = f.ForwardConversationID, f.ForwardMessageID, f.ForwardSequence
+		result.ForwardSenderID, result.ForwardCreatedAt, result.ForwardOmittedMedia = f.ForwardSenderID, f.ForwardCreatedAt, f.ForwardOmittedMedia
+	}
+	if e := tx.Create(&result).Error; e != nil {
+		return Message{}, false, e
+	}
+	for _, m := range media {
+		if e := tx.Model(&CommunicationMedia{}).Where("company_id=? AND id=?", a.CompanyID, m.ID).Updates(map[string]any{"message_id": result.ID, "history_sequence": result.Sequence, "expires_at": time.Now().UTC().AddDate(0, 0, s.opts.MediaRetentionDays).Format(time.RFC3339Nano)}).Error; e != nil {
+			return Message{}, false, e
+		}
+		result.addInlineMedia(m)
+	}
+
+	if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, MessageID: result.ID, Revision: 1, Body: result.Body, Format: result.Format, CreatedAt: result.CreatedAt}).Error; e != nil {
+		return Message{}, false, e
+	}
+	a.Conversation.NextSequence = result.Sequence
+	if e := appendCommunicationEvent(tx, a, "message_created", result.ID, result.Sequence); e != nil {
+		return Message{}, false, e
+	}
+	if result.ForwardConversationID != "" {
+		result.ForwardedFrom = projectForwardSources(tx, a, []Message{result})[result.ID]
+	}
+	return result, true, nil
 }
 // narrowMentions applies an edit's mentions: only people already mentioned
 // may stay, and @everyone may only be dropped (T021.02).
@@ -311,6 +361,11 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		if input.ExpectedRevision != m.Revision {
 			return conflict()
+		}
+		// T027.03: a forwarded copy keeps the source's words; it may be
+		// removed, never rewritten under the source reference.
+		if !input.Removed && m.ForwardConversationID != "" {
+			return invalid("A forwarded message cannot be edited. Remove it and forward again.")
 		}
 		kind := "message_edited"
 		if input.Removed {

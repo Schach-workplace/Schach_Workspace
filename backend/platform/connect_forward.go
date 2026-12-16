@@ -1,0 +1,217 @@
+package platform
+
+import (
+	"net/http"
+
+	"gorm.io/gorm"
+)
+
+// T027.03–04: safe forwarding.
+//
+// A forward posts an audited, independent copy of ONE source message into a
+// destination room, through the normal send path (postMessage), so it is
+// sequenced, retried and fanned out like any send. The rules:
+//
+//   - the forwarder must read the source message in its room now (T020
+//     resolveRoomWindow through conversationAccess: membership, history floor,
+//     bans; a pre-join message of a from_join channel or of a rejoined room is
+//     not readable and answers not_found);
+//   - the forwarder must be allowed to post in the destination (canPost: T019
+//     posting policy, T020 left/ban state, archive, viewer, blocks);
+//   - the source room must allow selected content to leave it: a full-history
+//     public channel (every company member already reads it), or a room whose
+//     owner set the existing publication policy `forwarding` to "selected".
+//     The default "deny" blocks forwards. A forward never changes any room's
+//     policy, membership or history visibility (T027.04);
+//   - only the selected message's current text and format are copied: never
+//     its reply parent or thread context, its mentions (they would notify
+//     people of the destination), its revisions or its attachments.
+//     Attachments are excluded, not re-shared: re-sharing would bind the
+//     source room's media to a second audience outside the source room's
+//     scan and retention lifecycle. The copy records how many were left out;
+//   - each reader of the copy sees the source reference only when that
+//     reader can read the source message; everyone else sees a neutral
+//     "forwarded from a private conversation" with no room, sender or time;
+//   - every new forward writes a connect audit row (source and destination
+//     IDs and revisions only, never content).
+
+// MessageForward is the source reference of a forwarded copy, projected for
+// one reader. When Accessible is false it carries no identifiers.
+type MessageForward struct {
+	Accessible         bool   `json:"accessible"`
+	ConversationID     string `json:"conversationId,omitempty"`
+	MessageID          string `json:"messageId,omitempty"`
+	SenderID           string `json:"senderId,omitempty"`
+	CreatedAt          string `json:"createdAt,omitempty"`
+	OmittedAttachments int    `json:"omittedAttachments,omitempty"`
+}
+
+// projectForwardSources resolves the source reference of every forwarded
+// copy in rows for the scope's user, with a constant number of queries. It
+// uses the single access rule (resolveRoomWindow); any lookup error leaves
+// the references neutral (fail closed).
+func projectForwardSources(tx *gorm.DB, a *conversationScope, rows []Message) map[string]*MessageForward {
+	ids, seen := []string{}, map[string]bool{}
+	for _, m := range rows {
+		if m.ForwardConversationID != "" && !seen[m.ForwardConversationID] {
+			seen[m.ForwardConversationID] = true
+			ids = append(ids, m.ForwardConversationID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	windows := map[string]roomWindow{}
+	var rooms []Conversation
+	var members []ConversationMember
+	var bans []string
+	if tx.Where("company_id = ? AND id IN ?", a.CompanyID, ids).Find(&rooms).Error == nil &&
+		tx.Where("company_id = ? AND user_id = ? AND conversation_id IN ?", a.CompanyID, a.UserID, ids).Find(&members).Error == nil &&
+		tx.Model(&ConnectRoomBan{}).Where("company_id = ? AND user_id = ? AND conversation_id IN ?", a.CompanyID, a.UserID, ids).Pluck("conversation_id", &bans).Error == nil {
+		rows := map[string]*ConversationMember{}
+		for i := range members {
+			rows[members[i].ConversationID] = &members[i]
+		}
+		banned := map[string]bool{}
+		for _, id := range bans {
+			banned[id] = true
+		}
+		for _, c := range rooms {
+			windows[c.ID] = resolveRoomWindow(c, rows[c.ID], banned[c.ID])
+		}
+	}
+	out := map[string]*MessageForward{}
+	for _, m := range rows {
+		if m.ForwardConversationID == "" {
+			continue
+		}
+		ref := &MessageForward{OmittedAttachments: m.ForwardOmittedMedia}
+		if w, ok := windows[m.ForwardConversationID]; ok && w.Allowed && m.ForwardSequence >= w.From {
+			ref.Accessible = true
+			ref.ConversationID, ref.MessageID, ref.SenderID, ref.CreatedAt = m.ForwardConversationID, m.ForwardMessageID, m.ForwardSenderID, m.ForwardCreatedAt
+		}
+		out[m.ID] = ref
+	}
+	return out
+}
+
+func forwardingNotAllowed() error {
+	return &apiError{Status: 403, Code: "forwarding_not_allowed", Message: "This conversation does not allow forwarding. Its owner can allow selected content to be shared."}
+}
+
+// forwardAllowedFrom: selected content may leave the source room.
+func forwardAllowedFrom(c Conversation) bool {
+	return c.fullPublic() || c.Forwarding == "selected"
+}
+
+// forwardSource checks the source side of a forward for the destination
+// scope's user and returns the readable source message. Anything the user
+// cannot read in the source room answers not_found, like a room read.
+func forwardSource(tx *gorm.DB, dest *conversationScope, conversationID, messageID string) (Message, *conversationScope, error) {
+	if !clean(conversationID, 80) || !clean(messageID, 80) {
+		return Message{}, nil, invalid("Choose a message to forward.")
+	}
+	src, e := conversationAccess(tx, dest.UserID, dest.CompanyID, conversationID)
+	if e != nil {
+		if api, ok := e.(*apiError); ok && api.Status < 500 {
+			return Message{}, nil, missing()
+		}
+		return Message{}, nil, e
+	}
+	if src.previewOnly() {
+		return Message{}, nil, missing()
+	}
+	m, e := scopedMessage(tx, src, messageID)
+	if e != nil {
+		return Message{}, nil, e
+	}
+	if m.Removed || m.ContentPurged {
+		return Message{}, nil, missing()
+	}
+	if !forwardAllowedFrom(src.Conversation) {
+		return Message{}, nil, forwardingNotAllowed()
+	}
+	return m, src, nil
+}
+
+type forwardInput struct {
+	ClientMessageID      string `json:"clientMessageId"`
+	SourceConversationID string `json:"sourceConversationId"`
+	SourceMessageID      string `json:"sourceMessageId"`
+}
+
+// forwardMessage (POST /api/companies/{cid}/conversations/{id}/forwards)
+// posts a forwarded copy into the room {id}.
+func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
+	var input forwardInput
+	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	if !clean(input.ClientMessageID, 100) {
+		return invalid("A durable client message ID up to 100 characters is required.")
+	}
+	var result Message
+	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		if !a.canPost() {
+			return denied()
+		}
+		source, _, e := forwardSource(tx, a, input.SourceConversationID, input.SourceMessageID)
+		if e != nil {
+			return e
+		}
+		if e := validateMessageContent(source.Format, source.Body); e != nil {
+			return e
+		}
+		ref := Message{ForwardConversationID: source.ConversationID, ForwardMessageID: source.ID, ForwardSequence: source.Sequence, ForwardSenderID: source.SenderID, ForwardCreatedAt: source.CreatedAt, ForwardOmittedMedia: len(source.MediaIDs)}
+		// The retry identity names the source and its revision: a retry
+		// after the source was edited is a conflicting reuse, not a resend.
+		hash := payloadHash(map[string]any{"forward": input, "revision": source.Revision})
+		message, created, e := s.postMessage(tx, a, outgoingMessage{Input: SendMessageInput{ClientMessageID: input.ClientMessageID, Body: source.Body, Format: source.Format}, Hash: hash, Forward: &ref})
+		if e != nil {
+			return e
+		}
+		result = message
+		if !created {
+			return nil
+		}
+		return connectAudit(tx, a.CompanyID, a.UserID, "message:"+message.ID, "message_forwarded",
+			map[string]any{"conversationId": source.ConversationID, "messageId": source.ID, "revision": source.Revision},
+			map[string]any{"conversationId": a.Conversation.ID, "messageId": message.ID, "omittedAttachments": len(source.MediaIDs)})
+	})
+	if e != nil {
+		return e
+	}
+	return respond(w, 200, map[string]any{"message": result})
+}
+
+// previewForward (GET .../conversations/{id}/forwards/preview) tells the
+// forwarder, before posting, whether the forward is allowed and what the
+// destination will receive: the copied text only, how many attachments are
+// left out, and whether every member of the destination can follow the
+// source reference ("company": the source is a full-history public channel)
+// or some see the neutral label ("members"). It writes nothing.
+func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
+	query := r.URL.Query()
+	out := map[string]any{}
+	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		source, src, e := forwardSource(tx, a, query.Get("sourceConversationId"), query.Get("sourceMessageId"))
+		if e != nil {
+			return e
+		}
+		visibility := "members"
+		if src.Conversation.fullPublic() {
+			visibility = "company"
+		}
+		out["allowed"] = a.canPost()
+		out["omittedAttachments"] = len(source.MediaIDs)
+		out["sourceVisibility"] = visibility
+		out["format"] = source.Format
+		out["body"] = source.Body
+		return nil
+	})
+	if e != nil {
+		return e
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return respond(w, 200, out)
+}

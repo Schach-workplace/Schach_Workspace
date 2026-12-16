@@ -172,6 +172,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationPresenceSetting{}); err != nil {
 		return err
 	}
+	// T027: scheduled send (migration 79).
+	if err := db.AutoMigrate(&ConnectScheduledMessage{}); err != nil {
+		return err
+	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err
 	}

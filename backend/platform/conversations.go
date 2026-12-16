@@ -595,6 +595,7 @@ func (s *Server) communicationRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/members", s.changeConversationMember)
 	s.spaceRoutes()
 	s.membershipRoutes()
+	s.scheduledMessageRoutes()
 }
 
 func (s *Server) messageRoutes() {

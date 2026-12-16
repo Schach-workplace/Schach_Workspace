@@ -82,6 +82,11 @@ func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) err
 		"richTextMaxLines":         richTextMaxLines,
 		// T024.02 (additive): where clients may keep drafts and queued sends.
 		"offlineStorage": offlineStoragePolicy(s.opts),
+		// T027 (additive): scheduled send and forwarding are offered; URL
+		// previews (F038) are not (no safe fetcher is configured).
+		"scheduledSend": true,
+		"forwarding":    true,
+		"urlPreviews":   false,
 	})
 }
 

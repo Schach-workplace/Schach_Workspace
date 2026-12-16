@@ -1,0 +1,10 @@
+ALTER TABLE messages DROP COLUMN forward_omitted_media;
+ALTER TABLE messages DROP COLUMN forward_created_at;
+ALTER TABLE messages DROP COLUMN forward_sender_id;
+ALTER TABLE messages DROP COLUMN forward_sequence;
+ALTER TABLE messages DROP COLUMN forward_message_id;
+ALTER TABLE messages DROP COLUMN forward_conversation_id;
+DROP INDEX connect_scheduled_messages_due;
+DROP INDEX connect_scheduled_messages_sender;
+DROP INDEX connect_scheduled_messages_client;
+DROP TABLE connect_scheduled_messages;
