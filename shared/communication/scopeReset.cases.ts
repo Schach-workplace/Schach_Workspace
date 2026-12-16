@@ -14,6 +14,7 @@ offlineStore.configure(sealedVault(offlineDevice, offlineKeys));
 const offlineReadable = () =>
   [...offlineDevice.map.values()].some((v) => v.startsWith(`k${offlineKeys.chain.key}:`));
 import * as membership from "./membership";
+import { callDevicePreferences, devicePreferenceScope } from "./callDevices";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -123,6 +124,17 @@ export function registerScopeResetCases(
           },
         ]),
       present: () => membership.rememberedRoomInvitations("company-a", "user-a").length > 0,
+    },
+    {
+      // T032.01: remembered call devices per user on this device.
+      name: "call_devices",
+      keepOn: ["company_switch", "denied"],
+      seed: () => {
+        callDevicePreferences.set(devicePreferenceScope("https://one.test", "user-a"), {
+          audioinput: { deviceId: "mic-a", label: "Alice's headset" },
+        });
+      },
+      present: () => callDevicePreferences.size() > 0,
     },
     ...(shared.spaces
       ? [
