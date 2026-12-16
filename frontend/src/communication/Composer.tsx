@@ -10,7 +10,8 @@ import { markDraftDurable, readDraft, writeDraft, subscribeDraft, type DraftScop
 import { classifySendError, offlineStore } from '../../../shared/communication/offline';
 import { QueuedMessages, useOfflineStatus } from './QueuedMessages';
 import type { Message, Member } from './types';
-import { Paperclip } from 'lucide-react';
+import { Clock, Paperclip } from 'lucide-react';
+import { ScheduleDialog, type ScheduleValue } from './ScheduledMessages';
 import {
   editedMentions,
   insertMention,
@@ -44,7 +45,13 @@ export default function Composer({
   format,
   onEditLast,
   durable = false,
+  onSchedule,
 }: {
+  /**
+   * T027: schedule the draft instead of sending it now. Scheduling needs a
+   * connection (it is never queued offline): the action is disabled offline.
+   */
+  onSchedule?: (input: Send, when: ScheduleValue) => Promise<void>;
   /**
    * T024: a chat composer whose draft may be kept on the device (where the
    * tenant policy allows) and whose sends can wait for a connection.
@@ -110,6 +117,7 @@ export default function Composer({
   }, []);
   const [mentionQuery, setMentionQuery] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [scheduling, setScheduling] = useState<Send | null>(null);
   const editing = useRichEditing(field, draft, (body) =>
     writeDraft(scope, { body, mentionIds: editedMentions(draft, body, mentions, names) }),
   );
@@ -176,6 +184,30 @@ export default function Composer({
       if (queueable() && classifySendError(e) === 'transient' && (await enqueue(frozen, 1))) return;
       if (readDraft(scope).pendingPayload === frozen)
         writeDraft(scope, { error: (e as Error).message, busy: false });
+    }
+  }
+  /** The draft as a send payload, or null with the problem shown. */
+  function prepare(): Send | null {
+    try {
+      // T021: rich text is sent only when the server advertised it;
+      // hidden controls are removed and the server's rule checked first.
+      const body = format ? sanitizeRichInput(draft) : draft;
+      const problem = messageBodyProblem(body, format ?? '');
+      if (problem) {
+        writeDraft(scope, { error: problem });
+        return null;
+      }
+      return {
+        clientMessageId: businessKey(),
+        body,
+        replyToId: reply?.id ?? '',
+        mentionIds: mentions,
+        mentionAll: all,
+        ...(format ? { format } : {}),
+      };
+    } catch {
+      writeDraft(scope, { error: 'Could not prepare this message. Your draft is still here.' });
+      return null;
     }
   }
   return (
@@ -397,6 +429,21 @@ export default function Composer({
           }}
           placeholder="Write a message…"
         />
+        {onSchedule && (
+          <Button
+            type="button"
+            className="button"
+            aria-label={offline ? 'Schedule send (needs a connection)' : 'Schedule send'}
+            title={offline ? 'Scheduling needs a connection' : 'Schedule send'}
+            disabled={disabled || busy || !!pending || !draft.trim() || offline || navigator.onLine === false}
+            onClick={() => {
+              const payload = prepare();
+              if (payload) setScheduling(payload);
+            }}
+          >
+            <Clock size={18} aria-hidden="true" />
+          </Button>
+        )}
         <Button
           variant="default"
           size="workspace"
@@ -418,6 +465,18 @@ export default function Composer({
         >
           Return to draft
         </Button>
+      )}
+      {scheduling && onSchedule && (
+        <ScheduleDialog
+          preview={messagePreview(scheduling.body, { format: scheduling.format }, 120)}
+          onClose={() => setScheduling(null)}
+          onSchedule={async (when) => {
+            await onSchedule(scheduling, when);
+            setScheduling(null);
+            writeDraft(scope, { body: '', mentionIds: [], mentionAll: false, replyToId: '', error: '' });
+            if (alive.current) onClearReply();
+          }}
+        />
       )}
     </FieldGroup>
   );

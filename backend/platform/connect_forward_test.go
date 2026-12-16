@@ -169,6 +169,10 @@ func TestForwardDenials(t *testing.T) {
 		if st != 403 || b["error"].(map[string]any)["code"] != "forwarding_not_allowed" {
 			t.Fatalf("%d %v", st, b)
 		}
+		p := financeOK(t, f.s, "GET", f.root()+"/conversations/"+f.dest+"/forwards/preview?sourceConversationId="+f.source+"&sourceMessageId="+f.secret["id"].(string), nil, f.aliceC)
+		if p["allowed"] != false || p["reason"] != "forwarding_not_allowed" {
+			t.Fatalf("preview %v", p)
+		}
 	})
 	t.Run("outsider to source gets not_found even under deny", func(t *testing.T) {
 		f := newForwardFixture(t)
@@ -189,7 +193,7 @@ func TestForwardDenials(t *testing.T) {
 			t.Fatalf("announcement destination %d", st)
 		}
 		b := financeOK(t, f.s, "GET", f.root()+"/conversations/"+f.dest+"/forwards/preview?sourceConversationId="+f.source+"&sourceMessageId="+f.secret["id"].(string), nil, f.aliceC)
-		if b["allowed"] != false {
+		if b["allowed"] != false || b["reason"] != "cannot_post" {
 			t.Fatal("preview allows an announcement destination")
 		}
 	})

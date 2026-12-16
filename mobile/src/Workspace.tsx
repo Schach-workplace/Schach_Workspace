@@ -1,3 +1,4 @@
+import type { MessageForward } from "../../shared/communication/scheduling";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -76,6 +77,8 @@ export interface Message {
   body: string;
   /** T021: the body's grammar; absent is legacy plain text. */
   format?: string;
+  /** T027: the source of a forwarded copy, as this reader may see it. */
+  forwardedFrom?: MessageForward;
   sequence: number;
   revision: number;
   removed: boolean;

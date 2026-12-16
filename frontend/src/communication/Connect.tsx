@@ -82,6 +82,7 @@ import {
   Search,
   Trash2,
   Users,
+  Forward,
 } from 'lucide-react';
 import { Avatar, Modal } from '../components/UI';
 import { useWorkspace } from '../store';
@@ -116,7 +117,17 @@ import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
 import RichText from './RichText';
 import MessageEditDialog from './MessageEditDialog';
-import { useMessageFormat } from './messageFormat';
+import { useConnectCapabilities, useMessageFormat } from './messageFormat';
+import { ScheduledMessages, useScheduledMessages } from './ScheduledMessages';
+import ForwardDialog from './ForwardDialog';
+import {
+  forwardSourceText,
+  omittedAttachmentsText,
+  scheduleRequest,
+  scheduledCreatePath,
+  scheduledStore,
+  type ScheduledMessage,
+} from '../../../shared/communication/scheduling';
 import {
   messageMentionTargets,
   messagePlainText,
@@ -561,6 +572,25 @@ function ConnectView({
   const names = conversationParticipantNames(conversation, data.people, chat.members);
   // T021: rich text is sent only after the server advertised the format.
   const messageFormat = useMessageFormat(workspace.companyId, data.me.id, workspace.mode === 'api');
+  // T027: scheduled send and forwarding, offered once the server advertises them.
+  const capabilities = useConnectCapabilities(workspace.companyId, data.me.id, workspace.mode === 'api');
+  const schedules = useScheduledMessages(workspace.companyId, data.me.id, chat.command, !!capabilities?.scheduledSend);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  useEffect(() => {
+    // A dispatched schedule arrives as an ordinary message with its client ID.
+    for (const m of chat.messages)
+      if (m.senderId === data.me.id) scheduledStore.delivered(schedules.key, m.clientMessageId);
+  }, [chat.messages, schedules.key, data.me.id]);
+  // The source room's policy allows forwarding out (the server checks again).
+  const forwardable =
+    !!capabilities?.forwarding &&
+    !!conversation &&
+    (conversation.forwarding === 'selected' ||
+      (conversation.public && conversation.historyVisibility !== 'from_join'));
+  const roomTitle = (id?: string) => {
+    const room = id ? chat.conversations.find((c) => c.id === id) : undefined;
+    return room ? label(room) : undefined;
+  };
   const [announcement, setAnnouncement] = useState('');
   const preview = (m: Message, max = 100) => messagePreview(m.body, { format: m.format }, max);
   function openMessageLink(link: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
@@ -1123,6 +1153,33 @@ function ConnectView({
                                 ↳ In a thread
                               </Button>
                             )}
+                            {m.forwardedFrom && !m.removed && (
+                              <p className="connect-forwarded">
+                                {m.forwardedFrom.accessible &&
+                                m.forwardedFrom.conversationId &&
+                                m.forwardedFrom.messageId ? (
+                                  <Button
+                                    className="connect-forwarded-link"
+                                    onClick={() =>
+                                      openMessageLink({
+                                        conversationId: m.forwardedFrom!.conversationId!,
+                                        messageId: m.forwardedFrom!.messageId!,
+                                      })
+                                    }
+                                  >
+                                    <Forward size={14} aria-hidden="true" />{' '}
+                                    {forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))}
+                                  </Button>
+                                ) : (
+                                  <span>
+                                    <Forward size={14} aria-hidden="true" /> {forwardSourceText(m.forwardedFrom)}
+                                  </span>
+                                )}
+                                {!!m.forwardedFrom.omittedAttachments && (
+                                  <small> {omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}</small>
+                                )}
+                              </p>
+                            )}
                             {messageText(m) &&
                               (m.removed ? (
                                 <p className="connect-message-body">{messageText(m)}</p>
@@ -1231,7 +1288,29 @@ function ConnectView({
                     names={names}
                     peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
                   />
+                  {capabilities?.scheduledSend && (
+                    <ScheduledMessages
+                      storeKey={schedules.key}
+                      rows={schedules.rows}
+                      conversationId={chat.selected}
+                      format={messageFormat}
+                      command={chat.command}
+                      reload={schedules.reload}
+                    />
+                  )}
                   <Composer
+                    onSchedule={
+                      capabilities?.scheduledSend
+                        ? async (input, when) => {
+                            const answer = await chat.command<{ scheduledMessage: ScheduledMessage }>(
+                              scheduledCreatePath(chat.selected),
+                              scheduleRequest(input, when.local, when.zone, when.choice),
+                            );
+                            scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                            setAnnouncement('Message scheduled.');
+                          }
+                        : undefined
+                    }
                     durable={workspace.mode === 'api'}
                     scope={draftScope}
                     members={chat.members}
@@ -1657,6 +1736,9 @@ function ConnectView({
                   [
                     ['Copy text', false, () => copyMessageText(actionSource), Copy],
                     ['Copy link', false, () => copyMessageLink(actionSource), Link2],
+                    ...(capabilities?.forwarding
+                      ? [['Forward', !forwardable, () => setForwarding(actionSource), Forward]]
+                      : []),
                   ],
                 ],
                 [
@@ -1737,6 +1819,21 @@ function ConnectView({
             ))}
           </div>
         </Modal>
+      )}
+      {forwarding && conversation && (
+        <ForwardDialog
+          message={forwarding}
+          sourceConversationId={chat.selected}
+          sourceTitle={label(conversation)}
+          rooms={chat.conversations}
+          label={label}
+          command={chat.command}
+          onClose={() => setForwarding(null)}
+          onForwarded={(destination) => {
+            setForwarding(null);
+            setAnnouncement(`Forwarded to ${label(destination)}.`);
+          }}
+        />
       )}
       {edit && (
         <MessageEditDialog

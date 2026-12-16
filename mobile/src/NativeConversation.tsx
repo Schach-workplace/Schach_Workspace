@@ -83,7 +83,16 @@ import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import RichText from "./RichText";
-import { useMessageFormat } from "./messageFormat";
+import { useConnectCapabilities, useMessageFormat } from "./messageFormat";
+import { ForwardSheet, ScheduledMessages, useScheduledMessages } from "./ScheduleForward";
+import {
+  forwardSourceText,
+  omittedAttachmentsText,
+  scheduledCreatePath,
+  scheduledStore,
+  scheduleRequest,
+  type ScheduledMessage,
+} from "../../shared/communication/scheduling";
 import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
 import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ChannelDetails from "./ChannelDetails";
@@ -109,6 +118,10 @@ function ConversationContent() {
   const w = useWorkspace();
   const root = `/companies/${w.company}/conversations/${w.selected}`;
   const messageFormat = useMessageFormat(w.company, w.session?.user.id ?? "");
+  // T027: scheduled send and forwarding, offered once the server advertises them.
+  const capabilities = useConnectCapabilities(w.company, w.session?.user.id ?? "");
+  const schedules = useScheduledMessages(w.company, w.session?.user.id ?? "", !!capabilities?.scheduledSend);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
@@ -119,6 +132,7 @@ function ConversationContent() {
   const [hasMore, setHasMore] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
   const [actions, setActions] = useState<Message | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState("");
   const [controls, setControls] = useState<Message | null>(null);
   const [settings, setSettings] = useState(false);
   const [assistance, setAssistance] = useState(false);
@@ -339,6 +353,21 @@ function ConversationContent() {
     !!conversation.archived ||
     !!conversation.postingBlocked ||
     announcementOnly;
+  useEffect(() => {
+    // A dispatched schedule arrives as an ordinary message with its client ID.
+    const me = w.session?.user.id;
+    for (const m of messages)
+      if (m.senderId === me && m.clientMessageId) scheduledStore.delivered(schedules.key, m.clientMessageId);
+  }, [messages, schedules.key, w.session?.user.id]);
+  // The source room's policy allows forwarding out (the server checks again).
+  const forwardable =
+    !!capabilities?.forwarding &&
+    !!conversation &&
+    (conversation.forwarding === "selected" || (conversation.public && conversation.historyVisibility !== "from_join"));
+  const roomTitle = (id?: string) => {
+    const room = id ? w.conversations.find((c) => c.id === id) : undefined;
+    return room ? conversationName(room, w.work?.people ?? []) : undefined;
+  };
   const canExport = w.foreground && !disabled && mine?.role === "owner" &&
     conversation?.forwarding === "selected";
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
@@ -1154,6 +1183,16 @@ function ConversationContent() {
                         {!!m.replyToId && (
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
+                        {m.forwardedFrom && !m.removed && (
+                          <Text style={ui.subtitle}>
+                            ↪ {m.forwardedFrom.accessible
+                              ? forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))
+                              : forwardSourceText(m.forwardedFrom)}
+                            {m.forwardedFrom.omittedAttachments
+                              ? ` · ${omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}`
+                              : ""}
+                          </Text>
+                        )}
                         <Box style={connectStyle.messageRow}>
                           {m.removed || body !== m.body ? (
                             <Text style={[ui.body, connectStyle.bubbleBody]}>
@@ -1228,11 +1267,39 @@ function ConversationContent() {
                       : "You have read-only access."}
               </Text>
             ) : (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                />
+              )}
+              {!!scheduleNotice && (
+                <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+                  {scheduleNotice}
+                </Text>
+              )}
               <NativeComposer
                 durable
                 format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
+                onSchedule={
+                  capabilities?.scheduledSend
+                    ? async (input, when) => {
+                        const answer = await client.request<{ scheduledMessage: ScheduledMessage }>(
+                          `/companies/${w.company}` + scheduledCreatePath(w.selected),
+                          "POST",
+                          scheduleRequest(input, when.local, when.zone, when.choice),
+                        );
+                        scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                        setScheduleNotice("Message scheduled.");
+                      }
+                    : undefined
+                }
                 reply={reply}
                 onClearReply={() => chooseReply(null)}
                 members={members}
@@ -1262,6 +1329,7 @@ function ConversationContent() {
                   await history();
                 }}
               />
+              </>
             ))}
         </Box>
       </KeyboardFrame>
@@ -1559,6 +1627,21 @@ function ConversationContent() {
           />
         </Sheet>
       )}
+      {forwarding && conversation && (
+        <ForwardSheet
+          company={w.company}
+          message={forwarding}
+          sourceConversationId={conversation.id}
+          sourceTitle={conversationName(conversation, w.work?.people ?? [])}
+          rooms={w.conversations.filter((c) => c.id !== conversation.id)}
+          label={(room) => conversationName(room, w.work?.people ?? [])}
+          onClose={() => setForwarding(null)}
+          onForwarded={(destination) => {
+            setForwarding(null);
+            setScheduleNotice(`Forwarded to ${conversationName(destination, w.work?.people ?? [])}.`);
+          }}
+        />
+      )}
       {actions && (
         <Sheet title="Message actions" onClose={() => setActions(null)}>
           {/* T021: links inside a bubble are reachable here, outside the bubble button. */}
@@ -1596,6 +1679,17 @@ function ConversationContent() {
                 setActions(null);
               }}
             />
+            {capabilities?.forwarding && !actions.removed && (
+              <Action
+                title="Forward"
+                accessibilityLabel={forwardable ? "Forward" : "Forward (this conversation does not allow forwarding)"}
+                disabled={!forwardable}
+                onPress={() => {
+                  setForwarding(actions);
+                  setActions(null);
+                }}
+              />
+            )}
             <Action
               title="Save privately"
               onPress={() => {

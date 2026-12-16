@@ -14,6 +14,10 @@ export interface MessageCapabilities {
    * in process memory only.
    */
   offlineStorage?: "device" | "memory";
+  /** T027: the server dispatches scheduled messages (absent on older servers). */
+  scheduledSend?: boolean;
+  /** T027: the server accepts forwards (absent on older servers). */
+  forwarding?: boolean;
 }
 
 export function capabilitiesPath(company: string): string {
@@ -29,6 +33,8 @@ export function parseMessageCapabilities(raw: unknown): MessageCapabilities {
       ? formats.filter((f): f is string => typeof f === "string" && MESSAGE_FORMATS.includes(f) && f !== "")
       : [],
     ...(storage === "device" || storage === "memory" ? { offlineStorage: storage } : {}),
+    ...((raw as { scheduledSend?: unknown } | null)?.scheduledSend === true ? { scheduledSend: true } : {}),
+    ...((raw as { forwarding?: unknown } | null)?.forwarding === true ? { forwarding: true } : {}),
   };
 }
 

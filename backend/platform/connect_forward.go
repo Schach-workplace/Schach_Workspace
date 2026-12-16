@@ -106,7 +106,9 @@ func forwardAllowedFrom(c Conversation) bool {
 
 // forwardSource checks the source side of a forward for the destination
 // scope's user and returns the readable source message. Anything the user
-// cannot read in the source room answers not_found, like a room read.
+// cannot read in the source room answers not_found, like a room read; only
+// then does the caller apply the source room's policy (forwardAllowedFrom),
+// so the policy of a room the user cannot read is never revealed.
 func forwardSource(tx *gorm.DB, dest *conversationScope, conversationID, messageID string) (Message, *conversationScope, error) {
 	if !clean(conversationID, 80) || !clean(messageID, 80) {
 		return Message{}, nil, invalid("Choose a message to forward.")
@@ -127,9 +129,6 @@ func forwardSource(tx *gorm.DB, dest *conversationScope, conversationID, message
 	}
 	if m.Removed || m.ContentPurged {
 		return Message{}, nil, missing()
-	}
-	if !forwardAllowedFrom(src.Conversation) {
-		return Message{}, nil, forwardingNotAllowed()
 	}
 	return m, src, nil
 }
@@ -155,9 +154,12 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 		if !a.canPost() {
 			return denied()
 		}
-		source, _, e := forwardSource(tx, a, input.SourceConversationID, input.SourceMessageID)
+		source, src, e := forwardSource(tx, a, input.SourceConversationID, input.SourceMessageID)
 		if e != nil {
 			return e
+		}
+		if !forwardAllowedFrom(src.Conversation) {
+			return forwardingNotAllowed()
 		}
 		if e := validateMessageContent(source.Format, source.Body); e != nil {
 			return e
@@ -185,7 +187,8 @@ func (s *Server) forwardMessage(w http.ResponseWriter, r *http.Request) error {
 }
 
 // previewForward (GET .../conversations/{id}/forwards/preview) tells the
-// forwarder, before posting, whether the forward is allowed and what the
+// forwarder, before posting, whether the forward is allowed (and if not, why:
+// forwarding_not_allowed or cannot_post) and what the
 // destination will receive: the copied text only, how many attachments are
 // left out, and whether every member of the destination can follow the
 // source reference ("company": the source is a full-history public channel)
@@ -202,7 +205,16 @@ func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 		if src.Conversation.fullPublic() {
 			visibility = "company"
 		}
-		out["allowed"] = a.canPost()
+		// Refusals are answered in the body (not 403), so a client can
+		// explain them without treating them as a lost company scope.
+		switch {
+		case !forwardAllowedFrom(src.Conversation):
+			out["allowed"], out["reason"] = false, "forwarding_not_allowed"
+		case !a.canPost():
+			out["allowed"], out["reason"] = false, "cannot_post"
+		default:
+			out["allowed"] = true
+		}
 		out["omittedAttachments"] = len(source.MediaIDs)
 		out["sourceVisibility"] = visibility
 		out["format"] = source.Format
