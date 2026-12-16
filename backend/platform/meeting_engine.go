@@ -165,6 +165,13 @@ type seriesEdit struct {
 //
 // COUNT counts every meeting of the series, the held ones included: a series
 // of 10 with 3 held continues as a series of 7.
+//
+// The exceptions of the removed future occurrences carry over to the new
+// series by their recurrence wall time (RECURRENCE-ID), as the in-place edit
+// keeps them (carryExceptions): a cancelled meeting stays cancelled, a moved
+// one keeps its time and per-occurrence answers are copied. Exceptions at wall
+// times the new rule does not generate are dropped and audited. Series answers
+// start again at needs_action (the time or rule changed, as in iTIP).
 func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, history []ConnectMeetingOccurrence, edit seriesEdit, now time.Time) (ConnectMeeting, error) {
 	var next ConnectMeeting
 	if current.Kind != "recurring" {
@@ -261,6 +268,12 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 	raw, _ := json.Marshal(rec)
 	next.Recurrence = string(raw)
 	sequence := current.Sequence + 1
+	// The exceptions of the occurrences about to be removed carry over to the
+	// new series (read before they are removed).
+	exceptions, e := futureExceptions(tx, current, now)
+	if e != nil {
+		return next, e
+	}
 	if e := tx.Model(&ConnectMeetingOccurrence{}).Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", current.CompanyID, current.ID, meetingRemoved, now).
 		Updates(map[string]any{"state": meetingRemoved, "version": gorm.Expr("version+1"), "sequence": sequence, "reminder_at": nil, "reminder_lease_token": "", "reminder_lease_until": nil}).Error; e != nil {
 		return next, e
@@ -294,8 +307,16 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 	if e := tx.Create(&rows).Error; e != nil {
 		return next, e
 	}
+	people := map[string]bool{}
+	for _, row := range rows {
+		people[row.UserID] = true
+	}
+	carried, dropped, e := carryExceptions(tx, a, current, next, exceptions, people, edit.localStart != "", now)
+	if e != nil {
+		return next, e
+	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_split", map[string]any{"version": current.Version, "rrule": current.RRule},
-		map[string]any{"version": current.Version + 1, "rrule": ended.rrule(lastAt), "nextSeriesId": next.ID, "sequence": sequence}); e != nil {
+		map[string]any{"version": current.Version + 1, "rrule": ended.rrule(lastAt), "nextSeriesId": next.ID, "sequence": sequence, "carriedExceptions": carried, "droppedExceptions": dropped}); e != nil {
 		return next, e
 	}
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+next.ID, "connect_meeting_created", nil, map[string]any{"conversationId": next.ConversationID, "kind": next.Kind, "timeZone": next.TimeZone,
@@ -303,4 +324,120 @@ func splitSeries(tx *gorm.DB, a *conversationScope, current ConnectMeeting, hist
 		return next, e
 	}
 	return next, nil
+}
+
+// seriesException is a future occurrence of a series that differs from what
+// its rule generates: cancelled, moved, or answered on its own.
+type seriesException struct {
+	Occurrence ConnectMeetingOccurrence
+	Answers    []ConnectMeetingResponse
+}
+
+// futureExceptions lists the exceptions among the future (not history)
+// occurrences of m.
+func futureExceptions(tx *gorm.DB, m ConnectMeeting, now time.Time) ([]seriesException, error) {
+	var rows []ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=? AND state<>? AND start_at>? AND call_id=''", m.CompanyID, m.ID, meetingRemoved, now).Order("recurrence_local, id").Find(&rows).Error; e != nil {
+		return nil, e
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(rows))
+	for _, o := range rows {
+		ids = append(ids, o.ID)
+	}
+	var answers []ConnectMeetingResponse
+	if e := tx.Where("company_id=? AND meeting_id=? AND occurrence_id IN ?", m.CompanyID, m.ID, ids).Order("occurrence_id, user_id").Find(&answers).Error; e != nil {
+		return nil, e
+	}
+	byOccurrence := map[string][]ConnectMeetingResponse{}
+	for _, r := range answers {
+		byOccurrence[r.OccurrenceID] = append(byOccurrence[r.OccurrenceID], r)
+	}
+	out := []seriesException{}
+	for _, o := range rows {
+		if o.State == meetingCancelled || o.Overridden || len(byOccurrence[o.ID]) > 0 {
+			out = append(out, seriesException{Occurrence: o, Answers: byOccurrence[o.ID]})
+		}
+	}
+	return out, nil
+}
+
+// carryExceptions applies the exceptions of the ended series to the
+// occurrences of the new one with the same recurrence wall time:
+//   - a cancelled occurrence stays cancelled, with no reminder;
+//   - a moved occurrence keeps its moved start and end (and zone), with a
+//     reminder for that time, unless the edit itself set that occurrence's
+//     time: an explicit new first start at its wall time (then it takes the
+//     rule time and its own answers, given for the moved time, are not kept);
+//   - per-occurrence answers are copied for the people still invited.
+//
+// An exception at a wall time the new rule does not generate is dropped and
+// audited (connect_meeting_exception_dropped), as is a move the edit reset.
+func carryExceptions(tx *gorm.DB, a *conversationScope, current, next ConnectMeeting, exceptions []seriesException, people map[string]bool, explicitStart bool, now time.Time) (int, int, error) {
+	if len(exceptions) == 0 {
+		return 0, 0, nil
+	}
+	var rows []ConnectMeetingOccurrence
+	if e := tx.Where("company_id=? AND meeting_id=?", next.CompanyID, next.ID).Find(&rows).Error; e != nil {
+		return 0, 0, e
+	}
+	byLocal := map[string]ConnectMeetingOccurrence{}
+	for _, o := range rows {
+		byLocal[o.RecurrenceLocal] = o
+	}
+	stamp := now.Format(time.RFC3339Nano)
+	carried, dropped := 0, 0
+	drop := func(old ConnectMeetingOccurrence, answers int, reason string) error {
+		dropped++
+		return connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_exception_dropped",
+			map[string]any{"occurrenceId": old.ID, "recurrenceLocal": old.RecurrenceLocal, "state": old.State, "moved": old.Overridden, "localStart": old.LocalStart, "answers": answers},
+			map[string]any{"nextSeriesId": next.ID, "reason": reason})
+	}
+	for _, x := range exceptions {
+		old := x.Occurrence
+		target, found := byLocal[old.RecurrenceLocal]
+		if !found {
+			if e := drop(old, len(x.Answers), "not_generated"); e != nil {
+				return 0, 0, e
+			}
+			continue
+		}
+		reset := old.Overridden && old.State != meetingCancelled && explicitStart && old.RecurrenceLocal == next.LocalStart
+		updates := map[string]any{}
+		start := target.StartAt
+		if old.Overridden && !reset {
+			updates["time_zone"], updates["local_start"], updates["start_at"], updates["end_at"], updates["resolution"], updates["overridden"] = old.TimeZone, old.LocalStart, old.StartAt, old.EndAt, old.Resolution, true
+			start = old.StartAt
+		}
+		if old.State == meetingCancelled {
+			updates["state"], updates["reminder_at"] = meetingCancelled, nil
+		} else if old.Overridden && !reset {
+			updates["reminder_at"] = meetingReminderAt(start, next.ReminderMinutes, now)
+		}
+		if len(updates) > 0 {
+			if e := tx.Model(&ConnectMeetingOccurrence{}).Where("id=?", target.ID).Updates(updates).Error; e != nil {
+				return 0, 0, e
+			}
+		}
+		if reset {
+			// The edit chose this meeting's time: the move and the answers given
+			// to the moved time do not apply any more.
+			if e := drop(old, len(x.Answers), "edited"); e != nil {
+				return 0, 0, e
+			}
+			continue
+		}
+		for _, r := range x.Answers {
+			if !people[r.UserID] {
+				continue
+			}
+			if e := tx.Create(&ConnectMeetingResponse{OccurrenceID: target.ID, UserID: r.UserID, CompanyID: next.CompanyID, MeetingID: next.ID, Response: r.Response, UpdatedAt: stamp}).Error; e != nil {
+				return 0, 0, e
+			}
+		}
+		carried++
+	}
+	return carried, dropped, nil
 }
