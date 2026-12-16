@@ -78,6 +78,14 @@ T017 adds no `receipt_changed` event kind and appends nothing to the room event 
 
 See [T017 evidence](../evidence/T017_RECEIPTS.md).
 
+### Implementation note (2026-12-16, T018): revocation fences
+
+- **Gateway authority check.** Besides the 5 s room revalidation, the v2 gateway re-checks session, account and company access epoch for every connection once a second (`RealtimeOptions.AuthorityInterval`, default 1 s). A logout or a company-level change now closes sockets within about 1 s, even on sockets that are not subscribed to any room.
+- **v1 stream fence.** The legacy per-room stream records the room epoch and company access epoch when it opens. If either changes, it sends `refetch_required` and closes with 1008. Before this, a stream opened before a room-epoch bump kept delivering hints. The frame is one that every client build already handles.
+- No frame, kind or endpoint was added.
+
+See [T018 evidence](../evidence/T018_REVOCATION.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.

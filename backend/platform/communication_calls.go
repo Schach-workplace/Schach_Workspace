@@ -319,6 +319,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	proxy.ServeHTTP(w, r.WithContext(ctx))
 	return nil
 }
+
 // callProxyLog replaces the reverse proxy's default logger, whose messages
 // can include provider errors for the token-bearing transport URL.
 var callProxyLog = log.New(callProxyLogWriter{}, "", 0)

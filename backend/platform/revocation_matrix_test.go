@@ -572,6 +572,9 @@ func TestRevocationMatrix(t *testing.T) {
 		latency map[string]time.Duration
 	}
 	rows := []row{}
+	t.Run("guest", func(t *testing.T) {
+		t.Skip("guest principals do not exist yet; guest rows move to T037 (meeting guests) and T052 (external shared channels)")
+	})
 	for _, role := range []string{"member", "admin"} {
 		for _, transition := range matrixTransitions {
 			t.Run(role+"/"+transition.name, func(t *testing.T) {
