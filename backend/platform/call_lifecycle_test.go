@@ -708,6 +708,14 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 		return
 	}
 	f := newLifecycleFixture(t, "dm")
+	// The checks on the existing calls table are added NOT VALID (no scan
+	// under ACCESS EXCLUSIVE); the online runner validates them at merge.
+	for _, name := range []string{"communication_calls_phase_check", "communication_calls_lifecycle_version_check"} {
+		var validated []bool
+		if e := f.s.db.Raw("SELECT convalidated FROM pg_constraint WHERE conname=? AND conrelid='communication_calls'::regclass", name).Scan(&validated).Error; e != nil || len(validated) != 1 || validated[0] {
+			t.Fatal("constraint must exist and be NOT VALID", name, validated, e)
+		}
+	}
 	down, _ := os.ReadFile("../migrations/80_call_lifecycle.down.sql")
 	up, _ := os.ReadFile("../migrations/80_call_lifecycle.up.sql")
 	if e := f.s.db.Exec(string(down)).Error; e != nil {

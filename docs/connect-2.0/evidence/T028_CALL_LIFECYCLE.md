@@ -46,8 +46,9 @@ Table `communication_call_participants` (one row per call and person) and append
 Signaling, media and first frame are separate facts with their own timestamps:
 
 - `signaling_at`: the transport gateway upgraded the device's LiveKit socket (source `gateway`), or a LiveKit `participant_joined` webhook (source `provider`), or a client `signaling` report. State `connecting`.
-- `media_active_at`: the device published local media (client report `media_active`). Only this state counts toward `active`.
-- `first_audio_at`, `first_video_at`: the first remote audio/video track subscribed on the device (client reports, each recorded once). They change no state. This is subscription-level evidence; decoded-frame statistics belong to T029.04.
+- `media_active_at`: the device takes part in media (client report `media_active`): it published local media, it subscribed a remote track, or (listen-only, microphone denied) it stayed connected for 3 s (`LISTEN_ONLY_MEDIA_MS`) without either. Only this state counts toward `active`.
+- `first_audio_at`, `first_video_at`: the first remote audio/video track subscribed on the device (client reports, each recorded once). They change no state.
+- **Controller decision (fix round 1):** for T028.03 "first frame" means *remote track subscribed*. This is accepted for T028. Decoded-frame timing (first decoded audio/video frame from WebRTC statistics) belongs to T029.04.
 
 A disallowed transition is ignored and answered with `ignored: true`; it never moves the state backwards.
 
@@ -63,7 +64,7 @@ A disallowed transition is ignored and answered with `ignored: true`; it never m
 - A new reservation gets a new `rsv_` id, the current room epoch and a reset report sequence.
 - The transport gateway enforces one device per person: a grant whose device is not the reserving device, or whose participant is not live, is denied (checked every second like any other grant). A grant without a participant row (issued before T028) keeps the previous behaviour.
 
-When one device wins, the person's other devices stop ringing: the incoming-call list (`GET /calls/incoming`) excludes a call once the person's participant row has left `invited`/`ringing`, and the answer appends `call_state_changed` (first answer) or `call_invitation_changed` (later answers in a group). Both are call event kinds, so web and mobile re-poll at once on the company socket hint. A device without the socket sees the change on its next poll (3 s, or 15 s while the socket is open). A device that still presses Answer gets `answered_elsewhere` and dismisses the invitation ("The call from X was answered on another device.").
+When one device wins, the person's other devices stop ringing: the incoming-call list (`GET /calls/incoming`) excludes a call once the person's participant row has left `invited`/`ringing`, and the answer appends `call_invitation_changed` **for that person only** (see "Call events and their audience"). It is a call event kind, so web and mobile re-poll at once on the company socket hint. A device without the socket sees the change on its next poll (3 s, or 15 s while the socket is open). A device that still presses Answer gets `answered_elsewhere` and dismisses the invitation ("The call from X was answered on another device.").
 
 ### Participant reports (T028.02, T028.03)
 
@@ -71,16 +72,34 @@ When one device wins, the person's other devices stop ringing: the incoming-call
 
 - Requires the room `call` permission at the moment of the report (fail closed), an active device of the caller's session, and the **current** reservation (device, reservation id and room epoch). Otherwise `409 stale_reservation`; a terminal call answers `410 call_ended`.
 - `seq` must increase. `seq <= report_seq` is a duplicate or late report: `200 {duplicate: true}`, nothing changes. Out-of-order and retried reports are therefore idempotent.
-- Clients use `createCallReporter` (shared): one chain per reservation, increasing `seq`, the same state never sent twice, first frames once, nothing after `left`, and the reporter closes when the server answers with a gone code.
+- Clients use one shared module, `shared/communication/callLifecycle.ts`: `callReporterForConnection` (a reporter only when the connection carries a reservation), `createCallReporter` (one chain per reservation, increasing `seq`, the same state never sent twice, first frames once, nothing after `left`; it closes when the server answers with a gone code), `bindCallLifecycleRoom` (the LiveKit room events: local track published, remote track subscribed, reconnecting, reconnected, connected plus the listen-only fallback) and `createCallReporterLifetime` (the deferred `left`/`app_closed` on unmount, StrictMode-safe). Web `CallRoom` and mobile `ActiveCall` only wire these to their room context.
+- Web tab close: on `pagehide` the leave is sent at once (not behind earlier reports) with `fetch(..., {keepalive: true})` and the same cookie authentication (`request(..., {keepalive})` in `frontend/src/data/api.ts`). Connect's web call view sends reports directly to `/participant` instead of through the room command (no room refresh per report).
+
+### Call events and their audience (fix round 1)
+
+| Event | When | Audience |
+| --- | --- | --- |
+| `call_started` (existing) | call created | room |
+| `call_invitation_changed` | an answer (any callee), a group decline | **only the answering or declining person** (their devices stop ringing) |
+| `call_state_changed` | the call becomes `active` for the first time | room |
+| `call_ended` / `call_missed` (existing) | `finishCall` | room |
+
+- The answer itself (`ringing -> connecting`) and every reconnect flip (`active <-> reconnecting`) change the phase silently; clients read it with the call. So a group call with flapping networks sends the room no extra events, and older clients (which full-resync on an unknown kind) resync at most once per call (on the first `active`).
+- A person-scoped event (`appendCommunicationEventFor`) keeps only that person's audience row. The v2 company socket already filters hints by audience; the v1 room stream (`pollCommunicationHints`) and replay (`replayRoom`, single and batch) now leave person-scoped kinds out for anyone outside the audience (`personalEventFilter`). The room event sequence is unchanged, so cursors stay valid.
 
 ### Last leave, timeouts and duplicates (T028.04)
 
-- **Last leave**: after a `left` report the server settles the call. When nobody is present (`accepted` within its window, `connecting`, `media_active` or `reconnecting` within grace) and someone had reserved: a call never answered by a callee ends as `cancelled`/`caller_left`, an answered call as `ended`/`last_leave`. Exactly one terminal event is written (tested with duplicates and a second `left`).
+- **Presence is bounded** (fix round 1): `media_active` is present; `reconnecting` only for 30 s since its last change (`callReconnectGrace`); `connecting` only for 30 s since its last change (`callConnectWindow`); `accepted` only for 30 s after the answer. A `connecting` device that never sent a report (a client older than T028) is not judged by time; the provider occupancy reconciliation decides for it.
+- **Participant expiry sweeper** (`RunCallParticipantExpiry`, run in the existing leased "call outcomes" worker job next to `RunMissedCalls`, failures recorded per call): a device `reconnecting` past the grace is marked `left`/`reconnect_timeout`, a reporting device `connecting` past the window `left`/`connect_timeout`. Then the call is settled; when nobody is present it ends through `finishCall` (`last_leave`, or `caller_left` before any answer). Re-evaluated under the room, call and participant locks, so a report that arrives meanwhile wins.
+- **Last leave**: after a `left` report the server settles the call. When nobody is present (by the bounded rules above) and someone had reserved: a call never answered by a callee ends as `cancelled`/`caller_left`, an answered call as `ended`/`last_leave`. Exactly one terminal event is written (tested with duplicates and a second `left`).
 - **Caller cancels while ringing**: `POST /end` by the creator on a ringing call is `cancelled`/`caller_cancelled`. Anyone else's end, or an end after the answer, is `ended`/`ended_for_everyone`.
 - **Decline**: in a DM the call ends as `declined`. In a group only the decliner's row moves to `declined` (`call_invitation_changed`); the call keeps ringing for others.
 - **Ring timeout**: the missed sweeper (`RunMissedCalls`) still uses the 60 s ring window, but skips a call with a fresh accepted reservation (within 30 s) and only touches `ringing`/`connecting` calls. A ringing call becomes `missed`/`ring_timeout`. A call that was answered but never got two-way media becomes `missed`/`connect_timeout`: a token alone is not an answered call.
 - **Occupancy**: provider occupancy counts only human participants (`STANDARD`, `SIP` or no kind); `EGRESS`, `INGRESS` and `AGENT` (recorders, bots) do not keep a call alive. An empty room after the grace ends the call as `ended`/`empty_after_grace` through `finishCall`.
-- **Provider webhooks**: `participant_joined` marks signaling; `participant_left` moves the person to `reconnecting` (`provider_left`) but never ends the call (the client report or the occupancy grace does), so a late or duplicated webhook cannot end a call another device has just rejoined. Webhooks stay deduplicated by event id and room generation (T015).
+- **Provider webhooks**: `participant_joined` is signaling (an `accepted` or `reconnecting` participant moves to `connecting`); `participant_left`/`participant_connection_aborted` move the person to `reconnecting` (`provider_left`) but never end the call (the expiry sweeper after the grace, a client report or the occupancy grace does).
+  - **Only the current transport counts** (fix round 1): the event's grant identity must belong to an **active** grant (a newer token of the same device, a takeover, a revocation or the end deactivates the old one) of the device that holds the reservation, and the participant must be live. A late `participant_left` of a superseded grant therefore cannot move the live reservation.
+  - **Ordered**: the provider event time (`createdAt`, unix seconds) is kept per participant (`provider_event_at`, migration 80); an older event is ignored. Duplicates are no-ops (idempotent transitions), and webhooks stay deduplicated by event id and room generation (T015). Two events of the same device within the same provider second are applied in arrival order.
+- **Bounded history**: at most 64 history rows per person and call (`callParticipantHistoryCap`); past that, repeated media/reconnect/signaling rows are dropped, while reservations (`accepted`) and terminal changes (`left`, `declined`, `missed`, `kicked`) are always recorded.
 
 ### Security (fail closed)
 
@@ -93,7 +112,8 @@ Every new read and write uses the existing communication scope (`conversationAcc
 
 ### Compatibility
 
-- Migration **80** (`80_call_lifecycle.up/down.sql`) in `backend/migrations` and byte-identical in `encore/api/migrations` (checked by `TestCallLifecycleMigration80DownUp`). It only adds columns with defaults and new tables.
+- Migration **80** (`80_call_lifecycle.up/down.sql`) in `backend/migrations` and byte-identical in `encore/api/migrations` (checked by `TestCallLifecycleMigration80DownUp`). It only adds columns with constant defaults (no rewrite) and new tables. The two CHECK constraints on the existing `communication_calls` table (`communication_calls_phase_check`, `communication_calls_lifecycle_version_check`) are added **`NOT VALID`**, so the migration never scans the table under `ACCESS EXCLUSIVE`; new and updated rows are checked at once.
+- **TODO for the controller at merge:** register `communication_calls_phase_check` and `communication_calls_lifecycle_version_check` (table `communication_calls`) in `OnlineConstraints` in `backend/migrations/online.go` (the T022/T023 online runner on the integration line, not on this base), so `ApplyOnline` runs `ALTER TABLE communication_calls VALIDATE CONSTRAINT ...` online.
 - Existing endpoints keep their responses; `phase`, `endReason`, `lifecycleVersion`, `answeredAt`, `connectedAt` on calls and `participant` on the token answer are new optional fields.
 - Event kinds `call_state_changed` and `call_invitation_changed` are added to both registries (`shared/communication/events.ts`, `communication_event_kinds.go`); the registry schema version is now 2. They are control-only: no inbox row and no push. An older client treats an unknown kind as "resync" (`requiresSafeResync`) and still polls.
 - **No new realtime frame type**: the existing hint frame carries the event kind. **No new client scoped store**: the reporter lives with one call room and is dropped with it (company switch and sign-out unmount it and report `left`/`app_closed`).
@@ -103,9 +123,13 @@ Every new read and write uses the existing communication scope (`conversationAcc
 
 | Case | Test |
 | --- | --- |
-| 16 concurrent answers (8 per device) from two devices of one person: one device wins, the rest get `answered_elsewhere`; repeat answer on the winner is idempotent; the loser gets no join token; one `connect_call_answered` audit and one `call_state_changed` event; a late decline from the loser changes nothing | `TestAnswerReservationExactlyOneDeviceWins` |
+| 16 concurrent answers (8 per device) from two devices of one person: one device wins, the rest get `answered_elsewhere`; repeat answer on the winner is idempotent; the loser gets no join token; one `connect_call_answered` audit; one `call_invitation_changed` reaching only that person and no room-wide event; a late decline from the loser changes nothing | `TestAnswerReservationExactlyOneDeviceWins` |
 | Both devices stop ringing: the incoming list is empty for both right after the answer | same |
-| Answer after the ring window, after cancel, after end | `TestAnswerAfterExpiryCancelOrEndIsRefused` |
+| Answer after the ring window, after cancel, after an answered call was ended for everyone (subtests `cancel`, `end`) | `TestAnswerAfterExpiryCancelOrEndIsRefused` |
+| A late `participant_left`/`connection_aborted` of a superseded grant leaves the media-active reservation and the active call untouched; duplicate joins and leaves are no-ops; an older provider event is ignored; a provider rejoin is signaling; a taken-over device's events are ignored | `TestProviderEventsOfStaleGrantsAndOrdering` |
+| Reconnecting past the grace and the other person leaves: the call ends (`last_leave`); reconnecting within the grace: nothing changes; connecting past the window: marked `left`/`connect_timeout` by the sweeper; everyone stalled: the sweeper ends the call once through `finishCall`; a device that never reported is left to the provider | `TestParticipantExpiryEndsStalledParticipations` |
+| Event audiences and counts: decline and answer reach only the person; `call_state_changed` once, to the room, on first `active`; six reconnect flips add nothing; replay shows a person-scoped event only to that person | `TestCallEventAudiencesAndCounts` |
+| History bound: 128 flips keep 64 rows, the final leave is still recorded | `TestParticipantHistoryIsBounded` |
 | Signaling, media and first frame recorded separately; first frame once; duplicates flagged; another device's report `409 stale_reservation` | `TestParticipantStatesSeparateSignalingMediaAndFirstFrame` |
 | Duplicate, late and out-of-order reports ignored; last leave ends once with one event | `TestLastLeaveEndsCallOnceAndDuplicatesAreIdempotent` |
 | Caller leaves while ringing: `cancelled`, not missed | `TestCallerLeavingWhileRingingCancels` |
@@ -120,7 +144,9 @@ Every new read and write uses the existing communication scope (`conversationAcc
 
 ## Revocation matrix
 
-Three new columns in `backend/platform/revocation_matrix_test.go`: `call_state` (`GET /calls/{call}`), `call_answer` (`POST /answer` from the actor's device) and `call_report` (`POST /participant` with the actor's current reservation and the next sequence). Each must be allowed exactly when `call_join` is allowed, in every row (member and admin, all transitions including archive, removal, room epoch, ban, leave, public/private changes, read-only posting policy, role change and relogin, DM block).
+Three new columns in `backend/platform/revocation_matrix_test.go`: `call_state` (`GET /calls/{call}`), `call_answer` (`POST /answer` from the actor's device) and `call_report` (`POST /participant`). Each must be allowed exactly when `call_join` is allowed, in every row (member and admin, all transitions including archive, removal, room epoch, ban, leave, public/private changes, read-only posting policy, role change and relogin, DM block).
+
+`call_report` (fix round 1) always reports on a **real** reservation: the one the actor's join in the fixture took before the transition (or the one a later allowed answer took), with the next sequence. A deny must be an access answer (401, 403 or 404); a reservation conflict (409) in a deny row fails the test, because it would mean the access check let the request through. So each deny cell proves the authorization check after ban, logout, suspension and the other transitions.
 
 Results (both runs: `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket" ./platform/`, the matrix is skipped under `-short`):
 
