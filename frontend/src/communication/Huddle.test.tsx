@@ -105,6 +105,6 @@ describe('HuddleCard', () => {
     await act(async () => {
       vi.advanceTimersByTime(15_000);
     });
-    expect(command.mock.calls.length).toBeGreaterThan(before);
+    await waitFor(() => expect(command.mock.calls.length).toBeGreaterThan(before));
   });
 });
