@@ -231,6 +231,32 @@ func TestAutomationFlagsDefaultOffAdminOnlyAndFailClosed(t *testing.T) {
 	}
 }
 
+// A valid token meets the uniform 404 while the flag is off, and a run that
+// was already queued is canceled without acting.
+func TestAutomationFlagOffStopsTokensAndQueuedRuns(t *testing.T) {
+	f := newAutomationFixture(t)
+	f.enable("workflow_automation")
+	sa := f.serviceAccount([]string{f.room}, []string{"message.post"})
+	wf := f.workflow(map[string]any{"name": "Form", "serviceAccountId": sa, "trigger": "form.submitted", "actions": []any{map[string]any{"type": "message.post", "body": "flag off"}}})["id"].(string)
+	_, secret := f.mint(sa, map[string]any{"name": "Forms", "roomIds": []string{f.room}, "actions": []string{"message.post"}, "expiresInDays": 1})
+	form := map[string]any{"fields": map[string]any{}}
+	st, b := hook(t, f.s, f.cid, wf, secret, "before", form)
+	if st != 202 {
+		t.Fatal("submit", st, b)
+	}
+	financeOK(t, f.s, "PUT", f.base+"/connect/v2/features/workflow_automation", map[string]any{"enabled": false}, f.ownerC)
+	if st, _ := hook(t, f.s, f.cid, wf, secret, "after", form); st != 404 {
+		t.Fatal("valid token with the flag off", st)
+	}
+	f.runAll()
+	if run := f.run(b["runId"].(string)); run.Status != runCanceled || run.ErrorClass != "feature_disabled" {
+		t.Fatalf("queued run %+v", run)
+	}
+	if n := countRows(t, f.s.db, &Message{}, "company_id=? AND body=?", f.cid, "flag off"); n != 0 {
+		t.Fatal("acted with the flag off", n)
+	}
+}
+
 // T050.01: a small allow-listed catalog, immutable published versions, room
 // managers only, never in a DM, and runs record the exact version.
 func TestWorkflowCatalogVersionsAndManageRights(t *testing.T) {
@@ -299,6 +325,12 @@ func TestWorkflowCatalogVersionsAndManageRights(t *testing.T) {
 	first := versions[0].(map[string]any)
 	if first["version"] != float64(1) || first["actions"].([]any)[0].(map[string]any)["body"] != "Thanks, we are on it" || first["publishedBy"] != f.owner {
 		t.Fatal("version 1 changed", first)
+	}
+	// The database itself refuses to change a published version.
+	if f.s.db.Dialector.Name() == "postgres" {
+		if e := f.s.db.Exec("UPDATE connect_workflow_versions SET name='changed' WHERE workflow_id=?", id).Error; e == nil || !strings.Contains(e.Error(), "immutable") {
+			t.Fatal("published version updated", e)
+		}
 	}
 	// Members see that automations act in their room (names, triggers,
 	// status), never definitions, service accounts or endpoints.
