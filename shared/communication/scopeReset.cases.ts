@@ -4,6 +4,7 @@ import { PresenceRoster, TypingIndicators } from "./presence";
 import { offlineStore } from "./offline";
 import { sealedVault } from "./offlineVault";
 import { fakeDeviceStore, fakeKeychain } from "./offline.cases";
+import { badgeCacheSize, rememberBadge } from "./notifications";
 
 // T024: the offline queue's device vault, shared by every reset case. Data is
 // "present" while memory holds a queued send or the device holds anything that
@@ -141,6 +142,16 @@ export function registerScopeResetCases(
       },
       present: () => offlineStore.items().length > 0 || offlineReadable(),
     },
+    {
+      // T026: the notification badge remembered for company A.
+      name: "notifications",
+      seed: () =>
+        rememberBadge(
+          { serverOrigin: draftScope.serverOrigin, companyId: "company-a", userId: "user-a" },
+          { badge: 3, mentions: 1 },
+        ),
+      present: () => badgeCacheSize() > 0,
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -169,7 +180,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "offline_queue"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "offline_queue", "notifications"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

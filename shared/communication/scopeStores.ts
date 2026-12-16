@@ -9,6 +9,7 @@ import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 import { clearNavCache } from "./spaces";
 import { offlineStore } from "./offline";
+import { clearAllNotifications } from "./notifications";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -19,6 +20,7 @@ export const sharedScopeStores = [
   "connect_nav",
   "presence",
   "offline_queue",
+  "notifications",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -36,6 +38,8 @@ registerScopeReset("presence", () => clearAllPresence());
 // T024: queued sends in memory and every durable draft and queue record on
 // the device (the vault is wiped, key first). Every reason clears it.
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
+// T026: the remembered notification badge of the previous scope.
+registerScopeReset("notifications", () => clearAllNotifications());
 
 export {
   registerScopeReset,

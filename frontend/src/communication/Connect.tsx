@@ -49,6 +49,7 @@ import {
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -93,6 +94,10 @@ import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
 import ConversationSettings from './ConversationSettings';
+import NotificationCenter from './NotificationCenter';
+import RoomNotificationSettings from './RoomNotificationSettings';
+import { markNotificationsRead, resolveNotificationTarget, useNotificationCenter } from './notifications';
+import { badgeText, type NotificationItem } from '../../../shared/communication/notifications';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
@@ -126,7 +131,7 @@ import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
-type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | null;
+type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
@@ -152,6 +157,57 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       if (message) setTarget({ conversationId: conversation, messageId: message });
     }
   }, [workspace.companyId, workspace.mode, chat]);
+  const userId = workspace.session?.user.id ?? '';
+  const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
+  const [notificationNotice, setNotificationNotice] = useState('');
+  // T026.03: a notification opens only after the server re-authorizes it for
+  // this session; a removed, offboarded or rotated-out person gets a neutral
+  // notice and nothing about the room.
+  const openNotification = useCallback(
+    async (company: string, eventId: string) => {
+      setNotificationNotice('');
+      const resolved = await resolveNotificationTarget(company, eventId).catch(() => null);
+      if (!resolved) {
+        setNotificationNotice('This notification is no longer available.');
+        return false;
+      }
+      void markNotificationsRead(company, [eventId]).catch(() => {});
+      const messageId = resolved.threadRootId ?? resolved.messageId;
+      if (messageId) setTarget({ conversationId: resolved.conversationId, messageId });
+      chat.select(resolved.conversationId);
+      return true;
+    },
+    [chat],
+  );
+  const notificationLink = useRef('');
+  useEffect(() => {
+    if (workspace.mode !== 'api') return;
+    const apply = () => {
+      const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+      const eventId = params.get('notification');
+      if (!eventId) return;
+      const company = params.get('company') || workspace.companyId;
+      if (company !== workspace.companyId) {
+        if (workspace.session?.companies.some((c) => c.id === company)) {
+          void workspace.switchCompany(company).catch(() => {
+            setNotificationNotice('This notification is no longer available.');
+          });
+        } else {
+          window.history.replaceState(null, '', '#connect');
+          setNotificationNotice('This notification is no longer available.');
+        }
+        return;
+      }
+      if (notificationLink.current === company + ':' + eventId) return;
+      notificationLink.current = company + ':' + eventId;
+      window.history.replaceState(null, '', '#connect');
+      navigationApplied.current = true;
+      void openNotification(company, eventId);
+    };
+    apply();
+    window.addEventListener('hashchange', apply);
+    return () => window.removeEventListener('hashchange', apply);
+  }, [workspace.companyId, workspace.mode, workspace.session, workspace.switchCompany, openNotification]);
   const member = chat.members.find((m) => m.userId === workspace.session?.user.id);
   const privacyKey =
     workspace.companyId +
@@ -173,6 +229,9 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       onTarget={setTarget}
       onTask={onTask}
       readiness={readiness}
+      notifications={notifications}
+      notificationNotice={notificationNotice}
+      onOpenNotification={(item) => openNotification(workspace.companyId, item.eventId)}
     />
   );
 }
@@ -183,8 +242,14 @@ function ConnectView({
   onTarget,
   onTask,
   readiness,
+  notifications,
+  notificationNotice,
+  onOpenNotification,
 }: {
   readiness: ReturnType<typeof useCommunicationReadiness>;
+  notifications: ReturnType<typeof useNotificationCenter>;
+  notificationNotice: string;
+  onOpenNotification: (item: NotificationItem) => Promise<boolean>;
   target: { conversationId: string; messageId: string } | null;
   onTarget: (target: { conversationId: string; messageId: string } | null) => void;
   onTask?: (id: string) => void;
@@ -739,6 +804,11 @@ function ConnectView({
     >
       <aside className="connect-rail" aria-label="Conversations">
         <OfflineNotices />
+        {notificationNotice && (
+          <p role="status" className="connect-notification-notice">
+            {notificationNotice}
+          </p>
+        )}
         <header className="connect-rail-heading">
           <div>
             <h2>Your conversations</h2>
@@ -861,6 +931,24 @@ function ConnectView({
           <Button onClick={() => setPanel('saved')}>
             <Bookmark size={17} />
             Saved and reminders
+          </Button>
+          <Button
+            onClick={() => setPanel('notifications')}
+            aria-label={
+              'Notifications' +
+              (notifications.center?.summary.badge
+                ? `, ${notifications.center.summary.badge} unread`
+                : '') +
+              (notifications.center?.dnd.active ? ', do not disturb is on' : '')
+            }
+          >
+            <BellRing size={17} />
+            Notifications
+            {!!notifications.center?.summary.badge && (
+              <span className="connect-notification-badge" aria-hidden="true">
+                {badgeText(notifications.center.summary.badge)}
+              </span>
+            )}
           </Button>
         </footer>
       </aside>
@@ -1389,6 +1477,33 @@ function ConnectView({
           </div>
         </Modal>
       )}
+      {panel === 'notifications' && (
+        <Modal
+          open
+          title="Notifications"
+          description="Only conversations you can still read appear here."
+          onClose={() => setPanel(null)}
+        >
+          <div className="connect-dialog-body">
+            <NotificationCenter
+              company={workspace.companyId}
+              userId={data.me.id}
+              center={notifications.center}
+              error={notifications.error}
+              roomName={(id) => {
+                const room = chat.conversations.find((c) => c.id === id);
+                return room ? label(room) : undefined;
+              }}
+              onOpen={(item) => {
+                void onOpenNotification(item).then((opened) => {
+                  if (opened) setPanel(null);
+                });
+              }}
+              onChanged={() => void notifications.refresh()}
+            />
+          </div>
+        </Modal>
+      )}
       {panel === 'details' && conversation && (
         <Modal
           open
@@ -1415,6 +1530,7 @@ function ConnectView({
               />
             )}
             {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
+            <RoomNotificationSettings conversationId={conversation.id} command={chat.command} />
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>

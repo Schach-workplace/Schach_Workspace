@@ -151,6 +151,9 @@ export class RealtimeConnection {
   /** T025: the people watched through this socket and their last status. */
   readonly presence: PresenceRoster;
   private device?: DevicePresence;
+  // T026: the user's do-not-disturb, held apart from the activity the
+  // device reports, so an activity change never drops it.
+  private dnd = false;
   private rosterTimer?: unknown;
   /** A roster was sent and its snapshot has not arrived yet. */
   private rosterAwaiting = false;
@@ -177,6 +180,17 @@ export class RealtimeConnection {
     if (!same && this.status === "open") this.sendPresence();
   }
 
+  /**
+   * T026: projects the user's do-not-disturb setting (stored on the server
+   * with the notification settings) into this device's presence, so peers
+   * see the dnd status. There is no second DND state.
+   */
+  setDnd(dnd: boolean): void {
+    if (this.dnd === dnd) return;
+    this.dnd = dnd;
+    if (this.device && this.status === "open") this.sendPresence();
+  }
+
   /** Watch people's presence; the returned function stops watching them. */
   watchPresence(users: readonly string[]): () => void {
     return this.presence.watch(users);
@@ -190,7 +204,7 @@ export class RealtimeConnection {
   private sendPresence() {
     const device = this.device;
     if (!device) return;
-    this.send({ type: "presence", activity: device.activity, dnd: !!device.dnd, inCall: !!device.inCall });
+    this.send({ type: "presence", activity: device.activity, dnd: !!device.dnd || this.dnd, inCall: !!device.inCall });
   }
 
   private scheduleRoster() {

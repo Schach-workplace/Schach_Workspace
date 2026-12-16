@@ -2,6 +2,7 @@
 // store.tsx calls resetConnectScope on logout, company switch and hard denial.
 import { registerScopeReset } from '../../../shared/communication/scopeStores';
 import { resetRealtime } from './realtime';
+import { forgetWebPush } from './notifications';
 
 export {
   registerScopeReset,
@@ -31,4 +32,10 @@ registerScopeReset('remembered_preferences', (reason) => {
   } catch {
     /* Storage can be unavailable (private mode); nothing was remembered then. */
   }
+});
+
+// T026.02: a browser's Web Push subscription belongs to the person who signed
+// in; sign-out unsubscribes it so the next person gets none of their hints.
+registerScopeReset('web_push', (reason) => {
+  if (reason === 'logout') forgetWebPush();
 });

@@ -9,6 +9,7 @@ vi.mock('./realtime', () => ({
 }));
 
 import * as implementation from './scope';
+import { markWebPushOwnerForTest, webPushOwnerForTest } from './notifications';
 import * as drafts from '../../../shared/communication/drafts';
 import * as attempts from '../../../shared/business/attempts';
 import * as exportKeys from '../../../shared/communication/exportSelection';
@@ -34,6 +35,12 @@ registerScopeResetCases(it, expect, implementation, { drafts, attempts, exports:
     present: () =>
       localStorage.getItem('schach.workspace.api.company') !== null ||
       localStorage.getItem('schach.workspace.demo.company') !== null,
+  },
+  {
+    name: 'web_push',
+    keepOn: ['company_switch', 'denied'],
+    seed: () => markWebPushOwnerForTest('user-a'),
+    present: () => webPushOwnerForTest() !== '',
   },
 ]);
 
