@@ -28,6 +28,8 @@ export interface Message {
   senderId: string;
   clientMessageId: string;
   body: string;
+  /** T021: the body's grammar; absent is legacy plain text. */
+  format?: string;
   replyToId: string;
   sequence: number;
   revision: number;
