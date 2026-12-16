@@ -290,5 +290,5 @@ it('opens a linked board only when the reader can open its conversation', async 
   expect(screen.getAllByRole('group')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'Open board' }));
   expect(onOpenBoard).toHaveBeenCalledWith({ conversationId: 'room-a', boardId: 'brd_1' });
-  expect(within(screen.getByRole('group', { name: 'Linked board export' })).getByText('This board is not available to you.')).toBeTruthy();
+  expect(within(screen.getByRole('group', { name: 'Linked board export' })).getByText("You don't have access to this board, or it is no longer available.")).toBeTruthy();
 });

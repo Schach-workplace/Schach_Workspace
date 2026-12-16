@@ -117,7 +117,7 @@ it('opens a linked board of this room and denies one of a room the reader cannot
   render(<Connect />);
   const cards = await screen.findAllByRole('group', { name: 'Linked board' });
   expect(cards).toHaveLength(2);
-  expect(within(cards[1]).getByText('This board is not available to you.')).toBeTruthy();
+  expect(within(cards[1]).getByText("You don't have access to this board, or it is no longer available.")).toBeTruthy();
   fireEvent.click(within(cards[0]).getByRole('button', { name: 'Open board' }));
   const dialog = await screen.findByRole('dialog');
   expect(await within(dialog).findByText('Launch board')).toBeTruthy();

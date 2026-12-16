@@ -28,6 +28,7 @@ import {
   boardReplicas,
   boardTitleProblem,
   boardsPath,
+  BOARD_LINK_DENIED_TEXT,
   newBoardKey,
   newElementId,
   orderBetween,
@@ -114,7 +115,7 @@ async function copyText(text: string): Promise<boolean> {
 
 const COPY_FAILED = 'Copying is not available in this browser.';
 const LINK_COPIED = 'Link copied. Only people who can read this conversation can open it.';
-const BOARD_DENIED_TEXT = boardRefusalText(404);
+const BOARD_DENIED_TEXT = BOARD_LINK_DENIED_TEXT;
 
 function shortDate(value: string) {
   const d = new Date(value);

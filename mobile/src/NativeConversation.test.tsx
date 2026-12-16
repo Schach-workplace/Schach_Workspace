@@ -145,6 +145,24 @@ vi.mock("expo-router", () => ({
 }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("./Media", () => ({ default: () => null }));
+// T048: the sheet and link cards are covered in KnowledgeTabs.test.tsx; here
+// only how the conversation opens them.
+vi.mock("./KnowledgeTabs", () => ({
+  default: (props: { conversationId: string; initialBoardId?: string }) =>
+    createElement("div", { "data-knowledge": `${props.conversationId}:${props.initialBoardId ?? ""}` }),
+  KnowledgeLinkCards: (props: {
+    body: string;
+    canOpenConversation: (id: string) => boolean;
+    onOpenBoard: (t: { conversationId: string; boardId: string }) => void;
+  }) =>
+    props.body.includes("board=")
+      ? createElement(
+          "button",
+          { onClick: () => props.onOpenBoard({ conversationId: "chat", boardId: "brd_1" }) },
+          props.canOpenConversation("chat") ? "Open linked board" : "Linked board denied",
+        )
+      : null,
+}));
 vi.mock("./capture", () => {
   const owner = { subscribe: () => () => {}, shouldPresentPreview: () => false };
   return { captureOwner: () => owner, chatCaptureScope: vi.fn() };
@@ -1383,6 +1401,23 @@ it("shows nothing when the server says receipts are unavailable (opt-out or bloc
   expect(seenByReads()).toHaveLength(1);
   expect(container.textContent).not.toContain("Delivered");
   expect(container.textContent).not.toContain("Sent");
+});
+
+it("opens files and boards from the conversation menu and a board link (T048)", async () => {
+  state.w = { ...state.w, conversations: [{ id: "chat" }] };
+  state.rows = [
+    { ...ownRow("a", 1, "other"), body: "Plan: https://fixture.test/#connect?company=company&conversation=chat&board=brd_1" },
+  ];
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Conversation menu"]')!.click());
+  const open = [...container.querySelectorAll("button")].find((b) => b.textContent === "Files and boards")!;
+  await act(async () => open.click());
+  expect(container.querySelector('section[aria-label="Files and boards"] [data-knowledge="chat:"]')).not.toBeNull();
+  await act(async () => container.querySelector<HTMLButtonElement>('section[aria-label="Files and boards"] button')!.click());
+  expect(container.querySelector("[data-knowledge]")).toBeNull();
+  const link = [...container.querySelectorAll("button")].find((b) => b.textContent === "Open linked board")!;
+  await act(async () => link.click());
+  expect(container.querySelector('[data-knowledge="chat:brd_1"]')).not.toBeNull();
 });
 
 it("lets the user stop sharing read receipts from conversation details (T017.03)", async () => {
