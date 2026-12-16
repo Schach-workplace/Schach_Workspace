@@ -6,7 +6,7 @@ All results below come from automated tests on one developer machine: Docker `go
 
 ## Design
 
-T029 builds on T028's call state machine and participant report path; it adds no parallel call or participant state. Client logic lives in new shared modules (`shared/communication/callMedia.ts`, `callMediaSession.ts`) used by thin web and native adapters, and calls into T028's reporter. T028 blocks under review (room-event wiring, reporter construction, deferred leave, webhook handling, presence and sweepers) were not rewritten.
+T029 builds on T028's call state machine and participant report path; it adds no parallel call or participant state. Client logic lives in new shared modules (`shared/communication/callRtc.ts`, `callPrejoin.ts`, `callAdaptive.ts`, `callConnectivity.ts`, `callStats.ts`, re-exported by `callMedia.ts`; and `callMediaSession.ts` with `mountCallMedia`) used by thin web and native adapters, and calls into T028's reporter. T028 blocks under review (room-event wiring, reporter construction, deferred leave, webhook handling, presence and sweepers) were not rewritten.
 
 ### T029.01: routes and relay credentials
 
@@ -19,10 +19,19 @@ T029 builds on T028's call state machine and participant report path; it adds no
 
 Two relay options, documented in [`lab/RTC_CONNECTIVITY.md`](../lab/RTC_CONNECTIVITY.md): **A** LiveKit's embedded TURN (`turn:` block in `deploy/livekit.example.yaml`, LiveKit announces it itself), or **B** an external coturn (`deploy/coturn.example.conf`: REST API secret, TLS on 443, relay peers limited to the LiveKit host, private ranges denied) with app settings from the environment only:
 
-- `CALL_TURN_URLS`, `CALL_TURN_SHARED_SECRET`, `CALL_TURN_CREDENTIAL_TTL_SECONDS` (120–3600, default 600), `CALL_STUN_URLS`, `CALL_ICE_TRANSPORT_POLICY` (`all`/`relay`), passed through `compose.yaml`; commented in `lab/lab.env.example`.
-- `configureCallRTC` (`backend/platform/call_rtc.go`) **refuses to start** on: URLs without secret or secret without URLs, a secret under 32 characters, a URL with credentials, a path, an unknown scheme or query, `turns`/`stuns` over UDP, a bad port, more than 8 URLs, no TCP/TLS relay route (useless behind UDP blocks), no `turns:` route in production, a TTL out of range, `relay` policy without TURN, an unknown policy. Errors never echo the secret.
-- `POST /calls/{call}/token` answers with a new optional `rtc` block `{iceServers, iceTransportPolicy, relayExpiresAt?}`. TURN credentials are minted **inside** the join-token transaction, after `conversationAccess` (`roomCall`), the device/session check and the T028 answer reservation: TURN REST API username `<expiry>:<grant id>` (opaque; no user or device id), credential `base64(HMAC-SHA1(secret, username))`. Issuance is audited as `connect_call_relay_issued` (grant, device, expiry, policy, route count; never the credential).
-- Without option B the block has an empty list and clients keep LiveKit's own ICE servers (a client `rtcConfig.iceServers` would replace them). Older clients ignore the block.
+- `CALL_TURN_URLS`, `CALL_TURN_SHARED_SECRET`, `CALL_TURN_CREDENTIAL_TTL_SECONDS` (3600–86400, default 43200 = 12 h; see "Credential lifetime"), `CALL_STUN_URLS` (only together with TURN), `CALL_ICE_TRANSPORT_POLICY` (`all`/`relay`), and the gated media flags `CALL_MEDIA_DYNACAST`, `CALL_MEDIA_CODEC_PREFERENCE` (see T029.03), passed through `compose.yaml`; commented in `lab/lab.env.example`.
+- `configureCallRTC` (`backend/platform/call_rtc.go`) **refuses to start** on: URLs without secret or secret without URLs, a secret under 32 characters, a URL with credentials, a path, an unknown scheme or query, `turns`/`stuns` over UDP, a bad port, an IPv6 address outside brackets or a name or IPv4 address inside them, more than 8 URLs, no TCP/TLS relay route (useless behind UDP blocks), no `turns:` route in production, a TTL that is not a number or out of range (checked on the number of seconds before converting, so a huge value cannot overflow into range), STUN URLs without TURN (a client handed ICE servers replaces LiveKit's, including its relay), `relay` policy without TURN, an unknown policy, a media flag other than `true`/`false`. Bracketed IPv6 literals are accepted with or without a port (`turns:[2001:db8::1]:443`, `turn:[2001:db8::1]?transport=tcp`). Errors never echo the secret.
+- `POST /calls/{call}/token` answers with a new optional `rtc` block `{iceServers, iceTransportPolicy, relayExpiresAt?, media: {dynacast, codecPreference}}`. TURN credentials are minted **inside** the join-token transaction, after `conversationAccess` (`roomCall`), the device/session check and the T028 answer reservation: TURN REST API username `<expiry>:<grant id>` (opaque; no user or device id), credential `base64(HMAC-SHA1(secret, username))`. Issuance is audited as `connect_call_relay_issued` (grant, device, expiry, policy, route count; never the credential).
+- Without option B the block has an empty list and clients keep LiveKit's own ICE servers (a client `rtcConfig.iceServers` would replace them). Clients set `rtcConfig` only when the grant carries a relay (`hasRelay`), so even a STUN-only grant from an older or misconfigured server cannot drop LiveKit's relay. Older clients ignore the block.
+
+#### Credential lifetime (fix round 1)
+
+The first round minted 10-minute credentials. A TURN server re-authenticates every allocation refresh (about every 10 minutes) and permission refresh with the same credential, so a relayed call would have lost its relay once the credential expired. Two options were weighed:
+
+- **Refresh**: fetch a new credential before expiry and hand it to the live peer connection (`setConfiguration` plus an ICE restart). livekit-client 2.22 and @livekit/react-native expose no public API to change the ICE servers of the running publisher/subscriber peer connections; doing it would mean reaching into SDK internals on both platforms, and an ICE restart risks a media gap on exactly the restrictive networks the relay exists for.
+- **Long lifetime** (chosen): default 12 h, configurable 1–24 h. A call longer than the lifetime loses its relay route (LiveKit then reconnects and the client rejoins with a new grant: T033's reconnect path).
+
+Trade-off: a leaked credential can allocate relay capacity until it expires. Mitigations: the username names only an opaque grant (no person or device), the credential is delivered only inside an authorised, audited join grant, the relay may only reach the LiveKit host (`allowed-peer-ip`, private ranges denied), LiveKit itself still needs a fenced join token, and `deploy/coturn.example.conf` caps allocations per credential (`user-quota`) with an optional bandwidth cap (`max-bps`). Lab item: a relayed call that outlives a short configured lifetime (see "Pending lab evidence").
 
 ### T029.02: prejoin
 
@@ -33,7 +42,8 @@ One decision, `evaluatePrejoin` (shared), used by web (`frontend/src/communicati
 | insecure origin, no media API (web) | blocked, existing T005 copy |
 | known offline | blocked |
 | microphone denied | blocked: "Microphone access is off for Workspace. Allow it in your browser's site settings / the device Settings" (native: declined but askable keeps "Microphone permission is required to join a call.") |
-| no microphone (web) | blocked |
+| no microphone listed (web), microphone permission granted | blocked |
+| no microphone listed before permission (web) | not blocked: browsers may hide devices until permission; the join asks |
 | video call, camera denied or no camera | joins **audio only** with a notice |
 | anything the platform cannot tell | never blocks (server stays fail-closed) |
 
@@ -43,37 +53,38 @@ An ICE route probe (`probeIceRoutes`: gathers candidates with the grant's server
 
 ### T029.03: adaptive media, codecs, audio first
 
-`callRoomOptions` (shared) passed as LiveKitRoom `options` on both clients (previously LiveKit defaults: adaptive stream and dynacast **off**):
+`callRoomOptions` (shared, built per connection by `callRoomSetup`) passed as LiveKitRoom `options` on both clients (previously LiveKit defaults: adaptive stream and dynacast **off**):
 
-- `adaptiveStream: true`, `dynacast: true`; `simulcast` for video calls only.
-- Codec: VP8 (decoded everywhere); native iOS prefers H.264 (hardware) when available; otherwise whatever the platform reports (`selectVideoCodec`). `backupCodec: false` (only meaningful for SVC codecs).
+- `adaptiveStream: true`. Simulcast, the video codec (VP8) and the backup codec rule are LiveKit's defaults (not overridden).
+- **Gated, off by default (fix round 1, controller decision)**: `dynacast` and the codec preference (native iOS prefers H.264 for the hardware encoder, `selectVideoCodec`). The server delivers them as `rtc.media {dynacast, codecPreference}` from `CALL_MEDIA_DYNACAST` / `CALL_MEDIA_CODEC_PREFERENCE` (strict `true`/`false`, default off); clients treat anything but `true`, and a missing block (older server), as off. Tests: `TestCallRTCConfigFromEnvironment` (default off, explicit flags, bad values refused), `TestCallTokenWithoutRelayKeepsProviderICE` (delivered off by default), the shared case "keeps dynacast and the codec preference off unless the server turns them on (L029-COMPAT)", and the web/mobile room tests (default room options have `dynacast: false` and no `videoCodec`). **Lab test that must pass before turning either on: L029-COMPAT** (see "Pending lab evidence").
 - Audio: RED, DTX, `audioPreset {32 kbps, priority high}`; video encoding `priority low` (web 1.7 Mbps/30 fps, phones 1.2 Mbps/24 fps); capture 720p web, 540p phones.
-- **Audio first**: LiveKitRoom joins with `video={false}`; the session publishes the camera once the microphone is published (or after 4 s if it is not), never in an audio call or after an audio-only prejoin. LiveKitRoom only applies its `video` prop at `SignalConnected` (initial connect only, checked in the SDK source), so later publishing is not undone.
+- **Audio first**: LiveKitRoom joins with `video={false}`; the session publishes the camera once the microphone is published (or 4 s after the signal connection if it is not; fix round 1: the wait no longer starts at mount, so a slow join cannot use it up before signaling), never in an audio call or after an audio-only prejoin. A camera that cannot start is retried once after 2 s (often a camera still held by another app or tab); only a second failure shows the audio-only notice.
+- **Remount**: a session mounted on a room that is already connected or reconnecting takes over its state (connected, reconnecting, published microphone/camera, subscribed remote tracks) instead of waiting for past events and reporting a false failure. LiveKitRoom only applies its `video` prop at `SignalConnected` (initial connect only, checked in the SDK source), so later publishing is not undone.
 - **Weak link**: on this device's `ConnectionQualityChanged`, remote video is capped at once (poor: LOW layer; lost: subscriptions disabled, audio continues) and recovers one step per report; untouched until the first degradation so adaptive stream decides. A notice explains it.
 - Room event names and `VideoQuality` values are plain constants in shared code (no SDK import); the web suite asserts they equal the installed `livekit-client` enums.
 
 ### T029.04: join timing and WebRTC stats
 
-- New report events on T028's `POST /calls/{call}/participant` (same reservation fence and sequence): `first_audio_decoded`, `first_video_decoded` (once per reservation; `totalSamplesReceived > 0` / `framesDecoded > 0` from inbound-rtp, polled every second for up to 2 minutes) and `stats` with a closed `stats` object. They never change the participant state; T028's `first_audio`/`first_video` keep meaning "subscribed".
+- New report events on T028's `POST /calls/{call}/participant` (same reservation fence and sequence): `first_audio_decoded`, `first_video_decoded` (once per reservation; `totalSamplesReceived > 0` / `framesDecoded > 0` from inbound-rtp, polled for up to 2 minutes; fix round 1: only remote tracks of a kind not decoded yet are read, and the poll backs off 1 s, 2 s, then every 4 s, so a decoded time is an upper bound within the poll interval) and `stats` with a closed `stats` object. They never change the participant state; T028's `first_audio`/`first_video` keep meaning "subscribed".
 - Stats sample (`summarizeStats`): selected candidate pair (`transport.selectedCandidatePairId`, `selected`, or nominated+succeeded) → candidate type, protocol, relay protocol, RTT; inbound audio → jitter, loss ‰, concealment ‰; inbound video → fps, height; byte deltas → kbps; plus connection quality and, in the `join` sample, client-measured durations from the join request to signaling, media active (first local publish), first decoded audio and video. **Only classes and bounded numbers leave the client**; the request decoder rejects unknown fields (an address, port, candidate id, SSRC… is a 400), values out of range are 422.
-- Server (migration **83**, `backend/migrations` and byte-identical `encore/api/migrations`): `communication_call_media` (per person, current reservation: decoded first-frame times, join durations, latest route class, sample counter; reset on a new reservation) and `communication_call_stats` (samples; CHECK constraints for every vocabulary and range). At most one sample per 5 s and 240 per reservation (`throttled: true`, nothing stored); samples deleted after 30 days by the new `call stats retention` worker job. Not exposed in the call view.
-- Client cadence: `join` sample when first frames are decoded (or 20 s after connecting), then one per 15 s.
+- Server (migration **83**, `backend/migrations` and byte-identical `encore/api/migrations`): `communication_call_media` (per person, current reservation: decoded first-frame times, join durations, latest route class, sample counter; reset on a new reservation) and `communication_call_stats` (samples; CHECK constraints for every vocabulary and range). At most one sample per 5 s and 240 per reservation (`throttled: true`, nothing stored; fix round 1: a sample that would be throttled is answered by an unlocked read with the same access, device and reservation checks, before the call row lock, and does not advance the report sequence); samples deleted after 30 days by the new `call stats retention` worker job. Not exposed in the call view.
+- Client cadence: `join` sample on the tick after first frames are decoded (or 20 s after connecting), reading every track, then one per 15 s.
 
 ### Connectivity failure and the `failed` phase (QA-029-02)
 
 - Status: "Connected" only after remote media arrived (a remote track subscribed or decoded); before that "Connecting…"/"Ringing…"; "Reconnecting…" while LiveKit reconnects; "Could not connect" after a failure. Previously the web and native rooms said "Connected" as soon as signaling connected.
-- A LiveKit connection error (signal or peer connection) or 30 s without a connected transport is a failure: the probe chooses the message ("this network seems to block calls… try another network… ask your workspace operator to enable a TURN relay on port 443", or "a relay route is reachable… join again"), the device reports `left`/`connectivity_failed` once, and the screen stays with the message until Leave (a following disconnect does not close it). Device and permission errors are not connectivity failures.
+- A LiveKit connection error (signal or peer connection) or 30 s without a connected transport is a failure: the probe chooses the message ("this network seems to block calls… try another network… ask your workspace operator to enable a TURN relay on port 443", or "a relay route is reachable… join again"), the device reports `left`/`connectivity_failed` once, and the screen stays with the message until Leave (a following disconnect does not close it). Fix round 1: LiveKitRoom gets `connect={false}` on failure on web and mobile, so the failed room is disconnected while the message shows. Device and permission errors are not connectivity failures.
 - Server: new report reason `connectivity_failed`. A direct call that never connected (`connected_at` empty, phase ringing/connecting) ends `failed`/`connectivity_failed` through T028's `finishCall` (one terminal event, grants closed, room deletion queued), audited `connect_call_failed`. A group call fails only when nobody else holding a reservation is present; a call that was connected once is left to normal leave/reconnect handling (T033).
 
 ### Security and compatibility
 
 - No new route: the stats and decoded-frame reports use T028's participant report path (room `call` permission at the moment of the report, active device of the session, current reservation and room epoch, increasing sequence). Relay credentials ride on the join token and need everything the token needs.
 - No new realtime frame type and no new client scoped store (the session lives and dies with one call room).
-- Additive: new optional `rtc` on the token answer, new optional `throttled` on the report answer, new events and reason, new tables. Older mobile builds keep working (they ignore `rtc` and never send the new events).
+- Additive: new optional `rtc` on the token answer (with `media` flags, fix round 1), new optional `throttled` on the report answer, new events and reason, new tables. Older mobile builds keep working (they ignore `rtc` and never send the new events).
 
 ## Revocation matrix
 
-New column `call_stats` in `backend/platform/revocation_matrix_test.go`: a `stats` report with a relay sample, the actor's current reservation and the next sequence; must be allowed exactly when `call_join` is.
+New column `call_stats` in `backend/platform/revocation_matrix_test.go`: a `stats` report with a relay sample, the actor's current reservation and the next sequence; must be allowed exactly when `call_join` is. It shares one helper (`participantReport`) with T028's `call_report` probe and goes through the unlocked throttle pre-check too.
 
 Results (both runs: `go test -count=1 -v -run "TestRevocationMatrix|TestMatrixSocket" ./platform/`; the matrix is skipped under `-short`; any unexpected cell fails the test):
 
@@ -117,12 +128,13 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 - QA-029-02: restrictive network with TURN disabled: actionable message, no "Connected", call `failed`.
 - E012 nine-direction audio/video matrix with WebRTC stats per pair; E014 steps 1–2 (relay and first media time; outage, Wi-Fi→cellular and transfer are T033); E016 is T032.
 - Real coturn and LiveKit embedded TURN deployments, certificate on 443, `turnutils_uclient` check with a credential from a real grant.
-- Adaptive stream/dynacast/simulcast compatibility across web, Android and iOS builds (architecture: "simulcast/dynacast only after compatibility tests"), including H.264 on iOS against Android/web receivers.
+- **L029-COMPAT** (gate for `CALL_MEDIA_DYNACAST` and `CALL_MEDIA_CODEC_PREFERENCE`): run the E012 nine-direction matrix (web Chrome/Firefox/Safari, Android, iOS; each pair both ways) twice, once with both flags off and once with the flag under test on. Pass: every pair shows two-way decoded video within 5 s of join (`first_video_decoded_at` set for both people), a forced weak link (`poor` then recovery) switches layers without a frozen picture, a receiver joining late and one leaving do not stop the publisher's other layers, and with the codec preference on, iOS publishes H.264 and every Android/web receiver decodes it (`framesDecoded` rising). Until it passes, both flags stay off.
+- Relayed call longer than the credential lifetime: set `CALL_TURN_CREDENTIAL_TTL_SECONDS=3600`, force relay (`CALL_ICE_TRANSPORT_POLICY=relay`), keep a two-way call up for 75 minutes; expected: media continues past 60 minutes or, if the relay refresh is refused, LiveKit reconnects and the call resumes with a new grant (record which, and the gap).
 - Real `getStats()` output on Chrome, Firefox, Safari and react-native-webrtc (field availability, e.g. `relayProtocol`, `totalSamplesReceived`).
 
 ## Known gaps and follow-ups
 
-- A TURN credential cannot be revoked; it expires after the TTL and the relay only reaches LiveKit. An ICE restart after the TTL needs a rejoin (T033).
+- A TURN credential cannot be revoked; it expires after its lifetime (12 h by default) and the relay only reaches LiveKit. A relayed call longer than the lifetime needs a rejoin (T033); the clients cannot hand new credentials to a live peer connection.
 - When LiveKit's embedded TURN is used, the failure message cannot know a relay was offered (it suggests enabling one).
 - On one host, TURN/TLS cannot share 443 with the HTTPS proxy; a second address or name is needed.
 - Native microphone presence is not counted (react-native-webrtc does not list microphones reliably).
