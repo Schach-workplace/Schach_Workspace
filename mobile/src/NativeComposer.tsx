@@ -39,6 +39,7 @@ import {
 } from "../../shared/communication/richText";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
 import paperclip from "../assets/tabs/paperclip.png";
+import { ScheduleSheet, type ScheduleValue } from "./ScheduleSheet";
 interface Input {
   body: string;
   clientMessageId: string;
@@ -59,7 +60,13 @@ export default function NativeComposer({
   onMedia,
   format,
   durable = false,
+  onSchedule,
 }: {
+  /**
+   * T027: schedule the draft instead of sending it now. Scheduling needs a
+   * connection (it is never queued offline): the action is disabled offline.
+   */
+  onSchedule?: (input: Input, when: ScheduleValue) => Promise<void>;
   /**
    * T024: a chat composer whose draft may be kept on the device (where the
    * tenant policy allows) and whose sends can wait for a connection.
@@ -180,6 +187,24 @@ export default function NativeComposer({
       writeDraft(scope, { error: (e as Error).message, busy: false });
       return false;
     }
+  }
+  const [scheduling, setScheduling] = useState<Input | null>(null);
+  /** The draft as a schedule payload, or null with the problem shown. */
+  function prepareSchedule() {
+    const body = format ? sanitizeRichInput(draft) : draft;
+    const problem = messageBodyProblem(body, format ?? "");
+    if (problem) {
+      writeDraft(scope, { error: problem });
+      return;
+    }
+    setScheduling({
+      body,
+      clientMessageId: Crypto.randomUUID(),
+      replyToId: reply?.id ?? scope.threadRootId ?? "",
+      mentionIds: [...mentions],
+      mentionAll: all,
+      ...(format ? { format } : {}),
+    });
   }
   async function send() {
     if (disabled || readDraft(scope).busy || !draft.trim()) return;
@@ -365,6 +390,27 @@ export default function NativeComposer({
           onPress={() => void send()}
         />
       </Box>
+      {onSchedule && (
+        <Action
+          quiet
+          title="Schedule"
+          accessibilityLabel={offline ? "Schedule send (needs a connection)" : "Schedule send"}
+          disabled={disabled || busy || !!pending || !draft.trim() || offline}
+          onPress={prepareSchedule}
+        />
+      )}
+      {scheduling && onSchedule && (
+        <ScheduleSheet
+          preview={messagePreview(scheduling.body, { format: scheduling.format }, 200)}
+          onClose={() => setScheduling(null)}
+          onSubmit={async (when) => {
+            await onSchedule(scheduling, when);
+            setScheduling(null);
+            writeDraft(scope, { body: "", mentionIds: [], mentionAll: false, replyToId: "", error: "" });
+            if (alive.current) onClearReply?.();
+          }}
+        />
+      )}
       {pending && !busy && (
         <Action
           title="Return to draft"

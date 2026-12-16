@@ -38,6 +38,7 @@ const state = vi.hoisted(() => ({
   olderReads: 0,
   reads: [] as number[],
   list: null as any,
+  listWindow: 0,
   scrolls: [] as number[],
   jumps: [] as number[],
   posts: [] as unknown[],
@@ -57,6 +58,7 @@ const state = vi.hoisted(() => ({
   receiptView: { available: true, members: [] } as unknown,
   share_receipts: true,
   announcement: false,
+  anchors: {} as Record<string, unknown>,
 }));
 vi.mock("./shareDocument", () => ({ shareDocument: state.share }));
 vi.mock("./client", () => ({
@@ -92,6 +94,11 @@ vi.mock("./client", () => ({
         return { message: { id: "accepted" } };
       }
       if (state.offline) throw Error("Network unavailable");
+      if (_path.endsWith("/anchor")) {
+        const anchor = state.anchors[_path.split("/messages/")[1].split("/")[0]];
+        if (!anchor) throw Object.assign(Error("This resource was not found."), { status: 404 });
+        return { anchor };
+      }
       if (_path.includes("/sync")) {
         if (state.syncFailures.length) throw state.syncFailures.shift();
         return { events: state.events, cursor: "events", hasMore: false };
@@ -230,7 +237,9 @@ vi.mock("react-native", () => ({
       "div",
       {},
       ListHeaderComponent,
-      ...data.map((item: any, index: number) =>
+      // A real FlatList windows its rows; `state.listWindow` lets a test
+      // with a very large fixture do the same instead of mounting every row.
+      ...(state.listWindow ? data.slice(0, state.listWindow) : data).map((item: any, index: number) =>
         props.CellRendererComponent
           ? createElement(
               props.CellRendererComponent,
@@ -332,10 +341,12 @@ beforeEach(() => {
   state.share_receipts = true;
   state.rows = [];
   state.olderRows = [];
+  state.anchors = {};
   state.olderReads = 0;
   realtime.lease = null;
   state.reads = [];
   state.list = null;
+  state.listWindow = 0;
   state.scrolls = [];
   state.jumps = [];
   state.w = {
@@ -408,6 +419,11 @@ it("selects at most 100 of 125 loaded messages with limit feedback and the revie
     senderId: "person", createdAt: "2026-12-15T08:00:00Z", mediaIds: [],
   }));
   state.share.mockResolvedValue(undefined);
+  // All 125 rows stay loaded (the cap logic works on them), but like a real
+  // virtualized list only a screenful is mounted. Mounting 125 chat rows plus
+  // 125 export rows on every one of ~6 state changes took ~0.7 s idle and
+  // blew the 5 s default under CPU contention.
+  state.listWindow = 12;
   await act(async () => root.render(<NativeConversation />));
   const tap = (label: string) => act(async () => {
     const button = Array.from(container.querySelectorAll("button"))
@@ -417,6 +433,7 @@ it("selects at most 100 of 125 loaded messages with limit feedback and the revie
   });
   await tap("Conversation menu");
   await tap("Export messages");
+  expect(container.textContent).toContain("0 of 100 messages selected");
   await tap("Select newest 100");
   expect(container.textContent).toContain("100 of 100 messages selected");
   expect(container.textContent).toContain("Selection limit reached");
@@ -1403,4 +1420,92 @@ it("reloads on the first read frame when the socket has no baseline yet (T017.04
     await vi.advanceTimersByTimeAsync(10);
   });
   expect(state.metadataReads).toBe(meta + 1);
+});
+
+// T022: thread closure after root removal, and the explicit message jump.
+const t022Row = (n: number) => ({
+  id: "m" + n,
+  conversationId: "chat",
+  sequence: n,
+  revision: 1,
+  body: "Message " + n,
+  senderId: "peer",
+  createdAt: "2026-10-10T12:00:00Z",
+  removed: false,
+  replyToId: "",
+  mediaIds: [],
+});
+const sheet = (title: string) => container.querySelector(`[aria-label="${title}"]`);
+const buttonIn = (el: Element | null, text: string) =>
+  [...(el?.querySelectorAll("button") ?? [])].find((b) => b.textContent === text);
+
+it("closes the thread with a notice once the scoped read confirms its root was removed (T022)", async () => {
+  state.rows = [dependencyRoot];
+  state.thread = vi.fn().mockResolvedValue({ root: dependencyRoot, messages: [dependencyReply] });
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  expect(sheet("Thread")?.textContent).toContain("Loaded reply");
+  state.rows = [{ ...dependencyRoot, removed: true, body: "", revision: 2 }];
+  state.thread = vi.fn().mockResolvedValue({
+    root: { ...dependencyRoot, removed: true, body: "", revision: 2 },
+    messages: [],
+  });
+  state.events = [{ kind: "message_removed", messageId: "root" }];
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(sheet("Thread")).toBeNull();
+  expect(sheet("Thread closed")?.textContent).toContain(
+    "This thread is closed because its first message was removed.",
+  );
+  expect(container.textContent).not.toContain("Loaded reply");
+});
+
+it("tells a thread the reader lost from a removed root (T022 fix round)", async () => {
+  state.rows = [dependencyRoot];
+  // Outside the reader's history: the thread read and the anchor are 404.
+  state.thread = vi.fn().mockRejectedValue(Object.assign(Error("This resource was not found."), { status: 404 }));
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  await act(async () => {});
+  expect(sheet("Thread")).toBeNull();
+  expect(sheet("Thread unavailable")?.textContent).toContain("This thread is not available to you.");
+  expect(container.textContent).not.toContain("first message was removed");
+  // The anchor still shows the root, as removed: the closed notice.
+  state.anchors = { root: { messageId: "root", conversationId: "chat", sequence: 1, removed: true, replyToId: "" } };
+  await act(async () => buttonIn(sheet("Thread unavailable"), "Close")?.click());
+  await openReplyThread();
+  await act(async () => {});
+  expect(sheet("Thread closed")?.textContent).toContain("first message was removed");
+});
+
+it("opens an unloaded link in the thread view and jumps to it in the conversation on request (T022.04)", async () => {
+  state.rows = [t022Row(9), t022Row(10)];
+  state.olderRows = [5, 6, 7, 8].map(t022Row);
+  state.anchors = { m5: { messageId: "m5", conversationId: "chat", sequence: 5, removed: false, replyToId: "" } };
+  state.thread = vi.fn(async (path: string) => {
+    if (path.endsWith("/messages/m5/thread")) return { root: t022Row(5), messages: [] };
+    throw Error("unexpected " + path);
+  });
+  state.target = "m5";
+  await act(async () => root.render(<NativeConversation />));
+  expect(state.olderReads).toBe(0);
+  const show = buttonIn(sheet("Thread"), "Show in conversation");
+  expect(show).toBeTruthy();
+  await act(async () => show!.click());
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(state.olderReads).toBe(1);
+  // Newest first: m10, m9, m8, m7, m6, m5.
+  expect(state.jumps.at(-1)).toBe(5);
+  expect(container.textContent).not.toContain("Finding the message");
+  expect(container.textContent).not.toContain("not available");
+});
+
+it("says plainly when a jump target is not available (T022.04)", async () => {
+  state.rows = [t022Row(9)];
+  state.thread = vi.fn(async () => ({ root: t022Row(4), messages: [] }));
+  state.target = "m4";
+  await act(async () => root.render(<NativeConversation />));
+  await act(async () => buttonIn(sheet("Thread"), "Show in conversation")!.click());
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+  expect(container.textContent).toContain("This message is not available.");
+  expect(state.jumps).toEqual([]);
 });

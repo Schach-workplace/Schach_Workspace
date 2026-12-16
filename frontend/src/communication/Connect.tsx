@@ -32,6 +32,22 @@ import {
   type ThreadView,
 } from '../../../shared/communication/pagination';
 import ThreadReplies from './ThreadReplies';
+import ThreadControls from './ThreadControls';
+import ThreadList from './ThreadList';
+import {
+  MESSAGE_UNAVAILABLE_TEXT,
+  jumpStep,
+  messageAnchorPath,
+  parseMessageAnchor,
+  parseThreadSummary,
+  threadActionPath,
+  threadClosedKind,
+  threadClosedText,
+  threadReadTarget,
+  type MessageAnchor,
+  type ThreadClosedKind,
+  type ThreadSummary,
+} from '../../../shared/communication/threads';
 import {
   messageReceipt,
   parseReceipts,
@@ -83,6 +99,7 @@ import {
   Search,
   Trash2,
   Users,
+  Forward,
 } from 'lucide-react';
 import { Avatar, Modal } from '../components/UI';
 import { useWorkspace } from '../store';
@@ -108,7 +125,7 @@ import ConversationExport from './ConversationExport';
 import ConnectNav from './ConnectNav';
 import { useConnectNav } from './navStore';
 import { CreateSpaceDialog, ManageSpaceDialog } from './SpaceDialogs';
-import { Star } from 'lucide-react';
+import { Clock, Star } from 'lucide-react';
 import {
   CHANNEL_TYPE_LABELS,
   buildConnectNav,
@@ -121,7 +138,18 @@ import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
 import RichText from './RichText';
 import MessageEditDialog from './MessageEditDialog';
-import { useMessageFormat } from './messageFormat';
+import { useConnectCapabilities, useMessageFormat } from './messageFormat';
+import { ScheduledMessages, useScheduledMessages } from './ScheduledMessages';
+import ForwardDialog from './ForwardDialog';
+import {
+  forwardSourceText,
+  omittedAttachmentsText,
+  scheduleRequest,
+  scheduledCreatePath,
+  scheduledRoomLabel,
+  scheduledStore,
+  type ScheduledMessage,
+} from '../../../shared/communication/scheduling';
 import {
   messageMentionTargets,
   messagePlainText,
@@ -132,7 +160,7 @@ import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
-type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | null;
+type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | 'threads' | 'scheduled' | null;
 function messageText(message: Message) {
   if (message.removed) return 'Message removed';
   return chatMediaBody(message.body, message);
@@ -294,6 +322,40 @@ function ConnectView({
   const [workSource, setWorkSource] = useState<Message | null>(null);
   const [structured, setStructured] = useState<Message | null>(null);
   const [thread, setThread] = useState<ThreadView<Message> | null>(null);
+  // T022: the reader's summary of the open thread (follow, unread, forum).
+  const [threadSummary, setThreadSummary] = useState<ThreadSummary | null>(null);
+  // T022 / QA-022-02: the open thread's root was removed: a closed notice
+  // replaces the replies (none of them stays on screen).
+  // Why the open thread closed: its root was removed, or the reader lost it.
+  const [threadClosed, setThreadClosed] = useState<ThreadClosedKind | null>(null);
+  // T022.04: a message jump in progress (re-authorized anchor, pages loaded).
+  const [jump, setJump] = useState<{ anchor: MessageAnchor; pages: number } | null>(null);
+  const [jumpNotice, setJumpNotice] = useState('');
+  const threadReadSent = useRef(0);
+  useEffect(() => {
+    threadReadSent.current = 0;
+    if (!thread) setThreadSummary(null);
+  }, [thread?.root.id]);
+  // A closed notice belongs to the room it was shown in.
+  const selectedRoom = useRef(chat.selected);
+  selectedRoom.current = chat.selected;
+  useEffect(() => setThreadClosed(null), [chat.selected]);
+  /**
+   * A thread read answered 404: the root's anchor tells a removed first
+   * message (still visible as removed) from a thread the reader lost.
+   */
+  function closeLostThread(room: string, rootId: string) {
+    void chat
+      .command<unknown>(`/conversations/${room}${messageAnchorPath(rootId)}`, undefined, 'GET')
+      .then(parseMessageAnchor, () => null)
+      .then((anchor) => {
+        if (alive.current && room === selectedRoom.current) setThreadClosed(threadClosedKind(anchor));
+      });
+  }
+  function showThreadPage(page: ThreadPage<Message> & { thread?: unknown }) {
+    setThreadClosed(null);
+    setThreadSummary(parseThreadSummary(page.thread));
+  }
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [attachmentConversation, setAttachmentConversation] = useState('');
   const [attachmentTransfer, setAttachmentTransfer] = useState<AttachmentTransfer | null>(null);
@@ -347,6 +409,86 @@ function ConnectView({
       ? { id: row.dataset.messageId!, offset: row.getBoundingClientRect().top - top }
       : null;
   }
+  // T022.04: scroll to the exact message row and focus it (false when the
+  // row is not rendered).
+  function land(messageId: string) {
+    const row = [
+      ...(historyRef.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? []),
+    ].find((r) => r.dataset.messageId === messageId);
+    if (!row) return false;
+    row.scrollIntoView?.({ block: 'center' });
+    row.focus();
+    atBottom.current = false;
+    captureAnchor();
+    return true;
+  }
+  // T022.04: jump to a message in the timeline: re-authorize its anchor, then
+  // page older history until it is loaded, or say plainly it is unavailable.
+  const jumpRequest = useRef(0);
+  function startJump(messageId: string) {
+    setJumpNotice('');
+    setJump(null);
+    if (land(messageId)) return;
+    const request = ++jumpRequest.current;
+    const room = chat.selected;
+    void chat
+      .command<unknown>(`/conversations/${room}${messageAnchorPath(messageId)}`, undefined, 'GET')
+      .then((v) => {
+        if (!alive.current || request !== jumpRequest.current || room !== chat.selected) return;
+        const anchor = parseMessageAnchor(v);
+        if (anchor && (!anchor.conversationId || anchor.conversationId === room))
+          setJump({ anchor, pages: 0 });
+        else setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      })
+      .catch(() => {
+        if (alive.current && request === jumpRequest.current) setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  }
+  const jumpLoading = useRef(false);
+  const jumpOldest = useRef(0);
+  useEffect(() => {
+    setJump(null);
+    setJumpNotice('');
+  }, [chat.selected]);
+  useEffect(() => {
+    if (!jump || jumpLoading.current) return;
+    const step = jumpStep(jump.anchor, chat.messages, chat.hasMore, jump.pages);
+    if (step === 'land') {
+      if (land(jump.anchor.messageId)) setJump(null);
+      return;
+    }
+    if (step === 'unavailable') {
+      setJump(null);
+      setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      return;
+    }
+    if (chat.olderBusy) return;
+    // A page that brought nothing older means the history cannot reach the
+    // target (for example a failed or refused page): stop, do not retry.
+    const oldest = chat.messages[0]?.sequence ?? 0;
+    if (jump.pages > 0 && oldest === jumpOldest.current) {
+      setJump(null);
+      setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      return;
+    }
+    jumpOldest.current = oldest;
+    // Keep the reader's place while older pages arrive (scroll anchor).
+    atBottom.current = false;
+    captureAnchor();
+    jumpLoading.current = true;
+    void chat
+      .loadMore()
+      .then(() => {
+        jumpLoading.current = false;
+        if (alive.current) setJump((j) => (j ? { ...j, pages: j.pages + 1 } : j));
+      })
+      .catch(() => {
+        jumpLoading.current = false;
+        if (!alive.current) return;
+        setJump(null);
+        setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  }, [jump, chat.messages, chat.hasMore, chat.olderBusy]);
   useLayoutEffect(() => {
     const el = historyRef.current;
     if (!el) return;
@@ -396,7 +538,13 @@ function ConnectView({
       onTarget(null);
     }
     if (changed(reply)) setReply(null);
-    if (changed(thread?.root ?? null) || thread?.messages.some(changed)) setThread(null);
+    // A changed root or loaded reply drops the thread at once (T016); T022
+    // says it is closed when the scoped read confirms the root is gone.
+    if (thread && (changed(thread.root) || thread.messages.some(changed))) {
+      const rootId = thread.root.id;
+      setThread(null);
+      if (changed(thread.root)) checkClosed(rootId);
+    }
     if (changed(workSource)) setWorkSource(null);
     if (changed(conversion)) setConversion(null);
     if (changed(structured)) setStructured(null);
@@ -413,22 +561,27 @@ function ConnectView({
       ...(historyRef.current?.querySelectorAll<HTMLElement>('[data-message-id]') ?? []),
     ].find((r) => r.dataset.messageId === target.messageId);
     if (row) {
-      row.scrollIntoView({ block: 'center' });
-      row.focus();
-      atBottom.current = false;
-      captureAnchor();
+      land(target.messageId);
       onTarget(null);
       return;
     }
+    // An unloaded source opens through the scoped thread read (T021.03);
+    // "Show in conversation" there pages history to it (T022.04).
     void chat
-      .command<ThreadPage<Message>>(
+      .command<ThreadPage<Message> & { thread?: unknown }>(
         `/conversations/${chat.selected}/messages/${target.messageId}/thread`,
         undefined,
         'GET',
       )
       .then((v) => {
         if (alive.current && request === targetRequest.current) {
-          setThread(threadFromPage(v));
+          if (v.root.removed) {
+            setThread(null);
+            setThreadClosed('removed');
+          } else {
+            setThread(threadFromPage(v));
+            setThreadSummary(parseThreadSummary(v.thread));
+          }
           onTarget(null);
         }
       })
@@ -521,33 +674,86 @@ function ConnectView({
     const timer = setInterval(() => refreshAttention(), 15000);
     return () => clearInterval(timer);
   }, [attentionIds, attentionRetry]);
-  const refreshThread = useEffectEvent(() => {
-    if (thread && conversation)
+  const checkClosed = useEffectEvent((rootId: string) => {
+    const room = chat.selected;
+    void chat
+      .command<ThreadPage<Message>>(`/conversations/${room}/messages/${rootId}/thread`, undefined, 'GET')
+      .then((v) => {
+        if (alive.current && room === chat.selected && v.root.removed) setThreadClosed('removed');
+      })
+      .catch((e: { status?: number }) => {
+        if (alive.current && room === chat.selected && e?.status === 404) closeLostThread(room, rootId);
+      });
+  });
+  const refreshThread = useEffectEvent((reset = false) => {
+    if (thread && conversation) {
+      const rootId = thread.root.id;
+      const room = chat.selected;
+      if (reset) setThread((current) => (current?.root.id === rootId ? { ...current, messages: [] } : current));
       void chat
-        .command<ThreadPage<Message>>(
-          `/conversations/${chat.selected}/messages/${thread.root.id}/thread`,
+        .command<ThreadPage<Message> & { thread?: unknown }>(
+          `/conversations/${chat.selected}/messages/${rootId}/thread`,
           undefined,
           'GET',
         )
         .then((v) => {
-          if (alive.current)
-            setThread((current) =>
-              current?.root.id !== v.root.id
-                ? current
-                : v.root.removed
-                  ? null
-                  : threadFromPage(v, current),
-            );
+          if (!alive.current) return;
+          if (v.root.removed) {
+            setThread((current) => (current?.root.id === rootId ? null : current));
+            setThreadClosed('removed');
+            return;
+          }
+          setThread((current) =>
+            current?.root.id !== v.root.id ? current : threadFromPage(v, reset ? null : current),
+          );
+          setThreadSummary((current) =>
+            current && current.rootId !== rootId ? current : parseThreadSummary(v.thread),
+          );
         })
-        .catch(() => {
-          if (alive.current) setThread(null);
+        .catch((e: { status?: number }) => {
+          if (!alive.current) return;
+          setThread((current) => (current?.root.id === rootId ? null : current));
+          // The root is gone (removed or outside the window): a closed
+          // notice, never the replies that were on screen.
+          if (e?.status === 404) closeLostThread(room, rootId);
         });
+    }
   });
   useEffect(() => {
     if (!thread) return;
     const timer = setInterval(() => refreshThread(), 15000);
     return () => clearInterval(timer);
   }, [thread?.root.id]);
+  // T022.02: viewing replies advances the thread read position (only for
+  // replies actually loaded); other devices hear of it through read sync.
+  useEffect(() => {
+    if (!thread || !threadSummary || threadSummary.rootId !== thread.root.id) return;
+    if (document.visibilityState === 'hidden') return;
+    const target = threadReadTarget(threadSummary, thread.messages, threadReadSent.current);
+    if (!target) return;
+    threadReadSent.current = target;
+    const rootId = thread.root.id;
+    void chat
+      .command<{ thread?: unknown }>(
+        `/conversations/${chat.selected}${threadActionPath(rootId, 'read')}`,
+        { sequence: target },
+      )
+      .then((v) => {
+        const next = parseThreadSummary(v?.thread);
+        if (alive.current && next)
+          setThreadSummary((current) => (current?.rootId === rootId ? next : current));
+      })
+      .catch(() => {
+        threadReadSent.current = 0;
+      });
+  }, [thread?.messages, threadSummary?.readSequence, threadSummary?.rootId]);
+  // T017.04 + T022: another device read something; re-read the open thread.
+  const lastThreadSync = useRef(chat.readSync ?? 0);
+  useEffect(() => {
+    if ((chat.readSync ?? 0) === lastThreadSync.current) return;
+    lastThreadSync.current = chat.readSync ?? 0;
+    if (thread) refreshThread();
+  }, [chat.readSync]);
   useEffect(() => {
     const el = historyRef.current;
     if (el && atBottom.current) el.scrollTop = el.scrollHeight;
@@ -626,6 +832,25 @@ function ConnectView({
   const names = conversationParticipantNames(conversation, data.people, chat.members);
   // T021: rich text is sent only after the server advertised the format.
   const messageFormat = useMessageFormat(workspace.companyId, data.me.id, workspace.mode === 'api');
+  // T027: scheduled send and forwarding, offered once the server advertises them.
+  const capabilities = useConnectCapabilities(workspace.companyId, data.me.id, workspace.mode === 'api');
+  const schedules = useScheduledMessages(workspace.companyId, data.me.id, chat.command, !!capabilities?.scheduledSend);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
+  useEffect(() => {
+    // A dispatched schedule arrives as an ordinary message with its client ID.
+    for (const m of chat.messages)
+      if (m.senderId === data.me.id) scheduledStore.delivered(schedules.key, m.clientMessageId);
+  }, [chat.messages, schedules.key, data.me.id]);
+  // The source room's policy allows forwarding out (the server checks again).
+  const forwardable =
+    !!capabilities?.forwarding &&
+    !!conversation &&
+    (conversation.forwarding === 'selected' ||
+      (conversation.public && conversation.historyVisibility !== 'from_join'));
+  const roomTitle = (id?: string) => {
+    const room = id ? chat.conversations.find((c) => c.id === id) : undefined;
+    return room ? label(room) : undefined;
+  };
   const [announcement, setAnnouncement] = useState('');
   const preview = (m: Message, max = 100) => messagePreview(m.body, { format: m.format }, max);
   function openMessageLink(link: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
@@ -753,17 +978,31 @@ function ConnectView({
   }
   async function openThread(m: Message) {
     const request = ++targetRequest.current;
-    pendingSource.current = m.replyToId || m.id;
+    const room = chat.selected;
+    const rootId = m.replyToId || m.id;
+    pendingSource.current = rootId;
     try {
-      const result = await chat.command<ThreadPage<Message>>(
-        `/conversations/${chat.selected}/messages/${m.replyToId || m.id}/thread`,
+      const result = await chat.command<ThreadPage<Message> & { thread?: unknown }>(
+        `/conversations/${room}/messages/${rootId}/thread`,
         undefined,
         'GET',
       );
-      if (alive.current && request === targetRequest.current && !result.root.removed)
+      if (alive.current && request === targetRequest.current) {
+        if (result.root.removed) {
+          setThread(null);
+          setThreadClosed('removed');
+          return;
+        }
+        showThreadPage(result);
         setThread(threadFromPage(result));
+      }
     } catch (e) {
-      if (alive.current && request === targetRequest.current) setError((e as Error).message);
+      if (!alive.current || request !== targetRequest.current) return;
+      // Like mobile: a root that is gone gives the closed notice.
+      if ((e as { status?: number }).status === 404) {
+        setThread(null);
+        closeLostThread(room, rootId);
+      } else setError((e as Error).message);
     }
   }
   async function loadOlderReplies() {
@@ -962,6 +1201,17 @@ function ConnectView({
               </span>
             )}
           </Button>
+          {capabilities?.scheduledSend && (
+            <Button
+              onClick={() => {
+                setPanel('scheduled');
+                void schedules.reload().catch(() => {});
+              }}
+            >
+              <Clock size={17} />
+              Scheduled messages{schedules.rows.length ? ` (${schedules.rows.length})` : ''}
+            </Button>
+          )}
         </footer>
       </aside>
       <section className="connect-chat" aria-label="Conversation history">
@@ -1022,6 +1272,14 @@ function ConnectView({
                 </Button>
                 <Button
                   className="connect-icon"
+                  aria-label={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
+                  title={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
+                  onClick={() => setPanel('threads')}
+                >
+                  <MessageSquareText size={19} />
+                </Button>
+                <Button
+                  className="connect-icon"
                   aria-label="Search messages"
                   title="Search messages"
                   onClick={() => setPanel('search')}
@@ -1046,6 +1304,24 @@ function ConnectView({
                 </Button>
               </div>
             </header>
+            {conversation.layout === 'forum' && (
+              <p className="connect-hint connect-forum-hint">
+                This is a forum: each new message starts a topic.{' '}
+                <Button className="connect-inline-link" onClick={() => setPanel('threads')}>
+                  Browse topics
+                </Button>
+              </p>
+            )}
+            {(jumpNotice || jump) && (
+              <p className="connect-hint connect-jump-notice" role="status">
+                {jump ? 'Finding the message…' : jumpNotice}
+                {jumpNotice && (
+                  <Button className="connect-inline-link" onClick={() => setJumpNotice('')}>
+                    Dismiss
+                  </Button>
+                )}
+              </p>
+            )}
             {(error || chat.error) && (
               <p className="connect-error" role="alert">
                 {error || chat.error}
@@ -1211,6 +1487,33 @@ function ConnectView({
                                 ↳ In a thread
                               </Button>
                             )}
+                            {m.forwardedFrom && !m.removed && (
+                              <p className="connect-forwarded">
+                                {m.forwardedFrom.accessible &&
+                                m.forwardedFrom.conversationId &&
+                                m.forwardedFrom.messageId ? (
+                                  <Button
+                                    className="connect-forwarded-link"
+                                    onClick={() =>
+                                      openMessageLink({
+                                        conversationId: m.forwardedFrom!.conversationId!,
+                                        messageId: m.forwardedFrom!.messageId!,
+                                      })
+                                    }
+                                  >
+                                    <Forward size={14} aria-hidden="true" />{' '}
+                                    {forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))}
+                                  </Button>
+                                ) : (
+                                  <span>
+                                    <Forward size={14} aria-hidden="true" /> {forwardSourceText(m.forwardedFrom)}
+                                  </span>
+                                )}
+                                {!!m.forwardedFrom.omittedAttachments && (
+                                  <small> {omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}</small>
+                                )}
+                              </p>
+                            )}
                             {messageText(m) &&
                               (m.removed ? (
                                 <p className="connect-message-body">{messageText(m)}</p>
@@ -1298,6 +1601,17 @@ function ConnectView({
                   )}
                 </CollapsibleContent>
               </Collapsible>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={chat.selected}
+                  format={messageFormat}
+                  command={chat.command}
+                  reload={schedules.reload}
+                  editable={!disabled}
+                />
+              )}
               {disabled ? (
                 <p className="connect-readonly">
                   <LockKeyhole size={16} />
@@ -1320,6 +1634,18 @@ function ConnectView({
                     peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
                   />
                   <Composer
+                    onSchedule={
+                      capabilities?.scheduledSend
+                        ? async (input, when) => {
+                            const answer = await chat.command<{ scheduledMessage: ScheduledMessage }>(
+                              scheduledCreatePath(chat.selected),
+                              scheduleRequest(input, when.local, when.zone, when.choice),
+                            );
+                            scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                            setAnnouncement('Message scheduled.');
+                          }
+                        : undefined
+                    }
                     durable={workspace.mode === 'api'}
                     scope={draftScope}
                     members={chat.members}
@@ -1466,6 +1792,30 @@ function ConnectView({
             />
           ) : null;
         })()}
+      {panel === 'scheduled' && (
+        <Modal
+          open
+          title="Scheduled messages"
+          description="Your pending and failed scheduled messages in every conversation. Only you see them."
+          onClose={() => setPanel(null)}
+        >
+          <div className="connect-dialog-body">
+            <ScheduledMessages
+              storeKey={schedules.key}
+              rows={schedules.rows}
+              command={chat.command}
+              reload={schedules.reload}
+              editable={false}
+              roomLabel={(row) => scheduledRoomLabel(row, roomTitle(row.conversationId))}
+              onOpenRoom={(row) => {
+                setPanel(null);
+                chat.select(row.conversationId);
+              }}
+              emptyText="No scheduled or failed messages."
+            />
+          </div>
+        </Modal>
+      )}
       {(panel === 'search' || panel === 'saved') && (
         <Modal
           open
@@ -1658,14 +2008,75 @@ function ConnectView({
           </div>
         </Modal>
       )}
+      {panel === 'threads' && conversation && (
+        <Modal
+          open
+          title={conversation.layout === 'forum' ? 'Forum topics' : 'Threads'}
+          description="Only threads you can currently read are listed."
+          onClose={() => setPanel(null)}
+          wide
+        >
+          <div className="connect-dialog-body">
+            <ThreadList
+              conversationId={conversation.id}
+              forum={conversation.layout === 'forum'}
+              forumTags={conversation.forumTags ?? []}
+              command={chat.command}
+              names={names}
+              preview={(m) => preview(m, 140)}
+              onOpen={(root) => {
+                setPanel(null);
+                void openThread({ ...root, replyToId: '' });
+              }}
+            />
+          </div>
+        </Modal>
+      )}
+      {threadClosed && !thread && conversation && (
+        <Modal
+          open
+          title={threadClosed === 'removed' ? 'Thread closed' : 'Thread unavailable'}
+          onClose={() => setThreadClosed(null)}
+        >
+          <div className="connect-dialog-body connect-thread">
+            <p role="status" className="connect-hint">
+              {threadClosedText(threadClosed)}
+            </p>
+            <Button onClick={() => setThreadClosed(null)}>Close</Button>
+          </div>
+        </Modal>
+      )}
       {thread && conversation && (
         <Modal
           open
-          title="Thread"
+          title={conversation.layout === 'forum' ? 'Topic' : 'Thread'}
           description="Replies stay within this conversation’s current permissions."
           onClose={() => setThread(null)}
         >
           <div className="connect-dialog-body connect-thread">
+            {!chat.messages.some((m) => m.id === thread.root.id) && (
+              <Button
+                className="connect-inline-link"
+                onClick={() => {
+                  const id = thread.root.id;
+                  setThread(null);
+                  startJump(id);
+                }}
+              >
+                Show in conversation
+              </Button>
+            )}
+            <ThreadControls
+              conversationId={conversation.id}
+              summary={threadSummary?.rootId === thread.root.id ? threadSummary : null}
+              offeredTags={conversation.forumTags ?? []}
+              command={chat.command}
+              onSummary={(next) =>
+                setThreadSummary((current) =>
+                  thread && next.rootId === thread.root.id ? next : current,
+                )
+              }
+            />
             {messageText(thread.root) && (
               <blockquote>
                 <RichText
@@ -1691,15 +2102,28 @@ function ConnectView({
                     className={own ? 'connect-thread-own' : undefined}
                   >
                     <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
-                    {messageText(m) && (
-                      <RichText
-                        body={messageText(m)}
-                        format={m.format}
-                        mentions={messageMentionTargets(m, names)}
-                        onMessageLink={openMessageLink}
-                      />
-                    )}
+                    {messageText(m) &&
+                      (m.removed ? (
+                        <p>{messageText(m)}</p>
+                      ) : (
+                        <RichText
+                          body={messageText(m)}
+                          format={m.format}
+                          mentions={messageMentionTargets(m, names)}
+                          onMessageLink={openMessageLink}
+                        />
+                      ))}
                     {attachments(m)}
+                    {/* T021/T022: thread replies share the message actions. */}
+                    {!m.removed && (
+                      <Button
+                        className="connect-thread-reply-actions"
+                        aria-label={`More actions for reply from ${own ? 'you' : (names[m.senderId] ?? 'Company member')}`}
+                        onClick={() => setActionSource(m)}
+                      >
+                        <MoreHorizontal size={16} />
+                      </Button>
+                    )}
                   </article>
                 );
               }}
@@ -1773,6 +2197,9 @@ function ConnectView({
                   [
                     ['Copy text', false, () => copyMessageText(actionSource), Copy],
                     ['Copy link', false, () => copyMessageLink(actionSource), Link2],
+                    ...(capabilities?.forwarding
+                      ? [['Forward', !forwardable, () => setForwarding(actionSource), Forward]]
+                      : []),
                   ],
                 ],
                 [
@@ -1853,6 +2280,21 @@ function ConnectView({
             ))}
           </div>
         </Modal>
+      )}
+      {forwarding && conversation && (
+        <ForwardDialog
+          message={forwarding}
+          sourceConversationId={chat.selected}
+          sourceTitle={label(conversation)}
+          rooms={chat.conversations}
+          label={label}
+          command={chat.command}
+          onClose={() => setForwarding(null)}
+          onForwarded={(destination) => {
+            setForwarding(null);
+            setAnnouncement(`Forwarded to ${label(destination)}.`);
+          }}
+        />
       )}
       {edit && (
         <MessageEditDialog

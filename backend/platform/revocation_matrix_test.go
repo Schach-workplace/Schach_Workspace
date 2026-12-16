@@ -159,9 +159,16 @@ type matrixFixture struct {
 	cursor                      string
 	v2, v1                      *v2Client
 	afterSeq                    int64
-	blocked                     bool
-	transitioned                time.Time
-	latency                     map[string]time.Duration
+	// T027: a room outside every transition where the actor posts, the
+	// actor's own message there, and the actor's schedule in the target.
+	dest, destMsg, scheduledID string
+	// editID is a second schedule for the schedule_edit probe, due hours
+	// later (editing re-records the epochs, and the scheduled_dispatch probe
+	// must not send it first).
+	editID       string
+	blocked      bool
+	transitioned time.Time
+	latency      map[string]time.Duration
 }
 
 const matrixWord = "zirconledger"
@@ -222,6 +229,23 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.seekID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "Voice note.wav", f.seekMedia)
 	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID, f.seekID}}, f.posterC)["message"].(map[string]any)
 	f.secretID = msg["id"].(string)
+	// T022: the secret starts a thread that the actor follows explicitly
+	// before the reply, so the reply is unread for the actor. (No mention: a
+	// queued mention push from before a new history floor would shadow the
+	// post-transition push in the collapse step.)
+	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
+	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
+	// T027: the target lets selected content leave it (set in the row, so
+	// no policy version moves); the actor schedules a message in it.
+	f.dest = newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.actor}, "group")
+	if e := s.db.Model(&Conversation{}).Where("company_id=? AND id IN ?", f.cid, []string{f.target, f.dest}).Update("forwarding", "selected").Error; e != nil {
+		t.Fatal(e)
+	}
+	f.destMsg = sendMessage(t, s, f.actorC, f.cid, f.dest, "matrix-dest", "Matrix destination note")["id"].(string)
+	// A safe lead: rounded up, never under the one-minute minimum.
+	due := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Minute).Add(time.Minute).Format("2006-01-02T15:04")
+	f.scheduledID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-scheduled", "body": "Matrix scheduled", "localTime": due, "timeZone": "UTC"}, f.actorC)["scheduledMessage"].(map[string]any)["id"].(string)
+	f.editID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-edit", "body": "Matrix edit draft", "localTime": time.Now().UTC().Add(3 * time.Hour).Format("2006-01-02T15:04"), "timeZone": "UTC"}, f.actorC)["scheduledMessage"].(map[string]any)["id"].(string)
 	// The other participants read the secret, so seen-by holds positions
 	// that a later membership interval must not reveal (clamped to 0).
 	head := f.conversationHead()
@@ -468,6 +492,29 @@ func (f *matrixFixture) assertPushAuthorized(hint PushHint) {
 	}
 }
 
+func matrixThreadsContain(b map[string]any, id string) bool {
+	rows, _ := b["threads"].([]any)
+	for _, row := range rows {
+		if t, ok := row.(map[string]any); ok && t["rootId"] == id {
+			return true
+		}
+	}
+	return false
+}
+
+// matrixThreadUnread is the reader's unread reply count of thread id in a
+// thread list (0 when it is not listed).
+func matrixThreadUnread(b map[string]any, id string) float64 {
+	rows, _ := b["threads"].([]any)
+	for _, row := range rows {
+		if t, ok := row.(map[string]any); ok && t["rootId"] == id {
+			n, _ := t["unread"].(float64)
+			return n
+		}
+	}
+	return 0
+}
+
 func matrixMessagesContain(b map[string]any, id string) bool {
 	rows, _ := b["messages"].([]any)
 	for _, row := range rows {
@@ -685,6 +732,23 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeAllow
 	}},
+	// T022: the secret's thread (root, replies and the reader's summary),
+	// the room's thread list, and the actor's followed-thread list with
+	// unread state. Each must include the secret root (thread_unread: with
+	// the unread reply counted) to count as allowed.
+	{"thread_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread", nil, f.actorC)
+		root, _ := b["root"].(map[string]any)
+		return verdict(st == 200 && root != nil && root["id"] == f.secretID)
+	}},
+	{"thread_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/threads", nil, f.actorC)
+		return verdict(st == 200 && matrixThreadsContain(b, f.secretID))
+	}},
+	{"thread_unread", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/threads?filter=following", nil, f.actorC)
+		return verdict(st == 200 && matrixThreadUnread(b, f.secretID) >= 1)
+	}},
 	{"rest_write", func(f *matrixFixture) string {
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-write", "body": "Actor write"}, f.actorC)
 		return verdict(st == 200)
@@ -709,6 +773,104 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeAllow
 	}},
+	// T022: following the secret's thread (a per-user delivery choice).
+	{"thread_follow", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027.01: the actor's schedule, created before the transition, is
+	// dispatched after it. Dispatch re-authorizes without a session: allow
+	// means the message was posted in the target; deny means the row failed
+	// and nothing was posted.
+	{"scheduled_dispatch", func(f *matrixFixture) string {
+		var row ConnectScheduledMessage
+		if e := f.s.db.First(&row, "id=?", f.scheduledID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunScheduledMessages(f.t.Context(), row.SendAt.Add(time.Second), 100); e != nil {
+			f.t.Fatal(e)
+		}
+		if e := f.s.db.First(&row, "id=?", f.scheduledID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		var posted int64
+		f.s.db.Model(&Message{}).Where("company_id=? AND body=?", f.cid, "Matrix scheduled").Count(&posted)
+		switch {
+		case row.Status == scheduleSent && posted == 1:
+			return probeAllow
+		case row.Status == scheduleFailed && row.FailureReason != "" && posted == 0:
+			return probeDeny
+		}
+		f.t.Errorf("scheduled dispatch ended %s (%q) with %d messages", row.Status, row.FailureReason, posted)
+		return probeAllow
+	}},
+	// T027.03: forward the secret out of the target into a room the actor
+	// can always post in. Needs a session, the secret in the actor's window
+	// and the target's selected-content policy.
+	{"forward_out", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.dest+"/forwards", map[string]any{"clientMessageId": "matrix-forward-out", "sourceConversationId": f.target, "sourceMessageId": f.secretID}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027.03: forward the actor's own note into the target: a write to it.
+	{"forward_in", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027.03: the forward preview is a read of the source message: allowed
+	// only when it answers with the secret's text.
+	{"forward_preview", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.dest+"/forwards/preview?sourceConversationId="+f.target+"&sourceMessageId="+f.secretID, nil, f.actorC)
+		body, _ := b["body"].(string)
+		return verdict(st == 200 && strings.Contains(body, matrixWord))
+	}},
+	// T027.01: scheduling into the target is a write to it.
+	{"schedule_create", func(f *matrixFixture) string {
+		due := time.Now().UTC().Add(time.Hour).Truncate(time.Minute).Format("2006-01-02T15:04")
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-schedule-new", "body": "Matrix new schedule", "localTime": due, "timeZone": "UTC"}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027.02: editing a pending schedule in the target is a write to it.
+	{"schedule_edit", func(f *matrixFixture) string {
+		var row ConnectScheduledMessage
+		if e := f.s.db.First(&row, "id=?", f.editID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, _, _ := req(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/conversations/"+f.target+"/scheduled-messages/"+f.editID, map[string]any{"expectedVersion": row.Version, "body": "Matrix edited"}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027 fix 1: the cross-room list names the target only while the actor
+	// can still open it (roomAccessible); the row itself is always listed.
+	{"scheduled_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/connect/v2/scheduled-messages", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, item := range b["scheduledMessages"].([]any) {
+			if row := item.(map[string]any); row["id"] == f.editID {
+				return verdict(row["roomAccessible"] == true)
+			}
+		}
+		f.t.Errorf("own schedule missing from the list: %v", b)
+		return probeDeny
+	}},
+}
+
+// t027Mirrors: each T027 surface added after the first review must agree
+// with the surfaces whose authority it shares, in every transition (a
+// mismatch shows as UNEXPECTED); it is allowed when any of them is.
+//   - forward_preview reads the source message: allowed when the actor can
+//     forward it (forward_out) or read it in place (rest_read, e.g. a viewer
+//     who cannot post anywhere still sees the preview text with
+//     allowed:false). A pre-join secret stays hidden (both deny).
+//   - schedule_create and schedule_edit write like rest_write.
+//   - scheduled_list names the room while the actor can still open it:
+//     read it (rest_read) or post in it (rest_write; after a rejoin the
+//     pre-join secret is hidden but the room is open again).
+var t027Mirrors = map[string][]string{
+	"forward_preview": {"forward_out", "rest_read"},
+	"schedule_create": {"rest_write"},
+	"schedule_edit":   {"rest_write"},
+	"scheduled_list":  {"rest_read", "rest_write"},
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
@@ -851,34 +1013,38 @@ var matrixTransitions = []matrixTransition{
 		f.device = financeOK(f.t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Matrix relogin"}, f.actorC)["id"].(string)
 	}, func(role string) []string {
 		if role == "admin" { // demoted to member: may still post and call
-			return []string{"rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts"}
+			return []string{"rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out", "forward_in"}
 		}
-		return []string{"rest_read", "search", "media", "seen_by", "receipts"}
+		return []string{"rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow"}
 	}},
 	// Archive keeps history readable but ends posting and calling. Replay
 	// cursors are bound to the room policy version (T016), so any archive
 	// change makes an old cursor ask for a fresh snapshot.
 	{"archive", false, func(f *matrixFixture) { f.setArchived(true) },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out")},
 	// Archiving ended the call grant in its commit; after unarchive the
 	// actor needs a new token (call_join), the old grant stays dead.
 	{"unarchive", false, func(f *matrixFixture) { f.setArchived(true); f.setArchived(false) },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "scheduled_dispatch", "forward_out", "forward_in")},
 	{"removal", false, func(f *matrixFixture) { f.setRoomMember(false) }, allowing()},
 	// Removal then re-add bumps the room epoch: the old window, cursor, grant
 	// and subscriptions end; only new content is visible.
+	// T027: the schedule was made under the old epoch, so it fails; the
+	// secret predates the new floor, so it cannot be forwarded.
 	{"room_epoch", false, func(f *matrixFixture) { f.setRoomMember(false); f.setRoomMember(true) },
-		allowing("push", "seen_by", "rest_write", "call_join", "receipts")},
+		allowing("push", "seen_by", "rest_write", "call_join", "receipts", "forward_in")},
 	// A bare company access-epoch bump (production pairs it with a session
 	// revocation, see role_change) re-scopes access without ending it.
 	{"access_epoch", false, func(f *matrixFixture) {
 		if e := f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.actor).Update("access_epoch", gorm.Expr("access_epoch + 1")).Error; e != nil {
 			f.t.Fatal(e)
 		}
-	}, allowing("push", "call_grant", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
+	}, allowing("push", "call_grant", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out", "forward_in")},
+	// T027: signing out ends every session credential; a schedule needs no
+	// session and still posts (the account and memberships are unchanged).
 	{"logout", false, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
-	}, allowing()},
+	}, allowing("scheduled_dispatch")},
 	{"company_departure", false, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/people/"+f.actor, map[string]any{"active": false}, f.ownerC)
 	}, allowing()},
@@ -897,7 +1063,7 @@ var matrixTransitions = []matrixTransition{
 	// joining and its live call grant end in the switching commit
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out")},
 	// T026: notify_open (an old notification deep link) is denied in every
 	// T020 row below. Leaving, a ban and a rejoin all end delivery of the old
 	// notification: leave and ban end the room epoch the inbox row was
@@ -916,7 +1082,7 @@ var matrixTransitions = []matrixTransition{
 		if st := f.accept(token); st != 200 {
 			f.t.Fatalf("accept %d", st)
 		}
-	}, allowing("push", "seen_by", "rest_write", "call_join", "receipts")},
+	}, allowing("push", "seen_by", "rest_write", "call_join", "receipts", "forward_in")},
 	// A revoked invitation admits nobody.
 	{"invite_revoked", false, func(f *matrixFixture) {
 		f.leave()
@@ -933,16 +1099,17 @@ var matrixTransitions = []matrixTransition{
 	// unfollow preserves read policy), but gets no delivery, must rejoin to
 	// post or call, and every credential of the old membership stays dead.
 	// Seen-by is never offered in channels (T017.03).
+	// T022: a reader without delivery reads threads but follows none.
 	{"public_unban", false, func(f *matrixFixture) { f.makePublic(historyFull); f.ban(); f.unban() },
-		allowing("rest_read", "search", "media", "receipts")},
+		allowing("rest_read", "search", "media", "receipts", "thread_read", "thread_list", "forward_out")},
 	{"public_leave", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave() },
-		allowing("rest_read", "search", "media", "receipts")},
+		allowing("rest_read", "search", "media", "receipts", "thread_read", "thread_list", "forward_out")},
 	// Rejoining a full channel reads everything again, under a new epoch.
 	{"public_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave(); f.join() },
-		allowing("push", "rest_read", "search", "media", "rest_write", "call_join", "receipts")},
+		allowing("push", "rest_read", "search", "media", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out", "forward_in")},
 	// Rejoining a from_join channel starts a new floor (T002.01).
 	{"from_join_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave(); f.join() },
-		allowing("push", "rest_write", "call_join", "receipts")},
+		allowing("push", "rest_write", "call_join", "receipts", "forward_in")},
 	// T023 x T020: leaving a from_join channel leaves a preview-only
 	// non-member, who reads (and finds) nothing; the channel stays
 	// discoverable and joinable (publicVisibleSQL), like in the room list.
@@ -956,14 +1123,14 @@ var matrixTransitions = []matrixTransition{
 	{"dm_blocked_by_peer", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
-	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out")},
 	{"dm_blocked_by_actor", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.peer, "blocked": true}, f.actorC)
-	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow", "forward_out")},
 	{"dm_logout", true, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
-	}, allowing()},
+	}, allowing("scheduled_dispatch")},
 }
 
 // TestRevocationMatrix runs every transition for a member and an admin and
@@ -1009,6 +1176,13 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["media_seek"] = allowed["media"]
 				allowed["upload_resume"] = allowed["rest_write"]
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
+				for mirror, bases := range t027Mirrors {
+					for _, base := range bases {
+						if allowed[base] {
+							allowed[mirror] = true
+						}
+					}
+				}
 				// Reading the status of, or cancelling, one's own pending
 				// upload needs the room scope (a valid session and either
 				// membership or the public-channel scope, never a ban), not
@@ -1023,6 +1197,12 @@ func TestRevocationMatrix(t *testing.T) {
 					r.cells[surface.name] = cell{got, want}
 					if got != want {
 						t.Errorf("%s: %s %s, want %s", transition.name, surface.name, got, want)
+						if surface.name == "v2_socket" {
+							t.Logf("v2 frames since transition (afterSeq %d):", f.afterSeq)
+							for _, fr := range f.v2.snapshot() {
+								t.Logf("  +%dms %s", fr.at.Sub(f.transitioned).Milliseconds(), fr.raw)
+							}
+						}
 					}
 				}
 				rows = append(rows, r)

@@ -44,6 +44,53 @@ var OnlineIndexes = []OnlineIndex{
 	{76, "communication_message_search_sender", "ON messages (company_id, sender_id, created_at DESC, id DESC) WHERE NOT removed", "messages", "search_vector"},
 	// Rows the search backfill still has to fill; empty once it is done.
 	{76, "communication_message_search_pending", "ON messages (id) WHERE search_text IS NULL", "messages", "search_text"},
+	// T022 threads (migration 78): the replies of a thread, for the thread
+	// backfill walk (platform/communication_threads_backfill.go), summaries
+	// of threads it has not reached yet, and per-thread unread counts.
+	{78, "communication_message_thread_replies", "ON messages (company_id, conversation_id, reply_to_id, sequence) WHERE reply_to_id <> ''", "conversations", "layout"},
+}
+
+// OnlineConstraint is a constraint a versioned migration adds NOT VALID, so
+// adding it takes only a brief lock and checks no existing row. ApplyOnline
+// validates it afterwards with ALTER TABLE ... VALIDATE CONSTRAINT, which
+// takes SHARE UPDATE EXCLUSIVE on the table (reads and writes continue) and
+// only a ROW SHARE lock on a referenced table. New rows are checked from
+// the moment the constraint is added, validated or not.
+type OnlineConstraint struct {
+	// Version is the migration that adds the constraint.
+	Version int
+	// Table holds the constraint Name.
+	Table, Name string
+}
+
+// OnlineConstraints lists the constraints to validate, in version order.
+var OnlineConstraints = []OnlineConstraint{
+	{78, "conversations", "conversation_layout"},
+	{78, "communication_threads", "communication_threads_room"},
+	{78, "communication_thread_tags", "communication_thread_tags_thread"},
+	{78, "communication_thread_follows", "communication_thread_follows_thread"},
+}
+
+// OnlineConstraintState reports, per OnlineConstraints name, whether the
+// constraint exists ("present") and is validated.
+func OnlineConstraintState(ctx context.Context, db *gorm.DB) (present, validated map[string]bool, e error) {
+	names := make([]string, len(OnlineConstraints))
+	for i, c := range OnlineConstraints {
+		names[i] = c.Name
+	}
+	var rows []struct {
+		Name      string
+		Validated bool
+	}
+	e = db.WithContext(ctx).Raw(`SELECT c.conname AS name, c.convalidated AS validated
+FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+WHERE t.relnamespace = current_schema()::regnamespace AND c.conname IN ?`, names).Scan(&rows).Error
+	present, validated = map[string]bool{}, map[string]bool{}
+	for _, row := range rows {
+		present[row.Name] = true
+		validated[row.Name] = row.Validated
+	}
+	return present, validated, e
 }
 
 // OnlineIndexState reports, per OnlineIndexes name, whether a valid index
@@ -74,7 +121,8 @@ WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN ?`, names
 // build is dropped concurrently and built again. A session advisory lock
 // keeps two runners from building at once (the second returns
 // ErrOnlineIndexBusy without building). Indexes whose migration is not
-// applied yet are skipped. Returns the names it built.
+// applied yet are skipped. Returns the names it built. It then validates
+// every OnlineConstraints entry its migration added NOT VALID.
 func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	if db.Dialector.Name() != "postgres" {
 		return nil, nil
@@ -86,6 +134,15 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	pending := false
 	for _, index := range OnlineIndexes {
 		if !state[index.Name] {
+			pending = true
+		}
+	}
+	present, validated, e := OnlineConstraintState(ctx, db)
+	if e != nil {
+		return nil, e
+	}
+	for _, c := range OnlineConstraints {
+		if present[c.Name] && !validated[c.Name] {
 			pending = true
 		}
 	}
@@ -134,6 +191,19 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 				return fmt.Errorf("build index %s: %w", index.Name, e)
 			}
 			built = append(built, index.Name)
+		}
+		// Constraints added NOT VALID: check the existing rows now.
+		present, validated, e := OnlineConstraintState(ctx, conn)
+		if e != nil {
+			return e
+		}
+		for _, c := range OnlineConstraints {
+			if !present[c.Name] || validated[c.Name] {
+				continue
+			}
+			if e := conn.Exec("ALTER TABLE " + c.Table + " VALIDATE CONSTRAINT " + c.Name).Error; e != nil {
+				return fmt.Errorf("validate constraint %s: %w", c.Name, e)
+			}
 		}
 		return nil
 	})

@@ -1,3 +1,4 @@
+import type { MessageForward } from "../../shared/communication/scheduling";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -69,6 +70,10 @@ export interface Conversation {
   postingPolicy?: "open" | "announcement";
   /** T020 (T002.01): public channel history; absent on older servers (full). */
   historyVisibility?: "full" | "from_join";
+  /** T022.03 (additive): "forum" channels list root messages as topics. */
+  layout?: "chat" | "forum";
+  /** T022.03: the tags a forum offers its topics. */
+  forumTags?: string[];
   // post = send; react/removeOwn stay open to readers of announcement
   // channels; call is moderators-only there (T019 review item 6).
   permissions?: RoomPermissions;
@@ -82,6 +87,8 @@ export interface Message {
   body: string;
   /** T021: the body's grammar; absent is legacy plain text. */
   format?: string;
+  /** T027: the source of a forwarded copy, as this reader may see it. */
+  forwardedFrom?: MessageForward;
   sequence: number;
   revision: number;
   removed: boolean;

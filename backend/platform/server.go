@@ -114,6 +114,14 @@ type Server struct {
 	// searchBackfillAfterRead, when set (tests), runs between a batch's read
 	// and its write, inside the batch transaction.
 	searchBackfillAfterRead func()
+	// T022 thread backfill: threadsDone is set once every thread from
+	// before migration 78 has its rows (the marker row is written);
+	// threadBackfillMu guards the pass state below.
+	threadsDone         atomic.Bool
+	threadBackfillMu    sync.Mutex
+	threadBackfillPass  threadBackfillPass
+	threadIndexReady    atomic.Bool
+	threadBackfillCheck atomic.Int64
 	// replayKey signs communication replay cursors (T016).
 	replayKey []byte
 	// receiptPeers coalesces "receipts changed" hints to other participants
@@ -184,6 +192,10 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateConnectMembership(db); err != nil {
 		return err
 	}
+	// T022: thread summaries, forum tags and thread follow (migration 78).
+	if err := migrateCommunicationThreads(db); err != nil {
+		return err
+	}
 	if err := migrateCommunicationAudience(db); err != nil {
 		return err
 	}
@@ -198,7 +210,11 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&CommunicationNotificationRule{}, &CommunicationNotificationSetting{}); err != nil {
 		return err
 	}
-	// T047: resumable multipart upload sessions and verified parts (migration 81).
+	// T027: scheduled send (migration 79).
+	if err := db.AutoMigrate(&ConnectScheduledMessage{}); err != nil {
+		return err
+	}
+	// T047: resumable multipart upload sessions and verified parts (migration 80).
 	if err := db.AutoMigrate(&CommunicationMediaUpload{}, &CommunicationMediaPart{}); err != nil {
 		return err
 	}

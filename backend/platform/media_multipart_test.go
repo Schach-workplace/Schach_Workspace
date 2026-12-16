@@ -500,14 +500,14 @@ func TestLegacyUploadStillWorksAndPlainStoreOffersNoMultipart(t *testing.T) {
 
 type plainMediaStore struct{ MediaStore }
 
-// Migration 81 is mirrored byte for byte for Encore and declares every
+// Migration 80 is mirrored byte for byte for Encore and declares every
 // column the GORM models write.
-func TestMigration81MirrorsAndCoversModels(t *testing.T) {
-	up, e := os.ReadFile("../migrations/81_communication_media_uploads.up.sql")
+func TestMigration80MirrorsAndCoversModels(t *testing.T) {
+	up, e := os.ReadFile("../migrations/80_communication_media_uploads.up.sql")
 	if e != nil {
 		t.Fatal(e)
 	}
-	for _, name := range []string{"81_communication_media_uploads.up.sql", "81_communication_media_uploads.down.sql"} {
+	for _, name := range []string{"80_communication_media_uploads.up.sql", "80_communication_media_uploads.down.sql"} {
 		a, e1 := os.ReadFile("../migrations/" + name)
 		b, e2 := os.ReadFile("../../encore/api/migrations/" + name)
 		if e1 != nil || e2 != nil || !bytes.Equal(a, b) {
@@ -525,7 +525,7 @@ func TestMigration81MirrorsAndCoversModels(t *testing.T) {
 		}
 		for _, field := range statement.Schema.Fields {
 			if field.DBName != "" && !bytes.Contains(up, []byte("\n "+field.DBName+" ")) {
-				t.Errorf("%s.%s is not created by migration 81", statement.Schema.Table, field.DBName)
+				t.Errorf("%s.%s is not created by migration 80", statement.Schema.Table, field.DBName)
 			}
 		}
 	}

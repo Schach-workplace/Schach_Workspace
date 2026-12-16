@@ -39,6 +39,9 @@ type conversationScope struct {
 	// LeftRoom: the actor left or was removed from this room and has not
 	// rejoined (an explicit unfollow).
 	LeftRoom bool
+	// Deliver is the T020 window's Deliver for the actor: room events reach
+	// their inbox, push and unread state (T022: they may follow threads).
+	Deliver bool
 }
 
 func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (*conversationScope, error) {
@@ -93,7 +96,7 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 			return nil, e
 		}
 	}
-	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, AccessEpoch: m.AccessEpoch, Conversation: c, Joined: window.Joined, LeftRoom: row != nil && !row.Active && row.LeftAt != ""}
+	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, AccessEpoch: m.AccessEpoch, Conversation: c, Joined: window.Joined, LeftRoom: row != nil && !row.Active && row.LeftAt != "", Deliver: window.Deliver}
 	for _, block := range blocks {
 		if block.UserID == userID {
 			scope.BlockedByViewer = true

@@ -31,7 +31,7 @@ import (
 // accepts, and the default part size.
 const mediaMinPartBytes int64 = 5 << 20
 
-// CommunicationMediaUpload is one resumable upload session (migration 81).
+// CommunicationMediaUpload is one resumable upload session (migration 80).
 // BackendUploadID is the store's multipart handle (an S3 UploadId); it never
 // leaves the server.
 type CommunicationMediaUpload struct {

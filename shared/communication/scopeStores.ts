@@ -10,6 +10,7 @@ import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
+import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
 
@@ -24,6 +25,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "room_invitations",
+  "scheduled_messages",
   "media_uploads",
 ];
 
@@ -46,6 +48,9 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T020: the invitee's pending room invitations (private room titles).
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
+// T027: the sender's scheduled messages (unsent text, room IDs).
+registerScopeReset("scheduled_messages", () => clearScheduledMessages());
+
 // T047: resumable uploads in flight are aborted and forgotten; the server
 // expires and reconciles what was left (every reason clears it).
 registerScopeReset("media_uploads", () => mediaUploads.reset());

@@ -16,7 +16,7 @@ reserve ──► (legacy) POST upload ─────────────�
 
 - `MediaStore` (existing interface) is still the single path for Connect bytes. T047 adds `ObjectStore` = `MediaStore` + `MediaInventory` + `MultipartStore` + `MultipartInventory` + `Backend()` (`backend/platform/object_store.go`). Both backends implement all of it (compile-time assertions).
 - The resumable path is offered only when the configured store is an `ObjectStore`; reserve then answers `{"ok":true,"id":…,"multipart":{"partSize":…,"partCount":…}}`. A plain store gives the old answer (no `multipart` key), and the old clients and the old `upload`/`finalize` endpoints keep working unchanged (`TestLegacyUploadStillWorksAndPlainStoreOffersNoMultipart`).
-- Upload sessions and parts are two new tables (migration 81): `communication_media_uploads` (one row per reservation: backend, backend upload id, part size and count, state `open|completed|aborted`) and `communication_media_parts` (part number, size, SHA-256, ETag). Both carry `company_id` with tenant FKs; every query matches `company_id`.
+- Upload sessions and parts are two new tables (migration 80; assigned 81 on the task branch, renumbered at merge): `communication_media_uploads` (one row per reservation: backend, backend upload id, part size and count, state `open|completed|aborted`) and `communication_media_parts` (part number, size, SHA-256, ETag). Both carry `company_id` with tenant FKs; every query matches `company_id`.
 
 ### Adapter (T047.01)
 
@@ -115,7 +115,7 @@ Existing `upload`, `finalize`, `download` and `preview` are unchanged in shape; 
 
 ### Migration
 
-`backend/migrations/81_communication_media_uploads.{up,down}.sql`, byte-identical copy in `encore/api/migrations` (`TestMigration81MirrorsAndCoversModels`). Number 81 was assigned by the controller; on this branch 78 to 80 do not exist yet, so the native upgrade runner reports a version gap until the controller renumbers at merge (see concerns). Migrations 1 to 77 plus 81 were applied to PostgreSQL 18 with `psql`; 81 down and up again succeeded.
+`backend/migrations/80_communication_media_uploads.{up,down}.sql`, byte-identical copy in `encore/api/migrations` (`TestMigration80MirrorsAndCoversModels`). Number 81 was assigned by the controller; on this branch 78 to 80 do not exist yet, so the native upgrade runner reports a version gap until the controller renumbers at merge (see concerns). Migrations 1 to 77 plus 81 were applied to PostgreSQL 18 with `psql`; 81 down and up again succeeded.
 
 ## QA and E025 mapping
 
@@ -205,7 +205,7 @@ Fix round 1 runs (the first-round runs are superseded):
 | Suite | Command | Result |
 | --- | --- | --- |
 | Go, full (SQLite) | Docker `golang:1.26`: `go vet ./... && go test -short -count=1 -timeout 40m ./...` | vet clean; all packages pass except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg in the image; same failure message as before T047); `platform` 1262 s |
-| T047 tests, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run 'Multipart\|Reconcile\|MediaInventory\|ObjectStore\|MediaRange\|MediaCleanup\|LegacyUpload\|Migration81' ./platform/` | PASS (33 tests, S3 conformance skipped without MinIO env) |
+| T047 tests, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run 'Multipart\|Reconcile\|MediaInventory\|ObjectStore\|MediaRange\|MediaCleanup\|LegacyUpload\|Migration80' ./platform/` | PASS (33 tests, S3 conformance skipped without MinIO env) |
 | Revocation matrix, PostgreSQL 18 | `TEST_DATABASE_URL=… go test -run '^TestRevocationMatrix$' -v ./platform/` | PASS, 0 unexpected cells (506 s) |
 | Revocation matrix, SQLite | same without `TEST_DATABASE_URL` | PASS, 0 unexpected cells (155 s), cells identical to PostgreSQL |
 | S3 backend (MinIO, `minio/minio`) | `MEDIA_S3_TEST_ENDPOINT/…ACCESS_KEY/…SECRET` set to a throwaway MinIO; `go test -run 'S3\|ObjectStore' -v ./platform/` | PASS: conformance, company layout and flat-layout compatibility, signed part hash rejection (`XAmzContentSHA256Mismatch` asserted), fail-closed configuration, privacy checks (fake provider, 13 cases), public/missing bucket refusal, 25 MiB E025 flow (SHA-256 `5a5a80e7…6f1f18`, clean assets 1, orphans 0), range seek re-authorization |

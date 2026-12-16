@@ -1,4 +1,5 @@
 import type { MessageImage, MessageRecording } from '../../../shared/communication/media';
+import type { MessageForward } from '../../../shared/communication/scheduling';
 
 export interface Conversation {
   peerId?: string;
@@ -25,6 +26,10 @@ export interface Conversation {
   postingPolicy?: 'open' | 'announcement';
   /** T020 (T002.01): public channel history; absent on older servers (full). */
   historyVisibility?: 'full' | 'from_join';
+  /** T022: "forum" channels list top-level messages as topics; absent is chat. */
+  layout?: 'chat' | 'forum';
+  /** T022: tags a forum offers its topics (absent when none). */
+  forumTags?: string[];
   /** Rights for this room from GET /conversations/{id}; the server enforces them. */
   permissions?: RoomPermissions;
 }
@@ -44,6 +49,8 @@ export interface Message {
   body: string;
   /** T021: the body's grammar; absent is legacy plain text. */
   format?: string;
+  /** T027: the source of a forwarded copy, as this reader may see it. */
+  forwardedFrom?: MessageForward;
   replyToId: string;
   sequence: number;
   revision: number;

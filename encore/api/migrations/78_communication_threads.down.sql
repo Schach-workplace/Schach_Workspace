@@ -1,0 +1,11 @@
+DROP INDEX IF EXISTS communication_message_thread_replies;
+DROP TABLE IF EXISTS communication_thread_backfill;
+DROP INDEX IF EXISTS communication_thread_follows_user;
+DROP TABLE IF EXISTS communication_thread_follows;
+DROP INDEX IF EXISTS communication_thread_tags_room;
+DROP TABLE IF EXISTS communication_thread_tags;
+DROP INDEX IF EXISTS communication_threads_activity;
+DROP TABLE IF EXISTS communication_threads;
+ALTER TABLE conversations DROP CONSTRAINT IF EXISTS conversation_layout;
+ALTER TABLE conversations DROP COLUMN IF EXISTS forum_tags;
+ALTER TABLE conversations DROP COLUMN IF EXISTS layout;

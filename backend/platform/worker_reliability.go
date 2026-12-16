@@ -286,6 +286,25 @@ func (s *Server) communicationBacklog(ctx context.Context, now time.Time) ([]wor
 		return nil, e
 	}
 	out = append(out, b)
+	// T027: scheduled messages that are due and not yet posted.
+	b = workerBacklog{Queue: "scheduled_messages"}
+	due := db.Model(&ConnectScheduledMessage{}).Where("status=? AND send_at<=?", scheduleScheduled, now)
+	if e := due.Count(&b.Pending).Error; e != nil {
+		return nil, e
+	}
+	if e := db.Model(&ConnectScheduledMessage{}).Where("dead_lettered_at IS NOT NULL").Count(&b.DeadLettered).Error; e != nil {
+		return nil, e
+	}
+	if b.Pending > 0 {
+		var first ConnectScheduledMessage
+		if e := db.Select("id", "send_at").Where("status=? AND send_at<=?", scheduleScheduled, now).Order("send_at").Take(&first).Error; e != nil && e != gorm.ErrRecordNotFound {
+			return nil, e
+		}
+		if !first.SendAt.IsZero() {
+			b.OldestPendingSeconds = max(0, now.Sub(first.SendAt).Seconds())
+		}
+	}
+	out = append(out, b)
 	for _, job := range []string{jobMissedCalls, jobCallOccupancy, jobMediaCleanup} {
 		b = workerBacklog{Queue: job}
 		if e := db.Model(&CommunicationJobFailure{}).Where("job=? AND dead_lettered_at IS NULL", job).Count(&b.Pending).Error; e != nil {
@@ -335,7 +354,7 @@ type deadLetterView struct {
 
 // call_jobs_overdue lists call provider jobs that still retry past the
 // overdue threshold; they are never dead-lettered.
-var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", "call_jobs_overdue", jobMissedCalls, jobCallOccupancy, jobMediaCleanup}
+var deadLetterQueues = []string{"communication_outbox", "communication_push", "email_outbox", "call_jobs", "call_jobs_overdue", "scheduled_messages", jobMissedCalls, jobCallOccupancy, jobMediaCleanup}
 
 // keysetAfter builds "(c1 > ?) OR (c1 = ? AND c2 > ?) ..." for keyset paging.
 func keysetAfter(cols, after []string) (string, []any) {
@@ -461,6 +480,11 @@ func (s *Server) listWorkerDeadLetters(w http.ResponseWriter, r *http.Request) e
 		}},
 		"call_jobs": {callCols, func(after []string) ([]deadLetterView, []string, error) {
 			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("dead_lettered_at IS NOT NULL"), callCols, after, limit, callJobView("call_jobs", false))
+		}},
+		"scheduled_messages": {[]string{"id"}, func(after []string) ([]deadLetterView, []string, error) {
+			return pageDeadLetters(db.Model(&ConnectScheduledMessage{}).Select("id", "company_id", "attempts", "last_error", "dead_lettered_at").Where("dead_lettered_at IS NOT NULL"), []string{"id"}, after, limit, func(row ConnectScheduledMessage) (deadLetterView, []string) {
+				return deadLetterView{Queue: "scheduled_messages", ID: row.ID, CompanyID: row.CompanyID, Attempts: row.Attempts, ErrorClass: row.LastError, DeadLetteredAt: at(row.DeadLetteredAt)}, []string{row.ID}
+			})
 		}},
 		"call_jobs_overdue": {callCols, func(after []string) ([]deadLetterView, []string, error) {
 			return pageDeadLetters(db.Model(&CommunicationCallJob{}).Where("done=? AND dead_lettered_at IS NULL AND attempts>=?", false, communicationCallJobOverdueAttempts), callCols, after, limit, callJobView("call_jobs_overdue", true))

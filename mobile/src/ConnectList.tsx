@@ -43,6 +43,7 @@ import {
   type NavSection,
   type NavSnapshot,
 } from "../../shared/communication/spaces";
+import { parseTagText } from "../../shared/communication/threads";
 import { FilterBar, ScreenHeading } from "./MobileUI";
 import { RoomInvitationsInbox } from "./RoomMembership";
 import {
@@ -51,6 +52,8 @@ import {
   loadAttention,
 } from "../../shared/communication/pagination";
 import { OfflineNotices } from "./QueuedMessages";
+import { ScheduledOverviewSheet } from "./ScheduledList";
+import { useConnectCapabilities } from "./messageFormat";
 
 const conversationFilters = [
   { value: "all", label: "All" },
@@ -110,6 +113,9 @@ function List() {
   // T019: "New channel" from a space or category header preselects it.
   const [target, setTarget] = useState<{ spaceId?: string; categoryId?: string } | null>(null);
   const [search, setSearch] = useState(false);
+  // T027: every room's scheduled messages (also rooms the user lost).
+  const [scheduled, setScheduled] = useState(false);
+  const capabilities = useConnectCapabilities(w.company, w.session?.user.id ?? "");
   // T019 review item 5: space administration on mobile.
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [managing, setManaging] = useState("");
@@ -381,6 +387,9 @@ function List() {
                 quiet
                 onPress={() => setSearch(true)}
               />
+              {capabilities?.scheduledSend && (
+                <Action title="Scheduled messages" quiet onPress={() => setScheduled(true)} />
+              )}
               {navState.nav.canCreateSpace && (
                 <Action title="New space" quiet onPress={() => setCreatingSpace(true)} />
               )}
@@ -547,6 +556,19 @@ function List() {
           onClose={() => setManaging("")}
         />
       )}
+      {scheduled && w.session?.user.id && (
+        <ScheduledOverviewSheet
+          company={w.company}
+          userId={w.session.user.id}
+          rooms={w.conversations}
+          label={(room) => conversationName(room, w.work?.people ?? [])}
+          onClose={() => setScheduled(false)}
+          onOpen={(id) => {
+            setScheduled(false);
+            open(id);
+          }}
+        />
+      )}
       {search && (
         <SearchSheet
           onClose={() => setSearch(false)}
@@ -580,6 +602,9 @@ function NewChat({
   // decides whether this user may create a channel there.
   const [channelKind, setChannelKind] = useState<ChannelType>("private");
   const [topic, setTopic] = useState("");
+  // T022.03: a forum channel lists its top-level messages as topics.
+  const [forum, setForum] = useState(false);
+  const [tagText, setTagText] = useState("");
   const [spaceId, setSpaceId] = useState(initial?.spaceId ?? "");
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const spaces = nav.spaces
@@ -608,6 +633,11 @@ function NewChat({
   }, []);
   async function create(participantIds = ids) {
     if (creating.current) return;
+    const tags = parseTagText(tagText);
+    if (kind === "channel" && forum && tags.error) {
+      setError(tags.error);
+      return;
+    }
     creating.current = true;
     setBusy(true);
     setError("");
@@ -626,6 +656,7 @@ function NewChat({
           ...(kind === "channel" && spaceId ? { spaceId } : {}),
           ...(kind === "channel" && spaceId && categoryId ? { categoryId } : {}),
           ...(kind === "channel" && topic.trim() ? { topic: topic.trim() } : {}),
+          ...(kind === "channel" && forum ? { layout: "forum", forumTags: tags.tags } : {}),
         },
       );
       if (!alive.current) return;
@@ -716,6 +747,25 @@ function NewChat({
             <Text style={ui.subtitle}>
               Every active company member can read retained history.
             </Text>
+          )}
+          <Action
+            title="Forum: each new message starts a topic"
+            accessibilityLabel="Forum: each new message starts a topic with replies, tags and a resolved status"
+            selected={forum}
+            disabled={busy}
+            onPress={() => setForum(!forum)}
+          />
+          {forum && (
+            <TextInput
+              placeholderTextColor={colors.secondary}
+              accessibilityLabel="Topic tags (optional, comma-separated)"
+              placeholder="Topic tags, e.g. question, bug, idea"
+              maxLength={600}
+              style={[ui.input, connectStyle.search]}
+              editable={!busy}
+              value={tagText}
+              onChangeText={setTagText}
+            />
           )}
           <Text style={connectStyle.sectionTitle}>Topic (optional)</Text>
           <TextInput

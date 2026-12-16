@@ -68,6 +68,21 @@ import {
   type ThreadView,
 } from "../../shared/communication/pagination";
 import {
+  MESSAGE_UNAVAILABLE_TEXT,
+  jumpStep,
+  messageAnchorPath,
+  parseMessageAnchor,
+  parseThreadSummary,
+  threadActionPath,
+  threadClosedKind,
+  threadClosedText,
+  threadReadTarget,
+  type MessageAnchor,
+  type ThreadClosedKind,
+  type ThreadSummary,
+} from "../../shared/communication/threads";
+import { NativeThreadControls, NativeThreadList } from "./ThreadSheets";
+import {
   clearConversationDrafts,
   clearDraftSources,
   readDraft,
@@ -85,7 +100,16 @@ import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import RichText from "./RichText";
-import { useMessageFormat } from "./messageFormat";
+import { useConnectCapabilities, useMessageFormat } from "./messageFormat";
+import { ForwardSheet, ScheduledMessages, useScheduledMessages } from "./ScheduleForward";
+import {
+  forwardSourceText,
+  omittedAttachmentsText,
+  scheduledCreatePath,
+  scheduledStore,
+  scheduleRequest,
+  type ScheduledMessage,
+} from "../../shared/communication/scheduling";
 import { messageMentionTargets, messagePreview } from "../../shared/communication/richText";
 import type { MessageLinkTarget } from "../../shared/communication/messageLink";
 import ChannelDetails from "./ChannelDetails";
@@ -111,6 +135,10 @@ function ConversationContent() {
   const w = useWorkspace();
   const root = `/companies/${w.company}/conversations/${w.selected}`;
   const messageFormat = useMessageFormat(w.company, w.session?.user.id ?? "");
+  // T027: scheduled send and forwarding, offered once the server advertises them.
+  const capabilities = useConnectCapabilities(w.company, w.session?.user.id ?? "");
+  const schedules = useScheduledMessages(w.company, w.session?.user.id ?? "", !!capabilities?.scheduledSend);
+  const [forwarding, setForwarding] = useState<Message | null>(null);
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [callHistory, setCallHistory] = useState<{ root: string; calls: ChatCall[] }>();
@@ -121,6 +149,7 @@ function ConversationContent() {
   const [hasMore, setHasMore] = useState(false);
   const [reply, setReply] = useState<Message | null>(null);
   const [actions, setActions] = useState<Message | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState("");
   const [controls, setControls] = useState<Message | null>(null);
   const [settings, setSettings] = useState(false);
   const [assistance, setAssistance] = useState(false);
@@ -141,6 +170,16 @@ function ConversationContent() {
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
   const [thread, setThread] = useState<ThreadView<Message> | null>(null);
   const [olderRepliesBusy, setOlderRepliesBusy] = useState(false);
+  // T022: the open thread's follow/unread/forum summary, the closed notice
+  // after its root is removed, the thread list sheet and a message jump.
+  const [threadSummary, setThreadSummary] = useState<ThreadSummary | null>(null);
+  // Why the open thread closed: its root was removed, or the reader lost it.
+  const [threadClosed, setThreadClosed] = useState<ThreadClosedKind | null>(null);
+  const [threadList, setThreadList] = useState(false);
+  const [jump, setJump] = useState<{ anchor: MessageAnchor; pages: number } | null>(null);
+  const [jumpNotice, setJumpNotice] = useState("");
+  const threadReadSent = useRef(0);
+  const jumpOldest = useRef(0);
   const [error, setError] = useState("");
   const known = useRef<{
     epoch: number;
@@ -331,6 +370,8 @@ function ConversationContent() {
   const mine = members.find((m) => m.userId === w.session?.user.id);
   // T019: in an announcement channel the server lets only owners and
   // moderators post (messages, media, reactions, responses and calls).
+  // T022.03: a forum channel lists its root messages as topics.
+  const forum = conversation?.kind === "channel" && conversation.layout === "forum";
   const announcementOnly =
     conversation?.postingPolicy === "announcement" &&
     conversation.permissions?.post === false;
@@ -341,6 +382,21 @@ function ConversationContent() {
     !!conversation.archived ||
     !!conversation.postingBlocked ||
     announcementOnly;
+  useEffect(() => {
+    // A dispatched schedule arrives as an ordinary message with its client ID.
+    const me = w.session?.user.id;
+    for (const m of messages)
+      if (m.senderId === me && m.clientMessageId) scheduledStore.delivered(schedules.key, m.clientMessageId);
+  }, [messages, schedules.key, w.session?.user.id]);
+  // The source room's policy allows forwarding out (the server checks again).
+  const forwardable =
+    !!capabilities?.forwarding &&
+    !!conversation &&
+    (conversation.forwarding === "selected" || (conversation.public && conversation.historyVisibility !== "from_join"));
+  const roomTitle = (id?: string) => {
+    const room = id ? w.conversations.find((c) => c.id === id) : undefined;
+    return room ? conversationName(room, w.work?.people ?? []) : undefined;
+  };
   const canExport = w.foreground && !disabled && mine?.role === "owner" &&
     conversation?.forwarding === "selected";
   function resetSources(ids: string[], created?: ReadonlySet<string>) {
@@ -393,11 +449,13 @@ function ConversationContent() {
     if (affected(publication)) setPublication(null);
     if (affected(conversion)) setConversion(null);
     if (affected(recordSource)) setRecordSource(null);
-    if (
-      affected(thread?.root ?? null) ||
-      thread?.messages.some((m) => ids.includes(m.id))
-    )
+    if (thread && affected(thread.root)) {
+      // T022: a changed root drops the thread at once and only says it is
+      // closed when the scoped read confirms the root is gone.
+      const rootId = thread.root.id;
       setThread(null);
+      void Promise.resolve().then(() => checkClosed(rootId));
+    } else if (thread?.messages.some((m) => ids.includes(m.id))) setThread(null);
   }
   const callbacks = useRef({ resetSources, acknowledge });
   useLayoutEffect(() => {
@@ -730,35 +788,186 @@ function ConversationContent() {
   const openTarget = useEffectEvent(() => {
     const valid = beginSource(target ?? "");
     if (!target || !conversation) return;
-    const index = entries.findIndex((m) => m.id === target && !isChatCall(m));
-    if (index >= 0) {
-      followLatest.current = false;
-      atBottom.current = false;
-      historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
-    } else
-      void client
-        .requestThread<ThreadPage<Message>>(root + threadPath(target))
-        .then((v) => {
-          if (valid(v) && !v.root.removed) setThread(threadFromPage(v));
-        })
-        .catch((e) => {
-          if (valid()) clear(e);
-        });
+    if (landOn(target)) return;
+    // An unloaded source opens through the scoped thread read (T021.03);
+    // "Show in conversation" there pages history to it (T022.04).
+    void client
+      .requestThread<ThreadPage<Message> & { thread?: unknown }>(root + threadPath(target))
+      .then((v) => {
+        if (valid(v)) adoptThread(v);
+      })
+      .catch((e) => {
+        if (valid()) clear(e);
+      });
   });
+  // T022.04: re-authorize the message's anchor, then page older history until
+  // the exact message is loaded, or say plainly that it is not available.
+  const jumpRequest = useRef(0);
+  function startJump(messageId: string) {
+    setJumpNotice("");
+    setJump(null);
+    if (landOn(messageId)) return;
+    const request = ++jumpRequest.current;
+    const valid = () => current() && request === jumpRequest.current;
+    void client
+      .request<unknown>(root + messageAnchorPath(messageId))
+      .then((v) => {
+        if (!valid()) return;
+        const anchor = parseMessageAnchor(v);
+        if (anchor && (!anchor.conversationId || anchor.conversationId === w.selected))
+          setJump({ anchor, pages: 0 });
+        else setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      })
+      .catch(() => {
+        if (valid()) setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  }
+  function checkClosed(rootId: string) {
+    const ownership = owner.current;
+    const valid = () => current() && ownership === owner.current;
+    void client
+      .requestThread<ThreadPage<Message>>(root + threadPath(rootId))
+      .then((v) => {
+        if (valid() && v.root.removed) setThreadClosed("removed");
+      })
+      .catch((e) => {
+        if (valid() && (e as { status?: number }).status === 404) closeLostThread(rootId);
+      });
+  }
+  /**
+   * A thread read answered 404: the root's anchor tells a removed first
+   * message (still visible as removed) from a thread the reader lost.
+   */
+  function closeLostThread(rootId: string) {
+    const ownership = owner.current;
+    void client
+      .request<unknown>(root + messageAnchorPath(rootId))
+      .then(parseMessageAnchor, () => null)
+      .then((anchor) => {
+        if (current() && ownership === owner.current) setThreadClosed(threadClosedKind(anchor));
+      });
+  }
   useEffect(() => {
     openTarget();
   }, [target, conversation?.id]);
+  function landOn(messageId: string) {
+    const index = entries.findIndex((m) => m.id === messageId && !isChatCall(m));
+    if (index < 0) return false;
+    followLatest.current = false;
+    atBottom.current = false;
+    historyView.current?.scrollToIndex({ index, viewPosition: 0.5 });
+    return true;
+  }
+  useEffect(() => {
+    setJump(null);
+    setJumpNotice("");
+    setThreadClosed(null);
+    setThreadList(false);
+    setThreadSummary(null);
+    threadReadSent.current = 0;
+  }, [root]);
+  const continueJump = useEffectEvent(() => {
+    if (!jump || olderBusy) return;
+    const step = jumpStep(jump.anchor, messages, hasMore, jump.pages);
+    if (step === "land") {
+      landOn(jump.anchor.messageId);
+      setJump(null);
+      return;
+    }
+    const oldest = messages[0]?.sequence ?? 0;
+    // A page that loaded nothing older ends the jump instead of looping.
+    if (step === "unavailable" || (jump.pages > 0 && oldest === jumpOldest.current)) {
+      setJump(null);
+      setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      return;
+    }
+    jumpOldest.current = oldest;
+    const anchor = jump.anchor;
+    void older()
+      .then(() => {
+        if (alive.current)
+          setJump((j) => (j?.anchor === anchor ? { ...j, pages: j.pages + 1 } : j));
+      })
+      .catch(() => {
+        if (!alive.current) return;
+        setJump(null);
+        setJumpNotice(MESSAGE_UNAVAILABLE_TEXT);
+      });
+  });
+  useEffect(() => {
+    continueJump();
+  }, [jump, messages, hasMore, olderBusy]);
+  /** Shows a scoped thread read, or the closed notice for a removed root. */
+  function adoptThread(result: ThreadPage<Message> & { thread?: unknown }, keep = false) {
+    if (result.root.removed) {
+      setThread((t) => (t?.root.id === result.root.id ? null : t));
+      setThreadClosed("removed");
+      return;
+    }
+    setThreadClosed(null);
+    setThread((t) =>
+      keep ? (t?.root.id === result.root.id ? threadFromPage(result, t) : t) : threadFromPage(result),
+    );
+    const summary = parseThreadSummary(result.thread);
+    setThreadSummary((current) =>
+      current && current.rootId !== result.root.id && keep ? current : summary,
+    );
+  }
   async function openThread(m: Message) {
     const valid = beginSource(m.id, m.replyToId);
+    const rootId = m.replyToId || m.id;
     try {
-      const result = await client.requestThread<ThreadPage<Message>>(
-        root + threadPath(m.id),
+      const result = await client.requestThread<ThreadPage<Message> & { thread?: unknown }>(
+        root + threadPath(rootId),
       );
-      if (valid(result) && !result.root.removed) setThread(threadFromPage(result));
+      if (valid(result)) adoptThread(result);
     } catch (e) {
-      if (valid()) clear(e as Error);
+      if (!valid()) return;
+      // The root is gone (removed or outside the window): a closed notice,
+      // never the replies that were on screen.
+      if ((e as { status?: number }).status === 404) closeLostThread(rootId);
+      else clear(e as Error);
     }
   }
+  // T022: keep the open thread's replies and summary current (15 s, like web).
+  const refreshOpenThread = useEffectEvent(() => {
+    if (!thread || !w.foreground) return;
+    const rootId = thread.root.id;
+    void client
+      .requestThread<ThreadPage<Message> & { thread?: unknown }>(root + threadPath(rootId))
+      .then((result) => {
+        if (current()) adoptThread(result, true);
+      })
+      .catch((e) => {
+        if (!current()) return;
+        setThread((t) => (t?.root.id === rootId ? null : t));
+        if ((e as { status?: number }).status === 404) closeLostThread(rootId);
+      });
+  });
+  useEffect(() => {
+    if (!thread) return;
+    const timer = setInterval(() => refreshOpenThread(), 15000);
+    return () => clearInterval(timer);
+  }, [thread?.root.id]);
+  // T022.02: viewing replies advances the thread read position (only for
+  // replies actually loaded); other devices hear of it through read sync.
+  useEffect(() => {
+    if (!thread || !threadSummary || threadSummary.rootId !== thread.root.id || !w.foreground) return;
+    const target = threadReadTarget(threadSummary, thread.messages, threadReadSent.current);
+    if (!target) return;
+    threadReadSent.current = target;
+    const rootId = thread.root.id;
+    void client
+      .request<{ thread?: unknown }>(root + threadActionPath(rootId, "read"), "POST", { sequence: target })
+      .then((v) => {
+        const next = parseThreadSummary(v?.thread);
+        if (current() && next)
+          setThreadSummary((s) => (s?.rootId === rootId ? next : s));
+      })
+      .catch(() => {
+        threadReadSent.current = 0;
+      });
+  }, [thread?.messages, threadSummary?.readSequence, threadSummary?.rootId, w.foreground]);
   async function loadOlderReplies() {
     const view = thread;
     if (!view?.hasOlder || olderRepliesBusy) return;
@@ -916,12 +1125,18 @@ function ConversationContent() {
                   {conversation.topic}
                 </Text>
               )}
+              {forum && (
+                <Text style={ui.subtitle}>
+                  This is a forum: each new message starts a topic.
+                </Text>
+              )}
             </Box>
             {!disabled && <ChatCallControls disabled={!!w.call || startingCall} onCall={(kind) => void callChat(kind)} />}
             {conversation && (
             <ConversationTools
               actions={[
                 { title: "Details", open: () => setSettings(true) },
+                { title: forum ? "Forum topics" : "Threads", open: () => setThreadList(true) },
                 { title: "AI Chat", testID: "workspace-ai-chat", disabled: !w.foreground, open: () => router.push({
                   pathname: "/ai-chat", params: { company: w.company },
                 }) },
@@ -980,6 +1195,14 @@ function ConversationContent() {
           />
         )}
         {startingCall && <Text accessibilityLiveRegion="polite" style={ui.metadata}>Starting call…</Text>}
+        {(!!jumpNotice || !!jump) && (
+          <Box style={connectStyle.messageRow}>
+            <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+              {jump ? "Finding the message…" : jumpNotice}
+            </Text>
+            {!!jumpNotice && <Action title="Dismiss" quiet onPress={() => setJumpNotice("")} />}
+          </Box>
+        )}
         {!!error && (
           <Text
             accessibilityRole="alert"
@@ -1157,6 +1380,16 @@ function ConversationContent() {
                         {!!m.replyToId && (
                           <Text style={ui.subtitle}>↳ In a thread</Text>
                         )}
+                        {m.forwardedFrom && !m.removed && (
+                          <Text style={ui.subtitle}>
+                            ↪ {m.forwardedFrom.accessible
+                              ? forwardSourceText(m.forwardedFrom, roomTitle(m.forwardedFrom.conversationId))
+                              : forwardSourceText(m.forwardedFrom)}
+                            {m.forwardedFrom.omittedAttachments
+                              ? ` · ${omittedAttachmentsText(m.forwardedFrom.omittedAttachments)}`
+                              : ""}
+                          </Text>
+                        )}
                         <Box style={connectStyle.messageRow}>
                           {m.removed || body !== m.body ? (
                             <Text style={[ui.body, connectStyle.bubbleBody]}>
@@ -1221,6 +1454,17 @@ function ConversationContent() {
           )}
           {conversation &&
             (disabled ? (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                  editable={false}
+                />
+              )}
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
@@ -1230,12 +1474,41 @@ function ConversationContent() {
                       ? "This is an announcement channel. Only its owner and moderators post here."
                       : "You have read-only access."}
               </Text>
+              </>
             ) : (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                />
+              )}
+              {!!scheduleNotice && (
+                <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
+                  {scheduleNotice}
+                </Text>
+              )}
               <NativeComposer
                 durable
                 format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
+                onSchedule={
+                  capabilities?.scheduledSend
+                    ? async (input, when) => {
+                        const answer = await client.request<{ scheduledMessage: ScheduledMessage }>(
+                          `/companies/${w.company}` + scheduledCreatePath(w.selected),
+                          "POST",
+                          scheduleRequest(input, when.local, when.zone, when.choice),
+                        );
+                        scheduledStore.upsert(schedules.key, answer.scheduledMessage);
+                        setScheduleNotice("Message scheduled.");
+                      }
+                    : undefined
+                }
                 reply={reply}
                 onClearReply={() => chooseReply(null)}
                 members={members}
@@ -1265,6 +1538,7 @@ function ConversationContent() {
                   await history();
                 }}
               />
+              </>
             ))}
         </Box>
       </KeyboardFrame>
@@ -1462,17 +1736,71 @@ function ConversationContent() {
           />
         </Sheet>
       )}
-      {thread && !activePicture && (
+      {threadList && conversation && !thread && (
+        <Sheet
+          title={forum ? "Forum topics" : "Threads"}
+          onClose={() => setThreadList(false)}
+        >
+          <NativeThreadList
+            forum={forum}
+            forumTags={conversation.forumTags ?? []}
+            command={(path, method, body) => client.request(root + path, method, body)}
+            names={names}
+            preview={(m) =>
+              m.removed
+                ? "Message removed"
+                : messagePreview(displayBody(m), { format: m.format, mentions: messageMentionTargets(m, names) }, 200) || "Media"
+            }
+            onOpen={(m) => {
+              setThreadList(false);
+              void openThread(m);
+            }}
+          />
+        </Sheet>
+      )}
+      {threadClosed && !thread && (
+        <Sheet
+          compact
+          title={threadClosed === "removed" ? "Thread closed" : "Thread unavailable"}
+          onClose={() => setThreadClosed(null)}
+        >
+          <Text accessibilityRole="alert" style={ui.body}>
+            {threadClosedText(threadClosed)}
+          </Text>
+        </Sheet>
+      )}
+      {thread && !activePicture && !actions && !controls && (
         <Sheet
           keyboard
           scroll={false}
-          title="Thread"
+          title={forum ? "Topic" : "Thread"}
           onClose={() => {
             sourceRequest.current++;
             pendingSources.current.clear();
             setThread(null);
           }}
         >
+          {!messages.some((m) => m.id === thread.root.id) && (
+            <Action
+              title="Show in conversation"
+              quiet
+              onPress={() => {
+                const id = thread.root.id;
+                sourceRequest.current++;
+                pendingSources.current.clear();
+                setThread(null);
+                startJump(id);
+              }}
+            />
+          )}
+          <NativeThreadControls
+            summary={threadSummary?.rootId === thread.root.id ? threadSummary : null}
+            offeredTags={conversation?.forumTags ?? []}
+            command={(path, method, body) => client.request(root + path, method, body)}
+            onSummary={(next) =>
+              setThreadSummary((s) => (!s || s.rootId === next.rootId ? next : s))
+            }
+          />
           {!!displayBody(thread.root) && <Text style={ui.quote}>{displayBody(thread.root)}</Text>}
           {attachments(thread.root, "thread")}
           <FlatList
@@ -1508,9 +1836,22 @@ function ConversationContent() {
                     own && ui.ownBubble,
                     own ? connectStyle.sentBubble : connectStyle.receivedBubble,
                   ]}>
-                    <Text style={ui.name}>
-                      {own ? "You" : names[m.senderId] ?? "Company member"}
-                    </Text>
+                    <Box style={connectStyle.messageRow}>
+                      <Text style={ui.name}>
+                        {own ? "You" : names[m.senderId] ?? "Company member"}
+                      </Text>
+                      {/* T021/T022: replies share the timeline's message actions. */}
+                      {!m.removed && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`More actions for reply from ${own ? "you" : names[m.senderId] ?? "Company member"}`}
+                          style={connectStyle.mediaMenu}
+                          onPress={() => setActions(m)}
+                        >
+                          <Text accessible={false} style={ui.metadata}>⋯</Text>
+                        </Pressable>
+                      )}
+                    </Box>
                     {!!displayBody(m) &&
                       (m.removed || displayBody(m) !== m.body ? (
                         <Text style={ui.body}>{displayBody(m)}</Text>
@@ -1547,11 +1888,10 @@ function ConversationContent() {
               // pending send or create a second message attempt.
               if (valid()) {
                 try {
-                  const result = await client.requestThread<ThreadPage<Message>>(
-                    root + threadPath(source.id),
-                  );
-                  if (valid(result) && !result.root.removed)
-                    setThread((t) => threadFromPage(result, t));
+                  const result = await client.requestThread<
+                    ThreadPage<Message> & { thread?: unknown }
+                  >(root + threadPath(source.id));
+                  if (valid(result)) adoptThread(result, true);
                 } catch (e) {
                   if (valid()) clear(e as Error);
                 }
@@ -1562,6 +1902,21 @@ function ConversationContent() {
             }}
           />
         </Sheet>
+      )}
+      {forwarding && conversation && (
+        <ForwardSheet
+          company={w.company}
+          message={forwarding}
+          sourceConversationId={conversation.id}
+          sourceTitle={conversationName(conversation, w.work?.people ?? [])}
+          rooms={w.conversations}
+          label={(room) => conversationName(room, w.work?.people ?? [])}
+          onClose={() => setForwarding(null)}
+          onForwarded={(destination) => {
+            setForwarding(null);
+            setScheduleNotice(`Forwarded to ${conversationName(destination, w.work?.people ?? [])}.`);
+          }}
+        />
       )}
       {actions && (
         <Sheet title="Message actions" onClose={() => setActions(null)}>
@@ -1600,6 +1955,17 @@ function ConversationContent() {
                 setActions(null);
               }}
             />
+            {capabilities?.forwarding && !actions.removed && (
+              <Action
+                title="Forward"
+                accessibilityLabel={forwardable ? "Forward" : "Forward (this conversation does not allow forwarding)"}
+                disabled={!forwardable}
+                onPress={() => {
+                  setForwarding(actions);
+                  setActions(null);
+                }}
+              />
+            )}
             <Action
               title="Save privately"
               onPress={() => {
