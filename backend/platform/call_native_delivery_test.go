@@ -342,6 +342,10 @@ func TestNativeCallRingStopIsFailClosedForSignedOutDevices(t *testing.T) {
 	f.deliver(t)
 	f.sender.reset()
 	financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.nativeBC)
+	var signedOut CommunicationDevice
+	if e := f.s.db.First(&signedOut, "id=?", f.nativeB).Error; e != nil || signedOut.Active || signedOut.PushToken != "" || signedOut.CallDelivery != "" {
+		t.Fatal("sign-out must unregister the push token and the native call capability", signedOut, e)
+	}
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {
 		t.Fatal("answer on web", st)
 	}

@@ -205,7 +205,7 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		f.target, f.posterC = f.dm, f.peerC
 	}
 	root := "/api/companies/" + f.cid
-	f.device = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix actor", "pushProvider": "fcm", "pushToken": "matrix-actor-push"}, f.actorC)["id"].(string)
+	f.device = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix actor", "pushProvider": "fcm", "pushToken": "matrix-actor-push", "callDelivery": callDeliveryAndroidTelecom}, f.actorC)["id"].(string)
 	f.pushDevice = f.device
 	f.eveDevice = financeOK(t, s, "POST", "/api/devices", map[string]any{"platform": "android", "name": "Matrix eve", "pushProvider": "fcm", "pushToken": "matrix-eve-push"}, f.eveC)["id"].(string)
 	f.word = matrixWord
@@ -675,6 +675,50 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeAllow
 	}},
+	// T030: native call delivery. Runs last: the poster ends the fixture call
+	// and starts a new one in the target after the transition; the push
+	// worker runs. "allow" means a call_invite for that call reached the
+	// actor's native Android device (registered under the original session).
+	// Invariant in every row: a ring stop follows exactly an invitation that
+	// was delivered, and never reaches a device that got none.
+	{"call_push", func(f *matrixFixture) string {
+		root := "/api/companies/" + f.cid
+		var current CommunicationCall
+		if e := f.s.db.First(&current, "id=?", f.call).Error; e == nil {
+			req(f.t, f.s, "POST", root+"/calls/"+f.call+"/end", map[string]any{"expectedVersion": current.Version}, f.posterC)
+		}
+		st, b, _ := req(f.t, f.s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-native"}, f.posterC)
+		id, _ := b["id"].(string)
+		if st != 200 || id == "" {
+			return probeDeny
+		}
+		if _, e := f.s.RunCommunicationOutbox(f.t.Context(), 100); e != nil {
+			f.t.Fatal(e)
+		}
+		if _, e := f.s.RunCommunicationPush(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		invited := false
+		for _, hint := range f.push.hints(f.pushDevice) {
+			if hint.CallID == id && hint.callCancel == "" {
+				invited = true
+			}
+		}
+		req(f.t, f.s, "POST", root+"/calls/"+id+"/end", map[string]any{"expectedVersion": 1}, f.posterC)
+		if _, e := f.s.RunCallPushCancels(f.t.Context(), time.Now()); e != nil {
+			f.t.Fatal(e)
+		}
+		stopped := 0
+		for _, hint := range f.push.hints(f.pushDevice) {
+			if hint.CallID == id && hint.callCancel != "" {
+				stopped++
+			}
+		}
+		if invited && stopped != 1 || !invited && stopped != 0 {
+			f.t.Errorf("call_push: invited=%v but %d ring stops", invited, stopped)
+		}
+		return verdict(invited)
+	}},
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
@@ -970,6 +1014,11 @@ func TestRevocationMatrix(t *testing.T) {
 				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
 					allowed[name] = allowed["call_join"]
 				}
+				// T030: a native incoming-call push reaches the actor's device
+				// exactly when that device may be pushed (its original session
+				// is valid and the room notifies it) and the actor may take
+				// part in calls in the room.
+				allowed["call_push"] = allowed["push"] && allowed["call_join"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
