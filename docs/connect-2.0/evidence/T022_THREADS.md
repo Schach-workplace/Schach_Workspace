@@ -1,6 +1,6 @@
 # T022 evidence: threads, forum and follow
 
-Branch `c2/t022`, base `6ca433f`. Every result below comes from automated tests on one developer machine:
+Branch `c2/t022` (base `6ca433f`), integrated on `c2/t022-integrate` (base `d56d101`: `c2/t022` plus `connect-2.0` with T023 and T026; migrations 70 to 78 are contiguous). The fix round and integration are described where they changed the design, and their results are in "Fix round 1 + integration". Every result below comes from automated tests on one developer machine:
 
 - Go in Docker `golang:1.26`, with SQLite in memory and with a disposable PostgreSQL 18 container;
 - web tests under happy-dom;
@@ -17,10 +17,10 @@ Acceptance (M3 T022): "complete ordered thread and scoped alerts".
 Migration 78 adds `communication_threads` (one row per thread root): reply count, last reply sequence and time, activity sequence (root or newest reply), resolved state and a revision. Every write path keeps it current in the same transaction as the message:
 
 - `sendMessage` calls `recordThreadMessage` before the event is appended (a reply bumps the count and activity; a forum root creates its topic row);
-- message removal (`editMessage` remove) and retention purge call `recordThreadRemoval` (count minus one, never below zero);
+- message removal (`editMessage` remove), a mention change on edit, and retention purge call `refreshThreadOf`, which rebuilds the thread from its live messages: count, `last_reply_sequence`, `last_reply_at` and activity are recomputed, so removing or purging the newest reply never leaves stale last-reply data (fix round);
 - fixtures call `recordThreadMessage` too.
 
-Because the summary row carries the count, no index on `messages.reply_to_id` is needed and `messages` is never rewritten.
+**One source of truth (fix round).** `loadThreadFacts` reads a thread's live messages (removed messages never count) and `rebuildThread` writes the summary and follow rows from them. The live paths, the online backfill and the on-the-fly view of a thread without rows all use these two functions, so they cannot disagree about removed replies.
 
 Reply pages already existed (T009: newest 100 replies, signed older cursor, oldest-first display that holds the reader's position). T022 keeps that contract and adds the reader's summary as an additive `thread` field on `GET …/messages/{mid}/thread`. Older mobile builds ignore it.
 
@@ -40,16 +40,18 @@ Every T022 read goes through `withCommunicationRead` / `conversationAccess` and 
 - Implicit follow: the root author, every replier and every user mentioned in the root or a reply.
 - An explicit choice wins. Replying again clears an earlier unfollow (the user takes part again).
 - A user may follow only while the room delivers to them: joined, or a public room read without preview and without having left. A `from_join` preview, a left public room, a ban or a removed member gets 403 "Join this channel to follow its threads." The T020 room follow/leave is separate and unchanged.
-- Unread = replies by others with `sequence > max(thread read, room read, floor − 1)`. It is counted only while the user follows and receives delivery, and capped at 999 (scan bound 5000).
+- Unread = replies by others with `sequence > max(thread read, room read, floor − 1)`. It is counted only while the user follows and receives delivery, and capped at 999. Fix round: one grouped query counts every listed thread (`GROUP BY reply_to_id`, then `min(count, 999)`), so a busy thread can no longer starve the others the way the old single 5000-row scan could.
+- Delivery comes from the scope (`conversationScope.Deliver`, set from T020's `window.Deliver`), not from a second derivation (fix round).
+- A reply is never a thread root: follow, read and update answer 404 for a reply id (`topicRoot`), and the thread read returns no summary for one (fix round).
 - `POST …/thread/read {sequence}` is monotonic and clamped to the newest visible reply. It bumps the T017.04 read revision, so other devices refresh their thread summary through read sync.
 
 **The T026 predicate:** `isThreadFollower(tx, companyID, conversationID, rootID, userID) (bool, error)` in `backend/platform/communication_threads.go`. Its set form is `threadFollowers(tx, companyID, conversationID, rootID) ([]string, error)`.
 
 - Both re-check the root (live, in this room and company) and the user's window (`threadReaderAllowed`: active company membership, not suspended, `resolveRoomWindow` allowed and delivering, root at or after the floor).
 - Both fail closed.
-- T022 delivers no notifications. T026 should call these functions and not read the follow table directly.
-- **Merge note for T026.** T026 (already merged on `connect-2.0`) has `followedThreads(tx, companyID, conversationID, userID, roots)` and says "T022 extends this function with explicit follow and unfollow". For that call site, T022 adds the batched row form `followedThreadRoots(tx, companyID, conversationID, userID, roots) (map[string]bool, error)`. It applies the same follow rule over live roots but does not re-check the window, because T026's inbox scope already applies it. At merge, `followedThreads` should return `followedThreadRoots(...)`.
-- **Removed messages.** A user who authored a reply that was later removed stays "participating" in the follow row, and an explicit unfollow covers that case. T026's current heuristic ignores removed messages; this is a small difference to settle at merge.
+- **T026 integration (done).** T026's `followedThreads(tx, companyID, conversationID, userID, roots)` (used by the push worker, the notification center and the badge) now returns `followedThreadRoots(...)`: the same follow rule over live top-level roots, batched. It does not re-check the window, because every T026 caller applies its inbox scope first. The old T026 heuristic (author or replier by message scan) and its `likeEscape` helper are gone.
+- **Removed messages (settled).** Removed messages never count, for T022 and T026 alike: participation and mentions come only from live messages, and a removal rebuilds the thread's follow rows. A user whose only reply was removed no longer follows implicitly (an explicit follow still holds). A root whose replies were all removed is not a thread for a reader that has no row for it.
+- **SQL form.** The thread list's "following" filter uses one shared SQL definition, `threadFollowsSQL` (`f.state = 'following' OR (f.state = '' AND (f.participated OR f.mentioned))`). `TestThreadFollowRuleSQLMatchesGo` checks it against the Go rule for every row shape.
 
 ### Forum channels, tags and resolved status (T022.03)
 
@@ -67,7 +69,9 @@ Every T022 read goes through `withCommunicationRead` / `conversationAccess` and 
 
 ### Thread list
 
-`GET /conversations/{id}/threads?filter=all|following&tag=&resolved=true|false&cursor=` returns up to 50 rows per page, ordered by activity sequence (newest first), with a signed cursor (kind `threads`). Each row carries the projected root and the reader's summary. Chat rooms list only roots that have replies; forums list every topic.
+`GET /conversations/{id}/threads?filter=all|following&tag=&resolved=true|false&cursor=` returns up to 50 rows per page, ordered by activity sequence and then root id (both newest first), with a signed cursor (kind `threads`). The cursor carries both values (an additive `x` claim), so equal activity positions page without loss or repeats (fix round). Each row carries the projected root and the reader's summary. Chat rooms list only roots that have replies; forums list every topic. Only top-level roots are listed.
+
+The response adds `complete`: `false` until the thread backfill has finished (see Migration 78). Clients then say "Older threads are still being prepared, so some may be missing from this list for now." An older server sends nothing, which clients treat as complete.
 
 ### Message jump and scroll anchors (T022.04)
 
@@ -84,7 +88,14 @@ The existing scroll anchors (T009.04 web `captureAnchor`, mobile `maintainVisibl
 
 ### Root removal while a reader is in the thread (QA-022-02)
 
-A changed root or a changed loaded reply drops the open thread at once (the T016 changed-sources rule; replies are never kept on screen). The client then makes one scoped read. If the root is removed (or the read answers 404), the client shows "This thread is closed because its first message was removed. Replies stay in the conversation." The client never shows the replies that were on screen. Replies stay in the main timeline under the normal floor rules.
+A changed root or a changed loaded reply drops the open thread at once (the T016 changed-sources rule; replies are never kept on screen). The client then makes one scoped read. The client never shows the replies that were on screen. Replies stay in the main timeline under the normal floor rules.
+
+Fix round: the notice now names the right cause, the same way on web and mobile (`threadClosedKind` in `shared/communication/threads.ts`):
+
+- the read returns the root as removed, or it answers 404 and the root's anchor still shows it as removed: "This thread is closed because its first message was removed. Replies stay in the conversation.";
+- the read answers 404 and the anchor answers 404 too (history floor, access lost): "This thread is not available to you. It may be outside the history you can see." (title "Thread unavailable").
+
+Opening a thread that answers 404 now gives the same notice on web as on mobile, instead of a generic error. The notice is cleared when the room changes. After a 409 on a topic change, both clients load the current summary and say "Someone else changed this topic. …".
 
 ### Announcement channels (T019)
 
@@ -92,26 +103,29 @@ Thread replies are ordinary sends, so `announcementAllows` (the one T019 policy 
 
 ### No new frames, event kinds or stores
 
-T022 adds no realtime frame or event kind, so the T015 registries are unchanged. Replies still travel as `message_created` through the T014 outbox. Thread state on both clients is component state that is cleared when the room changes, so no module store and no scope-reset registration was needed.
+T022 adds no realtime frame or event kind, so the T015 registries are unchanged. Replies still travel as `message_created` through the T014 outbox. Thread state on both clients is component state that is cleared when the room changes, so no module store and no scope-reset registration was needed. The thread backfill is a worker job ("thread backfill") next to T023's "search backfill"; it writes no events.
 
 ### Migration 78
 
 `backend/migrations/78_communication_threads.up.sql` and `.down.sql` are byte-identical to `encore/api/migrations/…` (checked with `cmp`).
 
-- **Additive:** two columns with constant defaults (no table rewrite on PostgreSQL 11+), three new tables, three indexes on the new tables only, and a backfill `INSERT … SELECT` from existing replies into the new tables. Nothing writes to `messages`.
-- **Short locks:** the backfill reads `messages`. It does not lock `messages` rows for writing and runs inside the migration transaction.
-- **Online-index convention:** no index is created on an existing large table, so no `CREATE INDEX CONCURRENTLY` step was needed. T023's `online.go` helper is not present on this base. Note for the controller: if a later reviewer wants an index on `messages.reply_to_id`, it belongs in that helper and not in migration 78.
-- **Down:** drops the indexes, tables, constraint and columns in reverse order.
+Rewritten in the fix round, because the first version backfilled inside the migration transaction and held its locks for the whole scan.
 
-SQLite and dev use `migrateCommunicationThreads` (AutoMigrate plus the same backfill in Go when the table is new).
+- **Short-locking SQL.** Two columns with constant defaults (catalog-only `ALTER`s, no rewrite). The `layout` CHECK and all three foreign keys are added `NOT VALID`, so adding them checks no existing row. Four new empty tables (threads, tags, follows and the backfill marker `communication_thread_backfill`) and their indexes. The migration reads no existing row and does not touch `messages`.
+- **Online steps (T023 convention, `backend/migrations/online.go`).** `OnlineIndexes` gains `communication_message_thread_replies` on `messages (company_id, conversation_id, reply_to_id, sequence) WHERE reply_to_id <> ''`, built `CONCURRENTLY`. New `OnlineConstraints` list the four `NOT VALID` constraints; `ApplyOnline` validates them with `ALTER TABLE … VALIDATE CONSTRAINT` (reads and writes continue) after the index builds. Validated constraints are not added to the `built` list, so T023's `len(built) == len(OnlineIndexes)` checks still hold. `cmd/migrate` now also checks that the constraints are validated.
+- **Batched, resumable backfill** (`backend/platform/communication_threads_backfill.go`). It walks the distinct `(company_id, conversation_id, reply_to_id)` keys of replies in keyset order on the new partial index, 200 per batch (so a batch covers few rooms), skipping roots that already have a row. It builds the missing ones per room in short transactions (at most 50 roots each) that take the room row `FOR UPDATE SKIP LOCKED`. Sends, edits and retention take the same lock, so a thread is never rebuilt while a reply to it is being written, and a busy room is retried in the next pass instead of being waited for. It uses `rebuildThread` (the live code). A pass with no skipped room writes the marker row. It runs as the worker job "thread backfill" (about 1.5 s per tick; on PostgreSQL it waits until the index is valid), or to completion with `cmd/migrate -thread-backfill`. The cursor is in memory, so a restart starts a new pass, which skips the threads already written.
+- **Correct before completion.** `loadThreadStates` uses the stored row when there is one, and otherwise derives the thread from its messages with `loadThreadFacts`: summary, participants, implicit follow, unread and the T026 followed-thread check. The window is applied exactly as for stored rows. The only thing that can be missing is a thread-list row, and the list says so with `complete: false`.
+- **Down:** drops the online index, the tables (with their indexes), the constraint and the columns.
+
+SQLite and dev use `migrateCommunicationThreads` (AutoMigrate, then `BackfillThreads` to completion; there is no lock concern there).
 
 ### Revocation matrix (T018)
 
-The fixture adds a reply to the secret root (no mention) and an explicit follow by the actor. New surfaces:
+The fixture has the actor follow the secret root explicitly and then adds a reply to it (no mention), so the reply is unread for the actor. New surfaces:
 
 - `thread_read`: the thread read and its summary;
 - `thread_list`: the thread list;
-- `thread_unread`: the following filter with an unread count;
+- `thread_unread`: the following filter, which counts as allowed only when the secret's row shows `unread >= 1` (fix round: before, any listed row counted);
 - `thread_follow`: the follow POST.
 
 These cells are allowed only where the transition keeps delivery: role change and relogin, archive and unarchive, access epoch, announcement, public rejoin and the blocked-DM rows. `public_unban` and `public_leave` keep `thread_read` and `thread_list` only. Every other transition denies all four.
@@ -183,9 +197,74 @@ Backfill on real data: rows seeded before 78 (a root, two replies, a removed rep
   - New tests are `threads.test.ts` (9 shared cases) and `ThreadSheets.test.tsx` (5).
   - `NativeConversation.test.tsx` gains 3 tests: the closed notice after root removal, the jump from the thread view to the exact row, and the "not available" case.
 
+## Fix round 1 + integration
+
+Branch `c2/t022-integrate` (base `d56d101`). Logs are under `D:/Schach_C2/tmp/t022/` (`fix1-*.log`, `big/`).
+
+### Large-fixture measurement (PostgreSQL 18.7)
+
+The fixture ran in a disposable `postgres:18` container on a private network, with data on tmpfs and `fsync`/`synchronous_commit`/`full_page_writes` off. The absolute times are therefore optimistic for real disks, but the comparisons between runs hold.
+
+Setup:
+
+- all migrations applied, then 78 rolled back with its down file;
+- seeded with `session_replication_role = replica`: 1,000,000 messages in 200 channels, 738 MB with indexes;
+- 100,000 thread roots, 800,000 replies (8,247 removed, 1 in 11 with a mention) and 100,000 plain messages.
+
+The concurrent probe was `pgbench` (`probe.sql`). Each transaction reads a room, updates that room's row (the lock sends take) and inserts a reply into it, and per-transaction latency was logged.
+
+| Step | Result |
+| --- | --- |
+| Migration 78 (`psql -1 -f 78_communication_threads.up.sql`, one transaction like the runner) | **263 ms** wall time, including the psql start. Probe at 4 clients, about 1,300 transactions/s: 21,270 transactions, 0 failed, max latency 62 ms in the second that holds the migration. No probe transaction waited behind it for longer than that. |
+| `cmd/migrate` (checksums verified; `communication_message_thread_replies` built `CONCURRENTLY`; four constraints validated) | **2.3 s** |
+| `cmd/migrate -thread-backfill` (final code) | **100,000 threads in 28.7 s** (about 3,500 per second), with a probe of 200 transactions/s running. Probe average about 2.0 ms and max **16.7 ms** in every 5 s interval of the backfill window, the same as without the backfill (1.8 to 3.2 ms average). |
+| Correctness after the backfill (SQL check) | 100,000 thread rows; reply count and last reply sequence equal the live replies for every root the probe did not write to (0 mismatches; the probe's 200 roots got raw replies that bypass the application); 170,736 follow rows, which is the expected participant and mention set (170,536) plus the probe sender on its 200 roots; marker row present; all four constraints `convalidated = t`; the index is valid. |
+
+How the backfill got there. The first version built each thread through `rebuildThread`, which needs about 10 round trips per thread. Its batches also spread over all rooms, because the keyset was `(company_id, reply_to_id)`. That version measured about 90 threads per second, and the probe saw spikes of up to 2.8 s, because one room transaction held the room lock for up to 200 threads.
+
+Three changes followed:
+
+- **Keyset by room.** The keyset and the online index now include `conversation_id`.
+- **Bulk rows.** One room transaction inserts the rows it builds in bulk (`threadFacts.summary` and `followRows`, the same rows `rebuildThread` would create for a new thread).
+- **Smaller transactions.** A room transaction holds at most 50 roots.
+
+With the first two changes: 100,000 threads in 74 s, probe max 908 ms. With the 50-root cap as well: the result in the table.
+
+### Tests
+
+- **Go, SQLite (full, Docker `golang:1.26`):** `go vet ./... && go test -short -count=1 -timeout 40m ./...` passes `go vet`. `FAIL platform 696.4s` with only the known `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) failure. Every other test and package passes.
+- **Go, SQLite (non-short):** `TestRevocationMatrix` passes (0 `UNEXPECTED`). After the last backend change (the 50-root cap), `-run "Thread|Forum|Notification"` passes: `ok … 27.3s`.
+- **Go, PostgreSQL 18.7** (own containers `t022-pg` and `t022-pgbig` on network `t022-net`, all removed afterwards):
+  - `go test -count=1 -run "Thread|Forum|Announcement|Notification|Notify|Push|Search|Online|RevocationMatrix|Upgrade|Migrat" -v ./platform/` gives `ok … 535.3s`, with 94 top-level tests passing.
+  - That includes every T022, T026 notification and T023 search and online-index test, and `TestRevocationMatrix` (223.8 s, **0 `UNEXPECTED`**).
+  - `TestNativeVersionedUpgradeRunner` and the four populated-upgrade tests now pass (migrations 70 to 78 are contiguous).
+  - After the last backend change, `-short -run "Thread|Forum|Notification"` gives `ok … 81.2s`.
+- **Web:** `npx tsc --noEmit -p .` is clean. `npx vitest run --maxWorkers=2` gives `Test Files 146 passed (146)` and `Tests 962 passed (962)`, with no timeouts.
+- **Mobile:** `npx tsc --noEmit` is clean. `npx vitest run --maxWorkers=2` gives `Test Files 127 passed (127)` and `Tests 1050 passed (1050)`, with no timeouts.
+
+New and changed tests:
+
+| Test | What it covers |
+| --- | --- |
+| `TestThreadBackfillDerivesThenWritesRows` (SQLite and PostgreSQL) | Rows deleted to simulate a pre-78 database. The summary, unread and followers derived on the fly equal the live ones; a removed reply makes no follower, and a root with only removed replies is no thread; the list says `complete: false`. Then `RunThreadBackfillFor` (after `ApplyOnline` on PostgreSQL) writes exactly one row with the same values and the list says `complete: true`. Removing the newest reply recomputes `last_reply_sequence`, `last_reply_at` and activity. |
+| `TestThreadFollowDrivesThreadReplyNotifications` (with rows, and unfilled) | T026: a followed thread's reply gives the "New reply in a thread you follow" push, a `thread_reply` center item and badge 1, also for a thread without rows. After an unfollow: no push, no center item, badge 0. After a re-follow: all three again. |
+| `TestThreadFollowRuleSQLMatchesGo` | `threadFollowsSQL` equals `follows()` for every state × participated × mentioned shape |
+| `TestReplyIsNotAThreadRoot` | Follow, read and update on a reply id answer 404 and create no row |
+| `TestThreadListCursorTieBreak` | 55 threads with equal activity page once each (root-id tie-break) |
+| `TestRevocationMatrix` `thread_unread` | Allowed only with `unread >= 1` on the secret's row; the actor follows before the reply |
+| Web `ConnectThreads.test.tsx` (+2) | A 404 root with a 404 anchor gives "Thread unavailable" and clears on room change; a 409 refreshes the topic summary; incomplete-list hint; the removed-root notice now comes from the anchor |
+| Mobile `NativeConversation.test.tsx` (+1), `ThreadSheets.test.tsx` (+2) | The same unavailable and removed split; 409 refresh; incomplete-list hint |
+| Shared `threads.cases.ts` (+2) | `threadClosedKind` and `threadClosedText`; `complete` parsing (an older server counts as complete) |
+
+### Not changed (logged for the final review, as instructed)
+
+- `collapseClaimedPushes` can let an older mention push shadow a newer push (the matrix fixture still avoids mentions).
+- A thread bumped while the list is being paged can move ahead of the cursor.
+- Older roots do not become topics when a channel switches to forum.
+
 ## Pending lab and device items
 
 - QA-022-01 (150 replies, follow, forum tag filter) and QA-022-02 (root removal during reply/scroll) on a real browser and real iOS/Android devices: covered by automated tests only.
 - E007 end to end (announcement, private and forum channels, tagged topic with 150 replies, remove Bob then rejoin with a new floor, viewer cannot post, thread cursor) on the lab stack with two real users.
 - Screen reader pass (VoiceOver/TalkBack) of the follow toggle, topic tag toggles, thread list rows and the jump notice.
-- Performance of the thread list and unread counting on a production-sized room.
+- Performance of the thread list and unread counting on a production-sized room with real disks. The migration and backfill were measured on tmpfs only (see "Large-fixture measurement").
