@@ -615,3 +615,23 @@ it('releases the company socket when it stops (T015)', async () => {
   unmount();
   expect(realtime.released).toBe(1);
 });
+
+// T029.02: a blocked microphone is explained before the answer reservation,
+// so the person's other devices keep ringing.
+it('does not answer when the prejoin check finds the microphone blocked', async () => {
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: { query: async () => ({ state: 'denied' }) },
+  });
+  try {
+    incoming = [invitation];
+    renderOnTasks();
+    await ringing();
+    fireEvent.click(screen.getByRole('button', { name: /Answer/ }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Microphone access is off/);
+    expect(calls('/answer')).toHaveLength(0);
+    expect(calls('/token')).toHaveLength(0);
+  } finally {
+    delete (navigator as { permissions?: unknown }).permissions;
+  }
+});

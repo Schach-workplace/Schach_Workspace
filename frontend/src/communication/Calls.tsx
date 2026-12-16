@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
+import { webPrejoin } from './callPrejoin';
+import type { PrejoinResult } from '../../../shared/communication/callMedia';
 import CallRoom, { type CallConnection, type CallReport, type CallSummary } from './CallRoom';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
@@ -87,6 +89,7 @@ export default function Calls({
   onRecheck,
   capabilities,
   report,
+  prejoin,
 }: {
   conversation: string;
   name?: string;
@@ -101,6 +104,8 @@ export default function Calls({
    * `command`.
    */
   report?: CallReport;
+  /** T029.02 prejoin check (injectable for tests). */
+  prejoin?: (kind: string) => Promise<PrejoinResult>;
 }) {
   const userId = useSignedInUserId();
   const noticeId = useId();
@@ -158,8 +163,11 @@ export default function Calls({
       if (alive.current) setError(e.message);
     });
   }, [conversation, revision]);
-  async function join(id: string) {
+  async function join(id: string, kind: string) {
     if (browserBlocked) throw new Error(browserBlocked);
+    // T029.02: permissions, devices and network before taking the reservation.
+    const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
+    if (!check.ok) throw new Error(check.blocking);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
     if (!alive.current) return;
@@ -169,10 +177,11 @@ export default function Calls({
       deviceId,
       lifecycleReports: true,
     });
-    if (alive.current) setConnection({ ...result, deviceId });
+    if (alive.current)
+      setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
-  async function joinAdmitted(id: string) {
-    if (await admitted()) await join(id);
+  async function joinAdmitted(id: string, kind: string) {
+    if (await admitted()) await join(id, kind);
   }
   async function start(kind: string) {
     if (busy) return;
@@ -189,7 +198,7 @@ export default function Calls({
         });
         pending.id = call.id;
       }
-      await join(pending.id);
+      await join(pending.id, pending.kind);
       attempt.current = null;
     } catch (e) {
       if (alive.current) setError((e as Error).message);
@@ -263,7 +272,7 @@ export default function Calls({
                   aria-disabled={gated}
                   aria-describedby={describedBy}
                   key={c.id}
-                  onClick={() => void joinAdmitted(c.id).catch((e) => setError(e.message))}
+                  onClick={() => void joinAdmitted(c.id, c.kind).catch((e) => setError(e.message))}
                 >
                   <CircleDot size={14} aria-hidden="true" />
                   Join {c.kind} call

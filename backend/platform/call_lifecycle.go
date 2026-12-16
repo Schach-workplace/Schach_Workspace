@@ -98,7 +98,9 @@ var liveParticipantStates = []string{participantAccepted, participantAdmitted, p
 // Fixed reason classes a client may report; never free text.
 // listen_only marks a media_active of a device that publishes nothing and has
 // not (yet) received a remote track: connected for LISTEN_ONLY_MEDIA_MS.
-var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended", "listen_only"}
+var participantReportReasons = []string{"", "user_left", "disconnected", "network_lost", "app_closed", "error", "permission_denied", "call_ended", "listen_only",
+	// T029: the device could not reach media (no direct or relay route).
+	"connectivity_failed"}
 
 func callPhaseTransitionAllowed(from, to string) bool { return in(to, callPhaseTransitions[from]...) }
 func participantTransitionAllowed(from, to string) bool {
@@ -752,33 +754,34 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		Seq           int64  `json:"seq"`
 		Event         string `json:"event"`
 		Reason        string `json:"reason"`
+		// T029.04: a bounded WebRTC stats sample (event "stats" only).
+		Stats *callStatsInput `json:"stats"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
-	if !in(input.Event, "signaling", "media_active", "first_audio", "first_video", "reconnecting", "left") || !in(input.Reason, participantReportReasons...) || input.Seq <= 0 || !clean(input.ReservationID, 80) {
+	if !in(input.Event, "signaling", "media_active", "first_audio", "first_video", "reconnecting", "left", "first_audio_decoded", "first_video_decoded", "stats") || !in(input.Reason, participantReportReasons...) || input.Seq <= 0 || !clean(input.ReservationID, 80) {
 		return invalid("Report a known participant event with a fixed reason and a positive sequence.")
 	}
+	if (input.Event == "stats") != (input.Stats != nil) || (input.Stats != nil && !input.Stats.valid()) {
+		return invalid("Send a bounded stats sample with, and only with, a stats report.")
+	}
 	var participant CommunicationCallParticipant
-	duplicate, ignored := false, false
-	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.can(roomCall) {
-			return denied()
-		}
-		if e := lockCommunicationRow(tx, "UPDATE").First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
-			return missing()
-		}
-		if call.State != "active" || callPhaseTerminal(callPhase(call)) {
-			return callEnded()
-		}
-		if _, e := callDevice(tx, a, input.DeviceID); e != nil {
+	duplicate, ignored, throttled := false, false, false
+	if input.Event == "stats" {
+		// T029.04: a sample that would be throttled is answered by an
+		// unlocked read, so periodic stats never queue on the call row lock.
+		early, p, e := s.callStatsThrottled(r, &call, input.DeviceID, input.ReservationID, input.Seq)
+		if e != nil {
 			return e
 		}
-		if e := lockCommunicationRow(tx, "UPDATE").First(&participant, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e != nil {
-			return staleReservation()
+		if early {
+			return respond(w, 200, map[string]any{"call": call, "participant": participantView(p, true), "duplicate": false, "ignored": false, "throttled": true})
 		}
-		if participant.DeviceID != input.DeviceID || participant.ReservationID != input.ReservationID || participant.ReservationEpoch != a.Epoch {
-			return staleReservation()
+	}
+	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
+		if e := participantReportFence(tx, a, &call, &participant, input.DeviceID, input.ReservationID, true); e != nil {
+			return e
 		}
 		if input.Seq <= participant.ReportSeq {
 			duplicate = true
@@ -791,6 +794,14 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 			return e
 		}
 		participant.ReportSeq, participant.ClientReportAt, participant.ProviderLeftAt = input.Seq, &now, nil
+		// T029.04: decoded first frames and stats samples are client reports
+		// too (they move client_report_at and disarm a held-back provider
+		// leave above) but never move the participant state.
+		if in(input.Event, callMediaReportEvents...) {
+			applied, limited, e := applyCallMediaReport(tx, &participant, input.Event, input.Stats, now)
+			ignored, throttled = !applied && !limited, limited
+			return e
+		}
 		applied, e := applyParticipantReport(tx, &participant, input.Event, input.Reason, now)
 		if e != nil {
 			return e
@@ -798,6 +809,9 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		ignored = !applied
 		if !applied {
 			return nil
+		}
+		if failed, e := failCallForConnectivity(tx, a, &call, participant, input.Event, input.Reason, now); e != nil || failed {
+			return e
 		}
 		kind, e := settleCallPhase(tx, a, &call, true, "client", now)
 		if e != nil || kind == "" {
@@ -808,7 +822,40 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"call": call, "participant": participantView(participant, true), "duplicate": duplicate, "ignored": ignored})
+	return respond(w, 200, map[string]any{"call": call, "participant": participantView(participant, true), "duplicate": duplicate, "ignored": ignored, "throttled": throttled})
+}
+
+// participantReportFence is the participant report fence (T028), shared by
+// the locked report path and the unlocked stats throttle pre-check (T029):
+// room call permission, an active call, the session's active device, and
+// the reporting person's current reservation on that device in the current
+// room epoch. It loads call and p; with lock, both rows FOR UPDATE.
+func participantReportFence(tx *gorm.DB, a *conversationScope, call *CommunicationCall, p *CommunicationCallParticipant, deviceID, reservationID string, lock bool) error {
+	read := func() *gorm.DB {
+		if lock {
+			return lockCommunicationRow(tx, "UPDATE")
+		}
+		return tx
+	}
+	if !a.can(roomCall) {
+		return denied()
+	}
+	if e := read().First(call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
+		return missing()
+	}
+	if call.State != "active" || callPhaseTerminal(callPhase(*call)) {
+		return callEnded()
+	}
+	if _, e := callDevice(tx, a, deviceID); e != nil {
+		return e
+	}
+	if e := read().First(p, "call_id=? AND user_id=?", call.ID, a.UserID).Error; e != nil {
+		return staleReservation()
+	}
+	if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
+		return staleReservation()
+	}
+	return nil
 }
 
 func applyParticipantReport(tx *gorm.DB, p *CommunicationCallParticipant, event, reason string, now time.Time) (bool, error) {

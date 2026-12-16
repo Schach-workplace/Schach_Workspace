@@ -64,6 +64,9 @@ type Options struct {
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
+	// CallRTC holds the optional external TURN/STUN routes delivered with
+	// call join grants (T029.01).
+	CallRTC CallRTCOptions
 	MediaStore       MediaStore
 	MediaScanner     MediaScanner
 	// MediaPartBytes is the resumable-upload part size (T047); zero means
@@ -220,6 +223,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T028: call participants and their lifecycle history (migration 81).
 	if err := db.AutoMigrate(&CommunicationCallParticipant{}, &CommunicationCallParticipantEvent{}); err != nil {
+		return err
+	}
+	// T029.04: call media summary and bounded WebRTC stats (migration 82).
+	if err := db.AutoMigrate(&CommunicationCallMedia{}, &CommunicationCallStat{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

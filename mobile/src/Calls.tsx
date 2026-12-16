@@ -3,7 +3,6 @@ import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
-import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -17,8 +16,11 @@ import {
   useTracks,
 } from "@livekit/react-native";
 import { Track } from "livekit-client";
-import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
+import { nativePrejoin } from "./callPrejoin";
+import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
+import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
+import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
@@ -125,27 +127,22 @@ export function planCallStart(
   return { type: "conflict", attempt: current };
 }
 
-export async function requestCallPermissions(kind: string) {
-  const microphone = await requestRecordingPermissionsAsync();
-  if (!microphone.granted)
-    throw new Error(
-      microphone.canAskAgain === false
-        ? "Microphone access is off for Workspace. Enable it in device Settings to join calls."
-        : "Microphone permission is required to join a call.",
-    );
-  if (kind !== "video") return;
-  const camera = await ImagePicker.requestCameraPermissionsAsync();
-  if (!camera.granted)
-    throw new Error(
-      camera.canAskAgain === false
-        ? "Camera access is off for Workspace. Enable it in device Settings to join video calls, or start an audio call instead."
-        : "Camera permission is required for video calls. Allow camera access, or start an audio call instead.",
-    );
-}
 
 function stopNativeCall() {
   void AudioSession.stopAudioSession();
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
+}
+
+/**
+ * T029.02: the native prejoin check (microphone and camera permission,
+ * camera presence, network); a blocking result throws its explanation. A
+ * denied or missing camera does not throw: the call joins audio only with a
+ * warning.
+ */
+export async function requestCallPermissions(kind: string) {
+  const check = await nativePrejoin(kind);
+  if (!check.ok) throw new Error(check.blocking);
+  return check;
 }
 
 export async function connectNativeCall(
@@ -153,12 +150,14 @@ export async function connectNativeCall(
   deviceId: string,
   id: string,
   kind: string,
-  permissionsGranted = false,
+  // true: the caller already checked (older call sites); or the check itself.
+  checked: boolean | PrejoinResult = false,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
   // read generation while keeping the same authenticated account.
-  if (!permissionsGranted) await requestCallPermissions(kind);
+  let prejoin: PrejoinResult =
+    checked === true ? { ok: true, blocking: "", audioOnly: false, warning: "" } : checked || (await requestCallPermissions(kind));
   if (!token || token !== client.token || endpoint !== client.endpoint)
     throw new Error("The account changed during call setup.");
   const generation = client.generation;
@@ -170,7 +169,7 @@ export async function connectNativeCall(
     const connection = await client.request<CallConnection>(
       `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
     );
-    if (connection.call.kind !== kind) await requestCallPermissions(connection.call.kind);
+    if (connection.call.kind !== kind) prejoin = await requestCallPermissions(connection.call.kind);
     check();
     if (Platform.OS === "android") {
       if (!NativeModules.SchachCallService)
@@ -181,7 +180,7 @@ export async function connectNativeCall(
     await AudioSession.startAudioSession();
     check();
     // The token took this device's answer reservation (T028); reports name it.
-    return { ...connection, deviceId };
+    return { ...connection, deviceId, prejoin: { audioOnly: prejoin.audioOnly, warning: prejoin.warning } };
   } catch (e) {
     stopNativeCall();
     throw e;
@@ -192,13 +191,13 @@ export async function startNativeChatCall(company: string, conversation: string,
   const { token, endpoint } = client;
   if (Platform.OS === "android" && !NativeModules.SchachCallService)
     throw new Error("Install the current native development build to use calling.");
-  await requestCallPermissions(kind);
+  const check = await requestCallPermissions(kind);
   if (!isCurrent() || !token || token !== client.token || endpoint !== client.endpoint)
     throw new Error("The account changed during call setup.");
   const attempt = createPendingCall("", company, conversation, kind, retryKey);
   const { id } = await client.request<{ id: string }>(attempt.path, "POST", attempt.body);
   if (!isCurrent()) throw new Error("The conversation changed during call setup.");
-  return connectNativeCall(company, device, id, kind, true);
+  return connectNativeCall(company, device, id, kind, check);
 }
 
 function message(e: unknown) {
@@ -453,6 +452,19 @@ export function ActiveCall() {
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
   const [facing, setFacing] = useState<CameraFacing>("user");
+  // T029: media supervision; "Connected" needs remote media, and a media
+  // path that never connects is an actionable failure (QA-029-02).
+  const media = useNativeCallRoomSetup(w.call?.call.kind ?? "audio", w.call?.rtc);
+  const mediaControl = useRef<CallMediaSession | undefined>(undefined);
+  const [mediaState, setMediaState] = useState<CallMediaState>({
+    connected: false,
+    remoteMedia: false,
+    reconnecting: false,
+    failure: "",
+    notice: "",
+  });
+  const failedRef = useRef(false);
+  failedRef.current = !!mediaState.failure;
   const activeID = w.call?.call.id;
   useEffect(() => {
     if (activeID) return stopNativeCall;
@@ -496,13 +508,31 @@ export function ActiveCall() {
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
-        connect
+        // A failed join disconnects the room (T029, QA-029-02), as on the web.
+        connect={!mediaState.failure}
         audio
-        video={video}
+        // Audio first (T029.03): the camera follows the microphone.
+        video={false}
+        options={media.options}
+        connectOptions={media.connectOptions}
         onConnected={() => setConnected(true)}
-        onDisconnected={() => leave("disconnected")}
-        onError={(e) => setError(e.message)}
+        onDisconnected={() => {
+          // A failed join stays on screen with its explanation until Leave.
+          if (!failedRef.current) leave("disconnected");
+        }}
+        onError={(e) => {
+          mediaControl.current?.connectError(e);
+          setError(e.message);
+        }}
       >
+        <NativeCallMediaMonitor
+          kind={connection.call.kind}
+          audioOnly={!!connection.prejoin?.audioOnly}
+          rtc={media.rtc}
+          reporter={reporter}
+          onState={setMediaState}
+          control={mediaControl}
+        />
         <PrivacyCallState />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
@@ -521,9 +551,21 @@ export function ActiveCall() {
             </Box>
           )}
           <Box style={callStyles.activeFooter}>
-            {!!error && <Text accessibilityRole="alert" style={callStyles.callError}>{error}</Text>}
+            {!!(mediaState.failure || error) && (
+              <Text accessibilityRole="alert" style={callStyles.callError}>{mediaState.failure || error}</Text>
+            )}
+            {!mediaState.failure && !!(mediaState.notice || connection.prejoin?.warning) && (
+              <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
+                {mediaState.notice || connection.prejoin?.warning}
+              </Text>
+            )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-              {connected ? "Connected" : "Connecting…"} · Recording off
+              {callStatusLabel({
+                failed: !!mediaState.failure,
+                reconnecting: mediaState.reconnecting,
+                ringing: false,
+                remoteMedia: mediaState.remoteMedia,
+              })} · Recording off
             </Text>
             <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>

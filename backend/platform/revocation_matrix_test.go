@@ -775,21 +775,13 @@ var matrixSurfaces = []matrixSurface{
 	// missing reservation. A deny must therefore be an access answer
 	// (401/403/404), never a reservation conflict.
 	{"call_report", func(f *matrixFixture) string {
-		var p CommunicationCallParticipant
-		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e != nil || p.ReservationID == "" {
-			f.t.Errorf("the actor holds no reservation to report on: %v", e)
-			return probeDeny
-		}
-		// Relogin rows register a new device while the reservation still names
-		// the old one: if access wrongly passed, the answer would be a 409.
-		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", map[string]any{"deviceId": f.device, "reservationId": p.ReservationID, "seq": p.ReportSeq + 1, "event": "signaling", "reason": ""}, f.actorC)
-		if st == 200 && b["duplicate"] != true {
-			return probeAllow
-		}
-		if !in(fmt.Sprint(st), "401", "403", "404") {
-			f.t.Errorf("call_report denied by %d, not by access: %s", st, w.Body.String())
-		}
-		return probeDeny
+		return f.participantReport("call_report", map[string]any{"event": "signaling", "reason": ""})
+	}},
+	// T029.04: a WebRTC stats sample rides the same sequenced report path
+	// (including its unlocked throttle pre-check) and follows the call_join
+	// rule. Same real reservation and access-only deny as call_report.
+	{"call_stats", func(f *matrixFixture) string {
+		return f.participantReport("call_stats", map[string]any{"event": "stats", "stats": map[string]any{"kind": "interval", "candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "rttMs": 50}})
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
@@ -1230,7 +1222,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["upload_abort"] = allowed["room_search"]
 				// T028: reading the call, answering and reporting are
 				// allowed exactly when joining is.
-				for _, name := range []string{"call_state", "call_answer", "call_report"} {
+				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
 					allowed[name] = allowed["call_join"]
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
@@ -1316,4 +1308,30 @@ func TestMatrixSocketProbeOutcomes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// participantReport sends a sequenced participant report (T028/T029) on the
+// actor's real reservation: the one the actor's join in the fixture took
+// before the transition (or a later allowed answer took). Relogin rows
+// register a new device while the reservation still names the old one, so
+// if access wrongly passed the answer would be a 409: a deny must be an
+// access answer (401/403/404), never a reservation conflict.
+func (f *matrixFixture) participantReport(surface string, body map[string]any) string {
+	var p CommunicationCallParticipant
+	if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e != nil || p.ReservationID == "" {
+		f.t.Errorf("%s: the actor holds no reservation to report on: %v", surface, e)
+		return probeDeny
+	}
+	payload := map[string]any{"deviceId": f.device, "reservationId": p.ReservationID, "seq": p.ReportSeq + 1}
+	for k, v := range body {
+		payload[k] = v
+	}
+	st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/participant", payload, f.actorC)
+	if st == 200 && b["duplicate"] != true {
+		return probeAllow
+	}
+	if !in(fmt.Sprint(st), "401", "403", "404") {
+		f.t.Errorf("%s denied by %d, not by access: %s", surface, st, w.Body.String())
+	}
+	return probeDeny
 }

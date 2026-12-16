@@ -2,6 +2,8 @@
 // state machine (backend/platform/call_lifecycle.go) is authoritative; this
 // module only reads its phases and sends sequenced participant reports.
 
+import type { CallStatsSample } from "./callMedia";
+
 export type CallPhase =
   | "ringing"
   | "connecting"
@@ -21,7 +23,11 @@ export type ParticipantReportEvent =
   | "first_audio"
   | "first_video"
   | "reconnecting"
-  | "left";
+  | "left"
+  // T029.04: decoded first frames (once each) and bounded stats samples.
+  | "first_audio_decoded"
+  | "first_video_decoded"
+  | "stats";
 
 export type ParticipantReportReason =
   | ""
@@ -33,7 +39,9 @@ export type ParticipantReportReason =
   | "permission_denied"
   | "call_ended"
   /** media_active of a device that publishes and receives nothing yet. */
-  | "listen_only";
+  | "listen_only"
+  // T029: no direct or relay media route could be established.
+  | "connectivity_failed";
 
 /** Error codes meaning this device can no longer act on the call. */
 export const CALL_GONE_CODES: readonly string[] = [
@@ -74,6 +82,8 @@ export interface CallReportBody extends CallReservation {
   seq: number;
   event: ParticipantReportEvent;
   reason: ParticipantReportReason;
+  /** T029.04: only with event "stats". */
+  stats?: CallStatsSample;
 }
 
 /** Transport hints for one report (web: fetch keepalive on tab close). */
@@ -81,16 +91,25 @@ export interface CallReportOptions {
   keepalive?: boolean;
 }
 
+/** Observations reported at most once per reservation. */
+const ONCE_EVENTS: readonly ParticipantReportEvent[] = [
+  "first_audio",
+  "first_video",
+  "first_audio_decoded",
+  "first_video_decoded",
+];
+
 export interface CallReporter {
   /**
    * Queues one report. With `immediate`, the report is sent at once with
    * `keepalive` instead of after the reports before it (the page is going
-   * away); it still takes the next sequence number.
+   * away); it still takes the next sequence number. `stats` carries the
+   * sample of a "stats" report (T029.04); a stats report never sets `state`.
    */
   report(
     event: ParticipantReportEvent,
     reason?: ParticipantReportReason,
-    options?: { immediate?: boolean },
+    options?: { immediate?: boolean; stats?: CallStatsSample },
   ): Promise<void>;
   /** Stops reporting without sending anything (the call already ended). */
   stop(): void;
@@ -141,7 +160,10 @@ export function createCallReporter(
     },
     report(event, reason = "", options = {}) {
       if (closed) return chain;
-      if (event === "first_audio" || event === "first_video") {
+      const { stats } = options;
+      if (event === "stats") {
+        if (!stats) return chain;
+      } else if (ONCE_EVENTS.includes(event)) {
         if (firsts.has(event)) return chain;
         firsts.add(event);
       } else if (event === state && !(event === "media_active" && stateReason === "listen_only" && reason !== "listen_only")) {
@@ -154,6 +176,7 @@ export function createCallReporter(
       }
       if (event === "left") closed = true;
       const body: CallReportBody = { ...reservation, seq: ++seq, event, reason };
+      if (event === "stats") body.stats = stats;
       if (options.immediate) return deliver(body, { keepalive: true });
       chain = chain.then(() => deliver(body, {}));
       return chain;

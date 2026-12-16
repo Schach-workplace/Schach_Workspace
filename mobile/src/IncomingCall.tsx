@@ -3,7 +3,7 @@ import { Modal, Vibration } from "react-native";
 import { Text, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { answerNativeCall, supportsNativeCalls } from "./CallRuntime";
+import { answerNativeCall, prejoinNativeCall, supportsNativeCalls } from "./CallRuntime";
 import type { CallKind } from "./Calls";
 import { client } from "./client";
 import { acquireRealtime } from "./realtime";
@@ -120,10 +120,15 @@ function IncomingCallHost() {
     setFailure(undefined);
     try {
       if (answer) {
+        // T029.02: check the microphone (and camera, network) first: a
+        // blocked device must not take the reservation, which would stop
+        // the call ringing on the person's other devices.
+        const check = await prejoinNativeCall(invitation.kind);
+        if (!check.ok) throw new Error(check.blocking);
         // T028: take the answer reservation first, so the person's other
         // devices stop ringing at once; then join on this device.
         await client.request(`/companies/${w.company}/calls/${invitation.id}/answer`, "POST", { deviceId: w.device, lifecycleReports: true });
-        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind);
+        const connection = await answerNativeCall(w.company, w.device, invitation.id, invitation.kind, check);
         if (alive.current) w.setCall(connection);
       } else {
         await client.request(`/companies/${w.company}/calls/${invitation.id}/decline`, "POST");

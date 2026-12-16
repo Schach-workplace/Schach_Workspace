@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   bodies: [] as unknown[],
   respond: undefined as undefined | ((path: string) => unknown),
   answer: undefined as undefined | ((...args: unknown[]) => unknown),
+  prejoin: undefined as undefined | ((kind: string) => unknown),
   setCall: undefined as undefined | ((value: unknown) => void),
   setError: undefined as undefined | ((value: unknown) => void),
 }));
@@ -67,6 +68,12 @@ vi.mock("./CallRuntime", () => ({
     state.requests.push("native-join");
     return state.answer?.(...args);
   },
+  prejoinNativeCall: async (kind: string) => {
+    state.requests.push("prejoin");
+    state.bodies.push(undefined); // keeps bodies aligned with requests
+    if (state.prejoin) return state.prejoin(kind);
+    return { ok: true, blocking: "", audioOnly: false, warning: "" };
+  },
   supportsNativeCalls: () => true,
 }));
 vi.mock("./ConnectPresentation", () => ({
@@ -119,6 +126,7 @@ beforeEach(() => {
   state.bodies = [];
   state.respond = undefined;
   state.answer = undefined;
+  state.prejoin = undefined;
   state.setCall = undefined;
   state.setError = undefined;
   realtime.reset();
@@ -189,6 +197,44 @@ it("takes the answer reservation for this device before joining (T028)", async (
   expect(state.bodies[answer]).toEqual({ deviceId: "device", lifecycleReports: true });
   expect(state.requests.indexOf("native-join")).toBeGreaterThan(answer);
   expect(calls).toHaveLength(1);
+});
+
+it("checks the microphone before taking the answer reservation (T029.02)", async () => {
+  state.respond = ringing;
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  state.prejoin = () => check;
+  const joins: unknown[][] = [];
+  state.answer = async (...args) => {
+    joins.push(args);
+    return { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } };
+  };
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  const prejoin = state.requests.indexOf("prejoin");
+  expect(prejoin).toBeGreaterThanOrEqual(0);
+  expect(prejoin).toBeLessThan(state.requests.indexOf("/companies/company/calls/call-1/answer"));
+  // The join reuses the check rather than prompting again.
+  expect(joins).toEqual([["company", "device", "call-1", "audio", check]]);
+});
+
+it("keeps ringing on the other devices when the microphone is blocked (T029.02)", async () => {
+  state.respond = ringing;
+  state.prejoin = () => ({
+    ok: false,
+    blocking: "Microphone access is off for Workspace. Allow it in Settings to join calls.",
+    audioOnly: false,
+    warning: "",
+  });
+  await act(async () => root.render(createElement(IncomingCall)));
+  await tick(0);
+  await press("Answer voice call");
+  expect(state.requests.some((path) => path.endsWith("/answer"))).toBe(false);
+  expect(state.requests.some((path) => path.endsWith("/token"))).toBe(false);
+  expect(state.requests).not.toContain("native-join");
+  expect(container.textContent).toContain("Microphone access is off for Workspace");
+  // Still ringing here: the person can fix the setting and answer.
+  expect(container.querySelector('[aria-label="Answer voice call"]')).not.toBeNull();
 });
 
 it("stops ringing when the call was answered on another device (QA-028-01)", async () => {

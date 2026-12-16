@@ -78,6 +78,9 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.CallEmptyGrace = time.Duration(n) * time.Second
 	}
+	if e := configureCallRTC(options); e != nil {
+		return e
+	}
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
@@ -132,6 +135,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())
