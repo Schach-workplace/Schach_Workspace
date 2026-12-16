@@ -27,6 +27,8 @@ vi.mock("./client", () => ({
   client: {
     request: (path: string, method?: string, body?: unknown) =>
       method ? ws.request(path, method, body) : ws.request(path),
+    // T027: the list asks whether scheduled send is offered (here: not).
+    requestCapabilities: async () => ({ messageFormats: [] }),
   },
 }));
 const rt = vi.hoisted(() => ({

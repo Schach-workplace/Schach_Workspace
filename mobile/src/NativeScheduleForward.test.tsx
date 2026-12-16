@@ -48,9 +48,9 @@ vi.mock("./client", () => {
   };
 });
 
-import { ForwardSheet, ScheduleSheet, ScheduledMessages, type ScheduleValue } from "./ScheduleForward";
+import { ForwardSheet, ScheduleSheet, ScheduledMessages, ScheduledOverviewSheet, type ScheduleValue } from "./ScheduleForward";
 import { NativeApiError } from "./client";
-import { scheduledStore, type ScheduledMessage } from "../../shared/communication/scheduling";
+import { LOST_ROOM_LABEL, scheduledStore, type ScheduledMessage } from "../../shared/communication/scheduling";
 
 let root: Root | null = null;
 let host: HTMLElement;
@@ -270,4 +270,56 @@ it("explains a refused forward and does not post", async () => {
   expect(host.querySelector("[role=alert]")?.textContent).toContain("does not allow forwarding");
   expect(button("Forward to Finance")?.disabled).toBe(true);
   expect(env.calls.filter((c) => c.method === "POST")).toHaveLength(0);
+});
+
+it("keeps Cancel (and no Edit) in a room where the sender cannot post", async () => {
+  const key = scheduledStore.key("co", "me");
+  scheduledStore.set(key, [pending]);
+  env.answer = () => ({ scheduledMessage: { ...pending, status: "cancelled", body: "", version: 4 } });
+  await mount(
+    createElement(ScheduledMessages, { company: "co", storeKey: key, rows: [pending], conversationId: "room", reload: async () => {}, editable: false }),
+  );
+  expect(button("Edit")).toBeUndefined();
+  await press("Cancel schedule");
+  expect(env.calls[0].path).toBe("/companies/co/connect/v2/scheduled-messages/s1/cancel");
+});
+
+it("lists every room's schedules and never names a room the sender lost", async () => {
+  const lost = { ...pending, id: "s2", conversationId: "secret", body: "My own words", roomAccessible: false };
+  const failed = { ...pending, id: "s3", status: "failed" as const, failureReason: "not_allowed", roomAccessible: true };
+  env.answer = (path) => {
+    if (path.endsWith("/connect/v2/scheduled-messages")) return { scheduledMessages: [{ ...pending, roomAccessible: true }, lost, failed] };
+    return { scheduledMessage: { ...lost, status: "cancelled", body: "", version: 4 } };
+  };
+  const opened: string[] = [];
+  await mount(
+    createElement(ScheduledOverviewSheet, {
+      company: "co",
+      userId: "me",
+      rooms: [
+        { id: "room", name: "Finance" },
+        { id: "secret", name: "Board secrets" },
+      ] as any,
+      label: (room: any) => room.name,
+      onOpen: (id: string) => opened.push(id),
+      onClose: () => {},
+    }),
+  );
+  expect(env.calls[0].path).toBe("/companies/co/connect/v2/scheduled-messages");
+  expect(host.textContent).toContain("My own words");
+  expect(host.textContent).toContain(`To ${LOST_ROOM_LABEL}`);
+  expect(host.textContent).not.toContain("Board secrets");
+  expect(host.textContent).toContain("To Finance");
+  // Failed first, then by time; no Edit in the overview.
+  expect(host.textContent!.indexOf("could no longer post")).toBeLessThan(host.textContent!.indexOf("My own words"));
+  expect(button("Edit")).toBeUndefined();
+  // Open conversation only where the sender can still open it.
+  expect([...host.querySelectorAll("button")].filter((b) => b.textContent === "Open conversation")).toHaveLength(2);
+  const cancels = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Cancel schedule");
+  const lostIndex = [...host.querySelectorAll("button")].indexOf(cancels[1]);
+  await act(async () => (host.querySelectorAll("button")[lostIndex] as HTMLButtonElement).click());
+  expect(env.calls.some((c) => c.path === "/companies/co/connect/v2/scheduled-messages/s2/cancel")).toBe(true);
+  const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open conversation")!;
+  await act(async () => open.click());
+  expect(opened).toEqual(["room"]);
 });

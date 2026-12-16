@@ -1257,6 +1257,17 @@ function ConversationContent() {
           )}
           {conversation &&
             (disabled ? (
+              <>
+              {capabilities?.scheduledSend && (
+                <ScheduledMessages
+                  company={w.company}
+                  storeKey={schedules.key}
+                  rows={schedules.rows}
+                  conversationId={w.selected}
+                  reload={schedules.reload}
+                  editable={false}
+                />
+              )}
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
                 {conversation.archived
                   ? "This conversation is archived. Reopen it in details to send messages."
@@ -1266,6 +1277,7 @@ function ConversationContent() {
                       ? "This is an announcement channel. Only its owner and moderators post here."
                       : "You have read-only access."}
               </Text>
+              </>
             ) : (
               <>
               {capabilities?.scheduledSend && (

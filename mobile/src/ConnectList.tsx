@@ -37,6 +37,8 @@ import {
   loadAttention,
 } from "../../shared/communication/pagination";
 import { OfflineNotices } from "./QueuedMessages";
+import { ScheduledOverviewSheet } from "./ScheduledList";
+import { useConnectCapabilities } from "./messageFormat";
 
 const conversationFilters = [
   { value: "all", label: "All" },
@@ -96,6 +98,9 @@ function List() {
   // T019: "New channel" from a space or category header preselects it.
   const [target, setTarget] = useState<{ spaceId?: string; categoryId?: string } | null>(null);
   const [search, setSearch] = useState(false);
+  // T027: every room's scheduled messages (also rooms the user lost).
+  const [scheduled, setScheduled] = useState(false);
+  const capabilities = useConnectCapabilities(w.company, w.session?.user.id ?? "");
   // T019 review item 5: space administration on mobile.
   const [creatingSpace, setCreatingSpace] = useState(false);
   const [managing, setManaging] = useState("");
@@ -367,6 +372,9 @@ function List() {
                 quiet
                 onPress={() => setSearch(true)}
               />
+              {capabilities?.scheduledSend && (
+                <Action title="Scheduled messages" quiet onPress={() => setScheduled(true)} />
+              )}
               {navState.nav.canCreateSpace && (
                 <Action title="New space" quiet onPress={() => setCreatingSpace(true)} />
               )}
@@ -531,6 +539,19 @@ function List() {
           nav={navState.nav}
           onChanged={() => reloadNav().catch(() => {})}
           onClose={() => setManaging("")}
+        />
+      )}
+      {scheduled && w.session?.user.id && (
+        <ScheduledOverviewSheet
+          company={w.company}
+          userId={w.session.user.id}
+          rooms={w.conversations}
+          label={(room) => conversationName(room, w.work?.people ?? [])}
+          onClose={() => setScheduled(false)}
+          onOpen={(id) => {
+            setScheduled(false);
+            open(id);
+          }}
         />
       )}
       {search && (
