@@ -373,6 +373,28 @@ func TestCallTransitionRetention(t *testing.T) {
 	}
 }
 
+// restoreParticipantColumnsAfter80 re-adds the migration 90 participant
+// column after a test took migration 80 down and up again (80 down drops the
+// participant table; in production 90 would be taken down first).
+func restoreParticipantColumnsAfter80(t *testing.T, s *Server) {
+	t.Helper()
+	up, e := os.ReadFile("../migrations/90_call_reconnect_handoff.up.sql")
+	if e != nil {
+		t.Fatal(e)
+	}
+	const column = "ALTER TABLE communication_call_participants ADD COLUMN device_epoch "
+	for _, line := range strings.Split(string(up), "\n") {
+		if strings.HasPrefix(line, column) {
+			statement := strings.Replace(strings.TrimSpace(line), "ADD COLUMN ", "ADD COLUMN IF NOT EXISTS ", 1)
+			if e := s.db.Exec(statement).Error; e != nil {
+				t.Fatal(e)
+			}
+			return
+		}
+	}
+	t.Fatal("migration 90 no longer adds the participant device epoch")
+}
+
 // Migration 90 is mirrored byte for byte, declares every column the models
 // write, and goes down and up on PostgreSQL with a live handoff.
 func TestMigration90MirrorsAndCoversModels(t *testing.T) {

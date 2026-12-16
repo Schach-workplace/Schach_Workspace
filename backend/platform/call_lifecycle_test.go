@@ -657,6 +657,8 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	if e := f.s.db.Exec(string(up)).Error; e != nil {
 		t.Fatal(e)
 	}
+	// Later migrations that extend the re-created participant table (T033).
+	restoreParticipantColumnsAfter80(t, f.s)
 	call := f.load(t)
 	if call.Phase != "" || callPhase(call) != callPhaseRinging || call.State != "active" {
 		t.Fatalf("legacy row after up: phase %q derived %s state %s", call.Phase, callPhase(call), call.State)

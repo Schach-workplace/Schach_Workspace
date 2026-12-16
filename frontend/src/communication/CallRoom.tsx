@@ -33,6 +33,7 @@ import {
   callReconnectMessage,
   createCallReconnector,
   type CallReconnectEnd,
+  type CallReconnector,
   type CallRenewalBody,
   type NativeCallBridge,
 } from '../../../shared/communication/callReconnect';
@@ -213,11 +214,15 @@ export default function CallRoom({
   renewRef.current = renew;
   const onEndRef = useRef<(end: CallReconnectEnd) => void>(() => {});
   const canRenew = !!renew;
-  const reconnector = useMemo(() => {
+  const platform = useMemo(() => bridge ?? webCallBridge(), [bridge]);
+  // Created per mount (a StrictMode remount gets a fresh one, never a
+  // disposed one) and read by the room handlers through the ref.
+  const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
+  useEffect(() => {
     const reservationId = connection.participant?.reservationId;
     const deviceId = connection.deviceId;
     if (!canRenew || !deviceId || !reservationId) return undefined;
-    return createCallReconnector<CallConnection>({
+    const created = createCallReconnector<CallConnection>({
       callId: connection.call.id,
       renew: (cause) =>
         renewRef.current!(connection.call.id, {
@@ -236,16 +241,14 @@ export default function CallRoom({
       errorInfo: (e) => (e instanceof ApiError ? { status: e.status, code: e.code } : {}),
       bridge,
     });
-  }, [connection, canRenew, reporter, bridge]);
-  const platform = useMemo(() => bridge ?? webCallBridge(), [bridge]);
-  useEffect(() => {
-    if (!reconnector) return undefined;
-    const unbind = bindNativeCallBridge(platform, reconnector);
+    reconnectorRef.current = created;
+    const unbind = bindNativeCallBridge(platform, created);
     return () => {
       unbind();
-      reconnector.dispose();
+      created.dispose();
+      if (reconnectorRef.current === created) reconnectorRef.current = undefined;
     };
-  }, [reconnector, platform]);
+  }, [connection, canRenew, reporter, bridge, platform]);
   const active = useRef<CallReporter | undefined>(undefined);
   useEffect(() => {
     active.current = reporter;
@@ -259,7 +262,7 @@ export default function CallRoom({
   }, [reporter]);
   const leave = (reason: 'user_left' | 'disconnected') => {
     closing.current = true;
-    reconnector?.dispose();
+    reconnectorRef.current?.dispose();
     void reporter?.report('left', reason);
     onClose();
   };
@@ -357,19 +360,21 @@ export default function CallRoom({
           setConnected(true);
           everConnected.current = true;
           setRenewing(false);
-          reconnector?.connected();
+          reconnectorRef.current?.connected();
         }}
         onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current) return;
           // T033: after a connection, a provider drop renews the grant on
           // the same reservation instead of leaving the call.
+          const reconnector = reconnectorRef.current;
           if (everConnected.current && reconnector && reconnector.dropped(reason) === 'renew') return;
           leave('disconnected');
           onDisconnected?.();
         }}
         onError={(e) => {
           // T033: a renewed grant that cannot connect is the same drop.
+          const reconnector = reconnectorRef.current;
           if (reconnector?.state === 'rejoining') {
             reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE);
             return;

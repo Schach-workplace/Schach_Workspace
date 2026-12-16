@@ -26,6 +26,7 @@ import {
   canOfferHandoff,
   createCallReconnector,
   type CallReconnectEnd,
+  type CallReconnector,
 } from "../../shared/communication/callReconnect";
 import { nativeCallBridge } from "./callBridge";
 import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
@@ -531,11 +532,14 @@ export function ActiveCall() {
   const onEndRef = useRef<(end: CallReconnectEnd) => void>(() => {});
   const company = w.company;
   const current = w.call;
-  const reconnector = useMemo(() => {
+  // Created per mount (a remount gets a fresh one, never a disposed one) and
+  // read by the room handlers through the ref.
+  const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
+  useEffect(() => {
     const reservationId = current?.participant?.reservationId;
     const deviceId = current?.deviceId;
     if (!current || !company || !deviceId || !reservationId) return undefined;
-    return createCallReconnector<CallConnection>({
+    const created = createCallReconnector<CallConnection>({
       callId: current.call.id,
       renew: (cause) =>
         client.request<CallConnection>(`/companies/${company}/calls/${current.call.id}/renew`, "POST", { deviceId, reservationId, cause }),
@@ -554,15 +558,14 @@ export function ActiveCall() {
       },
       bridge: callBridge,
     });
-  }, [company, current, reporter]);
-  useEffect(() => {
-    if (!reconnector) return undefined;
-    const unbind = bindNativeCallBridge(callBridge, reconnector);
+    reconnectorRef.current = created;
+    const unbind = bindNativeCallBridge(callBridge, created);
     return () => {
       unbind();
-      reconnector.dispose();
+      created.dispose();
+      if (reconnectorRef.current === created) reconnectorRef.current = undefined;
     };
-  }, [reconnector]);
+  }, [company, current, reporter]);
   const renewed = grant && grant.reservation === current?.participant?.reservationId ? grant : null;
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
   if (!w.call) return null;
@@ -573,7 +576,7 @@ export function ActiveCall() {
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
     closing.current = true;
-    reconnector?.dispose();
+    reconnectorRef.current?.dispose();
     void reporter?.report("left", reason);
     w.setCall(null);
   };
@@ -620,7 +623,7 @@ export function ActiveCall() {
           setConnected(true);
           everConnected.current = true;
           setRenewing(false);
-          reconnector?.connected();
+          reconnectorRef.current?.connected();
         }}
         // @livekit/react-native types the handler without arguments; the
         // shared useLiveKitRoom passes the provider's DisconnectReason.
@@ -629,10 +632,12 @@ export function ActiveCall() {
           // A failed join stays on screen with its explanation until Leave.
           if (failedRef.current || reconnectEndRef.current || closing.current) return;
           // T033: after a connection, a provider drop renews the grant.
+          const reconnector = reconnectorRef.current;
           if (everConnected.current && reconnector && reconnector.dropped(reason) === "renew") return;
           leave("disconnected");
         }}
         onError={(e) => {
+          const reconnector = reconnectorRef.current;
           if (reconnector?.state === "rejoining") {
             reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE);
             return;

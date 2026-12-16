@@ -55,10 +55,11 @@ type CommunicationCallGrant struct {
 	SessionHash    string     `json:"-"`
 	Identity       string     `json:"-"`
 	MemberEpoch    int64      `json:"-"`
+	Active         bool       `json:"active"`
+	ExpiresAt      time.Time  `json:"expiresAt"`
+
 	// T033: the reservation's device epoch the grant was issued under.
-	DeviceEpoch int64     `json:"-" gorm:"not null;default:0"`
-	Active      bool      `json:"active"`
-	ExpiresAt   time.Time `json:"expiresAt"`
+	DeviceEpoch int64 `json:"-" gorm:"not null;default:0"`
 }
 
 func (s *Server) callsConfigured() bool {

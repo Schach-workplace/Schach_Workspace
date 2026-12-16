@@ -134,19 +134,20 @@ type CommunicationCallParticipant struct {
 	DeviceID         string `gorm:"size:80;not null;default:''"`
 	ReservationID    string `gorm:"size:80;not null;default:''"`
 	ReservationEpoch int64  `gorm:"not null;default:0"`
+	ReportSeq        int64  `gorm:"not null;default:0"`
+	Version          int64  `gorm:"not null;default:1"`
+	ReservedAt       *time.Time
+	SignalingAt      *time.Time
+	MediaActiveAt    *time.Time
+	FirstAudioAt     *time.Time
+	FirstVideoAt     *time.Time
+	LeftAt           *time.Time
+	CreatedAt        time.Time `gorm:"not null"`
+	UpdatedAt        time.Time `gorm:"not null"`
+
 	// T033: the active-device fence. It moves on every new reservation,
 	// takeover and handoff; grants carry the epoch they were issued under.
-	DeviceEpoch   int64 `gorm:"not null;default:0"`
-	ReportSeq     int64 `gorm:"not null;default:0"`
-	Version       int64 `gorm:"not null;default:1"`
-	ReservedAt    *time.Time
-	SignalingAt   *time.Time
-	MediaActiveAt *time.Time
-	FirstAudioAt  *time.Time
-	FirstVideoAt  *time.Time
-	LeftAt        *time.Time
-	CreatedAt     time.Time `gorm:"not null"`
-	UpdatedAt     time.Time `gorm:"not null"`
+	DeviceEpoch int64 `gorm:"not null;default:0"`
 }
 
 // CommunicationCallParticipantEvent is the append-only participant history

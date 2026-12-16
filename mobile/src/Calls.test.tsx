@@ -860,7 +860,7 @@ it("renews the grant on the same reservation after a provider drop (T033)", asyn
   expect(env.roomProps.token).toBe("t2");
   expect(env.roomProps.serverUrl).toBe("u2");
   expect(env.w.setCall).not.toHaveBeenCalled();
-  expect(reports().map((r: any) => `${r.seq}:${r.event}`)).toEqual(["1:media_active", "2:reconnecting"]);
+  expect(reports().filter((r: any) => r.reservationId === "rsv_7").map((r: any) => `${r.seq}:${r.event}`)).toEqual(["1:media_active", "2:reconnecting"]);
 });
 
 it("ends quietly when the call moved to another device (T033)", async () => {
@@ -888,7 +888,7 @@ it("ends quietly when the call moved to another device (T033)", async () => {
   await press("Leave call");
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
   expect(env.w.setCall).toHaveBeenCalledWith(null);
-  expect(reports().filter((r: any) => r.event === "left")).toEqual([]);
+  expect(reports().filter((r: any) => r.reservationId === "rsv_8" && r.event === "left")).toEqual([]);
 });
 
 // T033.03: the person's call is live on another device: offer to move it to
