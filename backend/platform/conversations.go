@@ -632,6 +632,7 @@ func (s *Server) communicationRoutes() {
 	s.membershipRoutes()
 	s.scheduledMessageRoutes()
 	s.forwardRoutes()
+	s.meetingRoutes()
 }
 
 func (s *Server) messageRoutes() {

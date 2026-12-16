@@ -11,10 +11,12 @@ interface Session {
  * and exactly one of `conversationId` (chat) or `attentionId` (Inbox item).
  * An attention hint is resolved through the authenticated single-item
  * attention API; task and expense items open their detail screens, anything
- * else (or a denied/missing item) opens the company Inbox.
+ * else (or a denied/missing item) opens the company Inbox. A meeting reminder
+ * (T036) resolves to its room plus the meeting and occurrence, which open
+ * that occurrence with Join.
  */
 export type NotificationDestination =
-  | { companyId: string; conversationId: string; messageId?: string }
+  | { companyId: string; conversationId: string; messageId?: string; meetingId?: string; occurrenceId?: string }
   | { companyId: string; taskId: string }
   | { companyId: string; expenseId: string }
   | { companyId: string; route: AttentionRoute }
@@ -107,6 +109,9 @@ export class AuthorizedNotificationTarget {
           companyId,
           conversationId: target.conversationId,
           ...(messageId ? { messageId } : {}),
+          ...(target.meetingId && target.occurrenceId
+            ? { meetingId: target.meetingId, occurrenceId: target.occurrenceId }
+            : {}),
         });
       } else if (valid(hint.conversationId)) {
         await this.authorize(companyId, hint.conversationId);

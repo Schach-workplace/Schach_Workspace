@@ -113,6 +113,7 @@ import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
 import ConversationSettings from './ConversationSettings';
 import NotificationCenter from './NotificationCenter';
+import { MeetingReminderDialog, viewerTimeZone } from './MeetingScheduler';
 import RoomNotificationSettings from './RoomNotificationSettings';
 import { markNotificationsRead, resolveNotificationTarget, useNotificationCenter } from './notifications';
 import { badgeText, type NotificationItem } from '../../../shared/communication/notifications';
@@ -190,6 +191,9 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
   const userId = workspace.session?.user.id ?? '';
   const notifications = useNotificationCenter(workspace.companyId, userId, workspace.mode === 'api');
   const [notificationNotice, setNotificationNotice] = useState('');
+  // T036: an opened meeting reminder shows its occurrence with Join.
+  const [meetingTarget, setMeetingTarget] = useState<{ meetingId: string; occurrenceId: string } | null>(null);
+  useEffect(() => setMeetingTarget(null), [workspace.companyId, userId]);
   // T026.03: a notification opens only after the server re-authorizes it for
   // this session; a removed, offboarded or rotated-out person gets a neutral
   // notice and nothing about the room.
@@ -205,6 +209,8 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       const messageId = resolved.threadRootId ?? resolved.messageId;
       if (messageId) setTarget({ conversationId: resolved.conversationId, messageId });
       chat.select(resolved.conversationId);
+      if (resolved.meetingId && resolved.occurrenceId)
+        setMeetingTarget({ meetingId: resolved.meetingId, occurrenceId: resolved.occurrenceId });
       return true;
     },
     [chat],
@@ -251,6 +257,7 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       : 'unavailable') +
     '';
   return (
+    <>
     <ConnectView
       key={privacyKey}
       workspace={workspace}
@@ -263,6 +270,21 @@ export default function Connect({ onTask }: { onTask?: (id: string) => void } = 
       notificationNotice={notificationNotice}
       onOpenNotification={(item) => openNotification(workspace.companyId, item.eventId)}
     />
+    {meetingTarget && (
+      <MeetingReminderDialog
+        key={workspace.companyId + ':' + meetingTarget.occurrenceId}
+        company={workspace.companyId}
+        meetingId={meetingTarget.meetingId}
+        occurrenceId={meetingTarget.occurrenceId}
+        zone={viewerTimeZone('UTC')}
+        onClose={() => setMeetingTarget(null)}
+        onJoined={(conversation) => {
+          setMeetingTarget(null);
+          chat.select(conversation);
+        }}
+      />
+    )}
+    </>
   );
 }
 function ConnectView({

@@ -29,6 +29,10 @@ const (
 	// but they are not notifications: no inbox row, push or unread count.
 	eventCallStateChanged      = "call_state_changed"
 	eventCallInvitationChanged = "call_invitation_changed"
+	// T036: a meeting series or occurrence changed (no push), and one
+	// occurrence reminder addressed to its invitees.
+	eventMeetingUpdated  = "meeting_updated"
+	eventMeetingReminder = "meeting_reminder"
 )
 
 var communicationEventKinds = []string{
@@ -39,6 +43,7 @@ var communicationEventKinds = []string{
 	eventCallStarted, eventCallEnded, eventCallMissed,
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
+	eventMeetingUpdated, eventMeetingReminder,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state

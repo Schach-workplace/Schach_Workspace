@@ -5,6 +5,7 @@ import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
 import { clearRoomInvitationCache } from "./membership";
+import { clearMeetingDrafts } from "./meetings";
 import { clearMessageCapabilities } from "./messageCapabilities";
 import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
@@ -27,6 +28,7 @@ export const sharedScopeStores = [
   "room_invitations",
   "scheduled_messages",
   "media_uploads",
+  "meeting_drafts",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -54,6 +56,8 @@ registerScopeReset("scheduled_messages", () => clearScheduledMessages());
 // T047: resumable uploads in flight are aborted and forgotten; the server
 // expires and reconciles what was left (every reason clears it).
 registerScopeReset("media_uploads", () => mediaUploads.reset());
+// T036: unsent meeting forms (titles, invitees) and their retry keys.
+registerScopeReset("meeting_drafts", () => clearMeetingDrafts());
 
 export {
   registerScopeReset,

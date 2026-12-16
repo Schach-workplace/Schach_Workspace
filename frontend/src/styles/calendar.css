@@ -253,3 +253,55 @@
     overflow: visible;
   }
 }
+
+/* T036: meetings in the calendar. */
+.calendar-meeting span {
+  background: var(--accent, #4f46e5);
+}
+.calendar-meeting.cancelled {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.meeting-agenda ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.meeting-row {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--border, #e5e7eb);
+}
+.meeting-row.cancelled .meeting-main strong {
+  text-decoration: line-through;
+}
+.meeting-main {
+  display: grid;
+  gap: 0.2rem;
+}
+.meeting-meta {
+  color: var(--muted, #6b7280);
+  font-size: 0.875rem;
+}
+.meeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.meeting-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.meeting-form label {
+  display: grid;
+  gap: 0.25rem;
+}
+.meeting-form .check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-right: 0.75rem;
+}

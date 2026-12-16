@@ -23,6 +23,8 @@ export const NOTIFICATION_REASONS = [
   "direct",
   "message",
   "call",
+  // T036: a reminder of a meeting occurrence the person is invited to.
+  "meeting_reminder",
 ] as const;
 export type NotificationReason = (typeof NOTIFICATION_REASONS)[number];
 
@@ -33,6 +35,9 @@ export interface NotificationItem {
   reason: NotificationReason;
   messageId?: string;
   threadRootId?: string;
+  /** T036: a meeting reminder names its meeting and occurrence. */
+  meetingId?: string;
+  occurrenceId?: string;
   createdAt: string;
   read: boolean;
 }
@@ -66,6 +71,8 @@ export interface NotificationTarget {
   eventId: string;
   messageId?: string;
   threadRootId?: string;
+  meetingId?: string;
+  occurrenceId?: string;
 }
 
 const enc = encodeURIComponent;
@@ -96,6 +103,7 @@ export const reasonLabels: Record<NotificationReason, string> = {
   direct: "Sent you a direct message",
   message: "New message",
   call: "Called",
+  meeting_reminder: "Meeting reminder",
 };
 
 const text = (v: unknown, max = 200): v is string =>
@@ -116,6 +124,8 @@ function parseItem(raw: unknown): NotificationItem | null {
   };
   if (text(v.messageId)) item.messageId = v.messageId;
   if (text(v.threadRootId)) item.threadRootId = v.threadRootId;
+  if (text(v.meetingId, 80)) item.meetingId = v.meetingId;
+  if (text(v.occurrenceId, 80)) item.occurrenceId = v.occurrenceId;
   return item;
 }
 
@@ -175,5 +185,7 @@ export function parseTarget(raw: unknown): NotificationTarget | null {
   const out: NotificationTarget = { companyId: v.companyId, conversationId: v.conversationId, eventId: v.eventId };
   if (text(v.messageId)) out.messageId = v.messageId;
   if (text(v.threadRootId)) out.threadRootId = v.threadRootId;
+  if (text(v.meetingId, 80)) out.meetingId = v.meetingId;
+  if (text(v.occurrenceId, 80)) out.occurrenceId = v.occurrenceId;
   return out;
 }

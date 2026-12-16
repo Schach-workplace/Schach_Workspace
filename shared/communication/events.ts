@@ -29,6 +29,9 @@ export const COMMUNICATION_EVENT_KINDS = [
   // T028: call control kinds (hints and replay only; never inbox or push).
   "call_state_changed",
   "call_invitation_changed",
+  // T036: meeting series/occurrence changes and occurrence reminders.
+  "meeting_updated",
+  "meeting_reminder",
 ] as const;
 
 export type CommunicationEventKind = (typeof COMMUNICATION_EVENT_KINDS)[number];

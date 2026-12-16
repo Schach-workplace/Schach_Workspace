@@ -171,6 +171,14 @@ export default function AccountScreen() {
                 void markNotificationsRead(w.company, [item.eventId]).catch(() => {});
                 const messageId = target.threadRootId ?? target.messageId;
                 w.select(target.conversationId);
+                if (target.meetingId && target.occurrenceId) {
+                  // T036: a meeting reminder opens its occurrence with Join.
+                  router.push({
+                    pathname: "/meeting/[id]",
+                    params: { id: target.meetingId, occurrence: target.occurrenceId, company: target.companyId },
+                  });
+                  return;
+                }
                 router.push({
                   pathname: "/chat/[id]",
                   params: {

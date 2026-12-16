@@ -93,28 +93,38 @@ func (s *Server) createCall(w http.ResponseWriter, r *http.Request) error {
 		if e != gorm.ErrRecordNotFound {
 			return e
 		}
-		id = newID("call")
-		call := CommunicationCall{ID: id, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CreatedBy: a.UserID, RetryKey: input.RetryKey, Kind: input.Kind, Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString(),
-			Phase: callPhaseRinging, LifecycleVersion: 1}
-		if e := tx.Create(&call).Error; e != nil {
-			return e
-		}
-		// T028: the caller is a participant from the start; the device is
-		// bound when the caller's join token reserves it.
-		now := time.Now().UTC()
-		caller := CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, State: participantAccepted, Reason: "initiator", Version: 1, CreatedAt: now, UpdatedAt: now}
-		if e := tx.Create(&caller).Error; e != nil {
-			return e
-		}
-		if e := participantHistory(tx, caller, "initiated", "", "initiator", "server", now); e != nil {
-			return e
-		}
-		return appendCommunicationEventWithCall(tx, a, "call_started", "", 0, call.ID)
+		call, e := beginCall(tx, a, input.Kind, input.RetryKey)
+		id = call.ID
+		return e
 	})
 	if e != nil {
 		return e
 	}
 	return ok(w, id)
+}
+
+// beginCall is the T028 call start, shared by POST /conversations/{id}/calls
+// and the meeting scheduler's seam (startMeetingCall): the call row enters
+// the lifecycle in phase ringing (legacy state active, lifecycle version 1),
+// the caller is an accepted participant from the start (reason initiator,
+// with its history row; the device is bound when the caller's join token or
+// answer reserves it), and call_started rings the room. It runs inside the
+// caller's room transaction; a.can(roomCall) is already checked.
+func beginCall(tx *gorm.DB, a *conversationScope, kind, retryKey string) (CommunicationCall, error) {
+	call := CommunicationCall{ID: newID("call"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, CreatedBy: a.UserID, RetryKey: retryKey, Kind: kind, Room: newID("room"), State: "active", Version: 1, CreatedAt: nowString(),
+		Phase: callPhaseRinging, LifecycleVersion: 1}
+	if e := tx.Create(&call).Error; e != nil {
+		return call, e
+	}
+	now := time.Now().UTC()
+	caller := CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, State: participantAccepted, Reason: "initiator", Version: 1, CreatedAt: now, UpdatedAt: now}
+	if e := tx.Create(&caller).Error; e != nil {
+		return call, e
+	}
+	if e := participantHistory(tx, caller, "initiated", "", "initiator", "server", now); e != nil {
+		return call, e
+	}
+	return call, appendCommunicationEventWithCall(tx, a, eventCallStarted, "", 0, call.ID)
 }
 func (s *Server) callScope(r *http.Request) (CommunicationCall, error) {
 	var call CommunicationCall
