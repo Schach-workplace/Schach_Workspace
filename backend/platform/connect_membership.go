@@ -259,7 +259,7 @@ func deactivateRoomMember(tx *gorm.DB, c Conversation, uid string) (bool, error)
 		if !c.Public {
 			return false, nil
 		}
-		return false, tx.Create(&ConversationMember{CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, Role: "member", HistoryFromSequence: 1, LeftAt: now}).Error
+		return false, tx.Create(&ConversationMember{CompanyID: c.CompanyID, ConversationID: c.ID, UserID: uid, Role: "member", HistoryFromSequence: 1, Epoch: 1, LeftAt: now}).Error
 	}
 	if e != nil {
 		return false, e

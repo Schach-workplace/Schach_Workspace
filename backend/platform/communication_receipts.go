@@ -210,9 +210,10 @@ func recordReceipt(tx *gorm.DB, a *conversationScope, device string, applied, re
 	e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", a.CompanyID, a.Conversation.ID, a.UserID).First(&cm).Error
 	if e == gorm.ErrRecordNotFound && a.Conversation.Public && read != nil {
 		// T020 (R05): reading a public channel never makes the reader a
-		// member. The row only holds the read position: inactive, epoch 0,
+		// member. The row only holds the read position: inactive (its epoch 1
+		// only satisfies the schema; access never reads an inactive epoch),
 		// not left, so the reader keeps the implicit delivery it had.
-		cm = ConversationMember{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, Role: "member", Active: false, HistoryFromSequence: 1, Epoch: 0}
+		cm = ConversationMember{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, UserID: a.UserID, Role: "member", Active: false, HistoryFromSequence: 1, Epoch: 1}
 		if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&cm).Error; e != nil {
 			return out, e
 		}

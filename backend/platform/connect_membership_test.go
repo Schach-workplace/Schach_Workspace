@@ -195,7 +195,7 @@ func TestPublicReadDoesNotCreateMembership(t *testing.T) {
 	f.post(f.ownerC, room, "one")
 	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/read", map[string]any{"sequence": 1}, f.carolC)
 	row := f.member(room, f.carol)
-	if row.Active || row.LeftAt != "" || row.ReadSequence != 1 || row.Epoch != 0 {
+	if row.Active || row.LeftAt != "" || row.ReadSequence != 1 || row.Epoch != 1 {
 		t.Fatalf("reader row %+v", row)
 	}
 	_, b, _ := f.do("GET", f.root()+"/conversations/"+room, nil, f.carolC)

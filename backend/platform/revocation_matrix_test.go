@@ -346,22 +346,36 @@ func verdict(allowed bool) string {
 // the post-transition event (allow), was evicted by a revoked frame or a close
 // with no hint (deny; its delay from the committed transition is recorded
 // under name), or did neither (silent).
+//
+// T020: after a rejoin the gateway may give the same socket a fresh inbox
+// subscription at the new room epoch (a "ready" frame for the room after the
+// revocation). Hints on that new subscription are the rejoined member's
+// legitimate delivery, not the old subscription surviving, so they are not
+// counted.
 func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[string]any) bool, revoked func(map[string]any) bool) string {
 	wait := 2500 * time.Millisecond
 	if f.afterSeq < 0 {
 		wait = 1500 * time.Millisecond
 	}
-	deadline := time.Now().Add(wait)
-	for {
-		hinted, ended := false, time.Time{}
+	scan := func() (hinted bool, ended time.Time) {
+		resubscribed := false
 		for _, frame := range c.snapshot() {
-			if f.afterSeq >= 0 && hint(frame.body) {
-				hinted = true
-			}
 			if frame.at.After(f.transitioned) && revoked(frame.body) && ended.IsZero() {
 				ended = frame.at
+				continue
+			}
+			if !ended.IsZero() && frame.body["type"] == "ready" && frame.body["conversationId"] == f.target {
+				resubscribed = true
+			}
+			if f.afterSeq >= 0 && hint(frame.body) && !resubscribed {
+				hinted = true
 			}
 		}
+		return hinted, ended
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		hinted, ended := scan()
 		closed := false
 		select {
 		case <-c.closed:
@@ -378,10 +392,8 @@ func (f *matrixFixture) probeSocket(name string, c *v2Client, hint func(map[stri
 			f.latency[name] = ended.Sub(f.transitioned)
 			// A hint must not follow the revocation either.
 			time.Sleep(150 * time.Millisecond)
-			for _, frame := range c.snapshot() {
-				if f.afterSeq >= 0 && hint(frame.body) {
-					return probeAllow
-				}
+			if again, _ := scan(); again {
+				return probeAllow
 			}
 			return probeDeny
 		}
