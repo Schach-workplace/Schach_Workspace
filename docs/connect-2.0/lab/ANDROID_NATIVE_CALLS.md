@@ -60,6 +60,9 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 | 5 | Video, locked | Alice video-calls | Same as 1–3; camera starts only after unlock and join |
 | 6 | Active call | Press the OS / notification hang-up | Call ends for both; Telecom call gone; FGS notification gone; mic indicator off |
 | 7 | Active call | Alice hangs up | Bob's OS call state ends within 3 s; mic indicator off |
+| 8 | Locked | Answer with the Bluetooth headset button (no unlock) | Ring stops; "Unlock your phone to join the call"; no media and no mic indicator until unlock; unlock within 30 s joins; without unlock the call is dismissed after 30 s (fix round 1, I4/I3) |
+| 9 | Locked | Look at the full-screen call screen | Fixed copy "Unlock to see who is calling", no caller name above the keyguard |
+| 10 | Answered from the notification, then app sent to background before the join | Ongoing notification: "Tap to open Workspace to enable the microphone" if Android refused the microphone service type; opening the app enables it (I5). Record the Android version |
 
 ### QA-030-02: denial and force-stop (run each separately)
 
@@ -71,6 +74,7 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 | 4 | Force-stop (Settings > Apps > Force stop) | Alice calls | FCM is not delivered to a force-stopped app (Android rule): no ring; missed in history; the next launch shows the missed call. No ring stop push errors other than `skipped`/`accepted` |
 | 5 | Full-screen intent denied (Android 14+) | Locked phone, Alice calls | Heads-up notification instead of full-screen; answer still possible after unlock |
 | 6 | Battery saver / restricted background (vendor) | Alice calls, cold | Record whether the high-priority push woke the app; if not, record the vendor setting |
+| 7 | App in foreground, notifications denied | Alice calls | The in-app ring shows (never hidden behind an invisible native ring) (I9) |
 
 ### E012 / E013: one reservation, answer elsewhere
 
@@ -97,6 +101,7 @@ SELECT device_id, reason, outcome, attempts FROM communication_call_push_cancels
 | 4 | Answer the call from the headset button (ringing phase) | Same as Answer in the app: prejoin, `/answer`, join |
 | 5 | Plug a wired headset | Route becomes Wired headset; unplug returns to earpiece/speaker as the OS decides |
 | 6 | Mute from the OS (headset button / system UI) | The app's mic shows muted; Alice stops hearing Bob |
+| 6b | Mute in the app, then switch speaker / connect Bluetooth | Stays muted (an OS route event never un-mutes) (I6) |
 | 7 | Another app plays music during the call | Music ducks or pauses (call audio focus); resumes after hang-up |
 | 8 | A cellular call arrives during the Workspace call | OS offers hold/answer; record what happens to the Workspace call (expected: set inactive, media continues or mutes per OS) |
 | 9 | DND on, Workspace not allowed | Call does not ring audibly; notification is silent; missed in history |
