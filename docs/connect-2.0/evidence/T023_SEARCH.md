@@ -20,12 +20,13 @@ The contract comes from [03_CONTRACTS](../03_CONTRACTS.md): `GET /search?cursor=
 
 | Subtask | Change | Files |
 |---|---|---|
-| T023.01 index | `messages.search_text` holds the words of the message's plain text: T021 `messagePlainText` semantics, lowercased, never markup. `Message.BeforeSave` writes it in the same statement as every send, edit and removal, so there is no trigger and no queue. Retention purge clears it. `messages.search_vector` is a stored generated column, `to_tsvector('simple', coalesce(search_text, body))`, with a partial GIN index. It replaces the old GIN index on the raw body, so a send still maintains exactly one full-text index. Two B-trees serve newest-first pages: company wide and per sender. All of this is in migration 75; see "Migration and lock footprint" below. | `backend/platform/communication_search_text.go`, `messages.go`, `communication_retention.go`, `backend/migrations/75_message_search.*.sql` (byte-identical copy in `encore/api/migrations/`, checked with `cmp`) |
+| T023.01 index | `messages.search_text` holds the words of the message's plain text: T021 `messagePlainText` semantics, lowercased, never markup. `Message.BeforeSave` writes it in the same statement as every send, edit and removal. Retention purge clears it. `messages.search_vector` is a plain nullable `tsvector`. A `BEFORE INSERT OR UPDATE OF body, search_text` trigger sets it to `to_tsvector('simple', coalesce(search_text, body))` in the same statement. If a write changes the body without writing `search_text` (an older binary during a rolling deploy), the trigger also resets `search_text` to NULL, so stale words never match. Migration 76 only adds the two nullable columns and the trigger, which does not rewrite the table. The GIN index and two newest-first B-trees (company wide and per sender) are built online with `CREATE INDEX CONCURRENTLY` (`migrations.ApplyOnline`). A batched, resumable worker job fills `search_text` for rows written before the migration. Until it finishes, search also matches those rows on their body. See "Migration, online indexes and backfill" below. | `backend/platform/communication_search_text.go`, `communication_search_backfill.go`, `communication_runtime.go`, `messages.go`, `communication_retention.go`, `backend/migrations/76_message_search.*.sql` (byte-identical copy in `encore/api/migrations/`, checked with `cmp`), `backend/migrations/online.go`, `backend/cmd/migrate/main.go` |
+| T002.01 projection | Search results go through the room projection (`projectMessages`) for each room, the same function the timeline uses. So `replyToId` is cleared when the parent is before the reader's history floor or removed. `hasFile` counts only attachments the timeline would show: state `clean` or `unavailable` and not expired. The `hasFile` filter uses an SQL prefilter (a shown, unexpired `communication_media` row exists) and then the exact rule from the projection, so pages stay scope-first. | `communication_search.go`, `messages.go` (`shownMediaStates`, `Message.shownMedia`) |
 | T023.01 query | Scope-first SQL: the visibility predicate, every filter and the keyset position come before `ORDER BY created_at DESC, id DESC LIMIT n+1`. One `searchBackend` interface has two implementations: PostgreSQL FTS (`search_vector @@ to_tsquery('simple', 'a:* & b:*')`) and a SQLite `LIKE` fallback over the same word text. Each page is then re-authorized room by room through `conversationAccess`. | `backend/platform/communication_search.go` |
 | T023.02 server search | `GET /api/companies/{cid}/connect/v2/search/messages?q=&sender=&room=&from=&to=&hasFile=&limit=&cursor=`, `…/search/rooms?q=&limit=&cursor=` and `…/search/people?q=&limit=&cursor=`. The legacy `GET /communication/search?q=` keeps its request and its `{messages}` response for older builds, and now runs on the same core: the first 100 results, word-prefix AND. | `communication_search.go`, `communication_daily.go` |
 | T023.03 snippets and deep links | Results carry the current revision only: body, format, sequence, revision, sender, `hasFile` and times. The `rooms` of a page are batched in one list. The server does not echo the query. Clients build the snippet from `messagePlainText` and mark the matches as text nodes (`<mark>` on web, a nested `Text` on mobile, never HTML). "Open message" uses the existing scoped deep link (`select(conversationId, messageId)` or `onOpen(conversationId, messageId)`), so the message is authorized again when it opens. | `shared/communication/search.ts`, `frontend/src/communication/DailyTools.tsx`, `mobile/src/ConnectList.tsx`, `mobile/src/searchClient.ts` |
-| T023.03 clients | Both clients have Messages, Rooms and People scopes. Inline filters are shared: `from:@name`, `in:#room`, `has:file`, and `on:`/`after:`/`before:` a `YYYY-MM-DD` date, where a local day is turned into an instant. Web also has "With files", "In this conversation" and From/To date inputs. Mobile has "This conversation only". Both have "Load more" with the signed cursor, a single automatic restart on 409, and in-memory recent searches. People results lead to `from:"Name"`. Mobile falls back to the legacy endpoint when an older server has no v2 route (404 without a code), and there it refuses filters with a message instead of dropping them. | same, plus `mobile/src/client.ts` (`requestSearch`: a missing route does not end access) |
-| T023.04 benchmark | `TestSearchSLOOnPostgres` builds 1,000,000 messages and measures 17 query classes through the HTTP handler. It checks every hit against an independent visibility model, the completeness of paging, the query plans, send latency on the loaded table and the cost of migration 75. | `backend/platform/communication_search_slo_test.go` |
+| T023.03 clients | Both clients have Messages, Rooms and People scopes. Inline filters are shared: `from:@name`, `in:#room`, `has:file`, and `on:`/`after:`/`before:` a `YYYY-MM-DD` date, where a local day is turned into an instant. Web also has "With files", "In this conversation" and From/To date inputs. Mobile has "This conversation only". Both have "Load more" with the signed cursor, a single automatic restart on 409, and in-memory recent searches. People results lead to `from:"Name"`. Mobile falls back to the legacy endpoint when an older server has no v2 route (404 without a code), and there it refuses filters with a message instead of dropping them. "Load more" and the 409 restart reuse the submitted query and filters (web `asked`, mobile `asked`), never what the field or the toggles show later. | same, plus `mobile/src/client.ts` (`requestSearch`: a missing route does not end access) |
+| T023.04 benchmark | `TestSearchSLOOnPostgres` builds 1,000,000 messages and measures 17 query classes through the HTTP handler. It checks every hit against an independent visibility model, the completeness of paging and `hasFile`, the query plans, and send latency on the loaded table. It also times migration 76, the online index build (with sends running), the SLO before any row is backfilled, and the backfill itself. | `backend/platform/communication_search_slo_test.go` |
 | T018 surfaces | The revocation matrix gains `search_v2` (also with a room filter, which must agree) and `room_search`. The cross-tenant test gains the v2 searches under both tenants and a room-filter probe. Both client scope-reset suites gain `recent_searches`. | `revocation_matrix_test.go`, `revocation_timing_test.go`, `shared/communication/scopeStores.ts`, `scopeReset.cases.ts` |
 
 No event kind, frame or required field was added or removed. Older mobile builds keep `GET /communication/search` with the same request and response shape.
@@ -37,7 +38,8 @@ Search never shows anything that the room read rule (`conversationAccess`) would
 - **Rooms.** A public channel is readable by every active company member. Any other room (private channel, group, DM) is readable only by its active members, from their history floor (`history_from_sequence`) on. A member who left, or who was removed, sees nothing from that room.
 - **Messages.** Removed and purged messages are never candidates (`NOT removed AND NOT content_purged`). Only the current revision is indexed: an edit rewrites `search_text` in the same statement, so the old words stop matching at commit and old text never reaches a snippet.
 - **Tenants.** Every statement is bound to the company of the read boundary. Another tenant's IDs return 404 or nothing, never data.
-- **Discovery.** Room discovery lists the rooms the caller is an active member of, plus public channels that are not archived. A private room never appears to a non-member, not even by title. People search lists active, non-suspended members of the caller's company only.
+- **Projection.** A hit carries exactly what the timeline would show to that reader: the reply link and `hasFile` come from `projectMessages`.
+- **Discovery.** Room discovery lists the rooms the caller is an active member of, plus public channels that are not archived. A private room never appears to a non-member, not even by title. A DM or group matched by a participant's name matches only active participants, so a former member's name no longer finds the room. People search lists active, non-suspended members of the caller's company only.
 - **Counts.** There are no totals. `nextCursor` exists only when a further *visible* row exists: the SQL reads `LIMIT n+1` after the visibility predicate. Hidden rows cannot show up in counts or cursors.
 - **A room filter.** It is authorized like a room read. A room the caller cannot read returns the same 404 as an unknown room, never an empty page.
 - **Defense in depth.** After the SQL, each page is re-authorized room by room through `conversationAccess` itself, so a rule added there later also filters search.
@@ -72,15 +74,17 @@ Clients start over once on a 409. Pagination is keyset `(created_at, id)`, so a 
 
 ## Index strategy (PostgreSQL)
 
-- `communication_message_search_vector`: GIN on `search_vector WHERE NOT removed`. Because `search_vector` is stored, a GIN recheck reads the vector instead of re-parsing the text. The first design used an expression index on `to_tsvector(...)`. At 40,000 messages it measured p95 811 ms for a rare word, because the planner walked the recency index and recomputed `to_tsvector` for 39,996 rows (846 ms). The stored column removed that cost.
+- `communication_message_search_vector`: GIN on `search_vector WHERE NOT removed`. Because `search_vector` is a real column (written by the trigger), a GIN recheck reads the vector instead of re-parsing the text. The first design used an expression index on `to_tsvector(...)`. At 40,000 messages it measured p95 811 ms for a rare word, because the planner walked the recency index and recomputed `to_tsvector` for 39,996 rows (846 ms). A stored vector removed that cost.
+- **Before the backfill finishes,** the match is `search_vector @@ q OR (search_vector IS NULL AND to_tsvector('simple', body) @@ q)`. The second arm uses the migration-7 index `communication_message_search` (GIN on the body), which is kept for that reason. When the backfill finds no row left, the server switches to the plain `search_vector @@ q` (`Server.searchIndexed`). After that it checks for leftover rows once a minute. Both forms apply the same visibility predicate, so the fallback can be slower but never shows more.
+- `communication_message_search_pending (id) WHERE search_text IS NULL`: lets the backfill find the next batch without scanning.
 - `communication_message_search_recent (company_id, created_at DESC, id DESC) WHERE NOT removed`: newest-first pages in a multi-tenant table. The single-tenant fixture's plans use the older `communication_message_retention (created_at)` instead, which is equivalent when there is one company.
 - `communication_message_search_sender (company_id, sender_id, created_at DESC, id DESC) WHERE NOT removed`: sender filters, with or without words.
 - **Plan choice for words.** PostgreSQL estimates prefix queries (`word:*`) coarsely. With the stored column and default planning, at 1M messages a rare word walked 220,000 rows of the recency index (283 ms, p95 401 ms), and a word with a single old match would walk the whole company. Before the page query, `postgresSearch.prepare` reads the newest 5,000 candidate rows, with the same company, sender, room, upper date and keyset bounds, and counts the matches among them:
   - with 50 or more, the planner's newest-first walk stays;
   - with fewer, index and sequential scans are disabled (`SET LOCAL`) for the page statement only, so the matches are read through the GIN index and sorted.
 
-  The settings are restored right after the statement, inside the same read-only transaction. The probe costs a few milliseconds.
-- **Indexing must not slow sends.** On the loaded 1M table, 100 sends measured p50 24.7 ms and p95 38.6 ms. A just-sent message is found immediately, because it is indexed in the same transaction.
+  The settings are restored right after the statement (`SET LOCAL … TO DEFAULT`), inside the same read-only transaction. A failed restore fails the request instead of being ignored. The probe uses the same match expression as the page and costs a few milliseconds.
+- **Indexing must not slow sends.** On the loaded 1M table, 100 sends measured p50 24.4 ms and p95 36.1 ms. A just-sent message is found immediately, because the trigger indexes it in the same statement.
 
 ## SLO measurement (T023.04)
 
@@ -97,7 +101,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --name t023-go --network t023-net \
 
 - 5% of rows have NULL `search_text`, like rows from before the migration;
 - 1% are removed;
-- 3% have attachments.
+- 3% have attachments, each with a `communication_media` row. Most are `clean`, some are pending (`uploaded`), quarantined (`rejected`) or expired. Every `hasFile` in every response is checked against this rule.
 
 Planted words:
 
@@ -115,42 +119,98 @@ Planted words:
 - 10 groups;
 - 30 DMs.
 
-**Sizes.** The table is 1,398 MB in total. The GIN index is 57 MB, the recent B-tree 179 MB and the sender B-tree 190 MB.
+**Order of the run.**
 
-Each class is timed 30 times after one warm-up, as a full HTTP request: read boundary, scope-first SQL, per-room re-authorization and JSON encoding. Page size is 20 (default).
+1. Write the fixture.
+2. Build the online indexes.
+3. Backfill to completion.
+4. Measure the steady state (gated).
+5. Check completeness and plans, and time sends.
+6. Apply migration 76 down and up on the loaded table (timed).
+7. Build the online indexes again while messages are sent.
+8. Measure again with no row backfilled (body fallback; reported, not gated).
+9. Run and time the full backfill.
+
+**Sizes.** The table is 1,318 MB in total. The indexes are:
+
+- GIN `search_vector`: 51 MB;
+- GIN on the body (migration 7, kept for the fallback): 60 MB;
+- recent B-tree: 99 MB;
+- sender B-tree: 108 MB;
+- pending index: 1.5 MB.
+
+Each class is timed 30 times after one warm-up, as a full HTTP request: read boundary, scope-first SQL, per-room re-authorization, room projection and JSON encoding. Page size is 20 (default).
+
+**Steady state (after the backfill), 1M messages. This is the SLO gate.**
 
 | query | n | p50 ms | p95 ms | p99 ms | max ms | hits/page |
 |---|---|---|---|---|---|---|
-| rare word | 30 | 27.0 | 39.1 | 39.9 | 40.9 | 20 |
-| one oldest match | 30 | 24.7 | 30.3 | 32.3 | 35.3 | 1 |
-| rare word, invisible rooms | 30 | 21.5 | 33.5 | 37.7 | 39.5 | 0 |
-| absent word | 30 | 19.4 | 27.2 | 28.9 | 30.1 | 0 |
-| 1% word | 30 | 40.1 | 51.7 | 52.2 | 54.4 | 20 |
-| common word | 30 | 91.3 | 134.4 | 161.0 | 207.2 | 20 |
-| common word, page 2 | 30 | 68.8 | 92.8 | 111.3 | 123.1 | 20 |
-| two words | 30 | 104.7 | 124.0 | 124.2 | 125.9 | 20 |
-| prefix | 30 | 75.0 | 116.4 | 153.3 | 165.2 | 20 |
-| word + sender | 30 | 67.4 | 128.9 | 137.5 | 144.6 | 15 |
-| sender only | 30 | 68.5 | 98.1 | 108.8 | 124.4 | 20 |
-| word + public room | 30 | 37.7 | 65.0 | 81.7 | 94.2 | 17 |
-| word + private room (floor) | 30 | 41.7 | 63.6 | 126.1 | 127.1 | 7 |
-| word + date range | 30 | 87.2 | 118.6 | 132.2 | 140.7 | 20 |
-| word + has file | 30 | 172.5 | 235.5 | 252.4 | 307.8 | 20 |
-| room discovery | 30 | 12.6 | 17.3 | 17.5 | 17.9 | 20 |
-| people | 30 | 6.2 | 7.5 | 7.5 | 7.6 | 20 |
-| **all** | 510 | 50.4 | 152.2 | 215.0 | 307.8 | |
+| rare word | 30 | 36.4 | 58.3 | 60.4 | 88.7 | 20 |
+| one oldest match | 30 | 25.4 | 32.7 | 37.0 | 43.4 | 1 |
+| rare word, invisible rooms | 30 | 19.0 | 42.5 | 43.5 | 61.1 | 0 |
+| absent word | 30 | 17.2 | 24.8 | 25.6 | 27.1 | 0 |
+| 1% word | 30 | 66.0 | 95.5 | 98.6 | 101.8 | 20 |
+| common word | 30 | 118.3 | 253.7 | 258.3 | 336.0 | 20 |
+| common word, page 2 | 30 | 69.0 | 169.7 | 179.1 | 210.2 | 20 |
+| two words | 30 | 101.9 | 114.0 | 118.9 | 120.4 | 20 |
+| prefix | 30 | 76.5 | 94.9 | 115.2 | 137.8 | 20 |
+| word + sender | 30 | 77.1 | 99.9 | 111.7 | 128.0 | 15 |
+| sender only | 30 | 63.5 | 104.1 | 134.9 | 162.6 | 20 |
+| word + public room | 30 | 39.4 | 41.4 | 41.4 | 43.0 | 17 |
+| word + private room (floor) | 30 | 39.8 | 43.4 | 44.1 | 45.1 | 7 |
+| word + date range | 30 | 72.5 | 79.5 | 83.5 | 85.0 | 20 |
+| word + has file | 30 | 458.2 | 505.3 | 544.5 | 600.7 | 20 |
+| room discovery | 30 | 57.4 | 73.6 | 74.8 | 77.5 | 20 |
+| people | 30 | 5.4 | 7.1 | 7.1 | 7.5 | 20 |
+| **all** | 510 | 61.4 | 430.9 | 494.6 | 600.7 | |
 
-**Result.** Every class has p95 ≤ 750 ms. The worst class is "word + has file" at 235.5 ms, and the overall p95 is 152.2 ms.
+**Result.** Every class has p95 ≤ 750 ms. The worst class is "word + has file" at 505.3 ms, and the overall p95 is 430.9 ms.
+
+"Word + has file" went from 235.5 ms (fix round 0) to 505.3 ms. It now requires a shown, unexpired `communication_media` row (an `EXISTS` per candidate) instead of a non-empty `media_ids`. It also post-filters on the projection. That is the cost of the correct T002.01 rule.
+
+**During the backfill (no row filled yet, body fallback), 1M messages. Reported, not gated.**
+
+| query | n | p50 ms | p95 ms | p99 ms | max ms | hits/page |
+|---|---|---|---|---|---|---|
+| rare word | 30 | 197.9 | 283.9 | 347.5 | 430.3 | 20 |
+| one oldest match | 30 | 154.5 | 227.6 | 249.3 | 254.6 | 1 |
+| rare word, invisible rooms | 30 | 166.4 | 266.3 | 311.6 | 321.3 | 0 |
+| absent word | 30 | 146.8 | 183.4 | 189.7 | 215.2 | 0 |
+| 1% word | 30 | 331.0 | **834.4** | 849.7 | 1136.0 | 20 |
+| common word | 30 | 76.9 | 93.4 | 95.7 | 111.4 | 20 |
+| common word, page 2 | 30 | 73.8 | 82.6 | 83.0 | 105.4 | 20 |
+| two words | 30 | 216.9 | 303.5 | 306.0 | 331.5 | 20 |
+| prefix | 30 | 201.7 | 227.8 | 235.6 | 254.1 | 20 |
+| word + sender | 30 | 123.8 | 164.2 | 178.2 | 182.4 | 15 |
+| sender only | 30 | 66.4 | 92.8 | 97.4 | 104.1 | 20 |
+| word + public room | 30 | 42.0 | 51.1 | 51.2 | 55.4 | 17 |
+| word + private room (floor) | 30 | 39.8 | 48.7 | 50.1 | 52.8 | 7 |
+| word + date range | 30 | 225.3 | 281.8 | 302.5 | 335.5 | 20 |
+| word + has file | 30 | 901.8 | **1343.3** | 1391.0 | 1956.4 | 20 |
+| room discovery | 30 | 62.9 | 72.9 | 77.8 | 83.2 | 20 |
+| people | 30 | 6.1 | 8.5 | 9.7 | 10.9 | 20 |
+| **all** | 510 | 140.5 | **834.4** | 1036.9 | 1956.4 | |
+
+This is the worst moment, right after the upgrade, when no row has been backfilled. All results stay correct and every hit check passes. But two classes are above 750 ms at p95: the 1% word and "word + has file". The cause is that the newest-first walk recomputes `to_tsvector(body)` for each row it reads.
+
+The window shrinks as the backfill progresses and closes when it ends.
+
+- **Back to back:** the full backfill took 5 min 49 s for 1,000,100 rows (2,864 rows/s).
+- **Worker job:** each tick runs consecutive batches of 1,000 for up to 1.5 s, each batch in its own short transaction. The next tick starts 500 ms after the previous one ends. That is a 75% duty cycle: about 2,100 rows/s, or roughly 8 minutes per million pre-existing rows on this machine.
+
+This is a known, bounded degradation after the deploy. See the concerns in the report.
+
+At 40,000 messages, both phases are within the SLO. The final run, on the final code, measured steady-state overall p95 64.2 ms and fallback overall p95 170.6 ms.
 
 The same run also checked:
 
-- **No ACL leak.** All 510 responses were checked hit by hit against the fixture's independent visibility model.
+- **No ACL leak.** All 1,020 responses (both phases) were checked hit by hit against the fixture's independent visibility model. Each `hasFile` was also checked against the fixture's attachment states.
 - **Completeness.** Paging `zephyrine` 10 at a time returned exactly the 100 visible matches once each.
 - **Expected hits.** `quillon` returned exactly 1 hit; `vexillum` and the absent word returned 0.
 
-**Plans.** These are `EXPLAIN (ANALYZE, BUFFERS)` of the page statement, after the same `prepare` step.
+**Plans.** These are `EXPLAIN (ANALYZE, BUFFERS)` of the page statement in the steady state, after the same `prepare` step.
 
-- **Rare word** (4.2 ms):
+- **Rare word** (2.8 ms):
 
   ```
   Limit -> Sort (top-N heapsort) -> Hash Join (c.public OR (cm.user_id IS NOT NULL AND m.sequence >= cm.history_from_sequence))
@@ -158,16 +218,16 @@ The same run also checked:
          -> Bitmap Index Scan on communication_message_search_vector  Index Cond: (search_vector @@ '''zephyrine'':*'::tsquery)  rows=100
   ```
 
-- **One oldest match:** 12.9 ms, the same GIN plan.
-- **Common word** (15.9 ms):
+- **One oldest match:** 1.8 ms, the same GIN plan.
+- **Common word** (14.7 ms):
 
   ```
   Limit -> Incremental Sort -> Nested Loop Left Join (visibility filter, 709 removed)
     -> Index Scan Backward using communication_message_retention (731 rows read for 21 visible)
   ```
 
-- **Word + sender:** 10.2 ms, Index Scan using `communication_message_search_sender`.
-- **Sender only:** 1.4 ms, the same index.
+- **Word + sender:** 11.9 ms, Index Scan using `communication_message_search_sender`.
+- **Sender only:** 2.5 ms, the same index.
 
 **Earlier runs, for comparison.** All are on the same machine.
 
@@ -176,26 +236,53 @@ The same run also checked:
 | Expression index | 40k | rare word p95 811 ms (fail) |
 | Stored column, no `prepare` | 1M | rare word p95 401 ms; the walk read 220,000 rows |
 | Stored column with a GIN-count `prepare` | 1M | common word p95 445 ms, because it bitmapped every match. Replaced by the newest-rows probe. |
+| Fix round 0: stored generated column, indexes in the migration, `hasFile` from `media_ids` | 1M | steady p95 152.2 ms (has file 235.5 ms); migration 75 up held ACCESS EXCLUSIVE for 2 min 19 s |
 
-The raw logs stay outside the repository, on the measuring machine under `D:/Schach_C2/tmp/t023/` (`pg1m-c.log` is the run above).
+The raw logs stay outside the repository, on the measuring machine under `D:/Schach_C2/tmp/t023/`:
 
-## Migration and lock footprint
+- `fix1-slo1m.log` is the 1M run above;
+- `fix1-slo40k.log` and `fix1-final.log` are the 40k runs (the second on the final code);
+- `pg1m-c.log` is fix round 0.
 
-Measured in the same run on the 1M table, each step in one transaction like the runner:
+The 1M run ended in FAIL, only because the fallback phase was still gated then. After it, that phase became report-only, and the worker tick became a multi-batch tick. The search query path is unchanged. The final 40k run, on the final code, passes; see the report.
+
+## Migration, online indexes and backfill
+
+**Migration 76** (`76_message_search.up.sql`) adds `search_text text` and `search_vector tsvector`, both nullable without a default. It also adds the `communication_message_search_vector()` trigger function and its `BEFORE INSERT OR UPDATE OF body, search_text` trigger.
+
+- **No rewrite.** `ADD COLUMN` changes only the catalog. `CREATE TRIGGER` takes a brief SHARE ROW EXCLUSIVE lock.
+- **Clean down step.** It drops the online indexes (`IF EXISTS`), the trigger, the function and the columns.
+- **Same file in both trees.** `cmp` of backend vs encore reports SAME for both files.
+
+**Online indexes.** The convention lives in `backend/migrations/online.go`:
+
+- The numbered SQL stays transactional and short-locking, so both the standalone runner and Encore apply it unchanged.
+- Indexes that need `CREATE INDEX CONCURRENTLY` are listed in `migrations.OnlineIndexes`.
+- `migrations.ApplyOnline` builds them outside any transaction, on one pinned connection, under a session advisory lock. It drops and rebuilds an index left invalid by an interrupted build. It skips indexes whose migration is not applied yet. It is idempotent.
+- `cmd/migrate` calls it after `Apply`, and on error exits 1 with "re-run to resume".
+- The communication worker also calls it once at start, for an Encore-managed schema. Without DDL privilege it logs a warning, and search stays correct, only slower.
+
+**Backfill.** The "search backfill" worker job runs 500 ms after its previous run ends. Once every row is filled, it is only an atomic check, plus one query a minute.
+
+- Each tick runs batches of 1,000 for up to 1.5 s.
+- Each batch is one short transaction: it reads `search_text IS NULL ORDER BY id LIMIT 1000` through the partial pending index, computes the words with the same Go `messageSearchText` as every send, and writes `UPDATE … WHERE id IN (…) AND search_text IS NULL`. It never overwrites a concurrent edit.
+- There is no cursor, so an interrupted or repeated run resumes by itself.
+- When a batch comes back short, `Server.searchIndexed` is set and search drops the body fallback.
+
+**Rolling deploy.** An older binary that edits a body without writing `search_text` triggers a reset of `search_text` to NULL and a vector built from the new body. Stale words never match, and the next backfill tick recomputes the row.
+
+Measured on the loaded 1M table (tmpfs, `fsync=off`):
 
 | Step | Duration |
 |---|---|
-| migration 75 down | 11.5 s |
-| migration 75 up | **2 min 19 s** |
+| migration 76 down (one transaction) | 61 ms |
+| migration 76 up (one transaction, the lock footprint) | **3 ms** (fix round 0: 2 min 19 s) |
+| online index build after the upgrade (4 indexes, concurrent) | 25.3 s, during which 509 sends ran: p50 28.0 ms, p95 40.2 ms, max 77.9 ms |
+| full backfill (back to back) | 5 min 49 s for 1,000,100 rows (2,864 rows/s) |
 
-During the up step, adding the stored generated column rewrites `messages` under ACCESS EXCLUSIVE, and the three index builds hold SHARE. Reads and writes to messages wait for that whole time.
+At 40k messages (final run): migration 76 up took 2 ms, the online build 0.9 s, and the backfill ran at 6,423 rows/s.
 
-This was measured on tmpfs with `fsync=off`, so a production disk will be slower. Plan a maintenance window, or have an operator split the change:
-
-1. add the column off-hours;
-2. build the indexes with `CREATE INDEX CONCURRENTLY` under the same names (the migration's `IF NOT EXISTS` then skips them).
-
-The migration comment says this. The number 75 is a placeholder: 74 is reserved for T025, and the controller renumbers at merge.
+**Merge order.** Migration 76 follows T025's 74 and T020's 75. Until T020's 75 is merged first, the versions have a gap, and `TestNativeVersionedUpgradeRunner` (contiguous versions) fails on this branch alone.
 
 ## Tests
 
@@ -207,13 +294,18 @@ The migration comment says this. The number 75 is a placeholder: 74 is reserved 
 | `TestSearchTokensMatchSharedPlainText` | The Go words equal the shared TypeScript `messageSearchWords` for all 59 T021 corpus cases (`shared/communication/search.golden.json`). |
 | `TestSearchMessagesReturnOnlyVisibleCurrentText` | Group, public, hidden-private, DM and other-tenant rooms. The legacy endpoint stays the same. After an edit the old text is not found, the new text is, and the hit carries the current revision. A tombstone is not found. A retention purge clears `search_text` and leaves no hit (QA-023-02, server side). |
 | `TestSearchMessagesRespectHistoryFloorAndRemoval` | A member removed from a room finds nothing there, and the room filter answers 404. On rejoin, results start from the new history floor. |
-| `TestSearchMessageFilters` | Sender, room, from/to (date and instant), hasFile, and a 404 for a hidden room filter (QA-023-01 shape on SQLite). |
+| `TestSearchMessageFilters` | Sender, room, from/to (date and instant), hasFile (a clean attachment), and a 404 for a hidden room filter (QA-023-01 shape on SQLite). |
 | `TestSearchPaginationIsStableAndCursorsAreBound` | Keyset paging over 25 messages, 7 of them with the same timestamp (the id breaks ties): 3 pages, every message exactly once. The cursor payload carries no query text. The cursor is bound to user, query, filters, kind, session and access epoch; a tampered cursor is refused. |
 | `TestSearchMessageFilters` (validation part) | `limit` above 50, over-long or punctuation-only queries, more than 8 terms, bad dates, an inverted range, a bad `hasFile` and a malformed cursor all answer 422. |
 | `TestSearchCursorExpiresAndDoesNotOutliveAccess` | TTL, logout (session) and access-epoch changes all answer 409 `refetch_required`. |
 | `TestSearchRoomsDiscoversPublicAndMemberRoomsOnly` | Private rooms are discoverable by members only. An archived public channel is found by its member but not discovered by others. A DM is found by the peer's name. There are no cross-tenant results. |
 | `TestSearchPeopleListsActiveCompanyMembersOnly` | Suspended members and other tenants are excluded. |
 | `TestSearchRichTextIndexesWordsNotMarkup` | A rich message `**Pulsar** deploy` with a fenced block is found by its words (`pulsar key`), but not by the fence language tag (`yaml`). |
+| `TestSearchResultsUseTheRoomProjectionForReplies` | A reply sent after the reader joined, to a parent from before their history floor, has an empty `replyToId` in search, as in the timeline. A reply to a removed parent does too. |
+| `TestSearchHasFileCountsOnlyShownAttachments` | `hasFile` and the `hasFile` filter (with words and without) count `clean` and `unavailable` attachments. They ignore pending (`uploaded`), quarantined (`rejected`) and expired attachments. |
+| `TestSearchRoomsIgnoreFormerParticipants` | After a user is removed from a group, their name no longer finds that group for the remaining members. |
+| `TestSearchBackfillFillsOldRowsAndSearchStaysComplete` | Rows with NULL `search_text` (and on PostgreSQL NULL `search_vector`) are found before the backfill, through the body fallback. The backfill fills them in batches and resumes, after which search finds them by their words (rich text included). A re-run writes nothing. |
+| `TestSearchTriggerNeverKeepsStaleWords` (PostgreSQL) | An update that changes only the body, as an older binary would, resets `search_text` and re-derives `search_vector` from the new body, so the old words stop matching. |
 | `TestRevocationMatrix` (T018) | Extended with `search_v2`, which equals the legacy `search` verdict in every row, and `room_search`, which equals the `receipts` verdict. |
 | `TestCrossTenantIDsAreDeniedOnEverySurface` (T018) | v2 message, room and people searches under tenant B find nothing of A. A's v2 paths answer 404 to B. A room filter of A's room answers 404. |
 | `TestSearchSLOOnPostgres` | The SLO run above. It is opt-in: `CONNECT_SEARCH_SLO=1` plus PostgreSQL. |
@@ -224,7 +316,7 @@ The migration comment says this. The number 75 is a placeholder: 74 is reserved 
 |---|---|
 | `shared/communication/search.cases.ts` (run by `frontend/src/communication/search.test.ts` and `mobile/src/search.test.ts`) | Tokens and golden words, query syntax and its problems, local-day bounds, request parameters, name resolution, page merge, 409 restart, highlight segments (round trip, surrogate pairs), snippets (no markup, word-safe edges), and recent searches (scoped, capped, cleared). |
 | `shared/communication/scopeReset.cases.ts` | `recent_searches` never survives logout, a company switch or a denial (web and mobile). |
-| `frontend/src/communication/DailyTools.test.tsx` | Filters are resolved and sent; snippets render as text with `<mark>` and no `<img>`; cursor paging and the 409 restart; unknown person; rooms and people; recent searches. |
+| `frontend/src/communication/DailyTools.test.tsx` | Filters are resolved and sent; snippets render as text with `<mark>` and no `<img>`; cursor paging and the 409 restart; "Load more" and the background refresh reuse the submitted query and filters after the field and "With files" have changed; unknown person; rooms and people; recent searches. |
 | `mobile/src/searchClient.test.ts` | v2 requests with resolved filters; refusal before any request; 409 restart; legacy fallback (words only, and filters refused); no fallback on a real 404; the conversation-only option; directory paging and restart. |
 | `mobile/src/ConnectList.test.tsx` | A pending search can be retried (now on v2). Paging with highlighted snippets and no markup; rooms; people; legacy fallback and its filter refusal. |
 
@@ -236,5 +328,5 @@ The exact commands and their output are in the T023 report (`.superpowers/sdd/ta
 - **QA-023-02:** edit, delete and revoke followed by a search on devices: Android, iOS and a real browser. Covered here by Go tests, the T018 matrix and client unit tests only.
 - **E008:** rich message and search lifecycle end to end.
 - Screen reader passes (VoiceOver, TalkBack, NVDA) over the result lists, the highlighted snippets and "Load more".
-- **Migration 75 on a production-sized copy** with real disks. The 2 min 19 s figure is from tmpfs with `fsync=off`.
+- **Migration 76, the online index build and the backfill on a production-sized copy** with real disks. The figures above are from tmpfs with `fsync=off`. In particular, measure the length of the body-fallback window after the deploy, while two classes are above the SLO.
 - **Multi-tenant plan check.** With many companies in one table, confirm that `communication_message_search_recent` is chosen. The single-tenant fixture used `communication_message_retention`.

@@ -31,6 +31,15 @@ import '../styles/connect-dialogs.css';
 
 type Scope = 'messages' | 'rooms' | 'people';
 
+/** A search as it was submitted: its text and the filter controls then. */
+interface SubmittedSearch {
+  text: string;
+  fileOnly: boolean;
+  thisRoom: boolean;
+  fromDay: string;
+  toDay: string;
+}
+
 /** Matches as <mark> elements: text only, never HTML (T023, T021). */
 export function Highlighted({ segments }: { segments: TextSegment[] }) {
   return (
@@ -72,6 +81,7 @@ export default function DailyTools({
   const [people, setPeople] = useState<SearchPerson[]>([]);
   const [terms, setTerms] = useState<string[]>([]);
   const [next, setNext] = useState('');
+  const [asked, setAsked] = useState<SubmittedSearch | null>(null);
   const [reminders, setReminders] = useState<Record<string, string>>({});
   const [mode, setMode] = useState('');
   const [error, setError] = useState('');
@@ -101,9 +111,20 @@ export default function DailyTools({
     }
   }
 
-  /** Message search (T023): filters, signed cursor pages, restart on 409. */
-  async function searchMessages(text: string, cursor = '', background = false) {
+  /** The search as the controls are now; a new search starts from this. */
+  function current(text: string): SubmittedSearch {
+    return { text, fileOnly, thisRoom, fromDay, toDay };
+  }
+
+  /**
+   * Message search (T023): filters, signed cursor pages, restart on 409.
+   * Load more and the refresh repeat the submitted search exactly, never
+   * what the field or the controls show later.
+   */
+  async function searchMessages(search: SubmittedSearch, cursor = '', background = false) {
     const id = ++request.current;
+    const { text, fileOnly, thisRoom, fromDay, toDay } = search;
+    if (!cursor && !background) setAsked(search);
     const parsed = parseSearchQuery(text);
     if (fileOnly) parsed.hasFile = true;
     // The controls below the field are filters too.
@@ -171,6 +192,7 @@ export default function DailyTools({
 
   async function searchDirectory(kind: 'rooms' | 'people', text: string, cursor = '') {
     const id = ++request.current;
+    if (!cursor) setAsked(current(text));
     setError('');
     setBusy(true);
     try {
@@ -195,7 +217,7 @@ export default function DailyTools({
   }
 
   function submit(text = q) {
-    if (scope === 'messages') void searchMessages(text);
+    if (scope === 'messages') void searchMessages(current(text));
     else void searchDirectory(scope, text);
   }
 
@@ -205,7 +227,7 @@ export default function DailyTools({
   const refreshResults = useEffectEvent(() => {
     if (mode === 'saved' || mode === 'pins') void load(mode);
     // Only an unpaged result list is refreshed, so loaded pages never jump.
-    else if (mode === 'search' && !busy && hits.length <= 20 && !next) void searchMessages(q, '', true);
+    else if (mode === 'search' && asked && !busy && hits.length <= 20 && !next) void searchMessages(asked, '', true);
   });
   useEffect(() => {
     if (!mode) return;
@@ -332,7 +354,7 @@ export default function DailyTools({
               className="button button-small connect-text-button"
               onClick={() => {
                 setQ(r);
-                void searchMessages(r);
+                void searchMessages(current(r));
               }}
             >
               {r}
@@ -478,7 +500,7 @@ export default function DailyTools({
                         const text = `from:"${p.name}"`;
                         setScope('messages');
                         setQ(text);
-                        void searchMessages(text);
+                        void searchMessages(current(text));
                       }}
                     >
                       Find their messages
@@ -516,15 +538,15 @@ export default function DailyTools({
                 </li>
               ))}
           </ul>
-          {next && (
+          {next && asked && (
             <Button
               type="button"
               className="button button-secondary button-small"
               disabled={busy}
               onClick={() =>
                 mode === 'search'
-                  ? void searchMessages(q, next)
-                  : void searchDirectory(mode as 'rooms' | 'people', q, next)
+                  ? void searchMessages(asked, next)
+                  : void searchDirectory(mode as 'rooms' | 'people', asked.text, next)
               }
             >
               {busy ? 'Loading…' : 'Load more'}

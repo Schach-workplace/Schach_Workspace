@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata"
 
@@ -91,6 +92,11 @@ type Server struct {
 	mediaCursor         mediaReconcileCursor
 	reportSnapshots     map[string]*reportSnapshot
 	questionCursorKey   [32]byte
+	// searchIndexed is set once the search backfill has found no row left
+	// to fill (T023); until then message search also matches unfilled rows
+	// on their body.
+	searchIndexed         atomic.Bool
+	searchBackfillChecked atomic.Int64
 	// replayKey signs communication replay cursors (T016).
 	replayKey []byte
 	// receiptPeers coalesces "receipts changed" hints to other participants

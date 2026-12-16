@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // Connect 2.0 T023: search and discovery.
@@ -275,6 +277,9 @@ func TestSearchMessageFilters(t *testing.T) {
 	mine := sendMessage(t, s, f.memberC, f.cid, f.group, "m1", "orbit report from member")["id"].(string)
 	theirs := sendMessage(t, s, f.ownerC, f.cid, f.group, "o1", "orbit report from owner")["id"].(string)
 	public := sendMessage(t, s, f.ownerC, f.cid, f.public, "o2", "orbit report in public")["id"].(string)
+	if e := s.db.Create(&CommunicationMedia{ID: "media_1", CompanyID: f.cid, ConversationID: f.group, UserID: f.owner, MessageID: theirs, HistorySequence: 1, FileName: "a.png", Size: 4, SHA256: strings.Repeat("0", 64), MimeType: "image/png", State: "clean", CreatedAt: nowString(), ExpiresAt: time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano)}).Error; e != nil {
+		t.Fatal(e)
+	}
 	if e := s.db.Model(&Message{}).Where("id = ?", theirs).Update("media_ids", `["media_1"]`).Error; e != nil {
 		t.Fatal(e)
 	}
@@ -550,5 +555,256 @@ func TestSearchRichTextIndexesWordsNotMarkup(t *testing.T) {
 	// The fence language is markup, not text.
 	if st, b = searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"yaml"}}); st != 200 || len(searchHitIDs(t, b, "results")) != 0 {
 		t.Fatalf("fence language indexed %v", b)
+	}
+}
+
+// searchHit returns the result with this id.
+func searchHit(t *testing.T, b map[string]any, id string) map[string]any {
+	t.Helper()
+	for _, raw := range asList(b["results"]) {
+		if hit := raw.(map[string]any); hit["id"] == id {
+			return hit
+		}
+	}
+	t.Fatalf("no result %s in %v", id, b)
+	return nil
+}
+
+// Results are the room's projection (T002.01): a reply names its parent only
+// while the caller may read the parent.
+func TestSearchResultsUseTheRoomProjectionForReplies(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	setRoomMember(t, s, f.ownerC, f.cid, f.group, f.member, false)
+	early := sendMessage(t, s, f.ownerC, f.cid, f.group, "early", "before the member came back")["id"].(string)
+	setRoomMember(t, s, f.ownerC, f.cid, f.group, f.member, true)
+	reply := func(key, parent, body string) string {
+		st, b, w := req(t, s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.group+"/messages", map[string]any{"clientMessageId": key, "body": body, "replyToId": parent}, f.ownerC)
+		if st != 200 {
+			t.Fatalf("reply %d %s", st, w.Body.String())
+		}
+		return b["message"].(map[string]any)["id"].(string)
+	}
+	toEarly := reply("r1", early, "quasar answer to the early message")
+	gone := sendMessage(t, s, f.ownerC, f.cid, f.group, "gone", "a parent that will be removed")["id"].(string)
+	toGone := reply("r2", gone, "quasar answer to a removed message")
+	financeOK(t, s, "PATCH", "/api/companies/"+f.cid+"/conversations/"+f.group+"/messages/"+gone, map[string]any{"expectedRevision": 1, "removed": true}, f.ownerC)
+	kept := sendMessage(t, s, f.ownerC, f.cid, f.group, "kept", "a visible parent")["id"].(string)
+	toKept := reply("r3", kept, "quasar answer to a visible message")
+
+	st, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"quasar"}})
+	if st != 200 {
+		t.Fatalf("search %d %v", st, b)
+	}
+	if strings.Contains(string(mustJSON(b)), early) || searchHit(t, b, toEarly)["replyToId"] != nil {
+		t.Fatalf("a parent before the history floor leaked: %v", b)
+	}
+	if searchHit(t, b, toGone)["replyToId"] != nil {
+		t.Fatalf("a removed parent leaked: %v", b)
+	}
+	if searchHit(t, b, toKept)["replyToId"] != kept {
+		t.Fatalf("a visible parent is kept: %v", b)
+	}
+	// The owner reads the early parent, so it keeps it.
+	if _, b = searchV2(t, s, f.ownerC, f.cid, "messages", url.Values{"q": {"quasar"}}); searchHit(t, b, toEarly)["replyToId"] != early {
+		t.Fatalf("owner projection %v", b)
+	}
+	// The legacy endpoint already projected; it still does.
+	_, legacy, _ := req(t, s, "GET", "/api/companies/"+f.cid+"/communication/search?q=quasar", nil, f.memberC)
+	if strings.Contains(string(mustJSON(legacy)), early) {
+		t.Fatalf("legacy search leaked the early parent %v", legacy)
+	}
+}
+
+// hasFile (flag and filter) counts only attachments the room shows: clean
+// or unavailable, unexpired, listed by the message. Uploaded (not scanned),
+// rejected (quarantined) and expired attachments never count.
+func TestSearchHasFileCountsOnlyShownAttachments(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	future := time.Now().UTC().Add(time.Hour).Format(time.RFC3339Nano)
+	past := time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano)
+	cases := []struct {
+		name, state, expires string
+		shown                bool
+	}{
+		{"clean", "clean", future, true},
+		{"unavailable", "unavailable", future, true},
+		{"pending", "uploaded", future, false},
+		{"quarantined", "rejected", future, false},
+		{"expired", "clean", past, false},
+	}
+	ids := map[string]string{}
+	want := []string{}
+	for _, c := range cases {
+		id := sendMessage(t, s, f.ownerC, f.cid, f.group, "file-"+c.name, "photon "+c.name)["id"].(string)
+		mid := "med_" + c.name
+		if e := s.db.Create(&CommunicationMedia{ID: mid, CompanyID: f.cid, ConversationID: f.group, UserID: f.owner, MessageID: id, HistorySequence: 1, FileName: c.name + ".png", Size: 4, SHA256: strings.Repeat("0", 64), MimeType: "image/png", State: c.state, CreatedAt: nowString(), ExpiresAt: c.expires}).Error; e != nil {
+			t.Fatal(e)
+		}
+		if e := s.db.Model(&Message{}).Where("id = ?", id).Update("media_ids", `["`+mid+`"]`).Error; e != nil {
+			t.Fatal(e)
+		}
+		ids[c.name] = id
+		if c.shown {
+			want = append(want, id)
+		}
+	}
+	st, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"photon"}})
+	if st != 200 || len(searchHitIDs(t, b, "results")) != len(cases) {
+		t.Fatalf("search %d %v", st, b)
+	}
+	for _, c := range cases {
+		if got := searchHit(t, b, ids[c.name])["hasFile"]; got != c.shown {
+			t.Errorf("%s attachment: hasFile %v, want %v", c.name, got, c.shown)
+		}
+	}
+	st, b = searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"photon"}, "hasFile": {"true"}})
+	if st != 200 || !sameIDs(searchHitIDs(t, b, "results"), want) {
+		t.Fatalf("hasFile filter %d %v, want %v", st, searchHitIDs(t, b, "results"), want)
+	}
+	// Filters alone (no words) take the same rule.
+	st, b = searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"room": {f.group}, "hasFile": {"true"}})
+	if st != 200 || !sameIDs(searchHitIDs(t, b, "results"), want) {
+		t.Fatalf("hasFile room filter %d %v, want %v", st, searchHitIDs(t, b, "results"), want)
+	}
+}
+
+// A former participant's name no longer finds a group or direct message.
+func TestSearchRoomsIgnoreFormerParticipants(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	if e := s.db.Model(&User{}).Where("id = ?", f.oth).Update("name", "Zelda Formerly").Error; e != nil {
+		t.Fatal(e)
+	}
+	group := newConversation(t, s, f.ownerC, f.cid, []string{f.owner, f.member, f.oth}, "group")
+	if st, b := searchV2(t, s, f.memberC, f.cid, "rooms", url.Values{"q": {"zelda"}}); st != 200 || !sameIDs(searchHitIDs(t, b, "rooms"), []string{group}) {
+		t.Fatalf("current participant's name %d %v", st, b)
+	}
+	setRoomMember(t, s, f.ownerC, f.cid, group, f.oth, false)
+	if st, b := searchV2(t, s, f.memberC, f.cid, "rooms", url.Values{"q": {"zelda"}}); st != 200 || len(searchHitIDs(t, b, "rooms")) != 0 {
+		t.Fatalf("former participant's name still finds the room %d %v", st, b)
+	}
+}
+
+// Rows from before migration 76 (no words, no vector) are found on their
+// body until the backfill fills them; the backfill is bounded, resumable and
+// leaves rows that already have words alone.
+func TestSearchBackfillFillsOldRowsAndSearchStaysComplete(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	postgres := s.db.Dialector.Name() == "postgres"
+	old := []string{}
+	for i, body := range []string{"legacy comet one", "legacy comet two", "legacy comet three", "**legacy** comet rich"} {
+		old = append(old, sendMessage(t, s, f.ownerC, f.cid, f.group, "old-"+string(rune('a'+i)), body)["id"].(string))
+	}
+	current := sendMessage(t, s, f.ownerC, f.cid, f.group, "current", "fresh comet")["id"].(string)
+	// Make them rows from before the migration.
+	reset := func(tx *gorm.DB) error {
+		return tx.Exec("UPDATE messages SET search_text = NULL WHERE id IN ?", old).Error
+	}
+	if postgres {
+		e := s.db.Transaction(func(tx *gorm.DB) error {
+			for _, sql := range []string{"ALTER TABLE messages DISABLE TRIGGER communication_message_search_vector", "UPDATE messages SET search_text = NULL, search_vector = NULL WHERE id IN ?", "ALTER TABLE messages ENABLE TRIGGER communication_message_search_vector"} {
+				var args []any
+				if strings.Contains(sql, "?") {
+					args = append(args, old)
+				}
+				if e := tx.Exec(sql, args...).Error; e != nil {
+					return e
+				}
+			}
+			return nil
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+	} else if e := reset(s.db); e != nil {
+		t.Fatal(e)
+	}
+	s.searchIndexed.Store(false)
+	all := append(append([]string{}, old...), current)
+	if st, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"comet"}}); st != 200 || !sameIDs(searchHitIDs(t, b, "results"), all) {
+		t.Fatalf("before the backfill %d %v", st, b)
+	}
+	runs, written := 0, 0
+	for !s.searchIndexed.Load() {
+		n, e := s.RunSearchBackfill(t.Context(), 3)
+		if e != nil {
+			t.Fatal(e)
+		}
+		written += n
+		if runs++; runs > 10 {
+			t.Fatal("backfill does not finish")
+		}
+	}
+	if written != len(old) || runs != 2 {
+		t.Fatalf("backfill wrote %d rows in %d runs, want %d in 2 batches of 3", written, runs, len(old))
+	}
+	var pending int64
+	s.db.Model(&Message{}).Where("search_text IS NULL").Count(&pending)
+	if pending != 0 {
+		t.Fatalf("%d rows still unfilled", pending)
+	}
+	if postgres {
+		var vectors int64
+		s.db.Model(&Message{}).Where("id IN ? AND search_vector IS NOT NULL", old).Count(&vectors)
+		if vectors != int64(len(old)) {
+			t.Fatalf("vectors %d", vectors)
+		}
+	}
+	// The rich row now has its words, not its markers.
+	var words string
+	s.db.Table("messages").Select("search_text").Where("id = ?", old[3]).Scan(&words)
+	if words != messageSearchText("", "**legacy** comet rich", false) {
+		t.Fatalf("backfilled words %q", words)
+	}
+	if st, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"comet"}}); st != 200 || !sameIDs(searchHitIDs(t, b, "results"), all) {
+		t.Fatalf("after the backfill %d %v", st, b)
+	}
+	// Re-running is a no-op.
+	s.searchBackfillChecked.Store(0)
+	if n, e := s.RunSearchBackfill(t.Context(), 3); e != nil || n != 0 {
+		t.Fatalf("re-run wrote %d (%v)", n, e)
+	}
+	// The worker tick runs consecutive batches until the rows run out.
+	if e := reset(s.db); e != nil {
+		t.Fatal(e)
+	}
+	s.searchIndexed.Store(false)
+	if n, e := s.RunSearchBackfillFor(t.Context(), time.Minute); e != nil || n != len(old) || !s.searchIndexed.Load() {
+		t.Fatalf("one tick wrote %d (%v), indexed %v", n, e, s.searchIndexed.Load())
+	}
+}
+
+// PostgreSQL: a body change that does not write search_text (a binary from
+// before this release during a rolling deploy) never leaves stale words.
+func TestSearchTriggerNeverKeepsStaleWords(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	if s.db.Dialector.Name() != "postgres" {
+		t.Skip("the search_vector trigger is PostgreSQL only")
+	}
+	id := sendMessage(t, s, f.ownerC, f.cid, f.group, "stale", "original pulsar words")["id"].(string)
+	if e := s.db.Exec("UPDATE messages SET body = 'rewritten quasar words', revision = revision + 1 WHERE id = ?", id).Error; e != nil {
+		t.Fatal(e)
+	}
+	var row struct {
+		SearchText *string
+		Vector     bool
+	}
+	s.db.Raw("SELECT search_text, search_vector @@ to_tsquery('simple', 'quasar') AS vector FROM messages WHERE id = ?", id).Scan(&row)
+	if row.SearchText != nil || !row.Vector {
+		t.Fatalf("after a body-only update: search_text %v, vector matches new body %v", row.SearchText, row.Vector)
+	}
+	s.searchIndexed.Store(true)
+	if _, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"pulsar"}}); len(searchHitIDs(t, b, "results")) != 0 {
+		t.Fatalf("stale words found %v", b)
+	}
+	if _, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"quasar"}}); !sameIDs(searchHitIDs(t, b, "results"), []string{id}) {
+		t.Fatalf("new words not found %v", b)
+	}
+	if n, e := s.RunSearchBackfill(t.Context(), 10); e != nil || n != 1 {
+		t.Fatalf("backfill refills the row: %d %v", n, e)
 	}
 }

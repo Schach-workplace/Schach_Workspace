@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 // Connect 2.0 T023.04: search SLO measurement on PostgreSQL.
@@ -25,13 +27,19 @@ import (
 // 700 private channels, 200 groups, 800 DMs) with 500 messages each, written
 // in bulk SQL in the shape the application writes (search_text holds the
 // words; 5% of rows have NULL search_text like rows from before migration
-// 75; 1% removed; 3% with attachments). The searcher is a plain member of 50
-// public channels, 40 private channels (10 of them with a history floor at
-// sequence 250 and 5 more left), 10 groups and 30 DMs. Every request goes
-// through the HTTP handler, including the read boundary and per-room
-// re-authorization. The test also checks every hit against an independent
-// visibility model of the fixture and that the rare word's results page
-// through exactly the visible matches.
+// 76; 1% removed; 3% with attachments, some of them pending, rejected or
+// expired). The searcher is a plain member of 50 public channels, 40 private
+// channels (10 of them with a history floor at sequence 250 and 5 more
+// left), 10 groups and 30 DMs. Every request goes through the HTTP handler,
+// including the read boundary and per-room re-authorization. The test also
+// checks every hit against an independent visibility model of the fixture
+// and that the rare word's results page through exactly the visible matches.
+//
+// Flow: fixture, online indexes, backfill to completion, steady-state SLO,
+// plans and sends; then migration 76 down and up on the loaded table (timed:
+// the lock footprint), the online index build while messages are sent, the
+// SLO again with no row backfilled (body fallback), and the full backfill
+// timed.
 const sloSearchP95 = 750 * time.Millisecond
 
 var sloCommonWords = strings.Fields(`the a to and of in for is on that with this it we be are at as by from have
@@ -162,7 +170,7 @@ SELECT 'slo_m_' || lpad(i::text, 7, '0'), ?, 'slo_r_' || lpad((i % 2000)::text, 
   'slo-' || i, 'h', CASE WHEN i % 100 = 50 THEN '' ELSE b.words END, '', '', (i / 2000) + 1, 1, i % 100 = 50,
   to_char(timestamp '2026-01-01' + i * interval '30 seconds', 'YYYY-MM-DD"T"HH24:MI:SS') || '.' || lpad((i % 1000)::text, 3, '0') || 'Z',
   to_char(timestamp '2026-01-01' + i * interval '30 seconds', 'YYYY-MM-DD"T"HH24:MI:SS') || '.' || lpad((i % 1000)::text, 3, '0') || 'Z',
-  '[]', false, CASE WHEN i % 33 = 0 THEN '["slo_media"]'::jsonb ELSE '[]'::jsonb END, false,
+  '[]', false, CASE WHEN i % 33 = 0 THEN jsonb_build_array('slo_f_' || i) ELSE '[]'::jsonb END, false,
   CASE WHEN i % 100 = 50 THEN '' WHEN i % 20 = 0 THEN NULL ELSE b.words END
 FROM generate_series(?::int, ?::int) AS i
 CROSS JOIN LATERAL (
@@ -174,7 +182,14 @@ CROSS JOIN LATERAL (
 				return e
 			}
 		}
-		return nil
+		// The attachments the media_ids above name: most clean, some not
+		// shown by the room (uploaded and not scanned, rejected, expired).
+		return tx.Exec(`INSERT INTO communication_media (id, company_id, conversation_id, user_id, message_id, history_sequence, file_name, size, sha256, mime_type, state, created_at, expires_at)
+SELECT 'slo_f_' || i, ?, 'slo_r_' || lpad((i % 2000)::text, 4, '0'), 'slo_u_' || lpad(((i * 7) % 499)::text, 3, '0'), 'slo_m_' || lpad(i::text, 7, '0'),
+  (i / 2000) + 1, 'file.png', 100, repeat('0', 64), 'image/png',
+  CASE WHEN i % 99 = 0 THEN 'uploaded' WHEN i % 165 = 0 THEN 'rejected' ELSE 'clean' END,
+  '2026-01-01T00:00:00Z', CASE WHEN i % 231 = 0 THEN '2026-01-02T00:00:00Z' ELSE '2099-01-01T00:00:00Z' END
+FROM generate_series(0, ?::int - 1) AS i WHERE i % 33 = 0`, cid, messages).Error
 	}))
 	must(db.Exec("ANALYZE").Error)
 	t.Logf("fixture: %d messages written in %s", messages, time.Since(started).Round(time.Second))
@@ -204,11 +219,42 @@ func TestSearchSLOOnPostgres(t *testing.T) {
 	searcher := addPerson(t, s, owner, cid, "searcher@example.com", "member")
 	c := login(t, s, "searcher@example.com")
 	f := buildSearchSLOFixture(t, s, db, cid, searcher, messages)
-	var stats struct {
-		Table, Vector, Recent, Sender string
+	ctx := t.Context()
+	// The online indexes, as cmd/migrate builds them after the migration.
+	started := time.Now()
+	built, e := migrations.ApplyOnline(ctx, db)
+	if e != nil || len(built) != len(migrations.OnlineIndexes) {
+		t.Fatalf("online indexes %v %v", built, e)
 	}
-	db.Raw("SELECT pg_size_pretty(pg_total_relation_size('messages')) AS table, pg_size_pretty(pg_relation_size('communication_message_search_vector')) AS vector, pg_size_pretty(pg_relation_size('communication_message_search_recent')) AS recent, pg_size_pretty(pg_relation_size('communication_message_search_sender')) AS sender").Scan(&stats)
-	t.Logf("messages total %s; GIN search_vector %s; recent B-tree %s; sender B-tree %s", stats.Table, stats.Vector, stats.Recent, stats.Sender)
+	t.Logf("online indexes on %d messages (CREATE INDEX CONCURRENTLY): %s", messages, time.Since(started).Round(time.Millisecond))
+	// Fill the 5%% of rows the fixture left without words, as the job does.
+	backfill := func() (int, time.Duration) {
+		started, total := time.Now(), 0
+		for {
+			n, e := s.RunSearchBackfill(ctx, searchBackfillBatch)
+			if e != nil {
+				t.Fatalf("backfill: %v", e)
+			}
+			total += n
+			if s.searchIndexed.Load() {
+				return total, time.Since(started)
+			}
+		}
+	}
+	filled, took := backfill()
+	t.Logf("backfill: %d rows in %s", filled, took.Round(time.Millisecond))
+	must := func(e error) {
+		t.Helper()
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	must(db.Exec("ANALYZE messages").Error)
+	var stats struct {
+		Table, Vector, Recent, Sender, Pending, Body string
+	}
+	db.Raw("SELECT pg_size_pretty(pg_total_relation_size('messages')) AS table, pg_size_pretty(pg_relation_size('communication_message_search_vector')) AS vector, pg_size_pretty(pg_relation_size('communication_message_search_recent')) AS recent, pg_size_pretty(pg_relation_size('communication_message_search_sender')) AS sender, pg_size_pretty(pg_relation_size('communication_message_search_pending')) AS pending, pg_size_pretty(pg_relation_size('communication_message_search')) AS body").Scan(&stats)
+	t.Logf("messages total %s; GIN search_vector %s; GIN body (migration 7) %s; recent B-tree %s; sender B-tree %s; pending %s", stats.Table, stats.Vector, stats.Body, stats.Recent, stats.Sender, stats.Pending)
 
 	base := "/api/companies/" + cid + "/connect/v2/search/"
 	type class struct {
@@ -243,67 +289,85 @@ func TestSearchSLOOnPostgres(t *testing.T) {
 		st, b, _ := req(t, s, http.MethodGet, base+kind+"?"+params.Encode(), nil, c)
 		return time.Since(started), st, b
 	}
-	checkHits := func(name string, b map[string]any) {
+	checkHits := func(name string, files bool, b map[string]any) {
 		for _, raw := range asList(b["results"]) {
 			hit := raw.(map[string]any)
 			if !f.visible(hit["conversationId"].(string), int64(hit["sequence"].(float64))) {
 				t.Errorf("%s: ACL leak %v", name, hit["id"])
 			}
+			// The fixture's shown attachments: clean and unexpired.
+			var i int
+			fmt.Sscanf(hit["id"].(string), "slo_m_%d", &i)
+			shown := i%33 == 0 && i%99 != 0 && i%165 != 0 && i%231 != 0
+			if hit["hasFile"] != shown || (files && !shown) {
+				t.Errorf("%s: %v hasFile %v, fixture shows a file: %v", name, hit["id"], hit["hasFile"], shown)
+			}
 		}
 	}
-	// Warm up once per class.
-	for _, k := range classes {
-		call(k.kind, k.params)
-	}
-	const runs = 30
-	all := []time.Duration{}
-	var table strings.Builder
-	table.WriteString("\n| query | n | p50 ms | p95 ms | p99 ms | max ms | hits/page |\n|---|---|---|---|---|---|---|\n")
-	failed := false
-	for _, k := range classes {
-		durations := []time.Duration{}
-		hits := 0
-		for i := 0; i < runs; i++ {
-			params := url.Values{}
-			for key, v := range k.params {
-				params[key] = v
-			}
-			if k.page2 {
-				_, st, b := call(k.kind, params)
-				if st != 200 || b["nextCursor"] == nil {
-					t.Fatalf("%s: first page %d", k.name, st)
+	// measure times every class. gated: the SLO applies (steady state); the
+	// window before the backfill has filled any row is measured and reported
+	// but not gated (it is transient and correct, only slower). Hit checks
+	// apply to both.
+	measure := func(label string, gated bool) {
+		// Warm up once per class.
+		for _, k := range classes {
+			call(k.kind, k.params)
+		}
+		const runs = 30
+		all := []time.Duration{}
+		var table strings.Builder
+		table.WriteString("\n" + label + "\n\n| query | n | p50 ms | p95 ms | p99 ms | max ms | hits/page |\n|---|---|---|---|---|---|---|\n")
+		failed := false
+		for _, k := range classes {
+			durations := []time.Duration{}
+			hits := 0
+			for i := 0; i < runs; i++ {
+				params := url.Values{}
+				for key, v := range k.params {
+					params[key] = v
 				}
-				params.Set("cursor", b["nextCursor"].(string))
+				if k.page2 {
+					_, st, b := call(k.kind, params)
+					if st != 200 || b["nextCursor"] == nil {
+						t.Fatalf("%s: first page %d", k.name, st)
+					}
+					params.Set("cursor", b["nextCursor"].(string))
+				}
+				d, st, b := call(k.kind, params)
+				if st != 200 {
+					t.Fatalf("%s: %d %v", k.name, st, b)
+				}
+				checkHits(k.name, k.params.Get("hasFile") == "true", b)
+				hits = len(asList(b["results"]))
+				if k.kind != "messages" {
+					hits = len(asList(b[k.kind]))
+				}
+				durations = append(durations, d)
 			}
-			d, st, b := call(k.kind, params)
-			if st != 200 {
-				t.Fatalf("%s: %d %v", k.name, st, b)
+			if want, ok := map[string]int{"one oldest match": 1, "rare word, invisible rooms": 0, "absent word": 0}[k.name]; ok && hits != want {
+				t.Errorf("%s: %d hits, want %d", k.name, hits, want)
 			}
-			checkHits(k.name, b)
-			hits = len(asList(b["results"]))
-			if k.kind != "messages" {
-				hits = len(asList(b[k.kind]))
+			sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+			all = append(all, durations...)
+			ms := func(d time.Duration) string { return fmt.Sprintf("%.1f", float64(d.Microseconds())/1000) }
+			p95 := percentile(durations, 0.95)
+			if p95 > sloSearchP95 {
+				failed = true
 			}
-			durations = append(durations, d)
+			fmt.Fprintf(&table, "| %s | %d | %s | %s | %s | %s | %d |\n", k.name, runs, ms(percentile(durations, 0.5)), ms(p95), ms(percentile(durations, 0.99)), ms(durations[len(durations)-1]), hits)
 		}
-		if want, ok := map[string]int{"one oldest match": 1, "rare word, invisible rooms": 0, "absent word": 0}[k.name]; ok && hits != want {
-			t.Errorf("%s: %d hits, want %d", k.name, hits, want)
+		sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
+		fmt.Fprintf(&table, "| **all** | %d | %.1f | %.1f | %.1f | %.1f | |\n", len(all), float64(percentile(all, 0.5).Microseconds())/1000, float64(percentile(all, 0.95).Microseconds())/1000, float64(percentile(all, 0.99).Microseconds())/1000, float64(all[len(all)-1].Microseconds())/1000)
+		t.Log(table.String())
+		if failed || percentile(all, 0.95) > sloSearchP95 {
+			if gated {
+				t.Errorf("%s: search p95 above the %s SLO", label, sloSearchP95)
+			} else {
+				t.Logf("%s: p95 above the %s SLO in this transient window (reported, not gated)", label, sloSearchP95)
+			}
 		}
-		sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
-		all = append(all, durations...)
-		ms := func(d time.Duration) string { return fmt.Sprintf("%.1f", float64(d.Microseconds())/1000) }
-		p95 := percentile(durations, 0.95)
-		if p95 > sloSearchP95 {
-			failed = true
-		}
-		fmt.Fprintf(&table, "| %s | %d | %s | %s | %s | %s | %d |\n", k.name, runs, ms(percentile(durations, 0.5)), ms(p95), ms(percentile(durations, 0.99)), ms(durations[len(durations)-1]), hits)
 	}
-	sort.Slice(all, func(i, j int) bool { return all[i] < all[j] })
-	fmt.Fprintf(&table, "| **all** | %d | %.1f | %.1f | %.1f | %.1f | |\n", len(all), float64(percentile(all, 0.5).Microseconds())/1000, float64(percentile(all, 0.95).Microseconds())/1000, float64(percentile(all, 0.99).Microseconds())/1000, float64(all[len(all)-1].Microseconds())/1000)
-	t.Log(table.String())
-	if failed || percentile(all, 0.95) > sloSearchP95 {
-		t.Errorf("search p95 above the %s SLO", sloSearchP95)
-	}
+	measure("After the backfill (steady state):", true)
 
 	// Completeness: paging the rare word yields exactly the visible matches.
 	var expected []struct {
@@ -364,17 +428,20 @@ func TestSearchSLOOnPostgres(t *testing.T) {
 		{"word + sender", messageSearch{Terms: []string{"meeting"}, Sender: sloUserID(14), Limit: 20}},
 		{"sender only", messageSearch{Sender: sloUserID(21), Limit: 20}},
 	} {
-		dry := messageSearchStatement(db.Session(&gorm.Session{DryRun: true}), a, k.in, nil).Scan(&[]searchRow{}).Statement
+		backend := s.searchBackend(db)
+		dry := messageSearchStatement(db.Session(&gorm.Session{DryRun: true}), backend, a, k.in, nil, time.Now()).Scan(&[]searchRow{}).Statement
 		sql := db.Dialector.Explain(dry.SQL.String(), dry.Vars...)
 		var plan []string
 		explained := db.Transaction(func(tx *gorm.DB) error {
 			// The same plan choice as findMessages.
-			restore, e := searchBackendFor(tx).prepare(tx, a, k.in, nil)
+			restore, e := backend.prepare(tx, a, k.in, nil)
 			if e != nil {
 				return e
 			}
-			defer restore()
-			return tx.Raw("EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) " + sql).Scan(&plan).Error
+			if e := tx.Raw("EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) " + sql).Scan(&plan).Error; e != nil {
+				return e
+			}
+			return restore()
 		})
 		if explained != nil {
 			t.Fatalf("explain %s: %v", k.name, explained)
@@ -400,38 +467,65 @@ func TestSearchSLOOnPostgres(t *testing.T) {
 		t.Fatalf("fresh message not found %d %v", st, b)
 	}
 
-	// Upgrade cost on the loaded table: migration 75 down, then up, each in
-	// one transaction like the runner. After the down step search_text is
-	// gone, so the up step meets the table as a production upgrade does.
+	// Upgrade on the loaded table, as production meets it: migration 76
+	// down, then up, each file in one transaction like the runner (the up
+	// step's duration is the time messages is locked). Afterwards every row
+	// is a row from before the migration: no words, no vector.
 	for _, step := range []string{"down", "up"} {
-		raw, e := os.ReadFile("../migrations/75_message_search." + step + ".sql")
+		raw, e := os.ReadFile("../migrations/76_message_search." + step + ".sql")
 		if e != nil {
 			t.Fatal(e)
 		}
 		started := time.Now()
-		lines := []string{}
-		for _, line := range strings.Split(string(raw), "\n") {
-			if !strings.HasPrefix(strings.TrimSpace(line), "--") {
-				lines = append(lines, line)
-			}
+		if e := db.Transaction(func(tx *gorm.DB) error { return tx.Exec(string(raw)).Error }); e != nil {
+			t.Fatalf("migration 76 %s: %v", step, e)
 		}
-		e = db.Transaction(func(tx *gorm.DB) error {
-			for _, statement := range strings.Split(strings.Join(lines, "\n"), ";") {
-				if sql := strings.TrimSpace(statement); sql != "" {
-					if e := tx.Exec(sql).Error; e != nil {
-						return fmt.Errorf("%s: %w", sql, e)
-					}
-				}
-			}
-			return nil
-		})
-		if e != nil {
-			t.Fatalf("migration 75 %s: %v", step, e)
-		}
-		t.Logf("migration 75 %s on %d messages: %s", step, messages, time.Since(started).Round(time.Millisecond))
+		t.Logf("migration 76 %s on %d messages (one transaction): %s", step, messages, time.Since(started).Round(time.Millisecond))
 	}
-	if _, st, b := call("messages", url.Values{"q": {"zephyrine"}}); st != 200 || len(asList(b["results"])) == 0 {
-		t.Fatalf("search after re-applying migration 75: %d %v", st, b)
+	s.searchIndexed.Store(false)
+	// Online index builds while the room keeps writing: sends must not wait
+	// for the builds.
+	done := make(chan []time.Duration)
+	stop := make(chan struct{})
+	go func() {
+		var during []time.Duration
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				done <- during
+				return
+			default:
+			}
+			started := time.Now()
+			if st, _, _ := req(t, s, http.MethodPost, "/api/companies/"+cid+"/conversations/"+room+"/messages", map[string]any{"clientMessageId": fmt.Sprintf("slo-online-%d", i), "body": "written during the index build " + fmt.Sprint(i)}, c); st != 200 {
+				t.Errorf("send during the index build: %d", st)
+			}
+			during = append(during, time.Since(started))
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	started = time.Now()
+	built, e = migrations.ApplyOnline(ctx, db)
+	buildTime := time.Since(started)
+	close(stop)
+	during := <-done
+	if e != nil || len(built) != len(migrations.OnlineIndexes) {
+		t.Fatalf("online indexes after the upgrade %v %v", built, e)
+	}
+	sort.Slice(during, func(i, j int) bool { return during[i] < during[j] })
+	t.Logf("online indexes after the upgrade: %s; %d sends meanwhile: p50 %.1f ms, p95 %.1f ms, max %.1f ms", buildTime.Round(time.Millisecond), len(during),
+		float64(percentile(during, 0.5).Microseconds())/1000, float64(percentile(during, 0.95).Microseconds())/1000, float64(during[len(during)-1].Microseconds())/1000)
+	must(db.Exec("ANALYZE messages").Error)
+	// Search while nothing is backfilled yet: unfilled rows are matched on
+	// their body, results stay complete and visible-only.
+	measure("During the backfill (no row filled yet, body fallback):", false)
+	if _, st, b := call("messages", url.Values{"q": {"zephyrine"}, "limit": {"50"}}); st != 200 || len(asList(b["results"])) == 0 {
+		t.Fatalf("search before the backfill: %d %v", st, b)
+	}
+	filled, took = backfill()
+	t.Logf("full backfill: %d rows in %s (%.0f rows/s, batches of %d)", filled, took.Round(time.Millisecond), float64(filled)/took.Seconds(), searchBackfillBatch)
+	if _, st, b := call("messages", url.Values{"q": {"quillon"}}); st != 200 || len(asList(b["results"])) != 1 {
+		t.Fatalf("search after the backfill: %d %v", st, b)
 	}
 }
 

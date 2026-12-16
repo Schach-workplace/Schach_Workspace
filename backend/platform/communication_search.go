@@ -50,24 +50,42 @@ type searchBackend interface {
 	// matchWords keeps messages (alias m) that contain every term as a word
 	// prefix (terms of one character must match a whole word).
 	matchWords(q *gorm.DB, terms []string) *gorm.DB
-	// withFile keeps messages (alias m) that carry attachments.
+	// withFile keeps messages (alias m) that list attachments. It is a cheap
+	// pre-filter; withVisibleFile and the projection decide.
 	withFile(q *gorm.DB) *gorm.DB
 	// prepare runs before the page query in the same transaction and returns
-	// what undoes it.
-	prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func(), error)
+	// what undoes it; the undo's error must fail the request.
+	prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func() error, error)
 }
 
-func searchBackendFor(db *gorm.DB) searchBackend {
+// searchBackend picks the engine. On PostgreSQL the body fallback for rows
+// the backfill has not reached stays in the query until the backfill job has
+// seen every row (s.searchIndexed).
+func (s *Server) searchBackend(db *gorm.DB) searchBackend {
 	if db.Dialector.Name() == "postgres" {
-		return postgresSearch{}
+		return postgresSearch{indexed: s.searchIndexed.Load()}
 	}
 	return likeSearch{}
 }
 
-// postgresSearch matches the stored generated column search_vector
-// (migration 75: to_tsvector('simple', coalesce(search_text, body))) through
-// its GIN index communication_message_search_vector.
-type postgresSearch struct{}
+// postgresSearch matches search_vector (migration 76, maintained by its
+// trigger: to_tsvector('simple', coalesce(search_text, body))) through the
+// GIN index communication_message_search_vector. Rows untouched since before
+// migration 76 have no vector yet; until the backfill is complete they are
+// matched on their body through communication_message_search (migration 7),
+// so results are complete while indexing runs.
+type postgresSearch struct {
+	indexed bool
+}
+
+// match is the word condition on alias with its arguments.
+func (p postgresSearch) match(alias string, terms []string) (string, []any) {
+	query := postgresTSQuery(terms)
+	if p.indexed {
+		return alias + ".search_vector @@ to_tsquery('simple', ?)", []any{query}
+	}
+	return "(" + alias + ".search_vector @@ to_tsquery('simple', ?) OR (" + alias + ".search_vector IS NULL AND to_tsvector('simple', " + alias + ".body) @@ to_tsquery('simple', ?)))", []any{query, query}
+}
 
 func postgresTSQuery(terms []string) string {
 	parts := make([]string, len(terms))
@@ -82,8 +100,9 @@ func postgresTSQuery(terms []string) string {
 	return strings.Join(parts, " & ")
 }
 
-func (postgresSearch) matchWords(q *gorm.DB, terms []string) *gorm.DB {
-	return q.Where("m.search_vector @@ to_tsquery('simple', ?)", postgresTSQuery(terms))
+func (p postgresSearch) matchWords(q *gorm.DB, terms []string) *gorm.DB {
+	sql, args := p.match("m", terms)
+	return q.Where(sql, args...)
 }
 
 func (postgresSearch) withFile(q *gorm.DB) *gorm.DB {
@@ -110,12 +129,12 @@ const (
 // planner's choice; for sparse words index and sequential scans are
 // disabled for the page statement only, so the matches are read through the
 // GIN index and sorted.
-func (postgresSearch) prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func(), error) {
-	none := func() {}
+func (p postgresSearch) prepare(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) (func() error, error) {
+	none := func() error { return nil }
 	if len(in.Terms) == 0 {
 		return none, nil
 	}
-	window := tx.Table("messages AS m").Select("m.search_vector").
+	window := tx.Table("messages AS m").Select("m.search_vector, m.body").
 		Where("m.company_id = ? AND NOT m.removed", a.CompanyID)
 	if in.Sender != "" {
 		window = window.Where("m.sender_id = ?", in.Sender)
@@ -131,33 +150,42 @@ func (postgresSearch) prepare(tx *gorm.DB, a *conversationScope, in messageSearc
 	}
 	window = window.Order("m.created_at DESC, m.id DESC").Limit(searchProbeWindow)
 	var dense int64
-	if e := tx.Table("(?) AS newest", window).Where("newest.search_vector @@ to_tsquery('simple', ?)", postgresTSQuery(in.Terms)).
-		Count(&dense).Error; e != nil {
+	match, args := p.match("newest", in.Terms)
+	if e := tx.Table("(?) AS newest", window).Where(match, args...).Count(&dense).Error; e != nil {
 		return none, e
 	}
 	if dense >= searchProbeDense {
 		return none, nil
 	}
-	set := func(on bool) error {
-		value := "off"
-		if on {
-			value = "on"
-		}
+	set := func(value string) error {
 		for _, setting := range []string{"enable_indexscan", "enable_seqscan"} {
-			if e := tx.Exec("SET LOCAL " + setting + " = " + value).Error; e != nil {
+			if e := tx.Exec("SET LOCAL " + setting + " TO " + value).Error; e != nil {
 				return e
 			}
 		}
 		return nil
 	}
-	if e := set(false); e != nil {
+	if e := set("off"); e != nil {
 		return none, e
 	}
-	return func() { _ = set(true) }, nil
+	// Back to the configured defaults before any further statement (the
+	// per-room re-authorization); a failure fails the request.
+	return func() error { return set("DEFAULT") }, nil
 }
 
-func (likeSearch) prepare(*gorm.DB, *conversationScope, messageSearch, *searchPosition) (func(), error) {
-	return func() {}, nil
+func (likeSearch) prepare(*gorm.DB, *conversationScope, messageSearch, *searchPosition) (func() error, error) {
+	return func() error { return nil }, nil
+}
+
+// withVisibleFile keeps messages with at least one attachment in a state the
+// room shows (shownMediaStates, shared with projectMessages) that has not
+// expired a minute ago. It is a superset of what the projection shows (the
+// projection also checks the exact expiry and that the message lists the
+// attachment), so filtering in SQL never drops a match; findMessages then
+// keeps only messages whose projection shows a file.
+func withVisibleFile(q *gorm.DB, now time.Time) *gorm.DB {
+	return q.Where("EXISTS (SELECT 1 FROM communication_media f WHERE f.company_id = m.company_id AND f.conversation_id = m.conversation_id AND f.message_id = m.id AND f.state IN ? AND f.expires_at > ?)",
+		shownMediaStates, now.Add(-time.Minute).UTC().Format(time.RFC3339Nano))
 }
 
 // likeSearch is the SQLite (test and development) fallback with the same
@@ -313,10 +341,18 @@ type searchPosition struct {
 	ID  string
 }
 
-// findMessages returns one page of visible messages, newest first, the
-// position after it when a further visible candidate exists, and the room
+// message is the candidate as a Message for projectMessages.
+func (m searchRow) message() Message {
+	return Message{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Body: m.Body, Format: m.Format, Sequence: m.Sequence, Revision: m.Revision,
+		MediaIDs: jsonIDs(m.MediaIDs), MentionIDs: jsonIDs(m.MentionIDs), MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt}
+}
+
+// findMessages returns one page of visible messages, newest first, as the
+// room projects them (projectMessages: a reply keeps its parent only while
+// the parent is visible to the caller, attachments only in a shown state),
+// the position after it when a further candidate exists, and the room
 // scopes that re-authorized the page.
-func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) ([]searchRow, *searchPosition, map[string]*conversationScope, error) {
+func findMessages(tx *gorm.DB, backend searchBackend, a *conversationScope, in messageSearch, after *searchPosition) ([]Message, *searchPosition, map[string]*conversationScope, error) {
 	scopes := map[string]*conversationScope{}
 	if in.Room != "" {
 		// A room filter is authorized like a room read: 404 for a room the
@@ -328,12 +364,14 @@ func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *se
 		scopes[in.Room] = scope
 	}
 	rows := []searchRow{}
-	restore, e := searchBackendFor(tx).prepare(tx, a, in, after)
+	restore, e := backend.prepare(tx, a, in, after)
 	if e != nil {
 		return nil, nil, nil, e
 	}
-	e = messageSearchStatement(tx, a, in, after).Scan(&rows).Error
-	restore()
+	e = messageSearchStatement(tx, backend, a, in, after, time.Now()).Scan(&rows).Error
+	if e2 := restore(); e == nil {
+		e = e2
+	}
 	if e != nil {
 		return nil, nil, nil, e
 	}
@@ -361,14 +399,39 @@ func findMessages(tx *gorm.DB, a *conversationScope, in messageSearch, after *se
 		}
 		kept = append(kept, m)
 	}
-	return kept, next, scopes, nil
+	// Project the page room by room through the room's own projection, so a
+	// result carries exactly what the room would show this caller.
+	out := make([]Message, len(kept))
+	byRoom := map[string][]int{}
+	for i, m := range kept {
+		out[i] = m.message()
+		byRoom[m.ConversationID] = append(byRoom[m.ConversationID], i)
+	}
+	for room, indexes := range byRoom {
+		batch := make([]Message, len(indexes))
+		for j, i := range indexes {
+			batch[j] = out[i]
+		}
+		for j, m := range projectMessages(tx, scopes[room], batch) {
+			out[indexes[j]] = m
+		}
+	}
+	if in.HasFile {
+		shown := out[:0]
+		for _, m := range out {
+			if m.shownMedia > 0 {
+				shown = append(shown, m)
+			}
+		}
+		out = shown
+	}
+	return out, next, scopes, nil
 }
 
 // messageSearchStatement is the scoped page query: the visibility predicate
 // (conversationAccess's rule), every filter and the keyset position precede
 // ORDER BY and LIMIT, so the limit counts only visible rows.
-func messageSearchStatement(tx *gorm.DB, a *conversationScope, in messageSearch, after *searchPosition) *gorm.DB {
-	backend := searchBackendFor(tx)
+func messageSearchStatement(tx *gorm.DB, backend searchBackend, a *conversationScope, in messageSearch, after *searchPosition, now time.Time) *gorm.DB {
 	q := tx.Table("messages AS m").Select(searchRowColumns).
 		Joins("JOIN conversations c ON c.company_id = m.company_id AND c.id = m.conversation_id").
 		Joins("LEFT JOIN conversation_members cm ON cm.company_id = m.company_id AND cm.conversation_id = m.conversation_id AND cm.user_id = ? AND cm.active = ?", a.UserID, true).
@@ -390,7 +453,7 @@ func messageSearchStatement(tx *gorm.DB, a *conversationScope, in messageSearch,
 		q = q.Where("m.created_at < ?", in.To)
 	}
 	if in.HasFile {
-		q = backend.withFile(q)
+		q = withVisibleFile(backend.withFile(q), now)
 	}
 	if after != nil {
 		q = q.Where("(m.created_at < ? OR (m.created_at = ? AND m.id < ?))", after.Key, after.Key, after.ID)
@@ -453,19 +516,26 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 		if e != nil {
 			return e
 		}
-		rows, more, scopes, e := findMessages(tx, a, in, after)
+		rows, more, scopes, e := findMessages(tx, s.searchBackend(tx), a, in, after)
 		if e != nil {
 			return e
 		}
 		listed := map[string]bool{}
 		for _, m := range rows {
-			media := jsonIDs(m.MediaIDs)
-			hits = append(hits, messageSearchHit{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Sequence: m.Sequence, Revision: m.Revision, Body: m.Body, Format: m.Format, MentionIDs: jsonIDs(m.MentionIDs), MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, HasFile: len(media) > 0, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt})
+			// m is projected: replyToId only for a visible parent, files only
+			// in a state the room shows.
+			hits = append(hits, messageSearchHit{ID: m.ID, ConversationID: m.ConversationID, SenderID: m.SenderID, Sequence: m.Sequence, Revision: m.Revision, Body: m.Body, Format: m.Format, MentionIDs: m.MentionIDs, MentionAll: m.MentionAll, ReplyToID: m.ReplyToID, HasFile: m.shownMedia > 0, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt})
 			if !listed[m.ConversationID] {
 				listed[m.ConversationID] = true
 				c := scopes[m.ConversationID].Conversation
 				// A non-public room is only visible to its members.
-				rooms = append(rooms, roomHit(c, !c.Public || isActiveRoomMember(tx, a, c.ID)))
+				joined := !c.Public
+				if c.Public {
+					if joined, e = isActiveRoomMember(tx, a, c.ID); e != nil {
+						return e
+					}
+				}
+				rooms = append(rooms, roomHit(c, joined))
 			}
 		}
 		if more != nil {
@@ -487,11 +557,12 @@ func (s *Server) searchMessagesV2(w http.ResponseWriter, r *http.Request) error 
 }
 
 // isActiveRoomMember reports whether the caller is an active member (a
-// public channel is readable without membership).
-func isActiveRoomMember(tx *gorm.DB, a *conversationScope, room string) bool {
+// public channel is readable without membership). A lookup error fails the
+// request.
+func isActiveRoomMember(tx *gorm.DB, a *conversationScope, room string) (bool, error) {
 	var n int64
-	tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ? AND active = ?", a.CompanyID, room, a.UserID, true).Count(&n)
-	return n > 0
+	e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ? AND active = ?", a.CompanyID, room, a.UserID, true).Count(&n).Error
+	return n > 0, e
 }
 
 func roomHit(c Conversation, joined bool) searchRoomHit {
@@ -519,7 +590,7 @@ func (s *Server) searchCommunication(w http.ResponseWriter, r *http.Request) err
 		if len(terms) == 0 {
 			return nil // punctuation only: nothing can match
 		}
-		found, _, scopes, e := findMessages(tx, a, messageSearch{Terms: terms, Limit: legacySearchLimit}, nil)
+		found, _, scopes, e := findMessages(tx, s.searchBackend(tx), a, messageSearch{Terms: terms, Limit: legacySearchLimit}, nil)
 		if e != nil || len(found) == 0 {
 			return e
 		}
@@ -578,10 +649,10 @@ func (s *Server) searchRoomsV2(w http.ResponseWriter, r *http.Request) error {
 			Where("c.company_id = ? AND (cm.user_id IS NOT NULL OR (c.public = ? AND c.kind = ? AND c.archived = ?))", a.CompanyID, true, "channel", false)
 		if len(terms) > 0 {
 			// Every word must appear in the title or topic, or (for a direct
-			// message or group) in the name of another participant.
+			// message or group) in the name of another current participant.
 			for _, t := range terms {
 				like := "%" + escapeLike(t) + "%"
-				q = q.Where("(lower(c.title) LIKE ? ESCAPE '\\' OR lower(c.topic) LIKE ? ESCAPE '\\' OR (c.kind <> ? AND EXISTS (SELECT 1 FROM conversation_members p JOIN users u ON u.id = p.user_id WHERE p.company_id = c.company_id AND p.conversation_id = c.id AND p.user_id <> ? AND lower(u.name) LIKE ? ESCAPE '\\')))", like, like, "channel", a.UserID, like)
+				q = q.Where("(lower(c.title) LIKE ? ESCAPE '\\' OR lower(c.topic) LIKE ? ESCAPE '\\' OR (c.kind <> ? AND EXISTS (SELECT 1 FROM conversation_members p JOIN users u ON u.id = p.user_id WHERE p.company_id = c.company_id AND p.conversation_id = c.id AND p.active = ? AND p.user_id <> ? AND lower(u.name) LIKE ? ESCAPE '\\')))", like, like, "channel", true, a.UserID, like)
 			}
 		}
 		if after != nil {

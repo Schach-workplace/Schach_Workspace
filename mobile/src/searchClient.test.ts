@@ -40,7 +40,7 @@ describe("native search (T023)", () => {
   it("sends v2 searches with resolved person and room filters", async () => {
     const { t, calls } = transport({
       "/search/rooms": { rooms: [{ id: "r1", title: "Launch", kind: "channel", public: true, archived: false, joined: true }] },
-      "/search/messages": { results: [], rooms: [], terms: ["plan"], nextCursor: "c2s.x.y" },
+      "/search/messages": { results: [], rooms: [], nextCursor: "c2s.x.y" },
     });
     const page = await searchMessagesPage(t, "co 1", 'plan from:@ana in:#launch has:file', people);
     expect(page.nextCursor).toBe("c2s.x.y");
@@ -88,7 +88,7 @@ describe("native search (T023)", () => {
       search: (async (path: string) => {
         n++;
         if (params(path).cursor) throw new NativeApiError(409, "refetch_required", "stale", [], "cursor_expired");
-        return { results: [{ id: "m" + n }], rooms: [], terms: [] };
+        return { results: [{ id: "m" + n }], rooms: [] };
       }) as never,
       request: (async () => ({})) as never,
     };

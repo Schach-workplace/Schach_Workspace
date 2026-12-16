@@ -32,4 +32,15 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println("Versioned SQL upgrade completed; checksums verified.")
+	// Online indexes are built concurrently, outside the migration
+	// transaction: writes continue during the build. They have no deadline of
+	// their own; interrupting is safe, a re-run resumes (migrations/online.go).
+	built, e := migrations.ApplyOnline(context.Background(), db)
+	if e != nil {
+		fmt.Fprintln(os.Stderr, "Online index build failed (re-run to resume):", e)
+		os.Exit(1)
+	}
+	for _, name := range built {
+		fmt.Println("Built index concurrently:", name)
+	}
 }

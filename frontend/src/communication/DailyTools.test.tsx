@@ -84,7 +84,6 @@ it('searches with resolved filters and renders snippets as text with marked matc
     '/connect/v2/search/messages': {
       results: [hit('m1', '**Zephyr** plan <img src=x onerror=alert(1)>', { format: 'connect.rich.v1', revision: 2 })],
       rooms: [room1],
-      terms: ['zephyr'],
     },
   });
   const select = vi.fn();
@@ -116,9 +115,9 @@ it('loads further pages with the signed cursor and starts over when the server a
     api.calls.push(path);
     if (!path.startsWith('/connect/v2/search/messages')) return { conversations: [] };
     call++;
-    if (call === 1) return { results: [hit('m1', 'comet one')], rooms: [room1], terms: ['comet'], nextCursor: 'c2s.a.b' };
+    if (call === 1) return { results: [hit('m1', 'comet one')], rooms: [room1], nextCursor: 'c2s.a.b' };
     if (call === 2) throw new ApiError('Your replay position is no longer valid.', 409, 'refetch_required', 'access_changed');
-    return { results: [hit('m9', 'comet fresh')], rooms: [room1], terms: ['comet'] };
+    return { results: [hit('m9', 'comet fresh')], rooms: [room1] };
   });
   render(<DailyTools conversation="" data={searchData} command={api.command as any} select={() => {}} />);
   await typeAndSearch('comet');
@@ -131,6 +130,46 @@ it('loads further pages with the signed cursor and starts over when the server a
   expect(screen.queryByText('comet one')).toBeNull();
   expect(screen.getByText('fresh')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
+});
+
+it('loads more and refreshes the submitted search, not what the field shows later', async () => {
+  vi.useFakeTimers();
+  try {
+    const api = searchServer({});
+    api.command.mockImplementation(async (path: string) => {
+      api.calls.push(path);
+      if (!path.startsWith('/connect/v2/search/messages')) return { conversations: [] };
+      const params = new URLSearchParams(path.split('?')[1]);
+      if (params.get('cursor')) return { results: [hit('m2', 'comet two')], rooms: [room1] };
+      return { results: [hit('m1', 'comet one')], rooms: [room1], ...(api.calls.length < 3 ? { nextCursor: 'c2s.a.b' } : {}) };
+    });
+    render(<DailyTools conversation="" data={searchData} command={api.command as any} select={() => {}} />);
+    await typeAndSearch('comet');
+    // Edit the field and a filter without submitting.
+    fireEvent.change(screen.getByPlaceholderText(/Words, from:@name/), { target: { value: 'nebula' } });
+    fireEvent.click(screen.getByLabelText('With files'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Load more' })));
+    const searches = () => api.calls.filter((c) => c.startsWith('/connect/v2/search/messages')).map((c) => new URLSearchParams(c.split('?')[1]));
+    expect(searches()[1].get('q')).toBe('comet');
+    expect(searches()[1].get('cursor')).toBe('c2s.a.b');
+    expect(searches()[1].get('hasFile')).toBeNull();
+    expect(screen.getByText('two')).toBeTruthy();
+    // A new submission replaces the submitted search; its refresh repeats it.
+    fireEvent.change(screen.getByPlaceholderText(/Words, from:@name/), { target: { value: 'comet' } });
+    fireEvent.click(screen.getByLabelText('With files'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Search' })));
+    fireEvent.change(screen.getByPlaceholderText(/Words, from:@name/), { target: { value: 'typed but not sent' } });
+    fireEvent.click(screen.getByLabelText('With files'));
+    await act(async () => {
+      vi.advanceTimersByTime(15000);
+    });
+    const refresh = searches()[searches().length - 1];
+    expect(searches().length).toBe(4);
+    expect(refresh.get('q')).toBe('comet');
+    expect(refresh.get('hasFile')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('refuses an ambiguous or unknown person without sending a request', async () => {
@@ -149,7 +188,7 @@ it('discovers rooms and opens one; people lead to their messages', async () => {
       rooms: [{ id: 'pub', title: 'launch-news', kind: 'channel', public: true, archived: false, joined: false, topic: 'Rockets' }],
     },
     '/connect/v2/search/people': { people: [{ id: 'u-bob', name: 'Bob', title: 'Engineer' }] },
-    '/connect/v2/search/messages': { results: [], rooms: [], terms: [] },
+    '/connect/v2/search/messages': { results: [], rooms: [] },
   });
   const select = vi.fn();
   render(<DailyTools conversation="" data={searchData} command={api.command as any} select={select} />);
@@ -169,7 +208,7 @@ it('discovers rooms and opens one; people lead to their messages', async () => {
 
 it('remembers recent searches for this company and user only', async () => {
   clearRecentSearches();
-  const api = searchServer({ '/connect/v2/search/messages': { results: [], rooms: [], terms: ['nebula'] } });
+  const api = searchServer({ '/connect/v2/search/messages': { results: [], rooms: [] } });
   render(<DailyTools conversation="" data={searchData} command={api.command as any} select={() => {}} />);
   await typeAndSearch('nebula');
   expect(recentSearches(recentSearchKey({ companyId: 'co', userId: 'me' }))).toEqual(['nebula']);
