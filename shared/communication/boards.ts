@@ -240,8 +240,10 @@ function midpoint(a: string, b: string | null): string {
  */
 export function orderBetween(a?: string, b?: string): string {
   const lo = a ?? "";
-  const hi = b ?? null;
-  if (hi !== null && lo >= hi) throw new Error("orderBetween: a must sort before b");
+  // Concurrent inserts can leave equal keys (ties break by ID): a key after
+  // the earlier one is then the closest valid choice.
+  const hi = b === undefined || b === a ? null : b;
+  if (hi !== null && lo > hi) throw new Error("orderBetween: a must sort before b");
   const key = midpoint(lo, hi);
   return key.length <= 64 ? key : key.slice(0, 64);
 }
@@ -310,7 +312,9 @@ export class BoardReplica {
 
   subscribe(fn: () => void): () => void {
     this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
   }
   private emit() {
     for (const fn of [...this.listeners]) fn();
@@ -613,6 +617,9 @@ export function appendOrder(elements: readonly BoardElement[]): string {
   const last = elements.map((e) => e.data.order ?? "").filter(Boolean).sort().pop();
   return orderBetween(last, undefined);
 }
+
+/** Shown for a board or export link the reader cannot open (no access, or gone). */
+export const BOARD_LINK_DENIED_TEXT = "You don't have access to this board, or it is no longer available.";
 
 export function boardRefusalText(status: number, code?: string, message?: string): string {
   if (status === 404) return "This board is not available to you.";

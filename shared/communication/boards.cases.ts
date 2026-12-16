@@ -10,7 +10,7 @@ import type { BoardElement, BoardOp, BoardTransport } from "./boards";
 
 interface StoredElement extends BoardElement {}
 
-export function fakeBoardServer(kind: "board" | "notes" = "board", options: { edit?: boolean } = {}) {
+export function fakeBoardServer(kind: "board" | "notes" = "board", options: { edit?: boolean; export?: boolean } = {}) {
   const elements = new Map<string, StoredElement>();
   const ledger = new Map<string, { hash: string; revision: number; ids: string[] }>();
   let revision = 0;
@@ -18,7 +18,7 @@ export function fakeBoardServer(kind: "board" | "notes" = "board", options: { ed
   let dropAnswer = false;
   const calls: string[] = [];
   const board = () => ({ id: "brd_1", conversationId: "room-a", kind, title: "Plan", revision, elementCount: [...elements.values()].filter((e) => !e.deleted).length, createdBy: "u1", updatedBy: "u1", createdAt: "", updatedAt: "" });
-  const permissions = () => ({ edit: options.edit !== false, export: true });
+  const permissions = () => ({ edit: options.edit !== false, export: options.export !== false });
   const clone = (e: StoredElement): BoardElement => JSON.parse(JSON.stringify(e));
   const canonical = (d: object) => JSON.stringify(Object.keys(d).sort().reduce((o, k) => ({ ...o, [k]: (d as any)[k] }), {}));
 
@@ -320,6 +320,8 @@ export function registerBoardCases(it: any, expect: any, b: Boards, f: Files) {
     for (let i = 1; i < keys.length; i++) expect(keys[i - 1] < keys[i]).toBe(true);
     for (const k of keys) expect(k).toMatch(/^[0-9a-z]{1,64}$/);
     expect(() => b.orderBetween("b", "a")).toThrow();
+    // Equal keys (concurrent inserts) still give a key after them.
+    expect(b.orderBetween("m", "m") > "m").toBe(true);
     // Concurrent inserts at the same key tie-break by ID.
     const els = b.sortElements([
       { id: "z", data: { order: "m" } },
