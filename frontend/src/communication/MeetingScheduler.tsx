@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
+import { MeetingGuestsPanel } from './MeetingGuestsPanel';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -113,6 +114,8 @@ export function MeetingAgenda({
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
+  // T037: the occurrence whose guests (lobby and links) are open.
+  const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice('');
@@ -193,6 +196,14 @@ export function MeetingAgenda({
                       Join
                     </Button>
                   )}
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setGuestsFor(o)}
+                  >
+                    Guests
+                  </Button>
                   {o.canManage && (
                     <>
                       {o.recurring && (
@@ -244,6 +255,16 @@ export function MeetingAgenda({
           );
         })}
       </ul>
+      {guestsFor && (
+        <Modal open title={`Guests · ${guestsFor.title ?? 'Meeting'}`} onClose={() => setGuestsFor(null)}>
+          <MeetingGuestsPanel
+            company={company}
+            meetingId={guestsFor.meetingId}
+            occurrenceId={guestsFor.id}
+            canManage={!!guestsFor.canManage}
+          />
+        </Modal>
+      )}
     </div>
   );
 }
