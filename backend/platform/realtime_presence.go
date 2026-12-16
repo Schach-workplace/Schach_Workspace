@@ -310,7 +310,7 @@ func (g *realtimeGateway) presenceConnected(c *gatewayConn) {
 	device := connDevice(c)
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
-	g.publishDevice(c, device, false, now)
+	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, now)
 }
 
 // reportPresence applies a device's own report (rate-limited per socket).
@@ -334,7 +334,7 @@ func (g *realtimeGateway) reportPresence(c *gatewayConn, frame realtimeClientFra
 	out := g.recomputeLocked(userKey{c.companyID, c.userID}, now)
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
-	g.publishDevice(c, device, false, now)
+	g.publishDevice(c, device, g.cfg.PresenceDeviceTTL, false, now)
 }
 
 // presenceDisconnectedLocked moves a closing socket into its grace window (no
@@ -658,19 +658,17 @@ func (g *realtimeGateway) sweepEphemeral(now time.Time) {
 	g.mu.Unlock()
 	g.enqueuePresence(out...)
 	for _, r := range refresh {
-		g.publishDevice(r.c, r.d, false, now)
+		g.publishDevice(r.c, r.d, g.cfg.PresenceDeviceTTL, false, now)
 	}
 }
 
 // publishDevice tells other replicas about a local device (refresh, change
-// or disconnect). Nothing is published without a configured broker.
-func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, gone bool, now time.Time) {
+// or disconnect) and how long to hold it: the device TTL, the grace window
+// after a close, or 0 after a revocation (drop it now). Nothing is published
+// without a configured broker.
+func (g *realtimeGateway) publishDevice(c *gatewayConn, d presenceDevice, ttl time.Duration, gone bool, now time.Time) {
 	if !g.broker.configured() {
 		return
-	}
-	ttl := g.cfg.PresenceDeviceTTL
-	if gone {
-		ttl = g.cfg.PresenceGrace
 	}
 	fields := []string{"c", c.companyID, "k", "p", "u", c.userID, "d", g.replicaID + ":" + strconv.FormatUint(c.id, 10), "a", d.Activity, "n", boolFlag(d.DND), "i", boolFlag(d.InCall), "x", strconv.FormatInt(ttl.Milliseconds(), 10), "o", g.replicaID}
 	if gone {
@@ -697,13 +695,18 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 	ttl, _ := strconv.ParseInt(fields["x"], 10, 64)
 	switch fields["k"] {
 	case "p":
-		if !validActivity(fields["a"]) || ttl <= 0 || fields["d"] == "" {
+		if !validActivity(fields["a"]) || ttl < 0 || fields["d"] == "" || ttl == 0 && fields["g"] != "1" {
 			return
 		}
 		key := userKey{company, user}
 		g.mu.Lock()
 		state := g.presenceStateLocked(key)
-		state.held[fields["d"]] = presenceHeld{device: presenceDevice{Activity: fields["a"], DND: fields["n"] == "1", InCall: fields["i"] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
+		if ttl == 0 {
+			// Revoked on its replica: no grace here either.
+			delete(state.held, fields["d"])
+		} else {
+			state.held[fields["d"]] = presenceHeld{device: presenceDevice{Activity: fields["a"], DND: fields["n"] == "1", InCall: fields["i"] == "1"}, expires: now.Add(time.Duration(min(ttl, g.cfg.PresenceDeviceTTL.Milliseconds())) * time.Millisecond)}
+		}
 		if fields["g"] == "1" {
 			if at, e := strconv.ParseInt(fields["l"], 10, 64); e == nil && at > 0 {
 				if seen := time.UnixMilli(at); seen.After(state.lastSeen) && !seen.After(now.Add(time.Minute)) {

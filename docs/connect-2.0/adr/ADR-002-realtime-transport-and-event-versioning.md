@@ -91,6 +91,19 @@ See [T017 evidence](../evidence/T017_RECEIPTS.md).
 
 See [T018 evidence](../evidence/T018_REVOCATION.md).
 
+### Implementation note (2026-12-16, T025): presence and typing as ephemeral frames
+
+- **Frames, not event kinds.** T025 adds the v2 frame types `presence`, `presence_subscribe` and `typing` to `REALTIME_V2_FRAME_TYPES` and `realtimeV2FrameTypes`. It adds no event kind, so `COMMUNICATION_EVENT_SCHEMA_VERSION` is unchanged. Presence and typing never enter the room event log, the outbox, HTTP replay or the v1 stream. A v1-only client, or a v2 client from before T025, keeps working and simply shows neither.
+  - Client frames: `{"type":"presence","activity":"active|idle|background","dnd":bool,"inCall":bool}`, `{"type":"presence_subscribe","users":[…]}`, `{"type":"typing","conversationId":…,"state":"start|stop"}`.
+  - Server frames: `{"type":"presence","users":[{"userId","status","lastSeenAt"?}],"snapshot"?:true}` and `{"type":"typing","conversationId","userId","state","ttlMs"}`. Both carry IDs and states only.
+  - `hello` gains `typingTtlMs` and `presenceRosterMax` (additive).
+- **User subscriptions.** [03_CONTRACTS](../03_CONTRACTS.md) forbids "client-supplied arbitrary user subscription". `presence_subscribe` does take user IDs, but it is not arbitrary: the server keeps only active members of the same company with no block in either direction, at most 200, and re-checks them with every revalidation pass. Anyone else is left out silently, so the answer is no oracle for other tenants. Presence is also kept per company: a person online in company A shows offline in company B.
+- **Cross-replica.** When Redis is configured, presence, typing and last-seen setting changes ride the existing broker stream as small typed entries (`k` = kind, `o` = publishing replica, which ignores its own). They have no `r` field, so a replica that does not know them treats them as a wake-up for no room, which is a no-op. Nothing is recovered from PostgreSQL: devices on another replica expire after 60 s without a refresh (every 20 s), and typing expires after 6 s.
+- **Delivery-time authorization.** Typing is re-checked against the database at delivery (active member row with the subscription's room epoch and the socket's company access epoch), and frames carry the subscription generation like hints. Presence relies on the roster check, the 1 s connection authority pass and the 5 s revalidation.
+- **Storage.** Migration 72 adds `communication_presence_settings` (opt-in last seen only). Presence and typing themselves are stored nowhere.
+
+See [T025 evidence](../evidence/T025_PRESENCE.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.

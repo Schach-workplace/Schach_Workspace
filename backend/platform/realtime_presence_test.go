@@ -576,6 +576,7 @@ func crossReplicaEphemeral(t *testing.T, address string) {
 		presenceOptions(o)
 		o.Broker, o.RedisAddr, o.RedisStream = realtimeBrokerRedis, address, stream
 		o.PresenceRefresh = 200 * time.Millisecond
+		o.PresenceGrace = 1500 * time.Millisecond
 	}
 	f := realtimeFixture(t, options)
 	replica, e := New(f.s.db, Options{AllowedOrigins: []string{"http://localhost:5173"}})
@@ -618,10 +619,21 @@ func crossReplicaEphemeral(t *testing.T, address string) {
 	onA.ws.Close(websocket.StatusNormalClosure, "")
 	closed := time.Now()
 	onB.waitPresence(f.uid, presenceOffline, 3*time.Second)
-	if elapsed := time.Since(closed); elapsed < 350*time.Millisecond {
+	if elapsed := time.Since(closed); elapsed < 1400*time.Millisecond {
 		t.Fatalf("remote offline after %s, before grace", elapsed)
 	}
 	t.Logf("cross-replica offline after grace: %s", time.Since(closed).Round(time.Millisecond))
+	// A revoked socket (logout) has no grace on any replica.
+	again := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	onB.waitPresence(f.uid, presenceOnline, 3*time.Second)
+	revoked := time.Now()
+	financeOK(t, f.s, "POST", "/api/auth/logout", nil, f.mc.c)
+	again.waitClosed(3 * time.Second)
+	onB.waitPresence(f.uid, presenceOffline, 3*time.Second)
+	if elapsed := time.Since(revoked); elapsed >= 1400*time.Millisecond {
+		t.Fatalf("revoked device held for %s on the other replica", elapsed)
+	}
+	t.Logf("cross-replica offline after logout: %s", time.Since(revoked).Round(time.Millisecond))
 	if a := f.s.RealtimeStats(); a.BrokerPublished == 0 {
 		t.Fatalf("broker unused: %+v", a)
 	}

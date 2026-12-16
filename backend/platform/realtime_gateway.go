@@ -477,10 +477,11 @@ func (g *realtimeGateway) unregister(c *gatewayConn) {
 	g.mu.Unlock()
 	g.enqueuePresence(presence...)
 	if published {
+		ttl := g.cfg.PresenceGrace
 		if !grace {
-			device = presenceDevice{Activity: presenceIdle}
+			ttl = 0
 		}
-		g.publishDevice(c, device, true, now)
+		g.publishDevice(c, device, ttl, true, now)
 	}
 }
 
