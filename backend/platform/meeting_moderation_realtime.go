@@ -152,7 +152,9 @@ func (g *realtimeGateway) deliverModerationNotices(ctx context.Context, company 
 			allowed[key] = false
 			continue
 		}
-		allowed[key] = !scope.previewOnly()
+		// A notice is about the person's place in the call: it follows call
+		// access (as meetingRoleOf does), not mere read access to the room.
+		allowed[key] = !scope.previewOnly() && scope.can(roomCall)
 	}
 	type queued struct {
 		conn  *gatewayConn

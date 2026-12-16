@@ -719,7 +719,9 @@ func TestMeetingModerationRealtimeFrame(t *testing.T) {
 // short server token for the one room, maps sources, treats not_found as
 // done and never echoes the provider's answer.
 func TestLiveKitParticipantProviderRequests(t *testing.T) {
-	s, _ := testServer(t)
+	f := newModerationFixture(t)
+	s := f.s
+	s.callParticipants = nil
 	type seen struct {
 		path   string
 		body   map[string]any
@@ -751,8 +753,9 @@ func TestLiveKitParticipantProviderRequests(t *testing.T) {
 	}))
 	t.Cleanup(provider.Close)
 	configureTestLiveKit(s, provider.URL)
-	call := CommunicationCall{ID: newID("call"), CompanyID: "c", ConversationID: "r", CreatedBy: "u", RetryKey: newID("rk"), Kind: "video", Room: "room_livekit", State: "active", Version: 1, CreatedAt: nowString()}
-	if e := s.db.Create(&call).Error; e != nil {
+	// A real call row (PostgreSQL enforces its company and room keys).
+	var call CommunicationCall
+	if e := s.db.First(&call, "id=?", f.call).Error; e != nil {
 		t.Fatal(e)
 	}
 	p := s.participantProvider()
@@ -779,11 +782,11 @@ func TestLiveKitParticipantProviderRequests(t *testing.T) {
 	update := got[0]
 	permission, _ := update.body["permission"].(map[string]any)
 	sources, _ := permission["canPublishSources"].([]any)
-	if update.path != "/twirp/livekit.RoomService/UpdateParticipant" || update.body["room"] != "room_livekit" || update.body["identity"] != "m_abc" ||
+	if update.path != "/twirp/livekit.RoomService/UpdateParticipant" || update.body["room"] != call.Room || update.body["identity"] != "m_abc" ||
 		len(sources) != 2 || sources[0] != "CAMERA" || sources[1] != "SCREEN_SHARE" || permission["canPublish"] != true || permission["canPublishData"] != false || permission["canSubscribe"] != true {
 		t.Fatalf("update request %+v", update)
 	}
-	if update.claims.Video["roomAdmin"] != true || update.claims.Video["room"] != "room_livekit" || update.claims.Expires-update.claims.NotBefore > 120 {
+	if update.claims.Video["roomAdmin"] != true || update.claims.Video["room"] != call.Room || update.claims.Expires-update.claims.NotBefore > 120 {
 		t.Fatalf("server token %+v", update.claims)
 	}
 	if got[1].path != "/twirp/livekit.RoomService/RemoveParticipant" || got[1].body["identity"] != "m_abc" {

@@ -115,8 +115,13 @@ func meOfMatrix(b map[string]any) map[string]any {
 
 // matrixNewMembership lists the transitions after which the actor holds a
 // new room membership (a new epoch): a co-host role granted under the old
-// one is gone (T039).
-var matrixNewMembership = map[string]bool{}
+// one is gone (T039). Observed: removal and re-add, and the three rejoins.
+var matrixNewMembership = map[string]bool{
+	"room_epoch":       true,
+	"invite_rejoin":    true,
+	"public_rejoin":    true,
+	"from_join_rejoin": true,
+}
 
 // removedAt reports when the provider first received RemoveParticipant for identity.
 func (f *matrixLiveKit) removedAt(identity string) (time.Time, bool) {
@@ -1100,7 +1105,11 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["meeting_moderation"] = allowed["meeting_read"]
 				allowed["meeting_self_media"] = allowed["call_join"]
 				allowed["meeting_moderate"] = allowed["call_join"] && !matrixNewMembership[transition.name]
-				allowed["moderation_frame"] = allowed["v2_socket"] && allowed["meeting_read"]
+				// Per-user frame: it reaches the open socket of a person who may
+				// still join the call. After a rejoin the same socket stays open
+				// with a fresh room inbox (v2_socket probes the old one), so the
+				// frame still arrives; a closed or re-scoped socket gets nothing.
+				allowed["moderation_frame"] = allowed["call_join"] && (allowed["v2_socket"] || matrixNewMembership[transition.name])
 				allowed["meeting_organizer"] = false
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
