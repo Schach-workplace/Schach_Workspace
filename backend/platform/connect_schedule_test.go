@@ -51,7 +51,8 @@ func localIn(t *testing.T, at time.Time, zone string) string {
 // schedule creates a schedule for Alice (or c) in room, lead after now, in zone.
 func (f *scheduleFixture) schedule(c *http.Cookie, room, key, body string, lead time.Duration, zone string) map[string]any {
 	f.t.Helper()
-	at := time.Now().UTC().Add(lead).Truncate(time.Minute)
+	// Rounded up to the minute, so the lead is never shorter than asked.
+	at := time.Now().UTC().Add(lead).Truncate(time.Minute).Add(time.Minute)
 	b := financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/scheduled-messages", map[string]any{"clientMessageId": key, "body": body, "localTime": localIn(f.t, at, zone), "timeZone": zone}, c)
 	return b["scheduledMessage"].(map[string]any)
 }

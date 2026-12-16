@@ -158,9 +158,13 @@ type matrixFixture struct {
 	// T027: a room outside every transition where the actor posts, the
 	// actor's own message there, and the actor's schedule in the target.
 	dest, destMsg, scheduledID string
-	blocked                    bool
-	transitioned               time.Time
-	latency                    map[string]time.Duration
+	// editID is a second schedule for the schedule_edit probe, due hours
+	// later (editing re-records the epochs, and the scheduled_dispatch probe
+	// must not send it first).
+	editID       string
+	blocked      bool
+	transitioned time.Time
+	latency      map[string]time.Duration
 }
 
 const matrixWord = "zirconledger"
@@ -223,8 +227,10 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.destMsg = sendMessage(t, s, f.actorC, f.cid, f.dest, "matrix-dest", "Matrix destination note")["id"].(string)
-	due := time.Now().UTC().Add(2 * time.Minute).Format("2006-01-02T15:04")
+	// A safe lead: rounded up, never under the one-minute minimum.
+	due := time.Now().UTC().Add(10 * time.Minute).Truncate(time.Minute).Add(time.Minute).Format("2006-01-02T15:04")
 	f.scheduledID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-scheduled", "body": "Matrix scheduled", "localTime": due, "timeZone": "UTC"}, f.actorC)["scheduledMessage"].(map[string]any)["id"].(string)
+	f.editID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-edit", "body": "Matrix edit draft", "localTime": time.Now().UTC().Add(3 * time.Hour).Format("2006-01-02T15:04"), "timeZone": "UTC"}, f.actorC)["scheduledMessage"].(map[string]any)["id"].(string)
 	// The other participants read the secret, so seen-by holds positions
 	// that a later membership interval must not reveal (clamped to 0).
 	head := f.conversationHead()
@@ -646,6 +652,55 @@ var matrixSurfaces = []matrixSurface{
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/forwards", map[string]any{"clientMessageId": "matrix-forward-in", "sourceConversationId": f.dest, "sourceMessageId": f.destMsg}, f.actorC)
 		return verdict(st == 200)
 	}},
+	// T027.03: the forward preview is a read of the source message: allowed
+	// only when it answers with the secret's text.
+	{"forward_preview", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.dest+"/forwards/preview?sourceConversationId="+f.target+"&sourceMessageId="+f.secretID, nil, f.actorC)
+		body, _ := b["body"].(string)
+		return verdict(st == 200 && strings.Contains(body, matrixWord))
+	}},
+	// T027.01: scheduling into the target is a write to it.
+	{"schedule_create", func(f *matrixFixture) string {
+		due := time.Now().UTC().Add(time.Hour).Truncate(time.Minute).Format("2006-01-02T15:04")
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/scheduled-messages", map[string]any{"clientMessageId": "matrix-schedule-new", "body": "Matrix new schedule", "localTime": due, "timeZone": "UTC"}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027.02: editing a pending schedule in the target is a write to it.
+	{"schedule_edit", func(f *matrixFixture) string {
+		var row ConnectScheduledMessage
+		if e := f.s.db.First(&row, "id=?", f.editID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, _, _ := req(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/conversations/"+f.target+"/scheduled-messages/"+f.editID, map[string]any{"expectedVersion": row.Version, "body": "Matrix edited"}, f.actorC)
+		return verdict(st == 200)
+	}},
+	// T027 fix 1: the cross-room list names the target only while the actor
+	// can still open it (roomAccessible); the row itself is always listed.
+	{"scheduled_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/connect/v2/scheduled-messages", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, item := range b["scheduledMessages"].([]any) {
+			if row := item.(map[string]any); row["id"] == f.editID {
+				return verdict(row["roomAccessible"] == true)
+			}
+		}
+		f.t.Errorf("own schedule missing from the list: %v", b)
+		return probeDeny
+	}},
+}
+
+// t027Mirrors: each T027 surface added after the first review must agree
+// with the surface whose authority it shares, in every transition (a
+// mismatch shows as UNEXPECTED). Preview reads the source like forward_out;
+// create and edit write like rest_write; the list names the room only
+// while it is readable (rest_read).
+var t027Mirrors = map[string]string{
+	"forward_preview": "forward_out",
+	"schedule_create": "rest_write",
+	"schedule_edit":   "rest_write",
+	"scheduled_list":  "rest_read",
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
@@ -918,6 +973,11 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed := map[string]bool{}
 				for _, name := range transition.allows(role) {
 					allowed[name] = true
+				}
+				for mirror, base := range t027Mirrors {
+					if allowed[base] {
+						allowed[mirror] = true
+					}
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {

@@ -227,3 +227,8 @@ func (s *Server) previewForward(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Cache-Control", "no-store")
 	return respond(w, 200, out)
 }
+
+func (s *Server) forwardRoutes() {
+	s.route("POST /api/companies/{cid}/conversations/{id}/forwards", s.forwardMessage)
+	s.route("GET /api/companies/{cid}/conversations/{id}/forwards/preview", s.previewForward)
+}

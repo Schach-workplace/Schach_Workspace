@@ -7,12 +7,14 @@
 -- exactly once, by compare-and-set on version (cancel and edit race safely
 -- against dispatch). failure_reason is a fixed token shown to the sender.
 -- The text is cleared when the row is sent, cancelled or dismissed; finished
--- rows are deleted after 30 days. lease_token/lease_until/attempts and
+-- rows are deleted after 30 days, or sooner when the message retention
+-- period is shorter (connect_scheduled_messages_finished serves the purge). lease_token/lease_until/attempts and
 -- dead_lettered_at/last_error follow the T014 worker conventions.
 --
 -- messages.forward_* record the source of a forwarded copy. They are never
 -- served raw: each reader sees the reference only if that reader can read
--- the source message. Columns with constant defaults are metadata-only.
+-- the source message. Columns with constant defaults are metadata-only, and
+-- one ALTER TABLE takes the short ACCESS EXCLUSIVE lock once.
 CREATE TABLE connect_scheduled_messages (
  id varchar(80) PRIMARY KEY,
  company_id varchar(80) NOT NULL,
@@ -49,9 +51,11 @@ CREATE TABLE connect_scheduled_messages (
 CREATE UNIQUE INDEX connect_scheduled_messages_client ON connect_scheduled_messages(company_id,sender_id,client_message_id);
 CREATE INDEX connect_scheduled_messages_sender ON connect_scheduled_messages(company_id,sender_id,status);
 CREATE INDEX connect_scheduled_messages_due ON connect_scheduled_messages(send_at) WHERE status = 'scheduled';
-ALTER TABLE messages ADD COLUMN forward_conversation_id varchar(80) NOT NULL DEFAULT '';
-ALTER TABLE messages ADD COLUMN forward_message_id varchar(80) NOT NULL DEFAULT '';
-ALTER TABLE messages ADD COLUMN forward_sequence bigint NOT NULL DEFAULT 0;
-ALTER TABLE messages ADD COLUMN forward_sender_id varchar(80) NOT NULL DEFAULT '';
-ALTER TABLE messages ADD COLUMN forward_created_at text NOT NULL DEFAULT '';
-ALTER TABLE messages ADD COLUMN forward_omitted_media integer NOT NULL DEFAULT 0;
+CREATE INDEX connect_scheduled_messages_finished ON connect_scheduled_messages(finished_at) WHERE finished_at IS NOT NULL;
+ALTER TABLE messages
+ ADD COLUMN forward_conversation_id varchar(80) NOT NULL DEFAULT '',
+ ADD COLUMN forward_message_id varchar(80) NOT NULL DEFAULT '',
+ ADD COLUMN forward_sequence bigint NOT NULL DEFAULT 0,
+ ADD COLUMN forward_sender_id varchar(80) NOT NULL DEFAULT '',
+ ADD COLUMN forward_created_at text NOT NULL DEFAULT '',
+ ADD COLUMN forward_omitted_media integer NOT NULL DEFAULT 0;

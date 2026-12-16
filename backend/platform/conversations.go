@@ -596,6 +596,7 @@ func (s *Server) communicationRoutes() {
 	s.spaceRoutes()
 	s.membershipRoutes()
 	s.scheduledMessageRoutes()
+	s.forwardRoutes()
 }
 
 func (s *Server) messageRoutes() {

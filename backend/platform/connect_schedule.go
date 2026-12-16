@@ -1,15 +1,11 @@
 package platform
 
 import (
-	"context"
 	"errors"
-	"log/slog"
 	"net/http"
-	"sort"
 	"time"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // T027.01–02: scheduled send.
@@ -68,6 +64,7 @@ const (
 	scheduleReasonMention        = "mention_unavailable"
 	scheduleReasonConflict       = "conflict"
 	scheduleReasonDeliveryFailed = "delivery_failed"
+	scheduleReasonRejected       = "rejected"
 )
 
 // ConnectScheduledMessage is one scheduled send (migration 79).
@@ -103,7 +100,11 @@ type ConnectScheduledMessage struct {
 	LastError          string     `json:"-" gorm:"size:40;not null;default:''"`
 	CreatedAt          time.Time  `json:"createdAt" gorm:"not null"`
 	UpdatedAt          time.Time  `json:"updatedAt" gorm:"not null"`
-	FinishedAt         *time.Time `json:"finishedAt,omitempty"`
+	FinishedAt         *time.Time `json:"finishedAt,omitempty" gorm:"index:connect_scheduled_messages_finished"`
+	// RoomAccessible is set only in the sender's list: whether the sender can
+	// still open the room. When false, clients name it "a conversation you no
+	// longer have access to" (the row carries only the sender's own text).
+	RoomAccessible *bool `json:"roomAccessible,omitempty" gorm:"-"`
 }
 
 // resolveScheduleTime turns a local wall time ("2006-01-02T15:04") in an IANA
@@ -165,13 +166,9 @@ func checkScheduleWindow(at, now time.Time) error {
 	return nil
 }
 
-func scheduledAlreadySent(row ConnectScheduledMessage) error {
-	return &apiError{Status: 409, Code: "scheduled_already_sent", Message: "This message was already sent.", Rows: nil}
-}
-
 func scheduledNotPending(row ConnectScheduledMessage) error {
 	if row.Status == scheduleSent {
-		return scheduledAlreadySent(row)
+		return &apiError{Status: 409, Code: "scheduled_already_sent", Message: "This message was already sent."}
 	}
 	return &apiError{Status: 409, Code: "scheduled_not_pending", Message: "This scheduled message is no longer pending."}
 }
@@ -329,12 +326,37 @@ func (s *Server) listScheduledMessages(w http.ResponseWriter, r *http.Request) e
 		} else {
 			q = q.Where("dismissed = ? AND status IN ?", false, []string{scheduleScheduled, scheduleFailed})
 		}
-		return q.Order("send_at, id").Limit(200).Find(&rows).Error
+		if e := q.Order("send_at, id").Limit(200).Find(&rows).Error; e != nil {
+			return e
+		}
+		return markScheduledRooms(tx, a, rows)
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, map[string]any{"scheduledMessages": rows})
+}
+
+// markScheduledRooms tells the sender, per row, whether they can still open
+// the room (the same access rule as reading it). The list never adds room
+// content: a row holds only what the sender wrote. Unknown means no access.
+func markScheduledRooms(tx *gorm.DB, a *conversationScope, rows []ConnectScheduledMessage) error {
+	seen := map[string]bool{}
+	for i := range rows {
+		id := rows[i].ConversationID
+		open, known := seen[id]
+		if !known {
+			_, e := conversationAccess(tx, a.UserID, a.CompanyID, id)
+			var api *apiError
+			if e != nil && !errors.As(e, &api) {
+				return e
+			}
+			open = e == nil
+			seen[id] = open
+		}
+		rows[i].RoomAccessible = &open
+	}
+	return nil
 }
 
 type scheduleEditInput struct {
@@ -427,7 +449,10 @@ func (s *Server) editScheduledMessage(w http.ResponseWriter, r *http.Request) er
 			return e
 		}
 		next.Version, next.UpdatedAt, next.MembershipEpoch, next.AccessEpochGranted = row.Version+1, now, a.Epoch, a.AccessEpoch
-		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ?", row.ID, scheduleScheduled, row.Version).Select("body", "format", "mention_ids", "mention_all", "send_at", "time_zone", "local_time", "version", "updated_at", "membership_epoch", "access_epoch").Updates(&next)
+		// An edited schedule starts afresh: no retry backoff delays the new
+		// time and a claim taken before the edit no longer matches its token.
+		next.LeaseToken, next.LeaseUntil, next.Attempts, next.LastError = "", nil, 0, ""
+		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ?", row.ID, scheduleScheduled, row.Version).Select("body", "format", "mention_ids", "mention_all", "send_at", "time_zone", "local_time", "version", "updated_at", "membership_epoch", "lease_token", "lease_until", "attempts", "last_error", "access_epoch").Updates(&next)
 		if res.Error != nil {
 			return res.Error
 		}
@@ -516,288 +541,10 @@ func (s *Server) dismissScheduledMessage(w http.ResponseWriter, r *http.Request)
 	return respond(w, 200, map[string]any{"ok": true})
 }
 
-// RunScheduledMessages claims due scheduled messages and dispatches each in
-// its own transaction. It returns how many were posted.
-func (s *Server) RunScheduledMessages(ctx context.Context, now time.Time, limit int) (int, error) {
-	if limit < 1 || limit > 500 {
-		limit = 100
-	}
-	now = now.UTC()
-	claimed := []ConnectScheduledMessage{}
-	token := newID("lease")
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		query := tx.Select("id").Where("status = ? AND send_at <= ? AND (lease_until IS NULL OR lease_until < ?)", scheduleScheduled, now, now).Order("send_at, id").Limit(limit)
-		if tx.Dialector.Name() == "postgres" {
-			query = query.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		}
-		if e := query.Find(&claimed).Error; e != nil {
-			return e
-		}
-		if len(claimed) == 0 {
-			return nil
-		}
-		ids := make([]string, 0, len(claimed))
-		for _, row := range claimed {
-			ids = append(ids, row.ID)
-		}
-		until := now.Add(scheduledLease)
-		return tx.Model(&ConnectScheduledMessage{}).Where("id IN ? AND status = ? AND (lease_until IS NULL OR lease_until < ?)", ids, scheduleScheduled, now).Updates(map[string]any{"lease_token": token, "lease_until": until, "attempts": gorm.Expr("attempts+1")}).Error
-	})
-	if e != nil {
-		return 0, e
-	}
-	sent := 0
-	var failures []error
-	for i, row := range claimed {
-		if ctx.Err() != nil {
-			s.releaseScheduledClaims(ctx, claimed[i:], token)
-			break
-		}
-		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), communicationJobItemDeadline)
-		ok, e := s.dispatchScheduledMessage(item, row.ID, token, now)
-		cancel()
-		if ok {
-			sent++
-		}
-		if e != nil {
-			failures = append(failures, e)
-		}
-	}
-	if e := s.purgeFinishedSchedules(ctx, now); e != nil {
-		failures = append(failures, e)
-	}
-	return sent, errors.Join(failures...)
-}
-
-func (s *Server) releaseScheduledClaims(ctx context.Context, rows []ConnectScheduledMessage, token string) {
-	finish, cancel := workerFinishContext(ctx)
-	defer cancel()
-	ids := []string{}
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	_ = s.db.WithContext(finish).Model(&ConnectScheduledMessage{}).Where("id IN ? AND lease_token = ?", ids, token).Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("attempts-1")}).Error
-}
-
-// purgeFinishedSchedules drops rows finished more than 30 days ago (their
-// text was already cleared when sent or cancelled; failed rows keep theirs
-// until then so the sender can copy it).
-func (s *Server) purgeFinishedSchedules(ctx context.Context, now time.Time) error {
-	return s.db.WithContext(ctx).Where("status <> ? AND finished_at IS NOT NULL AND finished_at < ?", scheduleScheduled, now.Add(-scheduledKeepFinished)).Limit(500).Delete(&ConnectScheduledMessage{}).Error
-}
-
-// scheduleVerdict is a permanent dispatch outcome: the row fails with reason.
-type scheduleVerdict struct{ reason string }
-
-func (v scheduleVerdict) Error() string { return "scheduled message failed: " + v.reason }
-
-// dispatchVerdict maps a send-path error to a permanent reason, or nil for a
-// transient error that should be retried.
-func dispatchVerdict(e error) *scheduleVerdict {
-	var verdict scheduleVerdict
-	if errors.As(e, &verdict) {
-		return &verdict
-	}
-	var api *apiError
-	if !errors.As(e, &api) {
-		return nil
-	}
-	switch {
-	case api.Code == "room_banned" || api.Status == 403:
-		return &scheduleVerdict{scheduleReasonNotAllowed}
-	case api.Code == "mention_rate" || api.Status == 422:
-		return &scheduleVerdict{scheduleReasonMention}
-	case api.Status == 404:
-		return &scheduleVerdict{scheduleReasonReply}
-	case api.Status == 409:
-		return &scheduleVerdict{scheduleReasonConflict}
-	}
-	return nil
-}
-
-// dispatchScheduledMessage posts one claimed row if it is still due, pending,
-// leased by token and allowed. Lock order matches the send path: sender and
-// mentioned memberships and users (share), the room (update), then the row.
-func (s *Server) dispatchScheduledMessage(ctx context.Context, id, token string, now time.Time) (bool, error) {
-	var posted *conversationScope
-	var version int64
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var row ConnectScheduledMessage
-		if e := tx.First(&row, "id = ?", id).Error; e != nil {
-			return e
-		}
-		version = row.Version
-		ids := append([]string{row.SenderID}, row.MentionIDs...)
-		sort.Strings(ids)
-		var members []Membership
-		if e := lockCommunicationRow(tx, "SHARE").Where("company_id = ? AND user_id IN ?", row.CompanyID, ids).Order("user_id").Find(&members).Error; e != nil {
-			return e
-		}
-		var users []User
-		if e := lockCommunicationRow(tx, "SHARE").Where("id IN ?", ids).Order("id").Find(&users).Error; e != nil {
-			return e
-		}
-		var room Conversation
-		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id = ? AND id = ?", row.CompanyID, row.ConversationID).First(&room).Error; e != nil {
-			if e == gorm.ErrRecordNotFound {
-				return scheduleVerdict{scheduleReasonRoomGone}
-			}
-			return e
-		}
-		// The row lock comes after the room lock, as in edit; re-read the
-		// row under it: an edit or cancel that committed first is seen here.
-		if e := lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error; e != nil {
-			return e
-		}
-		version = row.Version
-		if row.Status != scheduleScheduled || row.LeaseToken != token {
-			return nil
-		}
-		if row.SendAt.After(now) {
-			// Edited to a later time: give the lease back, keep the attempt
-			// count unchanged.
-			return tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND lease_token = ?", id, token).Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("attempts-1")}).Error
-		}
-		active, current := map[string]Membership{}, map[string]User{}
-		for _, m := range members {
-			active[m.UserID] = m
-		}
-		for _, u := range users {
-			current[u.ID] = u
-		}
-		sender := active[row.SenderID]
-		if !sender.Active || current[row.SenderID].ID == "" || current[row.SenderID].Suspended {
-			return scheduleVerdict{scheduleReasonAccount}
-		}
-		scope, e := conversationAccess(tx, row.SenderID, row.CompanyID, row.ConversationID)
-		if e != nil {
-			if verdict := dispatchVerdict(e); verdict != nil {
-				if verdict.reason == scheduleReasonReply {
-					verdict.reason = scheduleReasonRoomGone
-				}
-				return *verdict
-			}
-			return e
-		}
-		if scope.AccessEpoch != row.AccessEpochGranted || scope.Epoch != row.MembershipEpoch {
-			return scheduleVerdict{scheduleReasonAccessChanged}
-		}
-		if !scope.canPost() {
-			return scheduleVerdict{scheduleReasonNotAllowed}
-		}
-		for _, uid := range row.MentionIDs {
-			if !active[uid].Active || current[uid].ID == "" || current[uid].Suspended {
-				return scheduleVerdict{scheduleReasonMention}
-			}
-		}
-		if e := validateMessageContent(row.Format, row.Body); e != nil {
-			return scheduleVerdict{scheduleReasonConflict}
-		}
-		// Compare-and-set the row first: this commit is the only one that
-		// can turn it from scheduled to sent.
-		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND lease_token = ? AND version = ?", id, scheduleScheduled, token, row.Version).Updates(map[string]any{"status": scheduleSent, "version": row.Version + 1, "updated_at": now, "finished_at": now, "lease_token": "", "lease_until": nil})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected != 1 {
-			return nil
-		}
-		input := SendMessageInput{MentionIDs: row.MentionIDs, MentionAll: row.MentionAll, MediaIDs: []string{}, ClientMessageID: row.ClientMessageID, Body: row.Body, Format: row.Format, ReplyToID: row.ReplyToID}
-		if input.MentionIDs == nil {
-			input.MentionIDs = []string{}
-		}
-		message, _, e := s.postMessage(tx, scope, outgoingMessage{Input: input, Hash: payloadHash(input)})
-		if e != nil {
-			return e
-		}
-		// The sent row keeps no copy of the text: the message is the record.
-		if e := tx.Model(&ConnectScheduledMessage{}).Where("id = ?", id).Updates(map[string]any{"message_id": message.ID, "body": ""}).Error; e != nil {
-			return e
-		}
-		row.Status, row.Version, row.MessageID = scheduleSent, row.Version+1, message.ID
-		if e := connectAudit(tx, row.CompanyID, row.SenderID, "scheduled:"+row.ID, "scheduled_message_sent", nil, scheduleAudit(row)); e != nil {
-			return e
-		}
-		posted = scope
-		return nil
-	})
-	if e == nil {
-		if posted != nil {
-			s.realtime.publish(posted.CompanyID, posted.Conversation.ID)
-			return true, nil
-		}
-		return false, nil
-	}
-	if verdict := dispatchVerdict(e); verdict != nil {
-		return false, s.failScheduledMessage(ctx, id, token, version, verdict.reason, now)
-	}
-	return false, s.retryScheduledMessage(ctx, id, token, e, now)
-}
-
-// failScheduledMessage records a permanent failure, unless the row changed
-// since the verdict (an edit or cancel won; the next run decides again).
-func (s *Server) failScheduledMessage(ctx context.Context, id, token string, version int64, reason string, now time.Time) error {
-	finish, cancel := workerFinishContext(ctx)
-	defer cancel()
-	return s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
-		var row ConnectScheduledMessage
-		if e := lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error; e != nil {
-			return e
-		}
-		if row.Status != scheduleScheduled || row.LeaseToken != token {
-			return nil
-		}
-		if row.Version != version {
-			return tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND lease_token = ?", id, token).Updates(map[string]any{"lease_token": "", "lease_until": nil}).Error
-		}
-		res := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND status = ? AND version = ? AND lease_token = ?", id, scheduleScheduled, version, token).Updates(map[string]any{"status": scheduleFailed, "failure_reason": reason, "version": version + 1, "updated_at": now, "finished_at": now, "lease_token": "", "lease_until": nil})
-		if res.Error != nil || res.RowsAffected != 1 {
-			return res.Error
-		}
-		slog.Info("scheduled message not sent", "scheduled", id, "reason", reason)
-		row.Status, row.FailureReason, row.Version = scheduleFailed, reason, version+1
-		return connectAudit(tx, row.CompanyID, row.SenderID, "scheduled:"+row.ID, "scheduled_message_failed", nil, scheduleAudit(row))
-	})
-}
-
-// retryScheduledMessage backs off a transient failure; at the attempt cap the
-// row fails with delivery_failed and is listed as a dead letter.
-func (s *Server) retryScheduledMessage(ctx context.Context, id, token string, failure error, now time.Time) error {
-	finish, cancel := workerFinishContext(ctx)
-	defer cancel()
-	class := workerErrorClass(failure, "failed")
-	e := s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
-		var row ConnectScheduledMessage
-		if e := lockCommunicationRow(tx, "UPDATE").First(&row, "id = ?", id).Error; e != nil {
-			return e
-		}
-		if row.Status != scheduleScheduled || row.LeaseToken != token {
-			return nil
-		}
-		if row.Attempts >= scheduledMaxAttempts {
-			at := now
-			if e := tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND lease_token = ?", id, token).Updates(map[string]any{"status": scheduleFailed, "failure_reason": scheduleReasonDeliveryFailed, "version": row.Version + 1, "updated_at": now, "finished_at": now, "dead_lettered_at": at, "last_error": class, "lease_token": "", "lease_until": nil}).Error; e != nil {
-				return e
-			}
-			slog.Warn("scheduled message dead-lettered", "scheduled", id, "attempts", row.Attempts, "class", class)
-			row.Status, row.FailureReason, row.Version = scheduleFailed, scheduleReasonDeliveryFailed, row.Version+1
-			return connectAudit(tx, row.CompanyID, row.SenderID, "scheduled:"+row.ID, "scheduled_message_failed", nil, scheduleAudit(row))
-		}
-		retry := now.Add(workerRetryDelay(row.Attempts, 5*time.Second, 10*time.Minute))
-		return tx.Model(&ConnectScheduledMessage{}).Where("id = ? AND lease_token = ?", id, token).Updates(map[string]any{"lease_token": "", "lease_until": retry, "last_error": class}).Error
-	})
-	if e != nil {
-		return e
-	}
-	return failure
-}
-
 func (s *Server) scheduledMessageRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/scheduled-messages", s.createScheduledMessage)
 	s.route("PATCH /api/companies/{cid}/conversations/{id}/scheduled-messages/{sid}", s.editScheduledMessage)
 	s.route("GET /api/companies/{cid}/connect/v2/scheduled-messages", s.listScheduledMessages)
 	s.route("POST /api/companies/{cid}/connect/v2/scheduled-messages/{sid}/cancel", s.cancelScheduledMessage)
 	s.route("POST /api/companies/{cid}/connect/v2/scheduled-messages/{sid}/dismiss", s.dismissScheduledMessage)
-	s.route("POST /api/companies/{cid}/conversations/{id}/forwards", s.forwardMessage)
-	s.route("GET /api/companies/{cid}/conversations/{id}/forwards/preview", s.previewForward)
 }
