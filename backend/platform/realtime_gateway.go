@@ -719,10 +719,11 @@ type gatewayAuthority struct {
 	users       map[string]User
 	memberships map[string]Membership
 	members     map[string]map[string]ConversationMember // room -> user -> active member row
+	bans        map[string]map[string]bool               // room -> user -> public ban (T020)
 }
 
 func loadGatewayAuthority(tx *gorm.DB, company string, refs []subRef) (gatewayAuthority, error) {
-	a := gatewayAuthority{sessions: map[string]SessionRecord{}, users: map[string]User{}, memberships: map[string]Membership{}, members: map[string]map[string]ConversationMember{}}
+	a := gatewayAuthority{sessions: map[string]SessionRecord{}, users: map[string]User{}, memberships: map[string]Membership{}, members: map[string]map[string]ConversationMember{}, bans: map[string]map[string]bool{}}
 	userSet, hashSet, roomSet := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, ref := range refs {
 		userSet[ref.conn.userID], hashSet[ref.conn.sessionHash] = true, true
@@ -766,6 +767,16 @@ func loadGatewayAuthority(tx *gorm.DB, company string, refs []subRef) (gatewayAu
 			}
 			a.members[cm.ConversationID][cm.UserID] = cm
 		}
+		var bans []ConnectRoomBan
+		if e := tx.Where("company_id = ? AND conversation_id IN ? AND user_id IN ?", company, chunk, users).Find(&bans).Error; e != nil {
+			return a, e
+		}
+		for _, b := range bans {
+			if a.bans[b.ConversationID] == nil {
+				a.bans[b.ConversationID] = map[string]bool{}
+			}
+			a.bans[b.ConversationID][b.UserID] = true
+		}
 	}
 	return a, nil
 }
@@ -778,22 +789,17 @@ func (a gatewayAuthority) connValid(c *gatewayConn) bool {
 	return ok && validCurrentSession(session, a.users[c.userID]) && member && m.Active && m.AccessEpoch == c.accessEpoch
 }
 
-// roomAccess mirrors conversationAccess: an active member row, or any active
-// company member for a public room. It returns the room epoch and the start
-// of the readable history.
+// roomAccess mirrors conversationAccess through resolveRoomWindow (T020): an
+// active member row, or any active company member for a public room it is
+// not banned from. It returns the room epoch and the start of the readable
+// history.
 func (a gatewayAuthority) roomAccess(conv Conversation, user string) (bool, int64, int64) {
-	cm, member := a.members[conv.ID][user]
-	if !member && !conv.Public {
-		return false, 0, 0
+	var row *ConversationMember
+	if cm, member := a.members[conv.ID][user]; member {
+		row = &cm
 	}
-	epoch, from := int64(0), int64(1)
-	if member {
-		epoch, from = cm.Epoch, cm.HistoryFromSequence
-	}
-	if conv.Public {
-		from = 1
-	}
-	return true, epoch, from
+	w := resolveRoomWindow(conv, row, a.bans[conv.ID][user])
+	return w.Allowed, w.Epoch, w.From
 }
 
 // readSnapshot runs fn in one read-only snapshot (REPEATABLE READ on

@@ -132,10 +132,11 @@ func (v spaceAccess) view() spaceView {
 
 // visibleRoomSQL is the room visibility rule of conversationAccess and
 // conversationListQuery (public, or an active member) for a conversations row
-// aliased c. Arguments: userID.
-const visibleRoomSQL = `(c.public = ? OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = c.company_id AND cm.conversation_id = c.id AND cm.user_id = ? AND cm.active = ?))`
+// aliased c. Arguments: visibleRoomArgs(userID). T020: a public channel the
+// user is banned from is not visible.
+var visibleRoomSQL = `(` + publicVisibleSQL("c", "?") + ` OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = c.company_id AND cm.conversation_id = c.id AND cm.user_id = ? AND cm.active = ?))`
 
-func visibleRoomArgs(userID string) []any { return []any{true, userID, true} }
+func visibleRoomArgs(userID string) []any { return []any{true, userID, userID, true} }
 
 // loadSpaceAccess reads one space for the actor. A space the actor may not
 // see is reported as missing, exactly like an unknown or foreign ID.
@@ -1120,6 +1121,13 @@ func roomPermissions(a *conversationScope) map[string]bool {
 		"manage":           a.canManage(),
 		"editDetails":      canEditRoomDetails(a),
 		"setPostingPolicy": canSetPostingPolicy(a),
+		// T020 (additive): membership actions.
+		"join":                 joinableRoom(a.Conversation) && !a.Joined && !a.Conversation.Archived,
+		"leave":                a.Joined && a.Conversation.Kind != "dm",
+		"invite":               canInvite(a),
+		"ban":                  canBan(a),
+		"joined":               a.Joined,
+		"setHistoryVisibility": canSetHistoryVisibility(a, historyFromJoin),
 	}
 }
 

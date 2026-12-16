@@ -23,9 +23,17 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 		Description   string `json:"description"`
 		Icon          string `json:"icon"`
 		PostingPolicy string `json:"postingPolicy"`
+		// T020 (T002.01): public channel history; default full.
+		HistoryVisibility string `json:"historyVisibility"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
+	}
+	if input.HistoryVisibility == "" {
+		input.HistoryVisibility = historyFull
+	}
+	if !in(input.HistoryVisibility, historyFull, historyFromJoin) || (input.HistoryVisibility == historyFromJoin && !(input.Public && input.Kind == "channel")) {
+		return invalid("Only public channels can show history from the join point.")
 	}
 	if input.PostingPolicy == "" {
 		input.PostingPolicy = postingOpen
@@ -113,7 +121,7 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 				return e
 			}
 		}
-		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString(), Topic: input.Topic, Description: input.Description, Icon: input.Icon, PostingPolicy: input.PostingPolicy}
+		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString(), Topic: input.Topic, Description: input.Description, Icon: input.Icon, PostingPolicy: input.PostingPolicy, HistoryVisibility: input.HistoryVisibility}
 		if input.SpaceID != "" {
 			// T019.01: a channel is created in a space by its members and
 			// managers only; an invisible space is reported as missing.
@@ -163,7 +171,8 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 type conversationListCursor struct{ Company, User, CreatedAt, ID string }
 
 func conversationListQuery(tx *gorm.DB, companyID, userID string) *gorm.DB {
-	return tx.Model(&Conversation{}).Where("company_id = ? AND (public = ? OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?))", companyID, true, userID, true)
+	// T020: a public channel the user is banned from is not listed.
+	return tx.Model(&Conversation{}).Where("company_id = ? AND ("+publicVisibleSQL("conversations", "?")+" OR EXISTS (SELECT 1 FROM conversation_members cm WHERE cm.company_id = conversations.company_id AND cm.conversation_id = conversations.id AND cm.user_id = ? AND cm.active = ?))", companyID, true, userID, userID, true)
 }
 
 // Both callers have already authorized the conversation and selected its active
@@ -318,9 +327,14 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		CategoryID    *string `json:"categoryId"`
 		Position      *int64  `json:"position"`
 		PostingPolicy *string `json:"postingPolicy"`
+		// T020 (T002.01): public channel history, "full" or "from_join".
+		HistoryVisibility *string `json:"historyVisibility"`
 	}
 	if e := decode(w, r, &in); e != nil {
 		return e
+	}
+	if in.HistoryVisibility != nil && *in.HistoryVisibility != historyFull && *in.HistoryVisibility != historyFromJoin {
+		return invalid("Choose full or from_join history.")
 	}
 	if e := validateRoomDetails(in.Topic, in.Description, in.Icon); e != nil {
 		return e
@@ -336,8 +350,14 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		details := in.Topic != nil || in.Description != nil || in.Icon != nil
 		legacy := in.Title != nil || in.Archived != nil || in.Forwarding != nil
 		placing := in.SpaceID != nil || in.CategoryID != nil || in.Position != nil
-		if !details && !placing && in.PostingPolicy == nil {
+		if !details && !placing && in.PostingPolicy == nil && in.HistoryVisibility == nil {
 			legacy = true // an empty PATCH keeps its old meaning (manager version bump)
+		}
+		if in.HistoryVisibility != nil && *in.HistoryVisibility != c.HistoryVisibility {
+			if e := changeHistoryVisibility(tx, a, *in.HistoryVisibility); e != nil {
+				return e
+			}
+			c.HistoryVisibility = *in.HistoryVisibility
 		}
 		if c.Kind == "dm" && (details || placing || in.PostingPolicy != nil) {
 			return invalid("Direct messages have no channel details or placement.")
@@ -487,41 +507,53 @@ func (s *Server) changeConversationMember(w http.ResponseWriter, r *http.Request
 				return e
 			}
 		}
-		// Removal, or demotion to a role that cannot post, ends the member's
-		// call grants in this commit (T018.03).
-		if old.Active && (!input.Active || input.Role == "viewer") {
-			if e := revokeRoomCallGrantsLocked(tx, a.CompanyID, c.ID, input.UserID); e != nil {
+		action := "connect_room_member_role"
+		switch {
+		case old.Active && !input.Active:
+			// Removal (T020: an unfollow for a public channel, never a ban):
+			// interval closed, read position kept, grants end in this commit.
+			action = "connect_room_member_removed"
+			if _, e := deactivateRoomMember(tx, c, input.UserID); e != nil {
+				return e
+			}
+			if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ?", a.CompanyID, c.ID, input.UserID).Update("role", input.Role).Error; e != nil {
+				return e
+			}
+		case input.Active && !old.Active:
+			// Adding or re-adding: the history floor follows T002.01
+			// (joinHistoryFloor). A banned person is not re-added.
+			action = "connect_room_member_added"
+			if c.Public {
+				banned, e := roomBanned(tx, a.CompanyID, c.ID, input.UserID)
+				if e != nil {
+					return e
+				}
+				if banned {
+					return invalid("Lift the ban before adding this person.")
+				}
+			}
+			if _, e := activateRoomMember(tx, c, input.UserID, input.Role); e != nil {
+				return e
+			}
+		case old.Active:
+			// Demotion to a role that cannot post ends call grants (T018.03).
+			if input.Role == "viewer" {
+				if e := revokeRoomCallGrantsLocked(tx, a.CompanyID, c.ID, input.UserID); e != nil {
+					return e
+				}
+			}
+			if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ?", a.CompanyID, c.ID, input.UserID).Update("role", input.Role).Error; e != nil {
+				return e
+			}
+		default:
+			if _, e := deactivateRoomMember(tx, c, input.UserID); e != nil {
 				return e
 			}
 		}
-		if old.Active && !input.Active {
-			through := c.NextSequence
-			if e := tx.Model(&ConversationInterval{}).Where("company_id = ? AND conversation_id = ? AND user_id = ? AND through_sequence IS NULL", a.CompanyID, c.ID, input.UserID).Updates(map[string]any{"through_sequence": through, "left_at": nowString()}).Error; e != nil {
-				return e
-			}
-		}
-		joining := input.Active && !old.Active
-		if joining {
-			old.HistoryFromSequence = c.NextSequence + 1
-			old.Epoch++
-		}
-		old.CompanyID = a.CompanyID
-		old.ConversationID = c.ID
-		old.UserID = input.UserID
-		old.Role = input.Role
-		old.Active = input.Active
-		if e := tx.Save(&old).Error; e != nil {
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "room:"+c.ID, action, map[string]any{"userId": input.UserID, "member": old.Active, "role": old.Role}, map[string]any{"userId": input.UserID, "member": input.Active, "role": input.Role}); e != nil {
 			return e
 		}
-		if joining {
-			if e := tx.Create(&ConversationInterval{ID: newID("join"), CompanyID: a.CompanyID, ConversationID: c.ID, UserID: input.UserID, FromSequence: old.HistoryFromSequence, JoinedAt: nowString()}).Error; e != nil {
-				return e
-			}
-		}
-		if e := tx.Model(&Conversation{}).Where("id = ? AND company_id = ?", c.ID, a.CompanyID).Update("version", c.Version+1).Error; e != nil {
-			return e
-		}
-		return appendCommunicationEvent(tx, a, "membership_changed", "", 0)
+		return finishMembershipChange(tx, a, c)
 	})
 	if e != nil {
 		return e
@@ -561,6 +593,7 @@ func (s *Server) communicationRoutes() {
 	s.route("PATCH /api/companies/{cid}/conversations/{id}", s.patchConversation)
 	s.route("POST /api/companies/{cid}/conversations/{id}/members", s.changeConversationMember)
 	s.spaceRoutes()
+	s.membershipRoutes()
 }
 
 func (s *Server) messageRoutes() {
