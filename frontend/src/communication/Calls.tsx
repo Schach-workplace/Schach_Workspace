@@ -14,7 +14,7 @@ import {
   type BrowserCapabilities,
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
-import { canOfferHandoff } from '../../../shared/communication/callReconnect';
+import { canOfferHandoff, type CallMovedSource } from '../../../shared/communication/callReconnect';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
@@ -90,6 +90,7 @@ export default function Calls({
   onRecheck,
   capabilities,
   prejoin,
+  moved,
 }: {
   conversation: string;
   name?: string;
@@ -100,6 +101,8 @@ export default function Calls({
   capabilities?: BrowserCapabilities;
   /** T029.02 prejoin check (injectable for tests). */
   prejoin?: (kind: string) => Promise<PrejoinResult>;
+  /** T033: this user's realtime call_moved frames (absent: none). */
+  moved?: CallMovedSource;
 }) {
   const userId = useSignedInUserId();
   const noticeId = useId();
@@ -245,6 +248,7 @@ export default function Calls({
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={(id, body) => command(`/calls/${id}/participant`, body)}
           renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
+          moved={moved}
         />
       ) : (
         <>

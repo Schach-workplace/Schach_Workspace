@@ -68,6 +68,24 @@ vi.mock("./client", () => ({
   },
 }));
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
+// T033: the realtime call_moved frames, driven by the test.
+const moved = vi.hoisted(() => {
+  const listeners = new Set<(m: { callId: string; deviceId: string; deviceEpoch: number }) => void>();
+  return {
+    listeners,
+    companies: [] as string[],
+    emit(m: { callId: string; deviceId: string; deviceEpoch: number }) {
+      for (const l of [...listeners]) l(m);
+    },
+  };
+});
+vi.mock("./callMoved", () => ({
+  callMovedSource: (company: string) => (listener: (m: { callId: string; deviceId: string; deviceEpoch: number }) => void) => {
+    moved.companies.push(company);
+    moved.listeners.add(listener);
+    return () => moved.listeners.delete(listener);
+  },
+}));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key-" + ++env.uuid }));
 vi.mock("expo-router", () => ({
   router: { push: (v: unknown) => env.pushed.push(v) },
@@ -837,6 +855,7 @@ it("checks the microphone before asking for a join token and joins audio only wi
 // T033: a provider drop renews the grant on the same reservation; the room
 // reconnects with it and the call stays open.
 it("renews the grant on the same reservation after a provider drop (T033)", async () => {
+  vi.useFakeTimers();
   const call = {
     token: "t",
     url: "u",
@@ -850,7 +869,8 @@ it("renews the grant on the same reservation after a provider drop (T033)", asyn
   await render(createElement(ActiveCall));
   await act(async () => env.room.emit("localTrackPublished"));
   await act(async () => env.roomProps.onDisconnected(9)); // SIGNAL_CLOSE
-  await act(async () => {});
+  // The first renewal waits a jitter of at most 500 ms.
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   const renew = env.requests.find((r) => r.path.endsWith("/renew"));
   expect(renew).toEqual({
     path: "/companies/c/calls/call-7/renew",
@@ -880,7 +900,7 @@ it("ends quietly when the call moved to another device (T033)", async () => {
   workspace({ call, company: "c" });
   await render(createElement(ActiveCall));
   await act(async () => env.roomProps.onDisconnected(4)); // PARTICIPANT_REMOVED
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(container.textContent).toContain("This call moved to your other device.");
   expect(env.roomProps.connect).toBe(false);
   expect(env.w.setCall).not.toHaveBeenCalled();
@@ -889,6 +909,32 @@ it("ends quietly when the call moved to another device (T033)", async () => {
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
   expect(env.w.setCall).toHaveBeenCalledWith(null);
   expect(reports().filter((r: any) => r.reservationId === "rsv_8" && r.event === "left")).toEqual([]);
+});
+
+// T033 fix 1: the server tells the person's own sockets that the call moved;
+// the phone ends quietly at once, before any provider removal or renewal.
+it("ends quietly at once on a call_moved frame for another device (T033)", async () => {
+  const call = {
+    token: "t",
+    url: "u",
+    canEnd: true,
+    deviceId: "device",
+    participant: { reservationId: "rsv_9", deviceEpoch: 4 },
+    call: { id: "call-9", kind: "audio", version: 1 },
+  };
+  env.respond = () => ({});
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  expect(moved.companies.at(-1)).toBe("c");
+  await act(async () => moved.emit({ callId: "call-9", deviceId: "device", deviceEpoch: 5 }));
+  await act(async () => moved.emit({ callId: "call-9", deviceId: "web", deviceEpoch: 4 }));
+  await act(async () => moved.emit({ callId: "other", deviceId: "web", deviceEpoch: 5 }));
+  expect(env.roomProps.connect).not.toBe(false);
+  await act(async () => moved.emit({ callId: "call-9", deviceId: "web", deviceEpoch: 5 }));
+  expect(container.textContent).toContain("This call moved to your other device.");
+  expect(env.roomProps.connect).toBe(false);
+  expect(env.requests.some((r) => r.path.endsWith("/renew"))).toBe(false);
+  expect(env.w.setCall).not.toHaveBeenCalled();
 });
 
 // T033.03: the person's call is live on another device: offer to move it to

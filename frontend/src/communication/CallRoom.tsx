@@ -30,8 +30,10 @@ import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import {
   CALL_DISCONNECT_REASON,
   bindNativeCallBridge,
+  callMovedAway,
   callReconnectMessage,
   createCallReconnector,
+  type CallMovedSource,
   type CallReconnectEnd,
   type CallReconnector,
   type CallRenewalBody,
@@ -61,7 +63,7 @@ export interface CallConnection {
   call: CallSummary;
   canEnd?: boolean;
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
   /** T029.01: ICE routes of the join grant (absent from older servers). */
@@ -168,6 +170,7 @@ export default function CallRoom({
   report,
   renew,
   bridge,
+  moved,
 }: {
   connection: CallConnection;
   name: string;
@@ -180,6 +183,8 @@ export default function CallRoom({
   renew?: CallRenew;
   /** T033: platform events (network, audio route); the browser's by default. */
   bridge?: NativeCallBridge;
+  /** T033: this user's realtime call_moved frames (a handoff to another device). */
+  moved?: CallMovedSource;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -249,6 +254,25 @@ export default function CallRoom({
       if (reconnectorRef.current === created) reconnectorRef.current = undefined;
     };
   }, [connection, canRenew, reporter, bridge, platform]);
+  // T033: the call moved to another of the person's devices: end quietly at
+  // once instead of waiting for the provider removal and a renewal answer.
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
+  const hearsMoved = !!moved;
+  useEffect(() => {
+    if (!hearsMoved) return undefined;
+    const own = {
+      callId: connection.call.id,
+      deviceId: connection.deviceId,
+      deviceEpoch: connection.participant?.deviceEpoch,
+    };
+    return movedRef.current!((frame) => {
+      if (!callMovedAway(frame, own) || closing.current) return;
+      const reconnector = reconnectorRef.current;
+      if (reconnector) reconnector.movedAway();
+      else onEndRef.current('handed_off');
+    });
+  }, [connection, hearsMoved]);
   const active = useRef<CallReporter | undefined>(undefined);
   useEffect(() => {
     active.current = reporter;

@@ -321,4 +321,20 @@ export function registerRealtimeCases(it: any, expect: any, implementation: type
     expect(sockets.length).toBe(1);
     expect(timers.pending).toBe(0);
   });
+
+  it("T033: call_moved frames reach their listeners only when well formed", () => {
+    const { connection, hello, socket } = setup();
+    const seen: unknown[] = [];
+    const stop = connection.onCallMoved((moved) => seen.push(moved));
+    hello();
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 3 });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "", deviceEpoch: 3 });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: "x" });
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 0 });
+    socket().receive({ type: "call_moved", deviceId: "web", deviceEpoch: 4 });
+    expect(seen).toEqual([{ callId: "c1", deviceId: "web", deviceEpoch: 3 }]);
+    stop();
+    socket().receive({ type: "call_moved", callId: "c1", deviceId: "web", deviceEpoch: 5 });
+    expect(seen.length).toBe(1);
+  });
 }

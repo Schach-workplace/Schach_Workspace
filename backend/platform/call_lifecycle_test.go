@@ -647,6 +647,11 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	f := newLifecycleFixture(t, "dm")
 	down, _ := os.ReadFile("../migrations/80_call_lifecycle.down.sql")
 	up, _ := os.ReadFile("../migrations/80_call_lifecycle.up.sql")
+	// Later migrations that extend 80's tables go down first and up last,
+	// as a real rollback and re-apply would run them (T033: migration 90).
+	if e := f.s.db.Exec(migration90(t, "down")).Error; e != nil {
+		t.Fatal(e)
+	}
 	if e := f.s.db.Exec(string(down)).Error; e != nil {
 		t.Fatal(e)
 	}
@@ -657,8 +662,9 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	if e := f.s.db.Exec(string(up)).Error; e != nil {
 		t.Fatal(e)
 	}
-	// Later migrations that extend the re-created participant table (T033).
-	restoreParticipantColumnsAfter80(t, f.s)
+	if e := f.s.db.Exec(migration90(t, "up")).Error; e != nil {
+		t.Fatal(e)
+	}
 	call := f.load(t)
 	if call.Phase != "" || callPhase(call) != callPhaseRinging || call.State != "active" {
 		t.Fatalf("legacy row after up: phase %q derived %s state %s", call.Phase, callPhase(call), call.State)

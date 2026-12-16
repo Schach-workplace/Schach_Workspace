@@ -381,3 +381,53 @@ it('leaves when the renewal is refused for good, and on a local disconnect witho
   expect(onClose).toHaveBeenCalled();
   expect(renew).not.toHaveBeenCalled();
 });
+
+// T033 fix 1: the server tells the person's own sockets that the call moved
+// (realtime call_moved); the old device ends quietly at once, without
+// waiting for the provider removal or a renewal answer.
+it('ends quietly at once on a call_moved frame for another device under a newer epoch', async () => {
+  const listeners = new Set<(m: { callId: string; deviceId: string; deviceEpoch: number }) => void>();
+  let unsubscribed = 0;
+  const moved = (listener: (m: { callId: string; deviceId: string; deviceEpoch: number }) => void) => {
+    listeners.add(listener);
+    return () => {
+      unsubscribed++;
+      listeners.delete(listener);
+    };
+  };
+  const emit = (m: { callId: string; deviceId: string; deviceEpoch: number }) => {
+    for (const l of [...listeners]) l(m);
+  };
+  const renew = vi.fn();
+  const report = vi.fn().mockResolvedValue({});
+  const onClose = vi.fn();
+  const { unmount } = render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1', deviceEpoch: 2 } }}
+      name="Alice"
+      userId="carol"
+      onClose={onClose}
+      endCall={vi.fn()}
+      report={report}
+      renew={renew}
+      moved={moved}
+    />,
+  );
+  await screen.findByRole('status');
+  // Other calls, this device itself and older epochs change nothing.
+  act(() => emit({ callId: 'other', deviceId: 'dev-2', deviceEpoch: 3 }));
+  act(() => emit({ callId: 'call', deviceId: 'dev-1', deviceEpoch: 3 }));
+  act(() => emit({ callId: 'call', deviceId: 'dev-2', deviceEpoch: 2 }));
+  expect(roomProps.connect).toBe(true);
+  act(() => emit({ callId: 'call', deviceId: 'dev-2', deviceEpoch: 3 }));
+  expect(screen.getByRole('status').textContent).toBe('This call moved to your other device.');
+  expect(roomProps.connect).toBe(false);
+  expect(renew).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  act(() => roomProps.onDisconnected(4));
+  expect(renew).not.toHaveBeenCalled();
+  unmount();
+  expect(unsubscribed).toBeGreaterThan(0);
+  await act(async () => {});
+  expect(report.mock.calls.filter(([, body]) => body.event === 'left')).toHaveLength(0);
+});

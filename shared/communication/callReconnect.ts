@@ -70,7 +70,7 @@ export function callDisconnectAction(reason?: number): CallDisconnectAction {
 }
 
 export interface CallReconnectPolicy {
-  /** Delay of the second attempt; the first runs at once. */
+  /** Delay of the second attempt. */
   baseMs: number;
   factor: number;
   /** Upper bound of one delay. */
@@ -79,26 +79,33 @@ export interface CallReconnectPolicy {
   jitter: number;
   /** The server's reconnect grace: no attempt starts after it. */
   graceMs: number;
+  /**
+   * The first attempt waits a random 0..firstJitterMs (default 500): when a
+   * provider or network outage drops many devices at once, their renewals
+   * (each locking its call row) spread out instead of arriving together.
+   */
+  firstJitterMs?: number;
 }
 
-/** Bounded backoff: 0, ~0.5, ~1, ~2, ~4, ~8, ~8 … s, inside the 30 s grace. */
+/** Bounded backoff: 0–0.5, ~0.5, ~1, ~2, ~4, ~8, ~8 … s, inside the 30 s grace. */
 export const CALL_RECONNECT_POLICY: CallReconnectPolicy = {
   baseMs: 500,
   factor: 2,
   maxMs: 8000,
   jitter: 0.5,
   graceMs: 30000,
+  firstJitterMs: 500,
 };
 
-/** The wait before attempt `attempt` (0-based): 0, then [cap/2, cap]. */
+/** The wait before attempt `attempt` (0-based): [0, firstJitterMs], then [cap/2, cap]. */
 export function callRenewalDelay(
   attempt: number,
   random: () => number = Math.random,
   policy: CallReconnectPolicy = CALL_RECONNECT_POLICY,
 ): number {
-  if (attempt <= 0) return 0;
-  const cap = Math.min(policy.maxMs, policy.baseMs * policy.factor ** (attempt - 1));
   const r = Math.min(1, Math.max(0, random()));
+  if (attempt <= 0) return Math.round((policy.firstJitterMs ?? 500) * r);
+  const cap = Math.min(policy.maxMs, policy.baseMs * policy.factor ** (attempt - 1));
   return Math.round(cap * (1 - policy.jitter) + cap * policy.jitter * r);
 }
 
@@ -211,6 +218,11 @@ export interface CallReconnector {
   dropped(reason?: number): CallDisconnectAction["action"];
   /** The platform saw a network change: retry at once if waiting. */
   networkChanged(): void;
+  /**
+   * The server said the call moved to another of the person's devices
+   * (realtime call_moved): end quietly as handed_off, whatever the state.
+   */
+  movedAway(): void;
   /** Stops timers; nothing is reported. */
   dispose(): void;
 }
@@ -322,6 +334,10 @@ export function createCallReconnector<G>(options: CallReconnectorOptions<G>): Ca
       schedule();
       return "renew";
     },
+    movedAway() {
+      generation++;
+      finish("handed_off");
+    },
     networkChanged() {
       if (state !== "waiting") return;
       if (timer !== undefined) clearTimer(timer);
@@ -363,6 +379,29 @@ export interface CallRenewalBody {
   cause: CallRenewalCause;
   /** The last packet loss (‰) this device measured before the drop. */
   lossPermille?: number;
+}
+
+/** A realtime call_moved frame (T033), as RealtimeConnection.onCallMoved gives it. */
+export interface CallMoved {
+  callId: string;
+  deviceId: string;
+  deviceEpoch: number;
+}
+
+/** Subscribes to this user's call_moved frames; returns the unsubscribe. */
+export type CallMovedSource = (listener: (moved: CallMoved) => void) => () => void;
+
+/**
+ * True when a realtime call_moved frame takes this device's part of the call
+ * away: it names this call and another device under a newer device epoch.
+ * A frame about this device, or an older one, changes nothing.
+ */
+export function callMovedAway(
+  moved: CallMoved,
+  own: { callId: string; deviceId?: string; deviceEpoch?: number },
+): boolean {
+  if (moved.callId !== own.callId || !own.deviceId || moved.deviceId === own.deviceId) return false;
+  return own.deviceEpoch === undefined || moved.deviceEpoch > own.deviceEpoch;
 }
 
 /** True when a join refusal means the person is in the call elsewhere. */

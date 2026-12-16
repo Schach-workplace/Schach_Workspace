@@ -131,6 +131,7 @@ import { messageLink, type MessageLinkTarget } from '../../../shared/communicati
 import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
+import { callMovedSource } from './callMoved';
 const Calls = lazy(() => import('./Calls'));
 type Panel = 'search' | 'saved' | 'details' | 'work' | 'records' | 'notifications' | null;
 function messageText(message: Message) {
@@ -1068,6 +1069,7 @@ function ConnectView({
                         command={chat.command}
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
+                        moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
                       />
                     </Suspense>
                   </CollapsibleContent>

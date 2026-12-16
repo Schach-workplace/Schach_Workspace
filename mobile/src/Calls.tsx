@@ -22,6 +22,7 @@ import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
 import {
   CALL_DISCONNECT_REASON,
   bindNativeCallBridge,
+  callMovedAway,
   callReconnectMessage,
   canOfferHandoff,
   createCallReconnector,
@@ -29,6 +30,7 @@ import {
   type CallReconnector,
 } from "../../shared/communication/callReconnect";
 import { nativeCallBridge } from "./callBridge";
+import { callMovedSource } from "./callMoved";
 import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
@@ -566,6 +568,18 @@ export function ActiveCall() {
       if (reconnectorRef.current === created) reconnectorRef.current = undefined;
     };
   }, [company, current, reporter]);
+  // T033: the call moved to another of the person's devices (realtime
+  // call_moved): end quietly at once instead of reconnecting.
+  useEffect(() => {
+    if (!current || !company || !current.deviceId) return undefined;
+    const own = { callId: current.call.id, deviceId: current.deviceId, deviceEpoch: current.participant?.deviceEpoch };
+    return callMovedSource(company)((frame) => {
+      if (!callMovedAway(frame, own) || closing.current) return;
+      const reconnector = reconnectorRef.current;
+      if (reconnector) reconnector.movedAway();
+      else onEndRef.current("handed_off");
+    });
+  }, [company, current]);
   const renewed = grant && grant.reservation === current?.participant?.reservationId ? grant : null;
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
   if (!w.call) return null;

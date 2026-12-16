@@ -11,6 +11,7 @@ export function registerCallReconnectCases(
     NOOP_NATIVE_CALL_BRIDGE,
     bindNativeCallBridge,
     callDisconnectAction,
+    callMovedAway,
     callReconnectMessage,
     callRenewalDelay,
     canOfferHandoff,
@@ -91,8 +92,13 @@ export function registerCallReconnectCases(
     expect(callDisconnectAction(R.UNKNOWN_REASON)).toEqual({ action: "renew", cause: "unknown" });
   });
 
-  it("backs off exponentially with bounded jitter: first at once, never above 8 s", () => {
-    expect(callRenewalDelay(0, () => 0.7)).toBe(0);
+  it("backs off exponentially with bounded jitter: first within 0.5 s, never above 8 s", () => {
+    expect(callRenewalDelay(0, () => 0)).toBe(0);
+    expect(callRenewalDelay(0, () => 1)).toBe(500);
+    expect(callRenewalDelay(0, () => 0.7)).toBe(350);
+    expect(callRenewalDelay(0, () => 9)).toBe(500);
+    expect(callRenewalDelay(0, () => 1, { ...CALL_RECONNECT_POLICY, firstJitterMs: 200 })).toBe(200);
+    expect(CALL_RECONNECT_POLICY.firstJitterMs).toBe(500);
     const caps = [500, 1000, 2000, 4000, 8000, 8000, 8000];
     caps.forEach((cap, i) => {
       expect(callRenewalDelay(i + 1, () => 0)).toBe(cap / 2);
@@ -121,7 +127,7 @@ export function registerCallReconnectCases(
     expect(canOfferHandoff("call_ended")).toBe(false);
   });
 
-  it("renews the same reservation at once after a provider drop and rejoins with the new grant", async () => {
+  it("renews the same reservation after a provider drop and rejoins with the new grant", async () => {
     const c = clock();
     const b = recordingBridge();
     const causes: string[] = [];
@@ -140,6 +146,7 @@ export function registerCallReconnectCases(
       onDrop: (cause) => drops.push(cause),
       errorInfo,
       bridge: b.bridge,
+      random: () => 0,
       ...c,
     });
     expect(r.dropped(R.SIGNAL_CLOSE)).toBe("renew");
@@ -173,7 +180,7 @@ export function registerCallReconnectCases(
     });
     r.dropped(R.CONNECTION_TIMEOUT);
     await c.advance(60000);
-    expect(at).toEqual([0, 500, 1500, 3500, 7500, 15500, 23500]);
+    expect(at).toEqual([500, 1000, 2000, 4000, 8000, 16000, 24000]);
     expect(ends).toEqual(["expired"]);
     expect(r.state).toBe("expired");
     expect(b.calls).toEqual(["reconnecting:call_1", "ended:call_1:expired"]);
@@ -230,6 +237,7 @@ export function registerCallReconnectCases(
     const b = recordingBridge();
     const causes: string[] = [];
     let fail = true;
+    const rolls = [0];
     const r = createCallReconnector({
       callId: "call_1",
       renew: async (cause) => {
@@ -241,7 +249,7 @@ export function registerCallReconnectCases(
       onEnd: () => {},
       errorInfo,
       bridge: b.bridge,
-      random: () => 1,
+      random: () => rolls.shift() ?? 1,
       ...c,
     });
     const unbind = bindNativeCallBridge(b.bridge, r);
@@ -301,6 +309,7 @@ export function registerCallReconnectCases(
         onGrant: () => {},
         onEnd: (end) => ends.push(end),
         errorInfo,
+        random: () => 0,
         ...c,
       });
     const a = make();
@@ -316,6 +325,90 @@ export function registerCallReconnectCases(
     await c.advance(60000);
     expect(calls).toBe(1);
     expect(b.state).toBe("closed");
+  });
+
+  it("spreads the first renewal over 0..500 ms so a mass drop does not burst one call row", async () => {
+    const c = clock();
+    const at: number[] = [];
+    const make = (roll: number) =>
+      createCallReconnector({
+        callId: "call_1",
+        renew: async () => {
+          at.push(c.now());
+          return "grant";
+        },
+        onGrant: () => {},
+        onEnd: () => {},
+        errorInfo,
+        random: () => roll,
+        ...c,
+      });
+    const late = make(1);
+    late.dropped(R.SIGNAL_CLOSE);
+    await flush();
+    expect(at).toEqual([]);
+    expect(late.state).toBe("waiting");
+    await c.advance(499);
+    expect(at).toEqual([]);
+    await c.advance(1);
+    expect(at).toEqual([500]);
+    const early = make(0.2);
+    early.dropped(R.SIGNAL_CLOSE);
+    await c.advance(1000);
+    expect(at).toEqual([500, 600]);
+    // A network change during the first wait renews at once.
+    const b = recordingBridge();
+    const moved = make(1);
+    const unbind = bindNativeCallBridge(b.bridge, moved);
+    moved.dropped(R.SIGNAL_CLOSE);
+    await c.advance(100);
+    b.fireNetwork();
+    await flush();
+    expect(at).toEqual([500, 600, 1600]);
+    unbind();
+  });
+
+  it("ends quietly as handed off when told the call moved, whatever it was doing", async () => {
+    const c = clock();
+    const b = recordingBridge();
+    const ends: string[] = [];
+    const grants: string[] = [];
+    let release: (g: string) => void = () => {};
+    const r = createCallReconnector({
+      callId: "call_1",
+      renew: () => new Promise<string>((resolve) => (release = resolve)),
+      onGrant: (g) => grants.push(g),
+      onEnd: (end) => ends.push(end),
+      errorInfo,
+      bridge: b.bridge,
+      random: () => 0,
+      ...c,
+    });
+    r.dropped(R.SIGNAL_CLOSE);
+    await flush();
+    expect(r.state).toBe("renewing");
+    r.movedAway();
+    release("late-grant");
+    await c.advance(30000);
+    expect(ends).toEqual(["handed_off"]);
+    expect(grants).toEqual([]);
+    expect(b.calls).toEqual(["reconnecting:call_1", "handed_off:call_1"]);
+    r.movedAway();
+    expect(ends).toEqual(["handed_off"]);
+    const idle = createCallReconnector({ callId: "call_2", renew: async () => "g", onGrant: () => {}, onEnd: (end) => ends.push(end), errorInfo, ...c });
+    idle.movedAway();
+    expect(ends).toEqual(["handed_off", "handed_off"]);
+    expect(idle.state).toBe("handed_off");
+  });
+
+  it("acts on a call_moved frame only for this call, another device and a newer epoch", () => {
+    const own = { callId: "call_1", deviceId: "phone", deviceEpoch: 3 };
+    expect(callMovedAway({ callId: "call_1", deviceId: "web", deviceEpoch: 4 }, own)).toBe(true);
+    expect(callMovedAway({ callId: "call_1", deviceId: "phone", deviceEpoch: 4 }, own)).toBe(false);
+    expect(callMovedAway({ callId: "call_1", deviceId: "web", deviceEpoch: 3 }, own)).toBe(false);
+    expect(callMovedAway({ callId: "call_2", deviceId: "web", deviceEpoch: 9 }, own)).toBe(false);
+    expect(callMovedAway({ callId: "call_1", deviceId: "web", deviceEpoch: 1 }, { callId: "call_1", deviceId: "phone" })).toBe(true);
+    expect(callMovedAway({ callId: "call_1", deviceId: "web", deviceEpoch: 1 }, { callId: "call_1" })).toBe(false);
   });
 
   it("passes audio route changes on without reconnecting; the no-op bridge is inert", () => {

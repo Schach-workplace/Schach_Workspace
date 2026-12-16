@@ -468,14 +468,12 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	if !found {
 		p = CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: call.ConversationID, CreatedAt: now}
 	}
-	p.State, p.Reason = participantAccepted, ""
+	reason := ""
 	if takeover {
-		p.Reason = "takeover"
+		reason = "takeover"
 	}
-	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
-	p.DeviceEpoch++ // T033: a new reservation fences every older grant.
-	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
-	p.UpdatedAt = now
+	// T033: the one way a reservation is created (also by a handoff).
+	assignCallReservation(&p, device, a.Epoch, reason, now)
 	if found {
 		p.Version++
 		if e := tx.Save(&p).Error; e != nil {
@@ -558,7 +556,11 @@ func releaseParticipantForGrant(tx *gorm.DB, grant CommunicationCallGrant, reaso
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// T033: only the grant of the current reservation releases it. A grant of
+	// an older device epoch (the device left and answered again, renewed or
+	// handed off) is denied by the epoch alone and must not end the fresh
+	// reservation.
+	if !callGrantCurrent(p, grant) {
 		return nil
 	}
 	_, e := moveParticipant(tx, &p, participantLeft, "", reason, "server", now)

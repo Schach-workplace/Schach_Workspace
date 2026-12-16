@@ -7,6 +7,7 @@ import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
+import { callMovedSource } from './callMoved';
 import type { CallConnection, CallReport, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
@@ -265,6 +266,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             userId={userId}
             onClose={() => setConnection(undefined)}
             report={reportCall}
+            moved={callMovedSource(company, userId)}
             renew={(id, body) =>
               communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(id)}/renew`, {
                 method: 'POST',

@@ -264,7 +264,7 @@ export interface CallConnection {
     endReason?: string;
   };
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
   /** T029.01: ICE routes of the join grant (absent from older servers). */
