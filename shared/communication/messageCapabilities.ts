@@ -18,6 +18,22 @@ export interface MessageCapabilities {
   scheduledSend?: boolean;
   /** T027: the server accepts forwards (absent on older servers). */
   forwarding?: boolean;
+  /**
+   * T056: the server's Connect 2.0 release cohort decision for this tenant
+   * (absent on older servers). Information only: the server enforces the
+   * gate, so a client never hides or shows a surface on this alone.
+   */
+  release?: { cohort: string; enabled: boolean; enforced: boolean };
+}
+
+/** Reads the release decision; anything malformed is treated as not sent. */
+function parseRelease(raw: unknown): MessageCapabilities["release"] {
+  const release = (raw as { release?: unknown } | null)?.release as
+    | { cohort?: unknown; enabled?: unknown; enforced?: unknown }
+    | null
+    | undefined;
+  if (!release || typeof release.cohort !== "string" || typeof release.enabled !== "boolean") return undefined;
+  return { cohort: release.cohort, enabled: release.enabled, enforced: release.enforced === true };
 }
 
 export function capabilitiesPath(company: string): string {
@@ -28,6 +44,7 @@ export function capabilitiesPath(company: string): string {
 export function parseMessageCapabilities(raw: unknown): MessageCapabilities {
   const formats = (raw as { messageFormats?: unknown } | null)?.messageFormats;
   const storage = (raw as { offlineStorage?: unknown } | null)?.offlineStorage;
+  const release = parseRelease(raw);
   return {
     messageFormats: Array.isArray(formats)
       ? formats.filter((f): f is string => typeof f === "string" && MESSAGE_FORMATS.includes(f) && f !== "")
@@ -35,6 +52,7 @@ export function parseMessageCapabilities(raw: unknown): MessageCapabilities {
     ...(storage === "device" || storage === "memory" ? { offlineStorage: storage } : {}),
     ...((raw as { scheduledSend?: unknown } | null)?.scheduledSend === true ? { scheduledSend: true } : {}),
     ...((raw as { forwarding?: unknown } | null)?.forwarding === true ? { forwarding: true } : {}),
+    ...(release ? { release } : {}),
   };
 }
 
