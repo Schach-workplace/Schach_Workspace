@@ -1,0 +1,153 @@
+# T040 evidence: meeting chat, hand raise, reactions and polls
+
+Scope: T040.01 (occurrence-scoped chat with retention policy), T040.02 (hand queue and lowering), T040.03 (emoji reactions with a rate limit), T040.04 (polls with a fixed audience and post-meeting access). Also QA-040-01, QA-040-02, the automated part of E020 step 4, and F218-F220. Base: `5e5895a` (the T037 head, branch `c2/t037`, which already contains T036). Branch: `c2/t040`. Migration **93**. Acceptance criterion: "host sees correct state and allowed retention".
+
+All results come from automated tests on one developer machine:
+- Docker `golang:1.26` with SQLite in memory, and a disposable PostgreSQL 18 container;
+- web tests under happy-dom;
+- mobile tests under vitest.
+
+No real meeting with 25 people was held, no physical device was used, and no multi-replica deployment was exercised. Those items are listed at the end as **Pending lab**, and none is marked as passed.
+
+## Design
+
+Meeting chat, hands and polls are stored per **occurrence** in four new tables (migration 93). They are not stored in `communication_messages` or the T022 thread tables. There are two reasons:
+
+1. A guest is not a user. It has no `users` row and no room membership, so it cannot author a room message or be a `CommunicationRecipient`.
+2. T022 (threads) is not on the base.
+
+A meeting chat line therefore never appears in the room timeline, in room search, in exports or in member notifications. A guest's text can reach members only through this occurrence's meeting view.
+
+| Table | Content |
+| --- | --- |
+| `connect_meeting_chat_messages` | One line: `occurrence_id`, author kind (`member`/`guest`), author id and display name, `client_message_id` plus request hash (idempotent retry), body (at most 2000 characters), per-occurrence `seq` (unique), `room_sequence` (the room's last message sequence when the line was posted), `content_purged`. |
+| `connect_meeting_hands` | One row per participant and occurrence: `raised`, `raised_at` (server time), `lowered_at`, `lowered_by`. |
+| `connect_meeting_polls` | Question, options (2-10, validated by the extracted `validatePollOptions`, the same rule as room polls), state `open`/`closed`, `retry_key`, `content_purged`. |
+| `connect_meeting_poll_voters` | The fixed audience: one row per participant, copied when the poll opens; `choice` is -1 until the participant votes. |
+
+**Reactions are never stored.** They live in a bounded in-memory ring per occurrence for 10 seconds, and are sent as realtime frames and in the live view's `reactions` (with a cursor).
+
+**Realtime.** A new v2 frame type `meeting_live` (`events.ts` and `realtimeV2FrameTypes` kept in sync) carries `{conversationId, occurrenceId, event}`, where event is chat, hands, polls or reaction.
+- A chat, hands or polls frame carries **no content**: it is a "re-read the view" hint.
+- A reaction frame carries the emoji and display name.
+- Delivery follows the typing pattern: only to sockets subscribed to the room. The member epoch and the company access epoch are re-checked per frame. Frames cross replicas through the existing ephemeral broker (`k = "m"`).
+- Guests have no realtime socket and poll `GET /api/meeting-guest/live` every 2 seconds while live. The mobile sheet polls too (see Concerns).
+
+**Retention.** `meetingChatRetention(conversation)` is the single function. Today it returns the room's message retention, which is the company-wide `COMMUNICATION_MESSAGE_RETENTION_DAYS`. Rooms have no per-room retention yet. The worker job `meeting chat retention` (every minute, under a budget) does the following past the cutoff:
+- it blanks chat bodies (`content_purged`);
+- it blanks poll questions and options, closes the polls and resets every voter's choice.
+
+The live view reports `retentionDays`, and the UI shows "Ended · chat kept N days".
+
+## Access model
+
+Two seams stand in for tasks built in parallel. Each is a single function, to be rewired at merge.
+
+| Seam | Today | Rewire at |
+| --- | --- | --- |
+| `meetingMemberAdmitted` ("admitted to this occurrence") | A room member with full (not preview) access who may join the room's calls (`roomCall`). This is exactly who may join the occurrence's call. | T038 lobby/admission |
+| `meetingIsHost` ("host or co-host") | The organizer, with the T037 organizer authority (active room member, active company member, not suspended). | T039 host roles |
+| `meetingPollAudience` (the fixed audience) | Active non-viewer room members plus guests in state `admitted` when the poll opens. | T038 (actual attendees) |
+
+"Live" means from the join lead (start - 15 min) until the end + 15 min grace, and the occurrence must not be cancelled.
+
+| Who | During the meeting (live) | After the meeting |
+| --- | --- | --- |
+| Admitted member | Reads all of the occurrence's chat. Posts, raises and lowers own hand, reacts, votes. | Reads chat lines inside their room history window (`room_sequence >= HistoryFromSequence`, so a `from_join` member who joined after the meeting does not read it). Reads polls only if in the poll's fixed audience. Read-only. |
+| Host/co-host | Everything above, plus lowering anyone's hand or all hands, and opening and closing polls. | As a member. |
+| Admitted guest | Everything an admitted member can do except host actions. Sees only display names: no member user ids and no other participants' keys. | Nothing: once `guestDenial` applies (end + 15 min grace), every guest route answers 401. |
+| Guest waiting, removed or left | 403 `guest_not_admitted` on every live route; reads nothing. | Nothing. |
+| Room member without call permission, or preview-only | Reads only within their history window; any write gets 403 `meeting_not_admitted`. Preview-only gets 404. | As left. |
+| Removed room member, or outsider | 404 (uniform). | 404. |
+| Guest credential on a member route | 401 `guest_not_allowed` (T037 route guard; the new member routes are covered by the route sweep). | Same. |
+
+Writes outside the live window get 409 `meeting_not_live` (or the cancelled error). Every write runs inside the room transaction, holding the room row lock, or for guests inside the T037 guest write boundary. That boundary re-checks the organizer's membership, the room row and the guest row.
+
+### Hand queue (T040.02)
+
+- The queue is ordered by **server** `raised_at`, then by participant key.
+- Raising is idempotent: raising again keeps the original position and writes no second audit.
+- A participant lowers their own hand. A host lowers another participant's hand (`participantKey`) or all hands (`all: true`). Anyone else gets 403 `meeting_host_only`.
+- Lowering a hand that is not raised is a no-op without an audit.
+- Audits (prefix `connect:` subject):
+  - `connect_meeting_hand_raised`;
+  - `connect_meeting_hand_lowered` per hand, with `lowered_by`;
+  - one `connect_meeting_hands_lowered_all`.
+
+### Reactions (T040.03)
+
+- The emoji allowlist is 👍 👏 ❤️ 😂 😮 🎉. The Go list and the shared TS list are checked by `TestMeetingReactionsMatchSharedRegistry`. Any other emoji gets 400.
+- The server limit is a sliding window of **10 per 10 seconds per participant per occurrence**. Beyond it the server answers **429 `reaction_rate_limited`**. The window is in memory per replica (see Concerns).
+- Clients throttle as well, with `ReactionThrottle` (shared).
+- Nothing is written to the database and nothing is audited; the test checks that row counts and audits do not change.
+
+### Polls (T040.04)
+
+- Only a host opens or closes a poll. There are at most 20 polls per occurrence and an audience of at most 1000.
+- The audience is copied into `connect_meeting_poll_voters` when the poll opens, and it is fixed: anyone outside the copied audience gets 404 for that poll (tested with a guest admitted after the poll opened).
+- A vote may change while the poll is open. A closed poll answers 409 `poll_closed`.
+- The `connect_meeting_poll_voted` audit records who voted, **never the choice**.
+- After the meeting, only audience members who are room members still read the poll, read-only. Guests read nothing after the grace.
+
+## Revocation matrix
+
+New columns, recorded at the end of the existing tables:
+
+- **`meeting_live`** (member matrix). The occurrence is made live; the host opens a poll; then the actor posts chat, raises a hand, sends a reaction, votes, and reads back their own line. All five must agree, and the column must equal `call_join` in every row (for the member and admin roles, across every existing transition: logout, suspension, company departure, room removal, blocks and the rest).
+- **`guest_live`** (guest matrix). Chat, hand, reaction and read. The column is allowed for `none`, `link_expired`, `cap_reached`, `call_ended` and `members_left_call`, because the meeting is still live and the guest is still admitted. It is denied for revoked link, cancellation, occurrence ended (+ grace), host removed, departed or suspended, and guest removed or left.
+- The member-route probe in the guest matrix also hits the new occurrence `/live` route with a guest credential.
+
+The `meeting_live` column was **allowed in 19 of 52 rows** and **equalled `call_join` in all 52**, on both SQLite and PostgreSQL. Allowed rows include `none`, `room_epoch`, `access_epoch`, `channel`, `invite_rejoin`, `public_rejoin`, `from_join_rejoin` and `dm_none`. Denied rows include `logout`, `account_suspension`, `company_departure`, `removal`, `leave`, `public_ban`, `archive` and `announcement`.
+
+| guest / transition | guest_session | guest_call_token | guest_rtc | guest_redeem | **guest_live** |
+| --- | --- | --- | --- | --- | --- |
+| none | allow | allow | allow | allow | **allow** |
+| link_revoked | deny | deny | deny | deny | **deny** |
+| link_expired | allow | allow | allow | deny | **allow** |
+| cap_reached | allow | allow | allow | deny | **allow** |
+| meeting_cancelled / occurrence_cancelled | deny | deny | deny | deny | **deny** |
+| occurrence_ended (+15 min) | deny | deny | deny | deny | **deny** |
+| host_removed_from_room / host_company_departure / host_suspended | deny | deny | deny | deny | **deny** |
+| guest_removed / guest_left | deny | deny | deny | allow | **deny** |
+| call_ended / members_left_call | allow | deny | deny | allow | **allow** |
+
+The `member_routes` column is deny in every row, including the new `/live` route.
+
+## QA mapping
+
+| Case | Test |
+| --- | --- |
+| QA-040-01: a guest raises a hand, votes and chats; the host sees correct state and the allowed retention | `TestMeetingChatScopedToOccurrence`, `TestMeetingHandQueue`, `TestMeetingPollFixedAudience` and `TestMeetingChatRetention` (the host view reports `retentionDays`; the job purges past the cutoff and keeps lines inside it); web `MeetingLivePanel.test.tsx` and mobile `MeetingLiveSheet.test.tsx` (host controls, queue order, "Ended · chat kept N days") |
+| QA-040-02: a removed attendee reconnects or replays the chat and gets nothing new and no history beyond policy | `TestMeetingChatLeftOrRemovedGuestReadsNothing` (left and removed guests), `TestMeetingChatGuestLosesAccess` (grace), `TestMeetingChatPostMeetingHistoryPolicy` (removed member 404; a `from_join` rejoiner does not read earlier lines), `TestMeetingLiveRealtimeFrames` (no frame to a non-member; frames carry no content), and the matrix columns above |
+| E020 step 4 (automated part): an attendee raises a hand and votes | `TestMeetingHandQueue`, `TestMeetingPollFixedAudience` and the matrix `meeting_live` probe |
+| F218 / F219 / F220 | hand queue / dedicated meeting chat / ephemeral reactions (`TestMeetingReactionsAreEphemeralAndRateLimited`: 10 accepted, the 11th gets 429, no rows, no audits; `TestMeetingReactionsMatchSharedRegistry`) |
+
+## Test results
+
+| Command | Result |
+| --- | --- |
+| `go vet ./...` | clean |
+| `go test -short -count=1 ./...` (SQLite) | all packages ok except the known, unrelated `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
+| `go test -run '^TestRevocationMatrix$'` without `-short`, SQLite | PASS (316 s) |
+| the same on PostgreSQL 18 | PASS (1277 s) |
+| New T040 tests plus `TestRevocationMatrixGuest` and the `MeetingGuest*` tests on PostgreSQL 18 | all T040 tests PASS, including `TestMigration93MirrorsAndCoversModels` (down/up/down/up on PG). One failure, pre-existing in T037 (see the notes below) |
+| Web `npx tsc --noEmit -p .` and `npx vitest run --maxWorkers=2` | clean; 153 files and 988 tests passed |
+| Mobile `npx tsc --noEmit` and `npx vitest run --maxWorkers=2` | clean; 131 files and 1060 tests passed |
+
+The PostgreSQL failure, which is not caused by T040, is `TestMeetingGuestCallStatesComeFromTheSeam` (T037 fix 1). The test sets a call's state to `connecting` and ignores the error from that update. On PostgreSQL the `communication_calls_state_check` constraint (`active`, `ended`, `missed`) rejects the update, so the call stays `active` and the "state outside the seam" assertion fails. On SQLite the test passes. T040 does not touch call states or `authorizeMeetingGuestGrant`. This belongs to the T037 fix round.
+
+## Pending lab
+
+- E020: a real 25-participant conference on devices (raised hands and votes from a phone and a browser over LiveKit), and checking that the host's view stays correct under load.
+- A multi-replica deployment with Redis: reactions crossing replicas through the ephemeral broker, and the rate limit, which is per replica.
+- Mobile realtime: the mobile sheet polls every 2 seconds and has not been measured on a device or network.
+- Accessibility review of the panel with a screen reader.
+
+## Concerns and merge notes
+
+- **Dedicated table, not the message pipeline.** Meeting chat does not use `postMessage`, T021 composer features, T022 threads, receipts, search or notifications. If product wants meeting chat inside an occurrence thread (T022), the controller must map these rows at merge. The table is keyed by occurrence, so this is mechanical.
+- **Post-meeting history window.** It is derived from `room_sequence`. In a room with no messages at all, a `from_join` member who joins later sees the meeting chat. Otherwise the rule fails closed.
+- **Poll audience** is every non-viewer room member plus admitted guests, not the people actually in the call, until T038 provides attendance.
+- **Reaction rate limit and ring are per replica.** With N replicas a person could send up to 10·N per 10 s if load balancing spreads their requests. A Redis counter would close this.
+- **Mobile** polls; it does not use realtime.
+- No client scope store was added. The panel state is component-local, so `scopeStores.ts` and `scopeReset.cases.ts` are unchanged. No `online.go` entry is needed, because all indexes are created together with their new, empty tables.
