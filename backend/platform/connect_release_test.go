@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -352,6 +353,37 @@ func TestReleaseExpansionLadderAndGuards(t *testing.T) {
 	want := "connect:release_tenant_changed,connect:release_percentage_changed,connect:release_expansion_freeze,connect:release_expansion_freeze,connect:release_percentage_changed,connect:release_kill_switch,connect:release_percentage_changed,connect:release_kill_switch,connect:release_tenant_changed"
 	if strings.Join(actions, ",") != want {
 		t.Fatalf("audit trail:\n%s\nwant\n%s", strings.Join(actions, ","), want)
+	}
+}
+
+// The very first writes have no row to lock: a kill switch racing the first
+// allow-list entry must not be overwritten by it.
+func TestReleaseFirstWritesDoNotLoseTheKillSwitch(t *testing.T) {
+	f := newReleaseFix(t)
+	for round := 0; round < 10; round++ {
+		for _, table := range []string{"connect_release_tenants", "connect_release_audits", "connect_release_cohorts"} {
+			if e := f.s.db.Exec("DELETE FROM " + table).Error; e != nil {
+				t.Fatal(e)
+			}
+		}
+		var wg sync.WaitGroup
+		var killed, allowed int
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			killed, _, _ = req(t, f.s, "POST", releaseRoot+"/kill-switch", map[string]any{"engaged": true, "reason": "INC race"}, f.opC)
+		}()
+		go func() {
+			defer wg.Done()
+			allowed, _, _ = req(t, f.s, "PUT", releaseRoot+"/tenants/"+f.cid, map[string]any{"expectedVersion": 0, "mode": "allow", "reviewRef": "REL race"}, f.opC)
+		}()
+		wg.Wait()
+		if killed != 200 || (allowed != 200 && allowed != 409) {
+			t.Fatalf("round %d: kill %d allow %d", round, killed, allowed)
+		}
+		if f.state(t)["killed"] != true {
+			t.Fatalf("round %d: the kill switch was lost (allow %d)", round, allowed)
+		}
 	}
 }
 

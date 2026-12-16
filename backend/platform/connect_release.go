@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // T056: the Connect 2.0 release cohort (migration 97).
@@ -331,6 +332,17 @@ func lockReleaseCohort(tx *gorm.DB) (ConnectReleaseCohort, error) {
 	return row, e
 }
 
+// ensureReleaseCohort locks the cohort row for an operator change, creating
+// the empty configuration first: without a row there is nothing to lock, and
+// two first writes could overwrite each other (losing a kill switch).
+func ensureReleaseCohort(tx *gorm.DB) (ConnectReleaseCohort, error) {
+	empty := ConnectReleaseCohort{Cohort: releaseCohortConnect2, UpdatedAt: time.Now().UTC()}
+	if e := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&empty).Error; e != nil {
+		return empty, e
+	}
+	return lockReleaseCohort(tx)
+}
+
 func saveReleaseCohort(tx *gorm.DB, row *ConnectReleaseCohort, actor string) error {
 	row.Version++
 	row.UpdatedBy, row.UpdatedAt = actor, time.Now().UTC()
@@ -392,7 +404,7 @@ func (s *Server) releaseState(w http.ResponseWriter, r *http.Request) error {
 			auditRows = append(auditRows, map[string]any{"id": a.ID, "actor": a.Actor, "action": a.Action, "detail": json.RawMessage(a.Detail), "createdAt": a.CreatedAt})
 		}
 		out = releaseCohortJSON(row)
-		out["cohort"], out["configured"], out["enforced"] = releaseCohortConnect2, row.Cohort != "", s.opts.Release.Enforce
+		out["cohort"], out["configured"], out["enforced"] = releaseCohortConnect2, row.Version > 0, s.opts.Release.Enforce
 		out["lastExpandedAt"], out["updatedBy"], out["updatedAt"] = row.LastExpandedAt, row.UpdatedBy, row.UpdatedAt
 		out["ladder"], out["minSoakSeconds"] = releaseLadder, int64(s.opts.Release.minSoak().Seconds())
 		out["tenants"], out["audit"] = tenantRows, auditRows
@@ -434,7 +446,7 @@ func (s *Server) releaseSetPercentage(w http.ResponseWriter, r *http.Request) er
 			return invalid("percentage must be one of 0, 5, 25 or 100.")
 		}
 		var e error
-		if row, e = lockReleaseCohort(tx); e != nil {
+		if row, e = ensureReleaseCohort(tx); e != nil {
 			return e
 		}
 		if row.Version != input.ExpectedVersion {
@@ -513,7 +525,7 @@ func (s *Server) releaseSetTenant(w http.ResponseWriter, r *http.Request) error 
 			return missing()
 		}
 		var e error
-		if row, e = lockReleaseCohort(tx); e != nil {
+		if row, e = ensureReleaseCohort(tx); e != nil {
 			return e
 		}
 		if row.Version != input.ExpectedVersion {
@@ -585,7 +597,7 @@ func (s *Server) releaseKillSwitch(w http.ResponseWriter, r *http.Request) error
 			return invalid("Give the incident or decision reference in reason.")
 		}
 		var e error
-		if row, e = lockReleaseCohort(tx); e != nil {
+		if row, e = ensureReleaseCohort(tx); e != nil {
 			return e
 		}
 		if row.Killed == input.Engaged {
@@ -638,7 +650,7 @@ func (s *Server) releaseFreeze(w http.ResponseWriter, r *http.Request) error {
 			return invalid("Give the review or incident reference in reason.")
 		}
 		var e error
-		if row, e = lockReleaseCohort(tx); e != nil {
+		if row, e = ensureReleaseCohort(tx); e != nil {
 			return e
 		}
 		if row.ExpansionFrozen == input.Frozen {
