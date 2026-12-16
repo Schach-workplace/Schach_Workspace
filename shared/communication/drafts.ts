@@ -11,6 +11,8 @@ export interface SendInput {
   replyToId: string;
   mentionIds?: string[];
   mentionAll?: boolean;
+  /** T021: sent only when the server advertised the format. */
+  format?: string;
 }
 export interface Draft {
   body: string;

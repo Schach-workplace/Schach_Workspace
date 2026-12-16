@@ -1,4 +1,5 @@
 import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
+import { capabilitiesPath } from "../../shared/communication/messageCapabilities";
 import * as SecureStore from "expo-secure-store";
 import { authorizedSource } from "../../shared/communication/history";
 import { configuredServer, expoGoServerPinned } from "./serverConfig";
@@ -187,6 +188,13 @@ export class NativeClient {
     )
       throw Error("Choose a receipt path.");
     return this.send<T>(path, method, body, true);
+  }
+  /**
+   * T021 capability negotiation: an older server answers 404, which means
+   * "no rich formats" and is not treated as a change of company access.
+   */
+  async requestCapabilities<T>(company: string): Promise<T> {
+    return this.send<T>(capabilitiesPath(company), "GET", undefined, true);
   }
   async requestStatementCsv(company: string, importId: string) {
     const path = `/companies/${encodeURIComponent(company)}/finance/statement-imports/${encodeURIComponent(importId)}/export`;

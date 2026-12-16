@@ -64,7 +64,9 @@ import {
   AtSign,
   BellRing,
   ClipboardCheck,
+  Copy,
   Hash,
+  Link2,
   Info,
   Phone,
   ListChecks,
@@ -96,6 +98,15 @@ import MessageInteractions from './MessageInteractions';
 import ConversationExport from './ConversationExport';
 import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
+import RichText from './RichText';
+import MessageEditDialog from './MessageEditDialog';
+import { useMessageFormat } from './messageFormat';
+import {
+  messageMentionTargets,
+  messagePlainText,
+  messagePreview,
+} from '../../../shared/communication/richText';
+import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
@@ -513,6 +524,45 @@ function ConnectView({
   const label = (c: Conversation) =>
     conversationDisplayName(c, data.people, c.id === chat.selected ? selectedPeerId : undefined);
   const names = conversationParticipantNames(conversation, data.people, chat.members);
+  // T021: rich text is sent only after the server advertised the format.
+  const messageFormat = useMessageFormat(workspace.companyId, data.me.id, workspace.mode === 'api');
+  const [announcement, setAnnouncement] = useState('');
+  const preview = (m: Message, max = 100) => messagePreview(m.body, { format: m.format }, max);
+  function openMessageLink(link: Partial<MessageLinkTarget> & { conversationId: string; messageId: string }) {
+    if (link.companyId && link.companyId !== workspace.companyId) {
+      setError('This message link belongs to another workspace. Switch to it to open the message.');
+      return;
+    }
+    if (link.conversationId !== chat.selected) chat.select(link.conversationId);
+    onTarget({ conversationId: link.conversationId, messageId: link.messageId });
+  }
+  async function copy(text: string, done: string) {
+    try {
+      if (!navigator.clipboard) throw Error('unavailable');
+      await navigator.clipboard.writeText(text);
+      if (alive.current) setAnnouncement(done);
+    } catch {
+      if (alive.current) setError('Copying is not available in this browser. Select the text to copy it.');
+    }
+  }
+  function copyMessageText(m: Message) {
+    const text = messagePlainText(messageText(m), { format: m.format, mentions: messageMentionTargets(m, names) });
+    void copy(text, 'Message text copied.');
+  }
+  function copyMessageLink(m: Message) {
+    const link = messageLink(window.location.origin, {
+      companyId: workspace.companyId,
+      conversationId: chat.selected,
+      messageId: m.id,
+    });
+    if (!link) setError('A link to this message could not be created.');
+    else void copy(link, 'Message link copied. Only people who can see this conversation can open it.');
+  }
+  function editLastOwnMessage() {
+    if (disabled) return;
+    const last = [...chat.messages].reverse().find((m) => m.senderId === data.me.id && !m.removed);
+    if (last) setEdit(last);
+  }
   const ownReceipt = receiptLabel(
     messageReceipt(receipts, lastOwnSequence),
     conversation?.kind,
@@ -854,7 +904,7 @@ function ConnectView({
                     .filter((m) => !m.removed)
                     .flatMap((m) => [
                       {
-                        label: 'Message: ' + m.body.slice(0, 100),
+                        label: 'Message: ' + preview(m),
                         source: {
                           kind: 'message' as const,
                           id: m.id,
@@ -984,9 +1034,18 @@ function ConnectView({
                                 ↳ In a thread
                               </Button>
                             )}
-                            {messageText(m) && (
-                              <p className="connect-message-body">{messageText(m)}</p>
-                            )}
+                            {messageText(m) &&
+                              (m.removed ? (
+                                <p className="connect-message-body">{messageText(m)}</p>
+                              ) : (
+                                <RichText
+                                  className="connect-message-body connect-rich"
+                                  body={messageText(m)}
+                                  format={m.format}
+                                  mentions={messageMentionTargets(m, names)}
+                                  onMessageLink={openMessageLink}
+                                />
+                              ))}
                             {attachments(m)}
                             {own && !m.removed && m.sequence === lastOwnSequence && ownReceipt && (
                               <p className="connect-receipt" aria-live="polite">
@@ -1052,7 +1111,7 @@ function ConnectView({
                         onClick={() => onTarget({ conversationId: chat.selected, messageId: m.id })}
                       >
                         {m.mentionAll ? '@all · ' : ''}
-                        {m.body.slice(0, 80)}
+                        {preview(m, 80)}
                       </Button>
                     ))}
                   {chat.hasMore && (
@@ -1079,6 +1138,8 @@ function ConnectView({
                     names={names}
                     canMentionAll={['owner', 'moderator'].includes(me?.role ?? '')}
                     disabled={disabled}
+                    format={messageFormat}
+                    onEditLast={editLastOwnMessage}
                     reply={reply}
                     onAttach={() => {
                       setAttachmentTransfer(null);
@@ -1091,6 +1152,9 @@ function ConnectView({
                   />
                 </>
               )}
+              <p role="status" className="sr-only">
+                {announcement}
+              </p>
             </footer>
           </>
         ) : (
@@ -1341,7 +1405,16 @@ function ConnectView({
           onClose={() => setThread(null)}
         >
           <div className="connect-dialog-body connect-thread">
-            {messageText(thread.root) && <blockquote>{messageText(thread.root)}</blockquote>}
+            {messageText(thread.root) && (
+              <blockquote>
+                <RichText
+                  body={messageText(thread.root)}
+                  format={thread.root.format}
+                  mentions={messageMentionTargets(thread.root, names)}
+                  onMessageLink={openMessageLink}
+                />
+              </blockquote>
+            )}
             {attachments(thread.root)}
             <ThreadReplies
               messages={thread.messages}
@@ -1357,7 +1430,14 @@ function ConnectView({
                     className={own ? 'connect-thread-own' : undefined}
                   >
                     <strong>{own ? 'You' : (names[m.senderId] ?? 'Company member')}</strong>
-                    {messageText(m) && <p>{messageText(m)}</p>}
+                    {messageText(m) && (
+                      <RichText
+                        body={messageText(m)}
+                        format={m.format}
+                        mentions={messageMentionTargets(m, names)}
+                        onMessageLink={openMessageLink}
+                      />
+                    )}
                     {attachments(m)}
                   </article>
                 );
@@ -1373,6 +1453,7 @@ function ConnectView({
               members={chat.members}
               names={names}
               disabled={disabled}
+              format={messageFormat}
               reply={null}
               onClearReply={() => {}}
               send={async (input) => {
@@ -1405,7 +1486,7 @@ function ConnectView({
         <Modal
           open
           title="Message actions"
-          description={actionSource.body.slice(0, 100) || 'Attachment'}
+          description={preview(actionSource) || 'Attachment'}
           onClose={() => setActionSource(null)}
         >
           <div className="connect-action-menu">
@@ -1423,6 +1504,13 @@ function ConnectView({
                   [
                     ['Reply', disabled, () => chooseReply(actionSource), Reply],
                     ['Open thread', false, () => void openThread(actionSource), MessageSquareText],
+                  ],
+                ],
+                [
+                  'Share',
+                  [
+                    ['Copy text', false, () => copyMessageText(actionSource), Copy],
+                    ['Copy link', false, () => copyMessageLink(actionSource), Link2],
                   ],
                 ],
                 [
@@ -1505,17 +1593,13 @@ function ConnectView({
         </Modal>
       )}
       {edit && (
-        <TextAction
-          title="Edit message"
-          label="Message text"
-          initial={edit.body}
+        <MessageEditDialog
+          message={edit}
+          format={messageFormat}
+          names={names}
           onClose={() => setEdit(null)}
-          onSubmit={async (body) => {
-            await action(
-              `/conversations/${chat.selected}/messages/${edit.id}`,
-              { expectedRevision: edit.revision, body },
-              'PATCH',
-            );
+          onSubmit={async (change) => {
+            await action(`/conversations/${chat.selected}/messages/${edit.id}`, change, 'PATCH');
             setEdit(null);
           }}
         />

@@ -160,9 +160,14 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 		if !active[u.ID] {
 			return missing()
 		}
+		// T021: a problem with the extra participants (mentions, recipients,
+		// new members) is reported only after the caller's own room access
+		// is resolved, so a caller outside the room gets the room's
+		// not_found, never a participant verdict.
+		var participants error
 		for _, id := range ids {
 			if !active[id] {
-				return invalid("Participants must be active company members.")
+				participants = invalid("Participants must be active company members.")
 			}
 		}
 		var users []User
@@ -178,11 +183,14 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 		}
 		for _, id := range ids {
 			if current[id].ID == "" || current[id].Suspended {
-				return invalid("Participants must be active company members.")
+				participants = invalid("Participants must be active company members.")
 			}
 		}
 		id := r.PathValue("id")
 		if id == "" {
+			if participants != nil {
+				return participants
+			}
 			return fn(tx, &conversationScope{CompanyID: cid, UserID: u.ID, CompanyRole: m.Role, Role: m.Role, AccessEpoch: m.AccessEpoch, sessionHash: hash})
 		}
 		if !readOnly {
@@ -197,6 +205,9 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 		scope, e := conversationAccess(tx, u.ID, cid, id)
 		if e != nil {
 			return e
+		}
+		if participants != nil {
+			return participants
 		}
 		scope.sessionHash = hash
 		written = scope

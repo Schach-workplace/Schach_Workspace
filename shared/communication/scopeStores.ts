@@ -4,10 +4,11 @@
 import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
+import { clearMessageCapabilities } from "./messageCapabilities";
 import { registerScopeReset } from "./scopeReset";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys"];
+export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities"];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -15,6 +16,8 @@ registerScopeReset("drafts", () => clearAllDrafts());
 registerScopeReset("business_attempts", () => clearAllBusinessAttempts());
 // Frozen export keys are scoped by company and conversation ID.
 registerScopeReset("export_retry_keys", () => clearExportRetryKeys());
+// T021: negotiated message formats, keyed by server, company and user.
+registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 
 export {
   registerScopeReset,

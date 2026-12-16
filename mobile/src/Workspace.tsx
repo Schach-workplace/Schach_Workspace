@@ -58,6 +58,8 @@ export interface Message {
   mentionAll?: boolean;
   id: string;
   body: string;
+  /** T021: the body's grammar; absent is legacy plain text. */
+  format?: string;
   sequence: number;
   revision: number;
   removed: boolean;

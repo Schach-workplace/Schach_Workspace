@@ -15,12 +15,19 @@ import {
   readMentionQuery,
   suggestedMentions,
 } from '../../../shared/communication/mentions';
+import {
+  messageBodyProblem,
+  messagePreview,
+  sanitizeRichInput,
+} from '../../../shared/communication/richText';
+import { EmojiPicker, FormattingToolbar, useRichEditing } from './RichComposerTools';
 interface Send {
   clientMessageId: string;
   body: string;
   replyToId: string;
   mentionIds?: string[];
   mentionAll?: boolean;
+  format?: string;
 }
 export default function Composer({
   send,
@@ -32,7 +39,13 @@ export default function Composer({
   names = {},
   canMentionAll = false,
   onAttach,
+  format,
+  onEditLast,
 }: {
+  /** The negotiated rich format (T021); undefined sends legacy plain text. */
+  format?: string;
+  /** Arrow Up in an empty composer edits the last own message. */
+  onEditLast?: () => void;
   scope?: DraftScope;
   members?: Member[];
   names?: Record<string, string>;
@@ -88,6 +101,10 @@ export default function Composer({
     };
   }, []);
   const [mentionQuery, setMentionQuery] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const editing = useRichEditing(field, draft, (body) =>
+    writeDraft(scope, { body, mentionIds: editedMentions(draft, body, mentions, names) }),
+  );
   async function submit(input: Send) {
     if (readDraft(scope).busy) return;
     const frozen = Object.freeze({
@@ -126,13 +143,22 @@ export default function Composer({
         e.preventDefault();
         if (!draft.trim() || busy || disabled) return;
         try {
+          // T021: rich text is sent only when the server advertised it;
+          // hidden controls are removed and the server's rule checked first.
+          const body = format ? sanitizeRichInput(draft) : draft;
+          const problem = pending ? '' : messageBodyProblem(body, format ?? '');
+          if (problem) {
+            writeDraft(scope, { error: problem });
+            return;
+          }
           void submit(
             pending ?? {
               clientMessageId: businessKey(),
-              body: draft,
+              body,
               replyToId: reply?.id ?? '',
               mentionIds: mentions,
               mentionAll: all,
+              ...(format ? { format } : {}),
             },
           );
         } catch {
@@ -142,7 +168,7 @@ export default function Composer({
     >
       {reply && (
         <div className="connect-composer-reply">
-          Reply to {reply.body.slice(0, 80)}{' '}
+          Reply to {messagePreview(reply.body, { format: reply.format }, 80)}{' '}
           <Button
             type="button"
             disabled={busy || !!pending}
@@ -231,6 +257,25 @@ export default function Composer({
         </div>
       )}
       <Label htmlFor={composerId}>Message</Label>
+      <FormattingToolbar
+        formatting={!!format}
+        disabled={disabled || busy || !!pending}
+        emojiOpen={emojiOpen}
+        onFormat={editing.format}
+        onEmoji={() => setEmojiOpen((open) => !open)}
+      />
+      {emojiOpen && (
+        <EmojiPicker
+          onPick={(emoji) => {
+            editing.insert(emoji);
+            setEmojiOpen(false);
+          }}
+          onClose={() => {
+            setEmojiOpen(false);
+            field.current?.focus();
+          }}
+        />
+      )}
       <div className="connect-send-row">
         {onAttach && (
           <Button
@@ -271,6 +316,20 @@ export default function Composer({
             });
           }}
           onKeyDown={(e) => {
+            if (format && editing.shortcut(e)) return;
+            if (
+              e.key === 'ArrowUp' &&
+              onEditLast &&
+              !draft &&
+              !e.shiftKey &&
+              !e.altKey &&
+              !e.ctrlKey &&
+              !e.metaKey
+            ) {
+              e.preventDefault();
+              onEditLast();
+              return;
+            }
             if (e.key === 'Escape' && suggestions.length) {
               e.stopPropagation();
               setDismissed(true);

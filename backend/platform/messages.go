@@ -27,6 +27,9 @@ type Message struct {
 	ClientMessageID string             `json:"clientMessageId" gorm:"uniqueIndex:message_send"`
 	RequestHash     string             `json:"-"`
 	Body            string             `json:"body"`
+	// Format names the body's grammar (T021): "" is legacy plain text and is
+	// omitted, so older builds see the same JSON as before.
+	Format          string             `json:"format,omitempty" gorm:"not null;default:''"`
 	ReplyToID       string             `json:"replyToId"`
 	Sequence        int64              `json:"sequence" gorm:"uniqueIndex:message_order"`
 	Revision        int64              `json:"revision"`
@@ -40,6 +43,7 @@ type MessageRevision struct {
 	MessageID      string `json:"messageId" gorm:"primaryKey;size:80"`
 	Revision       int64  `json:"revision" gorm:"primaryKey"`
 	Body           string `json:"body"`
+	Format         string `json:"format,omitempty" gorm:"not null;default:''"`
 	Removed        bool   `json:"removed"`
 	CreatedAt      string `json:"createdAt"`
 }
@@ -50,6 +54,9 @@ type SendMessageInput struct {
 	ClientMessageID string   `json:"clientMessageId"`
 	Body            string   `json:"body"`
 	ReplyToID       string   `json:"replyToId"`
+	// Format is optional (T021). omitempty keeps the retry hash of a legacy
+	// send identical to the hash stored before this field existed.
+	Format string `json:"format,omitempty"`
 }
 
 func payloadHash(v any) string {
@@ -88,6 +95,7 @@ func projectMessages(tx *gorm.DB, a *conversationScope, rows []Message) []Messag
 		m := &rows[i]
 		if m.Removed {
 			m.Body = ""
+			m.Format = ""
 			m.ReplyToID = ""
 			m.MediaIDs = []string{}
 			m.Images = nil
@@ -169,7 +177,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	if len(input.MediaIDs) > 10 {
 		return invalid("Attach at most 10 media objects.")
 	}
-	if e := validateMessageBody(input.Body); e != nil {
+	if e := validateMessageContent(input.Format, input.Body); e != nil {
 		return e
 	}
 	var result Message
@@ -221,7 +229,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			media = append(media, m)
 		}
 
-		result = Message{MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, MediaIDs: input.MediaIDs, ID: newID("msg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: payloadHash(input), Body: input.Body, ReplyToID: input.ReplyToID, Sequence: a.Conversation.NextSequence + 1, Revision: 1, CreatedAt: nowString(), UpdatedAt: nowString()}
+		result = Message{MentionIDs: input.MentionIDs, MentionAll: input.MentionAll, MediaIDs: input.MediaIDs, ID: newID("msg"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, SenderID: a.UserID, ClientMessageID: input.ClientMessageID, RequestHash: payloadHash(input), Body: input.Body, Format: input.Format, ReplyToID: input.ReplyToID, Sequence: a.Conversation.NextSequence + 1, Revision: 1, CreatedAt: nowString(), UpdatedAt: nowString()}
 		if e := tx.Create(&result).Error; e != nil {
 			return e
 		}
@@ -232,7 +240,7 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			result.addInlineMedia(m)
 		}
 
-		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, MessageID: result.ID, Revision: 1, Body: result.Body, CreatedAt: result.CreatedAt}).Error; e != nil {
+		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, MessageID: result.ID, Revision: 1, Body: result.Body, Format: result.Format, CreatedAt: result.CreatedAt}).Error; e != nil {
 			return e
 		}
 		a.Conversation.NextSequence = result.Sequence
@@ -243,11 +251,41 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	return respond(w, 200, map[string]any{"message": result})
 }
+// narrowMentions applies an edit's mentions: only people already mentioned
+// may stay, and @everyone may only be dropped (T021.02).
+func narrowMentions(m *Message, ids *[]string, all *bool) error {
+	if ids != nil {
+		kept := []string{}
+		seen := map[string]bool{}
+		for _, id := range *ids {
+			if seen[id] || !in(id, m.MentionIDs...) {
+				return invalid("An edit can only remove mentions.")
+			}
+			seen[id] = true
+			kept = append(kept, id)
+		}
+		m.MentionIDs = kept
+	}
+	if all != nil {
+		if *all && !m.MentionAll {
+			return invalid("An edit can only remove mentions.")
+		}
+		m.MentionAll = *all
+	}
+	return nil
+}
+
 func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		ExpectedRevision int64   `json:"expectedRevision"`
 		Body             *string `json:"body"`
 		Removed          bool    `json:"removed"`
+		// T021: optional. An absent format keeps the message's format (an
+		// older build edits the readable source); mentions may only narrow,
+		// so an edit never notifies or reveals anyone new.
+		Format     *string   `json:"format"`
+		MentionIDs *[]string `json:"mentionIds"`
+		MentionAll *bool     `json:"mentionAll"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -273,23 +311,32 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		kind := "message_edited"
 		if input.Removed {
 			m.Body = ""
+			m.Format = ""
 			m.Removed = true
 			kind = "message_removed"
 		} else {
 			if input.Body == nil {
 				return invalid("Supply a message body.")
 			}
-			if e := validateMessageBody(*input.Body); e != nil {
+			format := m.Format
+			if input.Format != nil {
+				format = *input.Format
+			}
+			if e := validateMessageContent(format, *input.Body); e != nil {
+				return e
+			}
+			if e := narrowMentions(&m, input.MentionIDs, input.MentionAll); e != nil {
 				return e
 			}
 			m.Body = *input.Body
+			m.Format = format
 		}
 		m.Revision++
 		m.UpdatedAt = nowString()
 		if e := tx.Save(&m).Error; e != nil {
 			return e
 		}
-		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
+		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
 			return e
 		}
 		result = projectMessage(tx, a, m)

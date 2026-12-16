@@ -1,4 +1,5 @@
 import type { ScopeResetReason } from "./scopeReset";
+import * as capabilities from "./messageCapabilities";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -74,6 +75,15 @@ export function registerScopeResetCases(
           fingerprint: "f",
         }),
       present: () => shared.exports.recallExportRetryKey("company-a:room-a") !== null,
+    },
+    {
+      // T021: negotiated message formats of company A's server session.
+      name: "message_capabilities",
+      seed: () =>
+        capabilities.rememberMessageCapabilities(capabilities.capabilityKey(draftScope), {
+          messageFormats: ["connect.rich.v1"],
+        }),
+      present: () => capabilities.recallMessageCapabilities(capabilities.capabilityKey(draftScope)) !== null,
     },
     ...clientStores,
   ];
