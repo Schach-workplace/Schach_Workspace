@@ -25,10 +25,10 @@ func (s *Server) RunMessageRetention(ctx context.Context) (int, error) {
 			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", m.CompanyID, m.ConversationID).Error; e != nil {
 				return e
 			}
-			if e := tx.Model(&Message{}).Where("id=?", m.ID).Updates(map[string]any{"body": "", "removed": true, "content_purged": true, "reply_to_id": "", "mention_ids": "[]", "mention_all": false, "media_ids": "[]"}).Error; e != nil {
+			if e := tx.Model(&Message{}).Where("id=?", m.ID).Updates(map[string]any{"body": "", "format": "", "removed": true, "content_purged": true, "reply_to_id": "", "mention_ids": "[]", "mention_all": false, "media_ids": "[]"}).Error; e != nil {
 				return e
 			}
-			if e := tx.Model(&MessageRevision{}).Where("message_id=?", m.ID).Updates(map[string]any{"body": "", "removed": true}).Error; e != nil {
+			if e := tx.Model(&MessageRevision{}).Where("message_id=?", m.ID).Updates(map[string]any{"body": "", "format": "", "removed": true}).Error; e != nil {
 				return e
 			}
 			if e := tx.Model(&CommunicationBundleAction{}).Where("company_id=? AND anchor_message_id=?", m.CompanyID, m.ID).Update("title", "Expired action").Error; e != nil {

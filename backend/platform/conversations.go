@@ -400,6 +400,7 @@ func (s *Server) communicationRoutes() {
 	s.messageRoutes()
 	s.dailyCommunicationRoutes()
 	s.receiptRoutes()
+	s.messageFormatRoutes()
 	s.communicationControlRoutes()
 	s.mediaRoutes()
 	s.deviceRoutes()
