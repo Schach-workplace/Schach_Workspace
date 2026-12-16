@@ -149,7 +149,7 @@ type matrixFixture struct {
 	room, dm, target            string
 	word, secretID, mediaID     string
 	media                       []byte
-	seekID, resumeID            string
+	seekID, resumeID, abortID   string
 	seekMedia, resumeMedia      []byte
 	call, grantID, identity     string
 	token                       string
@@ -237,6 +237,8 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	if st := f.putResumePart(1); st != 200 {
 		t.Fatalf("matrix resume part 1: %d", st)
 	}
+	// A second pending upload of the actor, for the cancel probe.
+	f.abortID = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/media", map[string]any{"fileName": "cancel.txt", "size": len(f.resumeMedia), "sha256": sha256Hex(f.resumeMedia), "clientUploadId": "matrix-cancel"}, f.actorC)["id"].(string)
 	f.call = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix"}, f.posterC)["id"].(string)
 	token := financeOK(t, s, "POST", root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)["token"].(string)
 	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
@@ -618,14 +620,20 @@ var matrixSurfaces = []matrixSurface{
 		f.s.ServeHTTP(w, request)
 		return verdict(w.Code == 206 && bytes.Equal(w.Body.Bytes(), f.seekMedia[8:16]))
 	}},
-	// T047 resumable upload begun before the transition: reading the part
-	// list, sending the last part and completing (scan and clean) succeed
+	// T047 resumable upload begun before the transition. Reading its part
+	// list (the resume status) is a read of the actor's own pending upload.
+	{"upload_status", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.resumeID+"/parts", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		parts := asList(b["parts"])
+		return verdict(len(parts) == 1 && parts[0].(map[string]any)["number"] == float64(1))
+	}},
+	// Writing to it (the last part, then complete: scan and clean) succeeds
 	// only while the actor may still post in the room.
 	{"upload_resume", func(f *matrixFixture) string {
 		media := "/api/companies/" + f.cid + "/conversations/" + f.target + "/media/" + f.resumeID
-		if st, _, _ := req(f.t, f.s, "GET", media+"/parts", nil, f.actorC); st != 200 {
-			return probeDeny
-		}
 		if f.putResumePart(2) != 200 {
 			return probeDeny
 		}
@@ -633,6 +641,13 @@ var matrixSurfaces = []matrixSurface{
 		var m CommunicationMedia
 		f.s.db.First(&m, "id=?", f.resumeID)
 		return verdict(st == 200 && m.State == "clean")
+	}},
+	// Cancelling the actor's own pending upload purges it.
+	{"upload_abort", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.abortID+"/abort", map[string]any{}, f.actorC)
+		var m CommunicationMedia
+		f.s.db.First(&m, "id=?", f.abortID)
+		return verdict(st == 200 && m.State == "purged")
 	}},
 	// Seen-by is allowed only when it actually lists the other participants.
 	// An "unavailable" answer is a deny; a blocked DM must say why and list
@@ -994,6 +1009,14 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["media_seek"] = allowed["media"]
 				allowed["upload_resume"] = allowed["rest_write"]
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
+				// Reading the status of, or cancelling, one's own pending
+				// upload needs the room scope (a valid session and either
+				// membership or the public-channel scope, never a ban), not
+				// the right to post: a member of an archived room can still
+				// cancel and release their own quota. It is exactly the
+				// scope that keeps the room discoverable.
+				allowed["upload_status"] = allowed["room_search"]
+				allowed["upload_abort"] = allowed["room_search"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
