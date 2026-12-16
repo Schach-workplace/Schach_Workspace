@@ -1135,6 +1135,30 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 			return probeAllow
 		}
 	}
+	// T034: the huddle and voice room endpoints and the huddle's join, under
+	// both company paths. A deny is any non-200 answer that names no session.
+	sessionProbes := []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", root + "/conversations/" + f.target + "/huddle", nil},
+		{"POST", root + "/conversations/" + f.target + "/huddle", map[string]any{}},
+		{"POST", root + "/conversations/" + f.target + "/voice-room", map[string]any{"name": "Eve room"}},
+		{"PATCH", root + "/conversations/" + f.target + "/voice-room", map[string]any{"expectedVersion": 1, "name": "Eve room"}},
+		{"DELETE", root + "/conversations/" + f.target + "/voice-room", map[string]any{"expectedVersion": 1}},
+		{"POST", root + "/calls/" + f.huddle + "/answer", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+		{"POST", root + "/calls/" + f.huddle + "/token", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+		{"GET", other + "/conversations/" + f.target + "/huddle", nil},
+		{"POST", other + "/conversations/" + f.target + "/huddle", map[string]any{}},
+		{"POST", other + "/conversations/" + f.target + "/voice-room", map[string]any{"name": "Eve room"}},
+		{"POST", other + "/calls/" + f.huddle + "/token", map[string]any{"deviceId": f.eveDevice, "lifecycleReports": true}},
+	}
+	for _, p := range sessionProbes {
+		if st, _, w := req(f.t, f.s, p.method, p.path, p.body, f.eveC); st == 200 || strings.Contains(w.Body.String(), f.huddle) {
+			f.t.Errorf("cross-tenant %s %s answered %d: %s", p.method, p.path, st, w.Body.String())
+			return probeAllow
+		}
+	}
 	st, _, _ := req(f.t, f.s, "POST", other+"/connect/v2/room-invitations/accept", map[string]any{"token": "cri_" + strings.Repeat("a", 64)}, f.eveC)
 	return verdict(st != 404)
 }}
