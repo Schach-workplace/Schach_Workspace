@@ -651,13 +651,19 @@ var matrixSurfaces = []matrixSurface{
 	// T038: the occurrence's lobby (members and guests) is read like the
 	// meeting; it lists the waiting guest.
 	{"meeting_lobby", func(f *matrixFixture) string {
-		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby?occurrenceId="+f.meetingOccurrence, nil, f.actorC)
+		// A deny is a refusal status; a 200 must list the guest (a 200 with
+		// an empty list is a failure, never a deny).
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby?occurrenceId="+f.meetingOccurrence, nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
 		for _, raw := range asList(b["entries"]) {
-			if e := raw.(map[string]any); st == 200 && e["id"] == f.meetingGuest && e["guest"] == true {
+			if e := raw.(map[string]any); e["id"] == f.meetingGuest && e["guest"] == true {
 				return probeAllow
 			}
 		}
-		return probeDeny
+		f.t.Errorf("lobby answered 200 without the waiting guest: %s", w.Body.String())
+		return probeAllow
 	}},
 	{"media", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/media/"+f.mediaID+"/download", nil, f.actorC)
@@ -728,9 +734,16 @@ var matrixSurfaces = []matrixSurface{
 		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": now.Add(5 * time.Minute), "end_at": now.Add(35 * time.Minute)})
 		defer f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": o.StartAt, "end_at": o.EndAt})
 		defer f.s.db.Where("occurrence_id=? AND user_id=?", o.ID, f.actor).Delete(&ConnectMeetingLobbyEntry{})
-		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby/join", map[string]any{"occurrenceId": o.ID}, f.actorC)
-		y, _ := b["you"].(map[string]any)
-		return verdict(st == 200 && y["state"] == "admitted")
+		// A deny is a refusal status; a 200 must admit the invitee (a 200
+		// "waiting" is a failure, never a deny).
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/meetings/"+f.meeting+"/lobby/join", map[string]any{"occurrenceId": o.ID}, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		if y, _ := b["you"].(map[string]any); y["state"] != "admitted" {
+			f.t.Errorf("lobby join answered 200 without admission: %s", w.Body.String())
+		}
+		return probeAllow
 	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.

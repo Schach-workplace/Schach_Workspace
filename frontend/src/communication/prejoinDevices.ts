@@ -1,6 +1,11 @@
 // T038.01 on web: the prejoin device seam (shared PrejoinDevices) through
 // getUserMedia directly. T032 (device selection and preview) replaces this at
 // merge; the prejoin screen only uses the shared interface.
+//
+// Every check() and release() starts a new generation. A getUserMedia stream
+// that resolves for an older generation (released, or replaced by a newer
+// check, e.g. the camera was switched mid-check) is stopped at once and never
+// metered, so no capture outlives the prejoin.
 import {
   PREJOIN_OK,
   prejoinFromFailure,
@@ -22,14 +27,29 @@ export function webPrejoinDevices(
   let audio: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let samples: Uint8Array<ArrayBuffer> | null = null;
+  let generation = 0;
+
+  const stop = (s: MediaStream) => s.getTracks().forEach((t) => t.stop());
+  const superseded: PrejoinResult = { ok: false, blocking: '', audioOnly: false, warning: '' };
 
   function release() {
-    stream?.getTracks().forEach((t) => t.stop());
+    generation += 1;
+    if (stream) stop(stream);
     stream = null;
     analyser = null;
     samples = null;
     void audio?.close().catch(() => undefined);
     audio = null;
+  }
+
+  // adopt keeps s only for the current generation; a late stream is stopped.
+  function adopt(s: MediaStream, mine: number): boolean {
+    if (mine !== generation) {
+      stop(s);
+      return false;
+    }
+    meter(s);
+    return true;
   }
 
   function meter(s: MediaStream) {
@@ -49,6 +69,7 @@ export function webPrejoinDevices(
 
   async function check(kind: MeetingCallKind): Promise<PrejoinResult> {
     release();
+    const mine = generation;
     if (!secure)
       return { ok: false, blocking: 'Open Workspace over https to use your microphone and camera.', audioOnly: false, warning: '' };
     if (!media?.getUserMedia)
@@ -59,14 +80,14 @@ export function webPrejoinDevices(
         warning: '',
       };
     try {
-      meter(await media.getUserMedia({ audio: true, video: kind === 'video' }));
-      return PREJOIN_OK;
+      return adopt(await media.getUserMedia({ audio: true, video: kind === 'video' }), mine) ? PREJOIN_OK : superseded;
     } catch (first) {
+      if (mine !== generation) return superseded;
       if (kind !== 'video') return prejoinFromFailure(kind, 'microphone', webCaptureMessage(errorName(first), 'microphone'));
       // Which device failed? Try the microphone alone: if it works, the call
       // goes ahead with audio only.
       try {
-        meter(await media.getUserMedia({ audio: true }));
+        if (!adopt(await media.getUserMedia({ audio: true }), mine)) return superseded;
         return prejoinFromFailure(kind, 'camera', webCaptureMessage(errorName(first), 'camera'));
       } catch (second) {
         return prejoinFromFailure(kind, 'microphone', webCaptureMessage(errorName(second), 'microphone'));

@@ -5,6 +5,9 @@
 -- connect_meeting_lobby_entries, one row per occurrence and person:
 -- waiting -> admitted | rejected, admitted -> removed | left, and a new
 -- request after rejected/removed (rate limited by requests and decided_at).
+-- turned_away is sticky: set when the host rejects or removes the person,
+-- kept through later requests, leaves and rejoins, and cleared only by an
+-- explicit host admit. A person turned away is never admitted automatically.
 --
 -- connect_meeting_lobbies holds the occurrence's admission settings: locked
 -- (no new entrant except the host), lobby_mode ('guests': invited members
@@ -16,7 +19,12 @@
 -- connect_meeting_lobby_notices ties a host notification (a meeting_lobby
 -- event in the room, its audience narrowed to the host) to the person who
 -- asked to enter, so the notification center shows it only while that
--- request is still waiting.
+-- request is still waiting. Notices are deleted when the request is decided
+-- or withdrawn.
+--
+-- occurrence_id references connect_meeting_occurrences(id) alone, like the
+-- T036/T037 tables: occurrences have no (company_id,id) key to reference, and
+-- every query filters by company_id as well.
 --
 -- Constraint and index names are spelled out so the GORM models (SQLite
 -- tests, -migrate) declare exactly the same CHECKs, uniques and indexes.
@@ -52,6 +60,7 @@ CREATE TABLE connect_meeting_lobby_entries (
  requested_at timestamptz,
  admitted_at timestamptz,
  decided_at timestamptz,
+ turned_away boolean NOT NULL DEFAULT false,
  created_at timestamptz NOT NULL,
  FOREIGN KEY (company_id,meeting_id) REFERENCES connect_meetings(company_id,id),
  FOREIGN KEY (company_id,conversation_id) REFERENCES conversations(company_id,id)
@@ -59,10 +68,10 @@ CREATE TABLE connect_meeting_lobby_entries (
 CREATE UNIQUE INDEX connect_meeting_lobby_entries_member_key ON connect_meeting_lobby_entries(occurrence_id,user_id);
 CREATE INDEX connect_meeting_lobby_entries_occurrence ON connect_meeting_lobby_entries(company_id,occurrence_id,state);
 CREATE TABLE connect_meeting_lobby_notices (
- event_id varchar(80) PRIMARY KEY,
+ event_id varchar(80) PRIMARY KEY REFERENCES communication_events(id),
  company_id varchar(80) NOT NULL,
  meeting_id varchar(80) NOT NULL,
- occurrence_id varchar(80) NOT NULL,
+ occurrence_id varchar(80) NOT NULL REFERENCES connect_meeting_occurrences(id),
  subject_kind varchar(8) NOT NULL CONSTRAINT connect_meeting_lobby_notices_subject_kind_check CHECK (subject_kind IN ('member','guest')),
  subject_id varchar(80) NOT NULL,
  subject_version bigint NOT NULL,

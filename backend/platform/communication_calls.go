@@ -254,7 +254,7 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			return denied()
 		}
 		// T038: a meeting call's media needs lobby admission (or the host).
-		if allowed, e := meetingCallMediaAllowed(tx, cid, grant.UserID, callID, time.Now().UTC()); e != nil {
+		if allowed, e := meetingCallMediaAllowed(tx, scope, callID, time.Now().UTC()); e != nil {
 			return e
 		} else if !allowed {
 			return denied()

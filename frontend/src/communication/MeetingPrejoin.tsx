@@ -59,7 +59,9 @@ export function MeetingPrejoin({
   const entering = useRef(false);
   const kind: MeetingCallKind = camera ? 'video' : 'audio';
 
-  // Device test: re-run whenever the camera choice changes.
+  // Device test: re-run whenever the camera choice changes. A newer check (or
+  // release) supersedes an older one inside the seam, which stops any stream
+  // the older one still receives; `live` only drops its result here.
   useEffect(() => {
     let live = true;
     setCheck(null);

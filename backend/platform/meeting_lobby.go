@@ -116,7 +116,11 @@ type ConnectMeetingLobbyEntry struct {
 	RequestedAt    *time.Time `gorm:""`
 	AdmittedAt     *time.Time `gorm:""`
 	DecidedAt      *time.Time `gorm:""`
-	CreatedAt      time.Time  `gorm:"not null"`
+	// TurnedAway is sticky: set when the host rejects or removes the person,
+	// kept through later requests, leaves and rejoins, cleared only by an
+	// explicit host admit. It, not the current state, decides auto-admit.
+	TurnedAway bool      `gorm:"not null;default:false"`
+	CreatedAt  time.Time `gorm:"not null"`
 }
 
 func (ConnectMeetingLobbyEntry) TableName() string { return "connect_meeting_lobby_entries" }
@@ -403,7 +407,7 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 	if m.State != meetingScheduled || o.State != meetingScheduled {
 		return out, meetingCancelledError()
 	}
-	if entry.State == lobbyLeft && entry.AdmittedAt != nil {
+	if entry.State == lobbyLeft && entry.AdmittedAt != nil && !entry.TurnedAway {
 		if !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
 			return out, meetingNotOpenError()
 		}
@@ -438,7 +442,9 @@ func requestMeetingEntry(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o 
 	if e != nil {
 		return out, e
 	}
-	if l.LobbyMode == lobbyModeGuests && invited && entry.State != lobbyRejected && entry.State != lobbyRemoved {
+	// Auto-admit only someone the host never turned away for this occurrence
+	// (the sticky marker survives requests, leaves and rejoins).
+	if l.LobbyMode == lobbyModeGuests && invited && !entry.TurnedAway {
 		if e := reserveMeetingSeat(tx, l); e != nil {
 			return out, e
 		}
@@ -523,17 +529,20 @@ func endMemberMeetingGrants(tx *gorm.DB, l ConnectMeetingLobby, userID string) e
 // it like every other event) whose audience is narrowed to the host. The
 // notice row ties it to the request at the version that waits.
 func appendLobbyNotice(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o ConnectMeetingOccurrence, kind, subjectID string, version int64, now time.Time) error {
-	if e := appendCommunicationEvent(tx, a, eventMeetingLobby, "", 0); e != nil {
-		return e
-	}
-	var event CommunicationEvent
-	if e := tx.Where("company_id=? AND conversation_id=? AND kind=?", a.CompanyID, a.Conversation.ID, eventMeetingLobby).Order("sequence DESC").First(&event).Error; e != nil {
+	event, e := appendCommunicationEventRow(tx, a, eventMeetingLobby, "", 0, "")
+	if e != nil {
 		return e
 	}
 	if e := tx.Where("event_id=? AND user_id NOT IN ?", event.ID, meetingHostIDs(m)).Delete(&CommunicationAudience{}).Error; e != nil {
 		return e
 	}
 	return tx.Create(&ConnectMeetingLobbyNotice{EventID: event.ID, CompanyID: m.CompanyID, MeetingID: m.ID, OccurrenceID: o.ID, SubjectKind: kind, SubjectID: subjectID, SubjectVersion: version, CreatedAt: now}).Error
+}
+
+// deleteLobbyNotices drops the host notices of a request that was decided or
+// withdrawn (they are obsolete; the notification center already hides them).
+func deleteLobbyNotices(tx *gorm.DB, companyID, subjectID string) error {
+	return tx.Where("company_id=? AND subject_id=?", companyID, subjectID).Delete(&ConnectMeetingLobbyNotice{}).Error
 }
 
 // meetingLobbyNoticeCurrent: the notice's request still waits at the notified
@@ -788,6 +797,9 @@ func (s *Server) leaveMeetingLobby(w http.ResponseWriter, r *http.Request) error
 		if e := endMemberMeetingGrants(tx, l, a.UserID); e != nil {
 			return e
 		}
+		if e := deleteLobbyNotices(tx, a.CompanyID, entry.ID); e != nil {
+			return e
+		}
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_lobby_left", map[string]any{"entryId": entry.ID, "state": before}, map[string]any{"entryId": entry.ID, "state": to, "reason": reason}); e != nil {
 			return e
 		}
@@ -986,6 +998,12 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 	}
 	before := entry.State
 	changes := map[string]any{"state": to, "end_reason": reason, "decided_by": a.UserID, "decided_at": now}
+	switch to {
+	case lobbyRejected, lobbyRemoved:
+		changes["turned_away"] = true
+	case lobbyAdmitted:
+		changes["turned_away"] = false
+	}
 	if to == lobbyAdmitted {
 		if current.State != meetingScheduled || o.State != meetingScheduled {
 			return subject, meetingCancelledError()
@@ -1015,6 +1033,9 @@ func decideLobbySubject(tx *gorm.DB, a *conversationScope, meetingID, kind, id, 
 		}
 	}
 	subject.Member = entry
+	if e := deleteLobbyNotices(tx, a.CompanyID, entry.ID); e != nil {
+		return subject, e
+	}
 	audit := map[string]string{lobbyAdmitted: "connect_meeting_lobby_admitted", lobbyRejected: "connect_meeting_lobby_rejected", lobbyRemoved: "connect_meeting_lobby_removed"}[to]
 	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, audit, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "state": before}, map[string]any{"entryId": entry.ID, "userId": entry.UserID, "occurrenceId": o.ID, "state": to, "reason": reason}); e != nil {
 		return subject, e
@@ -1050,8 +1071,12 @@ func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o Co
 		if e := reserveMeetingSeat(tx, l); e != nil {
 			return subject, e
 		}
-		if e := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=?", g.ID, g.Version).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1}).Error; e != nil {
-			return subject, e
+		res := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=? AND state=?", g.ID, g.Version, guestWaiting).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1})
+		if res.Error != nil {
+			return subject, res.Error
+		}
+		if res.RowsAffected != 1 {
+			return subject, conflict()
 		}
 		g.State, g.AdmittedBy, g.AdmittedAt, g.Version = guestAdmitted, a.UserID, &now, g.Version+1
 		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_admitted", map[string]any{"guestId": g.ID, "state": guestWaiting}, map[string]any{"guestId": g.ID, "state": guestAdmitted, "occurrenceId": g.OccurrenceID}); e != nil {
@@ -1067,6 +1092,9 @@ func decideGuest(tx *gorm.DB, a *conversationScope, current ConnectMeeting, o Co
 		}
 	}
 	subject.Guest = g
+	if e := deleteLobbyNotices(tx, a.CompanyID, g.ID); e != nil {
+		return subject, e
+	}
 	return subject, appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
 }
 

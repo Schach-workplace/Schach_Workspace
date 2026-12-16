@@ -92,13 +92,20 @@ func meetingCallForGuest(tx *gorm.DB, occurrence ConnectMeetingOccurrence) (Comm
 //
 // T028 SEAM: rewire together with startMeetingCall (T028's join/token path
 // calls this with the call it is about to grant). Contract:
-//   - a call that is not the running call of a meeting occurrence (through
-//     connect_meeting_lobbies.call_id, bound by POST /start), or whose
-//     occurrence is over (end + meetingGuestOverrun), is not gated;
-//   - otherwise the member's request to enter is made (requestMeetingEntry,
-//     the same as POST /lobby/join): a host or an admitted member passes; a
-//     refusal (locked, full, rate limited, not open, cancelled) is returned as
-//     err and nothing is written;
+//   - a call that no meeting occurrence's lobby is bound to (through
+//     connect_meeting_lobbies.call_id, bound by POST /start) is not gated;
+//   - a bound call is gated for as long as it is bound, also after the
+//     occurrence is over: never a fall back to "any room member". For each
+//     bound occurrence the member's request to enter is made
+//     (requestMeetingEntry, the same as POST /lobby/join): a host or an
+//     admitted member passes; a new request after the occurrence end is
+//     refused (meeting_not_open); a refusal (locked, full, rate limited, not
+//     open, cancelled) is returned as err and nothing is written;
+//   - a bound occurrence that cannot be found (deleted, moved) refuses: it is
+//     never a reason to grant ungated;
+//   - a call bound to several occurrences passes when the member passes in
+//     any of them (contract item for the T028 rewire: T028 should bind one
+//     call to one occurrence);
 //   - a member who now waits gets pending (409 meeting_lobby_waiting): the
 //     caller must commit (the request and the host notice persist) and then
 //     answer pending, without a grant.
@@ -112,13 +119,14 @@ func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationC
 		m, o, l, e := lockAdmission(tx, a, b.MeetingID, b.OccurrenceID)
 		var api *apiError
 		if errors.As(e, &api) && api.Status == 404 {
+			// Bound but gone: refuse, never grant ungated.
+			if refusal == nil {
+				refusal = meetingNotOpenError()
+			}
 			continue
 		}
 		if e != nil {
 			return nil, e
-		}
-		if o.CallID != call.ID || !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
-			continue
 		}
 		res, e := requestMeetingEntry(tx, a, m, o, l, now)
 		if e != nil {
@@ -146,42 +154,38 @@ func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationC
 
 // meetingCallMediaAllowed is the read-only sibling of meetingCallAdmission for
 // a member's existing grant (the transport's per-second check and the call
-// revocation job, through withAuthorizedCallGrant): while callID is the
-// running call of an occurrence that is not over, the member must be its
-// host (the organizer; the caller checks the room rights) or admitted. A
-// removed or departed member therefore loses media within about a second.
+// revocation job, through withAuthorizedCallGrant). scope is the grant
+// holder's current access to the call's room. While any meeting occurrence's
+// lobby is bound to callID (also after the occurrence is over), the member
+// must be its host (isMeetingHost: the same rule as the token path) or
+// admitted; a bound occurrence that cannot be found admits nobody. A removed
+// or departed member therefore loses media within about a second.
 // T028 SEAM: rewire with the grant re-authorization.
-func meetingCallMediaAllowed(tx *gorm.DB, companyID, userID, callID string, now time.Time) (bool, error) {
+func meetingCallMediaAllowed(tx *gorm.DB, scope *conversationScope, callID string, now time.Time) (bool, error) {
 	var bound []ConnectMeetingLobby
-	if e := tx.Where("company_id=? AND call_id=?", companyID, callID).Find(&bound).Error; e != nil {
+	if e := tx.Where("company_id=? AND call_id=?", scope.CompanyID, callID).Find(&bound).Error; e != nil {
 		return false, e
 	}
-	gated := false
 	for _, b := range bound {
-		var o ConnectMeetingOccurrence
-		if e := tx.Where("company_id=? AND id=?", companyID, b.OccurrenceID).Limit(1).Find(&o).Error; e != nil {
+		var m ConnectMeeting
+		if e := tx.Where("company_id=? AND id=? AND conversation_id=?", scope.CompanyID, b.MeetingID, scope.Conversation.ID).Limit(1).Find(&m).Error; e != nil {
 			return false, e
 		}
-		if o.ID == "" || o.CallID != callID || !now.Before(o.EndAt.Add(meetingGuestOverrun)) {
+		if m.ID == "" {
 			continue
 		}
-		gated = true
-		var m ConnectMeeting
-		if e := tx.Where("company_id=? AND id=?", companyID, b.MeetingID).Limit(1).Find(&m).Error; e != nil {
-			return false, e
-		}
-		if slices.Contains(meetingHostIDs(m), userID) {
+		if isMeetingHost(scope, m) {
 			return true, nil
 		}
 		var admitted int64
-		if e := tx.Model(&ConnectMeetingLobbyEntry{}).Where("occurrence_id=? AND user_id=? AND state=?", o.ID, userID, lobbyAdmitted).Count(&admitted).Error; e != nil {
+		if e := tx.Model(&ConnectMeetingLobbyEntry{}).Where("company_id=? AND occurrence_id=? AND user_id=? AND state=?", scope.CompanyID, b.OccurrenceID, scope.UserID, lobbyAdmitted).Count(&admitted).Error; e != nil {
 			return false, e
 		}
 		if admitted > 0 {
 			return true, nil
 		}
 	}
-	return !gated, nil
+	return len(bound) == 0, nil
 }
 
 // guestCallStates are the call states in which a meeting guest may be given

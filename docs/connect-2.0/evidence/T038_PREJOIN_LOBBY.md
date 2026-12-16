@@ -20,7 +20,7 @@ T037 built a guest-only lobby (`connect_meeting_guests`: waiting, admitted, remo
 | waiting | waiting (idempotent, no second notice) | refused | admitted | rejected | rejected | left ("withdrawn") |
 | admitted | admitted (unchanged) | admitted | refused | refused | removed | left |
 | left (was admitted) | rejoin, no wait | admitted | refused | refused | refused | refused |
-| rejected / removed | waiting (new request, rate limited) | refused | refused | refused | refused | refused |
+| rejected / removed | waiting (new request, rate limited; never auto-admitted, see `turned_away`) | refused | refused | refused | refused | refused |
 
 Guests follow the T037 table: waiting to admitted (admit), waiting to removed/"denied" (reject or remove), admitted to removed/"removed", and waiting or admitted to left. A guest never asks again with the same session; a new request is a new redemption of a link use, which the link's cap and the lock govern.
 
@@ -31,6 +31,10 @@ Guests follow the T037 table: waiting to admitted (admit), waiting to removed/"d
 - **Room members who are not invited**: wait for the host.
 - **Guests**: always wait (T037 product decision: guests enter through the lobby).
 - **Someone who was rejected or removed**: never auto-admitted again for that occurrence; they must ask, and the host decides.
+  - The entry carries a sticky `turned_away` flag, set by the host's reject or remove.
+  - The flag survives later requests, withdrawals (leave while waiting) and rejoins. Only an explicit host admit clears it.
+  - Auto-admit and the no-wait rejoin both check this flag, not the current state.
+  - This closes the "remove, ask again, withdraw, ask again" path (fix round 1; `TestMeetingLobbyTurnedAwayIsSticky`).
 
 The member request (`POST …/meetings/{mid}/lobby/join`) is accepted from 15 minutes before the start (T036 `meetingJoinLead`) until the end. An admitted member may rejoin until the end plus 15 minutes, the same grace guests get.
 
@@ -39,7 +43,13 @@ The member request (`POST …/meetings/{mid}/lobby/join`) is accepted from 15 mi
 - `POST /api/companies/{cid}/conversations/{room}/calls/{call}/token` (`callToken`) calls `meetingCallAdmission` after the device check. Through the lobby's bound `call_id`, it finds every occurrence whose running call this is and runs the same `requestMeetingEntry` inside the token transaction. Not admitted means no grant row and no LiveKit token. If the person is waiting, the request is committed (the host is notified) and the answer is **409 `meeting_lobby_waiting`**. If the meeting is locked: 409 `meeting_locked`. Rate limited: 429 `lobby_request_limited`. Full: 409 `meeting_full`.
 - `POST …/meetings/{mid}/start` (T036) runs the same admission before it starts or joins the call, and binds the lobby to the call (`bindMeetingLobbyCall`).
 - An older client that skips the prejoin and calls `/start` or the token directly therefore waits in the lobby instead of getting media. Its request is recorded and the host is notified (`TestMeetingLobbyEveryoneModeGatesOlderClients`).
-- **Existing grants**: `withAuthorizedCallGrant`, which is both the transport's per-second re-authorization and the `RunCallRevocations` job, calls `meetingCallMediaAllowed`. While the call is the running call of an occurrence that is not over, the member must be the host or admitted. Removing a member also ends their grants in the same commit and queues a provider `RemoveParticipant` job (`endMemberMeetingGrants`).
+- **Existing grants**: `withAuthorizedCallGrant`, which is both the transport's per-second re-authorization and the `RunCallRevocations` job, calls `meetingCallMediaAllowed`. While any occurrence's lobby is bound to the call, the member must be the host or admitted. Removing a member also ends their grants in the same commit and queues a provider `RemoveParticipant` job (`endMemberMeetingGrants`).
+- **A bound call stays gated** for as long as it is bound, also after the occurrence is over (fix round 1). It never falls back to "any room member".
+  - Hosts and admitted people keep media and can get new tokens.
+  - New requests after the occurrence end are refused with 409 `meeting_not_open`.
+  - A bound occurrence that cannot be found (for example, removed from its series) refuses every token instead of granting ungated.
+  - Covered by `TestMeetingCallGateOutlivesTheOccurrence`.
+- **Host rule**: both paths use `isMeetingHost`, which is `requireMeetingOrganizer`: the organizer, with call rights in the room and not preview-only.
 - Both functions are in `backend/platform/meeting_call_seam.go`, marked **T028 SEAM**. The controller rewires them to the T028 call and token path at merge.
 
 ### Lock, reject, rejoin and rate (T038.03)
@@ -76,6 +86,14 @@ The member request (`POST …/meetings/{mid}/lobby/join`) is accepted from 15 mi
   - Then they show the lobby state with a "Join meeting", "Join now" (host or admitted) or "Ask again" (rejected or removed) action. They poll every 3 s while waiting, offer "Leave the lobby", release the devices, and start with `callKind: "audio"` when the check fell back to audio only.
   - Web `MeetingLobbyPanel` and mobile `MeetingLobbySheet` (host): Waiting and In the meeting lists with Admit, Turn away and Remove; Lock/Unlock; an "Everyone waits" toggle; and a seats field with the "X of N seats taken (one is held for the host)" text.
   - Both open from the existing T036 Join action and a new "Lobby" action in `MeetingScheduler` (web) and `MeetingsSection` (mobile).
+
+### Migration 91 notes (fix round 1)
+
+- `connect_meeting_lobby_entries.turned_away boolean NOT NULL DEFAULT false` is the sticky host decision.
+- `connect_meeting_lobby_notices.event_id` references `communication_events(id)`, and `occurrence_id` references `connect_meeting_occurrences(id)`. Notices are deleted when their request is decided or withdrawn, or the guest ended.
+- `occurrence_id` references `connect_meeting_occurrences(id)` alone, as in T036 and T037. Occurrences have no `(company_id,id)` key, so a composite company foreign key would need a new unique index on T036's table. Every query also filters by `company_id`.
+- The host notice narrows the audience of the event it created itself (`appendCommunicationEventRow` returns it), not "the latest meeting_lobby event of the room".
+- The matrix's lobby columns now count only a non-200 answer as a deny. A 200 without the expected content (an empty list, "waiting") fails the test.
 
 ## Access model
 
@@ -152,9 +170,10 @@ New client tests:
 
 ## Residual risks and notes
 
-- **Seats are held until someone leaves or is removed.** A person who closes the tab without leaving still holds a seat. The host sees them under "In the meeting" and can remove them. T028's participant lifecycle could release seats automatically.
-- **Calls started before deploy** have no bound lobby and stay ungated (room rules only). After the occurrence is over (end + 15 min), a still-running call falls back to plain room-call rules.
-- **A call bound to several occurrences** admits a person who is admitted in any of them.
+- **Seats free only on leave or remove.** A person who closes the tab without leaving keeps a seat. The host sees them under "In the meeting" and can remove them. The leak is bounded: at most capacity - 1 seats, and only for that occurrence. Seats are counted per occurrence, so the next occurrence of a series starts empty. T028's participant lifecycle (provider "participant left") should release seats automatically.
+- **Rollout: calls started before deploy** have no bound lobby, so they follow room rules until their next `POST /start`. That call binds the lobby (`bindMeetingLobbyCall`), and from then on the call is gated. A call that is never started again through `/start` stays ungated until it ends.
+- **Contract item for the T028 rewire: multi-occurrence binding.** One call can be bound to several occurrences (for example, the same call reused across two occurrences). A person admitted in any of them passes. T028 should bind one call to one occurrence, or the rewire must decide which occurrence's lobby rules.
+- **No way to block someone ahead of time.** A host can turn a person away only after they asked, or remove them after they entered. There is no pre-emptive block list for an occurrence or series. Uninviting a member makes them wait (default mode), and "Everyone waits" makes every non-host wait.
 - **Host means organizer** until T039 (roles) adds co-hosts. `meetingHostIDs` is the one place to extend.
 - **Guests see admitted members' entries** only as T037 already allowed: the guest view is unchanged and carries no member ids. The member lobby view is not reachable by guests.
 - **The event schema version is not bumped** for the new kind (T036 precedent). Older clients ignore it.

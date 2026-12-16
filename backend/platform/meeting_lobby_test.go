@@ -561,10 +561,15 @@ func TestMeetingGuestAdmitRouteReservesSeat(t *testing.T) {
 	if st != 409 || errorCode(body) != "meeting_full" {
 		t.Fatalf("second guest admit %d %v", st, body)
 	}
-	// A guest waiting in the lobby notified the host.
+	// A guest waiting in the lobby notified the host; the admitted guest's
+	// notice was dropped with the decision, the waiting one stays.
 	var notices int64
+	f.s.db.Model(&ConnectMeetingLobbyNotice{}).Where("occurrence_id=? AND subject_kind=? AND subject_id=?", f.occurrence, lobbyGuest, g.ID).Count(&notices)
+	if notices != 1 {
+		t.Fatalf("waiting guest notices %d", notices)
+	}
 	f.s.db.Model(&ConnectMeetingLobbyNotice{}).Where("occurrence_id=? AND subject_kind=?", f.occurrence, lobbyGuest).Count(&notices)
-	if notices != 2 {
+	if notices != 1 {
 		t.Fatalf("guest notices %d", notices)
 	}
 }

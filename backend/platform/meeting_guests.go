@@ -667,6 +667,12 @@ func endGuestsLocked(tx *gorm.DB, guests []ConnectMeetingGuest, state, reason, b
 		}
 		ids = append(ids, g.ID)
 	}
+	// T038: the host notices of ended guests are obsolete.
+	if len(ids) > 0 {
+		if e := tx.Where("subject_id IN ?", ids).Delete(&ConnectMeetingLobbyNotice{}).Error; e != nil {
+			return e
+		}
+	}
 	return endGuestGrantsLocked(tx, ids)
 }
 

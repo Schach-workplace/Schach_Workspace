@@ -56,24 +56,31 @@ func appendCommunicationEvent(tx *gorm.DB, a *conversationScope, kind, mid strin
 }
 
 func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) error {
+	_, e := appendCommunicationEventRow(tx, a, kind, mid, messageSequence, callID)
+	return e
+}
+
+// appendCommunicationEventRow is appendCommunicationEventWithCall returning
+// the event it created (T038: the lobby notice narrows that event's audience).
+func appendCommunicationEventRow(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) (CommunicationEvent, error) {
 	if communicationEventInvalidatesIntelligence(kind) {
 		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, communicationEventPurgesIntelligence(kind)); e != nil {
-			return e
+			return CommunicationEvent{}, e
 		}
 	}
 	var c Conversation
 	if e := tx.Where("company_id = ? AND id = ?", a.CompanyID, a.Conversation.ID).First(&c).Error; e != nil {
-		return e
+		return CommunicationEvent{}, e
 	}
 	event := CommunicationEvent{AudienceCaptured: true, ID: newID("evt"), CompanyID: a.CompanyID, ConversationID: c.ID, Sequence: c.NextEvent + 1, Kind: kind, MessageID: mid, CallID: callID, MessageSequence: messageSequence, CreatedAt: nowString(), ActorID: a.UserID}
 	if e := tx.Create(&event).Error; e != nil {
-		return e
+		return event, e
 	}
 	if e := captureCommunicationAudience(tx, event); e != nil {
-		return e
+		return event, e
 	}
 	if e := tx.Create(&CommunicationOutbox{EventID: event.ID, CompanyID: a.CompanyID, ConversationID: c.ID}).Error; e != nil {
-		return e
+		return event, e
 	}
 	a.appended = true
 	updates := map[string]any{"next_event": event.Sequence}
@@ -81,7 +88,7 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 		a.postedMessage = true
 		updates["next_sequence"] = messageSequence
 	}
-	return tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(updates).Error
+	return event, tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(updates).Error
 }
 
 // RunCommunicationOutbox claims a bounded batch of leases and fans each event
