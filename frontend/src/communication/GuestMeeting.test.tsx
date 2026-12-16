@@ -5,11 +5,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children, token }: { children: unknown; token: string }) => (
-    <div data-testid="livekit" data-token={token}>
+  LiveKitRoom: ({ children, token, audio, onConnected, onDisconnected }: { children: unknown; token: string; audio: boolean; onConnected?: () => void; onDisconnected?: () => void }) => (
+    <div data-testid="livekit" data-token={token} data-audio={String(audio)}>
+      <button onClick={onConnected}>connected</button>
+      <button onClick={onDisconnected}>disconnected</button>
       {children as never}
     </div>
   ),
+  useLocalParticipant: () => ({ isMicrophoneEnabled: false, isCameraEnabled: true }),
   GridLayout: () => null,
   VideoTrack: () => null,
   useTracks: () => [],
@@ -171,4 +174,52 @@ it('T039: a muted guest unmutes only by its own click, through the guest media r
     method: 'POST',
     body: { action: 'unmute' },
   });
+});
+
+// T042: the guest goes where the host puts it, with its microphone as it was,
+// and never asks for a room it was not given.
+it('follows the host into a breakout room and back', async () => {
+  const MAIN = { open: false, place: 'main', roomId: '', roomName: '', generation: 0, closesAt: null, serverTime: '2027-01-01T10:00:00Z', announcements: [] };
+  let breakout: Record<string, unknown> = MAIN;
+  let moving = 1;
+  answer = (url) => {
+    if (url.endsWith('/redeem') || url.endsWith('/session')) return json({ ...sessionBody('admitted', true), breakout });
+    const call = { id: 'c', kind: 'audio', state: 'active', version: 1 };
+    if (url.endsWith('/breakouts/token')) {
+      if (moving-- > 0) return json({ error: { code: 'breakout_moving', message: 'One moment.' } }, 409);
+      return json({ token: 'room-jwt', url: 'wss://x/room', expiresAt: '', call });
+    }
+    if (url.endsWith('/call/token')) return json({ token: 'main-jwt', url: 'wss://x/main', expiresAt: '', call });
+    return json({}, 404);
+  };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  render(<GuestMeetingPage fetchImpl={fakeFetch} apiBase="" />);
+  fireEvent.change(screen.getByLabelText('Your name'), { target: { value: 'Sam' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Continue to the lobby' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Join call' }));
+  expect((await screen.findByTestId('livekit')).getAttribute('data-token')).toBe('main-jwt');
+  expect(calls.find((c) => c.url.endsWith('/call/token'))?.body).toEqual({ breakouts: true });
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'connected' })); // Reports the muted microphone.
+  breakout = { ...MAIN, open: true, place: 'room', roomId: 'r1', roomName: 'Suppliers', generation: 3, announcements: [{ id: 'n', text: 'Two minutes left', authorName: 'Hana' }] };
+  for (let i = 0; i < 4; i++)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1050);
+    });
+  await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('room-jwt'));
+  expect(calls.filter((c) => c.url.endsWith('/breakouts/token')).map((c) => c.body)).toEqual([
+    { roomId: 'r1', generation: 3 },
+    { roomId: 'r1', generation: 3 },
+  ]);
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('false');
+  expect(screen.getByText('Breakout room: Suppliers')).toBeTruthy();
+  expect(screen.getByText(/Two minutes left/)).toBeTruthy();
+  // The rooms close: the old transport ends and the guest is back in main.
+  breakout = MAIN;
+  fireEvent.click(screen.getByRole('button', { name: 'disconnected' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1100);
+  });
+  await waitFor(() => expect(screen.getByTestId('livekit').getAttribute('data-token')).toBe('main-jwt'));
+  expect(screen.queryByText(/Breakout room:/)).toBeNull();
 });

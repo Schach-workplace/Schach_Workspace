@@ -18,6 +18,8 @@ import {
 import { Track } from "livekit-client";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
+import { joinNativePlace } from "./callPlace";
+import { BreakoutStatus, LocalCallMedia, useCallBreakouts } from "./CallBreakouts";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
 import {
@@ -159,9 +161,7 @@ export async function connectNativeCall(
       throw new Error("Company or session changed during call setup.");
   };
   try {
-    const connection = await client.request<CallConnection>(
-      `/companies/${company}/calls/${id}/token`, "POST", { deviceId },
-    );
+    const connection = await joinNativePlace(company, deviceId, id, () => generation === client.generation && token === client.token);
     if (connection.call.kind !== kind) await requestCallPermissions(connection.call.kind);
     check();
     if (Platform.OS === "android") {
@@ -418,23 +418,26 @@ function PrivacyCallState() {
 
 export function ActiveCall() {
   const w = useWorkspace();
-  const [connected, setConnected] = useState(false);
+  // T042: another token is another room of the same meeting call.
+  const [connectedToken, setConnectedToken] = useState("");
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
   const [facing, setFacing] = useState<CameraFacing>("user");
   const activeID = w.call?.call.id;
+  const leave = () => {
+    w.setCall(null);
+  };
+  const breakouts = useCallBreakouts({ company: w.company, device: w.device, connection: w.call, onMove: w.setCall, onOver: leave });
   useEffect(() => {
     if (activeID) return stopNativeCall;
   }, [activeID]);
   if (!w.call) return null;
   const connection = w.call;
+  const connected = connectedToken === connection.token;
   const video = connection.call.kind === "video";
   const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
   const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
-  const leave = () => {
-    w.setCall(null);
-  };
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -452,16 +455,18 @@ export function ActiveCall() {
   return (
     <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={leave}>
       <LiveKitRoom
+        key={connection.token}
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio
-        video={video}
-        onConnected={() => setConnected(true)}
-        onDisconnected={leave}
+        audio={breakouts.startWith?.audio ?? true}
+        video={video && (breakouts.startWith?.video ?? true)}
+        onConnected={() => setConnectedToken(connection.token)}
+        onDisconnected={() => void breakouts.disconnected(connection.token)}
         onError={(e) => setError(e.message)}
       >
         <PrivacyCallState />
+        {connected && breakouts.remember && <LocalCallMedia onChange={breakouts.remember} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
@@ -479,6 +484,7 @@ export function ActiveCall() {
           )}
           <Box style={callStyles.activeFooter}>
             {!!error && <Text accessibilityRole="alert" style={callStyles.callError}>{error}</Text>}
+            <BreakoutStatus company={w.company} state={breakouts} textStyle={callStyles.callMeta} />
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>

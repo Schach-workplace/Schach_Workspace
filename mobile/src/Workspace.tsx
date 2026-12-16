@@ -1,3 +1,4 @@
+import type { BreakoutPlace } from "../../shared/communication/breakouts";
 import { colors, metrics, typeScale } from "./mobileTheme";
 import type { MessageImage, MessageRecording } from "../../shared/communication/media";
 import type { RoomPermissions } from "../../shared/communication/spaces";
@@ -253,6 +254,8 @@ export interface CallConnection {
   token: string;
   url: string;
   canEnd?: boolean;
+  /** T042: the meeting room this connection is for (null: not a meeting). */
+  place?: BreakoutPlace | null;
   call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
 }
 function useController() {

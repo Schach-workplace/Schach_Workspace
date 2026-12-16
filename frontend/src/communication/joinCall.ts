@@ -29,8 +29,8 @@ export async function joinCall(request: CompanyRequest, userId: string, callId: 
       view = read.view;
       return read.place;
     },
-    main: (follows) => request<CallConnection>(`/calls/${encodeURIComponent(callId)}/token`, { deviceId, ...(follows ? { breakouts: true } : {}) }, 'POST'),
-    room: (to) => request<CallConnection>(`${breakoutPaths.base(view!.meetingId, view!.occurrenceId)}/token`, { deviceId, roomId: to.roomId, generation: to.generation }, 'POST'),
+    main: (follows) => request<CallConnection>(`/calls/${encodeURIComponent(callId)}/token`, { deviceId, ...(follows ? { breakouts: true } : {}) }),
+    room: (to) => request<CallConnection>(`${breakoutPaths.base(view!.meetingId, view!.occurrenceId)}/token`, { deviceId, roomId: to.roomId, generation: to.generation }),
   });
   return { ...connection, place };
 }

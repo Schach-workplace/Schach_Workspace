@@ -47,7 +47,9 @@ export interface CallMedia {
 
 function LocalMedia({ onChange }: { onChange: (media: CallMedia) => void }) {
   const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
-  useEffect(() => onChange({ audio, video }), [audio, video, onChange]);
+  useEffect(() => {
+    onChange({ audio, video });
+  }, [audio, video, onChange]);
   return null;
 }
 
@@ -116,7 +118,9 @@ export default function CallRoom({
   keepOpenOnDisconnect?: boolean;
   panel?: ReactNode;
 }) {
-  const [connected, setConnected] = useState(false);
+  // T042: another token is another room; the old room's disconnect is no news.
+  const [connectedToken, setConnectedToken] = useState('');
+  const connected = connectedToken === connection.token;
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState('');
   // Someone else has been in the room at least once: no longer a ringing call.
@@ -125,10 +129,8 @@ export default function CallRoom({
     if (count > 0) setJoined(true);
   }, []);
   useEffect(() => holdWebCall(), []);
-  // T042: another token is another room; the old room's disconnect is no news.
   const token = useRef(connection.token);
   token.current = connection.token;
-  useEffect(() => setConnected(false), [connection.token]);
   const reportMedia = useRef(onMedia);
   reportMedia.current = onMedia;
   const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
@@ -175,7 +177,7 @@ export default function CallRoom({
         video={video && (media?.video ?? true)}
         data-lk-theme="default"
         className="connect-call-room"
-        onConnected={() => setConnected(true)}
+        onConnected={() => setConnectedToken(connection.token)}
         onDisconnected={() => {
           if (token.current !== connection.token) return;
           if (!keepOpenOnDisconnect) onClose();

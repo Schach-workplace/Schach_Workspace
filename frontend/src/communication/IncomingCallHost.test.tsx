@@ -97,6 +97,8 @@ beforeEach(() => {
     if (path === '/devices') return { id: 'device-1' };
     if (path.endsWith('/token')) return token();
     if (path.endsWith('/decline')) return decline();
+    // T042: not a meeting's call.
+    if (path.endsWith('/breakouts')) throw new ApiError('Not found.', 404, 'not_found');
     throw new Error('unexpected ' + path);
   });
   Object.defineProperty(navigator, 'mediaDevices', {

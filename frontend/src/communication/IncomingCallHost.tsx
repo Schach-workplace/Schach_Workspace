@@ -184,7 +184,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     return startRingtone();
   }, [ringingId]);
 
-  const request: CompanyRequest = (path, body, method = 'GET') => communicationRequest(company, path, { method, body });
+  const request: CompanyRequest = (path, body, method = body === undefined ? 'GET' : 'POST') => communicationRequest(company, path, { method, body });
 
   function settle(invitation: Invitation, message: string) {
     handled.current.add(invitation.id);

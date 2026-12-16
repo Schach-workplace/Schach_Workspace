@@ -290,7 +290,7 @@ export function BreakoutManager({
 /** The rooms of one meeting occurrence outside the call (calendar), for those who manage it. */
 export function MeetingBreakouts({ company, meetingId, occurrenceId }: { company: string; meetingId: string; occurrenceId: string }) {
   const [view, setView] = useState<BreakoutView | null>(null);
-  const request = useCallback<CompanyRequest>((path, body, method = 'GET') => communicationRequest(company, path, { method, body }), [company]);
+  const request = useCallback<CompanyRequest>((path, body, method = body === undefined ? 'GET' : 'POST') => communicationRequest(company, path, { method, body }), [company]);
   useEffect(() => {
     let alive = true;
     const load = () =>

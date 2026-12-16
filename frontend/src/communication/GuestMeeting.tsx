@@ -75,7 +75,9 @@ function GuestTile() {
 /** Remembers whether the guest's microphone and camera are on (T042). */
 function GuestMedia({ onChange }: { onChange: (media: { audio: boolean; video: boolean }) => void }) {
   const { isMicrophoneEnabled: audio, isCameraEnabled: video } = useLocalParticipant();
-  useEffect(() => onChange({ audio, video }), [audio, video, onChange]);
+  useEffect(() => {
+    onChange({ audio, video });
+  }, [audio, video, onChange]);
   return null;
 }
 
