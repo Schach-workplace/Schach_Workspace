@@ -51,6 +51,7 @@ type Options struct {
 	MediaRetentionDays               int
 	UnusedUploadHours                int
 	MessageRetentionDays             int
+	OfflineStorage                   string // T024: "device" (default) or "memory"; see offlineStoragePolicy
 	MFAEncryptionKey                 []byte
 	PushSender                       PushSender
 	LiveKitURL                       string

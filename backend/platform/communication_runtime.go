@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -30,6 +31,14 @@ func ConfigureCommunication(options *Options) error {
 			}
 			*target = n
 		}
+	}
+	// T024.02: CONNECT_OFFLINE_STORAGE=memory keeps drafts and queued sends
+	// out of device storage on every client of this deployment.
+	if raw := strings.ToLower(strings.TrimSpace(os.Getenv("CONNECT_OFFLINE_STORAGE"))); raw != "" {
+		if raw != "device" && raw != "memory" {
+			return invalid("CONNECT_OFFLINE_STORAGE must be device or memory")
+		}
+		options.OfflineStorage = raw
 	}
 	if key := os.Getenv("MFA_ENCRYPTION_KEY"); key != "" {
 		b, e := hex.DecodeString(key)

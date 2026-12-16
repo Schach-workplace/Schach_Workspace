@@ -80,7 +80,18 @@ func (s *Server) connectCapabilities(w http.ResponseWriter, r *http.Request) err
 		"messageFormats":           []string{richTextFormat},
 		"messageBodyMaxCharacters": 10000,
 		"richTextMaxLines":         richTextMaxLines,
+		// T024.02 (additive): where clients may keep drafts and queued sends.
+		"offlineStorage": offlineStoragePolicy(s.opts),
 	})
+}
+
+// offlineStoragePolicy is "memory" only when the deployment asked for it;
+// clients treat a missing field (an older server) as memory too.
+func offlineStoragePolicy(options Options) string {
+	if options.OfflineStorage == "memory" {
+		return "memory"
+	}
+	return "device"
 }
 
 func (s *Server) messageFormatRoutes() {
