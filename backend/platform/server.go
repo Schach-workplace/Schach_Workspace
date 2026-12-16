@@ -159,6 +159,9 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectSpace{}, &ConnectSpaceMember{}, &ConnectCategory{}, &ConnectRoomPreference{}, &ConnectNavSection{}); err != nil {
 		return err
 	}
+	if err := migrateConnectMembership(db); err != nil {
+		return err
+	}
 	if err := migrateCommunicationAudience(db); err != nil {
 		return err
 	}

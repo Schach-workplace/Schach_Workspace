@@ -43,7 +43,7 @@ func (s *Server) pollCommunicationHints(r *http.Request, after int64, fence stre
 	next := after
 	overflow := false
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		if a.Epoch != fence.epoch || a.AccessEpoch != fence.access {
+		if a.Epoch != fence.epoch || a.AccessEpoch != fence.access || a.previewOnly() {
 			return errStreamScopeChanged
 		}
 		if e := tx.Where("company_id = ? AND conversation_id = ? AND sequence > ? AND (message_sequence = 0 OR message_sequence >= ?)", a.CompanyID, a.Conversation.ID, after, a.HistoryFromSequence).Order("sequence").Limit(51).Find(&events).Error; e != nil {
@@ -75,6 +75,10 @@ func (s *Server) streamCommunication(w http.ResponseWriter, r *http.Request) err
 	var after int64
 	var fence streamFence
 	if e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
+		if a.previewOnly() {
+			// T020: as on the v2 gateway, no live stream without readable history.
+			return denied()
+		}
 		after, fence = a.Conversation.NextEvent, streamFence{epoch: a.Epoch, access: a.AccessEpoch}
 		return nil
 	}); e != nil {

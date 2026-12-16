@@ -225,3 +225,34 @@ func TestRealtimePublicRoomNonMemberFollowsCompanyAccess(t *testing.T) {
 	}
 	noHintAfter(t, viewer, room, 2)
 }
+
+// T020 review: a non-member of a from_join channel may see that the channel
+// exists and join it, but reads nothing, so it gets no live subscription and
+// no v1 stream: a "ready" frame or refetch burst would reveal the room's
+// activity before its window. After joining it subscribes normally.
+func TestRealtimeFromJoinNonMemberGetsNoLiveSubscription(t *testing.T) {
+	f := realtimeFixture(t, nil)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	room := financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations", map[string]any{"title": "Late news", "kind": "channel", "public": true, "historyVisibility": historyFromJoin, "participantIds": []string{f.owner}}, f.oc.c)["id"].(string)
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "before-1", "Before the window")
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "before-2", "Still before")
+	outsider := mustDialV2(t, ctx, f.server, f.cid, f.mc.c)
+	outsider.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room, "after": 0}}})
+	outsider.waitFor(isRoomType("revoked", room), 3*time.Second)
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "before-3", "Activity the outsider must not see")
+	time.Sleep(300 * time.Millisecond)
+	for _, frame := range outsider.snapshot() {
+		if frame.body["conversationId"] == room && frame.body["type"] != "revoked" {
+			t.Fatalf("from_join non-member got room metadata: %s", frame.raw)
+		}
+	}
+	if st, _, w := req(t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+room+"/stream", nil, f.mc.c); st != 403 {
+		t.Fatalf("v1 stream for a from_join non-member: %d %s", st, w.Body.String())
+	}
+	financeOK(t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+room+"/join", map[string]any{}, f.mc.c)
+	outsider.send(map[string]any{"type": "subscribe", "rooms": []map[string]any{{"id": room}}})
+	outsider.waitFor(isRoomType("ready", room), 3*time.Second)
+	sendMessage(t, f.s, f.oc.c, f.cid, room, "after", "Inside the window")
+	outsider.waitFor(func(m map[string]any) bool { return m["type"] == "hint" && m["conversationId"] == room }, 3*time.Second)
+}

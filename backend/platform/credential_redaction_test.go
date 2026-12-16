@@ -208,6 +208,21 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 	see("invite_join_weak", rawRequest(t, s, "POST", "/api/invitations/join", strings.NewReader(`{"token":"`+inviteToken+`","name":"Invitee","password":"short"}`), json, nil))
 	see("invite_tampered", rawRequest(t, s, "POST", "/api/invitations/preview", strings.NewReader(`{"token":"`+inviteToken+`0"}`), json, nil))
 	see("invitation_list", rawRequest(t, s, "GET", root+"/invitations", nil, nil, f.ownerC))
+	// T020: a room invitation token (the actor was removed above). Its create
+	// response is the token's hand-over and is not scanned; everything else is.
+	actorAgain := login(t, s, "actor@example.com")
+	roomInvite := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/invitations", map[string]any{"userId": f.actor}, f.ownerC)["token"].(string)
+	accept := root + "/connect/v2/room-invitations/accept"
+	see("room_invite_wrong_user", rawRequest(t, s, "POST", accept, strings.NewReader(`{"token":"`+roomInvite+`"}`), json, f.peerC))
+	see("room_invite_tampered", rawRequest(t, s, "POST", accept, strings.NewReader(`{"token":"`+roomInvite+`0"}`), json, actorAgain))
+	see("room_invite_other_company", rawRequest(t, s, "POST", "/api/companies/"+f.otherCID+"/connect/v2/room-invitations/accept", strings.NewReader(`{"token":"`+roomInvite+`"}`), json, f.eveC))
+	see("room_invite_list", rawRequest(t, s, "GET", root+"/conversations/"+f.target+"/invitations", nil, nil, f.ownerC))
+	see("room_invite_mine", rawRequest(t, s, "GET", root+"/connect/v2/room-invitations", nil, nil, actorAgain))
+	see("room_invite_accept", rawRequest(t, s, "POST", accept, strings.NewReader(`{"token":"`+roomInvite+`"}`), json, actorAgain))
+	see("room_invite_replay", rawRequest(t, s, "POST", accept, strings.NewReader(`{"token":"`+roomInvite+`"}`), json, actorAgain))
+	if !strings.Contains(visible["room_invite_replay"], "invitation_unavailable") {
+		t.Fatalf("room invitation replay: %s", visible["room_invite_replay"])
+	}
 	time.Sleep(200 * time.Millisecond) // let background log lines land
 
 	// The credentials, whole and by JWT signature (a partial log would
@@ -225,6 +240,8 @@ func TestCredentialsNeverReachLogsRecordsOrErrorBodies(t *testing.T) {
 		secrets["participant JWT signature"] = parts[2]
 	}
 	secrets["MFA secret"], secrets["reset token"], secrets["invitation token"] = mfaSecret, resetToken, inviteToken
+	secrets["room invitation token"] = roomInvite
+	secrets["room invitation token (random part)"] = strings.TrimPrefix(roomInvite, "cri_")
 	for i, code := range recovery {
 		secrets[fmt.Sprint("recovery code ", i)] = code
 	}

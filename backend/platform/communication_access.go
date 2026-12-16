@@ -33,6 +33,12 @@ type conversationScope struct {
 	// sessionHash is the authenticated session's token hash; replay cursors
 	// are bound to it (T016) and it is never serialized.
 	sessionHash string
+	// Joined: the actor holds an active membership row (T020). A public
+	// channel is also readable without one, per its history visibility.
+	Joined bool
+	// LeftRoom: the actor left or was removed from this room and has not
+	// rejoined (an explicit unfollow).
+	LeftRoom bool
 }
 
 func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (*conversationScope, error) {
@@ -51,21 +57,32 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 		return nil, e
 	}
 	cm := ConversationMember{}
-	e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ? AND active = ?", companyID, conversationID, userID, true).First(&cm).Error
+	e := tx.Where("company_id = ? AND conversation_id = ? AND user_id = ?", companyID, conversationID, userID).First(&cm).Error
 	if e != nil && e != gorm.ErrRecordNotFound {
 		return nil, e
 	}
-	if e != nil && !c.Public {
+	var row *ConversationMember
+	if e == nil {
+		row = &cm
+	}
+	banned := false
+	if c.Public {
+		if banned, e = roomBanned(tx, companyID, conversationID, userID); e != nil {
+			return nil, e
+		}
+	}
+	window := resolveRoomWindow(c, row, banned)
+	if !window.Allowed {
+		if banned {
+			// A public channel's existence is company-visible; the banned
+			// person is told why (T020.04).
+			return nil, bannedError()
+		}
 		return nil, missing()
 	}
-	role, from, epoch := "member", int64(1), int64(0)
-	if e == nil {
+	role, from, epoch := "member", window.From, window.Epoch
+	if window.Joined {
 		role = cm.Role
-		from = cm.HistoryFromSequence
-		epoch = cm.Epoch
-	}
-	if c.Public {
-		from = 1
 	}
 	if m.Role == "viewer" {
 		role = "viewer"
@@ -76,7 +93,7 @@ func conversationAccess(tx *gorm.DB, userID, companyID, conversationID string) (
 			return nil, e
 		}
 	}
-	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, AccessEpoch: m.AccessEpoch, Conversation: c}
+	scope := &conversationScope{Blocked: len(blocks) > 0, CompanyID: companyID, UserID: userID, Role: role, HistoryFromSequence: from, Version: c.Version, Epoch: epoch, CompanyRole: m.Role, AccessEpoch: m.AccessEpoch, Conversation: c, Joined: window.Joined, LeftRoom: row != nil && !row.Active && row.LeftAt != ""}
 	for _, block := range blocks {
 		if block.UserID == userID {
 			scope.BlockedByViewer = true
@@ -287,6 +304,13 @@ func announcementAllows(action roomAction, moderator bool) bool {
 // canParticipate is the base rule for any contribution: not a viewer, not
 // archived and not blocked.
 func (a *conversationScope) canParticipate() bool {
+	// T020: a from_join channel reads nothing before the join, and a person
+	// who left (or was removed or banned) stopped following: both must join
+	// before contributing. A public reader who never followed keeps the
+	// legacy implicit participation of older clients.
+	if !a.Joined && a.Conversation.Public && (a.Conversation.HistoryVisibility == historyFromJoin || a.LeftRoom) {
+		return false
+	}
 	return a.Role != "viewer" && !a.Conversation.Archived && !a.Blocked
 }
 
@@ -336,6 +360,8 @@ func revokeCompanyConversations(tx *gorm.DB, cid, uid string) error {
 			return e
 		}
 		if e := tx.Model(&ConversationMember{}).Where("company_id = ? AND conversation_id = ? AND user_id = ?", cid, c.ID, uid).Update("active", false).Error; e != nil {
+			// A company departure is not a choice to unfollow (left_at stays empty):
+			// after reinstatement a public channel behaves as it did before (T020).
 			return e
 		}
 		if e := tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", cid, c.ID).Update("version", c.Version+1).Error; e != nil {

@@ -61,6 +61,8 @@ export interface Conversation {
   icon?: string;
   position?: number;
   postingPolicy?: "open" | "announcement";
+  /** T020 (T002.01): public channel history; absent on older servers (full). */
+  historyVisibility?: "full" | "from_join";
   // post = send; react/removeOwn stay open to readers of announcement
   // channels; call is moderators-only there (T019 review item 6).
   permissions?: RoomPermissions;
