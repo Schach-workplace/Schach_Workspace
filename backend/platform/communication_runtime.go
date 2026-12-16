@@ -78,6 +78,9 @@ func ConfigureCommunication(options *Options) error {
 		}
 		options.CallEmptyGrace = time.Duration(n) * time.Second
 	}
+	if e := configureCallCapacity(options); e != nil {
+		return e
+	}
 	if e := configureCallRTC(options); e != nil {
 		return e
 	}

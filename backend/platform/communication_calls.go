@@ -175,6 +175,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
+		if e := s.requireCallSeat(tx, call, a.UserID, time.Now().UTC()); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
 		if e != nil {
 			return e

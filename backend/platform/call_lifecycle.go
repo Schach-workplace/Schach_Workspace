@@ -720,6 +720,9 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		now := time.Now().UTC()
+		if e := s.requireCallSeat(tx, call, a.UserID, now); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
 		if e != nil {
 			return e

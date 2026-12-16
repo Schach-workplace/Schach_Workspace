@@ -64,6 +64,9 @@ type Options struct {
 	LiveKitAPIKey    string
 	LiveKitAPISecret string
 	CallEmptyGrace   time.Duration
+	// CallCapacity is the most people one call admits (T041.03); zero means
+	// callCapacityDefault.
+	CallCapacity int
 	// CallRTC holds the optional external TURN/STUN routes delivered with
 	// call join grants (T029.01).
 	CallRTC      CallRTCOptions
