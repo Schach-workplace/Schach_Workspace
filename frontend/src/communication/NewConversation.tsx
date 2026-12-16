@@ -16,6 +16,7 @@ import {
   type ChannelType,
   type NavSnapshot,
 } from '../../../shared/communication/spaces';
+import { parseTagText } from '../../../shared/communication/threads';
 export default function NewConversation({
   data,
   command,
@@ -44,6 +45,9 @@ export default function NewConversation({
   const [spaceId, setSpaceId] = useState(initialSpaceId);
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [topic, setTopic] = useState('');
+  // T022.03: a forum channel lists its top-level messages as topics.
+  const [forum, setForum] = useState(false);
+  const [tagText, setTagText] = useState('');
   const publicChannel = kind === 'channel' && channelType !== 'private';
   const spaces = nav.spaces.filter((s) => s.canCreateChannel && !s.archived).sort(compareSpaces);
   const categories = nav.categories.filter((c) => c.spaceId === spaceId).sort(compareCategories);
@@ -64,6 +68,11 @@ export default function NewConversation({
   );
   async function create(participants = ids) {
     if (busy) return;
+    const tags = parseTagText(tagText);
+    if (kind === 'channel' && forum && tags.error) {
+      setError(tags.error);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -77,6 +86,7 @@ export default function NewConversation({
         ...(kind === 'channel' && spaceId ? { spaceId } : {}),
         ...(kind === 'channel' && spaceId && categoryId ? { categoryId } : {}),
         ...(kind === 'channel' && topic.trim() ? { topic: topic.trim() } : {}),
+        ...(kind === 'channel' && forum ? { layout: 'forum', forumTags: tags.tags } : {}),
       });
       if (alive.current) await onOpen(result.id);
     } catch (e) {
@@ -150,6 +160,26 @@ export default function NewConversation({
               ))}
             </div>
             <p className="connect-hint">{CHANNEL_TYPE_HINTS[channelType]}</p>
+            <Label className="connect-checkbox">
+              <input
+                type="checkbox"
+                checked={forum}
+                disabled={busy}
+                onChange={(e) => setForum(e.target.checked)}
+              />
+              Forum: each new message starts a topic with replies, tags and a resolved status
+            </Label>
+            {forum && (
+              <Label>
+                Topic tags (optional, comma-separated)
+                <Input
+                  value={tagText}
+                  disabled={busy}
+                  placeholder="e.g. question, bug, idea"
+                  onChange={(e) => setTagText(e.target.value)}
+                />
+              </Label>
+            )}
             <Label>
               Topic (optional)
               <Input

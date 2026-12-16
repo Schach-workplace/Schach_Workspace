@@ -14,6 +14,7 @@ import {
   placementOptions,
   type NavSnapshot,
 } from '../../../shared/communication/spaces';
+import { parseTagText } from '../../../shared/communication/threads';
 import type { Conversation } from './types';
 
 type Command = <T>(path: string, body: unknown, method?: string) => Promise<T>;
@@ -35,6 +36,8 @@ export default function ChannelDetails({
   const [topic, setTopic] = useState(conversation.topic ?? '');
   const [description, setDescription] = useState(conversation.description ?? '');
   const [icon, setIcon] = useState(conversation.icon ?? '');
+  const [tagText, setTagText] = useState((conversation.forumTags ?? []).join(', '));
+  const forum = conversation.layout === 'forum';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -139,6 +142,43 @@ export default function ChannelDetails({
             ? 'Let every member post'
             : 'Make announcement channel'}
         </Button>
+      )}
+      {/* T022.03: forum layout and the tags its topics may use. */}
+      {canEdit && conversation.kind === 'channel' && (
+        <>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void save(
+                { layout: forum ? 'chat' : 'forum' },
+                forum ? 'The channel is a chat again.' : 'The channel is now a forum.',
+              )
+            }
+          >
+            {forum ? 'Turn forum back into chat' : 'Make forum channel'}
+          </Button>
+          {forum && (
+            <>
+              <Label>
+                Topic tags (comma-separated)
+                <Input value={tagText} disabled={busy} onChange={(e) => setTagText(e.target.value)} />
+              </Label>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  const parsed = parseTagText(tagText);
+                  if (parsed.error) setError(parsed.error);
+                  else void save({ forumTags: parsed.tags }, 'Topic tags saved.');
+                }}
+              >
+                Save topic tags
+              </Button>
+            </>
+          )}
+        </>
+      )}
+      {!canEdit && forum && (conversation.forumTags ?? []).length > 0 && (
+        <p className="connect-hint">Topic tags: {(conversation.forumTags ?? []).join(', ')}</p>
       )}
       {placeable && targets.length > 0 && (
         <Label>

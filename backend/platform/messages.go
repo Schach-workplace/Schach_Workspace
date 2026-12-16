@@ -218,14 +218,16 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		if e := verifyMentions(tx, a, input); e != nil {
 			return e
 		}
+		var parent *Message
 		if input.ReplyToID != "" {
-			parent, e := scopedMessage(tx, a, input.ReplyToID)
+			p, e := scopedMessage(tx, a, input.ReplyToID)
 			if e != nil {
 				return e
 			}
-			if parent.Removed {
+			if p.Removed {
 				return missing()
 			}
+			parent = &p
 		}
 		media := []CommunicationMedia{}
 		seen := map[string]bool{}
@@ -259,6 +261,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		a.Conversation.NextSequence = result.Sequence
+		// T022: thread summary, forum topic and participation (same commit).
+		if e := recordThreadMessage(tx, a, result, parent); e != nil {
+			return e
+		}
 		return appendCommunicationEvent(tx, a, "message_created", result.ID, result.Sequence)
 	})
 	if e != nil {
@@ -329,6 +335,7 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 			return conflict()
 		}
 		kind := "message_edited"
+		mentionsBefore := append([]string{}, m.MentionIDs...)
 		if input.Removed {
 			m.Body = ""
 			m.Format = ""
@@ -358,6 +365,13 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		if e := tx.Create(&MessageRevision{CompanyID: a.CompanyID, ConversationID: m.ConversationID, MessageID: m.ID, Revision: m.Revision, Body: m.Body, Format: m.Format, Removed: m.Removed, CreatedAt: m.UpdatedAt}).Error; e != nil {
 			return e
+		}
+		// T022: a removal, or an edit that changes mentions, recomputes the
+		// thread from its live messages (count, newest reply, participation).
+		if m.Removed || !sameStringSet(mentionsBefore, m.MentionIDs) {
+			if e := refreshThreadOf(tx, a.CompanyID, m.ConversationID, m.ID, m.ReplyToID); e != nil {
+				return e
+			}
 		}
 		result = projectMessage(tx, a, m)
 		return appendCommunicationEvent(tx, a, kind, m.ID, m.Sequence)

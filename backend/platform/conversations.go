@@ -25,8 +25,14 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 		PostingPolicy string `json:"postingPolicy"`
 		// T020 (T002.01): public channel history; default full.
 		HistoryVisibility string `json:"historyVisibility"`
+		// T022: optional forum layout and tag set (channels only).
+		Layout    *string   `json:"layout"`
+		ForumTags *[]string `json:"forumTags"`
 	}
 	if e := decode(w, r, &input); e != nil {
+		return e
+	}
+	if e := validateForumSettings(input.Kind, input.Layout, input.ForumTags); e != nil {
 		return e
 	}
 	if input.HistoryVisibility == "" {
@@ -121,7 +127,13 @@ func (s *Server) createConversation(w http.ResponseWriter, r *http.Request) erro
 				return e
 			}
 		}
-		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString(), Topic: input.Topic, Description: input.Description, Icon: input.Icon, PostingPolicy: input.PostingPolicy, HistoryVisibility: input.HistoryVisibility}
+		c := Conversation{ID: newID("con"), CompanyID: a.CompanyID, Title: strings.TrimSpace(input.Title), Kind: input.Kind, Public: input.Public, PairKey: pair, Forwarding: input.Forwarding, Version: 1, CreatedBy: a.UserID, CreatedAt: nowString(), Topic: input.Topic, Description: input.Description, Icon: input.Icon, PostingPolicy: input.PostingPolicy, HistoryVisibility: input.HistoryVisibility, Layout: layoutChat, ForumTags: stringList{}}
+		if input.Layout != nil {
+			c.Layout = *input.Layout
+		}
+		if input.ForumTags != nil {
+			c.ForumTags = stringList(*input.ForumTags)
+		}
 		if input.SpaceID != "" {
 			// T019.01: a channel is created in a space by its members and
 			// managers only; an invisible space is reported as missing.
@@ -329,8 +341,14 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		PostingPolicy *string `json:"postingPolicy"`
 		// T020 (T002.01): public channel history, "full" or "from_join".
 		HistoryVisibility *string `json:"historyVisibility"`
+		// T022: forum layout and the tags a forum offers (channel details).
+		Layout    *string   `json:"layout"`
+		ForumTags *[]string `json:"forumTags"`
 	}
 	if e := decode(w, r, &in); e != nil {
+		return e
+	}
+	if e := validateForumSettings("channel", in.Layout, in.ForumTags); e != nil {
 		return e
 	}
 	if in.HistoryVisibility != nil && *in.HistoryVisibility != historyFull && *in.HistoryVisibility != historyFromJoin {
@@ -347,9 +365,13 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 	}
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		c := a.Conversation
-		details := in.Topic != nil || in.Description != nil || in.Icon != nil
+		forum := in.Layout != nil || in.ForumTags != nil
+		details := in.Topic != nil || in.Description != nil || in.Icon != nil || forum
 		legacy := in.Title != nil || in.Archived != nil || in.Forwarding != nil
 		placing := in.SpaceID != nil || in.CategoryID != nil || in.Position != nil
+		if forum && c.Kind != "channel" {
+			return invalid("Only channels can be forums.")
+		}
 		if !details && !placing && in.PostingPolicy == nil && in.HistoryVisibility == nil {
 			legacy = true // an empty PATCH keeps its old meaning (manager version bump)
 		}
@@ -421,6 +443,18 @@ func (s *Server) patchConversation(w http.ResponseWriter, r *http.Request) error
 		}
 		if in.PostingPolicy != nil {
 			c.PostingPolicy = *in.PostingPolicy
+		}
+		if forum {
+			before := map[string]any{"layout": c.Layout, "forumTags": []string(c.ForumTags)}
+			if in.Layout != nil {
+				c.Layout = *in.Layout
+			}
+			if in.ForumTags != nil {
+				c.ForumTags = stringList(*in.ForumTags)
+			}
+			if e := connectAudit(tx, a.CompanyID, a.UserID, "room:"+c.ID, "connect_room_forum", before, map[string]any{"layout": c.Layout, "forumTags": []string(c.ForumTags)}); e != nil {
+				return e
+			}
 		}
 		if in.Title != nil {
 			if !clean(*in.Title, 120) {
@@ -576,6 +610,7 @@ func (s *Server) communicationRoutes() {
 	s.messageFormatRoutes()
 	s.presenceRoutes()
 	s.communicationControlRoutes()
+	s.threadRoutes()
 	s.mediaRoutes()
 	s.deviceRoutes()
 	s.mfaRoutes()

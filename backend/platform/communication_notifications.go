@@ -435,7 +435,7 @@ func (s *Server) authorizeCommunicationPush(ctx context.Context, job Communicati
 				if e != nil {
 					return e
 				}
-				followed = threads[m.ReplyToID]
+				followed = followedReply(threads, m.ReplyToID, m.Sequence)
 			}
 			reason = classifyMessage(m, job.UserID, c.Kind == "dm", followed)
 			switch reason {

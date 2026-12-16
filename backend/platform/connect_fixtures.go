@@ -358,6 +358,7 @@ func generateConnectFixtureConversation(tx *gorm.DB, c, n int, companyID string,
 		}
 	}
 	rootID := ""
+	var root Message
 	for seq := 1; seq <= messages; seq++ {
 		sender := senders[(seq-1)%len(senders)]
 		scope, e := conversationAccess(tx, sender.id, companyID, id)
@@ -380,11 +381,19 @@ func generateConnectFixtureConversation(tx *gorm.DB, c, n int, companyID string,
 		if e := tx.Create(&MessageRevision{CompanyID: companyID, ConversationID: id, MessageID: message.ID, Revision: 1, Body: message.Body, CreatedAt: at}).Error; e != nil {
 			return e
 		}
+		// T022: fixtures keep thread summaries like the send path.
+		var parent *Message
+		if message.ReplyToID != "" {
+			parent = &root
+		}
+		if e := recordThreadMessage(tx, scope, message, parent); e != nil {
+			return e
+		}
 		if e := appendCommunicationEvent(tx, scope, eventMessageCreated, message.ID, message.Sequence); e != nil {
 			return e
 		}
 		if seq == 1 {
-			rootID = message.ID
+			rootID, root = message.ID, message
 		}
 	}
 	return nil

@@ -73,6 +73,9 @@ type replayCursorClaims struct {
 	Access       int64  `json:"a"`
 	Kind         string `json:"k"`
 	Position     int64  `json:"n"`
+	// Key breaks ties at Position for keysets ordered by two columns (T022
+	// thread list: activity sequence, then root id). Empty elsewhere.
+	Key string `json:"x,omitempty"`
 	Issued       int64  `json:"t"`
 }
 
@@ -198,12 +201,28 @@ func (s *Server) makeCommunicationCursor(a *conversationScope, position int64, k
 // parseCommunicationCursor verifies a cursor against the scope that was just
 // authorized for this request and returns its position (0 for no cursor).
 func (s *Server) parseCommunicationCursor(a *conversationScope, raw, kind string) (int64, error) {
+	position, _, e := s.parseCommunicationCursorKey(a, raw, kind)
+	return position, e
+}
+
+// makeCommunicationCursorKey is makeCommunicationCursor with a tie-break key.
+func (s *Server) makeCommunicationCursorKey(a *conversationScope, position int64, key, kind string) string {
+	return s.signReplayCursor(replayCursorClaims{
+		Version: replayCursorVersion, Company: a.CompanyID, User: a.UserID, Session: s.sessionTag(a.sessionHash),
+		Conversation: a.Conversation.ID, Epoch: a.Epoch, Policy: a.Version, History: a.HistoryFromSequence,
+		Access: a.AccessEpoch, Kind: kind, Position: position, Key: key, Issued: time.Now().Unix(),
+	})
+}
+
+// parseCommunicationCursorKey verifies a cursor like parseCommunicationCursor
+// and also returns its tie-break key.
+func (s *Server) parseCommunicationCursorKey(a *conversationScope, raw, kind string) (int64, string, error) {
 	if raw == "" {
-		return 0, nil
+		return 0, "", nil
 	}
-	reject := func(reason string) (int64, error) { return 0, &replayRejection{reason} }
+	reject := func(reason string) (int64, string, error) { return 0, "", &replayRejection{reason} }
 	if len(raw) > replayCursorMaxLen {
-		return 0, invalid("Invalid communication cursor.")
+		return 0, "", invalid("Invalid communication cursor.")
 	}
 	parts := strings.Split(raw, ".")
 	if len(parts) != 3 || parts[0] != replayCursorPrefix {
@@ -213,7 +232,7 @@ func (s *Server) parseCommunicationCursor(a *conversationScope, raw, kind string
 		if b, e := base64.RawURLEncoding.DecodeString(raw); e == nil && json.Unmarshal(b, &legacy) == nil {
 			return reject(replayCursorInvalid)
 		}
-		return 0, invalid("Invalid communication cursor.")
+		return 0, "", invalid("Invalid communication cursor.")
 	}
 	if !hmac.Equal([]byte(s.replayMAC(parts[1])), []byte(parts[2])) {
 		return reject(replayCursorInvalid)
@@ -244,5 +263,5 @@ func (s *Server) parseCommunicationCursor(a *conversationScope, raw, kind string
 	if c.Position < 0 {
 		return reject(replayCursorInvalid)
 	}
-	return c.Position, nil
+	return c.Position, c.Key, nil
 }

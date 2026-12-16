@@ -16,6 +16,7 @@ import {
   placementOptions,
   type NavRoom,
 } from "../../shared/communication/spaces";
+import { parseTagText } from "../../shared/communication/threads";
 
 export default function ChannelDetails({
   conversation,
@@ -29,6 +30,8 @@ export default function ChannelDetails({
   const [topic, setTopic] = useState(conversation.topic ?? "");
   const [description, setDescription] = useState(conversation.description ?? "");
   const [icon, setIcon] = useState(conversation.icon ?? "");
+  const [tagText, setTagText] = useState((conversation.forumTags ?? []).join(", "));
+  const forum = conversation.layout === "forum";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -157,6 +160,47 @@ export default function ChannelDetails({
             )
           }
         />
+      )}
+      {/* T022.03: forum layout and the tags its topics may use. */}
+      {canEdit && (
+        <Box style={connectStyle.field}>
+          <Action
+            title={forum ? "Turn forum back into chat" : "Make forum channel"}
+            disabled={busy}
+            onPress={() =>
+              void save(
+                { layout: forum ? "chat" : "forum" },
+                forum ? "The channel is a chat again." : "The channel is now a forum.",
+              )
+            }
+          />
+          {forum && (
+            <>
+              <TextInput
+                placeholderTextColor={colors.secondary}
+                accessibilityLabel="Topic tags (comma-separated)"
+                placeholder="Topic tags, e.g. question, bug"
+                maxLength={600}
+                style={[ui.input, connectStyle.search]}
+                editable={!busy}
+                value={tagText}
+                onChangeText={setTagText}
+              />
+              <Action
+                title="Save topic tags"
+                busy={busy}
+                onPress={() => {
+                  const parsed = parseTagText(tagText);
+                  if (parsed.error) setError(parsed.error);
+                  else void save({ forumTags: parsed.tags }, "Topic tags saved.");
+                }}
+              />
+            </>
+          )}
+        </Box>
+      )}
+      {!canEdit && forum && (conversation.forumTags ?? []).length > 0 && (
+        <Text style={ui.subtitle}>Topic tags: {(conversation.forumTags ?? []).join(", ")}</Text>
       )}
       {placeable && targets.length > 0 && (
         <Box style={connectStyle.field}>

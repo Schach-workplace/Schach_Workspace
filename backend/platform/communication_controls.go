@@ -116,13 +116,11 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 	rows := []Message{}
 	reactions := []CommunicationReaction{}
 	cursor, hasMore := "", false
+	var summary *ThreadSummary
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
-		m, e := scopedMessage(tx, a, r.PathValue("mid"))
+		m, e := threadRoot(tx, a, r.PathValue("mid"))
 		if e != nil {
 			return e
-		}
-		if m.Removed {
-			return missing()
 		}
 		// Optional older-reply cursor, bound to this root, caller and room epoch.
 		kind := "thread:" + m.ID
@@ -145,12 +143,22 @@ func (s *Server) communicationThread(w http.ResponseWriter, r *http.Request) err
 		if len(rows) > 0 {
 			cursor = s.makeCommunicationCursor(a, rows[len(rows)-1].Sequence, kind)
 		}
+		// T022 (additive): the reader's thread summary (follow, unread, forum).
+		// Only a top-level message has a thread; a reply opened as a source
+		// shows its own replies without one.
+		if m.ReplyToID == "" {
+			t, e := threadSummaryFor(tx, a, m)
+			if e != nil {
+				return e
+			}
+			summary = &t
+		}
 		return tx.Where("company_id=? AND conversation_id=? AND message_id=?", a.CompanyID, a.Conversation.ID, root.ID).Find(&reactions).Error
 	})
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions, "cursor": cursor, "hasMore": hasMore})
+	return respond(w, 200, map[string]any{"root": root, "messages": rows, "reactions": reactions, "cursor": cursor, "hasMore": hasMore, "thread": summary})
 }
 func verifyMentions(tx *gorm.DB, a *conversationScope, input SendMessageInput) error {
 	if len(input.MentionIDs) > 100 {

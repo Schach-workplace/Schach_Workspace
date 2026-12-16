@@ -25,6 +25,10 @@ export interface Conversation {
   postingPolicy?: 'open' | 'announcement';
   /** T020 (T002.01): public channel history; absent on older servers (full). */
   historyVisibility?: 'full' | 'from_join';
+  /** T022: "forum" channels list top-level messages as topics; absent is chat. */
+  layout?: 'chat' | 'forum';
+  /** T022: tags a forum offers its topics (absent when none). */
+  forumTags?: string[];
   /** Rights for this room from GET /conversations/{id}; the server enforces them. */
   permissions?: RoomPermissions;
 }

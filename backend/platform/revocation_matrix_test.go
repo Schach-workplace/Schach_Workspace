@@ -213,6 +213,12 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.mediaID = uploadCleanTestMedia(t, s, f.posterC, f.cid, f.target, "plan.txt", f.media)
 	msg := financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-secret", "body": "Quarterly " + f.word, "mediaIds": []string{f.mediaID}}, f.posterC)["message"].(map[string]any)
 	f.secretID = msg["id"].(string)
+	// T022: the secret starts a thread that the actor follows explicitly
+	// before the reply, so the reply is unread for the actor. (No mention: a
+	// queued mention push from before a new history floor would shadow the
+	// post-transition push in the collapse step.)
+	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
+	financeOK(t, s, "POST", root+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-thread", "body": "Thread reply", "replyToId": f.secretID}, f.posterC)
 	// The other participants read the secret, so seen-by holds positions
 	// that a later membership interval must not reveal (clamped to 0).
 	head := f.conversationHead()
@@ -440,6 +446,29 @@ func (f *matrixFixture) assertPushAuthorized(hint PushHint) {
 	}
 }
 
+func matrixThreadsContain(b map[string]any, id string) bool {
+	rows, _ := b["threads"].([]any)
+	for _, row := range rows {
+		if t, ok := row.(map[string]any); ok && t["rootId"] == id {
+			return true
+		}
+	}
+	return false
+}
+
+// matrixThreadUnread is the reader's unread reply count of thread id in a
+// thread list (0 when it is not listed).
+func matrixThreadUnread(b map[string]any, id string) float64 {
+	rows, _ := b["threads"].([]any)
+	for _, row := range rows {
+		if t, ok := row.(map[string]any); ok && t["rootId"] == id {
+			n, _ := t["unread"].(float64)
+			return n
+		}
+	}
+	return 0
+}
+
 func matrixMessagesContain(b map[string]any, id string) bool {
 	rows, _ := b["messages"].([]any)
 	for _, row := range rows {
@@ -619,6 +648,23 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeAllow
 	}},
+	// T022: the secret's thread (root, replies and the reader's summary),
+	// the room's thread list, and the actor's followed-thread list with
+	// unread state. Each must include the secret root (thread_unread: with
+	// the unread reply counted) to count as allowed.
+	{"thread_read", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread", nil, f.actorC)
+		root, _ := b["root"].(map[string]any)
+		return verdict(st == 200 && root != nil && root["id"] == f.secretID)
+	}},
+	{"thread_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/threads", nil, f.actorC)
+		return verdict(st == 200 && matrixThreadsContain(b, f.secretID))
+	}},
+	{"thread_unread", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/threads?filter=following", nil, f.actorC)
+		return verdict(st == 200 && matrixThreadUnread(b, f.secretID) >= 1)
+	}},
 	{"rest_write", func(f *matrixFixture) string {
 		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages", map[string]any{"clientMessageId": "matrix-write", "body": "Actor write"}, f.actorC)
 		return verdict(st == 200)
@@ -642,6 +688,11 @@ var matrixSurfaces = []matrixSurface{
 			return probeDeny
 		}
 		return probeAllow
+	}},
+	// T022: following the secret's thread (a per-user delivery choice).
+	{"thread_follow", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/thread/follow", map[string]any{"following": true}, f.actorC)
+		return verdict(st == 200)
 	}},
 }
 
@@ -779,19 +830,19 @@ var matrixTransitions = []matrixTransition{
 		f.device = financeOK(f.t, f.s, "POST", "/api/devices", map[string]any{"platform": "web", "name": "Matrix relogin"}, f.actorC)["id"].(string)
 	}, func(role string) []string {
 		if role == "admin" { // demoted to member: may still post and call
-			return []string{"rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts"}
+			return []string{"rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow"}
 		}
-		return []string{"rest_read", "search", "media", "seen_by", "receipts"}
+		return []string{"rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow"}
 	}},
 	// Archive keeps history readable but ends posting and calling. Replay
 	// cursors are bound to the room policy version (T016), so any archive
 	// change makes an old cursor ask for a fresh snapshot.
 	{"archive", false, func(f *matrixFixture) { f.setArchived(true) },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	// Archiving ended the call grant in its commit; after unarchive the
 	// actor needs a new token (call_join), the old grant stays dead.
 	{"unarchive", false, func(f *matrixFixture) { f.setArchived(true); f.setArchived(false) },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"removal", false, func(f *matrixFixture) { f.setRoomMember(false) }, allowing()},
 	// Removal then re-add bumps the room epoch: the old window, cursor, grant
 	// and subscriptions end; only new content is visible.
@@ -803,7 +854,7 @@ var matrixTransitions = []matrixTransition{
 		if e := f.s.db.Model(&Membership{}).Where("company_id=? AND user_id=?", f.cid, f.actor).Update("access_epoch", gorm.Expr("access_epoch + 1")).Error; e != nil {
 			f.t.Fatal(e)
 		}
-	}, allowing("push", "call_grant", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts")},
+	}, allowing("push", "call_grant", "rest_read", "search", "media", "seen_by", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"logout", false, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 	}, allowing()},
@@ -825,7 +876,7 @@ var matrixTransitions = []matrixTransition{
 	// joining and its live call grant end in the switching commit
 	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
 	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
-		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts")},
+		allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	// T026: notify_open (an old notification deep link) is denied in every
 	// T020 row below. Leaving, a ban and a rejoin all end delivery of the old
 	// notification: leave and ban end the room epoch the inbox row was
@@ -861,13 +912,14 @@ var matrixTransitions = []matrixTransition{
 	// unfollow preserves read policy), but gets no delivery, must rejoin to
 	// post or call, and every credential of the old membership stays dead.
 	// Seen-by is never offered in channels (T017.03).
+	// T022: a reader without delivery reads threads but follows none.
 	{"public_unban", false, func(f *matrixFixture) { f.makePublic(historyFull); f.ban(); f.unban() },
-		allowing("rest_read", "search", "media", "receipts")},
+		allowing("rest_read", "search", "media", "receipts", "thread_read", "thread_list")},
 	{"public_leave", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave() },
-		allowing("rest_read", "search", "media", "receipts")},
+		allowing("rest_read", "search", "media", "receipts", "thread_read", "thread_list")},
 	// Rejoining a full channel reads everything again, under a new epoch.
 	{"public_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFull); f.leave(); f.join() },
-		allowing("push", "rest_read", "search", "media", "rest_write", "call_join", "receipts")},
+		allowing("push", "rest_read", "search", "media", "rest_write", "call_join", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	// Rejoining a from_join channel starts a new floor (T002.01).
 	{"from_join_rejoin", false, func(f *matrixFixture) { f.makePublic(historyFromJoin); f.leave(); f.join() },
 		allowing("push", "rest_write", "call_join", "receipts")},
@@ -884,11 +936,11 @@ var matrixTransitions = []matrixTransition{
 	{"dm_blocked_by_peer", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.actor, "blocked": true}, f.peerC)
-	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"dm_blocked_by_actor", true, func(f *matrixFixture) {
 		f.blocked = true
 		financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/communication/blocks", map[string]any{"userId": f.peer, "blocked": true}, f.actorC)
-	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts")},
+	}, allowing("v2_socket", "v1_stream", "push", "notify_open", "rest_read", "replay_cursor", "search", "media", "receipts", "thread_read", "thread_list", "thread_unread", "thread_follow")},
 	{"dm_logout", true, func(f *matrixFixture) {
 		financeOK(f.t, f.s, "POST", "/api/auth/logout", nil, f.actorC)
 	}, allowing()},
