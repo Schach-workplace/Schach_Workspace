@@ -43,3 +43,18 @@ it("places a reconciled call once in the timeline", () => {
   const entries = chatEntries(messages, [{ ...base, state: "ended", answered: true }], false);
   expect(entries.map((entry) => (entry as { id: string }).id)).toEqual(["m1", "call", "m2"]);
 });
+
+// T034: a huddle or voice room session rang nobody: it is never "Missed" or
+// "No answer", and its row never re-dials a ringing call.
+it.each([
+  ["an active huddle", { mode: "huddle", state: "active" }, "Huddle", "In progress"],
+  ["an ended huddle nobody else joined", { mode: "huddle", state: "ended", answered: false }, "Huddle", "Ended"],
+  ["an ended voice room session", { mode: "voice_room", state: "ended", answered: true }, "Voice room", "Ended"],
+] as const)("labels %s", (_name, row, kind, status) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(ChatCallHistory, { call: { ...base, ...row }, user: "alice", onCall: () => {} })));
+  expect(host.textContent).toContain(`${kind} · ${status}`);
+  expect(host.querySelector("[role=button]")).toBeNull();
+});

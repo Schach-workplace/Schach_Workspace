@@ -262,6 +262,10 @@ export interface CallConnection {
     /** T028 canonical phase and end reason (absent from older servers). */
     phase?: string;
     endReason?: string;
+    /** T034: "huddle" or "voice_room" for a session that rings nobody. */
+    mode?: string;
+    voiceRoomId?: string;
+    sessionGeneration?: number;
   };
   /** T028: this device's answer reservation (absent from older servers). */
   participant?: { reservationId?: string; state?: string };

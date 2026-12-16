@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from "react-native";
+import { FlatList, Modal, NativeModules, Platform, Pressable as NativePressable, ScrollView, StyleSheet } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
@@ -28,6 +28,16 @@ import {
   createCallReporterLifetime,
   type CallReporter,
 } from "../../shared/communication/callLifecycle";
+import {
+  huddleBadge,
+  huddleTitle,
+  isSessionCall,
+  rosterSummary,
+  supportsPushToTalk,
+  type HuddleState,
+} from "../../shared/communication/huddles";
+import { joinNativeHuddle, useHuddle } from "./huddle";
+import { usePushToTalk } from "./pushToTalk";
 import {
   useWorkspace,
   type CallConnection,
@@ -447,6 +457,86 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   return null;
 }
 
+/**
+ * Push-to-talk for a huddle or voice room (T034.04), shown only where the
+ * platform supports it. The native input handler is the hold button below
+ * (press in -> talk, press out -> mute) plus the background release in
+ * usePushToTalk. The microphone switch is the T032 seam (pushToTalk.ts).
+ */
+function PushToTalkControls() {
+  const { localParticipant } = useLocalParticipant();
+  const controller = usePushToTalk(localParticipant, true);
+  if (!controller) return null;
+  return (
+    <Box style={callStyles.controls}>
+      <Action
+        title={controller.enabled ? "Push to talk: on" : "Push to talk: off"}
+        accessibilityLabel="Push to talk"
+        selected={controller.enabled}
+        onPress={() => void controller.setEnabled(!controller.enabled)}
+      />
+      {controller.enabled && (
+        <NativePressable
+          accessibilityRole="button"
+          accessibilityLabel="Hold to talk"
+          accessibilityState={{ selected: controller.talking }}
+          onPressIn={() => void controller.press()}
+          onPressOut={() => void controller.release()}
+          style={[callStyles.holdToTalk, controller.talking && callStyles.holdToTalkActive]}
+        >
+          <Text style={callStyles.holdToTalkText}>{controller.talking ? "Talking…" : "Hold to talk"}</Text>
+        </NativePressable>
+      )}
+    </Box>
+  );
+}
+
+/** The room's huddle or voice room: title, occupied badge, roster and join. */
+function HuddleCard({
+  state,
+  nameOf,
+  disabled,
+  onJoin,
+}: {
+  state: HuddleState | null;
+  nameOf: (userId: string) => string;
+  disabled: boolean;
+  onJoin: () => void;
+}) {
+  if (!state) return null;
+  const session = state.session;
+  if (!state.voiceRoom && !session && !state.canJoin) return null;
+  const badge = huddleBadge(state);
+  const title = huddleTitle(state);
+  const place = state.voiceRoom ? "voice room" : "huddle";
+  const summary = badge && session
+    ? `${rosterSummary(session.roster, nameOf)} ${session.occupied === 1 ? "is" : "are"} here.`
+    : state.voiceRoom?.state === "archived"
+      ? "This voice room is archived."
+      : "Nobody is here yet. Joining rings nobody.";
+  const join = session?.joined ? `Rejoin ${place}` : session || state.voiceRoom ? `Join ${place}` : "Start huddle";
+  return (
+    <Surface>
+      <Box style={callStyles.choiceHeader}>
+        <Text style={mobileUI.sectionTitle} accessibilityRole="header">{title}</Text>
+        {badge && (
+          <Text style={callStyles.occupied} accessibilityLabel={badge.label}>
+            {badge.occupied} here
+          </Text>
+        )}
+      </Box>
+      <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">{summary}</Text>
+      {state.canJoin ? (
+        <Action primary disabled={disabled} title={join} onPress={onJoin} />
+      ) : (
+        (session || state.voiceRoom?.state === "open") && (
+          <Text style={mobileUI.secondary}>You can see who is here, but you cannot join in this conversation.</Text>
+        )
+      )}
+    </Surface>
+  );
+}
+
 export function ActiveCall() {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
@@ -471,7 +561,11 @@ export function ActiveCall() {
   const video = connection.call.kind === "video";
   const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
   const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
-  const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
+  const session = isSessionCall(connection.call);
+  // T034: only managers end a session for everyone (the server says so in
+  // canEnd); its first joiner does not own it.
+  const canEnd = connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
+  const pushToTalk = session && supportsPushToTalk(Platform.OS);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
     void reporter?.report("left", reason);
     w.setCall(null);
@@ -509,7 +603,7 @@ export function ActiveCall() {
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
             <Text style={callStyles.callTitle} accessibilityRole="header">
-              {video ? "Video call" : "Audio call"}
+              {session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
@@ -525,6 +619,7 @@ export function ActiveCall() {
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
               {connected ? "Connected" : "Connecting…"} · Recording off
             </Text>
+            {pushToTalk && <PushToTalkControls />}
             <CallControls video={video} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
@@ -654,7 +749,7 @@ export default function Calls({
   // a previous selection is never shown for the current one.
   const [read, setRead] = useState<{
     key: string;
-    calls: { id: string; kind: string; state: string }[];
+    calls: { id: string; kind: string; state: string; mode?: string }[];
     error: string;
   }>({ key: "", calls: [], error: "" });
   const [pendingCall, setPendingCall] = useState<PendingCall | null>(null);
@@ -750,6 +845,32 @@ export default function Calls({
     }
   }
 
+  // T034: join (or start) the room's huddle or voice room session. Nobody is
+  // rung; the T028 token takes this device's reservation.
+  async function joinSession() {
+    if (!selected || requesting.current || w.call || !w.device) return;
+    if (!(await admit("calls")) || requesting.current) return;
+    requesting.current = true;
+    setBusy(true);
+    try {
+      const { connection } = await joinNativeHuddle(
+        (path, method, body) => client.request(path, method, body),
+        w.company,
+        selected.id,
+        w.device,
+        { kind: "audio" },
+        (id, kind) => connectNativeCall(w.company, w.device, id, kind),
+      );
+      w.setCall(connection);
+    } catch (error) {
+      w.setError(message(error));
+    } finally {
+      requesting.current = false;
+      setBusy(false);
+    }
+    void reloadHuddle();
+  }
+
   async function joinAvailable(id: string, kind: string) {
     if (requesting.current || w.call || !w.device) return;
     // A press re-reads readiness before staying blocked (see useCommunicationReadiness).
@@ -831,8 +952,16 @@ export default function Calls({
     };
   }, [focused, w.foreground, readKey, selectedId, w.call?.call.id]);
 
+  const huddle = useHuddle(w.company, selectedId, focused && w.foreground && !!selectedId, w.call?.call.id);
+  const reloadHuddle = huddle.reload;
+  const people = w.work?.people ?? [];
+  const nameOf = (id: string) => (id === viewerId ? "You" : people.find((person) => person.id === id)?.name ?? "");
   const canStart = !busy && !w.call && !!w.device && !!selected && !callingBlocked;
-  const activeCalls = available.filter((call) => call.state === "active" && (!initialKind || call.kind === initialKind));
+  // Huddle and voice room sessions are joined from their card, never listed
+  // (or rung) as ordinary calls.
+  const activeCalls = available.filter(
+    (call) => call.state === "active" && !isSessionCall(call) && (!initialKind || call.kind === initialKind),
+  );
   const kinds = initialKind ? [initialKind] : (["audio", "video"] as const);
   return (
     <Box style={copyStyle.stack}>
@@ -958,6 +1087,14 @@ export default function Calls({
           </Box>
         )}
       </Surface>
+      {selected && !w.call && (
+        <HuddleCard
+          state={huddle.state}
+          nameOf={nameOf}
+          disabled={busy || !!w.call || !w.device || callingBlocked}
+          onJoin={() => void joinSession()}
+        />
+      )}
       {selected && !callingBlocked && !w.call && (
         <Surface>
           <Box style={callStyles.choiceHeader}>
@@ -1021,6 +1158,27 @@ const callStyles = {
   },
   controls: { flexDirection: "row", flexWrap: "wrap", gap: space.sm },
   callButton: { flexGrow: 1, flexBasis: 110 },
+  occupied: {
+    color: colors.onAccent,
+    backgroundColor: colors.accent,
+    borderRadius: metrics.radius,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    fontWeight: "600",
+  },
+  holdToTalk: {
+    minHeight: metrics.touch,
+    minWidth: 160,
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: metrics.radius,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    backgroundColor: colors.accentSoft,
+  },
+  holdToTalkActive: { backgroundColor: colors.accent },
+  holdToTalkText: { color: colors.text, fontWeight: "600" },
   choices: { flex: 1 },
   search: { gap: space.xs },
   searchInput: { marginVertical: 0 },

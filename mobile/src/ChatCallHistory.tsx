@@ -2,6 +2,7 @@ import { Image, Pressable, Text, Box } from "./GluestackUI";
 import type { CallKind } from "./Calls";
 import type { Message } from "./Workspace";
 import { callHistoryStatus, callKindLabel } from "../../shared/communication/callHistory";
+import { isSessionCall } from "../../shared/communication/huddles";
 import { colors, metrics, space, typeScale } from "./mobileTheme";
 import phone from "../assets/tabs/phone.png";
 import video from "../assets/tabs/video.png";
@@ -17,6 +18,8 @@ export interface ChatCall {
   createdAt: string;
   answered?: boolean;
   declined?: boolean;
+  /** T034: "huddle" or "voice_room" for a session that rang nobody. */
+  mode?: string;
 }
 
 export type ChatEntry = Message | ChatCall;
@@ -45,9 +48,13 @@ export default function ChatCallHistory({ call, user, onCall }: {
   onCall?: () => void;
 }) {
   const outgoing = call.createdBy === user;
-  const kind = callKindLabel(call.kind);
-  const status = callHistoryStatus(call, user);
+  // T034: a session rang nobody, so it is never missed or unanswered, and its
+  // row never re-dials a ringing call (it is joined from the Calls screen).
+  const session = isSessionCall(call);
+  const kind = session ? (call.mode === "voice_room" ? "Voice room" : "Huddle") : callKindLabel(call.kind);
+  const status = session ? (call.state === "active" ? "In progress" : "Ended") : callHistoryStatus(call, user);
   const highlight = status === "Missed" || status === "Declined";
+  if (session) onCall = undefined;
   const time = new Date(call.createdAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const direction = outgoing ? "Outgoing" : "Incoming";
   const content = (
