@@ -3,7 +3,6 @@ import { FlatList, Modal, NativeModules, Platform, ScrollView, StyleSheet } from
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
 import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
-import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import {
@@ -17,7 +16,6 @@ import {
   useTracks,
 } from "@livekit/react-native";
 import { RoomEvent, Track } from "livekit-client";
-import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { nativePrejoin } from "./callPrejoin";
 import { NativeCallMediaMonitor, useNativeCallRoomSetup } from "./CallMedia";
@@ -127,31 +125,19 @@ export function planCallStart(
   return { type: "conflict", attempt: current };
 }
 
-export async function requestCallPermissions(kind: string) {
-  const microphone = await requestRecordingPermissionsAsync();
-  if (!microphone.granted)
-    throw new Error(
-      microphone.canAskAgain === false
-        ? "Microphone access is off for Workspace. Enable it in device Settings to join calls."
-        : "Microphone permission is required to join a call.",
-    );
-  if (kind !== "video") return;
-  const camera = await ImagePicker.requestCameraPermissionsAsync();
-  if (!camera.granted)
-    throw new Error(
-      camera.canAskAgain === false
-        ? "Camera access is off for Workspace. Enable it in device Settings to join video calls, or start an audio call instead."
-        : "Camera permission is required for video calls. Allow camera access, or start an audio call instead.",
-    );
-}
 
 function stopNativeCall() {
   void AudioSession.stopAudioSession();
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
-/** T029.02: the shared prejoin decision; a blocking result throws its explanation. */
-async function prejoinOrThrow(kind: string) {
+/**
+ * T029.02: the native prejoin check (microphone and camera permission,
+ * camera presence, network); a blocking result throws its explanation. A
+ * denied or missing camera does not throw: the call joins audio only with a
+ * warning.
+ */
+export async function requestCallPermissions(kind: string) {
   const check = await nativePrejoin(kind);
   if (!check.ok) throw new Error(check.blocking);
   return check;
@@ -169,7 +155,7 @@ export async function connectNativeCall(
   // The system permission prompt can background the app and invalidate the
   // read generation while keeping the same authenticated account.
   let prejoin: PrejoinResult =
-    checked === true ? { ok: true, blocking: "", audioOnly: false, warning: "" } : checked || (await prejoinOrThrow(kind));
+    checked === true ? { ok: true, blocking: "", audioOnly: false, warning: "" } : checked || (await requestCallPermissions(kind));
   if (!token || token !== client.token || endpoint !== client.endpoint)
     throw new Error("The account changed during call setup.");
   const generation = client.generation;
@@ -181,7 +167,7 @@ export async function connectNativeCall(
     const connection = await client.request<CallConnection>(
       `/companies/${company}/calls/${id}/token`, "POST", { deviceId },
     );
-    if (connection.call.kind !== kind) prejoin = await prejoinOrThrow(connection.call.kind);
+    if (connection.call.kind !== kind) prejoin = await requestCallPermissions(connection.call.kind);
     check();
     if (Platform.OS === "android") {
       if (!NativeModules.SchachCallService)
@@ -203,7 +189,7 @@ export async function startNativeChatCall(company: string, conversation: string,
   const { token, endpoint } = client;
   if (Platform.OS === "android" && !NativeModules.SchachCallService)
     throw new Error("Install the current native development build to use calling.");
-  const check = await prejoinOrThrow(kind);
+  const check = await requestCallPermissions(kind);
   if (!isCurrent() || !token || token !== client.token || endpoint !== client.endpoint)
     throw new Error("The account changed during call setup.");
   const attempt = createPendingCall("", company, conversation, kind, retryKey);

@@ -37,7 +37,7 @@ One decision, `evaluatePrejoin` (shared), used by web (`frontend/src/communicati
 | video call, camera denied or no camera | joins **audio only** with a notice |
 | anything the platform cannot tell | never blocks (server stays fail-closed) |
 
-The check runs before `/answer` and `/token` (web `Calls`, `IncomingCallHost`; native `connectNativeCall`, `startNativeChatCall`), so a blocked device never takes the reservation and the person's other devices keep ringing. This changes native behaviour: a denied camera in a video call used to refuse the join; it now joins audio only, as on the web (parity). `requestCallPermissions` stays exported and unchanged.
+The check runs before `/answer` and `/token` (web `Calls`, `IncomingCallHost`; native `IncomingCall` via `prejoinNativeCall`, `connectNativeCall`, `startNativeChatCall`), so a blocked device never takes the reservation and the person's other devices keep ringing. (Fix round 1: the first round ran the native incoming check only after `/answer`; `IncomingCall` now checks first and hands the result to the join, so the person is not prompted twice.) This changes native behaviour: a denied camera in a video call used to refuse the join; it now joins audio only, as on the web (parity). `requestCallPermissions` stays exported and is now the native prejoin-or-throw used by every native join path.
 
 An ICE route probe (`probeIceRoutes`: gathers candidates with the grant's servers for up to 4 s, reports `relay`/`direct`/`none`) runs on a connectivity failure to choose the message; a pre-join probe would need the grant first and was not added.
 
@@ -101,7 +101,7 @@ Machine: one Windows developer machine, Go in Docker `golang:1.26`, other agents
 
 - `npx tsc --noEmit -p .`: clean.
 - `npx vitest run --maxWorkers=2` at `c8120c1`: 147 files, 1006 tests passed. The first full run found two real regressions (call-room mocks without `useMaybeRoomContext`; the prejoin ignoring the page's injected capability preflight), fixed in `c8120c1`.
-- New: `callMedia.test.ts` (34 shared cases plus an SDK enum check), `callPrejoin.test.ts`, `CallRoom.test.tsx` (audio-first and adaptive options, grant ICE routes, older server, audio-only notice, actionable failure kept on screen and reported once; "Connected" now needs remote media), `Calls.test.tsx` (blocking prejoin requests no token; audio-only join), `IncomingCallHost.test.tsx` (blocked microphone: no `/answer`, no `/token`).
+- New: `callMedia.test.ts` (34 shared cases plus an SDK enum check), `callPrejoin.test.ts`, `CallRoom.test.tsx` (audio-first and adaptive options, grant ICE routes, older server, audio-only notice, actionable failure kept on screen and reported once; "Connected" now needs remote media), `Calls.test.tsx` (blocking prejoin requests no token; audio-only join), `IncomingCallHost.test.tsx` (blocked microphone: no `/answer`, no `/token`), mobile `IncomingCall.test.tsx` (prejoin runs before `/answer` and its result is reused; blocked microphone: no `/answer`, no `/token`, still ringing).
 - After the reporter alignment `28a0110`: `tsc` clean, `callMedia.test.ts` and `callLifecycle.test.ts` 44/44.
 
 ### Mobile

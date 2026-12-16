@@ -416,21 +416,19 @@ it("discards a pending attempt when the company or session changes", async () =>
   expect(container.textContent).not.toContain("did not start");
 });
 
-it("requests camera permission only for video calls with specific denial messages", async () => {
-  await requestCallPermissions("audio");
+it("requests camera permission only for video calls; a denied camera joins audio only (T029.02)", async () => {
+  await expect(requestCallPermissions("audio")).resolves.toMatchObject({ ok: true, audioOnly: false });
   expect(env.cameraRequests).toBe(0);
   env.camera = { granted: false, canAskAgain: true };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    "Camera permission is required for video calls",
-  );
-  env.camera = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    /Enable it in device Settings/,
-  );
+  await expect(requestCallPermissions("video")).resolves.toMatchObject({
+    ok: true,
+    audioOnly: true,
+    warning: expect.stringContaining("Camera access is off"),
+  });
+  env.mic = { granted: false, canAskAgain: true };
+  await expect(requestCallPermissions("video")).rejects.toThrow("Microphone permission is required to join a call.");
   env.mic = { granted: false, canAskAgain: false };
-  await expect(requestCallPermissions("video")).rejects.toThrow(
-    /Microphone access is off/,
-  );
+  await expect(requestCallPermissions("video")).rejects.toThrow(/Microphone access is off/);
 });
 
 it("offers a conversation picker, explains a missing device and refreshes active calls while focused", async () => {
