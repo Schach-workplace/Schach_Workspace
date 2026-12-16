@@ -1,0 +1,573 @@
+package platform
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+	"testing"
+)
+
+// T022: threads, forum and follow.
+
+func (f *membershipFixture) roomVersion(room string) int64 {
+	f.t.Helper()
+	var c Conversation
+	if e := f.s.db.First(&c, "company_id = ? AND id = ?", f.cid, room).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	return c.Version
+}
+
+func (f *membershipFixture) setMember(room, uid, role string, active bool) {
+	f.t.Helper()
+	financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/members", map[string]any{"expectedVersion": f.roomVersion(room), "userId": uid, "role": role, "active": active}, f.ownerC)
+}
+
+func (f *membershipFixture) reply(c *http.Cookie, room, root, key string, mentions ...string) (int, map[string]any) {
+	f.t.Helper()
+	body := map[string]any{"clientMessageId": key, "body": "Reply " + key, "replyToId": root}
+	if len(mentions) > 0 {
+		body["mentionIds"] = mentions
+	}
+	st, b, _ := req(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/messages", body, c)
+	return st, b
+}
+
+func (f *membershipFixture) mustReply(c *http.Cookie, room, root, key string, mentions ...string) string {
+	f.t.Helper()
+	st, b := f.reply(c, room, root, key, mentions...)
+	if st != 200 {
+		f.t.Fatalf("reply %s: %d %v", key, st, b)
+	}
+	return b["message"].(map[string]any)["id"].(string)
+}
+
+func (f *membershipFixture) thread(c *http.Cookie, room, root string) (int, map[string]any) {
+	f.t.Helper()
+	st, b, _ := req(f.t, f.s, "GET", f.root()+"/conversations/"+room+"/messages/"+root+"/thread", nil, c)
+	if st != 200 {
+		return st, nil
+	}
+	return st, b["thread"].(map[string]any)
+}
+
+func (f *membershipFixture) follow(c *http.Cookie, room, root string, following bool) (int, map[string]any) {
+	f.t.Helper()
+	st, b, _ := req(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/messages/"+root+"/thread/follow", map[string]any{"following": following}, c)
+	if st != 200 {
+		return st, nil
+	}
+	return st, b["thread"].(map[string]any)
+}
+
+func (f *membershipFixture) threads(c *http.Cookie, room, query string) (int, []map[string]any, map[string]any) {
+	f.t.Helper()
+	st, b, _ := req(f.t, f.s, "GET", f.root()+"/conversations/"+room+"/threads"+query, nil, c)
+	if st != 200 {
+		return st, nil, b
+	}
+	out := []map[string]any{}
+	for _, row := range b["threads"].([]any) {
+		out = append(out, row.(map[string]any))
+	}
+	return st, out, b
+}
+
+func (f *membershipFixture) patchThread(c *http.Cookie, room, root string, body map[string]any) (int, map[string]any) {
+	f.t.Helper()
+	st, b, _ := req(f.t, f.s, "PATCH", f.root()+"/conversations/"+room+"/messages/"+root+"/thread", body, c)
+	if st != 200 {
+		return st, b
+	}
+	return st, b["thread"].(map[string]any)
+}
+
+func threadIDs(rows []map[string]any) []string {
+	out := []string{}
+	for _, row := range rows {
+		out = append(out, row["rootId"].(string))
+	}
+	return out
+}
+
+func (f *membershipFixture) follows(room, root, uid string) bool {
+	f.t.Helper()
+	ok, e := isThreadFollower(f.s.db, f.cid, room, root, uid)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	return ok
+}
+
+func (f *membershipFixture) followers(room, root string) []string {
+	f.t.Helper()
+	out, e := threadFollowers(f.s.db, f.cid, room, root)
+	if e != nil {
+		f.t.Fatal(e)
+	}
+	return out
+}
+
+func sameIDs(got []string, want ...string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	set := map[string]bool{}
+	for _, id := range got {
+		set[id] = true
+	}
+	for _, id := range want {
+		if !set[id] {
+			return false
+		}
+	}
+	return true
+}
+
+// QA-022-01 / E007: a forum topic with tags and 150 replies is paged
+// completely and in order; following, unread, tag and resolved filters work.
+func TestForumTopicWithManyRepliesFollowAndFilters(t *testing.T) {
+	f := newMembershipFixture(t)
+	st, b, w := req(t, f.s, "POST", f.root()+"/conversations", map[string]any{"title": "Support", "kind": "channel", "layout": "forum", "forumTags": []string{"bug", "BUG"}, "participantIds": []string{f.owner}}, f.ownerC)
+	f.expect(st, 422, w.Body.String(), "duplicate forum tags")
+	_ = b
+	if st, _, w := req(t, f.s, "POST", f.root()+"/conversations", map[string]any{"title": "Group", "kind": "group", "layout": "forum", "participantIds": []string{f.owner}}, f.ownerC); st != 422 {
+		t.Fatalf("a group cannot be a forum: %d %s", st, w.Body.String())
+	}
+	forum := f.room(map[string]any{"title": "Support", "kind": "channel", "layout": "forum", "forumTags": []string{"bug", "question"}, "participantIds": []string{f.owner, f.bo, f.carol}})
+	_, conv, _ := req(t, f.s, "GET", f.root()+"/conversations/"+forum, nil, f.bobC)
+	room := conv
+	if c, ok := conv["conversation"].(map[string]any); ok {
+		room = c
+	}
+	if room["layout"] != "forum" || fmt.Sprint(room["forumTags"]) != "[bug question]" {
+		t.Fatalf("forum settings not returned: %v", conv)
+	}
+	topic := f.post(f.bobC, forum, "topic-1")
+	quiet := f.post(f.carolC, forum, "topic-2")
+	// Every top-level message of a forum is a topic, replies or not.
+	_, rows, _ := f.threads(f.ownerC, forum, "")
+	if !sameIDs(threadIDs(rows), topic, quiet) {
+		t.Fatalf("forum topics %v", threadIDs(rows))
+	}
+	if st, tagged := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1, "tags": []string{"bug"}}); st != 200 || fmt.Sprint(tagged["tags"]) != "[bug]" {
+		t.Fatalf("author tags topic: %d %v", st, tagged)
+	}
+	// Carol follows Bob's topic before the replies arrive.
+	if st, s := f.follow(f.carolC, forum, topic, true); st != 200 || s["following"] != true || s["followState"] != "following" {
+		t.Fatalf("follow: %d %v", st, s)
+	}
+	const total = 150
+	replies := []string{}
+	for i := 0; i < total; i++ {
+		c := f.ownerC
+		if i%2 == 1 {
+			c = f.bobC
+		}
+		replies = append(replies, f.mustReply(c, forum, topic, fmt.Sprintf("r%03d", i)))
+	}
+	// Paging the thread reaches every reply exactly once, in order.
+	thread := f.root() + "/conversations/" + forum + "/messages/" + topic + "/thread"
+	_, first, _ := req(t, f.s, "GET", thread, nil, f.carolC)
+	_, second, _ := req(t, f.s, "GET", thread+"?cursor="+url.QueryEscape(first["cursor"].(string)), nil, f.carolC)
+	if first["hasMore"] != true || second["hasMore"] != false {
+		t.Fatal("thread paging flags", first["hasMore"], second["hasMore"])
+	}
+	all := append(second["messages"].([]any), first["messages"].([]any)...)
+	got := []string{}
+	for i := len(second["messages"].([]any)) - 1; i >= 0; i-- {
+		got = append(got, second["messages"].([]any)[i].(map[string]any)["id"].(string))
+	}
+	for i := len(first["messages"].([]any)) - 1; i >= 0; i-- {
+		got = append(got, first["messages"].([]any)[i].(map[string]any)["id"].(string))
+	}
+	if len(all) != total || fmt.Sprint(got) != fmt.Sprint(replies) {
+		t.Fatalf("thread order: got %d replies", len(got))
+	}
+	summary := first["thread"].(map[string]any)
+	if summary["replyCount"] != float64(total) || summary["unread"] != float64(total) || summary["following"] != true {
+		t.Fatalf("carol's summary %v", summary)
+	}
+	// Reading the thread clears its unread count and tells other devices.
+	var syncBefore CommunicationReadSync
+	f.s.db.Where("company_id = ? AND user_id = ?", f.cid, f.carol).Limit(1).Find(&syncBefore)
+	lastSeq := summary["lastReplySequence"].(float64)
+	st, rb, w := req(t, f.s, "POST", thread+"/read", map[string]any{"sequence": lastSeq + 1000}, f.carolC)
+	if st != 200 || rb["thread"].(map[string]any)["unread"] != float64(0) || rb["thread"].(map[string]any)["readSequence"] != lastSeq {
+		t.Fatalf("read: %d %s", st, w.Body.String())
+	}
+	var syncAfter CommunicationReadSync
+	f.s.db.Where("company_id = ? AND user_id = ?", f.cid, f.carol).Limit(1).Find(&syncAfter)
+	if syncAfter.ReadRevision <= syncBefore.ReadRevision {
+		t.Fatal("thread read did not bump the read sync revision")
+	}
+	// A read position never moves back.
+	req(t, f.s, "POST", thread+"/read", map[string]any{"sequence": 1}, f.carolC)
+	if _, s := f.thread(f.carolC, forum, topic); s["readSequence"] != lastSeq {
+		t.Fatalf("read moved back: %v", s["readSequence"])
+	}
+	f.mustReply(f.ownerC, forum, topic, "after-read")
+	if _, s := f.thread(f.carolC, forum, topic); s["unread"] != float64(1) {
+		t.Fatalf("unread after a new reply: %v", s["unread"])
+	}
+	// Unfollowing stops unread; the thread stays readable.
+	if st, s := f.follow(f.carolC, forum, topic, false); st != 200 || s["following"] != false || s["unread"] != float64(0) || s["followState"] != "unfollowed" {
+		t.Fatalf("unfollow: %d %v", st, s)
+	}
+	// Following filter, tag filter and resolved filter.
+	_, mine, _ := f.threads(f.bobC, forum, "?filter=following")
+	if !sameIDs(threadIDs(mine), topic) {
+		t.Fatalf("bob follows his topic: %v", threadIDs(mine))
+	}
+	_, mine, _ = f.threads(f.carolC, forum, "?filter=following")
+	if !sameIDs(threadIDs(mine), quiet) {
+		t.Fatalf("carol follows her topic only after unfollowing: %v", threadIDs(mine))
+	}
+	_, tagged, _ := f.threads(f.carolC, forum, "?tag=bug")
+	if !sameIDs(threadIDs(tagged), topic) {
+		t.Fatalf("tag filter %v", threadIDs(tagged))
+	}
+	if st, s := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 2, "resolved": true}); st != 200 || s["resolved"] != true || s["resolvedBy"] != f.bo {
+		t.Fatalf("resolve: %d %v", st, s)
+	}
+	_, open, _ := f.threads(f.carolC, forum, "?resolved=false")
+	_, done, _ := f.threads(f.carolC, forum, "?resolved=true&tag=bug")
+	if !sameIDs(threadIDs(open), quiet) || !sameIDs(threadIDs(done), topic) {
+		t.Fatalf("resolved filter open=%v done=%v", threadIDs(open), threadIDs(done))
+	}
+	// Newest activity first: the topic with replies is ahead of the quiet one.
+	_, rows, _ = f.threads(f.carolC, forum, "")
+	if rows[0]["rootId"] != topic || rows[0]["replyCount"] != float64(total+1) || rows[0]["root"].(map[string]any)["id"] != topic {
+		t.Fatalf("thread list order or summary %v", rows[0])
+	}
+	if st, _, _ := f.threads(f.carolC, forum, "?filter=nope"); st != 422 {
+		t.Fatal("unknown filter accepted", st)
+	}
+}
+
+// Thread lists page by activity with a bound cursor.
+func TestThreadListCursorPagesEveryThread(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	roots := map[string]bool{}
+	for i := 0; i < threadListPageSize+7; i++ {
+		root := f.post(f.ownerC, room, fmt.Sprintf("root-%d", i))
+		f.mustReply(f.bobC, room, root, fmt.Sprintf("reply-%d", i))
+		roots[root] = true
+	}
+	f.post(f.ownerC, room, "no-replies")
+	_, page, b := f.threads(f.bobC, room, "")
+	if len(page) != threadListPageSize || b["hasMore"] != true {
+		t.Fatal("first page", len(page), b["hasMore"])
+	}
+	_, rest, b2 := f.threads(f.bobC, room, "?cursor="+url.QueryEscape(b["cursor"].(string)))
+	if len(rest) != 7 || b2["hasMore"] != false {
+		t.Fatal("second page", len(rest), b2["hasMore"])
+	}
+	seen := map[string]bool{}
+	for _, id := range append(threadIDs(page), threadIDs(rest)...) {
+		if seen[id] || !roots[id] {
+			t.Fatal("duplicate or unexpected thread", id)
+		}
+		seen[id] = true
+	}
+	if st, _, _ := f.threads(f.ownerC, room, "?cursor="+url.QueryEscape(b["cursor"].(string))); st != 409 {
+		t.Fatal("cursor reused by another user", st)
+	}
+}
+
+// The follow predicate: authored, replied or mentioned follows by default;
+// an explicit unfollow wins over a mention until the person replies again;
+// access, removal and history floors are always applied.
+func TestThreadFollowPredicate(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo, f.carol, f.founder}})
+	root := f.post(f.ownerC, room, "root")
+	if f.follows(room, root, f.owner) {
+		t.Fatal("a message without replies is not a followed thread yet")
+	}
+	f.mustReply(f.bobC, room, root, "bob-1", f.carol)
+	if !f.follows(room, root, f.owner) || !f.follows(room, root, f.bo) || !f.follows(room, root, f.carol) || f.follows(room, root, f.founder) {
+		t.Fatal("implicit followers", f.followers(room, root))
+	}
+	if got := f.followers(room, root); !sameIDs(got, f.owner, f.bo, f.carol) {
+		t.Fatal("threadFollowers", got)
+	}
+	// Carol unfollows; a later mention does not override it.
+	if st, _ := f.follow(f.carolC, room, root, false); st != 200 {
+		t.Fatal("unfollow", st)
+	}
+	f.mustReply(f.bobC, room, root, "bob-2", f.carol)
+	if f.follows(room, root, f.carol) {
+		t.Fatal("a mention overrode an explicit unfollow")
+	}
+	// Replying again follows again.
+	f.mustReply(f.carolC, room, root, "carol-1")
+	if !f.follows(room, root, f.carol) {
+		t.Fatal("replying did not follow again")
+	}
+	// The founder follows explicitly.
+	if st, s := f.follow(f.founderC, room, root, true); st != 200 || s["following"] != true {
+		t.Fatal("explicit follow", st, s)
+	}
+	if !f.follows(room, root, f.founder) {
+		t.Fatal("explicit follow not reflected in the predicate")
+	}
+	// Removal from the room: no longer a follower, everything is not_found.
+	f.setMember(room, f.bo, "member", false)
+	if f.follows(room, root, f.bo) || sameIDs(f.followers(room, root), f.owner, f.bo, f.carol, f.founder) {
+		t.Fatal("removed member still follows", f.followers(room, root))
+	}
+	if st, _ := f.thread(f.bobC, room, root); st != 404 {
+		t.Fatal("removed member reads thread", st)
+	}
+	// Re-adding starts a new history floor: the old root stays hidden, with
+	// its reply count, follow state and anchor.
+	f.setMember(room, f.bo, "member", true)
+	if f.follows(room, root, f.bo) {
+		t.Fatal("follow survived the new history floor")
+	}
+	if st, _ := f.thread(f.bobC, room, root); st != 404 {
+		t.Fatal("thread before floor", st)
+	}
+	if st, _ := f.follow(f.bobC, room, root, true); st != 404 {
+		t.Fatal("follow before floor", st)
+	}
+	if st, _, _ := req(t, f.s, "POST", f.root()+"/conversations/"+room+"/messages/"+root+"/thread/read", map[string]any{"sequence": 5}, f.bobC); st != 404 {
+		t.Fatal("thread read before floor", st)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root()+"/conversations/"+room+"/messages/"+root+"/anchor", nil, f.bobC); st != 404 {
+		t.Fatal("anchor before floor", st)
+	}
+	if _, rows, _ := f.threads(f.bobC, room, ""); len(rows) != 0 {
+		t.Fatal("thread list leaks roots before the floor", threadIDs(rows))
+	}
+	if _, rows, _ := f.threads(f.bobC, room, "?filter=following"); len(rows) != 0 {
+		t.Fatal("following list leaks roots before the floor", threadIDs(rows))
+	}
+	// A removed root: no thread, no follower, nothing listed (QA-022-02).
+	var m Message
+	f.s.db.First(&m, "id = ?", root)
+	financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+room+"/messages/"+root, map[string]any{"expectedRevision": m.Revision, "removed": true}, f.ownerC)
+	if f.follows(room, root, f.owner) || len(f.followers(room, root)) != 0 {
+		t.Fatal("a removed root still has followers")
+	}
+	if st, _ := f.thread(f.ownerC, room, root); st != 404 {
+		t.Fatal("removed root thread", st)
+	}
+	if st, _ := f.follow(f.ownerC, room, root, true); st != 404 {
+		t.Fatal("follow on removed root", st)
+	}
+	if st, _ := f.reply(f.ownerC, room, root, "late"); st != 404 {
+		t.Fatal("reply to removed root", st)
+	}
+	if _, rows, _ := f.threads(f.ownerC, room, ""); len(rows) != 0 {
+		t.Fatal("removed root listed", threadIDs(rows))
+	}
+	// The anchor of a removed message is its tombstone, without content.
+	_, anchor, _ := req(t, f.s, "GET", f.root()+"/conversations/"+room+"/messages/"+root+"/anchor", nil, f.ownerC)
+	if a := anchor["anchor"].(map[string]any); a["removed"] != true || a["messageId"] != root {
+		t.Fatal("tombstone anchor", anchor)
+	}
+}
+
+// A removed reply leaves the count; the reply anchor names its visible parent.
+func TestThreadReplyRemovalAndAnchor(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "root")
+	keep := f.mustReply(f.bobC, room, root, "keep")
+	gone := f.mustReply(f.bobC, room, root, "gone")
+	var m Message
+	f.s.db.First(&m, "id = ?", gone)
+	financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+room+"/messages/"+gone, map[string]any{"expectedRevision": m.Revision, "removed": true}, f.bobC)
+	if _, s := f.thread(f.ownerC, room, root); s["replyCount"] != float64(1) {
+		t.Fatal("removed reply still counted", s["replyCount"])
+	}
+	_, anchor, _ := req(t, f.s, "GET", f.root()+"/conversations/"+room+"/messages/"+keep+"/anchor", nil, f.ownerC)
+	a := anchor["anchor"].(map[string]any)
+	if a["replyToId"] != root || a["sequence"].(float64) < 2 || a["removed"] != false || a["conversationId"] != room {
+		t.Fatal("reply anchor", a)
+	}
+	if st, _, _ := req(t, f.s, "GET", f.root()+"/conversations/"+room+"/messages/msg_nope/anchor", nil, f.ownerC); st != 404 {
+		t.Fatal("unknown anchor", st)
+	}
+}
+
+// Forum moderation: the author and room managers may tag and resolve; other
+// members, viewers and non-forum rooms may not; tags come from the forum's
+// set; changes are versioned and audited.
+func TestForumTopicPermissionsAndAudit(t *testing.T) {
+	f := newMembershipFixture(t)
+	viewer := addPerson(t, f.s, f.founderC, f.cid, "vera@example.com", "viewer")
+	veraC := login(t, f.s, "vera@example.com")
+	forum := f.room(map[string]any{"title": "Ideas", "kind": "channel", "layout": "forum", "forumTags": []string{"idea", "done"}, "participantIds": []string{f.owner, f.bo, f.carol, viewer}})
+	topic := f.post(f.bobC, forum, "topic")
+	if st, _ := f.patchThread(f.carolC, forum, topic, map[string]any{"expectedRevision": 1, "resolved": true}); st != 403 {
+		t.Fatal("another member resolved", st)
+	}
+	if st, _ := f.patchThread(veraC, forum, topic, map[string]any{"expectedRevision": 1, "tags": []string{"idea"}}); st != 403 {
+		t.Fatal("viewer tagged", st)
+	}
+	if st, _ := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1, "tags": []string{"other"}}); st != 422 {
+		t.Fatal("tag outside the forum's set", st)
+	}
+	if st, _ := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1}); st != 422 {
+		t.Fatal("empty change", st)
+	}
+	if st, _ := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1, "tags": []string{"idea"}}); st != 200 {
+		t.Fatal("author tags", st)
+	}
+	if st, _ := f.patchThread(f.bobC, forum, topic, map[string]any{"expectedRevision": 1, "resolved": true}); st != 409 {
+		t.Fatal("stale revision", st)
+	}
+	// The channel owner moderates someone else's topic.
+	if st, s := f.patchThread(f.ownerC, forum, topic, map[string]any{"expectedRevision": 2, "resolved": true, "tags": []string{"done"}}); st != 200 || s["canEdit"] != true {
+		t.Fatal("owner moderates", st, s)
+	}
+	audits := connectAudits(t, f.s, f.cid, "connect_thread_updated")
+	if len(audits) != 2 {
+		t.Fatalf("audits %v", audits)
+	}
+	after := audits[1]["after"].(map[string]any)
+	if after["moderator"] != true || after["resolved"] != true || fmt.Sprint(after["tags"]) != "[done]" {
+		t.Fatalf("moderation audit %v", audits[1])
+	}
+	// The viewer may still follow and read the topic.
+	if st, s := f.follow(veraC, forum, topic, true); st != 200 || s["canEdit"] != false {
+		t.Fatal("viewer follow", st, s)
+	}
+	// A chat room has no forum state.
+	room := f.room(map[string]any{"title": "Chat", "kind": "channel", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "chat-root")
+	if st, _ := f.patchThread(f.ownerC, room, root, map[string]any{"expectedRevision": 1, "resolved": true}); st != 422 {
+		t.Fatal("chat room topic state", st)
+	}
+	// Forum settings are channel details: Bob (a member) cannot change them;
+	// the owner can, and the change is audited.
+	if st, _, _ := req(t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": f.roomVersion(room), "layout": "forum"}, f.bobC); st != 403 {
+		t.Fatal("member changed layout", st)
+	}
+	financeOK(t, f.s, "PATCH", f.root()+"/conversations/"+room, map[string]any{"expectedVersion": f.roomVersion(room), "layout": "forum", "forumTags": []string{"faq"}}, f.ownerC)
+	if audits := connectAudits(t, f.s, f.cid, "connect_room_forum"); len(audits) != 1 {
+		t.Fatalf("forum settings audit %v", audits)
+	}
+	group := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner}})
+	if st, _, _ := req(t, f.s, "PATCH", f.root()+"/conversations/"+group, map[string]any{"expectedVersion": f.roomVersion(group), "layout": "forum"}, f.ownerC); st != 422 {
+		t.Fatal("group became a forum", st)
+	}
+}
+
+// T019 policy: thread replies are sends, so announcement readers cannot
+// reply in threads (announcementAllows); they may still follow and read.
+func TestAnnouncementReadersFollowButCannotReplyInThreads(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "News", "kind": "channel", "postingPolicy": "announcement", "participantIds": []string{f.owner, f.bo}})
+	root := f.post(f.ownerC, room, "news")
+	if st, _ := f.reply(f.bobC, room, root, "reader-reply"); st != 403 {
+		t.Fatal("announcement reader replied in a thread", st)
+	}
+	f.mustReply(f.ownerC, room, root, "owner-reply")
+	if st, s := f.follow(f.bobC, room, root, true); st != 200 || s["following"] != true {
+		t.Fatal("reader follow", st, s)
+	}
+	if _, s := f.thread(f.bobC, room, root); s["unread"] != float64(0) {
+		t.Fatal("following starts from now", s["unread"])
+	}
+	f.mustReply(f.ownerC, room, root, "owner-reply-2")
+	if _, s := f.thread(f.bobC, room, root); s["unread"] != float64(1) {
+		t.Fatal("reader unread", s["unread"])
+	}
+}
+
+// T020: following a thread is a delivery choice. A reader who left a public
+// channel reads its threads but follows none until rejoining; a from_join
+// preview sees no threads at all; outsiders get not_found everywhere.
+func TestThreadFollowNeedsRoomDelivery(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.publicChannel(historyFull)
+	f.join2(f.bobC, room)
+	root := f.post(f.ownerC, room, "root")
+	f.mustReply(f.ownerC, room, root, "r1", f.bo)
+	if !f.follows(room, root, f.bo) {
+		t.Fatal("mentioned member follows")
+	}
+	financeOK(t, f.s, "POST", f.root()+"/conversations/"+room+"/leave", map[string]any{}, f.bobC)
+	if f.follows(room, root, f.bo) {
+		t.Fatal("a reader who left still follows")
+	}
+	if st, s := f.thread(f.bobC, room, root); st != 200 || s["following"] != false || s["canFollow"] != false || s["unread"] != float64(0) {
+		t.Fatal("left reader summary", st, s)
+	}
+	if st, _ := f.follow(f.bobC, room, root, true); st != 403 {
+		t.Fatal("left reader followed", st)
+	}
+	if _, rows, _ := f.threads(f.bobC, room, "?filter=following"); len(rows) != 0 {
+		t.Fatal("left reader following list", threadIDs(rows))
+	}
+	if _, rows, _ := f.threads(f.bobC, room, ""); !sameIDs(threadIDs(rows), root) {
+		t.Fatal("left reader still reads the thread list", threadIDs(rows))
+	}
+	// Carol never joined a from_join channel: preview only.
+	preview := f.publicChannel(historyFromJoin)
+	proot := f.post(f.ownerC, preview, "proot")
+	f.mustReply(f.ownerC, preview, proot, "p1")
+	if st, rows, _ := f.threads(f.carolC, preview, ""); st != 200 || len(rows) != 0 {
+		t.Fatal("preview lists threads", st, rows)
+	}
+	if st, _ := f.thread(f.carolC, preview, proot); st != 404 {
+		t.Fatal("preview reads thread", st)
+	}
+	// Tenant B.
+	other := financeOK(t, f.s, "POST", "/api/companies", map[string]any{"name": "Tenant B", "slug": "tenant-b", "timezone": "UTC", "color": "#6366F1"}, f.founderC)["id"].(string)
+	addPerson(t, f.s, f.founderC, other, "eve@example.com", "member")
+	eveC := login(t, f.s, "eve@example.com")
+	for _, p := range []struct {
+		method, path string
+		body         any
+	}{
+		{"GET", "/threads", nil}, {"GET", "/messages/" + root + "/thread", nil},
+		{"POST", "/messages/" + root + "/thread/follow", map[string]any{"following": true}},
+		{"POST", "/messages/" + root + "/thread/read", map[string]any{"sequence": 1}},
+		{"PATCH", "/messages/" + root + "/thread", map[string]any{"expectedRevision": 1, "resolved": true}},
+		{"GET", "/messages/" + root + "/anchor", nil},
+	} {
+		body := p.body
+		for _, cid := range []string{f.cid, other} {
+			if st, _, _ := req(t, f.s, p.method, "/api/companies/"+cid+"/conversations/"+room+p.path, body, eveC); st != 404 {
+				t.Fatalf("cross tenant %s %s via %s: %d", p.method, p.path, cid, st)
+			}
+		}
+	}
+}
+
+func (f *membershipFixture) join2(c *http.Cookie, room string) {
+	f.t.Helper()
+	financeOK(f.t, f.s, "POST", f.root()+"/conversations/"+room+"/join", map[string]any{}, c)
+}
+
+// Migrate backfills summaries for threads written before migration 78.
+func TestThreadBackfillOnMigrate(t *testing.T) {
+	f := newMembershipFixture(t)
+	room := f.room(map[string]any{"title": "Group", "kind": "group", "participantIds": []string{f.owner, f.bo, f.carol}})
+	root := f.post(f.ownerC, room, "root")
+	f.mustReply(f.bobC, room, root, "r1", f.carol)
+	f.mustReply(f.bobC, room, root, "r2")
+	if f.s.db.Dialector.Name() != "sqlite" {
+		t.Skip("PostgreSQL databases are backfilled by migration 78")
+	}
+	for _, table := range []string{"communication_thread_follows", "communication_thread_tags", "communication_threads"} {
+		if e := f.s.db.Migrator().DropTable(table); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if e := migrateCommunicationThreads(f.s.db); e != nil {
+		t.Fatal(e)
+	}
+	if _, s := f.thread(f.ownerC, room, root); s["replyCount"] != float64(2) {
+		t.Fatal("backfilled count", s)
+	}
+	if !sameIDs(f.followers(room, root), f.owner, f.bo, f.carol) {
+		t.Fatal("backfilled followers", f.followers(room, root))
+	}
+}

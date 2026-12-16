@@ -162,6 +162,10 @@ func Migrate(db *gorm.DB) error {
 	if err := migrateConnectMembership(db); err != nil {
 		return err
 	}
+	// T022: thread summaries, forum tags and thread follow (migration 78).
+	if err := migrateCommunicationThreads(db); err != nil {
+		return err
+	}
 	if err := migrateCommunicationAudience(db); err != nil {
 		return err
 	}

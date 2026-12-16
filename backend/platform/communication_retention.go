@@ -25,6 +25,12 @@ func (s *Server) RunMessageRetention(ctx context.Context) (int, error) {
 			if e := lockCommunicationRow(tx, "UPDATE").First(&c, "company_id=? AND id=?", m.CompanyID, m.ConversationID).Error; e != nil {
 				return e
 			}
+			if !m.Removed {
+				// T022: a purged reply no longer counts in its thread.
+				if e := recordThreadRemoval(tx, m.CompanyID, m); e != nil {
+					return e
+				}
+			}
 			if e := tx.Model(&Message{}).Where("id=?", m.ID).Updates(map[string]any{"body": "", "format": "", "removed": true, "content_purged": true, "reply_to_id": "", "mention_ids": "[]", "mention_all": false, "media_ids": "[]"}).Error; e != nil {
 				return e
 			}

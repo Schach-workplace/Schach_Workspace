@@ -34,6 +34,11 @@ type Conversation struct {
 	// "from_join". Every other room keeps "full"; its floor comes from
 	// membership (see joinHistoryFloor).
 	HistoryVisibility string `json:"historyVisibility" gorm:"size:20;not null;default:full"`
+	// T022 (migration 78): "chat" or "forum" (channels only; top-level
+	// messages are topics) and the tags a forum offers its topics. Both are
+	// omitted while unset so older builds see the same JSON.
+	Layout    string     `json:"layout,omitempty" gorm:"size:20;not null;default:chat"`
+	ForumTags stringList `json:"forumTags,omitempty" gorm:"type:jsonb;not null;default:'[]'"`
 }
 type ConversationMember struct {
 	DisplayName         string `json:"displayName,omitempty" gorm:"-"`

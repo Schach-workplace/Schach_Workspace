@@ -203,14 +203,16 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 		if e := verifyMentions(tx, a, input); e != nil {
 			return e
 		}
+		var parent *Message
 		if input.ReplyToID != "" {
-			parent, e := scopedMessage(tx, a, input.ReplyToID)
+			p, e := scopedMessage(tx, a, input.ReplyToID)
 			if e != nil {
 				return e
 			}
-			if parent.Removed {
+			if p.Removed {
 				return missing()
 			}
+			parent = &p
 		}
 		media := []CommunicationMedia{}
 		seen := map[string]bool{}
@@ -244,6 +246,10 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		a.Conversation.NextSequence = result.Sequence
+		// T022: thread summary, forum topic and participation (same commit).
+		if e := recordThreadMessage(tx, a, result, parent); e != nil {
+			return e
+		}
 		return appendCommunicationEvent(tx, a, "message_created", result.ID, result.Sequence)
 	})
 	if e != nil {
@@ -314,6 +320,9 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 		}
 		kind := "message_edited"
 		if input.Removed {
+			if e := recordThreadRemoval(tx, a.CompanyID, m); e != nil {
+				return e
+			}
 			m.Body = ""
 			m.Format = ""
 			m.Removed = true
