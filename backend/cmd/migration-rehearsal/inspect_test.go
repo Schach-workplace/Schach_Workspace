@@ -165,15 +165,17 @@ func TestRollbackMeasuresWhatEachDownDestroys(t *testing.T) {
 	mustExec(t, db, tenantSchema)
 	mustExec(t, db, "INSERT INTO schach_schema_migrations(version, sha256) VALUES (3,'c')")
 	mustExec(t, db, "ALTER TABLE messages ADD COLUMN state text; UPDATE messages SET state='unavailable' WHERE id='m1'; CREATE TABLE threads(id text PRIMARY KEY); INSERT INTO threads VALUES ('t1'),('t2')")
+	// A defaulted column: only values other than the default are lost.
+	mustExec(t, db, "ALTER TABLE messages ADD COLUMN kind text NOT NULL DEFAULT ''; UPDATE messages SET kind='x' WHERE id='m2'")
 	set := MigrationSet{Head: 3, Up: map[int]string{}, Down: map[int]string{3: "3_threads.down.sql", 2: "2_x.down.sql"}, FS: mapFS(map[string]string{
-		"3_threads.down.sql": "UPDATE messages SET state='clean' WHERE state='unavailable';\nDROP TABLE threads;\nALTER TABLE messages DROP COLUMN state;",
+		"3_threads.down.sql": "UPDATE messages SET state='clean' WHERE state='unavailable';\nDROP TABLE threads;\nALTER TABLE messages DROP COLUMN state, DROP COLUMN kind;",
 		"2_x.down.sql":       "SELECT 1;",
 	})}
 	runs, e := rollbackTo(t.Context(), db, set, 2)
 	if e != nil {
 		t.Fatal(e)
 	}
-	if len(runs) != 1 || runs[0].TableRows["threads"] != 2 || runs[0].ColumnRows["messages.state"] != 1 || runs[0].RewriteRows["UPDATE messages WHERE state='unavailable'"] != 1 || runs[0].LostRows != 3 {
+	if len(runs) != 1 || runs[0].TableRows["threads"] != 2 || runs[0].ColumnRows["messages.state"] != 1 || runs[0].RewriteRows["UPDATE messages WHERE state='unavailable'"] != 1 || runs[0].LostRows != 3 || runs[0].ColumnRows["messages.kind"] != 1 || runs[0].LostValues != 2 {
 		t.Fatalf("%+v", runs)
 	}
 	var newest int

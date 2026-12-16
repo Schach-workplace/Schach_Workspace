@@ -1,0 +1,2402 @@
+{
+  "tool": "backend/cmd/migration-rehearsal",
+  "evidence": "LOCAL rehearsal on a developer machine (Docker postgres:18, file object store, synthetic data): real execution, not production-like scale; sign-off pending",
+  "startedAt": "2026-12-16T19:40:23.571919051Z",
+  "finishedAt": "2026-12-16T19:42:36.252721873Z",
+  "durationMs": 132680,
+  "postgres": "PostgreSQL 18.7 (Debian 18.7-1.pgdg13+5) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit",
+  "pgDump": "pg_dump (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)",
+  "pgRestore": "pg_restore (PostgreSQL) 18.7 (Debian 18.7-1.pgdg13+5)",
+  "head": 80,
+  "baseline": 65,
+  "rollbackTo": 65,
+  "scale": {
+    "companies": 3,
+    "usersPerCompany": 8,
+    "messagesPerConversation": 12,
+    "mediaPerCompany": 4
+  },
+  "steps": [
+    {
+      "name": "pre-check: migration trees, online registry, downs",
+      "status": "pass",
+      "durationMs": 19684,
+      "details": {
+        "encoreMirror": {
+          "dir": "/encore",
+          "files": 160,
+          "identical": true
+        },
+        "head": 80,
+        "lossyDowns": 79,
+        "lossyDownsAfterBaseline": 15,
+        "notValidUnregistered": [],
+        "onlineConstraints": 7,
+        "onlineIndexes": 5,
+        "onlineRegistryOutOfRange": []
+      }
+    },
+    {
+      "name": "seed: schema to head 80, demo + 3 companies + media",
+      "status": "pass",
+      "durationMs": 13036,
+      "details": {
+        "demoSeed": true,
+        "fixtures": {
+          "CreatedCompanies": 3,
+          "ExistingCompanies": 0,
+          "Users": 25,
+          "Departments": 6,
+          "Conversations": 15,
+          "Messages": 180,
+          "ThreadReplies": 27
+        },
+        "mediaObjects": 12
+      }
+    },
+    {
+      "name": "verify: seeded head",
+      "status": "pass",
+      "durationMs": 2412,
+      "details": {
+        "version": 80,
+        "foreignKeysChecked": 186,
+        "checkConstraintsChecked": 253,
+        "tenantRulesChecked": 153,
+        "pass": true
+      }
+    },
+    {
+      "name": "baseline: lower 80 -\u003e 65 with the down files",
+      "status": "pass",
+      "durationMs": 1187,
+      "details": {
+        "columnValuesLost": 540,
+        "downs": [
+          {
+            "version": 80,
+            "name": "80_communication_media_uploads",
+            "durationMs": 89,
+            "tableRowsDropped": {
+              "communication_media_parts": 0,
+              "communication_media_uploads": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 79,
+            "name": "79_connect_schedule_forward",
+            "durationMs": 27,
+            "tableRowsDropped": {
+              "connect_scheduled_messages": 0
+            },
+            "columnValuesDropped": {
+              "messages.forward_conversation_id": 0,
+              "messages.forward_created_at": 0,
+              "messages.forward_message_id": 0,
+              "messages.forward_omitted_media": 0,
+              "messages.forward_sender_id": 0,
+              "messages.forward_sequence": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 78,
+            "name": "78_communication_threads",
+            "durationMs": 39,
+            "tableRowsDropped": {
+              "communication_thread_backfill": 0,
+              "communication_thread_follows": 27,
+              "communication_thread_tags": 0,
+              "communication_threads": 9
+            },
+            "columnValuesDropped": {
+              "conversations.forum_tags": 0,
+              "conversations.layout": 0
+            },
+            "lostRows": 36,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 77,
+            "name": "77_communication_notifications",
+            "durationMs": 25,
+            "tableRowsDropped": {
+              "communication_notification_rules": 0,
+              "communication_notification_settings": 0
+            },
+            "columnValuesDropped": {
+              "communication_pushes.accepted_at": 0,
+              "communication_pushes.displayed_at": 0,
+              "communication_pushes.opened_at": 0,
+              "communication_pushes.outcome": 0
+            },
+            "rowsRewritten": {
+              "UPDATE communication_devices WHERE push_provider='webpush'": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 76,
+            "name": "76_message_search",
+            "durationMs": 14,
+            "columnValuesDropped": {
+              "messages.search_text": 180,
+              "messages.search_vector": 180
+            },
+            "lostRows": 0,
+            "lostColumnValues": 360
+          },
+          {
+            "version": 75,
+            "name": "75_connect_membership",
+            "durationMs": 35,
+            "tableRowsDropped": {
+              "connect_room_bans": 0,
+              "connect_room_invitations": 0
+            },
+            "columnValuesDropped": {
+              "conversation_members.left_at": 0,
+              "conversations.history_visibility": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 74,
+            "name": "74_communication_presence",
+            "durationMs": 14,
+            "tableRowsDropped": {
+              "communication_presence_settings": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 73,
+            "name": "73_connect_spaces",
+            "durationMs": 132,
+            "tableRowsDropped": {
+              "connect_categories": 0,
+              "connect_nav_sections": 0,
+              "connect_room_preferences": 0,
+              "connect_space_members": 0,
+              "connect_spaces": 0
+            },
+            "columnValuesDropped": {
+              "conversations.category_id": 0,
+              "conversations.description": 0,
+              "conversations.icon": 0,
+              "conversations.position": 0,
+              "conversations.posting_policy": 0,
+              "conversations.space_id": 0,
+              "conversations.topic": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 72,
+            "name": "72_message_formats",
+            "durationMs": 9,
+            "columnValuesDropped": {
+              "message_revisions.format": 0,
+              "messages.format": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 71,
+            "name": "71_communication_receipts",
+            "durationMs": 18,
+            "tableRowsDropped": {
+              "communication_read_syncs": 0,
+              "communication_receipt_settings": 0,
+              "device_room_receipts": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 70,
+            "name": "70_communication_worker_reliability",
+            "durationMs": 107,
+            "tableRowsDropped": {
+              "communication_job_failures": 0
+            },
+            "columnValuesDropped": {
+              "communication_call_jobs.dead_lettered_at": 0,
+              "communication_call_jobs.last_error": 0,
+              "communication_events.actor_id": 180,
+              "communication_outboxes.dead_lettered_at": 0,
+              "communication_outboxes.last_error": 0,
+              "communication_pushes.dead_lettered_at": 0,
+              "communication_pushes.last_error": 0,
+              "email_outbox.dead_lettered_at": 0,
+              "email_outbox.lease_token": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 180
+          },
+          {
+            "version": 69,
+            "name": "69_communication_media_unavailable",
+            "durationMs": 13,
+            "rowsRewritten": {
+              "UPDATE communication_media WHERE state='unavailable'": 1
+            },
+            "lostRows": 1,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 68,
+            "name": "68_call_provider_reconciliation",
+            "durationMs": 41,
+            "tableRowsDropped": {
+              "communication_provider_events": 0
+            },
+            "columnValuesDropped": {
+              "communication_calls.empty_since": 0,
+              "communication_calls.occupancy_checked_at": 0,
+              "communication_calls.provider_generation": 0,
+              "communication_calls.provider_room_created_ms": 0,
+              "communication_calls.provider_room_sid": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 67,
+            "name": "67_project_team",
+            "durationMs": 15,
+            "columnValuesDropped": {
+              "projects.member_ids": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 66,
+            "name": "66_incoming_calls",
+            "durationMs": 32,
+            "tableRowsDropped": {
+              "communication_call_declines": 0
+            },
+            "columnValuesDropped": {
+              "communication_events.call_id": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          }
+        ],
+        "rowsLost": 37
+      }
+    },
+    {
+      "name": "verify: exact baseline 65",
+      "status": "pass",
+      "durationMs": 2551,
+      "details": {
+        "version": 65,
+        "foreignKeysChecked": 151,
+        "checkConstraintsChecked": 205,
+        "tenantRulesChecked": 131,
+        "pass": true
+      }
+    },
+    {
+      "name": "snapshot: baseline fingerprints (counts, IDs, content)",
+      "status": "pass",
+      "durationMs": 1175,
+      "details": {
+        "version": 65,
+        "totalRows": 1961,
+        "tables": 119
+      }
+    },
+    {
+      "name": "backup: pg_dump (custom format)",
+      "status": "pass",
+      "durationMs": 1598,
+      "details": {
+        "bytes": 381733,
+        "file": "t055_rehearsal_source_lab.dump",
+        "version": 65
+      }
+    },
+    {
+      "name": "write: media uploaded between the dump and the object copy",
+      "status": "pass",
+      "durationMs": 35,
+      "details": {
+        "media": "med_42cd7ca6f2831c2b5daacb91d880702b"
+      }
+    },
+    {
+      "name": "backup: object store copy",
+      "status": "pass",
+      "durationMs": 71,
+      "details": {
+        "bytes": 49632,
+        "files": 13
+      }
+    },
+    {
+      "name": "upgrade: 65 -\u003e 80 in one transaction (cmd/migrate path)",
+      "status": "pass",
+      "durationMs": 1268,
+      "details": {
+        "from": 65,
+        "to": 80
+      }
+    },
+    {
+      "name": "online: concurrent indexes, then VALIDATE CONSTRAINT",
+      "status": "pass",
+      "durationMs": 1400,
+      "details": {
+        "built": [
+          "communication_message_search_vector",
+          "communication_message_search_recent",
+          "communication_message_search_sender",
+          "communication_message_search_pending",
+          "communication_message_thread_replies"
+        ],
+        "missingIndexes": [],
+        "notValidated": [],
+        "validated": [
+          "messages_format_check",
+          "message_revisions_format_check",
+          "communication_devices_push_provider_check",
+          "conversation_layout",
+          "communication_threads_room",
+          "communication_thread_tags_thread",
+          "communication_thread_follows_thread"
+        ]
+      }
+    },
+    {
+      "name": "backfill: interrupted, resumed, repeated (search + threads)",
+      "status": "pass",
+      "durationMs": 1656,
+      "details": {
+        "searchInterrupted": 25,
+        "searchResumed": 155,
+        "searchRepeat": 0,
+        "searchPendingAfter": 0,
+        "threadsInterrupted": 2,
+        "threadsResumed": 7,
+        "threadsRepeat": 0,
+        "durationMs": 1656,
+        "pass": true
+      }
+    },
+    {
+      "name": "verify: upgraded head keeps every baseline row and ID",
+      "status": "pass",
+      "durationMs": 4761,
+      "details": {
+        "comparison": {
+          "mode": "superset",
+          "tablesCompared": 119,
+          "rowsCompared": 1961,
+          "extraTables": [
+            "communication_call_declines",
+            "communication_job_failures",
+            "communication_media_parts",
+            "communication_media_uploads",
+            "communication_notification_rules",
+            "communication_notification_settings",
+            "communication_presence_settings",
+            "communication_provider_events",
+            "communication_read_syncs",
+            "communication_receipt_settings",
+            "communication_thread_backfill",
+            "communication_thread_follows",
+            "communication_thread_tags",
+            "communication_threads",
+            "connect_categories",
+            "connect_nav_sections",
+            "connect_room_bans",
+            "connect_room_invitations",
+            "connect_room_preferences",
+            "connect_scheduled_messages",
+            "connect_space_members",
+            "connect_spaces",
+            "device_room_receipts"
+          ],
+          "addedRows": {
+            "communication_media": 1
+          },
+          "ledgerEqual": false,
+          "pass": true
+        },
+        "invariants": {
+          "version": 80,
+          "foreignKeysChecked": 186,
+          "checkConstraintsChecked": 253,
+          "tenantRulesChecked": 153,
+          "pass": true
+        }
+      }
+    },
+    {
+      "name": "isolation: HTTP probes on the upgraded source",
+      "status": "pass",
+      "durationMs": 1169,
+      "details": {
+        "probes": [
+          {
+            "name": "owner lists own rooms",
+            "path": "/api/companies/fxco_01/conversations",
+            "want": 200,
+            "got": 200,
+            "pass": true
+          },
+          {
+            "name": "owner reads own room",
+            "path": "/api/companies/fxco_01/conversations/fxcon_01_group/messages",
+            "want": 200,
+            "got": 200,
+            "pass": true
+          },
+          {
+            "name": "owner lists another tenant's rooms",
+            "path": "/api/companies/fxco_02/conversations",
+            "want": 404,
+            "got": 404,
+            "pass": true
+          },
+          {
+            "name": "owner reads another tenant's room",
+            "path": "/api/companies/fxco_02/conversations/fxcon_02_group/messages",
+            "want": 404,
+            "got": 404,
+            "pass": true
+          },
+          {
+            "name": "owner names another tenant's room under own company",
+            "path": "/api/companies/fxco_01/conversations/fxcon_02_group/messages",
+            "want": 404,
+            "got": 404,
+            "pass": true
+          },
+          {
+            "name": "owner downloads another tenant's media",
+            "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+            "want": 404,
+            "got": 404,
+            "pass": true
+          },
+          {
+            "name": "owner names another tenant's media under own room",
+            "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+            "want": 404,
+            "got": 404,
+            "pass": true
+          },
+          {
+            "name": "shared member lists company 2 rooms",
+            "path": "/api/companies/fxco_02/conversations",
+            "want": 200,
+            "got": 200,
+            "pass": true
+          },
+          {
+            "name": "signed-out request",
+            "path": "/api/companies/fxco_01/conversations",
+            "want": 401,
+            "got": 401,
+            "pass": true
+          }
+        ],
+        "pass": true
+      }
+    },
+    {
+      "name": "refusal: failing and rewritten migrations halt with no change",
+      "status": "pass",
+      "durationMs": 1629,
+      "details": {
+        "failingMigrationError": "migration 81_rehearsal_failure.up.sql: ERROR: division by zero (SQLSTATE 22012)",
+        "failingMigrationRefused": true,
+        "rewrittenMigrationError": "migration 1 checksum changed; never rewrite an applied version",
+        "rewrittenMigrationRefused": true,
+        "unchanged": {
+          "mode": "exact",
+          "tablesCompared": 142,
+          "rowsCompared": 2001,
+          "ledgerEqual": true,
+          "pass": true
+        }
+      }
+    },
+    {
+      "name": "write: new durable data after the upgrade (one more company)",
+      "status": "pass",
+      "durationMs": 3364,
+      "details": {
+        "CreatedCompanies": 1,
+        "ExistingCompanies": 3,
+        "Users": 33,
+        "Departments": 8,
+        "Conversations": 20,
+        "Messages": 240,
+        "ThreadReplies": 36
+      }
+    },
+    {
+      "name": "rollback: 80 -\u003e 65 with the down files",
+      "status": "pass",
+      "durationMs": 1455,
+      "details": {
+        "columnValuesLost": 540,
+        "downs": [
+          {
+            "version": 80,
+            "name": "80_communication_media_uploads",
+            "durationMs": 75,
+            "tableRowsDropped": {
+              "communication_media_parts": 0,
+              "communication_media_uploads": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 79,
+            "name": "79_connect_schedule_forward",
+            "durationMs": 92,
+            "tableRowsDropped": {
+              "connect_scheduled_messages": 0
+            },
+            "columnValuesDropped": {
+              "messages.forward_conversation_id": 0,
+              "messages.forward_created_at": 0,
+              "messages.forward_message_id": 0,
+              "messages.forward_omitted_media": 0,
+              "messages.forward_sender_id": 0,
+              "messages.forward_sequence": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 78,
+            "name": "78_communication_threads",
+            "durationMs": 68,
+            "tableRowsDropped": {
+              "communication_thread_backfill": 1,
+              "communication_thread_follows": 36,
+              "communication_thread_tags": 0,
+              "communication_threads": 12
+            },
+            "columnValuesDropped": {
+              "conversations.forum_tags": 0,
+              "conversations.layout": 0
+            },
+            "lostRows": 49,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 77,
+            "name": "77_communication_notifications",
+            "durationMs": 31,
+            "tableRowsDropped": {
+              "communication_notification_rules": 0,
+              "communication_notification_settings": 0
+            },
+            "columnValuesDropped": {
+              "communication_pushes.accepted_at": 0,
+              "communication_pushes.displayed_at": 0,
+              "communication_pushes.opened_at": 0,
+              "communication_pushes.outcome": 0
+            },
+            "rowsRewritten": {
+              "UPDATE communication_devices WHERE push_provider='webpush'": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 76,
+            "name": "76_message_search",
+            "durationMs": 16,
+            "columnValuesDropped": {
+              "messages.search_text": 240,
+              "messages.search_vector": 240
+            },
+            "lostRows": 0,
+            "lostColumnValues": 480
+          },
+          {
+            "version": 75,
+            "name": "75_connect_membership",
+            "durationMs": 31,
+            "tableRowsDropped": {
+              "connect_room_bans": 0,
+              "connect_room_invitations": 0
+            },
+            "columnValuesDropped": {
+              "conversation_members.left_at": 0,
+              "conversations.history_visibility": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 74,
+            "name": "74_communication_presence",
+            "durationMs": 16,
+            "tableRowsDropped": {
+              "communication_presence_settings": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 73,
+            "name": "73_connect_spaces",
+            "durationMs": 82,
+            "tableRowsDropped": {
+              "connect_categories": 0,
+              "connect_nav_sections": 0,
+              "connect_room_preferences": 0,
+              "connect_space_members": 0,
+              "connect_spaces": 0
+            },
+            "columnValuesDropped": {
+              "conversations.category_id": 0,
+              "conversations.description": 0,
+              "conversations.icon": 0,
+              "conversations.position": 0,
+              "conversations.posting_policy": 0,
+              "conversations.space_id": 0,
+              "conversations.topic": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 72,
+            "name": "72_message_formats",
+            "durationMs": 38,
+            "columnValuesDropped": {
+              "message_revisions.format": 0,
+              "messages.format": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 71,
+            "name": "71_communication_receipts",
+            "durationMs": 55,
+            "tableRowsDropped": {
+              "communication_read_syncs": 0,
+              "communication_receipt_settings": 0,
+              "device_room_receipts": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 70,
+            "name": "70_communication_worker_reliability",
+            "durationMs": 40,
+            "tableRowsDropped": {
+              "communication_job_failures": 0
+            },
+            "columnValuesDropped": {
+              "communication_call_jobs.dead_lettered_at": 0,
+              "communication_call_jobs.last_error": 0,
+              "communication_events.actor_id": 60,
+              "communication_outboxes.dead_lettered_at": 0,
+              "communication_outboxes.last_error": 0,
+              "communication_pushes.dead_lettered_at": 0,
+              "communication_pushes.last_error": 0,
+              "email_outbox.dead_lettered_at": 0,
+              "email_outbox.lease_token": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 60
+          },
+          {
+            "version": 69,
+            "name": "69_communication_media_unavailable",
+            "durationMs": 13,
+            "rowsRewritten": {
+              "UPDATE communication_media WHERE state='unavailable'": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 68,
+            "name": "68_call_provider_reconciliation",
+            "durationMs": 29,
+            "tableRowsDropped": {
+              "communication_provider_events": 0
+            },
+            "columnValuesDropped": {
+              "communication_calls.empty_since": 0,
+              "communication_calls.occupancy_checked_at": 0,
+              "communication_calls.provider_generation": 0,
+              "communication_calls.provider_room_created_ms": 0,
+              "communication_calls.provider_room_sid": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 67,
+            "name": "67_project_team",
+            "durationMs": 8,
+            "columnValuesDropped": {
+              "projects.member_ids": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          },
+          {
+            "version": 66,
+            "name": "66_incoming_calls",
+            "durationMs": 20,
+            "tableRowsDropped": {
+              "communication_call_declines": 0
+            },
+            "columnValuesDropped": {
+              "communication_events.call_id": 0
+            },
+            "lostRows": 0,
+            "lostColumnValues": 0
+          }
+        ],
+        "rowsLost": 49
+      }
+    },
+    {
+      "name": "verify: rolled back to 65",
+      "status": "pass",
+      "durationMs": 2350,
+      "details": {
+        "comparison": {
+          "mode": "superset",
+          "tablesCompared": 119,
+          "rowsCompared": 1961,
+          "addedRows": {
+            "activities": 1,
+            "communication_audiences": 240,
+            "communication_events": 60,
+            "communication_media": 1,
+            "communication_outboxes": 60,
+            "companies": 1,
+            "conversation_intervals": 20,
+            "conversation_members": 20,
+            "conversations": 5,
+            "departments": 2,
+            "expense_categories": 7,
+            "memberships": 9,
+            "message_revisions": 60,
+            "messages": 60,
+            "sessions": 2,
+            "users": 8
+          },
+          "ledgerEqual": true,
+          "pass": true
+        },
+        "invariants": {
+          "version": 65,
+          "foreignKeysChecked": 151,
+          "checkConstraintsChecked": 205,
+          "tenantRulesChecked": 131,
+          "pass": true
+        }
+      }
+    },
+    {
+      "name": "re-apply: 65 -\u003e 80 one version at a time",
+      "status": "pass",
+      "durationMs": 6213,
+      "details": {
+        "backfill": {
+          "searchInterrupted": 25,
+          "searchResumed": 215,
+          "searchRepeat": 0,
+          "searchPendingAfter": 0,
+          "threadsInterrupted": 2,
+          "threadsResumed": 10,
+          "threadsRepeat": 0,
+          "durationMs": 532,
+          "pass": true
+        },
+        "online": {
+          "built": [
+            "communication_message_search_vector",
+            "communication_message_search_recent",
+            "communication_message_search_sender",
+            "communication_message_search_pending",
+            "communication_message_thread_replies"
+          ],
+          "missingIndexes": [],
+          "notValidated": [],
+          "validated": [
+            "messages_format_check",
+            "message_revisions_format_check",
+            "communication_devices_push_provider_check",
+            "conversation_layout",
+            "communication_threads_room",
+            "communication_thread_tags_thread",
+            "communication_thread_follows_thread"
+          ]
+        },
+        "perVersion": [
+          {
+            "ms": 88,
+            "name": "66_incoming_calls",
+            "version": 66
+          },
+          {
+            "ms": 35,
+            "name": "67_project_team",
+            "version": 67
+          },
+          {
+            "ms": 302,
+            "name": "68_call_provider_reconciliation",
+            "version": 68
+          },
+          {
+            "ms": 140,
+            "name": "69_communication_media_unavailable",
+            "version": 69
+          },
+          {
+            "ms": 286,
+            "name": "70_communication_worker_reliability",
+            "version": 70
+          },
+          {
+            "ms": 623,
+            "name": "71_communication_receipts",
+            "version": 71
+          },
+          {
+            "ms": 100,
+            "name": "72_message_formats",
+            "version": 72
+          },
+          {
+            "ms": 750,
+            "name": "73_connect_spaces",
+            "version": 73
+          },
+          {
+            "ms": 109,
+            "name": "74_communication_presence",
+            "version": 74
+          },
+          {
+            "ms": 317,
+            "name": "75_connect_membership",
+            "version": 75
+          },
+          {
+            "ms": 70,
+            "name": "76_message_search",
+            "version": 76
+          },
+          {
+            "ms": 551,
+            "name": "77_communication_notifications",
+            "version": 77
+          },
+          {
+            "ms": 470,
+            "name": "78_communication_threads",
+            "version": 78
+          },
+          {
+            "ms": 416,
+            "name": "79_connect_schedule_forward",
+            "version": 79
+          },
+          {
+            "ms": 446,
+            "name": "80_communication_media_uploads",
+            "version": 80
+          }
+        ]
+      }
+    },
+    {
+      "name": "verify: re-applied head",
+      "status": "pass",
+      "durationMs": 4519,
+      "details": {
+        "tenancy": {
+          "probes": [
+            {
+              "name": "owner lists own rooms",
+              "path": "/api/companies/fxco_01/conversations",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "owner reads own room",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/messages",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "owner lists another tenant's rooms",
+              "path": "/api/companies/fxco_02/conversations",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner reads another tenant's room",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/messages",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner names another tenant's room under own company",
+              "path": "/api/companies/fxco_01/conversations/fxcon_02_group/messages",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner downloads another tenant's media",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner names another tenant's media under own room",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "shared member lists company 2 rooms",
+              "path": "/api/companies/fxco_02/conversations",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "signed-out request",
+              "path": "/api/companies/fxco_01/conversations",
+              "want": 401,
+              "got": 401,
+              "pass": true
+            }
+          ],
+          "pass": true
+        },
+        "verify": {
+          "comparison": {
+            "mode": "superset",
+            "tablesCompared": 119,
+            "rowsCompared": 1961,
+            "extraTables": [
+              "communication_call_declines",
+              "communication_job_failures",
+              "communication_media_parts",
+              "communication_media_uploads",
+              "communication_notification_rules",
+              "communication_notification_settings",
+              "communication_presence_settings",
+              "communication_provider_events",
+              "communication_read_syncs",
+              "communication_receipt_settings",
+              "communication_thread_backfill",
+              "communication_thread_follows",
+              "communication_thread_tags",
+              "communication_threads",
+              "connect_categories",
+              "connect_nav_sections",
+              "connect_room_bans",
+              "connect_room_invitations",
+              "connect_room_preferences",
+              "connect_scheduled_messages",
+              "connect_space_members",
+              "connect_spaces",
+              "device_room_receipts"
+            ],
+            "addedRows": {
+              "activities": 1,
+              "communication_audiences": 240,
+              "communication_events": 60,
+              "communication_media": 1,
+              "communication_outboxes": 60,
+              "companies": 1,
+              "conversation_intervals": 20,
+              "conversation_members": 20,
+              "conversations": 5,
+              "departments": 2,
+              "expense_categories": 7,
+              "memberships": 9,
+              "message_revisions": 60,
+              "messages": 60,
+              "sessions": 2,
+              "users": 8
+            },
+            "ledgerEqual": false,
+            "pass": true
+          },
+          "invariants": {
+            "version": 80,
+            "foreignKeysChecked": 186,
+            "checkConstraintsChecked": 253,
+            "tenantRulesChecked": 153,
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "name": "restore: pg_restore into a fresh database",
+      "status": "pass",
+      "durationMs": 25958,
+      "details": {
+        "database": "t055_rehearsal_restore_lab"
+      }
+    },
+    {
+      "name": "verify: restore is exactly the backup",
+      "status": "pass",
+      "durationMs": 3674,
+      "details": {
+        "comparison": {
+          "mode": "exact",
+          "tablesCompared": 119,
+          "rowsCompared": 1961,
+          "ledgerEqual": true,
+          "pass": true
+        },
+        "invariants": {
+          "version": 65,
+          "foreignKeysChecked": 151,
+          "checkConstraintsChecked": 205,
+          "tenantRulesChecked": 131,
+          "pass": true
+        }
+      }
+    },
+    {
+      "name": "restore: objects into an isolated root",
+      "status": "pass",
+      "durationMs": 4,
+      "details": {
+        "bytes": 49632,
+        "files": 13
+      }
+    },
+    {
+      "name": "roll forward: restored 65 -\u003e 80, online, backfill",
+      "status": "pass",
+      "durationMs": 1491,
+      "details": {
+        "backfill": {
+          "searchInterrupted": 25,
+          "searchResumed": 155,
+          "searchRepeat": 0,
+          "searchPendingAfter": 0,
+          "threadsInterrupted": 2,
+          "threadsResumed": 7,
+          "threadsRepeat": 0,
+          "durationMs": 446,
+          "pass": true
+        },
+        "online": {
+          "built": [
+            "communication_message_search_vector",
+            "communication_message_search_recent",
+            "communication_message_search_sender",
+            "communication_message_search_pending",
+            "communication_message_thread_replies"
+          ],
+          "missingIndexes": [],
+          "notValidated": [],
+          "validated": [
+            "messages_format_check",
+            "message_revisions_format_check",
+            "communication_devices_push_provider_check",
+            "conversation_layout",
+            "communication_threads_room",
+            "communication_thread_tags_thread",
+            "communication_thread_follows_thread"
+          ]
+        }
+      }
+    },
+    {
+      "name": "verify: restored head (invariants, baseline rows, HTTP isolation)",
+      "status": "pass",
+      "durationMs": 4813,
+      "details": {
+        "tenancy": {
+          "probes": [
+            {
+              "name": "owner lists own rooms",
+              "path": "/api/companies/fxco_01/conversations",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "owner reads own room",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/messages",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "owner lists another tenant's rooms",
+              "path": "/api/companies/fxco_02/conversations",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner reads another tenant's room",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/messages",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner names another tenant's room under own company",
+              "path": "/api/companies/fxco_01/conversations/fxcon_02_group/messages",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner downloads another tenant's media",
+              "path": "/api/companies/fxco_02/conversations/fxcon_02_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "owner names another tenant's media under own room",
+              "path": "/api/companies/fxco_01/conversations/fxcon_01_group/media/med_b6374c2361bf86cb50b176f7cb8d9237/download",
+              "want": 404,
+              "got": 404,
+              "pass": true
+            },
+            {
+              "name": "shared member lists company 2 rooms",
+              "path": "/api/companies/fxco_02/conversations",
+              "want": 200,
+              "got": 200,
+              "pass": true
+            },
+            {
+              "name": "signed-out request",
+              "path": "/api/companies/fxco_01/conversations",
+              "want": 401,
+              "got": 401,
+              "pass": true
+            }
+          ],
+          "pass": true
+        },
+        "verify": {
+          "comparison": {
+            "mode": "superset",
+            "tablesCompared": 119,
+            "rowsCompared": 1961,
+            "extraTables": [
+              "communication_call_declines",
+              "communication_job_failures",
+              "communication_media_parts",
+              "communication_media_uploads",
+              "communication_notification_rules",
+              "communication_notification_settings",
+              "communication_presence_settings",
+              "communication_provider_events",
+              "communication_read_syncs",
+              "communication_receipt_settings",
+              "communication_thread_backfill",
+              "communication_thread_follows",
+              "communication_thread_tags",
+              "communication_threads",
+              "connect_categories",
+              "connect_nav_sections",
+              "connect_room_bans",
+              "connect_room_invitations",
+              "connect_room_preferences",
+              "connect_scheduled_messages",
+              "connect_space_members",
+              "connect_spaces",
+              "device_room_receipts"
+            ],
+            "ledgerEqual": false,
+            "pass": true
+          },
+          "invariants": {
+            "version": 80,
+            "foreignKeysChecked": 186,
+            "checkConstraintsChecked": 253,
+            "tenantRulesChecked": 153,
+            "pass": true
+          }
+        }
+      }
+    },
+    {
+      "name": "reconcile: restored objects against the restored database",
+      "status": "pass",
+      "durationMs": 259,
+      "details": {
+        "firstDryRun": {
+          "dryRun": true,
+          "applied": false,
+          "rowsChecked": 12,
+          "objectsChecked": 13,
+          "moveAside": {
+            "count": 0,
+            "sample": null
+          },
+          "recentOrphans": {
+            "count": 1,
+            "sample": [
+              "med_42cd7ca6f2831c2b5daacb91d880702b"
+            ]
+          },
+          "deletePurgedBytes": {
+            "count": 0,
+            "sample": null
+          },
+          "markUnavailable": {
+            "count": 0,
+            "sample": null
+          },
+          "restore": {
+            "count": 0,
+            "sample": null
+          },
+          "abortUploads": {
+            "count": 0,
+            "sample": null
+          },
+          "abortMultiparts": {
+            "count": 0,
+            "sample": null
+          },
+          "unverified": {
+            "count": 0,
+            "sample": null
+          },
+          "failures": 0
+        },
+        "dryRunAfterSafeAge": {
+          "dryRun": true,
+          "applied": false,
+          "rowsChecked": 12,
+          "objectsChecked": 13,
+          "moveAside": {
+            "count": 1,
+            "sample": [
+              "med_42cd7ca6f2831c2b5daacb91d880702b"
+            ]
+          },
+          "recentOrphans": {
+            "count": 0,
+            "sample": null
+          },
+          "deletePurgedBytes": {
+            "count": 0,
+            "sample": null
+          },
+          "markUnavailable": {
+            "count": 0,
+            "sample": null
+          },
+          "restore": {
+            "count": 0,
+            "sample": null
+          },
+          "abortUploads": {
+            "count": 0,
+            "sample": null
+          },
+          "abortMultiparts": {
+            "count": 0,
+            "sample": null
+          },
+          "unverified": {
+            "count": 0,
+            "sample": null
+          },
+          "failures": 0
+        },
+        "applied": {
+          "dryRun": false,
+          "applied": true,
+          "rowsChecked": 12,
+          "objectsChecked": 13,
+          "moveAside": {
+            "count": 1,
+            "sample": [
+              "med_42cd7ca6f2831c2b5daacb91d880702b"
+            ]
+          },
+          "recentOrphans": {
+            "count": 0,
+            "sample": null
+          },
+          "deletePurgedBytes": {
+            "count": 0,
+            "sample": null
+          },
+          "markUnavailable": {
+            "count": 0,
+            "sample": null
+          },
+          "restore": {
+            "count": 0,
+            "sample": null
+          },
+          "abortUploads": {
+            "count": 0,
+            "sample": null
+          },
+          "abortMultiparts": {
+            "count": 0,
+            "sample": null
+          },
+          "unverified": {
+            "count": 0,
+            "sample": null
+          },
+          "failures": 0
+        },
+        "finalDryRun": {
+          "dryRun": true,
+          "applied": false,
+          "rowsChecked": 12,
+          "objectsChecked": 12,
+          "moveAside": {
+            "count": 0,
+            "sample": null
+          },
+          "recentOrphans": {
+            "count": 0,
+            "sample": null
+          },
+          "deletePurgedBytes": {
+            "count": 0,
+            "sample": null
+          },
+          "markUnavailable": {
+            "count": 0,
+            "sample": null
+          },
+          "restore": {
+            "count": 0,
+            "sample": null
+          },
+          "abortUploads": {
+            "count": 0,
+            "sample": null
+          },
+          "abortMultiparts": {
+            "count": 0,
+            "sample": null
+          },
+          "unverified": {
+            "count": 0,
+            "sample": null
+          },
+          "failures": 0
+        },
+        "durationMs": 259,
+        "pass": true
+      }
+    },
+    {
+      "name": "recovery point: rows written after the backup that the restore lacks",
+      "status": "pass",
+      "durationMs": 2149,
+      "details": {
+        "lostRows": {
+          "activities": 1,
+          "communication_audiences": 240,
+          "communication_events": 60,
+          "communication_media": 1,
+          "communication_outboxes": 60,
+          "communication_thread_follows": 9,
+          "communication_threads": 3,
+          "companies": 1,
+          "conversation_intervals": 20,
+          "conversation_members": 20,
+          "conversations": 5,
+          "departments": 2,
+          "expense_categories": 7,
+          "memberships": 9,
+          "message_revisions": 60,
+          "messages": 60,
+          "sessions": 4,
+          "users": 8
+        },
+        "missingTables": null
+      }
+    }
+  ],
+  "recovery": {
+    "backupMs": 1573,
+    "backupBytes": 381733,
+    "objectCopyMs": 71,
+    "objectFiles": 13,
+    "objectBytes": 49632,
+    "restoreMs": 25958,
+    "restoreVerifyMs": 3674,
+    "objectRestoreMs": 4,
+    "rollForwardMs": 1491,
+    "reconcileMs": 259,
+    "rtoMs": 46575,
+    "rpoWindowMs": 29899,
+    "rowsLostSinceBackup": {
+      "activities": 1,
+      "communication_audiences": 240,
+      "communication_events": 60,
+      "communication_media": 1,
+      "communication_outboxes": 60,
+      "communication_thread_follows": 9,
+      "communication_threads": 3,
+      "companies": 1,
+      "conversation_intervals": 20,
+      "conversation_members": 20,
+      "conversations": 5,
+      "departments": 2,
+      "expense_categories": 7,
+      "memberships": 9,
+      "message_revisions": 60,
+      "messages": 60,
+      "sessions": 4,
+      "users": 8
+    },
+    "rowsLostSinceBackupTotal": 570
+  },
+  "downClassification": [
+    {
+      "version": 1,
+      "name": "1_initial",
+      "lossy": true,
+      "dropsTables": [
+        "automation_records",
+        "sessions",
+        "notifications",
+        "activities",
+        "goals",
+        "attachments",
+        "time_entries",
+        "comments",
+        "tasks",
+        "projects",
+        "departments",
+        "memberships",
+        "users",
+        "companies"
+      ]
+    },
+    {
+      "version": 2,
+      "name": "2_department_finance",
+      "lossy": true,
+      "dropsTables": [
+        "finance_events",
+        "expense_receipts",
+        "expenses",
+        "budgets",
+        "expense_categories"
+      ],
+      "dropsColumns": [
+        "notifications.expense_id",
+        "companies.next_expense_number",
+        "companies.fiscal_year_start_month",
+        "companies.currency"
+      ],
+      "rewrites": [
+        {
+          "verb": "UPDATE",
+          "table": "memberships",
+          "where": "role = 'finance'"
+        }
+      ]
+    },
+    {
+      "version": 3,
+      "name": "3_communication_core",
+      "lossy": true,
+      "dropsTables": [
+        "conversation_intervals",
+        "conversation_members",
+        "conversations"
+      ]
+    },
+    {
+      "version": 4,
+      "name": "4_communication_messages",
+      "lossy": true,
+      "dropsTables": [
+        "communication_inboxes",
+        "communication_outboxes",
+        "communication_events",
+        "message_revisions",
+        "messages"
+      ]
+    },
+    {
+      "version": 5,
+      "name": "5_timed_deadlines",
+      "lossy": true,
+      "dropsColumns": [
+        "tasks.original_due_timezone",
+        "tasks.original_due_at",
+        "tasks.original_deadline_mode",
+        "tasks.due_timezone",
+        "tasks.due_at",
+        "tasks.deadline_mode"
+      ]
+    },
+    {
+      "version": 6,
+      "name": "6_communication_work",
+      "lossy": true,
+      "dropsTables": [
+        "communication_work_sources",
+        "communication_retries",
+        "communication_actions"
+      ]
+    },
+    {
+      "version": 7,
+      "name": "7_communication_daily",
+      "lossy": true,
+      "dropsTables": [
+        "communication_reactions",
+        "communication_bookmarks"
+      ]
+    },
+    {
+      "version": 8,
+      "name": "8_communication_media",
+      "lossy": true,
+      "dropsTables": [
+        "communication_media"
+      ],
+      "dropsColumns": [
+        "messages.media_ids"
+      ]
+    },
+    {
+      "version": 9,
+      "name": "9_communication_devices",
+      "lossy": true,
+      "dropsTables": [
+        "communication_preferences",
+        "communication_devices"
+      ]
+    },
+    {
+      "version": 10,
+      "name": "10_communication_calls",
+      "lossy": true,
+      "dropsTables": [
+        "communication_call_grants",
+        "communication_calls"
+      ]
+    },
+    {
+      "version": 11,
+      "name": "11_account_offboarding",
+      "lossy": true,
+      "dropsColumns": [
+        "users.suspended"
+      ]
+    },
+    {
+      "version": 12,
+      "name": "12_communication_structured",
+      "lossy": true,
+      "dropsTables": [
+        "communication_recipients",
+        "communication_records"
+      ]
+    },
+    {
+      "version": 13,
+      "name": "13_communication_intake",
+      "lossy": true,
+      "dropsTables": [
+        "communication_requests"
+      ]
+    },
+    {
+      "version": 14,
+      "name": "14_communication_record_revisions",
+      "lossy": true,
+      "dropsTables": [
+        "communication_record_revisions"
+      ],
+      "dropsColumns": [
+        "communication_records.retry_key",
+        "communication_records.request_hash"
+      ]
+    },
+    {
+      "version": 15,
+      "name": "15_communication_call_jobs",
+      "lossy": true,
+      "dropsTables": [
+        "communication_call_jobs"
+      ]
+    },
+    {
+      "version": 16,
+      "name": "16_communication_finance",
+      "lossy": true,
+      "dropsTables": [
+        "communication_expense_retries",
+        "communication_expense_links"
+      ]
+    },
+    {
+      "version": 17,
+      "name": "17_communication_controls",
+      "lossy": true,
+      "dropsTables": [
+        "communication_pins",
+        "communication_blocks"
+      ],
+      "dropsColumns": [
+        "messages.mention_ids",
+        "messages.mention_all"
+      ]
+    },
+    {
+      "version": 18,
+      "name": "18_communication_bundles",
+      "lossy": true,
+      "dropsTables": [
+        "communication_bundle_actions",
+        "communication_bundles"
+      ]
+    },
+    {
+      "version": 19,
+      "name": "19_communication_upload_retries",
+      "lossy": true,
+      "dropsColumns": [
+        "communication_media.client_upload_id",
+        "communication_media.request_hash"
+      ]
+    },
+    {
+      "version": 20,
+      "name": "20_authenticator",
+      "lossy": true,
+      "dropsTables": [
+        "mfa_recoveries",
+        "user_mfas"
+      ]
+    },
+    {
+      "version": 21,
+      "name": "21_communication_push",
+      "lossy": true,
+      "dropsTables": [
+        "communication_pushes"
+      ]
+    },
+    {
+      "version": 22,
+      "name": "22_communication_retention",
+      "lossy": true,
+      "dropsColumns": [
+        "messages.content_purged",
+        "communication_call_grants.checked_at"
+      ]
+    },
+    {
+      "version": 23,
+      "name": "23_communication_call_outcomes",
+      "lossy": true,
+      "dropsColumns": [
+        "communication_call_grants.joined_at"
+      ],
+      "rewrites": [
+        {
+          "verb": "UPDATE",
+          "table": "communication_calls",
+          "where": "state='missed'"
+        }
+      ]
+    },
+    {
+      "version": 24,
+      "name": "24_communication_exports",
+      "lossy": true,
+      "dropsTables": [
+        "communication_export_audits"
+      ]
+    },
+    {
+      "version": 25,
+      "name": "25_measured_task_pagination",
+      "lossy": false
+    },
+    {
+      "version": 26,
+      "name": "26_attention",
+      "lossy": true,
+      "dropsTables": [
+        "attention_reminders",
+        "attention_preferences",
+        "attention_retries",
+        "attention_items"
+      ]
+    },
+    {
+      "version": 27,
+      "name": "27_attention_delivery",
+      "lossy": true,
+      "dropsTables": [
+        "attention_deliveries"
+      ]
+    },
+    {
+      "version": 28,
+      "name": "28_business_mutation_retries",
+      "lossy": true,
+      "dropsTables": [
+        "business_mutation_retries"
+      ]
+    },
+    {
+      "version": 29,
+      "name": "29_task_templates",
+      "lossy": true,
+      "dropsTables": [
+        "task_template_applications",
+        "task_templates"
+      ],
+      "dropsColumns": [
+        "projects.default_requires_approval",
+        "projects.default_reviewer_id",
+        "projects.default_task_owner_id",
+        "projects.task_owner_policy",
+        "projects.version"
+      ]
+    },
+    {
+      "version": 30,
+      "name": "30_project_milestones",
+      "lossy": true,
+      "dropsTables": [
+        "milestone_events",
+        "milestone_acceptances",
+        "project_milestones"
+      ]
+    },
+    {
+      "version": 31,
+      "name": "31_task_schedule_proposals",
+      "lossy": true,
+      "dropsTables": [
+        "task_schedule_proposals"
+      ]
+    },
+    {
+      "version": 32,
+      "name": "32_milestone_submission_history",
+      "lossy": true,
+      "dropsColumns": [
+        "milestone_events.assertions",
+        "milestone_events.tasks",
+        "milestone_events.project_version",
+        "milestone_events.criteria_version",
+        "milestone_events.submitted_at",
+        "milestone_events.submitted_by"
+      ]
+    },
+    {
+      "version": 33,
+      "name": "33_report_history",
+      "lossy": true,
+      "dropsTables": [
+        "task_time_facts",
+        "task_acceptance_facts",
+        "task_history_gaps",
+        "task_history_coverages",
+        "task_facts"
+      ]
+    },
+    {
+      "version": 34,
+      "name": "34_historical_snapshots",
+      "lossy": true,
+      "dropsTables": [
+        "report_snapshot_sources",
+        "historical_report_rows",
+        "historical_report_snapshots"
+      ]
+    },
+    {
+      "version": 35,
+      "name": "35_saved_reports_exports",
+      "lossy": true,
+      "dropsTables": [
+        "report_delivery_intents",
+        "report_artifacts",
+        "report_export_jobs",
+        "report_schedules",
+        "saved_report_revisions",
+        "saved_report_definitions"
+      ]
+    },
+    {
+      "version": 36,
+      "name": "36_attention_report_source",
+      "lossy": true,
+      "rewrites": [
+        {
+          "verb": "DELETE",
+          "table": "attention_items",
+          "where": "source_kind='report_export'"
+        }
+      ]
+    },
+    {
+      "version": 37,
+      "name": "37_report_schedule_failures",
+      "lossy": true,
+      "dropsTables": [
+        "report_schedule_failures"
+      ],
+      "dropsColumns": [
+        "report_schedules.next_attempt_at",
+        "report_schedules.attempt_count",
+        "report_schedules.failure_count",
+        "report_schedules.failure_code"
+      ]
+    },
+    {
+      "version": 38,
+      "name": "38_finance_assistance_sources",
+      "lossy": true,
+      "dropsTables": [
+        "finance_assistance_jobs",
+        "receipt_evidence_fingerprints",
+        "finance_assistance_intakes"
+      ]
+    },
+    {
+      "version": 39,
+      "name": "39_finance_receipt_results",
+      "lossy": true,
+      "dropsTables": [
+        "receipt_extraction_results"
+      ]
+    },
+    {
+      "version": 40,
+      "name": "40_finance_receipt_acceptance",
+      "lossy": true,
+      "dropsTables": [
+        "finance_extraction_acceptances"
+      ]
+    },
+    {
+      "version": 41,
+      "name": "41_finance_duplicates",
+      "lossy": true,
+      "dropsTables": [
+        "finance_duplicate_decisions",
+        "finance_duplicate_candidates"
+      ]
+    },
+    {
+      "version": 42,
+      "name": "42_finance_statements",
+      "lossy": true,
+      "dropsTables": [
+        "finance_statement_audits",
+        "finance_statement_rows",
+        "finance_statement_imports",
+        "finance_statement_previews"
+      ]
+    },
+    {
+      "version": 43,
+      "name": "43_finance_reconciliation",
+      "lossy": true,
+      "dropsTables": [
+        "finance_reconciliation_decisions",
+        "finance_reconciliation_allocations"
+      ]
+    },
+    {
+      "version": 44,
+      "name": "44_finance_capture_reservations",
+      "lossy": true,
+      "rewrites": [
+        {
+          "verb": "DELETE",
+          "table": "finance_assistance_intakes",
+          "where": "size=0"
+        }
+      ]
+    },
+    {
+      "version": 45,
+      "name": "45_finance_assistance_attention",
+      "lossy": true,
+      "rewrites": [
+        {
+          "verb": "DELETE",
+          "table": "attention_items",
+          "where": "source_kind IN ('finance_extraction','finance_duplicate','finance_reconciliation')"
+        }
+      ]
+    },
+    {
+      "version": 46,
+      "name": "46_finance_assistance_history",
+      "lossy": true,
+      "dropsTables": [
+        "finance_assistance_histories"
+      ]
+    },
+    {
+      "version": 47,
+      "name": "47_finance_reconciliation_attention_work",
+      "lossy": true,
+      "dropsTables": [
+        "finance_reconciliation_attention_works"
+      ]
+    },
+    {
+      "version": 48,
+      "name": "48_goal_measurements",
+      "lossy": true,
+      "dropsTables": [
+        "goal_audits",
+        "goal_revisions",
+        "goal_measurements"
+      ],
+      "dropsColumns": [
+        "goals.version",
+        "goals.current_measurement_id",
+        "goals.measurement_coverage_from",
+        "goals.legacy_observed_current",
+        "goals.legacy_observed_unit"
+      ]
+    },
+    {
+      "version": 49,
+      "name": "49_goal_attention",
+      "lossy": true,
+      "dropsTables": [
+        "goal_reminder_preferences"
+      ],
+      "dropsColumns": [
+        "attention_items.goal_preference_version",
+        "attention_items.goal_period_start",
+        "attention_items.goal_period_end",
+        "attention_items.goal_timezone"
+      ],
+      "rewrites": [
+        {
+          "verb": "DELETE",
+          "table": "attention_deliveries",
+          "where": "item_id IN (SELECT id FROM attention_items WHERE source_kind='goal')"
+        },
+        {
+          "verb": "DELETE",
+          "table": "attention_reminders",
+          "where": "item_id IN (SELECT id FROM attention_items WHERE source_kind='goal')"
+        },
+        {
+          "verb": "DELETE",
+          "table": "attention_items",
+          "where": "source_kind='goal'"
+        }
+      ]
+    },
+    {
+      "version": 50,
+      "name": "50_people_membership_versions",
+      "lossy": true,
+      "dropsColumns": [
+        "sessions.session_epoch",
+        "users.session_epoch",
+        "departments.version",
+        "memberships.access_epoch",
+        "memberships.version",
+        "companies.permission_epoch"
+      ]
+    },
+    {
+      "version": 51,
+      "name": "51_people_output_epochs",
+      "lossy": true,
+      "dropsColumns": [
+        "report_export_jobs.recipient_access_epoch",
+        "goal_reminder_preferences.membership_epoch",
+        "attention_items.membership_epoch"
+      ]
+    },
+    {
+      "version": 52,
+      "name": "52_communication_delivery_epochs",
+      "lossy": true,
+      "dropsTables": [
+        "communication_audiences"
+      ],
+      "dropsColumns": [
+        "communication_inboxes.recipient_epoch",
+        "communication_inboxes.membership_epoch",
+        "communication_events.audience_captured"
+      ]
+    },
+    {
+      "version": 53,
+      "name": "53_people_credential_retry",
+      "lossy": true,
+      "dropsColumns": [
+        "business_mutation_retries.credential_binding"
+      ]
+    },
+    {
+      "version": 54,
+      "name": "54_people_onboarding",
+      "lossy": true,
+      "dropsTables": [
+        "onboarding_applications",
+        "people_previews",
+        "onboarding_presets"
+      ]
+    },
+    {
+      "version": 55,
+      "name": "55_people_access_reviews",
+      "lossy": true,
+      "dropsTables": [
+        "access_review_decisions",
+        "access_reviews"
+      ]
+    },
+    {
+      "version": 56,
+      "name": "56_people_departures",
+      "lossy": true,
+      "dropsTables": [
+        "departure_transfers",
+        "company_departures"
+      ]
+    },
+    {
+      "version": 57,
+      "name": "57_intelligence_jobs",
+      "lossy": true,
+      "dropsTables": [
+        "intelligence_publications",
+        "intelligence_sources",
+        "intelligence_jobs"
+      ]
+    },
+    {
+      "version": 58,
+      "name": "58_intelligence_publication_outcome",
+      "lossy": true,
+      "dropsColumns": [
+        "intelligence_publications.outcome"
+      ]
+    },
+    {
+      "version": 59,
+      "name": "59_attention_push",
+      "lossy": true,
+      "dropsTables": [
+        "attention_pushes"
+      ]
+    },
+    {
+      "version": 60,
+      "name": "60_development_plans",
+      "lossy": true,
+      "dropsTables": [
+        "development_reviews",
+        "development_plans"
+      ]
+    },
+    {
+      "version": 61,
+      "name": "61_knowledge",
+      "lossy": true,
+      "dropsTables": [
+        "knowledge_reviews",
+        "knowledge_articles"
+      ]
+    },
+    {
+      "version": 62,
+      "name": "62_email_password_reset",
+      "lossy": true,
+      "dropsTables": [
+        "password_reset_tokens",
+        "email_outbox"
+      ]
+    },
+    {
+      "version": 63,
+      "name": "63_company_invitations",
+      "lossy": true,
+      "dropsTables": [
+        "company_invitations"
+      ]
+    },
+    {
+      "version": 64,
+      "name": "64_work_requests",
+      "lossy": true,
+      "dropsTables": [
+        "work_requests"
+      ]
+    },
+    {
+      "version": 65,
+      "name": "65_company_logos",
+      "lossy": true,
+      "dropsTables": [
+        "company_logos"
+      ],
+      "dropsColumns": [
+        "companies.logo_id"
+      ]
+    },
+    {
+      "version": 66,
+      "name": "66_incoming_calls",
+      "lossy": true,
+      "dropsTables": [
+        "communication_call_declines"
+      ],
+      "dropsColumns": [
+        "communication_events.call_id"
+      ]
+    },
+    {
+      "version": 67,
+      "name": "67_project_team",
+      "lossy": true,
+      "dropsColumns": [
+        "projects.member_ids"
+      ]
+    },
+    {
+      "version": 68,
+      "name": "68_call_provider_reconciliation",
+      "lossy": true,
+      "dropsTables": [
+        "communication_provider_events"
+      ],
+      "dropsColumns": [
+        "communication_calls.occupancy_checked_at",
+        "communication_calls.empty_since",
+        "communication_calls.provider_generation",
+        "communication_calls.provider_room_created_ms",
+        "communication_calls.provider_room_sid"
+      ]
+    },
+    {
+      "version": 69,
+      "name": "69_communication_media_unavailable",
+      "lossy": true,
+      "rewrites": [
+        {
+          "verb": "UPDATE",
+          "table": "communication_media",
+          "where": "state='unavailable'"
+        }
+      ]
+    },
+    {
+      "version": 70,
+      "name": "70_communication_worker_reliability",
+      "lossy": true,
+      "dropsTables": [
+        "communication_job_failures"
+      ],
+      "dropsColumns": [
+        "email_outbox.dead_lettered_at",
+        "email_outbox.lease_token",
+        "communication_call_jobs.last_error",
+        "communication_call_jobs.dead_lettered_at",
+        "communication_pushes.last_error",
+        "communication_pushes.dead_lettered_at",
+        "communication_outboxes.last_error",
+        "communication_outboxes.dead_lettered_at",
+        "communication_events.actor_id"
+      ]
+    },
+    {
+      "version": 71,
+      "name": "71_communication_receipts",
+      "lossy": true,
+      "dropsTables": [
+        "communication_read_syncs",
+        "communication_receipt_settings",
+        "device_room_receipts"
+      ]
+    },
+    {
+      "version": 72,
+      "name": "72_message_formats",
+      "lossy": true,
+      "dropsColumns": [
+        "message_revisions.format",
+        "messages.format"
+      ]
+    },
+    {
+      "version": 73,
+      "name": "73_connect_spaces",
+      "lossy": true,
+      "dropsTables": [
+        "connect_nav_sections",
+        "connect_room_preferences",
+        "connect_categories",
+        "connect_space_members",
+        "connect_spaces"
+      ],
+      "dropsColumns": [
+        "conversations.posting_policy",
+        "conversations.position",
+        "conversations.icon",
+        "conversations.description",
+        "conversations.topic",
+        "conversations.category_id",
+        "conversations.space_id"
+      ]
+    },
+    {
+      "version": 74,
+      "name": "74_communication_presence",
+      "lossy": true,
+      "dropsTables": [
+        "communication_presence_settings"
+      ]
+    },
+    {
+      "version": 75,
+      "name": "75_connect_membership",
+      "lossy": true,
+      "dropsTables": [
+        "connect_room_invitations",
+        "connect_room_bans"
+      ],
+      "dropsColumns": [
+        "conversation_members.left_at",
+        "conversations.history_visibility"
+      ]
+    },
+    {
+      "version": 76,
+      "name": "76_message_search",
+      "lossy": true,
+      "dropsColumns": [
+        "messages.search_vector",
+        "messages.search_text"
+      ]
+    },
+    {
+      "version": 77,
+      "name": "77_communication_notifications",
+      "lossy": true,
+      "dropsTables": [
+        "communication_notification_settings",
+        "communication_notification_rules"
+      ],
+      "dropsColumns": [
+        "communication_pushes.opened_at",
+        "communication_pushes.displayed_at",
+        "communication_pushes.accepted_at",
+        "communication_pushes.outcome"
+      ],
+      "rewrites": [
+        {
+          "verb": "UPDATE",
+          "table": "communication_devices",
+          "where": "push_provider='webpush'"
+        }
+      ]
+    },
+    {
+      "version": 78,
+      "name": "78_communication_threads",
+      "lossy": true,
+      "dropsTables": [
+        "communication_thread_backfill",
+        "communication_thread_follows",
+        "communication_thread_tags",
+        "communication_threads"
+      ],
+      "dropsColumns": [
+        "conversations.forum_tags",
+        "conversations.layout"
+      ]
+    },
+    {
+      "version": 79,
+      "name": "79_connect_schedule_forward",
+      "lossy": true,
+      "dropsTables": [
+        "connect_scheduled_messages"
+      ],
+      "dropsColumns": [
+        "messages.forward_omitted_media",
+        "messages.forward_created_at",
+        "messages.forward_sender_id",
+        "messages.forward_sequence",
+        "messages.forward_message_id",
+        "messages.forward_conversation_id"
+      ]
+    },
+    {
+      "version": 80,
+      "name": "80_communication_media_uploads",
+      "lossy": true,
+      "dropsTables": [
+        "communication_media_parts",
+        "communication_media_uploads"
+      ]
+    }
+  ],
+  "pendingLab": [
+    "Production-like scale (row counts, table sizes, concurrent traffic during the online steps and backfills) in the isolated lab",
+    "Production backup tooling (PITR/WAL archive, managed snapshots) and real S3 object versioning/replication instead of pg_dump and a file-store copy",
+    "Mixed signed client builds (old and new web, iOS, Android) across the upgrade, rollback and restore (E028), and feature flag rollback for one tenant",
+    "Encore-managed migration ledger rehearsal (this tool proves the mirror is byte-identical; it does not run Encore)",
+    "RPO/RTO targets agreed and signed off by the release owner, SRE and product owner (sign-off pending)"
+  ],
+  "pass": true
+}

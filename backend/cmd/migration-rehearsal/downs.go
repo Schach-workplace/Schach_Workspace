@@ -321,6 +321,24 @@ type DownRun struct {
 	RewriteRows map[string]int64 `json:"rowsRewritten,omitempty"`
 	Unmeasured  []string         `json:"unmeasured,omitempty"`
 	LostRows    int64            `json:"lostRows"`
+	LostValues  int64            `json:"lostColumnValues"`
+}
+
+// columnValues counts the values a dropped column held: not null and not
+// its default (a re-applied up restores the default, so only other values
+// are lost). A sequence default is not evaluated; every value counts.
+func columnValues(db *gorm.DB, table, column string) (int64, error) {
+	var def *string
+	if e := db.Raw("SELECT column_default FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=? AND column_name=?", table, column).Scan(&def).Error; e != nil {
+		return 0, e
+	}
+	where := quoteIdent(column) + " IS NOT NULL"
+	if def != nil && *def != "" && !strings.Contains(strings.ToLower(*def), "nextval(") {
+		where += " AND " + quoteIdent(column) + " IS DISTINCT FROM (" + *def + ")"
+	}
+	var n int64
+	e := db.Raw("SELECT count(*) FROM " + quoteIdent(table) + " WHERE " + where).Scan(&n).Error
+	return n, e
 }
 
 func quoteIdent(name string) string { return `"` + strings.ReplaceAll(name, `"`, `""`) + `"` }
@@ -358,12 +376,13 @@ func measureLoss(db *gorm.DB, class DownClass) DownRun {
 		if !columnExists(db, table, column) {
 			continue
 		}
-		var n int64
-		if e := db.Raw("SELECT count(*) FROM " + quoteIdent(table) + " WHERE " + quoteIdent(column) + " IS NOT NULL").Scan(&n).Error; e != nil {
+		n, e := columnValues(db, table, column)
+		if e != nil {
 			run.Unmeasured = append(run.Unmeasured, qualified)
 			continue
 		}
 		run.ColumnRows[qualified] = n
+		run.LostValues += n
 	}
 	for _, r := range class.Rewrites {
 		if !tableExists(db, r.Table) {

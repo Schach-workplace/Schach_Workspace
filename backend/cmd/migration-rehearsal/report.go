@@ -88,6 +88,20 @@ func summaryMarkdown(r *Result) string {
 		}
 		fmt.Fprintf(&b, "\nLost since the backup, per table: %s.\n", strings.Join(parts, ", "))
 	}
+	for _, s := range r.Steps {
+		details, ok := s.Details.(map[string]any)
+		runs, ok2 := details["downs"].([]DownRun)
+		if !ok || !ok2 || !strings.HasPrefix(s.Name, "rollback:") {
+			continue
+		}
+		b.WriteString("\n## Measured down losses (rollback step)\n\n| Migration | Rows in dropped tables or rewritten | Column values dropped (not null, not default) |\n|---|---|---|\n")
+		for _, run := range runs {
+			if run.LostRows+run.LostValues == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, "| `%s` | %d | %d |\n", run.Name, run.LostRows, run.LostValues)
+		}
+	}
 	fmt.Fprintf(&b, "\n## Point of no return (downs after the baseline)\n\n%s", classificationMarkdown(r.Classification, r.Baseline+1))
 	b.WriteString("\n## Pending lab\n\n")
 	for _, p := range r.Pending {

@@ -52,6 +52,7 @@ import (
 type Config struct {
 	AdminURL   string
 	Out        string
+	Work       string
 	EncoreDir  string
 	Prefix     string
 	Baseline   int
@@ -127,6 +128,7 @@ func main() {
 	from := flag.Int("from", 1, "With --classify: first version to list")
 	c := Config{}
 	flag.StringVar(&c.Out, "out", "rehearsal-out", "Directory for result.json, summary.md, the dump and the object copies")
+	flag.StringVar(&c.Work, "work", "", "Directory for the dump and the object roots (default: --out); keep it on local disk so timings are not a network share's")
 	flag.StringVar(&c.EncoreDir, "encore-dir", "", "The Encore mirror (encore/api/migrations) to compare byte for byte; empty skips")
 	flag.StringVar(&c.Prefix, "prefix", "t055_rehearsal", "Database name prefix: <prefix>_source_lab and <prefix>_restore_lab")
 	flag.IntVar(&c.Baseline, "baseline", 65, "Exact baseline version: the schema of the release in production (main)")
@@ -263,11 +265,16 @@ func rehearse(c Config) (*Result, error) {
 func (r *rehearsal) run(set MigrationSet) error {
 	c, ctx, res := r.cfg, r.ctx, r.result
 	res.PgDump, res.PgRestore = toolVersion(c.PgDump), toolVersion(c.PgRestore)
-	if e := os.MkdirAll(c.Out, 0o700); e != nil {
-		return e
+	if c.Work == "" {
+		c.Work = c.Out
 	}
-	for _, dir := range []string{"media-live", "media-backup", "media-restore"} {
-		if e := os.RemoveAll(filepath.Join(c.Out, dir)); e != nil {
+	for _, dir := range []string{c.Out, c.Work} {
+		if e := os.MkdirAll(dir, 0o700); e != nil {
+			return e
+		}
+	}
+	for _, dir := range []string{"media-live", "media-backup", "media-restore", "backup"} {
+		if e := os.RemoveAll(filepath.Join(c.Work, dir)); e != nil {
 			return e
 		}
 	}
@@ -357,7 +364,7 @@ func (r *rehearsal) run(set MigrationSet) error {
 		return e
 	}
 	defer closeDB(source)
-	liveStore, e := platform.NewFileMediaStore(filepath.Join(c.Out, "media-live"))
+	liveStore, e := platform.NewFileMediaStore(filepath.Join(c.Work, "media-live"))
 	if e != nil {
 		return e
 	}
@@ -386,7 +393,8 @@ func (r *rehearsal) run(set MigrationSet) error {
 	if c.Baseline < set.Head {
 		if e := r.step(fmt.Sprintf("baseline: lower %d -> %d with the down files", set.Head, c.Baseline), func() (any, bool, error) {
 			runs, e := rollbackTo(ctx, source, set, c.Baseline)
-			return map[string]any{"downs": runs, "rowsLost": sumLost(runs)}, e == nil, e
+			rows, values := sumLost(runs)
+			return map[string]any{"downs": runs, "rowsLost": rows, "columnValuesLost": values}, e == nil, e
 		}); e != nil {
 			return e
 		}
@@ -407,7 +415,7 @@ func (r *rehearsal) run(set MigrationSet) error {
 	}
 
 	// 2. Backup: database, then objects (with an upload in between).
-	dump := filepath.Join(c.Out, "backup", sourceName+".dump")
+	dump := filepath.Join(c.Work, "backup", sourceName+".dump")
 	var backupDone time.Time
 	if e := r.step("backup: pg_dump (custom format)", func() (any, bool, error) {
 		if e := os.MkdirAll(filepath.Dir(dump), 0o700); e != nil {
@@ -440,7 +448,7 @@ func (r *rehearsal) run(set MigrationSet) error {
 	}
 	if e := r.step("backup: object store copy", func() (any, bool, error) {
 		started := time.Now()
-		files, size, e := copyTree(filepath.Join(c.Out, "media-live"), filepath.Join(c.Out, "media-backup"))
+		files, size, e := copyTree(filepath.Join(c.Work, "media-live"), filepath.Join(c.Work, "media-backup"))
 		res.Recovery.ObjectCopyMS, res.Recovery.ObjectFiles, res.Recovery.ObjectBytes = time.Since(started).Milliseconds(), files, size
 		return map[string]any{"files": files, "bytes": size}, e == nil, e
 	}); e != nil {
@@ -491,7 +499,8 @@ func (r *rehearsal) run(set MigrationSet) error {
 	// 4. Roll back with the down files, then forward one version at a time.
 	if e := r.step(fmt.Sprintf("rollback: %d -> %d with the down files", set.Head, c.RollbackTo), func() (any, bool, error) {
 		runs, e := rollbackTo(ctx, source, set, c.RollbackTo)
-		return map[string]any{"downs": runs, "rowsLost": sumLost(runs)}, e == nil, e
+		rows, values := sumLost(runs)
+		return map[string]any{"downs": runs, "rowsLost": rows, "columnValuesLost": values}, e == nil, e
 	}); e != nil {
 		return e
 	}
@@ -572,13 +581,13 @@ func (r *rehearsal) run(set MigrationSet) error {
 	}); e != nil {
 		return e
 	}
-	restoreStore, e := platform.NewFileMediaStore(filepath.Join(c.Out, "media-restore"))
+	restoreStore, e := platform.NewFileMediaStore(filepath.Join(c.Work, "media-restore"))
 	if e != nil {
 		return e
 	}
 	if e := r.step("restore: objects into an isolated root", func() (any, bool, error) {
 		started := time.Now()
-		files, size, e := copyTree(filepath.Join(c.Out, "media-backup"), filepath.Join(c.Out, "media-restore"))
+		files, size, e := copyTree(filepath.Join(c.Work, "media-backup"), filepath.Join(c.Work, "media-restore"))
 		res.Recovery.ObjectRestoreMS = time.Since(started).Milliseconds()
 		return map[string]any{"files": files, "bytes": size}, e == nil, e
 	}); e != nil {
@@ -650,12 +659,12 @@ func countLossy(rows []DownClass, from int) int {
 	return n
 }
 
-func sumLost(runs []DownRun) int64 {
-	var n int64
+func sumLost(runs []DownRun) (rows, values int64) {
 	for _, run := range runs {
-		n += run.LostRows
+		rows += run.LostRows
+		values += run.LostValues
 	}
-	return n
+	return rows, values
 }
 
 // online runs the online steps and checks every registered index is valid

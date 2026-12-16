@@ -33,16 +33,15 @@ type BackfillReport struct {
 	Pass               bool   `json:"pass"`
 }
 
-func backfillRestart(ctx context.Context, db *gorm.DB) (BackfillReport, error) {
-	r := BackfillReport{}
+func backfillRestart(ctx context.Context, db *gorm.DB) (r BackfillReport, e error) {
 	started := time.Now()
 	defer func() { r.DurationMS = time.Since(started).Milliseconds() }()
 	if !columnExists(db, "messages", "search_text") || !tableExists(db, "communication_thread_backfill") {
 		r.Skipped, r.Pass = "the search (76) or thread (78) backfill columns are not in this schema", true
 		return r, nil
 	}
-	s, e := newServer(db, nil)
-	if e != nil {
+	var s *platform.Server
+	if s, e = newServer(db, nil); e != nil {
 		return r, e
 	}
 	if r.SearchInterrupted, e = s.RunSearchBackfill(ctx, 25); e != nil {
@@ -177,12 +176,11 @@ type ReconcileReport struct {
 // object uploaded between the database dump and the object copy (expectOrphans)
 // to be a row-less orphan: left alone while young, moved aside once past the
 // safe age. The clock is advanced for that, not the files.
-func reconcileRestored(ctx context.Context, db *gorm.DB, store platform.MediaStore, expectOrphans int) (ReconcileReport, error) {
-	r := ReconcileReport{}
+func reconcileRestored(ctx context.Context, db *gorm.DB, store platform.MediaStore, expectOrphans int) (r ReconcileReport, e error) {
 	started := time.Now()
 	defer func() { r.DurationMS = time.Since(started).Milliseconds() }()
-	s, e := newServer(db, store)
-	if e != nil {
+	var s *platform.Server
+	if s, e = newServer(db, store); e != nil {
 		return r, e
 	}
 	now := time.Now()

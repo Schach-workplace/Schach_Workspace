@@ -12,7 +12,9 @@
 #   scripts/connect2/migration-rehearsal.sh --companies 10 --messages 200
 #
 # Results: backend/.rehearsal-out/result.json and summary.md (gitignored;
-# REHEARSAL_OUT overrides). Exit status: 0 passed, 2 a check failed, 1 could
+# REHEARSAL_OUT overrides). The dump and the object roots stay on the
+# container's own disk (--work /work), so their timings are not a Windows
+# bind mount's. Exit status: 0 passed, 2 a check failed, 1 could
 # not run. The result is LOCAL evidence, not production-like.
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
@@ -56,6 +58,6 @@ docker run --rm --network "$name-net" \
   -v "$host_out:/out" -v "$host_root/encore/api/migrations:/encore:ro" \
   -e ENVIRONMENT=test \
   -e REHEARSAL_ADMIN_URL="postgres://postgres:$password@$name-pg:5432/postgres?sslmode=disable" \
-  postgres:18 /out/bin/migration-rehearsal --out /out --encore-dir /encore --recreate "$@" || status=$?
+  postgres:18 /out/bin/migration-rehearsal --out /out --work /work --encore-dir /encore --recreate "$@" || status=$?
 echo "Summary: $out/summary.md (exit $status)"
 exit $status
