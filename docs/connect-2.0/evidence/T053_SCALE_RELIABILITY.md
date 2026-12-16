@@ -38,6 +38,12 @@ The first smoke run claimed "0 lost" from a check that could not see an acknowle
 - reports recovery from the end of the outage as well as from the disconnect, and marks the recovery target informational when the observed outage is outside 4 to 6 s;
 - marks search informational below a 1M corpus, so it no longer fails a scenario.
 
+## Fix round 2
+
+The offset used to match hints to sends was learned once and never re-checked. It is now guarded: calibration needs two agreeing hinted sends; an ack that maps onto an event another ack owns never overwrites that event's scheduled instant, counts `offset_mismatches`, recalibrates the room and excludes the buffered samples; `unbound_hints` and orphan hints are bounded relative to the send rate; sends waiting on calibration are kept out of the SLO samples; a calibration send with no hint is retried and surfaced as a warning; `seen` is pruned only on audits that were not deferred. The assumption is documented in the runbook. Unit tests cover collision, recalibration and exclusion, the two-send calibration with a late hint, the thresholds and warnings, and the deferred-audit prune.
+
+Short re-run after the change (30 sockets, 30 s): reconnect passed (6 resumes, 0 offset mismatches, 4 calibrations, 181 of 181 acks verified); fanout passed on a rerun (`rt3/`), after a first run that hit a 5 s server stall right after the server started (`rt2/`, reported as failed, not hidden).
+
 ## Local smoke run (NOT evidence of the targets)
 
 Setup: a `postgres:18` container and the server (built from this branch, `--demo`, migrated with `cmd/migrate`) in Docker on a private network, the harness in a third container, all removed afterwards. Tier `smoke`: 30 sockets, 4 rooms, 5 msg/s with a 12 msg/s burst, 45 s per realtime scenario. The machine was shared with many other agents. Raw files are in `docs/connect-2.0/evidence/T053_smoke/`.

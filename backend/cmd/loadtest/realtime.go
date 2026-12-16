@@ -63,6 +63,7 @@ type ackRec struct {
 	clientID string
 	at       time.Time
 	hinted   bool
+	unknown  bool // sent while the room was recalibrating: hint matching unavailable
 }
 
 // roomState tracks the acknowledged events of one room. A send binds the first
@@ -95,6 +96,12 @@ type roomState struct {
 	pending   map[int64]time.Time // event seq -> scheduled instant, ack seen before hint
 	byEvent   map[int64]*ackRec   // event seq -> ack, to learn that a hint arrived
 	early     map[int64]*earlyHints
+	calCand   int64
+	calCount  int                       // consecutive hinted calibration sends that agree on calCand
+	ackedEv   map[int64]bool            // event seqs that have an ack (to spot orphan hints)
+	vis       map[int64][]time.Duration // buffered visibility samples until the audit confirms the mapping
+	tainted   map[int64]bool
+	taintAll  bool // until calibration completes, buffered samples are untrusted
 }
 
 // earlyHints holds hint arrivals that came before their ack revealed the
@@ -152,10 +159,12 @@ type fleet struct {
 func newFleet(cfg Config, cl *Client, accts []*Account, roomIDs []string) *fleet {
 	f := &fleet{cfg: cfg, cl: cl, accts: accts, roomByID: map[string]*roomState{}, cnt: NewCounters(),
 		rec: map[string]*Recorder{"send_commit": NewRecorder(), "send_service": NewRecorder(), "send_queue_wait": NewRecorder(),
-			"visibility": NewRecorder(), "ws_connect": NewRecorder(), "reconnect_catchup": NewRecorder()}}
+			"visibility":              NewRecorder(),
+			"send_commit_calibration": NewRecorder(), "send_service_calibration": NewRecorder(), "send_queue_wait_calibration": NewRecorder(), "visibility_calibration": NewRecorder(), "ws_connect": NewRecorder(), "reconnect_catchup": NewRecorder()}}
 	for i, id := range roomIDs {
 		r := &roomState{id: id, idx: i, bindCh: make(chan struct{}, 1), bound: map[int64]boundRec{}, acks: map[string]*ackRec{}, dupFlag: map[string]bool{},
-			pending: map[int64]time.Time{}, byEvent: map[int64]*ackRec{}, early: map[int64]*earlyHints{}}
+			pending: map[int64]time.Time{}, byEvent: map[int64]*ackRec{}, early: map[int64]*earlyHints{},
+			ackedEv: map[int64]bool{}, vis: map[int64][]time.Duration{}, tainted: map[int64]bool{}}
 		f.rooms = append(f.rooms, r)
 		f.roomByID[id] = r
 	}
@@ -420,7 +429,10 @@ func (f *fleet) onHint(s *sock, room string, seq int64) {
 		if a := rs.byEvent[seq]; a != nil {
 			a.hinted = true
 		}
-	} else if !ok && rs.inflightSet {
+		if rs.taintAll {
+			rs.tainted[seq] = true
+		}
+	} else if !ok && rs.inflightSet && !rs.offsetSet {
 		rec, ok = boundRec{t0: rs.inflight, at: now}, true
 		rs.bound[seq] = rec
 		rs.ackedMax = max(rs.ackedMax, seq)
@@ -431,21 +443,28 @@ func (f *fleet) onHint(s *sock, room string, seq int64) {
 		default:
 		}
 	}
-	if ok && rec.t0.IsZero() && live {
-		e := rs.early[seq]
-		if e == nil {
-			e = &earlyHints{first: now}
-			rs.early[seq] = e
+	calibrated := rs.offsetSet
+	if ok && calibrated && live {
+		if rec.t0.IsZero() {
+			e := rs.early[seq]
+			if e == nil {
+				e = &earlyHints{first: now}
+				rs.early[seq] = e
+			}
+			e.at = append(e.at, now)
+		} else if d := now.Sub(rec.t0); d < 30*time.Second {
+			rs.vis[seq] = append(rs.vis[seq], d) // judged when the audit settles
 		}
-		e.at = append(e.at, now)
 	}
 	rs.mu.Unlock()
 	if !ok {
 		f.cnt.Add("unbound_hints", 1)
 		return
 	}
-	if d := now.Sub(rec.t0); live && !rec.t0.IsZero() && d < 30*time.Second {
-		f.rec["visibility"].Observe(d)
+	if !calibrated && live && !rec.t0.IsZero() {
+		if d := now.Sub(rec.t0); d < 30*time.Second {
+			f.rec["visibility_calibration"].Observe(d)
+		}
 	}
 }
 
@@ -465,6 +484,14 @@ func (f *fleet) forceReconnect(s *sock) {
 // should have started: every latency is measured from it, so a slow server
 // that delays later sends is not hidden (coordinated omission).
 func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int64) {
+	rs.mu.Lock()
+	entryCal := rs.offsetSet
+	rs.mu.Unlock()
+	// A send that had to wait for (re)calibration is not an SLO sample.
+	sfx := ""
+	if !entryCal {
+		sfx = "_calibration"
+	}
 	rs.calMu.Lock()
 	rs.mu.Lock()
 	calibrated := rs.offsetSet
@@ -487,7 +514,7 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int
 		default:
 		}
 	}
-	f.rec["send_queue_wait"].Observe(time.Since(due))
+	f.rec["send_queue_wait"+sfx].Observe(time.Since(due))
 	var res SendResult
 	var e error
 	for attempt := 0; attempt < 4; attempt++ {
@@ -505,8 +532,8 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int
 		cancel()
 		if e == nil {
 			if attempt == 0 {
-				f.rec["send_service"].Observe(time.Since(t))
-				f.rec["send_commit"].Observe(time.Since(due))
+				f.rec["send_service"+sfx].Observe(time.Since(t))
+				f.rec["send_commit"+sfx].Observe(time.Since(due))
 			}
 			break
 		}
@@ -540,9 +567,11 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int
 		rs.inflightSet = false
 		ack := &ackRec{seq: res.Sequence, clientID: clientID, at: time.Now(), hinted: hinted}
 		rs.acks[res.ID] = ack
-		if hinted && !rs.offsetSet {
-			rs.offset, rs.offsetSet = rs.lastBound-res.Sequence, true
-			ack.eventSeq = rs.lastBound
+		switch rs.calibrationStepLocked(ack, hinted) {
+		case calDone:
+			f.cnt.Add("room_calibrations", 1)
+		case calUnhinted:
+			f.cnt.Add("calibration_unhinted", 1) // warning: retried with the next send
 		}
 		rs.mu.Unlock()
 	}
@@ -562,32 +591,97 @@ func (f *fleet) sendOne(ctx context.Context, rs *roomState, due time.Time, n int
 	}
 }
 
+type calResult int
+
+const (
+	calPending calResult = iota
+	calDone
+	calUnhinted
+)
+
+// calibrationStepLocked advances calibration with one acknowledged serial send.
+// Two consecutive hinted sends must agree on the offset, so a late hint from an
+// earlier send cannot be mistaken for this send's event. An unhinted send
+// resets the count; the next send tries again.
+func (rs *roomState) calibrationStepLocked(ack *ackRec, hinted bool) calResult {
+	if !hinted {
+		rs.calCount = 0
+		return calUnhinted
+	}
+	if rs.offsetSet {
+		return calPending
+	}
+	cand := rs.lastBound - ack.seq
+	if rs.calCount > 0 && cand == rs.calCand {
+		rs.calCount++
+	} else {
+		rs.calCand, rs.calCount = cand, 1
+	}
+	ack.eventSeq = rs.lastBound
+	rs.ackedEv[rs.lastBound] = true
+	if rs.calCount >= 2 {
+		rs.offset, rs.offsetSet, rs.taintAll = cand, true, false
+		return calDone
+	}
+	return calPending
+}
+
 // registerAck records an acknowledged send of a calibrated room and times any
 // hint arrivals that came before the ack.
 func (f *fleet) registerAck(rs *roomState, res SendResult, clientID string, due time.Time) {
-	ev := res.Sequence + rs.offsetValue()
 	rs.mu.Lock()
+	if !rs.offsetSet { // the room is recalibrating: hint matching is unavailable for this ack
+		rs.acks[res.ID] = &ackRec{seq: res.Sequence, clientID: clientID, at: time.Now(), unknown: true}
+		rs.mu.Unlock()
+		f.cnt.Add("acks_during_recalibration", 1)
+		return
+	}
+	ev := res.Sequence + rs.offset
+	rec, bound := rs.bound[ev]
+	_, pending := rs.pending[ev]
+	other := rs.byEvent[ev]
+	if pending || (bound && !rec.t0.IsZero()) || (other != nil && other.seq != res.Sequence) {
+		// Another ack already owns this event: a non-message event shifted the
+		// sequences. Never overwrite its scheduled instant; recalibrate instead.
+		rs.acks[res.ID] = &ackRec{seq: res.Sequence, clientID: clientID, at: time.Now(), unknown: true}
+		rs.recalibrateLocked()
+		rs.mu.Unlock()
+		f.cnt.Add("offset_mismatches", 1)
+		return
+	}
 	ack := &ackRec{seq: res.Sequence, eventSeq: ev, clientID: clientID, at: time.Now()}
 	rs.acks[res.ID] = ack
 	rs.byEvent[ev] = ack
-	var arrivals []time.Time
-	if rec, ok := rs.bound[ev]; ok {
+	rs.ackedEv[ev] = true
+	if rs.taintAll {
+		rs.tainted[ev] = true
+	}
+	if bound {
 		ack.hinted = true
 		rec.t0 = due
 		rs.bound[ev] = rec
 		if e := rs.early[ev]; e != nil {
-			arrivals = e.at
+			for _, at := range e.at {
+				if d := at.Sub(due); d < 30*time.Second {
+					rs.vis[ev] = append(rs.vis[ev], d)
+				}
+			}
 			delete(rs.early, ev)
 		}
 	} else {
 		rs.pending[ev] = due
 	}
 	rs.mu.Unlock()
-	for _, at := range arrivals {
-		if d := at.Sub(due); d < 30*time.Second {
-			f.rec["visibility"].Observe(d)
-		}
+}
+
+// recalibrateLocked drops the learned offset and distrusts every buffered
+// latency sample of the room until calibration completes again.
+func (rs *roomState) recalibrateLocked() {
+	rs.offsetSet, rs.calCount, rs.taintAll = false, 0, true
+	for k := range rs.vis {
+		rs.tainted[k] = true
 	}
+	rs.pending = map[int64]time.Time{}
 }
 
 func (rs *roomState) offsetValue() int64 {
@@ -704,9 +798,23 @@ func (f *fleet) auditHints(cut time.Time, final bool) {
 				s.mu.Unlock()
 			}
 			r.mu.Lock()
+			ds, bad, orphan := r.vis[it.seq], r.tainted[it.seq], !r.ackedEv[it.seq]
 			delete(r.bound, it.seq)
 			delete(r.early, it.seq)
+			delete(r.vis, it.seq)
+			delete(r.tainted, it.seq)
+			delete(r.ackedEv, it.seq)
 			r.mu.Unlock()
+			if orphan {
+				f.cnt.Add("orphan_hints", 1) // an event with no acknowledged send of ours
+			}
+			if bad {
+				f.cnt.Add("latency_samples_excluded_offset", int64(len(ds)))
+			} else {
+				for _, d := range ds {
+					f.rec["visibility"].Observe(d)
+				}
+			}
 			f.cnt.Add("events_audited", 1)
 		}
 	}
@@ -794,13 +902,13 @@ func (f *fleet) verifyREST(ctx context.Context, cut time.Time, final bool) {
 		for id, a := range pending {
 			if present[id] {
 				f.cnt.Add("acks_verified_by_rest", 1)
-				if !a.hinted {
+				if !a.hinted && !a.unknown {
 					f.cnt.Add("ack_without_hint_confirmed_by_rest", 1)
 				}
 			} else {
 				f.cnt.Add("lost_acked_messages", 1)
 			}
-			if !a.hinted {
+			if !a.hinted && !a.unknown {
 				f.cnt.Add("ack_without_hint_in_5s", 1) // suspected loss; fails unless REST confirmed it above
 			}
 			delete(r.acks, id)

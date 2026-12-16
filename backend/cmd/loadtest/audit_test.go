@@ -38,7 +38,7 @@ func TestOnHintBindsMeasuresFromScheduledInstantAndDedupes(t *testing.T) {
 	bindEvent(f, time.Now().Add(-200*time.Millisecond), 5)
 	f.onHint(f.socks[1], "room-1", 5) // second receiver reuses the binding
 	f.onHint(f.socks[1], "room-1", 5) // same socket, same event: duplicate hint
-	if s := f.rec["visibility"].Summarize(); s.Count != 2 || s.P50Ms < 190 {
+	if s := f.rec["visibility_calibration"].Summarize(); s.Count != 2 || s.P50Ms < 190 {
 		t.Fatalf("visibility must run from the scheduled instant (>=200 ms): %+v", s)
 	}
 	if f.socks[1].dups != 1 || f.rooms[0].ackedMax != 5 || len(f.rooms[0].bound) != 1 {
@@ -254,18 +254,26 @@ func TestCalibratedRoomMatchesHintsByEventSequence(t *testing.T) {
 	f.registerAck(rs, SendResult{ID: "m1", Sequence: 1}, "c1", due)
 	f.onHint(f.socks[0], "room-1", 101)
 	f.onHint(f.socks[1], "room-1", 101)
-	if s := f.rec["visibility"].Summarize(); s.Count != 2 || s.P50Ms < 290 || !rs.acks["m1"].hinted {
-		t.Fatalf("ack before hint: %+v hinted=%v", s, rs.acks["m1"].hinted)
+	if len(rs.vis[101]) != 2 || rs.vis[101][0] < 290*time.Millisecond || !rs.acks["m1"].hinted {
+		t.Fatalf("ack before hint: %v hinted=%v", rs.vis[101], rs.acks["m1"].hinted)
 	}
 	// Hints first, then the ack: arrivals are timed when the ack reveals the instant.
 	f.onHint(f.socks[0], "room-1", 102)
 	f.onHint(f.socks[1], "room-1", 102)
-	if f.rec["visibility"].Summarize().Count != 2 {
+	if len(rs.vis[102]) != 0 || len(rs.early[102].at) != 2 {
 		t.Fatal("early arrivals must wait for the ack")
 	}
 	f.registerAck(rs, SendResult{ID: "m2", Sequence: 2}, "c2", due)
-	if f.rec["visibility"].Summarize().Count != 4 || !rs.acks["m2"].hinted || rs.ackedMax != 102 {
-		t.Fatalf("hint before ack: %+v", f.rec["visibility"].Summarize())
+	if len(rs.vis[102]) != 2 || !rs.acks["m2"].hinted || rs.ackedMax != 102 {
+		t.Fatalf("hint before ack: %v", rs.vis[102])
+	}
+	// Samples reach the recorder only when the audit settles the events.
+	for _, ev := range []int64{101, 102} {
+		rs.bound[ev] = boundRec{t0: due, at: time.Now().Add(-time.Minute)}
+	}
+	f.auditHints(time.Now().Add(-auditSettle), false)
+	if f.rec["visibility"].Summarize().Count != 4 {
+		t.Fatalf("flushed samples: %+v", f.rec["visibility"].Summarize())
 	}
 	// An ack whose hint never arrives is a suspected loss.
 	f.registerAck(rs, SendResult{ID: "m3", Sequence: 3}, "c3", due)
@@ -287,5 +295,99 @@ func TestRecoveryCountsSocketsThatNeverDropped(t *testing.T) {
 	got := f.rec["recovery"].Summarize()
 	if got.Count != 1 || got.P50Ms < 2990 || got.P50Ms > 3010 {
 		t.Fatalf("a socket that kept its connection recovers at its first post-outage hint: %+v", got)
+	}
+}
+
+func TestOffsetCollisionNeverOverwritesRecalibratesAndExcludesSamples(t *testing.T) {
+	f := testFleet(t, http.NotFoundHandler())
+	rs := f.rooms[0]
+	rs.offset, rs.offsetSet = 100, true
+	due1 := time.Now().Add(-time.Second)
+	f.registerAck(rs, SendResult{ID: "m1", Sequence: 1}, "c1", due1) // event 101
+	f.onHint(f.socks[0], "room-1", 101)
+	// A non-message event shifted the room: message 2's real event is 103, but
+	// message 1 owns 101 and the stale offset maps message 1 again onto 101.
+	f.registerAck(rs, SendResult{ID: "m1b", Sequence: 1}, "c1b", time.Now()) // pending/bound collision
+	if rs.offsetSet || f.cnt.Snapshot()["offset_mismatches"] != 1 {
+		t.Fatalf("collision must recalibrate: %v", f.cnt.Snapshot())
+	}
+	if rs.bound[101].t0 != due1 {
+		t.Fatal("an existing t0 must never be overwritten")
+	}
+	if !rs.acks["m1b"].unknown || !rs.taintAll || !rs.tainted[101] {
+		t.Fatal("the colliding ack is unknown and buffered samples are tainted")
+	}
+	rs.bound[101] = boundRec{t0: due1, at: time.Now().Add(-time.Minute)}
+	f.socks[0].live, f.socks[1].live = true, true
+	f.auditHints(time.Now().Add(-auditSettle), false)
+	c := f.cnt.Snapshot()
+	if c["latency_samples_excluded_offset"] != 1 || f.rec["visibility"].Summarize().Count != 0 {
+		t.Fatalf("tainted samples must be excluded: %v", c)
+	}
+	// An ack arriving while recalibrating is unknown, never matched.
+	f.registerAck(rs, SendResult{ID: "m3", Sequence: 3}, "c3", time.Now())
+	if !rs.acks["m3"].unknown || f.cnt.Snapshot()["acks_during_recalibration"] != 1 {
+		t.Fatal("ack during recalibration")
+	}
+}
+
+func TestCalibrationNeedsTwoAgreeingSendsAndSurvivesLateHint(t *testing.T) {
+	rs := &roomState{ackedEv: map[int64]bool{}}
+	step := func(seq, bound int64, hinted bool) calResult {
+		rs.lastBound = bound
+		return rs.calibrationStepLocked(&ackRec{seq: seq}, hinted)
+	}
+	// Send 1 unhinted; its hint (event 11) arrives late and binds to send 2.
+	if step(1, 0, false) != calUnhinted {
+		t.Fatal("unhinted send is a warning")
+	}
+	if step(2, 11, true) != calPending || rs.offsetSet {
+		t.Fatal("one hinted send is not enough")
+	}
+	// Send 3's own hint is event 13: candidate 10 disagrees with 9, so restart.
+	if step(3, 13, true) != calPending || rs.offsetSet || rs.calCount != 1 {
+		t.Fatalf("a late hint must not calibrate: %+v", rs)
+	}
+	if step(4, 14, true) != calDone || rs.offset != 10 || !rs.offsetSet {
+		t.Fatalf("two agreeing sends calibrate: %+v", rs)
+	}
+}
+
+func TestMappingThresholdsAndWarnings(t *testing.T) {
+	r := ScenarioResult{Counters: map[string]int64{"messages_acknowledged": 1000, "unbound_hints": 6, "orphan_hints": 3}}
+	applyMappingThresholds(&r)
+	if r.Counters["hint_mapping_threshold_exceeded"] != 0 {
+		t.Fatal("9 strays in 1000 sends is within 1%")
+	}
+	r = ScenarioResult{Counters: map[string]int64{"messages_acknowledged": 100, "unbound_hints": 4}}
+	applyMappingThresholds(&r)
+	if r.Counters["hint_mapping_threshold_exceeded"] != 1 {
+		t.Fatal("4 strays in 100 sends exceeds max(3, 1%)")
+	}
+	r = ScenarioResult{Counters: map[string]int64{"messages_acknowledged": 100, "offset_mismatches": 3}}
+	applyMappingThresholds(&r)
+	if r.Counters["hint_mapping_threshold_exceeded"] != 1 {
+		t.Fatal("more than 2 offset mismatches fails")
+	}
+	r = ScenarioResult{Counters: map[string]int64{"calibration_unhinted": 1}}
+	applyMappingThresholds(&r)
+	if len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "WARNING") {
+		t.Fatal("unhinted calibration must surface as a warning")
+	}
+	r.Status = ""
+	r.Counters["hint_mapping_threshold_exceeded"] = 1
+	verdict(&r, zeroCounters...)
+	if r.Status != "fail" {
+		t.Fatal("exceeded threshold fails the run")
+	}
+}
+
+func TestDeferredAuditKeepsSeen(t *testing.T) {
+	f := testFleet(t, http.NotFoundHandler())
+	f.socks[1].live = false
+	f.socks[0].seen["room-1"] = map[int64]int64{1: time.Now().Add(-10 * time.Minute).UnixNano()}
+	f.auditHints(time.Now(), false)
+	if len(f.socks[0].seen["room-1"]) != 1 {
+		t.Fatal("seen must not be pruned while the audit is deferred")
 	}
 }

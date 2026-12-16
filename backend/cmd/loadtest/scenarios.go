@@ -121,12 +121,31 @@ func runFanout(ctx context.Context, e *Env, storm bool, name string) ScenarioRes
 	if storm {
 		r.Notes = append(r.Notes, "reconnect_catchup applies at 100 missed events; see counters.max_missed_events_per_reconnect for what was actually missed.")
 	}
+	applyMappingThresholds(&r)
 	verdict(&r, zeroCounters...)
 	return r
 }
 
+// applyMappingThresholds fails the run when hints could not be matched to
+// sends reliably: more than 2 offset mismatches, or unbound plus orphan hints
+// above max(3, 1% of acknowledged sends). Calibration trouble is a warning.
+func applyMappingThresholds(r *ScenarioResult) {
+	acked := r.Counters["messages_acknowledged"]
+	stray := r.Counters["unbound_hints"] + r.Counters["orphan_hints"]
+	if r.Counters["offset_mismatches"] > 2 || stray > max(3, acked/100) {
+		r.Counters["hint_mapping_threshold_exceeded"] = 1
+		r.Notes = append(r.Notes, fmt.Sprintf("hint mapping unreliable: offset_mismatches=%d, unbound+orphan hints=%d (limit %d)", r.Counters["offset_mismatches"], stray, max(3, acked/100)))
+	}
+	if r.Counters["calibration_unhinted"] > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("WARNING: %d calibration sends had no hint and were retried with the next send; check the gateway.", r.Counters["calibration_unhinted"]))
+	}
+	if r.Counters["offset_mismatches"] > 0 {
+		r.Notes = append(r.Notes, fmt.Sprintf("WARNING: %d offset mismatches: a non-message event shifted a room's sequences; the room recalibrated and %d visibility samples were excluded.", r.Counters["offset_mismatches"], r.Counters["latency_samples_excluded_offset"]))
+	}
+}
+
 // zeroCounters must all be 0 for a realtime scenario to pass.
-var zeroCounters = []string{"lost_acknowledged_events", "lost_acked_messages", "unverified_acks", "duplicate_visible_effects", "sockets_failed_to_connect", "sends_dropped_backlog"}
+var zeroCounters = []string{"hint_mapping_threshold_exceeded", "lost_acknowledged_events", "lost_acked_messages", "unverified_acks", "duplicate_visible_effects", "sockets_failed_to_connect", "sends_dropped_backlog"}
 
 func runChaos(ctx context.Context, e *Env, name, cmd, tag, envName string) ScenarioResult {
 	if cmd == "" {
@@ -145,6 +164,7 @@ func runChaos(ctx context.Context, e *Env, name, cmd, tag, envName string) Scena
 	annotateRecovery(&r)
 	r.Notes = append(r.Notes, "The send_queue_wait harness-validity limit is not applied here: during an outage the server is down by design, so queued sends wait.")
 	r.Notes = append(r.Notes, "Recovery is measured from the end of the outage (the health probe sees the target reachable again; if it never saw an outage, the chaos command window is used) and also from each socket's disconnect (recovery_from_disconnect). The command is operator supplied and its output is not printed.")
+	applyMappingThresholds(&r)
 	verdict(&r, zeroCounters...)
 	return r
 }
