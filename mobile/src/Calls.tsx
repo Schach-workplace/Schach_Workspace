@@ -42,6 +42,7 @@ import {
   type HuddleState,
 } from "../../shared/communication/huddles";
 import { joinNativeHuddle, useHuddle } from "./huddle";
+import { NativeStagePanel, NativeWebinar } from "./StagePanel";
 import { usePushToTalk } from "./pushToTalk";
 import { nativeMicrophoneSwitch } from "./calls/devices/microphoneSwitch";
 import {
@@ -171,6 +172,8 @@ export async function connectNativeCall(
   // Given, a read-generation change (the app backgrounded) does not abort
   // the join; without it the generation decides, as before.
   isCurrent?: () => boolean,
+  // T043: the session is a stage; this build joins it muted.
+  stage = false,
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -191,7 +194,7 @@ export async function connectNativeCall(
     // caller (the catch below stops the native call first); it is not a
     // change of company access, so no global scope reset runs.
     const connection = await client.requestCall<CallConnection>(
-      `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
+      `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true, ...(stage ? { stage: true } : {}) },
     );
     // T030: a check passed in ran before /answer and never runs again after
     // it; a call that turns out to be video then joins audio only.
@@ -239,7 +242,9 @@ function message(e: unknown) {
 
 type CameraFacing = "user" | "environment";
 
-function CallControls({ video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+function CallControls({ listening = false, video, callId, kind, publish, scope, onNotice, onUserChanged, pushToTalk = false, onPushToTalk, connected, canEnd, ending, facing, onFacingChange, leave, end }: {
+  /** T043: a stage listener publishes nothing and gets no capture controls. */
+  listening?: boolean;
   video: boolean;
   callId: string;
   kind: string;
@@ -338,9 +343,9 @@ function CallControls({ video, callId, kind, publish, scope, onNotice, onUserCha
         </Text>
       )}
       {/* T032.02/.03: grant-aware share with an always-visible stop. */}
-      {video && <NativeShareControl kind={kind} publish={publish} connected={connected} />}
+      {video && !listening && <NativeShareControl kind={kind} publish={publish} connected={connected} />}
       <Box accessibilityLabel="Active call controls" style={callStyles.callTools}>
-        {w.foreground && (
+        {w.foreground && !listening && (
           <>
             {pttOn && ptt ? (
               <NativePressable
@@ -463,13 +468,20 @@ function HuddleCard({
   if (!state.voiceRoom && !session && !state.canJoin) return null;
   const badge = huddleBadge(state);
   const title = huddleTitle(state);
-  const place = state.voiceRoom ? "voice room" : "huddle";
-  const summary = badge && session
-    ? `${rosterSummary(session.roster, nameOf)} ${session.occupied === 1 ? "is" : "are"} here.`
-    : state.voiceRoom?.state === "archived"
-      ? "This voice room is archived."
-      : "Nobody is here yet. Joining rings nobody.";
-  const join = session?.joined ? `Rejoin ${place}` : session || state.voiceRoom ? `Join ${place}` : "Start huddle";
+  // T043: a stage has an audience; only a moderator starts it.
+  const stage = !!state.voiceRoom?.stage;
+  const place = stage ? "stage" : state.voiceRoom ? "voice room" : "huddle";
+  const speakers = session ? rosterSummary(session.roster, nameOf) : "";
+  const summary = stage && session
+    ? `${speakers ? `On stage or with you: ${speakers}. ` : ""}You join with your microphone off.`
+    : stage && !state.canJoin && state.voiceRoom?.state === "open"
+      ? "The stage has not started. A moderator starts it."
+      : badge && session
+        ? `${speakers} ${session.occupied === 1 ? "is" : "are"} here.`
+        : state.voiceRoom?.state === "archived"
+          ? "This voice room is archived."
+          : "Nobody is here yet. Joining rings nobody.";
+  const join = session?.joined ? `Rejoin ${place}` : stage && !session ? "Start stage" : session || state.voiceRoom ? `Join ${place}` : "Start huddle";
   return (
     <Surface>
       <Box style={callStyles.choiceHeader}>
@@ -484,7 +496,7 @@ function HuddleCard({
       {state.canJoin ? (
         <Action primary disabled={disabled} title={join} onPress={onJoin} />
       ) : (
-        (session || state.voiceRoom?.state === "open") && (
+        (session || (state.voiceRoom?.state === "open" && !stage)) && (
           <Text style={mobileUI.secondary}>You can see who is here, but you cannot join in this conversation.</Text>
         )
       )}
@@ -502,6 +514,9 @@ export function ActiveCall() {
   const interruptions = useRef<InterruptionController | null>(null);
   // T034.04 + T032.04: push-to-talk on keeps the microphone off after an interruption.
   const [pushToTalkOn, setPushToTalkOn] = useState(false);
+  // T043: what the person may publish on a stage now, per call (none until
+  // the stage panel has read it; the server enforces it).
+  const [stageRights, setStageRights] = useState<{ call: string; sources: string[] }>({ call: "", sources: [] });
   // T032: remembered devices (camera facing, audio route) per user here.
   const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
   const [deviceNotice, setDeviceNotice] = useState("");
@@ -547,6 +562,7 @@ export function ActiveCall() {
   // Stable, so the native session binding is not rebuilt on every render.
   const leaveRef = useRef<() => void>(() => {});
   const hangUp = useCallback(() => leaveRef.current(), []);
+  const onStageSources = useCallback((sources: string[]) => setStageRights({ call: activeID ?? "", sources }), [activeID]);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -556,7 +572,10 @@ export function ActiveCall() {
   // T034: only managers end a session for everyone (the server says so in
   // canEnd); its first joiner does not own it.
   const canEnd = connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
-  const pushToTalk = session && supportsPushToTalk(Platform.OS);
+  const onStage = !!connection.call.stage;
+  const stageSources = stageRights.call === connection.call.id ? stageRights.sources : [];
+  const listening = onStage && !stageSources.includes("microphone");
+  const pushToTalk = session && !onStage && supportsPushToTalk(Platform.OS);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
     void reporter?.report("left", reason);
     w.setCall(null);
@@ -584,7 +603,8 @@ export function ActiveCall() {
         serverUrl={connection.url}
         // A failed join disconnects the room (T029, QA-029-02), as on the web.
         connect={!mediaState.failure}
-        audio
+        // T043: on a stage nothing is published until the person turns it on.
+        audio={!onStage}
         // Audio first (T029.03): the camera follows the microphone.
         video={false}
         options={media.options}
@@ -601,7 +621,7 @@ export function ActiveCall() {
       >
         <NativeCallMediaMonitor
           kind={connection.call.kind}
-          audioOnly={!!connection.prejoin?.audioOnly}
+          audioOnly={onStage || !!connection.prejoin?.audioOnly}
           rtc={media.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -614,7 +634,8 @@ export function ActiveCall() {
           reporter={reporter}
           controller={interruptions}
           onState={setInterruption}
-          pushToTalk={pushToTalkOn}
+          // A listener's microphone never comes back after an interruption.
+          pushToTalk={pushToTalkOn || listening}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
         <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
@@ -622,17 +643,29 @@ export function ActiveCall() {
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
             <Text style={callStyles.callTitle} accessibilityRole="header">
-              {session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
+              {onStage ? "Stage" : session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {video && w.foreground ? (
             // T032.03: speaker/gallery layouts with pin and share recovery.
             <NativeCallStage facing={facing} />
-          ) : (
+          ) : onStage ? null : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
             </Box>
+          )}
+          {onStage && !!connection.call.conversationId && (
+            <NativeStagePanel
+              key={connection.call.id}
+              company={w.company}
+              conversation={connection.call.conversationId}
+              callId={connection.call.id}
+              userId={w.session?.user.id ?? ""}
+              foreground={w.foreground}
+              nameOf={(id) => w.work?.people?.find((person) => person.id === id)?.name ?? ""}
+              onSources={onStageSources}
+            />
           )}
           <Box style={callStyles.activeFooter}>
             {!!(mediaState.failure || error) && (
@@ -651,7 +684,7 @@ export function ActiveCall() {
                 remoteMedia: mediaState.remoteMedia,
               })} · Recording off
             </Text>
-            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls listening={listening} video={video} callId={connection.call.id} kind={connection.call.kind} publish={onStage ? { sources: stageSources } : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>
@@ -889,8 +922,8 @@ export default function Calls({
         w.company,
         selected.id,
         w.device,
-        { kind: "audio" },
-        (id, kind) => connectNativeCall(w.company, w.device, id, kind),
+        { kind: "audio", ...(huddle.state?.voiceRoom?.stage || huddle.state?.session?.call.stage ? { stage: true as const } : {}) },
+        (id, kind, stage) => connectNativeCall(w.company, w.device, id, kind, false, undefined, stage),
       );
       w.setCall(connection);
     } catch (error) {
@@ -1124,6 +1157,16 @@ export default function Calls({
           nameOf={nameOf}
           disabled={busy || !!w.call || !w.device || callingBlocked}
           onJoin={() => void joinSession()}
+        />
+      )}
+      {selected && !w.call && !!huddle.state?.voiceRoom?.stage && (
+        <NativeWebinar
+          key={selected.id}
+          company={w.company}
+          conversation={selected.id}
+          userId={viewerId ?? ""}
+          foreground={focused && w.foreground}
+          nameOf={nameOf}
         />
       )}
       {selected && !callingBlocked && !w.call && (

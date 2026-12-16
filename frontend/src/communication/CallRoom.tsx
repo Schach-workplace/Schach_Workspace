@@ -29,6 +29,7 @@ import { CallStage } from '../calls/devices/CallStage';
 import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
+import StagePanel, { type StageContext } from './StagePanel';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -49,6 +50,8 @@ export interface CallSummary {
   voiceRoomId?: string;
   sessionGeneration?: number;
   threadRootId?: string;
+  /** T043: a stage session; its people join muted, most as listeners. */
+  stage?: boolean;
 }
 
 export interface CallConnection {
@@ -168,6 +171,7 @@ export default function CallRoom({
   onDisconnected,
   endCall,
   report,
+  stage,
 }: {
   connection: CallConnection;
   name: string;
@@ -176,6 +180,8 @@ export default function CallRoom({
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
   report?: CallReport;
+  /** T043: what the stage panel needs; only for a stage session. */
+  stage?: StageContext;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -240,7 +246,12 @@ export default function CallRoom({
   const session = isSessionCall(connection.call);
   const canEnd = connection.canEnd ?? (!session && !!userId && connection.call.createdBy === userId);
   const ringing = !session && connected && !!userId && connection.call.createdBy === userId && !joined;
-  const pushToTalk = useMemo(() => (session ? webPushToTalkInputs() : []), [session]);
+  // T043: on a stage nothing is published on join. The sources are what the
+  // person may publish now (none for a listener); the server enforces it.
+  const onStage = !!connection.call.stage;
+  const [stageSources, setStageSources] = useState<string[]>([]);
+  const listening = onStage && !stageSources.includes('microphone');
+  const pushToTalk = useMemo(() => (session && !onStage ? webPushToTalkInputs() : []), [session, onStage]);
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -270,7 +281,7 @@ export default function CallRoom({
   return (
     <Modal
       open
-      title={session ? (connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
+      title={session ? (onStage ? 'Stage' : connection.call.mode === 'voice_room' ? 'Voice room' : 'Huddle') : video ? 'Video call' : 'Audio call'}
       description={name}
       onClose={() => leave('user_left')}
       className="connect-call-screen"
@@ -282,7 +293,7 @@ export default function CallRoom({
         // A failed join disconnects the room (T029, QA-029-02); the
         // explanation stays on screen until Leave.
         connect={!failed}
-        audio
+        audio={!onStage}
         // Audio first (T029.03): the camera is published by CallMediaMonitor
         // once the microphone is up.
         video={false}
@@ -304,7 +315,8 @@ export default function CallRoom({
       >
         <CallMediaMonitor
           kind={connection.call.kind}
-          audioOnly={!!connection.prejoin?.audioOnly}
+          // On a stage the camera, too, waits for the person's own click.
+          audioOnly={onStage || !!connection.prejoin?.audioOnly}
           rtc={media.rtc}
           reporter={reporter}
           onState={setMediaState}
@@ -324,8 +336,19 @@ export default function CallRoom({
           </div>
         )}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
-        <CallShareControl kind={connection.call.kind} publish={connection.publish} connected={connected} />
-        <CallControlsBar video={video} userId={userId} inputs={pushToTalk} />
+        {onStage && stage && (
+          <StagePanel {...stage} callId={connection.call.id} userId={userId} onSources={setStageSources} />
+        )}
+        {!listening && (
+          <>
+            <CallShareControl
+              kind={connection.call.kind}
+              publish={onStage ? { sources: stageSources } : connection.publish}
+              connected={connected}
+            />
+            <CallControlsBar video={video} userId={userId} inputs={pushToTalk} />
+          </>
+        )}
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">

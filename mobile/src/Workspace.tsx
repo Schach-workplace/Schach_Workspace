@@ -275,6 +275,8 @@ export interface CallConnection {
     mode?: string;
     voiceRoomId?: string;
     sessionGeneration?: number;
+    /** T043: a stage session; its people join muted, most as listeners. */
+    stage?: boolean;
   };
   /** T028: this device's answer reservation (absent from older servers). */
   participant?: { reservationId?: string; state?: string };

@@ -9,7 +9,7 @@ import CallRoom, { type CallConnection, type CallReport, type CallSummary } from
 import HuddleCard from './Huddle';
 import { ApiError } from '../data/api';
 import { CALL_GONE_CODES } from '../../../shared/communication/callLifecycle';
-import { isSessionCall, joinHuddle, type HuddleStart } from '../../../shared/communication/huddles';
+import { isSessionCall, joinHuddle, type HuddleJoinOptions, type HuddleStart } from '../../../shared/communication/huddles';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -195,7 +195,7 @@ export default function Calls({
   }
   // T034: join the room's huddle or voice room (created for the first
   // joiner), then the T028 token for this device. Nobody is rung.
-  async function joinSession(options: { kind: 'audio' | 'video'; startThread: boolean }) {
+  async function joinSession(options: HuddleJoinOptions & { kind: 'audio' | 'video' }) {
     if (busy) return;
     setBusy(true);
     setError('');
@@ -263,6 +263,7 @@ export default function Calls({
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={report ?? ((id, body) => command(`/calls/${id}/participant`, body))}
+          stage={connection.call.stage ? { conversation, command, revision, nameOf: nameOf ?? (() => '') } : undefined}
         />
       ) : (
         <>

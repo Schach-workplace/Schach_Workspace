@@ -22,6 +22,8 @@ export interface HuddleCall {
   voiceRoomId?: string;
   sessionGeneration?: number;
   threadRootId?: string;
+  /** T043: a stage session (people join as muted listeners). */
+  stage?: boolean;
 }
 
 export interface VoiceRoom {
@@ -36,6 +38,9 @@ export interface VoiceRoom {
   createdBy: string;
   createdAt?: string;
   updatedAt?: string;
+  /** T043: the room is a stage with an audience of at most audienceCap. */
+  stage?: boolean;
+  audienceCap?: number;
 }
 
 export interface HuddleRosterEntry {
@@ -105,9 +110,20 @@ export function rosterSummary(
 }
 
 export interface HuddleJoinApi<T> {
-  start(body: { kind?: "audio" | "video"; startThread?: boolean }): Promise<HuddleStart>;
+  start(body: HuddleJoinOptions): Promise<HuddleStart>;
   /** The T028 join token for this device (lifecycle reports declared). */
-  token(callId: string, body: { deviceId: string; lifecycleReports: true }): Promise<T>;
+  token(callId: string, body: { deviceId: string; lifecycleReports: true; stage?: true }): Promise<T>;
+}
+
+/**
+ * `stage` declares that this client knows stages (T043: it joins muted and
+ * publishes only as a speaker). It is sent only for a stage, because older
+ * servers refuse unknown fields.
+ */
+export interface HuddleJoinOptions {
+  kind?: "audio" | "video";
+  startThread?: boolean;
+  stage?: true;
 }
 
 /**
@@ -118,13 +134,17 @@ export interface HuddleJoinApi<T> {
 export async function joinHuddle<T>(
   api: HuddleJoinApi<T>,
   deviceId: string,
-  options: { kind?: "audio" | "video"; startThread?: boolean },
+  options: HuddleJoinOptions,
   isGone: (error: unknown) => boolean,
 ): Promise<{ start: HuddleStart; connection: T }> {
   for (let attempt = 0; ; attempt++) {
     const start = await api.start(options);
     try {
-      const connection = await api.token(start.call.id, { deviceId, lifecycleReports: true });
+      const connection = await api.token(start.call.id, {
+        deviceId,
+        lifecycleReports: true,
+        ...(start.call.stage ? { stage: true as const } : {}),
+      });
       return { start, connection };
     } catch (error) {
       if (attempt > 0 || !isGone(error)) throw error;

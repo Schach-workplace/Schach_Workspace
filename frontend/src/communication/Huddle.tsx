@@ -5,8 +5,10 @@ import {
   huddleBadge,
   huddleTitle,
   rosterSummary,
+  type HuddleJoinOptions,
   type HuddleState,
 } from '../../../shared/communication/huddles';
+import WebinarCard from './WebinarCard';
 import { messageLink } from '../../../shared/communication/messageLink';
 
 /** While somebody is in the session, the roster is re-read this often. */
@@ -44,7 +46,7 @@ export default function HuddleCard({
   busy?: boolean;
   /** This browser is in the room's session right now. */
   inSession?: boolean;
-  onJoin?: (options: { kind: 'audio' | 'video'; startThread: boolean }) => Promise<void>;
+  onJoin?: (options: HuddleJoinOptions & { kind: 'audio' | 'video' }) => Promise<void>;
 }) {
   const [state, setState] = useState<HuddleState | null>(null);
   const [error, setError] = useState('');
@@ -113,12 +115,17 @@ export default function HuddleCard({
         await command(`/conversations/${conversation}/voice-room`, { expectedVersion: voiceRoom.version, name: name.trim() }, 'PATCH');
       setNaming(null);
     });
+  // T043: a stage has an audience; only a moderator starts it.
+  const stage = !!voiceRoom?.stage;
+  const changeRoom = (change: Record<string, unknown>) =>
+    act(() => command(`/conversations/${conversation}/voice-room`, { expectedVersion: voiceRoom!.version, ...change }, 'PATCH'));
   const join = state.canJoin && canAct && !inSession && onJoin;
   return (
     <section className="connect-huddle" aria-label={voiceRoom ? `Voice room ${title}` : 'Huddle'}>
       <div className="connect-huddle-head">
         <Headphones size={14} aria-hidden="true" />
         <strong>{title}</strong>
+        {stage && <span className="connect-hint">{`Stage, up to ${voiceRoom!.audienceCap ?? 0} listeners`}</span>}
         {archived && <span className="connect-hint">Archived</span>}
         {badge ? (
           <span className="connect-huddle-badge" role="status" aria-label={badge.label}>
@@ -129,20 +136,25 @@ export default function HuddleCard({
           <span className="connect-hint">{voiceRoom ? 'Nobody is here' : 'No huddle right now'}</span>
         )}
       </div>
-      {!!roster && <p className="connect-hint">{`${roster} ${session!.roster.length === 1 && roster !== 'You' ? 'is' : 'are'} here.`}</p>}
+      {!!roster && <p className="connect-hint">{`${roster} ${session!.roster.length === 1 && roster !== 'You' ? 'is' : 'are'} ${stage ? 'on this stage' : 'here'}.`}</p>}
       {!state.canJoin && (voiceRoom || session) && !archived && (
-        <p className="connect-hint">You can see who is here, but you cannot join in this room.</p>
+        <p className="connect-hint">
+          {stage && !session
+            ? 'The stage has not started. A moderator starts it.'
+            : 'You can see who is here, but you cannot join in this room.'}
+        </p>
       )}
+      {stage && join && <p className="connect-hint">You join with your microphone off.</p>}
       <div className="connect-call-actions">
         {join && (
           <>
             <Button
               className="button button-primary button-small"
               disabled={busy || working}
-              onClick={() => void act(() => onJoin!({ kind: voiceRoom?.kind === 'video' ? 'video' : 'audio', startThread: !voiceRoom && !session && thread }))}
+              onClick={() => void act(() => onJoin!({ kind: voiceRoom?.kind === 'video' ? 'video' : 'audio', startThread: !voiceRoom && !session && thread, ...(stage || session?.call.stage ? { stage: true as const } : {}) }))}
             >
               <Headphones size={14} aria-hidden="true" />
-              {session ? `Join ${voiceRoom ? title : 'huddle'}` : voiceRoom ? `Join ${title}` : 'Start huddle'}
+              {session ? `Join ${voiceRoom ? title : 'huddle'}` : stage ? `Start ${title}` : voiceRoom ? `Join ${title}` : 'Start huddle'}
             </Button>
             {!voiceRoom && !session && (
               <label className="connect-hint">
@@ -202,6 +214,33 @@ export default function HuddleCard({
               >
                 {archived ? 'Restore voice room' : 'Archive voice room'}
               </Button>
+              {!archived && (
+                <Button
+                  className="button button-secondary button-small"
+                  // Fixed while people are in it: they joined under the other rules.
+                  disabled={working || !!session}
+                  onClick={() => void changeRoom({ stage: !stage })}
+                >
+                  {stage ? 'Make it a normal voice room' : 'Make it a stage'}
+                </Button>
+              )}
+              {stage && !archived && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const limit = Number(new FormData(e.currentTarget).get('cap'));
+                    if (Number.isInteger(limit) && limit >= 1 && limit <= 1000) void changeRoom({ audienceCap: limit });
+                  }}
+                >
+                  <label>
+                    Audience limit
+                    <input key={voiceRoom.version} name="cap" type="number" min={1} max={1000} required defaultValue={voiceRoom.audienceCap} />
+                  </label>
+                  <Button type="submit" className="button button-secondary button-small" disabled={working}>
+                    Save limit
+                  </Button>
+                </form>
+              )}
               <Button
                 className="button button-secondary button-small connect-danger"
                 disabled={working}
@@ -226,6 +265,9 @@ export default function HuddleCard({
             </Button>
           )}
         </div>
+      )}
+      {stage && (
+        <WebinarCard conversation={conversation} command={command} revision={revision} nameOf={nameOf} userId={userId} />
       )}
       {error && (
         <p role="alert" className="connect-error">

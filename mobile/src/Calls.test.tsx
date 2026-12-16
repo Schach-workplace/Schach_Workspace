@@ -1147,3 +1147,95 @@ it("hides push-to-talk for ordinary calls and on unsupported platforms", async (
   expect(container.textContent).toContain("Huddle");
   expect(container.textContent).not.toContain("Push to talk");
 });
+
+const stageRoom = () => voiceRoomState({ voiceRoom: { ...voiceRoomState().voiceRoom, stage: true, audienceCap: 50 } });
+const stageView = (me: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+  stage: {
+    callId: "hcall",
+    me: { joined: true, role: "listener", request: "", revision: 1, moderator: false, sources: [], applied: true, ...me },
+    speakers: [{ userId: "p1", revision: 1 }],
+    audience: 4,
+    audienceCap: 50,
+    ...extra,
+  },
+});
+const stageConnection = {
+  ...sessionConnection,
+  publish: { sources: [] },
+  call: { ...sessionConnection.call, mode: "voice_room", stage: true, conversationId: "a" },
+};
+const permit = (canPublish: boolean) => {
+  (env.participant.localParticipant as any).permissions = { canPublish };
+};
+
+it("declares stage support on the start and the token, only for a stage (T043)", async () => {
+  env.respond = (path, method) => {
+    if (path.endsWith("/webinar")) return { webinar: null };
+    if (path.endsWith("/huddle") && method === "POST")
+      return { call: { id: "hcall", kind: "audio", state: "active", version: 1, mode: "voice_room", stage: true }, created: false, voiceRoom: null };
+    if (path.endsWith("/huddle")) return stageRoom();
+    if (path.endsWith("/token")) return { token: "t", url: "wss://x", call: { id: "hcall", kind: "audio", version: 1, mode: "voice_room", stage: true } };
+    return { calls: [] };
+  };
+  await render(createElement(Calls, { focused: true }));
+  expect(container.textContent).toContain("You join with your microphone off.");
+  env.requests = [];
+  await press("Join stage");
+  expect(env.requests.filter((r) => r.method === "POST").map((r) => r.body)).toEqual([
+    { kind: "audio", stage: true },
+    { deviceId: "device", lifecycleReports: true, stage: true },
+  ]);
+});
+
+it("joins a stage muted, offers a listener no capture control and lets them ask to speak (T043)", async () => {
+  permit(false);
+  env.respond = (path) => (path.endsWith("/stage") ? stageView() : { webinar: null });
+  workspace({ call: stageConnection, work: { people: [{ id: "p1", name: "Priya" }] } });
+  await render(createElement(ActiveCall));
+  expect(env.roomProps.audio).toBe(false);
+  expect(container.textContent).toContain("You are listening. Nobody can hear you.");
+  expect(container.textContent).toContain("4 of 50 listening");
+  expect(container.querySelector('[aria-label="Unmute microphone"], [aria-label="Mute microphone"], [aria-label="Push to talk"]')).toBeNull();
+  await press("Ask to speak");
+  expect(env.requests.at(-1)).toMatchObject({ path: "/companies/c/calls/hcall/stage", method: "POST", body: { action: "request" } });
+});
+
+it("never opens the microphone on a promotion and closes it on a demotion (T043)", async () => {
+  const mic = env.participant.localParticipant.setMicrophoneEnabled;
+  mic.mockClear();
+  env.participant.isMicrophoneEnabled = false;
+  permit(true);
+  let view = stageView({ role: "speaker", sources: ["microphone"] });
+  env.respond = (path, method) => {
+    if (path.endsWith("/stage") && method === "POST") view = stageView();
+    return path.endsWith("/stage") ? view : { webinar: null };
+  };
+  workspace({ call: stageConnection });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Your microphone is off until you turn it on.");
+  expect(button("Unmute microphone")).toBeTruthy();
+  expect(mic).not.toHaveBeenCalled();
+  await press("Leave the stage");
+  expect(container.querySelector('[aria-label="Unmute microphone"]')).toBeNull();
+  expect(mic.mock.calls.map((c: unknown[]) => c[0])).toEqual([false]);
+  env.participant.isMicrophoneEnabled = true;
+});
+
+it("gives a moderator the queue and the webinar's questions in the call (T043)", async () => {
+  permit(true);
+  const webinar = { id: "w", title: "Town hall", description: "", startsAt: "2026-12-20T10:00:00Z", registrationRequired: true, questionsOpen: true, state: "open", version: 1 };
+  env.respond = (path) => {
+    if (path.endsWith("/stage")) return stageView({ role: "speaker", sources: ["microphone"], moderator: true }, { requests: [{ userId: "p2", revision: 7 }] });
+    if (path.endsWith("/questions")) return { questions: [{ id: "q", authorId: "p2", body: "When?", state: "pending" }], canModerate: true };
+    return { webinar, canManage: true, canRegister: true, registered: false, full: false };
+  };
+  workspace({ call: stageConnection, work: { people: [{ id: "p2", name: "Omar" }] } });
+  await render(createElement(ActiveCall));
+  await press("Bring on stage: Omar");
+  expect(env.requests.filter((r) => r.method === "POST").map((r) => r.body)).toContainEqual({ action: "approve", userId: "p2", expectedRevision: 7 });
+  await press("Show to everyone: When?");
+  expect(env.requests.filter((r) => r.method === "POST").map((r) => [r.path, r.body])).toContainEqual([
+    "/companies/c/conversations/a/webinar/questions/q",
+    { state: "approved" },
+  ]);
+});
