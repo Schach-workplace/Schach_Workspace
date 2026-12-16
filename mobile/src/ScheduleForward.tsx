@@ -9,9 +9,8 @@ import { Box, Text, TextInput } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { client, NativeApiError } from "./client";
 import * as Crypto from "expo-crypto";
-import { messageBodyProblem, messagePreview } from "../../shared/communication/richText";
+import { messagePreview } from "../../shared/communication/richText";
 import {
-  defaultScheduleLocal,
   describeScheduleTime,
   deviceTimeZone,
   forwardDestinations,
@@ -20,7 +19,6 @@ import {
   forwardPreviewPath,
   forwardRefusalText,
   localTimeIn,
-  resolveSchedule,
   roomSchedules,
   scheduleConflictText,
   scheduleEditRequest,
@@ -31,174 +29,14 @@ import {
   scheduledListPath,
   scheduledStore,
   type ForwardPreview,
-  type ScheduleChoice,
   type ScheduledMessage,
 } from "../../shared/communication/scheduling";
 import type { Conversation, Message } from "./Workspace";
+import { ScheduleSheet, type ScheduleValue } from "./ScheduleSheet";
 
-export interface ScheduleValue {
-  local: string;
-  zone: string;
-  choice: ScheduleChoice;
-}
+export { ScheduleSheet, type ScheduleValue };
 
 const companyPath = (company: string, path: string) => `/companies/${encodeURIComponent(company)}${path}`;
-
-/** Date, time and IANA zone as text fields, with the instant read back. */
-function ScheduleFields({
-  initialLocal,
-  initialZone,
-  onChange,
-}: {
-  initialLocal?: string;
-  initialZone?: string;
-  onChange: (value: ScheduleValue) => void;
-}) {
-  const device = useMemo(() => deviceTimeZone(), []);
-  const [zone, setZone] = useState(initialZone || device);
-  const start = initialLocal || defaultScheduleLocal(Date.now(), zone);
-  const [date, setDate] = useState(start.slice(0, 10));
-  const [time, setTime] = useState(start.slice(11));
-  const [fold, setFold] = useState("");
-  const local = `${date}T${time}`;
-  const choice = resolveSchedule(local, zone.trim(), Date.now(), fold);
-  useEffect(() => {
-    onChange({ local, zone: zone.trim(), choice });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [local, zone, fold]);
-  return (
-    <Box>
-      <Text accessibilityRole="header" style={ui.subtitle}>Send at</Text>
-      <TextInput
-        accessibilityLabel="Date (YYYY-MM-DD)"
-        placeholder="YYYY-MM-DD"
-        value={date}
-        onChangeText={(v: string) => {
-          setFold("");
-          setDate(v.trim());
-        }}
-        style={ui.input}
-      />
-      <TextInput
-        accessibilityLabel="Time (24-hour HH:MM)"
-        placeholder="HH:MM"
-        value={time}
-        onChangeText={(v: string) => {
-          setFold("");
-          setTime(v.trim());
-        }}
-        style={ui.input}
-      />
-      <TextInput
-        accessibilityLabel="Time zone (IANA, for example Asia/Kolkata)"
-        autoCapitalize="none"
-        autoCorrect={false}
-        value={zone}
-        onChangeText={(v: string) => {
-          setFold("");
-          setZone(v);
-        }}
-        style={ui.input}
-      />
-      {zone.trim() !== device && (
-        <Action quiet title={`Use this device's zone (${device})`} onPress={() => setZone(device)} />
-      )}
-      {choice.candidates.length > 1 && (
-        <Box accessibilityLabel={`This time happens twice in ${zone}. Choose one.`}>
-          {choice.candidates.map((candidate) => (
-            <Action
-              key={candidate}
-              quiet
-              selected={fold === candidate}
-              title={describeScheduleTime(candidate, zone.trim())}
-              onPress={() => setFold(candidate)}
-            />
-          ))}
-        </Box>
-      )}
-      {choice.sendAt ? (
-        <Text accessibilityLiveRegion="polite" style={ui.subtitle}>
-          Sends {describeScheduleTime(choice.sendAt, zone.trim())}
-          {zone.trim() !== device ? ` · your time ${describeScheduleTime(choice.sendAt, device)}` : ""}
-        </Text>
-      ) : (
-        !!choice.problem && (
-          <Text accessibilityRole="alert" style={ui.error}>
-            {choice.problem}
-          </Text>
-        )
-      )}
-    </Box>
-  );
-}
-
-/** The schedule sheet for the composer's draft (or an edit of a schedule). */
-export function ScheduleSheet({
-  title = "Schedule message",
-  preview,
-  row,
-  onClose,
-  onSubmit,
-}: {
-  title?: string;
-  preview?: string;
-  /** Editing an existing schedule: its text is editable too. */
-  row?: ScheduledMessage;
-  onClose: () => void;
-  onSubmit: (value: ScheduleValue, body?: string) => Promise<void>;
-}) {
-  const [value, setValue] = useState<ScheduleValue | null>(null);
-  const [body, setBody] = useState(row?.body ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  return (
-    <Sheet title={title} onClose={onClose} busy={busy}>
-      {!!preview && (
-        <Box style={ui.quote}>
-          <Text numberOfLines={4}>{preview}</Text>
-        </Box>
-      )}
-      {row && (
-        <TextInput
-          accessibilityLabel="Message text"
-          multiline
-          maxLength={20000}
-          value={body}
-          onChangeText={setBody}
-          style={ui.input}
-        />
-      )}
-      <ScheduleFields initialLocal={row?.localTime} initialZone={row?.timeZone} onChange={setValue} />
-      <Text style={ui.subtitle}>
-        Scheduling needs a connection now; the server sends it at that time even if this phone is off. It is sent only
-        if you can still post here then.
-      </Text>
-      {!!error && (
-        <Text accessibilityRole="alert" style={ui.error}>
-          {error}
-        </Text>
-      )}
-      <Action
-        primary
-        busy={busy}
-        title={row ? "Save" : "Schedule"}
-        disabled={busy || !value?.choice.sendAt}
-        onPress={() => {
-          if (!value?.choice.sendAt) return;
-          if (row) {
-            const problem = messageBodyProblem(body, row.format ?? "");
-            if (problem) return setError(problem);
-          }
-          setBusy(true);
-          setError("");
-          onSubmit(value, row ? body : undefined)
-            .catch((e: Error) => setError(e.message))
-            .finally(() => setBusy(false));
-        }}
-      />
-    </Sheet>
-  );
-}
 
 /** Loads the signed-in user's schedules into the shared store. */
 export function useScheduledMessages(company: string, userId: string, enabled: boolean) {
@@ -362,9 +200,12 @@ export function ForwardSheet({
   const options = forwardDestinations(rooms).filter((room) =>
     label(room).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
   );
-  useEffect(() => {
+  function choose(room: Conversation) {
     setPreview(null);
     setError("");
+    setDestination(room);
+  }
+  useEffect(() => {
     if (!destination) return;
     let live = true;
     client
@@ -390,7 +231,7 @@ export function ForwardSheet({
           quiet
           selected={destination?.id === room.id}
           title={label(room)}
-          onPress={() => setDestination(room)}
+          onPress={() => choose(room)}
         />
       ))}
       {!!destination && !preview && !error && <Text style={ui.subtitle}>Checking…</Text>}

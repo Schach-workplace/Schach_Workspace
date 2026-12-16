@@ -39,7 +39,7 @@ import {
 } from "../../shared/communication/richText";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
 import paperclip from "../assets/tabs/paperclip.png";
-import { ScheduleSheet, type ScheduleValue } from "./ScheduleForward";
+import { ScheduleSheet, type ScheduleValue } from "./ScheduleSheet";
 interface Input {
   body: string;
   clientMessageId: string;
