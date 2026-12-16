@@ -77,7 +77,11 @@ func parseCallToken(token, secret, issuer string) (liveKitClaims, error) {
 	return claims, nil
 }
 func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[string]string) error {
-	_, e := s.liveKitRoomService(ctx, operation, body)
+	fields := make(map[string]any, len(body))
+	for k, v := range body {
+		fields[k] = v
+	}
+	_, e := s.liveKitRoomService(ctx, operation, fields)
 	return e
 }
 
@@ -85,7 +89,7 @@ func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[st
 // holds in a room. A room the provider does not know is empty. Any other
 // failure is returned so callers never infer emptiness from an outage.
 func (s *Server) liveKitRoomOccupancy(ctx context.Context, room string) (int, error) {
-	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]string{"room": room})
+	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
 	if e != nil {
 		return 0, e
 	}
@@ -132,7 +136,7 @@ func liveKitHumanCount(participants []liveKitParticipant) int {
 
 // liveKitRoomService calls a server-only Twirp RoomService operation and
 // returns its response body; a provider not_found answer yields an empty body.
-func (s *Server) liveKitRoomService(ctx context.Context, operation string, body map[string]string) ([]byte, error) {
+func (s *Server) liveKitRoomService(ctx context.Context, operation string, body map[string]any) ([]byte, error) {
 	target, e := url.Parse(s.opts.LiveKitURL)
 	if e != nil {
 		return nil, e
@@ -140,7 +144,7 @@ func (s *Server) liveKitRoomService(ctx context.Context, operation string, body 
 	target.Path = "/twirp/livekit.RoomService/" + operation
 	grants := map[string]any{"room": body["room"]}
 	switch operation {
-	case "RemoveParticipant", "ListParticipants":
+	case "RemoveParticipant", "ListParticipants", "UpdateParticipant": // UpdateParticipant: T039 moderation.
 		grants["roomAdmin"] = true
 	case "DeleteRoom":
 		grants["roomCreate"] = true // Required by LiveKit; server-only, never a participant token.

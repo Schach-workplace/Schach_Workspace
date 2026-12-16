@@ -50,6 +50,9 @@ type CommunicationCall struct {
 	VoiceRoomID       string `json:"voiceRoomId,omitempty" gorm:"size:80;not null;default:''"`
 	SessionGeneration int64  `json:"sessionGeneration,omitempty" gorm:"not null;default:0"`
 	ThreadRootID      string `json:"threadRootId,omitempty" gorm:"size:80;not null;default:''"`
+	// T043 (migration 99): a stage session (see call_stage.go), fixed when
+	// the session starts. Omitted for every other call.
+	Stage bool `json:"stage,omitempty" gorm:"not null;default:false"`
 }
 type CommunicationCallGrant struct {
 	JoinedAt       *time.Time `json:"-"`
@@ -154,6 +157,8 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		DeviceID         string `json:"deviceId"`
 		LifecycleReports bool   `json:"lifecycleReports"`
+		// T043: the client knows stages (it joins muted as a listener).
+		Stage bool `json:"stage"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -185,6 +190,12 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
 		}
+		// T043: the stage role, registration and audience cap, before a seat
+		// is taken.
+		stage, e := admitToStage(tx, a, call, input.Stage, time.Now().UTC())
+		if e != nil {
+			return e
+		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
@@ -192,7 +203,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		participant = p
-		if kind != "" {
+		if kind = stageRosterEvent(call, stage, a.Epoch, kind); kind != "" {
 			if e := appendCallEvent(tx, a, kind, call.ID); e != nil {
 				return e
 			}
@@ -218,8 +229,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		metadata, _ := json.Marshal(map[string]string{"schachGrant": grant.ID})
 		// T032: the grant's publishable sources follow the room policy.
-		sources = callPublishSources(call.Kind, a)
-		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+		// T043: a stage listener's grant has none and cannot publish.
+		sources = stageCallSources(a, call, stage, callPublishSources(call.Kind, a))
+		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: string(metadata), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
 		}
@@ -317,6 +329,11 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 				return denied()
 			}
 		} else if e != gorm.ErrRecordNotFound {
+			return e
+		}
+		// T043: a stage listener never connects with a publishing token, and a
+		// demotion the provider does not confirm in time ends the transport.
+		if e := stageGrantAllowed(tx, scope, call, grant, claims, joining, time.Now().UTC()); e != nil {
 			return e
 		}
 		if fn != nil {

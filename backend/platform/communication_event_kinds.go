@@ -3,7 +3,7 @@ package platform
 // Canonical Connect event kinds (Connect 2.0 T010.01). The client registry is
 // shared/communication/events.ts; TestCommunicationEventKindsMatchSharedRegistry
 // keeps both lists and every emitted literal in step.
-const communicationEventSchemaVersion = 3
+const communicationEventSchemaVersion = 4
 
 const (
 	eventMessageCreated          = "message_created"
@@ -36,6 +36,9 @@ const (
 	// T034: a huddle or voice room roster, session or definition changed
 	// (room audience). Control only, like the T028 kinds: sessions ring nobody.
 	eventCallSessionChanged = "call_session_changed"
+	// T043: a stage request, invitation or question changed. Person-scoped:
+	// only the moderators and the person concerned are woken.
+	eventCallStageChanged = "call_stage_changed"
 )
 
 var communicationEventKinds = []string{
@@ -47,13 +50,13 @@ var communicationEventKinds = []string{
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
 	eventMeetingUpdated, eventMeetingReminder,
-	eventCallSessionChanged,
+	eventCallSessionChanged, eventCallStageChanged,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state
 // (realtime hints and replay) and never become inbox rows or pushes.
 func communicationEventControlOnly(kind string) bool {
-	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallSessionChanged)
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallSessionChanged, eventCallStageChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content

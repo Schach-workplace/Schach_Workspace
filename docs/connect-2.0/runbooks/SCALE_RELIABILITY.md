@@ -70,6 +70,16 @@ The load model follows the plan: the hot channel (room 0) takes 50% of sends (`-
 | `chaos_gateway` | `fanout` while `LOADTEST_CHAOS_RESTART_CMD` runs once (default one third into the run). A health probe on `/api/health` finds when the target is unreachable and reachable again | Recovery p95 from the end of the outage; 0 lost; 0 duplicates |
 | `chaos_db` | The same with `LOADTEST_CHAOS_DB_CMD`, a command that interrupts and restores PostgreSQL | The same |
 | `call_join`, `meeting_fanout` | Stubs: skipped with "requires T028/T036". Wire them when calls and meetings merge | n/a |
+| `stage_audience` | T043.04, run on its own. The first account starts a stage with an audience cap one below the number of listeners; every other account joins at once as a subscriber-only listener. The seated ones read the stage every second and renew their token every 15 s while one person is brought on stage and back. The server needs `LIVEKIT_INTERNAL_URL` and its key and secret. No media is moved | 0 listener tokens that may publish; 0 seats past the cap; 0 lost seats; exactly one join refused as full; 0 errors. Latencies are a baseline (the plan sets no target) |
+
+#### Stage audience at target scale (Pending lab)
+
+One person holds one seat, so the scenario's audience is the number of accounts in `LOADTEST_ACCOUNTS` minus the host. The lab run has two separate parts:
+
+1. **Control plane:** `stage_audience` with `LOADTEST_ENV_CLASS=lab` and one demo account per listener, up to the cap you want to allow (the product's ceiling is 1,000).
+2. **Media, subscribers only:** LiveKit's own load tester against the same media server, for example `lk load-test --url <wss url> --api-key <key> --api-secret <secret> --room <room> --audio-publishers 1 --subscribers <n> --duration 10m`. Record the server's CPU, egress bandwidth, packet loss and the subscribers' track count. Its tokens are made by the tool, so this says nothing about publish rights; part 1 and the E022 lab run do.
+
+Raise the default audience cap (100) only to a size both parts have passed.
 
 Chaos commands are yours to define so the harness stays environment neutral. Examples: `docker restart <your app container>`; for a database failover simulation `docker pause <your pg container> && sleep 5 && docker unpause <your pg container>` (a 5 s outage, which is what the recovery target assumes). Only target containers you started.
 

@@ -129,6 +129,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		}},
 		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
 		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
+		// T043 through the T039 seam (same job name as T039: keep one at merge).
+		{"meeting provider permissions", second, budget, func(c context.Context) error { return ignore(s.RunMeetingProviderOps(c)) }},
 		{"scheduled messages", second, budget, func(c context.Context) error { return ignore(s.RunScheduledMessages(c, now(), 100)) }},
 		{"scheduled message purge", minute, budget, func(c context.Context) error { return ignore(s.RunScheduledMessagePurge(c, now())) }},
 		{"meeting reminders", second, budget, func(c context.Context) error { return ignore(s.RunMeetingReminders(c, now())) }},
@@ -138,6 +140,7 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
+		{"webinar retention", minute, budget, func(c context.Context) error { return ignore(s.RunWebinarRetention(c, now())) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
 		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {

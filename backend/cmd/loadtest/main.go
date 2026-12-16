@@ -73,6 +73,8 @@ func run() error {
 			r = runChaos(ctx, env, name, cfg.ChaosRestart, "gateway_restart", "LOADTEST_CHAOS_RESTART_CMD")
 		case "chaos_db":
 			r = runChaos(ctx, env, name, cfg.ChaosDB, "db_failover", "LOADTEST_CHAOS_DB_CMD")
+		case "stage_audience":
+			r = runStageAudience(ctx, env)
 		default:
 			r = stubScenario(name)
 		}

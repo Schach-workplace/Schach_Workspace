@@ -130,6 +130,9 @@ type Server struct {
 	// receiptPeers coalesces "receipts changed" hints to other participants
 	// (T017): at most one per reader and room per interval, never dropped.
 	receiptPeers receiptPeerCoalescer
+	// callParticipants overrides the call provider participant seam (T039,
+	// tests); nil uses LiveKit when calling is configured.
+	callParticipants CallParticipantProvider
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
@@ -249,6 +252,10 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS communication_voice_rooms_channel ON communication_voice_rooms(company_id,conversation_id) WHERE state <> 'deleted'").Error; err != nil {
+		return err
+	}
+	// T043: stage roles, webinars, registrations and questions (migration 99).
+	if err := migrateStageWebinar(db); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

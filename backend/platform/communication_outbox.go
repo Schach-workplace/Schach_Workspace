@@ -66,7 +66,7 @@ func appendCommunicationEventFor(tx *gorm.DB, a *conversationScope, kind, callID
 }
 
 // communicationPersonalEventKinds reach only their captured audience.
-var communicationPersonalEventKinds = []string{eventCallInvitationChanged}
+var communicationPersonalEventKinds = []string{eventCallInvitationChanged, eventCallStageChanged}
 
 // personalEventFilter keeps a person-scoped event out of a room event read
 // unless the reader is in its audience. table is the events table name or
@@ -76,10 +76,12 @@ func personalEventFilter(table, userID string) (string, []any) {
 }
 
 func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string) error {
-	return appendCommunicationEventTo(tx, a, kind, mid, messageSequence, callID, "")
+	return appendCommunicationEventTo(tx, a, kind, mid, messageSequence, callID)
 }
 
-func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID, only string) error {
+// appendCommunicationEventTo appends one event; with only, its audience is
+// limited to those people (who must also be in the room's audience).
+func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid string, messageSequence int64, callID string, only ...string) error {
 	if communicationEventInvalidatesIntelligence(kind) {
 		if e := invalidateIntelligenceConversation(tx, a.CompanyID, a.Conversation.ID, mid, communicationEventPurgesIntelligence(kind)); e != nil {
 			return e
@@ -96,8 +98,8 @@ func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid str
 	if e := captureCommunicationAudience(tx, event); e != nil {
 		return e
 	}
-	if only != "" {
-		if e := tx.Where("event_id=? AND user_id<>?", event.ID, only).Delete(&CommunicationAudience{}).Error; e != nil {
+	if len(only) > 0 {
+		if e := tx.Where("event_id=? AND user_id NOT IN ?", event.ID, only).Delete(&CommunicationAudience{}).Error; e != nil {
 			return e
 		}
 	}

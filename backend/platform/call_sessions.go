@@ -57,6 +57,10 @@ type CommunicationVoiceRoom struct {
 	CreatedBy      string    `json:"createdBy" gorm:"size:80;not null"`
 	CreatedAt      time.Time `json:"createdAt" gorm:"not null"`
 	UpdatedAt      time.Time `json:"updatedAt" gorm:"not null"`
+	// T043 (migration 99): a stage has an audience of at most AudienceCap
+	// listeners (see call_stage.go). Omitted for a plain voice room.
+	Stage       bool `json:"stage,omitempty" gorm:"not null;default:false"`
+	AudienceCap int  `json:"audienceCap,omitempty" gorm:"not null;default:0"`
 }
 
 func voiceRoomClosed() error {
@@ -117,6 +121,16 @@ func sessionView(tx *gorm.DB, a *conversationScope, call CommunicationCall, now 
 	if e := tx.Where("call_id=?", call.ID).Order("created_at,user_id").Find(&rows).Error; e != nil {
 		return nil, e
 	}
+	var stage stageView
+	if call.Stage {
+		// T043: the roster names the speakers and the reader; occupied
+		// still counts everyone.
+		var e error
+		if stage, e = loadStageView(tx, a, call, now); e != nil {
+			return nil, e
+		}
+		rows = stageRoster(rows, stage, a.UserID)
+	}
 	roster := []map[string]any{}
 	joined := false
 	for _, p := range rows {
@@ -130,6 +144,9 @@ func sessionView(tx *gorm.DB, a *conversationScope, call CommunicationCall, now 
 	}
 	if call.Phase == "" {
 		call.Phase = callPhase(call)
+	}
+	if call.Stage {
+		return map[string]any{"call": call, "roster": roster, "occupied": stage.Audience + int64(len(stage.Speakers)), "joined": joined, "audience": stage.Audience}, nil
 	}
 	return map[string]any{"call": call, "roster": roster, "occupied": len(roster), "joined": joined}, nil
 }
@@ -213,6 +230,7 @@ func (s *Server) callSessionRoutes() {
 	s.route("POST /api/companies/{cid}/conversations/{id}/voice-room", s.createVoiceRoom)
 	s.route("PATCH /api/companies/{cid}/conversations/{id}/voice-room", s.patchVoiceRoom)
 	s.route("DELETE /api/companies/{cid}/conversations/{id}/voice-room", s.deleteVoiceRoom)
+	s.stageRoutes()
 }
 
 // getHuddle returns the room's voice room definition and active session
@@ -242,7 +260,9 @@ func (s *Server) getHuddle(w http.ResponseWriter, r *http.Request) error {
 			}
 			out["session"] = view
 		}
-		out["canJoin"] = s.callsConfigured() && a.can(roomCall) && (room == nil || room.State == voiceRoomOpen || call != nil)
+		out["canJoin"] = s.callsConfigured() && a.can(roomCall) && (room == nil || room.State == voiceRoomOpen || call != nil) &&
+			// T043: a moderator starts a stage; others join it.
+			(call != nil || room == nil || !room.Stage || a.canManage())
 		out["canManage"] = canManageVoiceRoom(a)
 		return nil
 	})
@@ -262,6 +282,8 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Kind        string `json:"kind"`
 		StartThread bool   `json:"startThread"`
+		// T043: the client knows stages (see callToken).
+		Stage bool `json:"stage"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -290,12 +312,18 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		if !input.Stage && (existing != nil && existing.Stage || existing == nil && room != nil && room.Stage) {
+			return stageClientUnsupported()
+		}
 		if existing != nil {
 			call = *existing
 			return nil
 		}
 		if room != nil && room.State != voiceRoomOpen {
 			return voiceRoomClosed()
+		}
+		if room != nil && room.Stage && !a.canManage() {
+			return stageNotStarted()
 		}
 		now := time.Now().UTC()
 		id := newID("call")
@@ -308,6 +336,7 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 				return e
 			}
 			call.Mode, call.VoiceRoomID, call.SessionGeneration, call.Kind = callModeVoiceRoom, room.ID, room.Generation, room.Kind
+			call.Stage = room.Stage
 		} else if input.StartThread && a.canPost() {
 			m, e := postRoomMessage(tx, a, "huddle:"+id, "Started a huddle.")
 			if e != nil {
@@ -319,7 +348,7 @@ func (s *Server) startHuddle(w http.ResponseWriter, r *http.Request) error {
 			return e
 		}
 		created = true
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_huddle_started", nil, map[string]any{"mode": call.Mode, "voiceRoomId": call.VoiceRoomID, "generation": call.SessionGeneration, "kind": call.Kind}); e != nil {
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "call:"+call.ID, "connect_huddle_started", nil, map[string]any{"mode": call.Mode, "voiceRoomId": call.VoiceRoomID, "generation": call.SessionGeneration, "kind": call.Kind, "stage": call.Stage}); e != nil {
 			return e
 		}
 		return appendCallEvent(tx, a, eventCallSessionChanged, call.ID)
@@ -338,6 +367,9 @@ func (s *Server) createVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		Name string `json:"name"`
 		Kind string `json:"kind"`
+		// T043
+		Stage       bool `json:"stage"`
+		AudienceCap *int `json:"audienceCap"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -348,6 +380,16 @@ func (s *Server) createVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 	name := strings.TrimSpace(input.Name)
 	if !validLine(input.Name, 80, false) || !in(input.Kind, "audio", "video") {
 		return invalid("Name the voice room (up to 80 characters) and choose audio or video.")
+	}
+	audienceCap := 0
+	if input.Stage {
+		audienceCap = defaultStageAudienceCap
+	}
+	if input.AudienceCap != nil {
+		audienceCap = *input.AudienceCap
+		if !input.Stage || !validAudienceCap(audienceCap) {
+			return audienceCapInvalid()
+		}
 	}
 	var room CommunicationVoiceRoom
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
@@ -363,7 +405,7 @@ func (s *Server) createVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		}
 		now := time.Now().UTC()
 		room = CommunicationVoiceRoom{ID: newID("vroom"), CompanyID: a.CompanyID, ConversationID: a.Conversation.ID, Name: name, Kind: input.Kind, State: voiceRoomOpen,
-			Version: 1, CreatedBy: a.UserID, CreatedAt: now, UpdatedAt: now}
+			Version: 1, CreatedBy: a.UserID, CreatedAt: now, UpdatedAt: now, Stage: input.Stage, AudienceCap: audienceCap}
 		// The room's notes thread: a channel message that outlives every
 		// session (and the definition).
 		if a.canPost() {
@@ -376,7 +418,7 @@ func (s *Server) createVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&room).Error; e != nil {
 			return e
 		}
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "voice_room:"+room.ID, "connect_voice_room_created", nil, map[string]any{"name": room.Name, "kind": room.Kind, "conversationId": room.ConversationID, "threadRootId": room.ThreadRootID}); e != nil {
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "voice_room:"+room.ID, "connect_voice_room_created", nil, map[string]any{"name": room.Name, "kind": room.Kind, "conversationId": room.ConversationID, "threadRootId": room.ThreadRootID, "stage": room.Stage, "audienceCap": room.AudienceCap}); e != nil {
 			return e
 		}
 		return appendCallEvent(tx, a, eventCallSessionChanged, "")
@@ -417,12 +459,18 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		ExpectedVersion int64   `json:"expectedVersion"`
 		Name            *string `json:"name"`
 		Archived        *bool   `json:"archived"`
+		// T043
+		Stage       *bool `json:"stage"`
+		AudienceCap *int  `json:"audienceCap"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
 	}
 	if input.Name != nil && !validLine(*input.Name, 80, false) {
 		return invalid("Name the voice room (up to 80 characters).")
+	}
+	if input.AudienceCap != nil && !validAudienceCap(*input.AudienceCap) {
+		return audienceCapInvalid()
 	}
 	var room *CommunicationVoiceRoom
 	ended := ""
@@ -440,8 +488,11 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		if room.Version != input.ExpectedVersion {
 			return conflict()
 		}
-		before := map[string]any{"name": room.Name, "state": room.State}
+		before := map[string]any{"name": room.Name, "state": room.State, "stage": room.Stage, "audienceCap": room.AudienceCap}
 		now := time.Now().UTC()
+		if e := changeStageSettings(tx, a, room, input.Stage, input.AudienceCap); e != nil {
+			return e
+		}
 		action := "connect_voice_room_updated"
 		if input.Name != nil {
 			room.Name = strings.TrimSpace(*input.Name)
@@ -453,16 +504,19 @@ func (s *Server) patchVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 				if ended, e = endVoiceRoomSession(tx, a, *room, now); e != nil {
 					return e
 				}
+				if e := closeWebinarLocked(tx, a, now); e != nil {
+					return e
+				}
 			case !*input.Archived && room.State == voiceRoomArchived:
 				room.State, action = voiceRoomOpen, "connect_voice_room_restored"
 			}
 		}
 		room.Version++
 		room.UpdatedAt = now
-		if e := tx.Model(&CommunicationVoiceRoom{}).Where("id=?", room.ID).UpdateColumns(map[string]any{"name": room.Name, "state": room.State, "version": room.Version, "updated_at": now}).Error; e != nil {
+		if e := tx.Model(&CommunicationVoiceRoom{}).Where("id=?", room.ID).UpdateColumns(map[string]any{"name": room.Name, "state": room.State, "version": room.Version, "updated_at": now, "stage": room.Stage, "audience_cap": room.AudienceCap}).Error; e != nil {
 			return e
 		}
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "voice_room:"+room.ID, action, before, map[string]any{"name": room.Name, "state": room.State, "endedCallId": ended}); e != nil {
+		if e := connectAudit(tx, a.CompanyID, a.UserID, "voice_room:"+room.ID, action, before, map[string]any{"name": room.Name, "state": room.State, "endedCallId": ended, "stage": room.Stage, "audienceCap": room.AudienceCap}); e != nil {
 			return e
 		}
 		return appendCallEvent(tx, a, eventCallSessionChanged, ended)
@@ -497,6 +551,9 @@ func (s *Server) deleteVoiceRoom(w http.ResponseWriter, r *http.Request) error {
 		}
 		now := time.Now().UTC()
 		if ended, e = endVoiceRoomSession(tx, a, *room, now); e != nil {
+			return e
+		}
+		if e := closeWebinarLocked(tx, a, now); e != nil {
 			return e
 		}
 		if e := tx.Model(&CommunicationVoiceRoom{}).Where("id=?", room.ID).UpdateColumns(map[string]any{"state": voiceRoomDeleted, "version": room.Version + 1, "updated_at": now}).Error; e != nil {

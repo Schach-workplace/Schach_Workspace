@@ -716,6 +716,8 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		DeviceID         string `json:"deviceId"`
 		LifecycleReports bool   `json:"lifecycleReports"`
+		// T043: the client knows stages (see callToken).
+		Stage bool `json:"stage"`
 	}
 	if e := decode(w, r, &input); e != nil {
 		return e
@@ -732,13 +734,19 @@ func (s *Server) answerCall(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		var stage ConnectStageParticipant
 		now := time.Now().UTC()
+		if call.State == "active" {
+			if stage, e = admitToStage(tx, a, call, input.Stage, now); e != nil {
+				return e
+			}
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, now)
 		if e != nil {
 			return e
 		}
 		participant = p
-		if kind != "" {
+		if kind = stageRosterEvent(call, stage, a.Epoch, kind); kind != "" {
 			return appendCallEvent(tx, a, kind, call.ID)
 		}
 		return nil
@@ -838,6 +846,13 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		// T034: a leave changes a session's roster. The last leave ended it
 		// (call_ended already appended).
 		if callSession(call) && input.Event == "left" && call.State == "active" {
+			if call.Stage {
+				// T043: only a speaker's leave is announced to the room.
+				stage, e := readStageParticipant(tx, call.ID, a.UserID, "")
+				if e != nil || stageRosterEvent(call, stage, a.Epoch, eventCallSessionChanged) == "" {
+					return e
+				}
+			}
 			return appendCallEvent(tx, a, eventCallSessionChanged, call.ID)
 		}
 		return nil
@@ -952,6 +967,14 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 		var rows []CommunicationCallParticipant
 		if e := tx.Where("call_id=?", call.ID).Order("created_at,user_id").Find(&rows).Error; e != nil {
 			return e
+		}
+		if call.Stage {
+			// T043: who listens is not shown; the stage view has the count.
+			stage, e := loadStageView(tx, a, call, time.Now().UTC())
+			if e != nil {
+				return e
+			}
+			rows = stageRoster(rows, stage, a.UserID)
 		}
 		for _, p := range rows {
 			participants = append(participants, participantView(p, p.UserID == a.UserID))
