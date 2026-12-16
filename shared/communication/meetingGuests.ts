@@ -195,6 +195,10 @@ export function guestErrorText(code: string | undefined, fallback: string): stri
       return "Wait until the organizer lets you in.";
     case "meeting_not_started":
       return "The organizer has not started the meeting yet.";
+    case "meeting_host_absent":
+      return "Nobody from the meeting is in the call right now. Wait here and try again.";
+    case "guest_links_unconfigured":
+      return "Guest links need the server's public address. Ask your administrator.";
     case "calls_unconfigured":
       return "Calling is not available on this server.";
     case "too_many_guest_links":

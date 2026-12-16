@@ -117,4 +117,9 @@ export function registerMeetingGuestCases(it: any, expect: any) {
     expect(calls[0].url).toBe("https://api.example/api/meeting-guest/redeem");
     expect(calls[0].init.credentials).toBe("include");
   });
+
+  it("explains a call without members and an unconfigured join address", () => {
+    expect(guestErrorText("meeting_host_absent", "x")).toMatch(/Nobody from the meeting is in the call/);
+    expect(guestErrorText("guest_links_unconfigured", "x")).toMatch(/public address/);
+  });
 }
