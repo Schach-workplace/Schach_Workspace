@@ -324,7 +324,9 @@ func occurrenceDenial(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurrence,
 	if denial := occurrenceScheduleDenial(m, o, now); denial != "" {
 		return denial, nil
 	}
-	ok, e := meetingHostAuthorized(tx, m)
+	// T039: the occurrence's current host (after a transfer or takeover),
+	// or else the organizer.
+	ok, e := meetingOccurrenceHostAvailable(tx, m, o.ID)
 	if e != nil {
 		return "", e
 	}
@@ -442,6 +444,8 @@ type guestSessionView struct {
 		CallKind      string    `json:"callKind,omitempty"`
 	} `json:"meeting"`
 	PollAfterMs int `json:"pollAfterMs"`
+	// Moderation is the guest's own moderation state (T039, additive).
+	Moderation guestModerationView `json:"moderation"`
 }
 
 func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, error) {
@@ -467,7 +471,9 @@ func loadGuestSessionView(tx *gorm.DB, gc *guestContext) (guestSessionView, erro
 		}
 	}
 	v.PollAfterMs = guestLobbyPollMs
-	return v, nil
+	var e error
+	v.Moderation, e = loadGuestModerationView(tx, gc)
+	return v, e
 }
 
 // --- Host side (members) -----------------------------------------------------------
@@ -746,11 +752,18 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 		if len(guests) == 0 {
 			return nil
 		}
-		// One host check and two batched reads for the whole page (no N+1):
-		// every guest here shares the meeting and so its organizer.
-		hostOK, e := meetingHostAuthorized(tx, current)
-		if e != nil {
-			return e
+		// One host check per occurrence (T039: its host may differ from the
+		// organizer) and two batched reads for the whole page (no N+1).
+		hostOK := map[string]bool{}
+		for _, g := range guests {
+			if _, done := hostOK[g.OccurrenceID]; done {
+				continue
+			}
+			ok, e := meetingOccurrenceHostAvailable(tx, current, g.OccurrenceID)
+			if e != nil {
+				return e
+			}
+			hostOK[g.OccurrenceID] = ok
 		}
 		occurrenceIDs, linkIDs := []string{}, []string{}
 		for _, g := range guests {
@@ -780,7 +793,7 @@ func (s *Server) listMeetingGuests(w http.ResponseWriter, r *http.Request) error
 			if denial == "" {
 				denial = occurrenceScheduleDenial(current, gc.Occurrence, now)
 			}
-			if denial == "" && !hostOK {
+			if denial == "" && !hostOK[g.OccurrenceID] {
 				denial = "host_unavailable"
 			}
 			out = append(out, viewMeetingGuest(g, denial))
@@ -827,39 +840,50 @@ func (s *Server) admitMeetingGuest(w http.ResponseWriter, r *http.Request) error
 		if e := requireMeetingOrganizer(a, current); e != nil {
 			return e
 		}
-		g, e := lockMeetingGuest(tx, a, current.ID, r.PathValue("gid"))
-		if e != nil {
-			return e
-		}
-		if input.ExpectedVersion != g.Version {
-			return conflict()
-		}
-		if g.State != guestWaiting {
-			return &apiError{409, "guest_not_waiting", "This guest is not waiting in the lobby.", nil}
-		}
-		gc, e := loadGuestContext(tx, g)
-		if e != nil {
-			return e
-		}
-		if denial, e := guestDenial(tx, gc, now); e != nil {
-			return e
-		} else if denial != "" {
-			return &apiError{409, "guest_session_ended", "This guest's access has ended.", nil}
-		}
-		if e := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=?", g.ID, g.Version).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1}).Error; e != nil {
-			return e
-		}
-		g.State, g.AdmittedBy, g.AdmittedAt, g.Version = guestAdmitted, a.UserID, &now, g.Version+1
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_admitted", map[string]any{"guestId": g.ID, "state": guestWaiting}, map[string]any{"guestId": g.ID, "state": guestAdmitted, "occurrenceId": g.OccurrenceID}); e != nil {
-			return e
-		}
-		out = viewMeetingGuest(g, "")
-		return appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+		out, e = admitMeetingGuestLocked(tx, a, current, r.PathValue("gid"), input.ExpectedVersion, now)
+		return e
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, map[string]any{"guest": out})
+}
+
+// admitMeetingGuestLocked admits one waiting guest; the caller holds the room
+// transaction and has checked the actor's authority (the organizer here, a
+// host or co-host through the T039 moderation lobby seam). Refused while the
+// occurrence is locked or ended for all (T039, E019).
+func admitMeetingGuestLocked(tx *gorm.DB, a *conversationScope, current ConnectMeeting, gid string, expectedVersion int64, now time.Time) (meetingGuestView, error) {
+	g, e := lockMeetingGuest(tx, a, current.ID, gid)
+	if e != nil {
+		return meetingGuestView{}, e
+	}
+	if expectedVersion != g.Version {
+		return meetingGuestView{}, conflict()
+	}
+	if g.State != guestWaiting {
+		return meetingGuestView{}, &apiError{409, "guest_not_waiting", "This guest is not waiting in the lobby.", nil}
+	}
+	gc, e := loadGuestContext(tx, g)
+	if e != nil {
+		return meetingGuestView{}, e
+	}
+	if denial, e := guestDenial(tx, gc, now); e != nil {
+		return meetingGuestView{}, e
+	} else if denial != "" {
+		return meetingGuestView{}, &apiError{409, "guest_session_ended", "This guest's access has ended.", nil}
+	}
+	if e := meetingAdmissionLocked(tx, g.CompanyID, g.OccurrenceID); e != nil {
+		return meetingGuestView{}, e
+	}
+	if e := tx.Model(&ConnectMeetingGuest{}).Where("id=? AND version=?", g.ID, g.Version).Updates(map[string]any{"state": guestAdmitted, "admitted_by": a.UserID, "admitted_at": now, "version": g.Version + 1}).Error; e != nil {
+		return meetingGuestView{}, e
+	}
+	g.State, g.AdmittedBy, g.AdmittedAt, g.Version = guestAdmitted, a.UserID, &now, g.Version+1
+	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_admitted", map[string]any{"guestId": g.ID, "state": guestWaiting}, map[string]any{"guestId": g.ID, "state": guestAdmitted, "occurrenceId": g.OccurrenceID}); e != nil {
+		return meetingGuestView{}, e
+	}
+	return viewMeetingGuest(g, ""), appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
 }
 
 // removeMeetingGuest: POST /meetings/{mid}/guests/{gid}/remove. Organizer only
@@ -887,35 +911,41 @@ func (s *Server) removeMeetingGuest(w http.ResponseWriter, r *http.Request) erro
 		if e := requireMeetingOrganizer(a, current); e != nil {
 			return e
 		}
-		g, e := lockMeetingGuest(tx, a, current.ID, r.PathValue("gid"))
-		if e != nil {
-			return e
-		}
-		if input.ExpectedVersion != 0 && input.ExpectedVersion != g.Version {
-			return conflict()
-		}
-		if g.State != guestWaiting && g.State != guestAdmitted {
-			return &apiError{409, "guest_not_active", "This guest already left or was removed.", nil}
-		}
-		reason := "removed"
-		if g.State == guestWaiting {
-			reason = "denied"
-		}
-		before := g.State
-		if e := endGuestsLocked(tx, []ConnectMeetingGuest{g}, guestRemoved, reason, a.UserID, now); e != nil {
-			return e
-		}
-		g.State, g.EndReason, g.EndedBy, g.EndedAt, g.Version = guestRemoved, reason, a.UserID, &now, g.Version+1
-		if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_removed", map[string]any{"guestId": g.ID, "state": before}, map[string]any{"guestId": g.ID, "state": guestRemoved, "reason": reason}); e != nil {
-			return e
-		}
-		out = viewMeetingGuest(g, "")
-		return appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
+		out, e = removeMeetingGuestLocked(tx, a, current, r.PathValue("gid"), input.ExpectedVersion, now)
+		return e
 	})
 	if e != nil {
 		return e
 	}
 	return respond(w, 200, map[string]any{"guest": out})
+}
+
+// removeMeetingGuestLocked turns a waiting guest away or removes an admitted
+// one (caller: room transaction, authority checked; see admitMeetingGuestLocked).
+func removeMeetingGuestLocked(tx *gorm.DB, a *conversationScope, current ConnectMeeting, gid string, expectedVersion int64, now time.Time) (meetingGuestView, error) {
+	g, e := lockMeetingGuest(tx, a, current.ID, gid)
+	if e != nil {
+		return meetingGuestView{}, e
+	}
+	if expectedVersion != 0 && expectedVersion != g.Version {
+		return meetingGuestView{}, conflict()
+	}
+	if g.State != guestWaiting && g.State != guestAdmitted {
+		return meetingGuestView{}, &apiError{409, "guest_not_active", "This guest already left or was removed.", nil}
+	}
+	reason := "removed"
+	if g.State == guestWaiting {
+		reason = "denied"
+	}
+	before := g.State
+	if e := endGuestsLocked(tx, []ConnectMeetingGuest{g}, guestRemoved, reason, a.UserID, now); e != nil {
+		return meetingGuestView{}, e
+	}
+	g.State, g.EndReason, g.EndedBy, g.EndedAt, g.Version = guestRemoved, reason, a.UserID, &now, g.Version+1
+	if e := connectAudit(tx, a.CompanyID, a.UserID, "meeting:"+current.ID, "connect_meeting_guest_removed", map[string]any{"guestId": g.ID, "state": before}, map[string]any{"guestId": g.ID, "state": guestRemoved, "reason": reason}); e != nil {
+		return meetingGuestView{}, e
+	}
+	return viewMeetingGuest(g, ""), appendCommunicationEvent(tx, a, eventMeetingUpdated, "", 0)
 }
 
 // --- Guest side --------------------------------------------------------------------
@@ -1210,12 +1240,13 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
 		}
-		sources := []string{"microphone"}
-		if call.Kind == "video" {
-			sources = append(sources, "camera")
+		// T039: minus what a moderator restricted (meeting_moderation.go).
+		sources, e := meetingGuestCallSources(tx, gc, call, guestCallSources(call.Kind), now)
+		if e != nil {
+			return e
 		}
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: gc.Guest.DisplayName + " (guest)", JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: guestCallMetadata,
-			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
 			return e
 		}

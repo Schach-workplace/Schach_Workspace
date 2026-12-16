@@ -1305,6 +1305,10 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 		if now.Before(o.StartAt.Add(-meetingJoinLead)) || !now.Before(o.EndAt) {
 			return meetingNotOpenError()
 		}
+		// T039: an occurrence a host ended for everyone is not started again.
+		if e := meetingOccurrenceEndedForAll(tx, a.CompanyID, o.ID); e != nil {
+			return e
+		}
 		previous := o.CallID
 		if callID, e = startMeetingCall(tx, a, &o, input.CallKind); e != nil {
 			return e

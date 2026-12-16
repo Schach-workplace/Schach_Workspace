@@ -164,11 +164,13 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e := tx.Create(&grant).Error; e != nil {
 			return e
 		}
-		sources := []string{"microphone"}
-		if call.Kind == "video" {
-			sources = append(sources, "camera", "screen_share", "screen_share_audio")
+		// T039 (T028 SEAM): a meeting call's moderation gate (removed, locked,
+		// ended for all) and the sources a moderator restricted.
+		sources, e := meetingMemberCallSources(tx, a, call, memberCallSources(call.Kind), time.Now().UTC())
+		if e != nil {
+			return e
 		}
-		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": true, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
+		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		return e
 	})
 	if e != nil {
@@ -239,6 +241,14 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 		// T020: public channels too. A grant issued before a leave, ban or
 		// rejoin names an older membership epoch.
 		if scope.Epoch != grant.MemberEpoch || !scope.can(roomCall) {
+			return denied()
+		}
+		// T039 (T028 SEAM): a person removed from the meeting occurrence of
+		// this call keeps no grant.
+		if removed, e := meetingGrantRemoved(tx, grant.CallID, grant.UserID); e != nil || removed {
+			if e != nil {
+				return e
+			}
 			return denied()
 		}
 		var device CommunicationDevice
