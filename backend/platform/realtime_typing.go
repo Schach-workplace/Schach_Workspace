@@ -21,7 +21,8 @@ import (
 // archived room, not a blocked DM). Rooms with more than TypingMaxRoomMembers
 // active members get no typing at all.
 //
-// Who sees it: current members of the room, re-checked against the database
+// Who sees it: current members of the room who have it open (an explicit
+// subscription; the passive inbox gets no typing), re-checked against the database
 // at delivery (active member row with the subscription's room epoch and the
 // socket's company access epoch), never the sender's own devices. Frames carry
 // the subscription generation, so a subscription revoked after queueing drops
@@ -316,7 +317,9 @@ func (g *realtimeGateway) deliverTyping(ctx context.Context, batch []typingJob) 
 			}
 			list := []typingRecipient{}
 			for _, c := range g.rooms[roomKey{company, job.room}] {
-				if sub := c.subs[job.room]; sub != nil && sub.roomEpoch > 0 {
+				// Only rooms a screen has open (explicit), not the passive
+				// inbox: typing is not fanned out to every device of every member.
+				if sub := c.subs[job.room]; sub != nil && sub.roomEpoch > 0 && sub.explicit {
 					list = append(list, typingRecipient{c, sub.gen, sub.roomEpoch})
 					users[c.userID] = true
 				}

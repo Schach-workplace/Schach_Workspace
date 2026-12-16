@@ -7,6 +7,7 @@ import { isCallEventKind } from '../../../shared/communication/events';
 import { browserCapabilities, browserPreflightMessage } from '../../../shared/communication/readiness';
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
+import { usePresenceReporter } from './presence';
 import type { CallConnection, CallSummary } from './CallRoom';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
@@ -50,6 +51,8 @@ const kindWord = (call: CallSummary) => (call.kind === 'video' ? 'video' : 'voic
  * from every room the user belongs to; polling continues as the fallback.
  */
 export default function IncomingCallHost({ company, userId }: { company: string; userId: string }) {
+  // T025: this host lives as long as the signed-in app, so it reports activity.
+  usePresenceReporter(company, userId);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [foreground, setForeground] = useState(document.visibilityState !== 'hidden');
   const [busy, setBusy] = useState(false);

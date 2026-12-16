@@ -82,6 +82,7 @@ import LinkedWork from "./LinkedWork";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import ConversationExport from "./ConversationExport";
+import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
@@ -1142,6 +1143,15 @@ function ConversationContent() {
 
         <Box>
           {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
+          {conversation && !disabled && (
+            <ConversationActivity
+              company={w.company}
+              room={draftScope.conversationId}
+              draftScope={draftScope}
+              names={names}
+              peerId={conversation.kind === "dm" ? conversation.peerId : undefined}
+            />
+          )}
           {conversation &&
             (disabled ? (
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>

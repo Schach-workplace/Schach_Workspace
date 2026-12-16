@@ -1,0 +1,90 @@
+// @vitest-environment happy-dom
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { RealtimeConnection, type RealtimeSocket } from '../../../shared/communication/realtime';
+
+// T025: the conversation's live line on the web, over a fake v2 socket.
+class FakeSocket implements RealtimeSocket {
+  onopen: ((event?: unknown) => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onclose: ((event: { code?: number }) => void) | null = null;
+  onerror: ((event?: unknown) => void) | null = null;
+  sent: Record<string, unknown>[] = [];
+  send(data: string) {
+    this.sent.push(JSON.parse(data));
+  }
+  close() {}
+  server(frame: Record<string, unknown>) {
+    this.onmessage?.({ data: JSON.stringify({ v: 2, ...frame }) });
+  }
+}
+
+const live = vi.hoisted(() => ({ socket: null as FakeSocket | null, connection: null as RealtimeConnection | null, available: true }));
+vi.mock('./realtime', () => ({
+  acquireRealtime: () => (live.available && live.connection ? { connection: live.connection, release: () => {} } : null),
+}));
+
+import { ConversationActivity } from './presence';
+import { clearAllDrafts, writeDraft } from './drafts';
+
+const scope = { serverOrigin: 'https://one.test', companyId: 'c1', userId: 'me', conversationId: 'room' };
+
+function open() {
+  live.connection = new RealtimeConnection({
+    open: () => {
+      live.socket = new FakeSocket();
+      return live.socket;
+    },
+  });
+  live.socket!.server({ type: 'hello' });
+}
+
+afterEach(() => {
+  cleanup();
+  live.connection?.close();
+  live.connection = null;
+  live.available = true;
+  clearAllDrafts();
+});
+
+it('shows who is typing and the DM peer presence, and sends typing from the draft', async () => {
+  open();
+  render(
+    <ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{ alex: 'Alex' }} peerId="alex" />,
+  );
+  await act(async () => {
+    live.socket!.server({ type: 'presence', snapshot: true, users: [{ userId: 'alex', status: 'online' }] });
+    live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'start', ttlMs: 6000 });
+  });
+  expect(screen.getByText('Online')).toBeTruthy();
+  expect(screen.getByText('Alex is typing…')).toBeTruthy();
+  await act(async () => {
+    live.socket!.server({ type: 'typing', conversationId: 'room', userId: 'alex', state: 'stop' });
+  });
+  expect(screen.queryByText('Alex is typing…')).toBeNull();
+  // Typing in the composer is read from the draft; clearing it (sent) stops.
+  await act(async () => {
+    writeDraft(scope, { body: 'Hello' });
+  });
+  await act(async () => {
+    writeDraft(scope, { body: '' });
+  });
+  const typing = live.socket!.sent.filter((f) => f.type === 'typing');
+  expect(typing).toEqual([
+    { type: 'typing', conversationId: 'room', state: 'start' },
+    { type: 'typing', conversationId: 'room', state: 'stop' },
+  ]);
+  // The roster is sent once, after the 300 ms debounce.
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  });
+  expect(live.socket!.sent).toContainEqual({ type: 'presence_subscribe', users: ['alex'] });
+});
+
+it('renders nothing without the v2 socket (v1 fallback)', () => {
+  live.available = false;
+  const { container } = render(
+    <ConversationActivity company="c1" userId="me" room="room" draftScope={scope} names={{}} peerId="alex" />,
+  );
+  expect(container.innerHTML).toBe('');
+});

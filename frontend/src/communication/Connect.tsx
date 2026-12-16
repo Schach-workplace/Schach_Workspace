@@ -96,6 +96,7 @@ import MessageInteractions from './MessageInteractions';
 import ConversationExport from './ConversationExport';
 import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
+import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
@@ -1073,6 +1074,14 @@ function ConnectView({
                 </p>
               ) : (
                 <>
+                  <ConversationActivity
+                    company={workspace.companyId}
+                    userId={data.me.id}
+                    room={chat.selected}
+                    draftScope={draftScope}
+                    names={names}
+                    peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
+                  />
                   <Composer
                     scope={draftScope}
                     members={chat.members}

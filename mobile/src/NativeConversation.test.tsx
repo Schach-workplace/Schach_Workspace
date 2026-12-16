@@ -145,6 +145,8 @@ vi.mock("./LinkedWork", () => ({ default: () => null }));
 vi.mock("./PublicationSheet", () => ({ default: () => null }));
 vi.mock("./Structured", () => ({ default: () => null }));
 vi.mock("./ChatControls", () => ({ default: () => null }));
+// T025's live line has its own tests (presence.ui.test.tsx); this fake socket has no presence.
+vi.mock("./presence", () => ({ ConversationActivity: () => null }));
 const realtime = vi.hoisted(() => ({ lease: null as any }));
 vi.mock("./realtime", () => ({ acquireRealtime: () => realtime.lease }));
 function fakeLease(status: string) {
