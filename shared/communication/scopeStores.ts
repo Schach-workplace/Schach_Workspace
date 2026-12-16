@@ -13,6 +13,8 @@ import { clearNavCache } from "./spaces";
 import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 import { mediaUploads } from "./resumableUpload";
+import { clearChannelFiles } from "./channelFiles";
+import { clearBoardReplicas } from "./boards";
 
 /** Store names registered by this module, in order. */
 export const sharedScopeStores = [
@@ -27,6 +29,8 @@ export const sharedScopeStores = [
   "room_invitations",
   "scheduled_messages",
   "media_uploads",
+  "channel_files",
+  "boards",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -54,6 +58,10 @@ registerScopeReset("scheduled_messages", () => clearScheduledMessages());
 // T047: resumable uploads in flight are aborted and forgotten; the server
 // expires and reconciles what was left (every reason clears it).
 registerScopeReset("media_uploads", () => mediaUploads.reset());
+// T048: the files tab cache (file names of private rooms) and open board
+// replicas (room content and unsent edits); every reason clears both.
+registerScopeReset("channel_files", () => clearChannelFiles());
+registerScopeReset("boards", () => clearBoardReplicas());
 
 export {
   registerScopeReset,

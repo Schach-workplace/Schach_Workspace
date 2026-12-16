@@ -17,6 +17,8 @@ import * as membership from "./membership";
 import { scheduledStore } from "./scheduling";
 import { mediaUploads } from "./resumableUpload";
 import { bytesSource, fakeMediaServer, sha256 } from "./resumableUpload.cases";
+import { channelFilesStore } from "./channelFiles";
+import { boardReplicas } from "./boards";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -219,6 +221,49 @@ export function registerScopeResetCases(
       },
       present: () => mediaUploads.size() > 0,
     },
+    {
+      // T048: the files tab of a private room (file names).
+      name: "channel_files",
+      seed: () =>
+        channelFilesStore.set(channelFilesStore.key(draftScope.serverOrigin, "company-a", "user-a", "room-a"), {
+          files: [
+            {
+              id: "med-a",
+              conversationId: "room-a",
+              messageId: "msg-a",
+              userId: "user-b",
+              fileName: "zirconledger budget.pdf",
+              size: 10,
+              mimeType: "application/pdf",
+              sha256: "0".repeat(64),
+              kind: "document",
+              state: "clean",
+              sequence: 3,
+              createdAt: "2026-12-16T00:00:00Z",
+            },
+          ],
+        }),
+      present: () => channelFilesStore.size() > 0,
+    },
+    {
+      // T048: an open board with an unsent local edit.
+      name: "boards",
+      seed: () => {
+        const replica = boardReplicas.get(
+          boardReplicas.key(draftScope.serverOrigin, "company-a", "user-a", "room-a", "brd-a"),
+          "room-a",
+          "brd-a",
+        );
+        replica.load({
+          board: { id: "brd-a", conversationId: "room-a", kind: "board", title: "Plan", revision: 0, elementCount: 0, createdBy: "user-a", updatedBy: "user-a", createdAt: "", updatedAt: "" },
+          revision: 0,
+          elements: [],
+          permissions: { edit: true, export: true },
+        });
+        replica.set("s1", { text: "Unsent zirconledger" }, "sticky");
+      },
+      present: () => boardReplicas.size() > 0,
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -247,7 +292,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages", "media_uploads", "channel_files", "boards"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);
