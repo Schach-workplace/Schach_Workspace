@@ -102,6 +102,32 @@ export async function fetchExpenseReceipt(companyId: string, receiptId: string):
   return response.blob();
 }
 
+/** T051.03: downloads an approved audit export (each download is audited). */
+export async function downloadAuditExport(companyId: string, exportId: string): Promise<Blob> {
+  const response = await fetch(
+    `${base}/api/companies/${encodeURIComponent(companyId)}/connect/v2/policy/audit-exports/${encodeURIComponent(exportId)}/download`,
+    {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', Accept: 'text/csv' },
+      body: '{}',
+    },
+  );
+  if (!response.ok) {
+    let message = 'This export could not be downloaded.';
+    let code = 'download_failed';
+    try {
+      const error = (await response.json()).error;
+      message = error?.message || message;
+      code = error?.code || code;
+    } catch {
+      /* proxy response */
+    }
+    throw new ApiError(message, response.status, code);
+  }
+  return response.blob();
+}
+
 export async function fetchReportCSV(path: string): Promise<Blob> {
   const response = await fetch(`${base}/api${path}`, {
     credentials: 'include',
