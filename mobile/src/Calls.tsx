@@ -534,7 +534,8 @@ export function ActiveCall() {
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
-        connect
+        // A failed join disconnects the room (T029, QA-029-02), as on the web.
+        connect={!mediaState.failure}
         audio
         // Audio first (T029.03): the camera follows the microphone.
         video={false}

@@ -198,7 +198,7 @@ it('does not report without a reservation (older server)', async () => {
 });
 
 // T029.01/.03: the grant's ICE routes and the adaptive, audio-first room setup.
-it('joins audio first with adaptive stream, dynacast and the grant ICE routes', () => {
+it('joins audio first with adaptive stream and the grant relay routes; dynacast and codec preference off by default', () => {
   const rtc = {
     iceServers: [{ urls: ['turns:turn.example.test:443?transport=tcp'], username: '1:grant_x', credential: 'c' }],
     iceTransportPolicy: 'relay',
@@ -214,14 +214,30 @@ it('joins audio first with adaptive stream, dynacast and the grant ICE routes', 
   );
   expect(roomProps.video).toBe(false);
   expect(roomProps.audio).toBe(true);
-  expect(roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: true, publishDefaults: { simulcast: true } });
+  expect(roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: false });
+  // LiveKit's simulcast and codec defaults apply.
+  expect(roomProps.options.publishDefaults).not.toHaveProperty('simulcast');
+  expect(roomProps.options.publishDefaults).not.toHaveProperty('videoCodec');
   expect(roomProps.connectOptions.rtcConfig).toEqual({ iceServers: rtc.iceServers, iceTransportPolicy: 'relay' });
+});
+
+it('turns dynacast on only when the server enables it', () => {
+  render(
+    <CallRoom
+      connection={{ ...connection, call: { ...call, kind: 'video' }, rtc: { iceServers: [], media: { dynacast: true, codecPreference: false } } }}
+      name="Alice"
+      userId="carol"
+      onClose={() => {}}
+      endCall={async () => ({})}
+    />,
+  );
+  expect(roomProps.options.dynacast).toBe(true);
 });
 
 it('keeps LiveKit ICE servers when the grant carries none (older server)', () => {
   render(<CallRoom connection={connection} name="Alice" userId="carol" onClose={() => {}} endCall={async () => ({})} />);
   expect(roomProps.connectOptions.rtcConfig).toBeUndefined();
-  expect(roomProps.options.publishDefaults.simulcast).toBe(false);
+  expect(roomProps.options.dynacast).toBe(false);
 });
 
 it('shows the prejoin audio-only notice', () => {
@@ -257,6 +273,8 @@ it('turns a connection failure into an actionable message and keeps it on screen
   );
   expect((await screen.findByRole('alert')).textContent).toMatch(/network seems to block calls/);
   expect(screen.getByRole('status').textContent).toBe('Could not connect');
+  // The failed room is disconnected (no half-open media while the message shows).
+  expect(roomProps.connect).toBe(false);
   await waitFor(() =>
     expect(report).toHaveBeenCalledWith('call', expect.objectContaining({ event: 'left', reason: 'connectivity_failed' })),
   );

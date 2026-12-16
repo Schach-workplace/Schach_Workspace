@@ -794,7 +794,10 @@ it("says connected only once remote media arrives and joins audio first with the
   await render(createElement(ActiveCall));
   expect(container.textContent).toContain("Connecting… · Recording off");
   expect(env.roomProps.video).toBe(false);
-  expect(env.roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: true, publishDefaults: { videoCodec: "h264", simulcast: true } });
+  // Dynacast and the iOS H.264 preference stay off until the server enables them.
+  expect(env.roomProps.options).toMatchObject({ adaptiveStream: true, dynacast: false });
+  expect(env.roomProps.options.publishDefaults).not.toHaveProperty("videoCodec");
+  expect(env.roomProps.options.publishDefaults).not.toHaveProperty("simulcast");
   expect(env.roomProps.connectOptions.rtcConfig.iceServers).toEqual(rtc.iceServers);
   await act(async () => env.room.emit("trackSubscribed", { kind: "audio" }, { kind: "audio" }));
   expect(container.textContent).toContain("Connected · Recording off");
@@ -812,6 +815,8 @@ it("explains a connection that never reaches media and keeps the call screen unt
   });
   expect(container.textContent).toMatch(/network seems to block calls/);
   expect(container.textContent).toContain("Could not connect · Recording off");
+  // The failed room is disconnected, as on the web.
+  expect(env.roomProps.connect).toBe(false);
   const left = env.requests.filter((r) => r.path.endsWith("/participant") && r.body?.event === "left");
   expect(left.map((r) => r.body.reason)).toEqual(["connectivity_failed"]);
   await act(async () => env.roomProps.onDisconnected());

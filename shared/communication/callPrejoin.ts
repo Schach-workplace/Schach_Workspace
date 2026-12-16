@@ -44,7 +44,8 @@ export function evaluatePrejoin(input: PrejoinInput): PrejoinResult {
     return block("You are offline. Connect to Wi-Fi or mobile data, then join the call.");
   if (input.microphone === "denied")
     return block(`Microphone access is off for Workspace. Allow it in ${settingsPlace(input.platform)} to join calls.`);
-  if (input.audioInputs === 0) return block("No microphone was found. Connect a microphone or headset to join the call.");
+  // Browsers may list no microphone until permission is granted.
+  if (input.audioInputs === 0 && input.microphone === "granted") return block("No microphone was found. Connect a microphone or headset to join the call.");
   if (input.kind !== "video") return { ok: true, blocking: "", audioOnly: false, warning: "" };
   if (input.camera === "denied")
     return {

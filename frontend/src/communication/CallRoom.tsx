@@ -254,7 +254,9 @@ export default function CallRoom({
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
-        connect
+        // A failed join disconnects the room (T029, QA-029-02); the
+        // explanation stays on screen until Leave.
+        connect={!failed}
         audio
         // Audio first (T029.03): the camera is published by CallMediaMonitor
         // once the microphone is up.

@@ -7,7 +7,7 @@ export function registerCallMediaSessionCases(
   media: typeof import("./callMedia"),
   lifecycle: typeof import("./callLifecycle"),
 ) {
-  const { startCallMedia, CALL_ROOM_EVENTS } = implementation;
+  const { startCallMedia, mountCallMedia, CALL_ROOM_EVENTS } = implementation;
 
   function fakeRoom() {
     const listeners = new Map<string, Set<(...args: any[]) => void>>();
@@ -20,22 +20,34 @@ export function registerCallMediaSessionCases(
         ["IA", { id: "IA", type: "inbound-rtp", kind: "audio", totalSamplesReceived: stats.audioSamples, packetsReceived: 10, bytesReceived: stats.bytesIn }],
         ["IV", { id: "IV", type: "inbound-rtp", kind: "video", framesDecoded: stats.framesDecoded }],
       ]);
-    const video = { kind: "video", source: "camera", track: { getRTCStatsReport: statsReport }, enabled: [] as boolean[], quality: [] as number[] };
+    const polls = { audio: 0, video: 0 };
+    const video = {
+      kind: "video",
+      source: "camera",
+      track: { getRTCStatsReport: () => (polls.video++, statsReport()) },
+      enabled: [] as boolean[],
+      quality: [] as number[],
+    };
     const remoteVideo = {
       ...video,
       setEnabled: (v: boolean) => video.enabled.push(v),
       setVideoQuality: (q: number) => video.quality.push(q),
     };
-    const remoteAudio = { kind: "audio", source: "microphone", track: { getRTCStatsReport: statsReport } };
-    const camera = { calls: [] as boolean[], fail: false };
+    const remoteAudio = { kind: "audio", source: "microphone", track: { getRTCStatsReport: () => (polls.audio++, statsReport()) } };
+    // failures: how many camera starts fail before one succeeds.
+    const camera = { calls: [] as boolean[], failures: 0 };
     const local = {
       trackPublications: new Map<string, object>(),
       setCameraEnabled: async (on: boolean) => {
         camera.calls.push(on);
-        if (camera.fail) throw new Error("camera busy");
+        if (camera.failures > 0) {
+          camera.failures--;
+          throw new Error("camera busy");
+        }
       },
     };
     const room = {
+      state: "disconnected",
       localParticipant: local,
       remoteParticipants: new Map([["alice", { trackPublications: new Map<string, object>([["a", remoteAudio], ["v", remoteVideo]]) }]]),
       on(event: string, fn: (...args: any[]) => void) {
@@ -52,11 +64,12 @@ export function registerCallMediaSessionCases(
       },
       count: () => [...listeners.values()].reduce((n, set) => n + set.size, 0),
     };
-    return { room, stats, video, camera, local };
+    return { room, stats, video, camera, local, polls, remoteAudio, remoteVideo };
   }
 
-  function setup(kind: string, extra: object = {}) {
+  function setup(kind: string, extra: object = {}, prepare?: (fake: ReturnType<typeof fakeRoom>) => void) {
     const fake = fakeRoom();
+    prepare?.(fake);
     let clock = 0;
     const sent: any[] = [];
     const states: any[] = [];
@@ -97,14 +110,53 @@ export function registerCallMediaSessionCases(
     t.session.stop();
   });
 
-  it("falls back to publishing the camera after a short wait, and explains a camera that cannot start", async () => {
+  it("counts the camera fallback wait from the signal connection, not from mount", async () => {
     const t = setup("video");
-    t.camera.fail = true;
-    t.advance(media.AUDIO_FIRST_CAMERA_DELAY_MS);
+    // Slow signaling: the wait has not started yet.
+    t.advance(media.AUDIO_FIRST_CAMERA_DELAY_MS * 2);
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([]);
+    t.room.emit(CALL_ROOM_EVENTS.SignalConnected);
+    t.advance(media.AUDIO_FIRST_CAMERA_DELAY_MS - 1);
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([]);
+    t.advance(1);
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([true]);
+    t.session.stop();
+  });
+
+  it("retries a camera that cannot start once, then explains; never in an audio call", async () => {
+    const t = setup("video");
+    t.camera.failures = 2;
+    t.room.emit(CALL_ROOM_EVENTS.SignalConnected);
+    t.room.emit(CALL_ROOM_EVENTS.LocalTrackPublished, { source: "microphone" });
     await t.session.tick();
     await t.flush();
     expect(t.camera.calls).toEqual([true]);
+    expect(t.states.some((s) => s.notice)).toBe(false);
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([true]);
+    t.advance(implementation.CALL_CAMERA_RETRY_MS);
+    await t.session.tick();
+    await t.flush();
+    expect(t.camera.calls).toEqual([true, true]);
     expect(t.last().notice).toMatch(/camera could not start/);
+    t.advance(implementation.CALL_CAMERA_RETRY_MS * 2);
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([true, true]);
+    // A camera that starts on the retry needs no notice.
+    const retried = setup("video");
+    retried.camera.failures = 1;
+    retried.room.emit(CALL_ROOM_EVENTS.SignalConnected);
+    retried.room.emit(CALL_ROOM_EVENTS.LocalTrackPublished, { source: "microphone" });
+    await retried.session.tick();
+    await retried.flush();
+    retried.advance(implementation.CALL_CAMERA_RETRY_MS);
+    await retried.session.tick();
+    await retried.flush();
+    expect(retried.camera.calls).toEqual([true, true]);
+    expect(retried.states.some((s) => s.notice)).toBe(false);
     const audio = setup("audio");
     audio.room.emit(CALL_ROOM_EVENTS.LocalTrackPublished, { source: "microphone" });
     await audio.session.tick();
@@ -125,20 +177,34 @@ export function registerCallMediaSessionCases(
     expect(t.last()).toMatchObject({ connected: true, remoteMedia: false, failure: "" });
     await t.session.tick();
     expect(t.sent.map((b) => b.event)).toEqual([]);
-    t.advance(500);
+    // Decode polls back off: 1 s, then 2 s, then every 4 s.
+    t.advance(1000);
     t.stats.audioSamples = 4800;
     await t.session.tick();
     await t.flush();
     expect(t.sent.map((b) => b.event)).toEqual(["first_audio_decoded"]);
     expect(t.last().remoteMedia).toBe(true);
-    t.advance(700);
+    const audioPolls = t.polls.audio;
+    const videoPolls = t.polls.video;
+    t.advance(1000);
     t.stats.framesDecoded = 3;
     t.stats.bytesIn = 1000;
     await t.session.tick();
+    expect(t.polls.video).toBe(videoPolls);
+    t.advance(1000);
+    await t.session.tick();
+    await t.flush();
+    expect(t.sent.map((b) => b.event)).toEqual(["first_audio_decoded", "first_video_decoded"]);
+    // Audio was already decoded: only the video track was polled.
+    expect(t.polls.audio).toBe(audioPolls);
+    expect(t.polls.video).toBe(videoPolls + 1);
+    // Both decoded: the join sample follows with every track's stats.
+    await t.session.tick();
     await t.flush();
     expect(t.sent.map((b) => b.event)).toEqual(["first_audio_decoded", "first_video_decoded", "stats"]);
+    expect(t.polls.audio).toBe(audioPolls + 1);
     const join = t.sent[2].stats;
-    expect(join).toMatchObject({ kind: "join", candidateType: "srflx", protocol: "udp", rttMs: 50, signalingMs: 300, mediaActiveMs: 500, firstAudioMs: 1000, firstVideoMs: 1700 });
+    expect(join).toMatchObject({ kind: "join", candidateType: "srflx", protocol: "udp", rttMs: 50, signalingMs: 300, mediaActiveMs: 500, firstAudioMs: 1500, firstVideoMs: 3500 });
     expect(JSON.stringify(join)).not.toContain("198.51.100");
     // Nothing more until the interval; then an interval sample with bitrate.
     await t.session.tick();
@@ -152,6 +218,63 @@ export function registerCallMediaSessionCases(
     expect(t.sent[3].stats.signalingMs).toBeUndefined();
     t.session.stop();
     expect(t.room.count()).toBe(0);
+  });
+
+  it("backs off decode polling while nothing is decoded", async () => {
+    const t = setup("video");
+    t.room.emit(CALL_ROOM_EVENTS.Connected);
+    for (let i = 0; i <= 10; i++) {
+      await t.session.tick();
+      t.advance(1000);
+    }
+    // Polled at 0, 1, 3 and 7 s instead of every second.
+    expect(t.polls.video).toBe(4);
+    t.session.stop();
+  });
+
+  it("picks up a room that is already connected when it mounts again", async () => {
+    const t = setup("video", {}, (fake) => {
+      fake.room.state = "connected";
+      fake.local.trackPublications.set("m", { kind: "audio", source: "microphone" });
+      Object.assign(fake.remoteAudio, { isSubscribed: true });
+    });
+    expect(t.last()).toMatchObject({ connected: true, remoteMedia: true, reconnecting: false, failure: "" });
+    // The microphone is already up: the camera follows at once.
+    await t.session.tick();
+    expect(t.camera.calls).toEqual([true]);
+    t.advance(60_000);
+    await t.session.tick();
+    await t.flush();
+    expect(t.states.some((s) => s.failure)).toBe(false);
+    const again = setup("video", {}, (fake) => {
+      fake.room.state = "reconnecting";
+      fake.local.trackPublications.set("m", { kind: "audio", source: "microphone" });
+      fake.local.trackPublications.set("c", { kind: "video", source: "camera" });
+    });
+    expect(again.last()).toMatchObject({ connected: true, reconnecting: true, remoteMedia: false });
+    await again.session.tick();
+    // The camera is already published: not asked again.
+    expect(again.camera.calls).toEqual([]);
+  });
+
+  it("mounts a session for a monitor and releases it on cleanup", () => {
+    const fake = fakeRoom();
+    const control: { current?: any } = {};
+    const states: any[] = [];
+    const cleanup = mountCallMedia(fake.room, {
+      kind: "audio",
+      audioOnly: false,
+      rtc: media.parseCallRtc(undefined),
+      onState: (s) => states.push(s),
+      control,
+    });
+    expect(control.current).toBeDefined();
+    expect(fake.room.count()).toBeGreaterThan(0);
+    fake.room.emit(CALL_ROOM_EVENTS.Connected);
+    expect(states.at(-1)?.connected).toBe(true);
+    cleanup();
+    expect(control.current).toBeUndefined();
+    expect(fake.room.count()).toBe(0);
   });
 
   it("sends a join sample after a while even when no remote media is decoded", async () => {

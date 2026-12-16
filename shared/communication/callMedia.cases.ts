@@ -23,6 +23,7 @@ export function registerCallMediaCases(
     summarizeStats,
     connectionQuality,
     hasRelay,
+    callRoomSetup,
   } = implementation;
 
   // T029.01
@@ -52,9 +53,13 @@ export function registerCallMediaCases(
   it("keeps LiveKit's own ICE servers when the grant has none (older server or no TURN)", () => {
     for (const raw of [undefined, null, {}, { iceServers: [], iceTransportPolicy: "relay" }]) {
       const rtc = parseCallRtc(raw);
-      expect(rtc).toEqual({ iceServers: [], iceTransportPolicy: "all" });
+      expect(rtc).toEqual({ iceServers: [], iceTransportPolicy: "all", media: { dynacast: false, codecPreference: false } });
       expect(callConnectOptions(rtc).rtcConfig).toBeUndefined();
     }
+    // Fix round 1: STUN alone must not replace LiveKit's servers (and its relay).
+    const stunOnly = parseCallRtc({ iceServers: [{ urls: ["stun:s.test:3478"] }] });
+    expect(stunOnly.iceServers).toHaveLength(1);
+    expect(callConnectOptions(stunOnly).rtcConfig).toBeUndefined();
     const relayOnly = parseCallRtc({
       iceServers: [{ urls: ["turns:t.test:443"], username: "u", credential: "p" }],
       iceTransportPolicy: "relay",
@@ -63,6 +68,10 @@ export function registerCallMediaCases(
       iceServers: [{ urls: ["turns:t.test:443"], username: "u", credential: "p" }],
       iceTransportPolicy: "relay",
     });
+    const both = parseCallRtc({
+      iceServers: [{ urls: ["stun:s.test"] }, { urls: ["turns:t.test:443"], username: "u", credential: "p" }],
+    });
+    expect(callConnectOptions(both).rtcConfig?.iceServers).toHaveLength(2);
     // A relay policy without a relay would leave no route: ignored.
     expect(parseCallRtc({ iceServers: [{ urls: ["stun:s.test"] }], iceTransportPolicy: "relay" }).iceTransportPolicy).toBe("all");
   });
@@ -87,6 +96,9 @@ export function registerCallMediaCases(
     ["offline", { online: false }, { ok: false, blocking: /offline/ }],
     ["microphone denied", { microphone: "denied" }, { ok: false, blocking: /Microphone access is off.*site settings/ }],
     ["no microphone", { audioInputs: 0 }, { ok: false, blocking: /No microphone/ }],
+    // Browsers may list no microphone until permission is granted.
+    ["no microphone listed before permission", { microphone: "prompt", audioInputs: 0 }, { ok: true, audioOnly: false }],
+    ["no microphone listed, permission unknown", { microphone: "unknown", audioInputs: 0 }, { ok: true, audioOnly: false }],
     ["camera denied in a video call", { camera: "denied" }, { ok: true, audioOnly: true, warning: /audio only/ }],
     ["no camera in a video call", { videoInputs: 0 }, { ok: true, audioOnly: true, warning: /No camera/ }],
     ["camera denied in an audio call", { kind: "audio", camera: "denied", videoInputs: 0 }, { ok: true, audioOnly: false, warning: "" }],
@@ -113,21 +125,41 @@ export function registerCallMediaCases(
     expect(selectVideoCodec("web", ["video/H264", "video/AV1"])).toBe("h264");
   });
 
-  it("enables adaptive stream, dynacast, simulcast for video and audio priority", () => {
+  it("enables adaptive stream and audio priority; keeps LiveKit's simulcast and codec defaults", () => {
     const web = callRoomOptions("video", "web");
     expect(web.adaptiveStream).toBe(true);
-    expect(web.dynacast).toBe(true);
-    expect(web.publishDefaults.simulcast).toBe(true);
     expect(web.publishDefaults.red).toBe(true);
     expect(web.publishDefaults.dtx).toBe(true);
     expect(web.publishDefaults.audioPreset.priority).toBe("high");
     expect(web.publishDefaults.videoEncoding.priority).toBe("low");
     expect(web.videoCaptureDefaults.resolution.height).toBe(720);
-    expect(callRoomOptions("audio", "web").publishDefaults.simulcast).toBe(false);
+    // LiveKit's own defaults (simulcast on, VP8, backup codec) are not overridden.
+    for (const key of ["simulcast", "videoCodec", "backupCodec"]) expect(key in web.publishDefaults).toBe(false);
     const phone = callRoomOptions("video", "android");
     expect(phone.videoCaptureDefaults.resolution.height).toBe(540);
     expect(phone.publishDefaults.videoEncoding.maxBitrate).toBeLessThan(web.publishDefaults.videoEncoding.maxBitrate);
-    expect(callRoomOptions("video", "ios").publishDefaults.videoCodec).toBe("h264");
+  });
+
+  it("keeps dynacast and the codec preference off unless the server turns them on (L029-COMPAT)", () => {
+    for (const platform of ["web", "android", "ios"] as const) {
+      const off = callRoomOptions("video", platform);
+      expect(off.dynacast).toBe(false);
+      expect("videoCodec" in off.publishDefaults).toBe(false);
+    }
+    const on = { dynacast: true, codecPreference: true };
+    expect(callRoomOptions("video", "web", undefined, on).dynacast).toBe(true);
+    expect(callRoomOptions("video", "ios", undefined, on).publishDefaults.videoCodec).toBe("h264");
+    expect(callRoomOptions("video", "android", ["video/H264", "video/VP8"], on).publishDefaults.videoCodec).toBe("vp8");
+    expect(callRoomOptions("video", "ios", undefined, { dynacast: true, codecPreference: false }).publishDefaults).not.toHaveProperty("videoCodec");
+    // The grant carries the flags; anything but true is off.
+    expect(parseCallRtc({ media: { dynacast: true, codecPreference: "true" } }).media).toEqual({ dynacast: true, codecPreference: false });
+    const setup = callRoomSetup("video", { iceServers: [], media: { dynacast: true, codecPreference: true } }, "ios");
+    expect(setup.options.dynacast).toBe(true);
+    expect(setup.options.publishDefaults.videoCodec).toBe("h264");
+    expect(setup.connectOptions.rtcConfig).toBeUndefined();
+    const older = callRoomSetup("video", undefined, "ios");
+    expect(older.options.dynacast).toBe(false);
+    expect(older.options.publishDefaults).not.toHaveProperty("videoCodec");
   });
 
   it("publishes the camera only after the microphone (audio first)", () => {

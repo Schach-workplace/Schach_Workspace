@@ -31,7 +31,9 @@ const devices = [{ kind: 'audioinput' }, { kind: 'videoinput' }, { kind: 'audioo
 it('reads permission state, device presence and the online flag', async () => {
   expect(await webPrejoin('video', scope({ devices, permissions: { microphone: 'granted', camera: 'granted' } }))).toMatchObject({ ok: true, audioOnly: false });
   expect((await webPrejoin('audio', scope({ devices, permissions: { microphone: 'denied' } }))).blocking).toMatch(/Microphone access is off/);
-  expect((await webPrejoin('audio', scope({ devices: [{ kind: 'videoinput' }] }))).blocking).toMatch(/No microphone/);
+  expect((await webPrejoin('audio', scope({ devices: [{ kind: 'videoinput' }], permissions: { microphone: 'granted' } }))).blocking).toMatch(/No microphone/);
+  // Before permission a browser may list no microphone: the join goes on and asks.
+  expect(await webPrejoin('audio', scope({ devices: [{ kind: 'videoinput' }], permissions: { microphone: 'prompt' } }))).toMatchObject({ ok: true });
   expect((await webPrejoin('audio', scope({ devices, online: false }))).blocking).toMatch(/offline/);
   expect((await webPrejoin('audio', scope({ devices, secure: false }))).blocking).toMatch(/secure HTTPS/);
   expect(await webPrejoin('video', scope({ devices, permissions: { microphone: 'granted', camera: 'denied' } }))).toMatchObject({ ok: true, audioOnly: true });

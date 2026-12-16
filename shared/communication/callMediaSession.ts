@@ -47,6 +47,8 @@ type StatsTrack = { getRTCStatsReport?: () => Promise<unknown> };
 export interface MediaPublicationLike {
   kind?: string;
   source?: string;
+  /** Remote publications: whether this device receives the track. */
+  isSubscribed?: boolean;
   track?: StatsTrack | null;
   setEnabled?: (enabled: boolean) => void;
   setVideoQuality?: (quality: number) => void;
@@ -55,6 +57,8 @@ interface ParticipantLike {
   trackPublications?: Map<string, MediaPublicationLike>;
 }
 export interface MediaRoomLike {
+  /** livekit-client ConnectionState ("connected", "reconnecting", ...). */
+  state?: string;
   on(event: string, listener: (...args: any[]) => void): unknown;
   off(event: string, listener: (...args: any[]) => void): unknown;
   localParticipant?: ParticipantLike & { setCameraEnabled?: (enabled: boolean) => Promise<unknown> };
@@ -97,6 +101,10 @@ export interface CallMediaSession {
 const TICK_MS = 1_000;
 const DECODE_WATCH_MS = 120_000;
 const JOIN_SAMPLE_AFTER_MS = 20_000;
+/** A camera that could not start is tried once more after this wait. */
+export const CALL_CAMERA_RETRY_MS = 2_000;
+/** Decode polls back off from CALL_DECODE_POLL_MS, doubling up to this. */
+export const CALL_DECODE_POLL_MAX_MS = 4_000;
 
 function each<T>(map: Map<string, T> | undefined): T[] {
   return map ? [...map.values()] : [];
@@ -118,8 +126,14 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
   let failing = false;
   let micPublished = false;
   let cameraRequested = false;
+  let cameraAttempts = 0;
+  let cameraRetryAt = 0;
   let cameraNotice = "";
+  // The audio-first fallback wait starts at the signal connection.
+  let signalAt: number | undefined;
   let connectedAt = 0;
+  let decodePollAt = 0;
+  let decodeDelay = CALL_DECODE_POLL_MS;
   let quality: CallConnectionQuality = "unknown";
   let cap: RemoteVideoCap = "high";
   let capApplied = false;
@@ -144,15 +158,23 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     publication.setVideoQuality?.(CALL_VIDEO_QUALITY[cap]);
   };
 
+  const signaled = () => {
+    signalAt ??= now();
+    timer.mark("signaling");
+  };
+  const markConnected = () => {
+    state.connected = true;
+    connectedAt = decodePollAt = now();
+    signaled();
+  };
+
   const listeners: [string, (...args: any[]) => void][] = [
-    [CALL_ROOM_EVENTS.SignalConnected, () => timer.mark("signaling")],
+    [CALL_ROOM_EVENTS.SignalConnected, signaled],
     [
       CALL_ROOM_EVENTS.Connected,
       () => {
         if (state.failure) return;
-        state.connected = true;
-        connectedAt = now();
-        timer.mark("signaling");
+        markConnected();
         emit();
       },
     ],
@@ -204,6 +226,20 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
   ];
   for (const [event, listener] of listeners) room.on(event, listener);
 
+  // Mounted again on a room that is already up (React remount, hot
+  // reload): take over its state instead of waiting for events that
+  // already happened and then reporting a false connectivity failure.
+  if (room.state === "connected" || room.state === "reconnecting") {
+    markConnected();
+    state.reconnecting = room.state === "reconnecting";
+    const local = each(room.localParticipant?.trackPublications);
+    micPublished = local.some((p) => p.source === "microphone");
+    cameraRequested = local.some((p) => p.source === "camera");
+    if (micPublished) timer.mark("mediaActive");
+    state.remoteMedia = remotePublications().some((p) => p.isSubscribed === true);
+    emit();
+  }
+
   async function fail(connectError: boolean) {
     if (failing || state.connected || stopped) return;
     failing = true;
@@ -222,11 +258,14 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     emit();
   }
 
-  async function collect() {
-    const tracks: StatsTrack[] = [
-      ...remotePublications().map((p) => p.track),
-      ...each(room.localParticipant?.trackPublications).map((p) => p.track),
-    ].filter((t): t is StatsTrack => !!t && typeof t.getRTCStatsReport === "function");
+  /** getStats over every track, or (decode watch) only remote tracks of the given kinds. */
+  async function collect(kinds?: string[]) {
+    const publications = kinds
+      ? remotePublications().filter((p) => kinds.includes(p.kind ?? ""))
+      : [...remotePublications(), ...each(room.localParticipant?.trackPublications)];
+    const tracks: StatsTrack[] = publications
+      .map((p) => p.track)
+      .filter((t): t is StatsTrack => !!t && typeof t.getRTCStatsReport === "function");
     const reports = await Promise.all(tracks.map((t) => t.getRTCStatsReport!().catch(() => undefined)));
     return summarizeStats(reports, counters, now());
   }
@@ -239,13 +278,21 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
         kind: options.kind,
         audioOnly: options.audioOnly,
         microphonePublished: micPublished,
-        elapsedMs: elapsed,
-        alreadyRequested: cameraRequested,
+        elapsedMs: signalAt === undefined ? 0 : now() - signalAt,
+        alreadyRequested: cameraRequested || now() < cameraRetryAt,
       }) &&
       room.localParticipant?.setCameraEnabled
     ) {
       cameraRequested = true;
+      cameraAttempts++;
       room.localParticipant.setCameraEnabled(true).catch(() => {
+        if (stopped) return;
+        if (cameraAttempts < 2) {
+          // Often a camera still held by another app or tab: try once more.
+          cameraRequested = false;
+          cameraRetryAt = now() + CALL_CAMERA_RETRY_MS;
+          return;
+        }
         cameraNotice = "Your camera could not start, so you are in the call with audio only.";
         emit();
       });
@@ -259,10 +306,20 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
     const sinceConnected = now() - connectedAt;
     const joinDue = !joinSent && (!watching || sinceConnected >= JOIN_SAMPLE_AFTER_MS);
     const intervalDue = joinSent && now() - lastSample >= CALL_STATS_INTERVAL_MS;
-    if (!watching && !joinDue && !intervalDue) return;
+    const decodeDue = watching && now() >= decodePollAt;
+    if (!decodeDue && !joinDue && !intervalDue) return;
+    // A decode-only poll reads just the remote tracks not decoded yet, and
+    // backs off; a stats sample reads every track.
+    const full = joinDue || intervalDue;
+    if (decodeDue) {
+      decodePollAt = now() + decodeDelay;
+      decodeDelay = Math.min(decodeDelay * 2, CALL_DECODE_POLL_MAX_MS);
+    }
     sampling = true;
     try {
-      const summary = await collect();
+      const summary = await collect(
+        full ? undefined : [...(audioDecoded ? [] : ["audio"]), ...(videoDecoded || options.kind !== "video" ? [] : ["video"])],
+      );
       if (stopped) return;
       if (summary.audioDecoded && !audioDecoded) {
         audioDecoded = true;
@@ -278,8 +335,7 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
         state.remoteMedia = true;
         emit();
       }
-      const stillWatching = (!audioDecoded || (options.kind === "video" && !videoDecoded)) && elapsed < DECODE_WATCH_MS;
-      const sendJoin = !joinSent && (sinceConnected >= JOIN_SAMPLE_AFTER_MS || !stillWatching);
+      const sendJoin = full && !joinSent;
       if (sendJoin || intervalDue) {
         joinSent = true;
         lastSample = now();
@@ -292,8 +348,6 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
             ...(sendJoin ? timer.durations() : {}),
           },
         });
-      } else if (!counters) {
-        counters = summary.counters;
       }
     } finally {
       sampling = false;
@@ -311,5 +365,28 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
       for (const [event, listener] of listeners) room.off(event, listener);
     },
     tick,
+  };
+}
+
+/** What a client's media monitor component passes through (web and native). */
+export type CallMediaMonitorProps = Pick<CallMediaOptions, "kind" | "audioOnly" | "rtc" | "reporter" | "onState"> & {
+  control: { current?: CallMediaSession };
+};
+
+/**
+ * Starts the media session for a room and points `control` at it (for
+ * LiveKitRoom's onError); returns the effect cleanup. The web and native
+ * monitors are this plus their room hook and peer connection factory.
+ */
+export function mountCallMedia(
+  room: unknown,
+  { control, ...options }: CallMediaMonitorProps,
+  createPeerConnection?: CallMediaOptions["createPeerConnection"],
+): () => void {
+  const session = startCallMedia(room as MediaRoomLike, { ...options, createPeerConnection });
+  control.current = session;
+  return () => {
+    session.stop();
+    if (control.current === session) control.current = undefined;
   };
 }

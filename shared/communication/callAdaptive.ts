@@ -1,6 +1,8 @@
 // Adaptive subscriptions, codecs and audio-first (Connect 2.0 T029.03).
 // Pure: the clients pass plain values in and apply the result.
 
+import { CALL_MEDIA_FLAGS_OFF, callConnectOptions, parseCallRtc, type CallMediaFlags } from "./callRtc";
+
 export type CallPlatform = "web" | "android" | "ios";
 export type CallVideoCodec = "vp8" | "h264";
 
@@ -21,25 +23,29 @@ export const CALL_AUDIO_PRESET = { maxBitrate: 32_000, priority: "high" as const
 
 /**
  * LiveKit room options. Adaptive stream sizes each subscription to its
- * on-screen element and pauses hidden ones; dynacast stops publishing
- * simulcast layers nobody subscribes to; simulcast lets the SFU drop a
- * receiver on a weak link to a lower layer without affecting others; RED
- * and DTX protect and save audio.
+ * on-screen element and pauses hidden ones; LiveKit's default simulcast
+ * lets the SFU drop a receiver on a weak link to a lower layer without
+ * affecting others; RED and DTX protect and save audio. Dynacast and the
+ * codec preference are gated (CallMediaFlags, off by default): until the
+ * mixed-client compatibility lab test passes, LiveKit's defaults apply
+ * (no dynacast, VP8 with its backup codec rule).
  */
-export function callRoomOptions(kind: string, platform: CallPlatform, supportedCodecs?: readonly string[]) {
+export function callRoomOptions(
+  kind: string,
+  platform: CallPlatform,
+  supportedCodecs?: readonly string[],
+  flags: CallMediaFlags = CALL_MEDIA_FLAGS_OFF,
+) {
   const native = platform !== "web";
-  const video = kind === "video";
   return {
     adaptiveStream: true,
-    dynacast: true,
+    dynacast: flags.dynacast,
     audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     videoCaptureDefaults: {
       resolution: native ? { width: 960, height: 540, frameRate: 24 } : { width: 1280, height: 720, frameRate: 30 },
     },
     publishDefaults: {
-      simulcast: video,
-      videoCodec: selectVideoCodec(platform, supportedCodecs),
-      backupCodec: false,
+      ...(flags.codecPreference ? { videoCodec: selectVideoCodec(platform, supportedCodecs) } : {}),
       red: true,
       dtx: true,
       audioPreset: CALL_AUDIO_PRESET,
@@ -50,7 +56,20 @@ export function callRoomOptions(kind: string, platform: CallPlatform, supportedC
   };
 }
 
-/** How long a video call waits for the microphone before publishing the camera anyway. */
+/**
+ * Room options, connect options and the parsed grant for one connection
+ * (web and native): stable values the clients memoise per connection.
+ */
+export function callRoomSetup(kind: string, rawRtc: unknown, platform: CallPlatform, supportedCodecs?: readonly string[]) {
+  const rtc = parseCallRtc(rawRtc);
+  return { rtc, options: callRoomOptions(kind, platform, supportedCodecs, rtc.media), connectOptions: callConnectOptions(rtc) };
+}
+
+/**
+ * How long a video call waits for the microphone before publishing the
+ * camera anyway, counted from the signal connection (a slow join does not
+ * use it up).
+ */
 export const AUDIO_FIRST_CAMERA_DELAY_MS = 4_000;
 
 /**
@@ -62,6 +81,7 @@ export function shouldPublishCamera(state: {
   kind: string;
   audioOnly: boolean;
   microphonePublished: boolean;
+  /** Since the signal connection (0 before it). */
   elapsedMs: number;
   alreadyRequested: boolean;
 }) {
