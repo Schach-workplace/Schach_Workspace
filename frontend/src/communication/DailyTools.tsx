@@ -20,6 +20,7 @@ import {
   resolveByName,
   searchRestartRequired,
   searchSnippet,
+  searchTerms,
   type MessageSearchHit,
   type MessageSearchPage,
   type SearchPerson,
@@ -154,7 +155,7 @@ export default function DailyTools({
         ...(cursor ? old : {}),
         ...Object.fromEntries(page.rooms.map((r) => [r.id, r])),
       }));
-      setTerms(page.terms);
+      setTerms(searchTerms(parsed.text));
       setNext(page.nextCursor ?? '');
       setMode('search');
       if (!cursor && !background) setRecent(rememberSearch(recentKey, text));

@@ -5,6 +5,20 @@ import { FlatList, RefreshControl, type ViewStyle } from "react-native";
 import { Text, TextInput, Box, Pressable } from "./GluestackUI";
 import { router, useFocusEffect } from "expo-router";
 import { client } from "./client";
+import { searchDirectoryPage, searchMessagesPage, type SearchTransport } from "./searchClient";
+import {
+  highlightSegments,
+  mergeSearchPage,
+  parseSearchQuery,
+  recentSearches,
+  recentSearchKey,
+  rememberSearch,
+  searchSnippet,
+  searchTerms,
+  type MessageSearchHit,
+  type SearchPerson,
+  type SearchRoom,
+} from "../../shared/communication/search";
 import { acquireRealtime } from "./realtime";
 import { syncChanges } from "../../shared/communication/receipts";
 import type { RealtimeSync } from "../../shared/communication/realtime";
@@ -833,70 +847,221 @@ export function SearchSheet({
   conversation?: string;
 }) {
   const w = useWorkspace();
+  const people = w.work?.people ?? [];
   const [q, setQ] = useState("");
-  const [path, setPath] = useState("");
-  const [rows, setRows] = useState<
-    { id: string; body: string; conversationId: string }[]
-  >([]);
+  const [mode, setMode] = useState<SearchMode>("messages");
+  // What the results below show: a search kind, saved items or pins.
+  const [view, setView] = useState<"" | SearchMode | "saved" | "pins">("");
+  const [asked, setAsked] = useState("");
+  const [onlyHere, setOnlyHere] = useState(false);
+  const [rows, setRows] = useState<ListedMessage[]>([]);
+  const [hits, setHits] = useState<MessageSearchHit[]>([]);
+  const [rooms, setRooms] = useState<SearchRoom[]>([]);
+  const [found, setFound] = useState<SearchPerson[]>([]);
+  const [next, setNext] = useState("");
+  const [terms, setTerms] = useState<string[]>([]);
+  const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [searching, setSearching] = useState(false);
   const sequence = useRef(0);
-  async function find(value: string, background = false) {
+  const pages = useRef(0);
+  const retry = useRef<() => void>(() => {});
+  // Recent searches live in memory per server, company and user, and are
+  // dropped by every scope reset ("recent_searches").
+  const recentKey = recentSearchKey({
+    serverOrigin: client.endpoint,
+    companyId: w.company,
+    userId: w.session?.user.id ?? "",
+  });
+  const [recent, setRecent] = useState(() => recentSearches(recentKey));
+  const transport: SearchTransport = {
+    search: <T,>(path: string) => client.requestSearch<T>(path),
+    request: <T,>(path: string) => client.request<T>(path),
+  };
+  async function guarded(
+    background: boolean,
+    work: (current: () => boolean) => Promise<void>,
+  ) {
     const request = ++sequence.current;
     const generation = client.generation;
     const current = () =>
       request === sequence.current && generation === client.generation;
     if (!background) {
-      setPath(value);
-      setRows([]);
       setError("");
+      setNote("");
       setSearching(true);
     }
     try {
-      const v = await client.request<{ messages: typeof rows }>(value);
-      if (!current()) return;
-      setRows(v.messages);
-      setError("");
+      await work(current);
+      if (current()) setError("");
     } catch (e) {
       if (!current()) return;
+      // Never keep results that may no longer be visible.
       setRows([]);
+      setHits([]);
+      setRooms([]);
+      setFound([]);
+      setNext("");
       setError((e as Error).message);
     } finally {
       if (request === sequence.current) setSearching(false);
     }
   }
+  function openList(kind: "saved" | "pins", background = false) {
+    const path =
+      kind === "saved"
+        ? `/companies/${w.company}/communication/saved`
+        : `/companies/${w.company}/conversations/${conversation}/pins`;
+    retry.current = () => openList(kind);
+    if (!background) {
+      setView(kind);
+      setRows([]);
+    }
+    void guarded(background, async (current) => {
+      const v = await client.request<{ messages: ListedMessage[] }>(path);
+      if (current()) setRows(v.messages);
+    });
+  }
+  function searchFor(kind: SearchMode, text: string, cursor = "", background = false) {
+    const value = text.trim();
+    if (!value) return;
+    // A failure clears the list, so a retry starts from the first page.
+    retry.current = () => searchFor(kind, value);
+    if (!cursor && !background) {
+      setView(kind);
+      setAsked(value);
+      setHits([]);
+      setRooms([]);
+      setFound([]);
+      setNext("");
+      setRecent(rememberSearch(recentKey, value));
+    }
+    void guarded(background, async (current) => {
+      if (kind === "messages") {
+        const page = await searchMessagesPage(
+          transport,
+          w.company,
+          value,
+          people,
+          cursor,
+          onlyHere && conversation ? { roomId: conversation } : {},
+        );
+        if (!current()) return;
+        const more = !!cursor && !page.restarted;
+        pages.current = more ? pages.current + 1 : 1;
+        setTerms(searchTerms(parseSearchQuery(value).text));
+        setHits((old) => (more ? mergeSearchPage(old, page.results) : page.results));
+        setNext(page.nextCursor ?? "");
+        setNote(
+          page.restarted
+            ? "Results changed while you were reading, so the search started again."
+            : page.legacy
+              ? "This server shows the first 100 matches."
+              : "",
+        );
+        return;
+      }
+      const page = await searchDirectoryPage(transport, w.company, kind, value, cursor);
+      if (!current()) return;
+      const more = !!cursor && !page.restarted;
+      setTerms(searchTerms(value));
+      if (kind === "rooms")
+        setRooms((old) => (more ? mergeSearchPage(old, page.items as SearchRoom[]) : (page.items as SearchRoom[])));
+      else
+        setFound((old) => (more ? mergeSearchPage(old, page.items as SearchPerson[]) : (page.items as SearchPerson[])));
+      setNext(page.nextCursor ?? "");
+      if (page.restarted) setNote("Results changed while you were reading, so the search started again.");
+    });
+  }
+  // Refresh what is on screen every 15 s so an edit, removal or lost access
+  // does not leave a stale result: saved items, pins and a single page of
+  // message results (later pages are kept until the next search).
   const recheck = useEffectEvent(() => {
-    if (path && !searching) void find(path, true);
+    if (searching) return;
+    if (view === "saved" || view === "pins") openList(view, true);
+    else if (view === "messages" && pages.current <= 1) searchFor("messages", asked, "", true);
   });
   useEffect(() => {
-    if (!path) return;
+    if (!view || view === "rooms" || view === "people") return;
     const timer = setInterval(() => recheck(), 15000);
     return () => clearInterval(timer);
-  }, [path]);
-  function searchMessages() {
-    const query = q.trim();
-    if (!query || searching) return;
-    void find(
-      `/companies/${w.company}/communication/search?q=${encodeURIComponent(query)}`,
-    );
+  }, [view]);
+  function submit(text = q) {
+    if (!text.trim() || searching) return;
+    searchFor(mode, text);
   }
-  const resultHeading = path.endsWith("/saved")
-    ? "Saved messages"
-    : path.endsWith("/pins") ? "Pinned messages" : "Search results";
+  const count =
+    view === "messages" ? hits.length
+      : view === "rooms" ? rooms.length
+      : view === "people" ? found.length
+      : rows.length;
+  const noun =
+    view === "rooms" ? (count === 1 ? "room" : "rooms")
+      : view === "people" ? (count === 1 ? "person" : "people")
+      : count === 1 ? "message" : "messages";
+  const resultHeading =
+    view === "saved" ? "Saved messages"
+      : view === "pins" ? "Pinned messages"
+      : view === "rooms" ? "Rooms"
+      : view === "people" ? "People"
+      : "Search results";
+  const roomName = (id: string) => {
+    const source = w.conversations.find((c) => c.id === id);
+    return source ? conversationName(source, people) : "Conversation";
+  };
+  const rowStyle = ({ pressed }: { pressed: boolean }) => [
+    ui.conversation,
+    connectStyle.conversation,
+    pressed && connectStyle.pressed,
+  ];
+  const marked = (text: string, words: readonly string[]) =>
+    highlightSegments(text, words).map((s, i) =>
+      s.match ? (
+        <Text key={i} style={searchMark}>
+          {s.text}
+        </Text>
+      ) : (
+        s.text
+      ),
+    );
   return (
     <Sheet title="Find messages" onClose={onClose}>
+      <Box style={ui.row} accessibilityRole="tablist">
+        {(["messages", "rooms", "people"] as const).map((kind) => (
+          <Action
+            key={kind}
+            title={kind === "messages" ? "Messages" : kind === "rooms" ? "Rooms" : "People"}
+            primary={mode === kind}
+            disabled={searching}
+            onPress={() => setMode(kind)}
+          />
+        ))}
+      </Box>
       <Box style={connectStyle.field}>
-        <Text style={connectStyle.sectionTitle}>Search company messages</Text>
+        <Text style={connectStyle.sectionTitle}>
+          {mode === "messages" ? "Search company messages" : mode === "rooms" ? "Find rooms" : "Find people"}
+        </Text>
         <TextInput
           placeholderTextColor={colors.secondary}
           style={[ui.input, connectStyle.search]}
-          placeholder="Enter a word or phrase"
-          accessibilityLabel="Search authorized messages"
+          placeholder={
+            mode === "messages"
+              ? "Words, from:@name, in:#room, has:file, on:2026-01-31"
+              : "Enter a name"
+          }
+          accessibilityLabel={
+            mode === "messages" ? "Search authorized messages" : mode === "rooms" ? "Search rooms" : "Search people"
+          }
+          accessibilityHint={
+            mode === "messages"
+              ? "Filters: from:@name, in:#room, has:file, on:, after: or before: a date as YYYY-MM-DD."
+              : undefined
+          }
           returnKeyType="search"
           maxLength={200}
           value={q}
           onChangeText={setQ}
-          onSubmitEditing={searchMessages}
+          onSubmitEditing={() => submit()}
         />
       </Box>
       <Box style={ui.row}>
@@ -904,73 +1069,176 @@ export function SearchSheet({
           title="Search"
           primary
           disabled={!q.trim() || searching}
-          onPress={searchMessages}
+          onPress={() => submit()}
         />
+        {mode === "messages" && !!conversation && (
+          <Action
+            title={onlyHere ? "This conversation only ✓" : "This conversation only"}
+            disabled={searching}
+            onPress={() => setOnlyHere((v) => !v)}
+          />
+        )}
         <Action
           title="Saved & reminders"
           disabled={searching}
-          onPress={() =>
-            void find(`/companies/${w.company}/communication/saved`)
-          }
+          onPress={() => openList("saved")}
         />
         {!!conversation && (
           <Action
             title="Pins"
             disabled={searching}
-            onPress={() =>
-              void find(
-                `/companies/${w.company}/conversations/${conversation}/pins`,
-              )
-            }
+            onPress={() => openList("pins")}
           />
         )}
       </Box>
-      {!!path && !searching && !error && (
+      {!view && recent.length > 0 && (
+        <Box style={connectStyle.field}>
+          <Text accessibilityRole="header" style={connectStyle.sectionTitle}>
+            Recent searches
+          </Text>
+          <Box style={ui.row}>
+            {recent.map((text) => (
+              <Action
+                key={text}
+                title={text}
+                onPress={() => {
+                  setQ(text);
+                  submit(text);
+                }}
+              />
+            ))}
+          </Box>
+        </Box>
+      )}
+      {!!view && !searching && !error && (
         <Box style={connectStyle.field}>
           <Text
             accessibilityRole="header"
-            accessibilityLabel={`${resultHeading}: ${rows.length} ${rows.length === 1 ? "message" : "messages"}`}
+            accessibilityLabel={`${resultHeading}: ${count}${next ? " or more" : ""} ${noun}`}
             style={connectStyle.sectionTitle}
           >
-            {resultHeading} · {rows.length}
+            {resultHeading} · {count}
+            {next ? "+" : ""}
           </Text>
           <Text style={ui.subtitle}>
-            {path.endsWith("/saved") ? "Only you can see your saves and reminders."
-              : path.endsWith("/pins") ? "People with access to this conversation can see its pins."
+            {view === "saved" ? "Only you can see your saves and reminders."
+              : view === "pins" ? "People with access to this conversation can see its pins."
+              : view === "rooms" ? "Public channels and rooms you belong to."
+              : view === "people" ? "Active people in this company."
               : "Results are limited to messages you can access in this company."}
           </Text>
+          {!!note && (
+            <Text style={ui.subtitle} accessibilityLiveRegion="polite">
+              {note}
+            </Text>
+          )}
         </Box>
       )}
-      {rows.map((m) => {
-        const source = w.conversations.find((c) => c.id === m.conversationId);
-        return (
+      {(view === "saved" || view === "pins") &&
+        rows.map((m) => (
           <Pressable
             key={m.id}
-            style={({ pressed }) => [
-              ui.conversation,
-              connectStyle.conversation,
-              pressed && connectStyle.pressed,
-            ]}
+            style={rowStyle}
             onPress={() => onOpen(m.conversationId, m.id)}
             accessibilityRole="button"
             accessibilityHint="Opens the original message."
           >
             <Box style={connectStyle.conversationText}>
-              <Text style={connectStyle.sectionTitle}>
-                {source ? conversationName(source, w.work?.people ?? []) : "Conversation"}
-              </Text>
+              <Text style={connectStyle.sectionTitle}>{roomName(m.conversationId)}</Text>
               <Text style={ui.body} numberOfLines={3}>{m.body || "Attachment"}</Text>
             </Box>
           </Pressable>
-        );
-      })}
+        ))}
+      {view === "messages" &&
+        hits.map((m) => {
+          // Plain-text snippet (never markup) with matching words marked.
+          const snippet = searchSnippet(m.body, m.format, terms);
+          const plain = snippet.segments.map((s) => s.text).join("");
+          const sender = people.find((p) => p.id === m.senderId)?.name;
+          const where = roomName(m.conversationId);
+          return (
+            <Pressable
+              key={m.id}
+              style={rowStyle}
+              onPress={() => onOpen(m.conversationId, m.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`${where}${sender ? `, from ${sender}` : ""}: ${plain || "Attachment"}`}
+              accessibilityHint="Opens the original message."
+            >
+              <Box style={connectStyle.conversationText}>
+                <Text style={connectStyle.sectionTitle}>{where}</Text>
+                {!!sender && <Text style={ui.subtitle}>{sender}</Text>}
+                <Text style={ui.body} numberOfLines={3}>
+                  {snippet.clippedStart ? "… " : ""}
+                  {plain ? snippet.segments.map((s, i) => (s.match ? <Text key={i} style={searchMark}>{s.text}</Text> : s.text)) : "Attachment"}
+                  {snippet.clippedEnd ? " …" : ""}
+                </Text>
+              </Box>
+            </Pressable>
+          );
+        })}
+      {view === "rooms" &&
+        rooms.map((r) => (
+          <Pressable
+            key={r.id}
+            style={rowStyle}
+            onPress={() => onOpen(r.id)}
+            accessibilityRole="button"
+            accessibilityLabel={`${r.title}, ${r.joined ? "joined" : "not joined"}${r.archived ? ", archived" : ""}`}
+            accessibilityHint="Opens the room."
+          >
+            <Box style={connectStyle.conversationText}>
+              <Text style={connectStyle.sectionTitle}>{marked(r.title, terms)}</Text>
+              <Text style={ui.subtitle}>
+                {[
+                  r.public ? "Public channel" : r.kind === "channel" ? "Private channel" : "Conversation",
+                  r.joined ? "Joined" : "Not joined",
+                  r.archived ? "Archived" : "",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </Text>
+              {!!r.topic && <Text style={ui.body} numberOfLines={2}>{r.topic}</Text>}
+            </Box>
+          </Pressable>
+        ))}
+      {view === "people" &&
+        found.map((p) => (
+          <Pressable
+            key={p.id}
+            style={rowStyle}
+            onPress={() => {
+              const text = `from:"${p.name}"`;
+              setMode("messages");
+              setQ(text);
+              searchFor("messages", text);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={`${p.name}${p.title ? `, ${p.title}` : ""}`}
+            accessibilityHint="Finds their messages."
+          >
+            <PersonAvatar name={p.name} />
+            <Box style={connectStyle.conversationText}>
+              <Text style={ui.name}>{marked(p.name, terms)}</Text>
+              <Text style={ui.subtitle}>{p.title ? `${p.title} · ` : ""}Find their messages</Text>
+            </Box>
+          </Pressable>
+        ))}
+      {!!next && !searching && !error && (
+        <Action
+          title="Load more results"
+          onPress={() => searchFor(view as SearchMode, asked, next)}
+        />
+      )}
       {searching && (
         <Text style={ui.subtitle} accessibilityLiveRegion="polite">
-          Checking messages…
+          {view === "rooms" ? "Checking rooms…" : view === "people" ? "Checking people…" : "Checking messages…"}
         </Text>
       )}
-      {!!(path && !rows.length && !error && !searching) && (
-        <Text style={ui.subtitle}>No accessible messages.</Text>
+      {!!(view && !count && !error && !searching) && (
+        <Text style={ui.subtitle}>
+          {view === "rooms" ? "No rooms found." : view === "people" ? "No people found." : "No accessible messages."}
+        </Text>
       )}
       {!!error && (
         <Box style={copyStyle.stack}>
@@ -981,9 +1249,12 @@ export function SearchSheet({
           >
             {error}
           </Text>
-          <Action title="Retry message search" onPress={() => void find(path)} />
+          <Action title="Retry message search" onPress={() => retry.current()} />
         </Box>
       )}
     </Sheet>
   );
 }
+type SearchMode = "messages" | "rooms" | "people";
+type ListedMessage = { id: string; body: string; conversationId: string };
+const searchMark = { fontWeight: "700" as const, backgroundColor: colors.accentSoft, color: colors.text };

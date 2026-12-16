@@ -252,10 +252,13 @@ export interface SearchPerson {
   title?: string;
 }
 
+/**
+ * One page of message results. The server does not echo the query: clients
+ * highlight with searchTerms of the text they sent.
+ */
 export interface MessageSearchPage {
   results: MessageSearchHit[];
   rooms: SearchRoom[];
-  terms: string[];
   nextCursor?: string;
 }
 
