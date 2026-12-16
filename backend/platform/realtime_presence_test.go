@@ -1370,7 +1370,9 @@ func TestPresenceRemoteStateIsUnknownAfterTheConsumerRestarts(t *testing.T) {
 		// peer request after the restart makes the person known again.
 		o.PresenceRefresh = time.Minute
 		o.PresenceDeviceTTL = time.Second
-		o.PresenceWarmup = time.Second
+		// The first consumer's warm-up ends while A's device is still held,
+		// so B stops with that device cached as online.
+		o.PresenceWarmup = 500 * time.Millisecond
 	}
 	f := realtimeFixture(t, options)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
