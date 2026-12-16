@@ -116,3 +116,45 @@ it.each(["task", "source"])(
     }
   },
 );
+
+it("lists room tabs with one uniform unavailable label, pins linked work and removes own tabs", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let tabs: any[] = [
+    { id: "own", position: 0, state: "available", kind: "task", targetId: "pinned", canRemove: true, task: { id: "pinned", title: "Pinned plan", status: "todo" } },
+    { id: "hidden", position: 1, state: "unavailable", canRemove: false, kind: "task", targetId: "secret-task", task: { id: "secret-task", title: "Secret title" } },
+  ];
+  env.request.mockImplementation(async (path: string, method?: string, body?: any) => {
+    if (path === "/companies/c/conversations/a/tabs" && method === "POST") {
+      tabs = [...tabs, { id: "new", position: 2, state: "available", kind: "task", targetId: body.targetId, canRemove: true, task: { id: body.targetId, title: "Linked", status: "todo" } }];
+      return { tab: tabs[2] };
+    }
+    if (path.endsWith("/tabs/own") && method === "DELETE") {
+      tabs = tabs.filter((t) => t.id !== "own");
+      return { ok: true };
+    }
+    if (path.endsWith("/tabs")) return { tabs };
+    if (path.endsWith("/sources")) return { sources: [{ messageId: "s", revision: 1, currentRevision: 1, outOfDate: false }] };
+    return { tasks: [{ id: "t", title: "Linked", status: "todo", dueDate: "" }] };
+  });
+  const c = document.createElement("div");
+  const root = createRoot(c);
+  const click = async (title: string) =>
+    act(async () => [...c.querySelectorAll("button")].find((b) => b.textContent === title)!.click());
+  try {
+    await act(async () => root.render(<LinkedWork conversation="a" onSource={env.source} />));
+    expect(c.textContent).toContain("Task: Pinned plan · todo · No deadline");
+    expect(c.textContent).toContain("Unavailable: you cannot open this item now.");
+    expect(c.textContent).not.toContain("Secret title");
+    expect([...c.querySelectorAll("button")].filter((b) => b.textContent === "Remove tab")).toHaveLength(1);
+    await click("Open tab task");
+    expect(env.push).toHaveBeenCalledWith({ pathname: "/task/[id]", params: { id: "pinned", company: "c", conversationId: "a" } });
+    await click("Pin as room tab");
+    expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/a/tabs", "POST", { kind: "task", targetId: "t" });
+    expect([...c.querySelectorAll("button")].some((b) => b.textContent === "Pin as room tab")).toBe(false);
+    await click("Remove tab");
+    expect(env.request).toHaveBeenCalledWith("/companies/c/conversations/a/tabs/own", "DELETE", undefined);
+    expect(c.textContent).not.toContain("Pinned plan");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

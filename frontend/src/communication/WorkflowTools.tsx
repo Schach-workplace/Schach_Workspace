@@ -7,6 +7,21 @@ import { Textarea } from '@/components/ui/textarea';
 import { useEffect, useState, useEffectEvent, useRef } from 'react';
 import type { Conversation, Message } from './types';
 import type { WorkspaceData, Task } from '../types';
+import {
+  canPinMore,
+  linkLabel,
+  messageLinksPath,
+  parseMessageLinks,
+  parseRoomTabs,
+  pinTabBody,
+  pinnableTasks,
+  revisionNote,
+  roomTabPath,
+  roomTabsPath,
+  tabLabel,
+  type MessageLink,
+  type RoomTab,
+} from '../../../shared/communication/workLinks';
 import '../styles/connect-dialogs.css';
 interface Intake {
   id: string;
@@ -74,6 +89,12 @@ export default function WorkflowTools({
       { messageId: string; revision: number; currentRevision: number; outOfDate: boolean }[]
     >
   >({});
+  // T049: room tabs (existing project/task IDs) and the selected message's
+  // link previews. Both are re-checked by the server at every read; an item
+  // the reader cannot open now arrives as a uniform "unavailable" entry.
+  const [tabs, setTabs] = useState<RoomTab[]>([]);
+  const [messageLinks, setMessageLinks] = useState<MessageLink[]>([]);
+  const [tabProject, setTabProject] = useState('');
   const alive = useRef(true);
   const revision = useRef(0);
   async function refresh() {
@@ -82,6 +103,22 @@ export default function WorkflowTools({
     setSources({});
     setRequests([]);
     setExpenseLinks([]);
+    setTabs([]);
+    setMessageLinks([]);
+    // Optional surfaces: an older server without them leaves the panel as it was.
+    const [tabRows, linkRows] = await Promise.all([
+      conversation
+        ? command<unknown>(roomTabsPath(conversation.id), undefined, 'GET').catch(() => null)
+        : Promise.resolve(null),
+      conversation && source
+        ? command<unknown>(messageLinksPath(conversation.id, source.id), undefined, 'GET').catch(
+            () => null,
+          )
+        : Promise.resolve(null),
+    ]);
+    if (!alive.current || revision.current !== current) return;
+    setTabs(parseRoomTabs(tabRows));
+    setMessageLinks(parseMessageLinks(linkRows));
     const [r, t, e] = await Promise.all([
       requestId
         ? command<{ request: Intake }>(
@@ -147,7 +184,28 @@ export default function WorkflowTools({
       clearInterval(timer);
       window.removeEventListener('schach-work-event', event);
     };
-  }, [conversation?.id, requestId]);
+  }, [conversation?.id, requestId, source?.id, source?.revision]);
+  async function pin(kind: 'project' | 'task', targetId: string) {
+    if (!conversation || !targetId) return;
+    try {
+      await command(roomTabsPath(conversation.id), pinTabBody(kind, targetId));
+      setTabProject('');
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function unpin(tab: RoomTab) {
+    if (!conversation) return;
+    try {
+      await command(roomTabPath(conversation.id, tab.id), undefined, 'DELETE');
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  const canPin = !!conversation && data.me.role !== 'viewer' && canPinMore(tabs);
+  const pinnable = new Set(pinnableTasks(links, tabs).map((t) => t.id));
   const change = () => {
     setPreview(null);
     setConfirmed(false);
@@ -282,6 +340,71 @@ export default function WorkflowTools({
           ? 'Links are shown only when you can read both the source and the destination record.'
           : 'This intake contains independently published content. Triage does not grant private conversation access.'}
       </p>
+      {conversation && (
+        <div role="group" aria-label="Room tabs" className="connect-workflow-tabs">
+          <h4>Room tabs</h4>
+          {tabs.length === 0 && (
+            <p className="connect-hint">No project or task is pinned to this room.</p>
+          )}
+          {tabs.map((tab) => (
+            <article key={tab.id} className="connect-workflow-item">
+              <p>{tabLabel(tab)}</p>
+              {tab.state === 'available' && tab.kind === 'task' && tab.targetId && (
+                <Button
+                  className="button button-secondary button-small"
+                  onClick={() => onTask?.(tab.targetId!)}
+                >
+                  Open tab task
+                </Button>
+              )}
+              {tab.canRemove && (
+                <Button
+                  className="button button-secondary button-small"
+                  onClick={() => void unpin(tab)}
+                >
+                  Remove tab
+                </Button>
+              )}
+            </article>
+          ))}
+          {canPin && data.projects?.length > 0 && (
+            <div className="connect-workflow-assign">
+              <Label>
+                Pin a project
+                <WorkspaceSelect value={tabProject} onValueChange={setTabProject}>
+                  <SelectOption value="">Choose project</SelectOption>
+                  {data.projects.map((p) => (
+                    <SelectOption key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectOption>
+                  ))}
+                </WorkspaceSelect>
+              </Label>
+              <Button
+                className="button button-secondary button-small"
+                disabled={!tabProject}
+                onClick={() => void pin('project', tabProject)}
+              >
+                Pin project as tab
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+      {source && conversation && (
+        <div role="group" aria-label="Work published from this message" className="connect-workflow-tabs">
+          <h4>Published from this message</h4>
+          {messageLinks.length === 0 && (
+            <p className="connect-hint">Nothing you can see was published from this message.</p>
+          )}
+          {messageLinks.map((link, i) => (
+            <p key={link.state === 'available' ? link.kind + link.id : 'unavailable-' + i}>
+              {linkLabel(link)}
+              {link.state === 'available' && revisionNote(link) ? ' · ' + revisionNote(link) : ''}
+            </p>
+          ))}
+        </div>
+      )}
       {links.map((t) => (
         <article key={t.id} className="connect-workflow-item">
           <p>
@@ -290,6 +413,14 @@ export default function WorkflowTools({
           <Button className="button button-secondary button-small" onClick={() => onTask?.(t.id)}>
             Open task: {t.title}
           </Button>
+          {canPin && pinnable.has(t.id) && (
+            <Button
+              className="button button-secondary button-small"
+              onClick={() => void pin('task', t.id)}
+            >
+              Pin as room tab
+            </Button>
+          )}
           {sources[t.id]?.map((source) => (
             <p key={source.messageId}>
               {source.outOfDate

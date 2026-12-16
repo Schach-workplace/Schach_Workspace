@@ -5,6 +5,16 @@ import { useWorkspace, type WorkTask } from "./Workspace";
 import { client } from "./client";
 import { Action, ui } from "./ConnectUI";
 import { copy as copyStyle } from "./copy";
+import {
+  canPinMore,
+  parseRoomTabs,
+  pinTabBody,
+  pinnableTasks,
+  roomTabPath,
+  roomTabsPath,
+  tabLabel,
+  type RoomTab,
+} from "../../shared/communication/workLinks";
 interface Source {
   messageId: string;
   revision: number;
@@ -20,15 +30,26 @@ export default function LinkedWork({
 }) {
   const w = useWorkspace();
   const [rows, setRows] = useState<{ task: WorkTask; sources: Source[] }[]>([]);
+  // T049: tabs pinning existing project/task IDs to the room. The server
+  // re-checks room and record access at every read; an item the reader
+  // cannot open now is one uniform "unavailable" tab.
+  const [tabs, setTabs] = useState<RoomTab[]>([]);
   const [error, setError] = useState("");
   const alive = useRef(true);
   const revision = useRef(0);
+  const company = `/companies/${w.company}`;
   async function load() {
     if (!w.foreground) return;
     const current = ++revision.current;
     setRows([]);
+    setTabs([]);
+    // An older server without tabs keeps the linked work view as it was.
+    const tabRows = await client
+      .request<unknown>(company + roomTabsPath(conversation))
+      .catch(() => null);
+    if (alive.current && current === revision.current) setTabs(parseRoomTabs(tabRows));
     try {
-      const root = `/companies/${w.company}/conversations/${conversation}/work-links`;
+      const root = `${company}/conversations/${conversation}/work-links`;
       const v = await client.request<{ tasks: WorkTask[] }>(root);
       const rows = await Promise.all(
         v.tasks.map(async (task) => {
@@ -49,6 +70,14 @@ export default function LinkedWork({
       }
     }
   }
+  async function change(path: string, method: string, body?: unknown) {
+    try {
+      await client.request(company + path, method, body);
+      await load();
+    } catch (e) {
+      if (alive.current) setError((e as Error).message);
+    }
+  }
   const reload = useEffectEvent(load);
   useEffect(() => {
     alive.current = true;
@@ -63,8 +92,45 @@ export default function LinkedWork({
       clearInterval(timer);
     };
   }, [w.company, conversation, w.foreground, w.recordEpoch]);
+  const canPin = w.work?.me.role !== "viewer" && canPinMore(tabs);
+  const pinnable = new Set(
+    pinnableTasks(
+      rows.map((r) => r.task),
+      tabs,
+    ).map((t) => t.id),
+  );
   return (
     <Box style={copyStyle.stack}>
+      <Text style={ui.title}>Room tabs</Text>
+      {tabs.length === 0 && (
+        <Text style={copyStyle.text}>No project or task is pinned to this room.</Text>
+      )}
+      {tabs.map((tab) => (
+        <Box key={tab.id}>
+          <Text style={copyStyle.text}>{tabLabel(tab)}</Text>
+          {tab.state === "available" && tab.kind === "task" && tab.targetId && (
+            <Action
+              title="Open tab task"
+              onPress={() =>
+                router.push({
+                  pathname: "/task/[id]",
+                  params: {
+                    id: tab.targetId!,
+                    company: w.company,
+                    conversationId: conversation,
+                  },
+                })
+              }
+            />
+          )}
+          {tab.canRemove && (
+            <Action
+              title="Remove tab"
+              onPress={() => void change(roomTabPath(conversation, tab.id), "DELETE")}
+            />
+          )}
+        </Box>
+      ))}
       <Text style={ui.title}>Current linked work</Text>
       <Text style={ui.subtitle}>
         Source and task access are checked independently.
@@ -87,6 +153,14 @@ export default function LinkedWork({
               })
             }
           />
+          {canPin && pinnable.has(task.id) && (
+            <Action
+              title="Pin as room tab"
+              onPress={() =>
+                void change(roomTabsPath(conversation), "POST", pinTabBody("task", task.id))
+              }
+            />
+          )}
           {sources.map((s) => (
             <Box key={s.messageId}>
               <Text style={copyStyle.text}>

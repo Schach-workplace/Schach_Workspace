@@ -165,8 +165,12 @@ type matrixFixture struct {
 	// editID is a second schedule for the schedule_edit probe, due hours
 	// later (editing re-records the epochs, and the scheduled_dispatch probe
 	// must not send it first).
-	editID       string
-	blocked      bool
+	editID string
+	// T049: a task owned by the actor, linked to the secret (its primary
+	// action and exact source), pinned as a tab in the target, and created
+	// from an approved action item of the call.
+	workTask, tabID string
+	blocked         bool
 	transitioned time.Time
 	latency      map[string]time.Duration
 }
@@ -275,6 +279,21 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 		t.Fatal(e)
 	}
 	f.grantID = grant.ID
+	// T049: the actor's task and its links, written as rows (no events, so
+	// the socket and push probes see exactly what they saw before).
+	f.workTask = createTask(t, s, f.ownerC, f.cid, taskBody(f.actor))
+	f.tabID = newID("rtb")
+	now := nowString()
+	for _, row := range []any{
+		&ConnectRoomTab{ID: f.tabID, CompanyID: f.cid, ConversationID: f.target, Kind: "task", TaskID: &f.workTask, CreatedBy: f.owner, CreatedAt: now},
+		&CommunicationAction{CompanyID: f.cid, AnchorMessageID: f.secretID, ActionID: "primary", ConversationID: f.target, TaskID: f.workTask, CreatedBy: f.owner, CreatedAt: now},
+		&CommunicationWorkSource{CompanyID: f.cid, ConversationID: f.target, TaskID: f.workTask, MessageID: f.secretID, Revision: 1},
+		&CommunicationActionItemTask{CompanyID: f.cid, SourceHash: strings.Repeat("a", 64), CallID: f.call, ConversationID: f.target, TaskID: f.workTask, RequestHash: strings.Repeat("b", 64), ApprovedBy: f.owner, CreatedAt: now},
+	} {
+		if e := s.db.Create(row).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -853,6 +872,73 @@ var matrixSurfaces = []matrixSurface{
 		f.t.Errorf("own schedule missing from the list: %v", b)
 		return probeDeny
 	}},
+	// T049: the room's tabs. Listing needs the room scope; the actor can
+	// always read its own task, so a listed tab must be available.
+	{"room_tabs", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["tabs"]) {
+			if tab := raw.(map[string]any); tab["id"] == f.tabID {
+				if tab["state"] != linkAvailable {
+					f.t.Errorf("own task tab unavailable: %v", tab)
+				}
+				return probeAllow
+			}
+		}
+		f.t.Errorf("tab missing from an allowed list: %v", b)
+		return probeDeny
+	}},
+	// T049: pinning (the already pinned task answers the existing tab) is a
+	// contribution to the room.
+	{"room_tab_write", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/tabs", map[string]any{"kind": "task", "targetId": f.workTask}, f.actorC)
+		return verdict(st == 200 && b["tab"].(map[string]any)["id"] == f.tabID)
+	}},
+	// T049: the secret's link previews: a read of the secret message plus
+	// the actor's own task.
+	{"message_links", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/messages/"+f.secretID+"/links", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["links"]) {
+			if l := raw.(map[string]any); l["kind"] == "task" && l["id"] == f.workTask && l["state"] == linkAvailable {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("allowed message links omit the actor's task: %v", b)
+		return probeDeny
+	}},
+	// T049: the task side of the same link. The task stays readable; its
+	// source is available only while the actor can read the secret.
+	{"task_sources", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/tasks/"+f.workTask+"/conversation-sources", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["sources"]) {
+			if src := raw.(map[string]any); src["state"] == linkAvailable && src["messageId"] == f.secretID {
+				return probeAllow
+			}
+		}
+		return probeDeny
+	}},
+	// T049: the meeting's (call's) approved-action-item tasks: room scope.
+	{"call_work_links", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call+"/work-links", nil, f.actorC)
+		if st != 200 {
+			return probeDeny
+		}
+		for _, raw := range asList(b["tasks"]) {
+			if l := raw.(map[string]any); l["id"] == f.workTask && l["state"] == linkAvailable {
+				return probeAllow
+			}
+		}
+		f.t.Errorf("allowed meeting links omit the actor's task: %v", b)
+		return probeDeny
+	}},
 }
 
 // t027Mirrors: each T027 surface added after the first review must agree
@@ -895,8 +981,17 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
 		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
 		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
+		// T049: tabs, link previews and meeting links, under both paths.
+		{"GET", root + "/conversations/" + f.target + "/tabs"},
+		{"POST", root + "/conversations/" + f.target + "/tabs"},
+		{"GET", root + "/conversations/" + f.target + "/messages/" + f.secretID + "/links"},
+		{"GET", root + "/tasks/" + f.workTask + "/conversation-sources"},
+		{"GET", root + "/calls/" + f.call + "/work-links"},
+		{"GET", other + "/conversations/" + f.target + "/tabs"},
+		{"GET", other + "/tasks/" + f.workTask + "/conversation-sources"},
+		{"GET", other + "/calls/" + f.call + "/work-links"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/tabs": map[string]any{"kind": "task", "targetId": f.workTask}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1194,6 +1289,15 @@ func TestRevocationMatrix(t *testing.T) {
 				// scope that keeps the room discoverable.
 				allowed["upload_status"] = allowed["room_search"]
 				allowed["upload_abort"] = allowed["room_search"]
+				// T049: room tabs and a meeting's work links need that same
+				// room scope; pinning a tab is a contribution (rest_write);
+				// a message's link previews and a task's conversation
+				// sources read the secret message itself (rest_read).
+				allowed["room_tabs"] = allowed["room_search"]
+				allowed["call_work_links"] = allowed["room_search"]
+				allowed["room_tab_write"] = allowed["rest_write"]
+				allowed["message_links"] = allowed["rest_read"]
+				allowed["task_sources"] = allowed["rest_read"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
