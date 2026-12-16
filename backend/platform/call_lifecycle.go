@@ -134,16 +134,19 @@ type CommunicationCallParticipant struct {
 	DeviceID         string `gorm:"size:80;not null;default:''"`
 	ReservationID    string `gorm:"size:80;not null;default:''"`
 	ReservationEpoch int64  `gorm:"not null;default:0"`
-	ReportSeq        int64  `gorm:"not null;default:0"`
-	Version          int64  `gorm:"not null;default:1"`
-	ReservedAt       *time.Time
-	SignalingAt      *time.Time
-	MediaActiveAt    *time.Time
-	FirstAudioAt     *time.Time
-	FirstVideoAt     *time.Time
-	LeftAt           *time.Time
-	CreatedAt        time.Time `gorm:"not null"`
-	UpdatedAt        time.Time `gorm:"not null"`
+	// T033: the active-device fence. It moves on every new reservation,
+	// takeover and handoff; grants carry the epoch they were issued under.
+	DeviceEpoch   int64 `gorm:"not null;default:0"`
+	ReportSeq     int64 `gorm:"not null;default:0"`
+	Version       int64 `gorm:"not null;default:1"`
+	ReservedAt    *time.Time
+	SignalingAt   *time.Time
+	MediaActiveAt *time.Time
+	FirstAudioAt  *time.Time
+	FirstVideoAt  *time.Time
+	LeftAt        *time.Time
+	CreatedAt     time.Time `gorm:"not null"`
+	UpdatedAt     time.Time `gorm:"not null"`
 }
 
 // CommunicationCallParticipantEvent is the append-only participant history
@@ -469,6 +472,7 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 		p.Reason = "takeover"
 	}
 	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
+	p.DeviceEpoch++ // T033: a new reservation fences every older grant.
 	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
 	p.UpdatedAt = now
 	if found {
@@ -525,7 +529,9 @@ func markParticipantSignaling(tx *gorm.DB, grant CommunicationCallGrant, source 
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// T033: a closed grant or one from an older device epoch (renewed,
+	// handed off) never moves the current reservation.
+	if !grant.Active || !callGrantCurrent(p, grant) {
 		return nil
 	}
 	if p.State == participantAccepted {
@@ -565,6 +571,7 @@ func participantView(p CommunicationCallParticipant, self bool) map[string]any {
 		"signalingAt": p.SignalingAt, "mediaActiveAt": p.MediaActiveAt, "firstAudioAt": p.FirstAudioAt, "firstVideoAt": p.FirstVideoAt, "leftAt": p.LeftAt}
 	if self {
 		out["deviceId"], out["reservationId"] = p.DeviceID, p.ReservationID
+		out["deviceEpoch"] = p.DeviceEpoch // T033
 	}
 	return out
 }
@@ -692,6 +699,10 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		if !applied {
 			return nil
 		}
+		// T033.04: media is back on this reservation after a renewal or handoff.
+		if e := noteCallResumed(tx, call, participant, now); e != nil {
+			return e
+		}
 		if failed, e := failCallForConnectivity(tx, a, &call, participant, input.Event, input.Reason, now); e != nil || failed {
 			return e
 		}
@@ -735,6 +746,11 @@ func participantReportFence(tx *gorm.DB, a *conversationScope, call *Communicati
 		return staleReservation()
 	}
 	if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
+		// T033: a reservation transferred to another device is a terminal
+		// handed_off answer, not a failure.
+		if p.ReservationID != reservationID {
+			return staleOrHandedOff(tx, call.ID, a.UserID, reservationID)
+		}
 		return staleReservation()
 	}
 	return nil

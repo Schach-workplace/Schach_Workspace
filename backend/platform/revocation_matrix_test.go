@@ -648,6 +648,22 @@ var matrixSurfaces = []matrixSurface{
 	{"call_stats", func(f *matrixFixture) string {
 		return f.participantReport(map[string]any{"event": "stats", "stats": map[string]any{"kind": "interval", "candidateType": "relay", "protocol": "udp", "relayProtocol": "tls", "rttMs": 50}})
 	}},
+	// T033: renewing the grant of the actor's current reservation and
+	// handing the call to (here: retrying on) the actor's device follow the
+	// call_join rule; both answer with a fresh join token.
+	{"call_renew", func(f *matrixFixture) string {
+		reservation := "rsv_matrix"
+		var p CommunicationCallParticipant
+		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
+			reservation = p.ReservationID
+		}
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/renew", map[string]any{"deviceId": f.device, "reservationId": reservation, "cause": "network_change"}, f.actorC)
+		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
+	}},
+	{"call_handoff", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/handoff", map[string]any{"deviceId": f.device}, f.actorC)
+		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	{"receipts", func(f *matrixFixture) string {
@@ -956,7 +972,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["room_search"] = allowed["room_search"] || allowed["receipts"]
 				// T028: reading the call, answering and reporting are
 				// allowed exactly when joining is.
-				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
+				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats", "call_renew", "call_handoff"} {
 					allowed[name] = allowed["call_join"]
 				}
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}

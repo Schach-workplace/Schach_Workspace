@@ -14,6 +14,8 @@ import {
   type BrowserCapabilities,
   type CommunicationReadiness,
 } from '../../../shared/communication/readiness';
+import { ApiError } from '../data/api';
+import { canOfferHandoff } from '../../../shared/communication/callReconnect';
 import '../styles/connect-dialogs.css';
 
 interface Call extends CallSummary {
@@ -172,7 +174,39 @@ export default function Calls({
       setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
   }
   async function joinAdmitted(id: string, kind: string) {
-    if (await admitted()) await join(id, kind);
+    setHandoff(null);
+    try {
+      if (await admitted()) await join(id, kind);
+    } catch (e) {
+      // T033: the person is in this call on another device: offer to move it.
+      if (e instanceof ApiError && canOfferHandoff(e.code)) {
+        if (alive.current) setHandoff({ id, kind });
+        return;
+      }
+      throw e;
+    }
+  }
+  // T033.03: explicit transfer of the person's live call to this browser.
+  const [handoff, setHandoff] = useState<{ id: string; kind: string } | null>(null);
+  async function moveHere(id: string, kind: string) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(kind);
+      if (!check.ok) throw new Error(check.blocking);
+      const deviceId = await registerWebDevice(userId);
+      if (!alive.current) return;
+      const result = await command<CallConnection>(`/calls/${id}/handoff`, { deviceId });
+      if (alive.current) {
+        setHandoff(null);
+        setConnection({ ...result, deviceId, prejoin: { audioOnly: check.audioOnly, warning: check.warning } });
+      }
+    } catch (e) {
+      if (alive.current) setError((e as Error).message);
+    } finally {
+      if (alive.current) setBusy(false);
+    }
   }
   async function start(kind: string) {
     if (busy) return;
@@ -211,6 +245,7 @@ export default function Calls({
           onDisconnected={() => void load().catch((e) => setError(e.message))}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
           report={(id, body) => command(`/calls/${id}/participant`, body)}
+          renew={(id, body) => command<CallConnection>(`/calls/${id}/renew`, body)}
         />
       ) : (
         <>
@@ -269,6 +304,19 @@ export default function Calls({
                   Join {c.kind} call
                 </Button>
               ))}
+            {handoff && (
+              <div role="group" aria-label="Call on another device" className="connect-call-handoff">
+                <p className="connect-hint">You are in this call on another device.</p>
+                <Button
+                  className="button button-primary button-small"
+                  disabled={busy || !!browserBlocked}
+                  onClick={() => void moveHere(handoff.id, handoff.kind)}
+                >
+                  <PhoneCall size={14} aria-hidden="true" />
+                  Move call here
+                </Button>
+              </div>
+            )}
           </div>
           <CallHistory
             calls={available}

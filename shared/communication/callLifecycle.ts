@@ -47,6 +47,9 @@ export const CALL_GONE_CODES: readonly string[] = [
   "call_ended",
   "call_expired",
   "stale_reservation",
+  // T033: the reservation moved to another device, or its reconnect grace ran out.
+  "handed_off",
+  "reconnect_expired",
 ];
 
 export interface CallLifecycleFields {

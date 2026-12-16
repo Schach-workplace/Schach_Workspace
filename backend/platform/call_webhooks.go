@@ -242,7 +242,9 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// T033: the leave of a renewed or handed-off grant (closed, or from an
+	// older device epoch) never moves the device that holds the call now.
+	if !grant.Active || !callGrantCurrent(p, grant) {
 		return nil
 	}
 	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)

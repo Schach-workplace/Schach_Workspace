@@ -265,6 +265,12 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             userId={userId}
             onClose={() => setConnection(undefined)}
             report={reportCall}
+            renew={(id, body) =>
+              communicationRequest<CallConnection>(company, `/calls/${encodeURIComponent(id)}/renew`, {
+                method: 'POST',
+                body,
+              })
+            }
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',
