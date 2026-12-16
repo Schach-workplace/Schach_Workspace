@@ -151,8 +151,10 @@ type matrixFixture struct {
 	media                       []byte
 	seekID, resumeID, abortID   string
 	// T048: a board of the target with a secret sticky, and its export
-	// (both made by the poster before any transition).
-	boardID, exportID string
+	// (both made by the poster before any transition); the actor's own
+	// board and their own export of the poster's board (the delete probes).
+	boardID, exportID           string
+	actorBoardID, actorExportID string
 	seekMedia, resumeMedia      []byte
 	call, grantID, identity     string
 	token                       string
@@ -272,6 +274,8 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	f.boardID = financeOK(t, s, "POST", boards, map[string]any{"clientBoardId": "matrix-board", "kind": "board", "title": "Matrix board"}, f.posterC)["board"].(map[string]any)["id"].(string)
 	financeOK(t, s, "POST", boards+"/"+f.boardID+"/ops", map[string]any{"clientOpId": "matrix-seed", "ops": []any{map[string]any{"op": "set", "id": "secret", "kind": "sticky", "baseVersion": 0, "data": map[string]any{"text": "Board " + f.word}}}}, f.posterC)
 	f.exportID = financeOK(t, s, "POST", boards+"/"+f.boardID+"/exports", map[string]any{"format": "markdown"}, f.posterC)["export"].(map[string]any)["id"].(string)
+	f.actorBoardID = financeOK(t, s, "POST", boards, map[string]any{"clientBoardId": "matrix-actor-board", "kind": "notes", "title": "Actor notes"}, f.actorC)["board"].(map[string]any)["id"].(string)
+	f.actorExportID = financeOK(t, s, "POST", boards+"/"+f.boardID+"/exports", map[string]any{"format": "json"}, f.actorC)["export"].(map[string]any)["id"].(string)
 	f.call = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix"}, f.posterC)["id"].(string)
 	token := financeOK(t, s, "POST", root+"/calls/"+f.call+"/token", map[string]any{"deviceId": f.device}, f.actorC)["token"].(string)
 	claims, e := parseCallToken(token, testLiveKitSecret, testLiveKitKey)
@@ -395,6 +399,19 @@ const (
 	probeDeny   = "deny"
 	probeSilent = "silent"
 )
+
+// strictVerdict: allow is a 200 that carries the content; deny must be a
+// refusal (any status but 200). A 200 without the content is neither, so it
+// never satisfies a deny silently.
+func strictVerdict(st int, content bool) string {
+	switch {
+	case st == 200 && content:
+		return probeAllow
+	case st != 200:
+		return probeDeny
+	}
+	return "200-without-content"
+}
 
 func verdict(allowed bool) string {
 	if allowed {
@@ -716,29 +733,72 @@ var matrixSurfaces = []matrixSurface{
 	{"file_link", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/files/"+f.mediaID, nil, f.actorC)
 		file, _ := b["file"].(map[string]any)
-		return verdict(st == 200 && file != nil && file["id"] == f.mediaID)
+		return strictVerdict(st, file != nil && file["id"] == f.mediaID)
+	}},
+	// T048.02: the room's board list names the poster's board.
+	{"board_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards", nil, f.actorC)
+		found := false
+		for _, raw := range asList(b["boards"]) {
+			if row, _ := raw.(map[string]any); row != nil && row["id"] == f.boardID {
+				found = true
+			}
+		}
+		return strictVerdict(st, found)
 	}},
 	// T048.02: reading the poster's board (its secret sticky).
 	{"board_read", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID, nil, f.actorC)
 		secret := boardElements(b)["secret"]
-		return verdict(st == 200 && secret != nil && strings.Contains(fmt.Sprint(secret["data"]), f.word))
+		return strictVerdict(st, secret != nil && strings.Contains(fmt.Sprint(secret["data"]), f.word))
+	}},
+	// T048.02: the changes since revision 0 carry the secret sticky.
+	{"board_changes", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/changes?since=0", nil, f.actorC)
+		secret := boardElements(b)["secret"]
+		return strictVerdict(st, secret != nil && strings.Contains(fmt.Sprint(secret["data"]), f.word))
 	}},
 	// T048.02: adding an element to it.
 	{"board_write", func(f *matrixFixture) string {
-		st, _, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/ops", map[string]any{"clientOpId": "matrix-actor", "ops": []any{map[string]any{"op": "set", "id": "actor", "kind": "rect", "baseVersion": 0, "data": map[string]any{"x": 1}}}}, f.actorC)
-		return verdict(st == 200)
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/ops", map[string]any{"clientOpId": "matrix-actor", "ops": []any{map[string]any{"op": "set", "id": "actor", "kind": "rect", "baseVersion": 0, "data": map[string]any{"x": 1}}}}, f.actorC)
+		return strictVerdict(st, b["revision"] != nil)
 	}},
 	// T048.03: exporting it as a protected artifact.
 	{"board_export", func(f *matrixFixture) string {
 		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports", map[string]any{"format": "json"}, f.actorC)
 		x, _ := b["export"].(map[string]any)
-		return verdict(st == 200 && x != nil && x["state"] == "clean")
+		return strictVerdict(st, x != nil && x["state"] == "clean")
+	}},
+	// T048.03: the export list names the poster's pre-transition export. A
+	// 200 without it is a deny: the list applies the history floor.
+	{"export_list", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports", nil, f.actorC)
+		found := false
+		for _, raw := range asList(b["exports"]) {
+			if row, _ := raw.(map[string]any); row != nil && row["id"] == f.exportID {
+				found = true
+			}
+		}
+		return verdict(st == 200 && found)
 	}},
 	// T048.03: downloading the poster's export made before the transition.
 	{"export_download", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports/"+f.exportID+"/download", nil, f.actorC)
-		return verdict(st == 200 && strings.Contains(w.Body.String(), f.word))
+		return strictVerdict(st, strings.Contains(w.Body.String(), f.word))
+	}},
+	// T048.03: deleting the actor's own pre-transition export.
+	{"export_delete", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.boardID+"/exports/"+f.actorExportID, nil, f.actorC)
+		var x ConnectBoardExport
+		gone := f.s.db.First(&x, "id=?", f.actorExportID).Error == gorm.ErrRecordNotFound
+		return strictVerdict(st, gone)
+	}},
+	// T048.02: deleting the actor's own board.
+	{"board_delete", func(f *matrixFixture) string {
+		st, _, _ := req(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/conversations/"+f.target+"/boards/"+f.actorBoardID, nil, f.actorC)
+		var n int64
+		f.s.db.Model(&ConnectBoard{}).Where("id=?", f.actorBoardID).Count(&n)
+		return strictVerdict(st, n == 0)
 	}},
 	// Seen-by is allowed only when it actually lists the other participants.
 	// An "unavailable" answer is a deny; a blocked DM must say why and list
@@ -951,6 +1011,10 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"GET", other + "/conversations/" + f.target + "/boards/" + f.boardID},
 		{"GET", other + "/conversations/" + f.target + "/files/" + f.mediaID},
 		{"GET", other + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports/" + f.exportID + "/download"},
+		{"GET", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports"},
+		{"DELETE", root + "/conversations/" + f.target + "/boards/" + f.boardID + "/exports/" + f.exportID},
+		{"DELETE", root + "/conversations/" + f.target + "/boards/" + f.boardID},
+		{"DELETE", other + "/conversations/" + f.target + "/boards/" + f.boardID},
 	}
 	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}, "/ops": map[string]any{"clientOpId": "eve", "ops": []any{map[string]any{"op": "set", "id": "eve", "kind": "rect", "baseVersion": 0}}}, "/exports": map[string]any{"format": "json"}}
 	for _, p := range probes {
@@ -960,7 +1024,7 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 				body = b
 			}
 		}
-		if p.method == "GET" {
+		if p.method != "POST" {
 			body = nil
 		}
 		if st, _, _ := req(f.t, f.s, p.method, p.path, body, f.eveC); st != 404 {
@@ -1260,12 +1324,23 @@ func TestRevocationMatrix(t *testing.T) {
 				// from_join channel does not), which is the scope that
 				// accepts the actor's own receipts. Editing follows the
 				// posting rule.
+				//
+				// An export is a frozen copy and part of the history: its
+				// list, download and the exporter's delete follow the
+				// download rule (history floor included), and an archived
+				// room takes no new exports. Deleting one's own board
+				// follows the posting rule.
 				allowed["files_list"] = allowed["rest_read"]
 				allowed["file_link"] = allowed["media"]
+				allowed["board_list"] = allowed["receipts"]
 				allowed["board_read"] = allowed["receipts"]
-				allowed["board_export"] = allowed["receipts"]
-				allowed["export_download"] = allowed["receipts"]
+				allowed["board_changes"] = allowed["receipts"]
+				allowed["board_export"] = allowed["receipts"] && transition.name != "archive"
+				allowed["export_list"] = allowed["media"]
+				allowed["export_download"] = allowed["media"]
+				allowed["export_delete"] = allowed["media"]
 				allowed["board_write"] = allowed["rest_write"]
+				allowed["board_delete"] = allowed["rest_write"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
