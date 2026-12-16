@@ -125,6 +125,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-asset",
     "expo-image",
     "./plugins/withCallService",
+    // T031: iOS VoIP background mode and push entitlement for CallKit/PushKit.
+    "./plugins/withCallKit",
     "@react-native-community/datetimepicker",
     [
       "expo-image-picker",

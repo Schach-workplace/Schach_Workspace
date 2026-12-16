@@ -36,6 +36,8 @@ import {
   type Conversation,
 } from "./Workspace";
 import { copy as copyStyle } from "./copy";
+import { iosCallKitOwnsAudio } from "./callsNative/iosCallKitState";
+import { IosCallKitRoomBridge } from "./callsNative/IosCallKitRoomBridge";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { CallIconButton } from "./ConnectPresentation";
 import { conversationName } from "./ConnectList";
@@ -146,7 +148,8 @@ export async function requestCallPermissions(kind: string) {
 }
 
 function stopNativeCall() {
-  void AudioSession.stopAudioSession();
+  // T031: CallKit deactivates the audio session of a CallKit call itself.
+  if (!iosCallKitOwnsAudio()) void AudioSession.stopAudioSession().catch(() => {});
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
@@ -505,7 +508,9 @@ export function ActiveCall() {
     if (activeID) return stopNativeCall;
   }, [activeID]);
   // T028: one reporter per reservation; leaving (any way) is reported once.
-  const reporter = useMemo(() => callReporterFor(w.company, w.call), [w.company, w.call]);
+  // T031: a call answered through CallKit carries its own company.
+  const callCompany = w.call?.companyId || w.company;
+  const reporter = useMemo(() => callReporterFor(callCompany, w.call), [callCompany, w.call]);
   const live = useRef<CallReporter | undefined>(undefined);
   useEffect(() => {
     live.current = reporter;
@@ -533,7 +538,7 @@ export function ActiveCall() {
     setEnding(true);
     setError("");
     try {
-      await client.request(`/companies/${w.company}/calls/${connection.call.id}/end`, "POST", {
+      await client.request(`/companies/${callCompany}/calls/${connection.call.id}/end`, "POST", {
         expectedVersion: connection.call.version,
       });
       reporter?.stop();
@@ -574,6 +579,7 @@ export function ActiveCall() {
         />
         <PrivacyCallState />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        {Platform.OS === "ios" && <IosCallKitRoomBridge callId={connection.call.id} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>

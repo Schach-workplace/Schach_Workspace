@@ -1,0 +1,118 @@
+import { describe, expect, it } from "vitest";
+import {
+  CX_ENDED,
+  answerFailureMessage,
+  answerFailureReason,
+  cancelEndReason,
+  decideFromCallView,
+  decideFromError,
+  parseInvitation,
+} from "./iosCallKitPolicy";
+
+const ring = {
+  callId: "call_1",
+  companyId: "co_1",
+  conversationId: "cv_1",
+  deviceId: "dev_phone",
+  kind: "video",
+  callerName: "  Alice  ",
+  expiresAt: 1_000_000,
+};
+
+describe("parseInvitation", () => {
+  it("accepts the VoIP ring payload and bounds the caller name", () => {
+    expect(parseInvitation(ring)).toEqual({ ...ring, callerName: "Alice" });
+    expect(parseInvitation({ ...ring, callerName: "x".repeat(200) })?.callerName).toHaveLength(64);
+    expect(parseInvitation({ ...ring, callerName: "" })?.callerName).toBe("Workspace call");
+    expect(parseInvitation({ ...ring, kind: "screen" })?.kind).toBe("audio");
+  });
+
+  it("rejects anything that is not opaque ids and a ring expiry", () => {
+    for (const bad of [
+      null,
+      "ring",
+      { ...ring, callId: "../x" },
+      { ...ring, companyId: "" },
+      { ...ring, deviceId: undefined },
+      { ...ring, expiresAt: "soon" },
+      { ...ring, expiresAt: 0 },
+    ])
+      expect(parseInvitation(bad)).toBeNull();
+  });
+});
+
+describe("report then revalidate (T031.02)", () => {
+  const view = (phase: string, self?: Record<string, unknown>, others: Record<string, unknown>[] = []) => ({
+    call: { id: "call_1", phase },
+    participants: [...others, ...(self ? [self] : [])],
+  });
+  const mine = (state: string, deviceId = "") => ({ userId: "bob", state, deviceId, reservationId: deviceId ? "rsv_1" : "" });
+  const decide = (v: ReturnType<typeof view>, now = 10) => decideFromCallView(v, "dev_phone", now, 100);
+
+  it("keeps ringing while the invitation is live", () => {
+    expect(decide(view("ringing"))).toEqual({ action: "keep" });
+    expect(decide(view("ringing", mine("invited")))).toEqual({ action: "keep" });
+    // Someone else in a group answered: this person is still invited.
+    expect(decide(view("connecting", mine("ringing"), [{ userId: "carol", state: "media_active" }]))).toEqual({ action: "keep" });
+  });
+
+  it("ends a call answered on another device as answered elsewhere", () => {
+    expect(decide(view("connecting", mine("accepted", "dev_web")))).toMatchObject({ action: "end", reason: CX_ENDED.answeredElsewhere });
+    expect(decide(view("active", mine("media_active", "dev_web")))).toMatchObject({ action: "end", reason: CX_ENDED.answeredElsewhere });
+    // This device holds the reservation: not ended.
+    expect(decide(view("connecting", mine("accepted", "dev_phone")))).toEqual({ action: "keep" });
+  });
+
+  it("maps cancelled, ended, failed, declined and missed calls to CallKit reasons", () => {
+    expect(decide(view("cancelled"))).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decide(view("ended"))).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decide(view("failed"))).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decide(view("missed"))).toMatchObject({ action: "end", reason: CX_ENDED.unanswered });
+    expect(decide(view("declined", mine("declined")))).toMatchObject({ action: "end", reason: CX_ENDED.declinedElsewhere });
+    expect(decide(view("declined", mine("invited")))).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    // A group decline on another device leaves the call ringing for others.
+    expect(decide(view("ringing", mine("declined")))).toMatchObject({ action: "end", reason: CX_ENDED.declinedElsewhere });
+    expect(decide(view("ringing", mine("missed")))).toMatchObject({ action: "end", reason: CX_ENDED.unanswered });
+    expect(decide(view("ringing", mine("left")))).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+  });
+
+  it("derives the phase of a call written before T028", () => {
+    expect(decideFromCallView({ call: { state: "ended" } }, "dev_phone", 10, 100)).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decideFromCallView({ call: { state: "missed" } }, "dev_phone", 10, 100)).toMatchObject({ action: "end", reason: CX_ENDED.unanswered });
+    expect(decideFromCallView({ call: { state: "active" } }, "dev_phone", 10, 100)).toEqual({ action: "keep" });
+  });
+
+  it("ends an expired ring as unanswered", () => {
+    expect(decide(view("ringing", mine("invited")), 100)).toMatchObject({ action: "end", reason: CX_ENDED.unanswered });
+  });
+
+  it("ends at once when the server says the call is gone, retries on transient errors", () => {
+    expect(decideFromError({ status: 401, code: "unauthenticated" })).toMatchObject({ action: "end", reason: CX_ENDED.failed });
+    expect(decideFromError({ status: 404, code: "not_found" })).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decideFromError({ status: 403, code: "forbidden" })).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decideFromError({ status: 410, code: "call_ended" })).toMatchObject({ action: "end", reason: CX_ENDED.remoteEnded });
+    expect(decideFromError({ status: 410, code: "call_expired" })).toMatchObject({ action: "end", reason: CX_ENDED.unanswered });
+    expect(decideFromError(new TypeError("Network request failed"))).toEqual({ action: "retry" });
+    expect(decideFromError({ status: 503 })).toEqual({ action: "retry" });
+  });
+});
+
+describe("cancel pushes and answer failures", () => {
+  it("maps server cancel reasons", () => {
+    expect(cancelEndReason("answered_elsewhere")).toBe(CX_ENDED.answeredElsewhere);
+    expect(cancelEndReason("declined_elsewhere")).toBe(CX_ENDED.declinedElsewhere);
+    expect(cancelEndReason("ended")).toBe(CX_ENDED.remoteEnded);
+    expect(cancelEndReason("anything")).toBe(CX_ENDED.remoteEnded);
+  });
+
+  it("maps T028 answer refusals", () => {
+    expect(answerFailureReason({ status: 409, code: "answered_elsewhere" })).toBe(CX_ENDED.answeredElsewhere);
+    expect(answerFailureReason({ status: 410, code: "call_expired" })).toBe(CX_ENDED.unanswered);
+    expect(answerFailureReason({ status: 410, code: "call_ended" })).toBe(CX_ENDED.remoteEnded);
+    expect(answerFailureReason({ status: 404 })).toBe(CX_ENDED.remoteEnded);
+    expect(answerFailureReason(new Error("offline"))).toBe(CX_ENDED.failed);
+    expect(answerFailureMessage({ code: "answered_elsewhere" }, "Alice")).toBe("The call from Alice was answered on another device.");
+    expect(answerFailureMessage({ status: 410, code: "call_ended" }, "Alice")).toBe("The call from Alice is no longer available.");
+    expect(answerFailureMessage({ status: 401 }, "Alice")).toBe("Sign in to Workspace to answer calls.");
+  });
+});

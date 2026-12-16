@@ -1,8 +1,26 @@
 import { isIntelligenceRawExpiry } from "../../shared/intelligence/rawExpiry";
 import { capabilitiesPath } from "../../shared/communication/messageCapabilities";
 import * as SecureStore from "expo-secure-store";
+import { Platform } from "react-native";
 import { authorizedSource } from "../../shared/communication/history";
 import { configuredServer, expoGoServerPinned } from "./serverConfig";
+
+/**
+ * T031: on iOS the session is stored readable after the first unlock (this
+ * device only, never in backups), so a call answered from the lock screen
+ * through CallKit can still reach the server while the phone stays locked.
+ */
+function vaultOptions(): SecureStore.SecureStoreOptions | undefined {
+  try {
+    return Platform.OS === "ios" ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function vaultSet(name: string, value: string) {
+  const options = vaultOptions();
+  return options ? SecureStore.setItemAsync(name, value, options) : SecureStore.setItemAsync(name, value);
+}
 
 /** How long sign-out waits for the server before signing out locally. */
 export const logoutWaitMs = 5000;
@@ -73,8 +91,8 @@ export class NativeClient {
       .catch(() => {})
       .then(async () => {
         if (generation !== this.generation) return;
-        await SecureStore.setItemAsync(key, token);
-        await SecureStore.setItemAsync(endpointKey, endpoint);
+        await vaultSet(key, token);
+        await vaultSet(endpointKey, endpoint);
       });
     return this.vault;
   }
@@ -92,6 +110,9 @@ export class NativeClient {
       this.endpoint = configured || stored;
       this.token = stored && stored === this.endpoint ? (token ?? "") : "";
       if (!this.token) this.userId = "";
+      // T031: a session stored by an older build moves to the lock-screen
+      // readable class on the first unlocked start.
+      else if (vaultOptions() && endpoint) void this.persist(current, this.token, endpoint).catch(() => {});
     } catch {
       this.token = "";
       this.endpoint = "";

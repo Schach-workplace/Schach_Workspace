@@ -5,6 +5,7 @@ import { registerScopeReset } from "../../shared/communication/scopeStores";
 import { clearCaptures } from "./capture";
 import { resetRealtime } from "./realtime";
 import { applyAppBadge } from "./appBadge";
+import { resetIosCallKit } from "./callsNative/iosCallKitState";
 
 export {
   registerScopeReset,
@@ -27,3 +28,8 @@ registerScopeReset("realtime", (reason) => {
 // T026: the app icon badge counts the previous scope's unread notifications.
 // Every reset clears it; the next scope's center sets its own count.
 registerScopeReset("app_badge", () => applyAppBadge(0));
+
+// T031: iOS CallKit. Sign-out ends every CallKit call and stops VoIP pushes;
+// a switch or a denial keeps ringing invitations (each is revalidated with the
+// server, and the app's own active call ends with the switch already).
+registerScopeReset("ios_callkit", (reason) => resetIosCallKit(reason));

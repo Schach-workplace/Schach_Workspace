@@ -1,0 +1,570 @@
+import AVFAudio
+import CallKit
+import Foundation
+import PushKit
+import UIKit
+#if canImport(LiveKitWebRTC)
+import LiveKitWebRTC
+#endif
+
+/// T031: the single owner of CallKit and PushKit state in the app process.
+///
+/// iOS 13+ terminates an app that receives a VoIP push and does not report an
+/// incoming call to CallKit before the push completion handler returns, and
+/// stops delivering VoIP pushes to apps that repeatedly fail. So every VoIP
+/// push is reported here, natively, before JavaScript runs: a ring is shown at
+/// once; a cancel for a ringing call ends it; a malformed, stale or unknown
+/// push is reported and ended in the same pass. JavaScript then revalidates the
+/// call with the server (T028) in parallel and ends it with the right
+/// CXCallEndedReason when the invitation is gone.
+///
+/// All CallKit and PushKit work happens on the main queue. JavaScript reads a
+/// lock-protected snapshot for the synchronous getters.
+final class SchachCallKitController: NSObject {
+  static let shared = SchachCallKitController()
+
+  // CXCallEndedReason raw values shared with JavaScript (iosCallKitPolicy.ts).
+  enum Ended: Int {
+    case failed = 1, remoteEnded = 2, unanswered = 3, answeredElsewhere = 4, declinedElsewhere = 5
+    var reason: CXCallEndedReason { CXCallEndedReason(rawValue: rawValue) ?? .failed }
+  }
+
+  enum Phase: String { case ringing, answering, active, outgoing, ended }
+
+  struct Call {
+    let uuid: UUID
+    let callId: String
+    var companyId: String
+    var conversationId: String
+    var deviceId: String
+    var kind: String
+    var callerName: String
+    var expiresAt: Double // unix milliseconds
+    var phase: Phase
+  }
+
+  private static let enabledKey = "schach.callkit.voipEnabled"
+  private static let idPattern = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{1,100}$")
+  private static let answerTimeout: TimeInterval = 20
+  private static let pendingLimit = 64
+
+  private let provider: CXProvider
+  private let controller = CXCallController()
+  private var registry: PKPushRegistry?
+  private var calls: [String: Call] = [:]          // by call id
+  private var callIds: [UUID: String] = [:]         // CallKit UUID -> call id
+  private var ended: [String] = []                  // recently ended call ids (bounded)
+  private var expiry: [String: DispatchWorkItem] = [:]
+  private var pendingAnswers: [String: CXAnswerCallAction] = [:]
+  private var answerTimers: [String: DispatchWorkItem] = [:]
+  private var pending: [[String: Any]] = []
+  private var emitter: ((String, [String: Any]) -> Void)?
+
+  private let lock = NSLock()
+  private var snapshotToken: [String: Any]?
+  private var snapshotManagesAudio = false
+
+  private override init() {
+    let configuration = CXProviderConfiguration()
+    configuration.supportsVideo = true
+    configuration.maximumCallGroups = 1
+    configuration.maximumCallsPerCallGroup = 1
+    configuration.supportedHandleTypes = [.generic]
+    // Workspace calls cannot be redialled from the Phone app's Recents.
+    configuration.includesCallsInRecents = false
+    provider = CXProvider(configuration: configuration)
+    super.init()
+    provider.setDelegate(self, queue: nil)
+  }
+
+  // MARK: launch and JavaScript bridge
+
+  /// Called from didFinishLaunching (SchachCallKitAppDelegate) so a VoIP push
+  /// that launched the app is delivered. PushKit stays off after sign-out.
+  func launch() {
+    onMain {
+      if UserDefaults.standard.bool(forKey: Self.enabledKey) { self.startRegistry() }
+    }
+  }
+
+  func enableVoIP() {
+    onMain {
+      UserDefaults.standard.set(true, forKey: Self.enabledKey)
+      self.startRegistry()
+      if let token = self.registry?.pushToken(for: .voIP) { self.publish(token: token) }
+    }
+  }
+
+  var voipEnabled: Bool { UserDefaults.standard.bool(forKey: Self.enabledKey) }
+
+  var voipRegistration: [String: Any]? {
+    lock.lock(); defer { lock.unlock() }
+    return snapshotToken
+  }
+
+  var managesAudio: Bool {
+    lock.lock(); defer { lock.unlock() }
+    return snapshotManagesAudio
+  }
+
+  /// Live events go to JavaScript from now on. Events queued before stay
+  /// queued until JavaScript drains them with takePendingEvents(), after it
+  /// subscribed to every event name (an event sent before its listener
+  /// exists would be lost).
+  func attach(_ emit: @escaping (String, [String: Any]) -> Void) {
+    onMain { self.emitter = emit }
+  }
+
+  func detach() { onMain { self.emitter = nil } }
+
+  /// Events emitted before JavaScript observed them (cold launch by a push).
+  func takePendingEvents() -> [[String: Any]] {
+    var out: [[String: Any]] = []
+    onMainSync {
+      out = self.pending
+      self.pending.removeAll()
+    }
+    return out
+  }
+
+  private func emit(_ name: String, _ body: [String: Any]) {
+    if let emitter = emitter {
+      emitter(name, body)
+      return
+    }
+    pending.append(["name": name, "body": body])
+    if pending.count > Self.pendingLimit { pending.removeFirst(pending.count - Self.pendingLimit) }
+  }
+
+  // MARK: PushKit
+
+  private func startRegistry() {
+    if registry != nil { return }
+    let registry = PKPushRegistry(queue: .main)
+    registry.delegate = self
+    registry.desiredPushTypes = [.voIP]
+    self.registry = registry
+  }
+
+  private func publish(token: Data) {
+    let hex = token.map { String(format: "%02x", $0) }.joined()
+    #if DEBUG
+    let environment = "sandbox"
+    #else
+    let environment = "production"
+    #endif
+    let registration: [String: Any] = ["token": hex, "environment": environment]
+    lock.lock(); snapshotToken = registration; lock.unlock()
+    emit("voipToken", registration)
+  }
+
+  // MARK: reporting
+
+  private func valid(_ value: Any?) -> String? {
+    guard let text = value as? String else { return nil }
+    let range = NSRange(text.startIndex..., in: text)
+    return Self.idPattern.firstMatch(in: text, range: range) != nil ? text : nil
+  }
+
+  private func update(for call: Call) -> CXCallUpdate {
+    let update = CXCallUpdate()
+    // An opaque handle: CallKit shows the localized caller name instead.
+    update.remoteHandle = CXHandle(type: .generic, value: "workspace-call-" + call.callId)
+    update.localizedCallerName = call.callerName
+    update.hasVideo = call.kind == "video"
+    update.supportsHolding = false
+    update.supportsGrouping = false
+    update.supportsUngrouping = false
+    update.supportsDTMF = false
+    return update
+  }
+
+  private func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
+
+  /// Reports a ring (from a VoIP push or from the app's own polling) and calls
+  /// completion once CallKit answered. Always reports something.
+  func reportRing(_ body: [String: Any], fromPush: Bool, completion: @escaping (Error?) -> Void) {
+    onMain {
+      guard let callId = self.valid(body["callId"]), let companyId = self.valid(body["companyId"]) else {
+        self.reportAndEnd(name: "Workspace call", reason: .failed, completion: completion)
+        return
+      }
+      let expiresAt = (body["expiresAt"] as? NSNumber)?.doubleValue ?? 0
+      if let existing = self.calls[callId], existing.phase != .ended {
+        // Already shown (push and polling raced, or a duplicate push): report
+        // the same UUID again, which CallKit answers with "already exists".
+        self.provider.reportNewIncomingCall(with: existing.uuid, update: self.update(for: existing)) { _ in completion(nil) }
+        return
+      }
+      if self.ended.contains(callId) || expiresAt <= self.nowMs() {
+        // A late or repeated ring for a call that is over here.
+        self.reportAndEnd(name: (body["callerName"] as? String) ?? "Workspace call", reason: expiresAt <= self.nowMs() ? .unanswered : .remoteEnded, completion: completion)
+        return
+      }
+      let name = (body["callerName"] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(64)) } ?? "Workspace call"
+      let call = Call(uuid: UUID(), callId: callId, companyId: companyId,
+                      conversationId: self.valid(body["conversationId"]) ?? "",
+                      deviceId: self.valid(body["deviceId"]) ?? "",
+                      kind: (body["kind"] as? String) == "video" ? "video" : "audio",
+                      callerName: name, expiresAt: expiresAt, phase: .ringing)
+      self.track(call)
+      self.provider.reportNewIncomingCall(with: call.uuid, update: self.update(for: call)) { error in
+        self.onMain {
+          if let error = error {
+            // Do not disturb, the user blocked calls, or too many calls.
+            self.forget(callId, ended: true)
+            self.emit("reportFailed", ["callId": callId, "error": (error as NSError).code])
+            completion(error)
+            return
+          }
+          self.scheduleExpiry(callId, at: expiresAt)
+          var event: [String: Any] = ["callId": callId, "companyId": companyId, "conversationId": call.conversationId,
+                                      "deviceId": call.deviceId, "kind": call.kind, "callerName": call.callerName,
+                                      "expiresAt": expiresAt, "source": fromPush ? "push" : "app"]
+          event["reported"] = true
+          self.emit("incomingPush", event)
+          completion(nil)
+        }
+      }
+    }
+  }
+
+  /// A cancel push: end the ringing call; otherwise satisfy the PushKit rule.
+  func reportCancel(_ body: [String: Any], completion: @escaping () -> Void) {
+    onMain {
+      let reason = Self.cancelReason(body["reason"] as? String)
+      guard let callId = self.valid(body["callId"]) else {
+        self.reportAndEnd(name: "Workspace call", reason: .failed) { _ in completion() }
+        return
+      }
+      if let call = self.calls[callId], call.phase != .ended {
+        // Report the same UUID (CallKit answers "already exists"), then end
+        // a ringing call. An answered call on this device is left alone: the
+        // server never cancels the device that holds the reservation.
+        self.provider.reportNewIncomingCall(with: call.uuid, update: self.update(for: call)) { _ in
+          self.onMain {
+            if call.phase == .ringing {
+              self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: reason.reason)
+              self.forget(callId, ended: true)
+              self.emit("cancelPush", ["callId": callId, "reason": reason.rawValue, "handled": "ended"])
+            } else {
+              self.emit("cancelPush", ["callId": callId, "reason": reason.rawValue, "handled": "ignored_active"])
+            }
+            completion()
+          }
+        }
+        return
+      }
+      // The ring never arrived (collapsed by APNs) or already ended here.
+      self.reportAndEnd(name: "Workspace call", reason: reason) { _ in
+        self.emit("cancelPush", ["callId": callId, "reason": reason.rawValue, "handled": "reported_and_ended"])
+        completion()
+      }
+    }
+  }
+
+  static func cancelReason(_ reason: String?) -> Ended {
+    switch reason {
+    case "answered_elsewhere": return .answeredElsewhere
+    case "declined_elsewhere": return .declinedElsewhere
+    default: return .remoteEnded
+    }
+  }
+
+  /// Reports a call and ends it at once (stale, cancelled or malformed push).
+  private func reportAndEnd(name: String, reason: Ended, completion: @escaping (Error?) -> Void) {
+    let uuid = UUID()
+    let update = CXCallUpdate()
+    update.remoteHandle = CXHandle(type: .generic, value: "workspace-call")
+    update.localizedCallerName = name
+    provider.reportNewIncomingCall(with: uuid, update: update) { error in
+      self.onMain {
+        if error == nil { self.provider.reportCall(with: uuid, endedAt: Date(), reason: reason.reason) }
+        completion(error)
+      }
+    }
+  }
+
+  private func track(_ call: Call) {
+    calls[call.callId] = call
+    callIds[call.uuid] = call.callId
+    refreshAudioSnapshot()
+  }
+
+  private func forget(_ callId: String, ended wasEnded: Bool) {
+    expiry.removeValue(forKey: callId)?.cancel()
+    answerTimers.removeValue(forKey: callId)?.cancel()
+    if let action = pendingAnswers.removeValue(forKey: callId) { action.fail() }
+    if let call = calls.removeValue(forKey: callId) { callIds.removeValue(forKey: call.uuid) }
+    if wasEnded {
+      ended.append(callId)
+      if ended.count > 64 { ended.removeFirst(ended.count - 64) }
+    }
+    refreshAudioSnapshot()
+    if calls.isEmpty { releaseManualAudio() }
+  }
+
+  private func scheduleExpiry(_ callId: String, at expiresAt: Double) {
+    let delay = max(0, (expiresAt - nowMs()) / 1000)
+    let work = DispatchWorkItem { [weak self] in
+      guard let self = self, let call = self.calls[callId], call.phase == .ringing else { return }
+      self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: .unanswered)
+      self.forget(callId, ended: true)
+      self.emit("end", ["callId": callId, "phase": "ringing", "reason": Ended.unanswered.rawValue, "byExpiry": true])
+    }
+    expiry[callId]?.cancel()
+    expiry[callId] = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  // MARK: commands from JavaScript
+
+  func reportEnded(_ callId: String, reason: Int) {
+    onMain {
+      guard let call = self.calls[callId] else { return }
+      self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: (Ended(rawValue: reason) ?? .failed).reason)
+      self.forget(callId, ended: true)
+    }
+  }
+
+  /// The app ended the call (Leave, End for everyone, sign-out): ask CallKit,
+  /// so its UI and the audio session end with it.
+  func requestEnd(_ callId: String) {
+    onMain {
+      guard let call = self.calls[callId] else { return }
+      self.controller.request(CXTransaction(action: CXEndCallAction(call: call.uuid))) { error in
+        if error != nil { self.onMain { self.reportEnded(callId, reason: Ended.remoteEnded.rawValue) } }
+      }
+    }
+  }
+
+  func fulfillAnswer(_ callId: String) {
+    onMain {
+      self.answerTimers.removeValue(forKey: callId)?.cancel()
+      guard let action = self.pendingAnswers.removeValue(forKey: callId) else { return }
+      self.calls[callId]?.phase = .active
+      self.refreshAudioSnapshot()
+      action.fulfill()
+    }
+  }
+
+  func failAnswer(_ callId: String, reason: Int) {
+    onMain {
+      self.answerTimers.removeValue(forKey: callId)?.cancel()
+      let action = self.pendingAnswers.removeValue(forKey: callId)
+      action?.fail()
+      if let call = self.calls[callId] {
+        self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: (Ended(rawValue: reason) ?? .failed).reason)
+      }
+      self.forget(callId, ended: true)
+    }
+  }
+
+  func startOutgoing(_ callId: String, kind: String, displayName: String) {
+    onMain {
+      guard self.valid(callId) != nil, self.calls[callId] == nil else { return }
+      let call = Call(uuid: UUID(), callId: callId, companyId: "", conversationId: "", deviceId: "", kind: kind == "video" ? "video" : "audio",
+                      callerName: displayName.isEmpty ? "Workspace call" : String(displayName.prefix(64)), expiresAt: 0, phase: .outgoing)
+      self.track(call)
+      let action = CXStartCallAction(call: call.uuid, handle: CXHandle(type: .generic, value: "workspace-call-" + callId))
+      action.isVideo = call.kind == "video"
+      action.contactIdentifier = call.callerName
+      self.controller.request(CXTransaction(action: action)) { error in
+        if error != nil { self.onMain { self.forget(callId, ended: false) } }
+      }
+    }
+  }
+
+  func reportOutgoingConnected(_ callId: String) {
+    onMain {
+      guard let call = self.calls[callId], call.phase == .outgoing else { return }
+      self.provider.reportOutgoingCall(with: call.uuid, connectedAt: Date())
+    }
+  }
+
+  func setMuted(_ callId: String, muted: Bool) {
+    onMain {
+      guard let call = self.calls[callId] else { return }
+      self.controller.request(CXTransaction(action: CXSetMutedCallAction(call: call.uuid, muted: muted))) { _ in }
+    }
+  }
+
+  /// Sign-out: end every CallKit call and stop receiving VoIP pushes. The
+  /// server deletes the VoIP registration with the session.
+  func signOut() {
+    onMain {
+      UserDefaults.standard.set(false, forKey: Self.enabledKey)
+      for call in Array(self.calls.values) {
+        self.provider.reportCall(with: call.uuid, endedAt: Date(), reason: .remoteEnded)
+        self.forget(call.callId, ended: true)
+      }
+      self.registry?.desiredPushTypes = []
+      self.registry = nil
+      self.lock.lock(); self.snapshotToken = nil; self.lock.unlock()
+    }
+  }
+
+  // MARK: audio session (CallKit owns activation; LiveKit WebRTC follows)
+
+  private func refreshAudioSnapshot() {
+    let owns = calls.values.contains { $0.phase == .answering || $0.phase == .active || $0.phase == .outgoing }
+    lock.lock(); snapshotManagesAudio = owns; lock.unlock()
+  }
+
+  private func configureAudio(video: Bool, manual: Bool) {
+    #if canImport(LiveKitWebRTC)
+    let rtc = LKRTCAudioSession.sharedInstance()
+    if manual {
+      // WebRTC must not start audio before CallKit activates the session.
+      rtc.useManualAudio = true
+      rtc.isAudioEnabled = false
+    }
+    rtc.lockForConfiguration()
+    defer { rtc.unlockForConfiguration() }
+    #endif
+    let options: AVAudioSession.CategoryOptions = video ? [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker] : [.allowBluetooth, .allowBluetoothA2DP]
+    try? AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: video ? .videoChat : .voiceChat, options: options)
+  }
+
+  private func releaseManualAudio() {
+    #if canImport(LiveKitWebRTC)
+    let rtc = LKRTCAudioSession.sharedInstance()
+    if rtc.useManualAudio {
+      rtc.isAudioEnabled = false
+      rtc.useManualAudio = false
+    }
+    #endif
+  }
+
+  // MARK: helpers
+
+  private func onMain(_ work: @escaping () -> Void) {
+    if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
+  }
+
+  private func onMainSync(_ work: () -> Void) {
+    if Thread.isMainThread { work() } else { DispatchQueue.main.sync(execute: work) }
+  }
+
+  fileprivate func callId(for uuid: UUID) -> String? { callIds[uuid] }
+}
+
+// MARK: - PKPushRegistryDelegate
+
+extension SchachCallKitController: PKPushRegistryDelegate {
+  func pushRegistry(_ registry: PKPushRegistry, didUpdate pushCredentials: PKPushCredentials, for type: PKPushType) {
+    guard type == .voIP else { return }
+    publish(token: pushCredentials.token)
+  }
+
+  func pushRegistry(_ registry: PKPushRegistry, didInvalidatePushTokenFor type: PKPushType) {
+    guard type == .voIP else { return }
+    lock.lock(); snapshotToken = nil; lock.unlock()
+    emit("voipTokenInvalidated", [:])
+  }
+
+  func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload, for type: PKPushType, completion: @escaping () -> Void) {
+    guard type == .voIP else {
+      completion()
+      return
+    }
+    let body = payload.dictionaryPayload as? [String: Any] ?? [:]
+    if (body["type"] as? String) == "cancel" {
+      reportCancel(body, completion: completion)
+    } else {
+      // "ring", and anything unknown: report first, always.
+      reportRing(body, fromPush: true) { _ in completion() }
+    }
+  }
+}
+
+// MARK: - CXProviderDelegate
+
+extension SchachCallKitController: CXProviderDelegate {
+  func providerDidReset(_ provider: CXProvider) {
+    for call in Array(calls.values) {
+      forget(call.callId, ended: true)
+      emit("end", ["callId": call.callId, "phase": call.phase.rawValue, "reset": true])
+    }
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
+    guard let callId = callId(for: action.callUUID), var call = calls[callId], call.phase == .ringing else {
+      action.fail()
+      return
+    }
+    expiry.removeValue(forKey: callId)?.cancel()
+    call.phase = .answering
+    calls[callId] = call
+    refreshAudioSnapshot()
+    configureAudio(video: call.kind == "video", manual: true)
+    // JavaScript prejoins, takes T028's answer reservation, then fulfils or
+    // fails the action. A silent JavaScript side fails it after a bound.
+    pendingAnswers[callId] = action
+    let timeout = DispatchWorkItem { [weak self] in
+      guard let self = self, self.pendingAnswers[callId] != nil else { return }
+      self.failAnswer(callId, reason: Ended.failed.rawValue)
+      self.emit("end", ["callId": callId, "phase": "answering", "timedOut": true])
+    }
+    answerTimers[callId] = timeout
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.answerTimeout, execute: timeout)
+    emit("answer", ["callId": callId])
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+    guard let callId = callId(for: action.callUUID), let call = calls[callId] else {
+      action.fulfill()
+      return
+    }
+    forget(callId, ended: true)
+    action.fulfill()
+    emit("end", ["callId": callId, "phase": call.phase.rawValue])
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
+    guard let callId = callId(for: action.callUUID), let call = calls[callId] else {
+      action.fail()
+      return
+    }
+    // The app already joined (LiveKit activated audio itself); CallKit takes
+    // the session over and reports activation below.
+    configureAudio(video: call.kind == "video", manual: false)
+    provider.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
+    action.fulfill()
+  }
+
+  func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
+    guard let callId = callId(for: action.callUUID) else {
+      action.fail()
+      return
+    }
+    action.fulfill()
+    emit("mute", ["callId": callId, "muted": action.isMuted])
+  }
+
+  func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
+    emit("reportFailed", ["callId": "", "error": "timed_out"])
+  }
+
+  func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+    #if canImport(LiveKitWebRTC)
+    let rtc = LKRTCAudioSession.sharedInstance()
+    rtc.audioSessionDidActivate(audioSession)
+    rtc.isAudioEnabled = true
+    emit("audioActivated", ["handledNatively": true])
+    #else
+    emit("audioActivated", ["handledNatively": false])
+    #endif
+  }
+
+  func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    #if canImport(LiveKitWebRTC)
+    let rtc = LKRTCAudioSession.sharedInstance()
+    rtc.audioSessionDidDeactivate(audioSession)
+    rtc.isAudioEnabled = false
+    emit("audioDeactivated", ["handledNatively": true])
+    #else
+    emit("audioDeactivated", ["handledNatively": false])
+    #endif
+  }
+}
