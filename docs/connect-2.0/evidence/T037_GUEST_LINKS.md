@@ -236,6 +236,18 @@ Tests (`backend/platform/meeting_guests_fix2_test.go`): `TestMeetingGuestRevived
 - `POST /api/meeting-guest/leave` after a final denial answers 401 and clears the guest cookie (`TestMeetingGuestLeaveAfterDenialClearsCookie`).
 - Presence: a guest alone past the window is evicted only when the provider answers with an empty or guest-only room or does not answer; a member back in the room keeps it (`TestMeetingGuestAloneButMemberBackIsKept`). The 3-failure rule is unchanged.
 
+Results for the follow-up code (`5b8d02d`):
+
+| Run | Result |
+| --- | --- |
+| Guest, meeting and member-identity tests, `TestRevocationMatrixGuest`, `TestCommunicationWorkerJobs*`, non-short, SQLite | pass, 1 skip (PostgreSQL only); run on the same code just before the commit |
+| `^TestRevocationMatrix$`, non-short, SQLite | pass (281 s) |
+| Same guest set, PostgreSQL 18 | 46 pass, no skip (1254 s) |
+| `^TestRevocationMatrix$`, non-short, PostgreSQL 18 | pass (1082 s) |
+| Web `tsc`, `Root.test.tsx` and the guest tests; mobile `tsc`, `meetingGuests.test.ts` | clean; web 3 files, 15 tests; mobile 9 tests |
+
+The full Go `-short` suite was not run again for the follow-up; it last ran on `8ffb496`.
+
 ### Merge notes (fix round 2)
 
 - **T036:** `endOccurrenceGuests` is called at these sites on this branch's base, each in the same transaction right after the occurrence write: `scheduleOccurrences` removal loop (`meetings.go`, reason `occurrence_removed`), `cancelMeeting` single occurrence (`occurrence_cancelled`); `cancelMeeting` whole meeting calls `endMeetingGuests` (`meeting_cancelled`). T036's final series-split code must call `endOccurrenceGuests` wherever it removes, cancels or supersedes occurrences (and `endMeetingGuests` for a superseded series' remaining occurrences if it cancels them in bulk).
