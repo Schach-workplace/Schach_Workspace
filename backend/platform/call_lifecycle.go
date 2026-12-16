@@ -52,6 +52,11 @@ const (
 	// callReconnectGrace: a reconnecting device keeps the reservation, and
 	// counts as present, this long; then the sweeper marks it left.
 	callReconnectGrace = 30 * time.Second
+	// callProviderClockSkew bounds the client-report fence of provider leaves:
+	// a leave of the current session is held back only when the provider
+	// stamped it at most this long before the last client report (server
+	// time). A held-back leave still arms the reconnect check.
+	callProviderClockSkew = 2 * time.Second
 	// callParticipantHistoryCap bounds the history rows of one person in one
 	// call: past it, repeated media/reconnect flips are no longer recorded.
 	// Reservations and terminal changes are still recorded, but the history
@@ -149,6 +154,7 @@ type CommunicationCallParticipant struct {
 	ProviderSID      string `gorm:"column:provider_sid;size:80;not null;default:''"`
 	ProviderJoinedMs int64  `gorm:"not null;default:0"`
 	LifecycleReports bool   `gorm:"not null;default:false"`
+	ProviderLeftFrom string `gorm:"size:20;not null;default:''"`
 	Version          int64  `gorm:"not null;default:1"`
 	ReservedAt       *time.Time
 	SignalingAt      *time.Time
@@ -157,6 +163,7 @@ type CommunicationCallParticipant struct {
 	FirstVideoAt     *time.Time
 	LeftAt           *time.Time
 	ClientReportAt   *time.Time
+	ProviderLeftAt   *time.Time
 	CreatedAt        time.Time `gorm:"not null"`
 	UpdatedAt        time.Time `gorm:"not null"`
 }
@@ -259,7 +266,9 @@ func moveParticipant(tx *gorm.DB, p *CommunicationCallParticipant, to, event, re
 // declared reports and then crashed before its first one is bounded.
 func participantPresent(p CommunicationCallParticipant, now time.Time) bool {
 	switch p.State {
-	case participantMediaActive, participantAdmitted:
+	case participantMediaActive:
+		return p.ProviderLeftAt == nil || now.Sub(*p.ProviderLeftAt) < callReconnectGrace
+	case participantAdmitted:
 		return true
 	case participantReconnecting:
 		return now.Sub(p.UpdatedAt) < callReconnectGrace
@@ -279,6 +288,10 @@ func participantExpiry(p CommunicationCallParticipant, now time.Time) string {
 		return "reconnect_timeout"
 	case p.State == participantConnecting && participantReports(p) && now.Sub(p.UpdatedAt) >= callConnectWindow:
 		return "connect_timeout"
+	case in(p.State, participantMediaActive, participantConnecting) && p.ProviderLeftAt != nil && now.Sub(*p.ProviderLeftAt) >= callReconnectGrace:
+		// A provider leave held back by the client-report fence, and neither
+		// a client report nor a provider join since: the device is gone.
+		return "reconnect_timeout"
 	}
 	return ""
 }
@@ -560,6 +573,7 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
 	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
 	p.LifecycleReports, p.ClientReportAt, p.ProviderEventAt, p.ProviderSID, p.ProviderJoinedMs = reports, nil, 0, "", 0
+	p.ProviderLeftFrom, p.ProviderLeftAt = "", nil
 	p.UpdatedAt = now
 	if found {
 		p.Version++
@@ -773,10 +787,10 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		// Bookkeeping only: updated_at (the age of the state) is not touched.
 		now := time.Now().UTC()
 		if e := tx.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", call.ID, a.UserID).
-			UpdateColumns(map[string]any{"report_seq": input.Seq, "client_report_at": now}).Error; e != nil {
+			UpdateColumns(map[string]any{"report_seq": input.Seq, "client_report_at": now, "provider_left_at": nil}).Error; e != nil {
 			return e
 		}
-		participant.ReportSeq, participant.ClientReportAt = input.Seq, &now
+		participant.ReportSeq, participant.ClientReportAt, participant.ProviderLeftAt = input.Seq, &now, nil
 		applied, e := applyParticipantReport(tx, &participant, input.Event, input.Reason, now)
 		if e != nil {
 			return e

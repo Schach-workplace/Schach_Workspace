@@ -226,6 +226,9 @@ export function bindCallLifecycleRoom(
   listenOnlyMs = LISTEN_ONLY_MEDIA_MS,
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Whether the device's media is still listen-only (no track published or
+  // received yet), so a reconnect re-reports the same kind of media.
+  let listenOnly = false;
   const clear = () => {
     if (timer !== undefined) clearTimeout(timer);
     timer = undefined;
@@ -234,11 +237,18 @@ export function bindCallLifecycleRoom(
     clear();
     timer = setTimeout(() => {
       timer = undefined;
-      if (reporter.state === undefined || reporter.state === "signaling") void reporter.report("media_active", "listen_only");
+      if (reporter.state === undefined || reporter.state === "signaling") {
+        listenOnly = true;
+        void reporter.report("media_active", "listen_only");
+      }
     }, listenOnlyMs);
   };
-  const published = () => void reporter.report("media_active");
+  const published = () => {
+    listenOnly = false;
+    void reporter.report("media_active");
+  };
   const subscribed = (track: { kind?: string } | undefined) => {
+    listenOnly = false;
     void reporter.report("media_active");
     if (track?.kind === "audio") void reporter.report("first_audio");
     else if (track?.kind === "video") void reporter.report("first_video");
@@ -247,7 +257,7 @@ export function bindCallLifecycleRoom(
     clear();
     void reporter.report("reconnecting", "network_lost");
   };
-  const reconnected = () => void reporter.report("media_active");
+  const reconnected = () => void reporter.report("media_active", listenOnly ? "listen_only" : "");
   const listeners: [string, (...args: any[]) => void][] = [
     [CALL_ROOM_EVENTS.connected, connected],
     [CALL_ROOM_EVENTS.localTrackPublished, published],

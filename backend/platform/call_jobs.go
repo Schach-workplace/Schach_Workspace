@@ -348,8 +348,9 @@ func (s *Server) RunMissedCalls(ctx context.Context, now time.Time) (int, error)
 func (s *Server) RunCallParticipantExpiry(ctx context.Context, now time.Time) (int, error) {
 	now = now.UTC()
 	failed, failedArgs := jobFailureFilter(jobParticipantExpiry, "communication_calls", now)
-	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND (p.report_seq>0 OR p.lifecycle_reports=?) AND p.updated_at<?)))"
-	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow)}, failedArgs...)
+	expired := "EXISTS (SELECT 1 FROM communication_call_participants p WHERE p.call_id=communication_calls.id AND ((p.state=? AND p.updated_at<?) OR (p.state=? AND (p.report_seq>0 OR p.lifecycle_reports=?) AND p.updated_at<?) OR (p.state IN ? AND p.provider_left_at<?)))"
+	args := append([]any{"active", participantReconnecting, now.Add(-callReconnectGrace), participantConnecting, true, now.Add(-callConnectWindow),
+		[]string{participantMediaActive, participantConnecting}, now.Add(-callReconnectGrace)}, failedArgs...)
 	rows := []CommunicationCall{}
 	if e := s.db.WithContext(ctx).Where("state=? AND "+expired+" AND "+failed, args...).Order("created_at,id").Limit(100).Find(&rows).Error; e != nil {
 		return 0, e

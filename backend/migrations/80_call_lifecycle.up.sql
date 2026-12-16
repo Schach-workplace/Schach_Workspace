@@ -26,6 +26,9 @@ ALTER TABLE communication_calls ADD CONSTRAINT communication_calls_lifecycle_ver
 -- unix seconds) orders provider participant events; provider_sid is the
 -- provider participant session last seen joining (provider_joined_ms its join
 -- time), so a late leave of an older session cannot cut the current one.
+-- provider_left_from is the state a provider leave moved the device from (a
+-- newer session's join restores media_active); provider_left_at arms the
+-- reconnect check for a provider leave held back by a fresher client report.
 -- lifecycle_reports: the reserving client declared that it sends lifecycle
 -- reports (clients older than T028 do not, and are left to the provider).
 CREATE TABLE communication_call_participants (
@@ -43,6 +46,8 @@ CREATE TABLE communication_call_participants (
  provider_sid varchar(80) NOT NULL DEFAULT '',
  provider_joined_ms bigint NOT NULL DEFAULT 0 CHECK (provider_joined_ms >= 0),
  client_report_at timestamptz,
+ provider_left_from varchar(20) NOT NULL DEFAULT '',
+ provider_left_at timestamptz,
  lifecycle_reports boolean NOT NULL DEFAULT false,
  version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
  reserved_at timestamptz,

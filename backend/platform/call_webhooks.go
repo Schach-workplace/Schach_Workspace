@@ -248,13 +248,17 @@ func updateParticipantColumns(tx *gorm.DB, p CommunicationCallParticipant, colum
 // older than the last applied provider event of the participant. Duplicates
 // are no-ops because the transitions are idempotent.
 //
-// A leave is fenced twice, because provider event times have second
-// resolution and a full reconnect keeps the grant identity: it is ignored
-// unless it names the provider session (sid) last seen joining, and unless it
-// is strictly later (in provider seconds) than the last accepted client
-// report, which is fresher evidence that the device is connected. The
-// bookkeeping columns never touch updated_at, so a duplicate does not restart
-// the reconnect grace or the connect window.
+// A full reconnect keeps the grant identity but opens a new provider session
+// (sid), and provider event times have second resolution. So sessions are
+// ordered by their join time, and event times only within one session: an
+// event of an older session is ignored (a join does not signal, a leave does
+// not move), and a newer session's join or leave replaces the current
+// session whatever its event time. When the previous session's leave had
+// moved a media-active device to reconnecting, the newer session's join
+// restores it. A leave of the current session stamped within
+// callProviderClockSkew before the last client report is held back (the
+// client is fresher evidence) but arms the reconnect check. Ignored events
+// record nothing; bookkeeping never touches updated_at.
 func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *CommunicationCall, event liveKitWebhookEvent, now time.Time) error {
 	if event.Participant == nil || event.Participant.Identity == "" || !in(event.Event, "participant_joined", "participant_left", "participant_connection_aborted") {
 		return nil
@@ -274,55 +278,102 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	if p.DeviceID != grant.DeviceID || !in(p.State, liveParticipantStates...) {
 		return nil
 	}
-	at := int64(event.CreatedAt)
-	if at < 0 {
-		at = 0
-	}
-	if at < p.ProviderEventAt {
-		return nil // an older provider observation of this participant
-	}
+	at := max(int64(event.CreatedAt), 0)
 	sid := event.Participant.SID
 	if len(sid) > 80 {
 		return nil // not a provider session id: never stored, never fences
 	}
+	joined := int64(event.Participant.JoinedAtMs)
+	if joined <= 0 {
+		joined = int64(event.Participant.JoinedAt) * 1000
+	}
+	joined = max(joined, 0)
 	columns := map[string]any{}
-	if at > p.ProviderEventAt {
-		p.ProviderEventAt = at
-		columns["provider_event_at"] = at
+	switched := false
+	switch {
+	case sid == p.ProviderSID:
+		// The current session (or, while no session id is known, the
+		// session-less stream): ordered by the provider event time.
+		if at < p.ProviderEventAt {
+			return nil
+		}
+	case sid == "" || !newerProviderSession(p, joined, at):
+		// An event without a session id once a session is known, or of an
+		// older session: ignored, and nothing is recorded.
+		return nil
+	default:
+		// A newer session replaces the current one; event times are ordered
+		// within a session only.
+		switched = true
+		p.ProviderSID, p.ProviderJoinedMs, p.ProviderEventAt = sid, joined, 0
+		columns["provider_sid"], columns["provider_joined_ms"] = sid, joined
 	}
 	if event.Event == "participant_joined" {
-		joined := int64(event.Participant.JoinedAtMs)
-		if joined <= 0 {
-			joined = int64(event.Participant.JoinedAt) * 1000
-		}
-		if joined < 0 {
-			joined = 0
-		}
-		// A later session replaces the current one; a late join of an older
-		// session (by its join time) does not.
-		if sid != "" && sid != p.ProviderSID && (p.ProviderSID == "" || joined == 0 || joined >= p.ProviderJoinedMs) {
-			p.ProviderSID, p.ProviderJoinedMs = sid, joined
-			columns["provider_sid"], columns["provider_joined_ms"] = sid, joined
+		p.ProviderEventAt, columns["provider_event_at"] = at, at
+		if p.ProviderLeftAt != nil {
+			p.ProviderLeftAt, columns["provider_left_at"] = nil, nil
 		}
 		if e := updateParticipantColumns(tx, p, columns); e != nil {
 			return e
 		}
+		if switched && p.State == participantReconnecting && p.Reason == "provider_left" && p.ProviderLeftFrom == participantMediaActive {
+			// The leave of the previous session and this join are one
+			// provider-side session handover of a device whose client had
+			// media and has not reported trouble since: restore it.
+			moved, e := moveParticipant(tx, &p, participantMediaActive, "", "provider_rejoined", "provider", now)
+			if e != nil || !moved {
+				return e
+			}
+			return settleProviderChange(tx, conv, call, now)
+		}
 		_, e := recordSignaling(tx, &p, "", "provider", now)
 		return e
 	}
+	if !switched && p.ClientReportAt != nil {
+		reported := p.ClientReportAt.Unix()
+		if at <= reported && reported-at <= int64(callProviderClockSkew/time.Second) {
+			// The client reported in the same moment (within the clock skew
+			// bound): hold the leave back, but arm the reconnect check, so a
+			// genuine leave still ends the participation after the grace
+			// unless a client report or a provider join follows.
+			if p.ProviderLeftAt == nil {
+				columns["provider_left_at"] = now
+			}
+			return updateParticipantColumns(tx, p, columns)
+		}
+	}
+	p.ProviderEventAt, columns["provider_event_at"] = at, at
 	if e := updateParticipantColumns(tx, p, columns); e != nil {
 		return e
 	}
-	if p.ProviderSID != "" && sid != p.ProviderSID {
-		return nil // the leave of an older provider session
-	}
-	if p.ClientReportAt != nil && at <= p.ClientReportAt.Unix() {
-		return nil // the client reported since: it is the fresher evidence
-	}
+	previous := p.ProviderLeftFrom
+	p.ProviderLeftFrom = p.State
 	moved, e := moveParticipant(tx, &p, participantReconnecting, "", "provider_left", "provider", now)
 	if e != nil || !moved {
+		p.ProviderLeftFrom = previous
 		return e
 	}
+	return settleProviderChange(tx, conv, call, now)
+}
+
+// newerProviderSession orders a provider session against the participant's
+// current one by join time (joinedAtMs, else joinedAt in seconds). Without
+// join times on both sides, or with equal ones, it falls back to the provider
+// event time: a session seen at or after the current session's last event is
+// taken as newer (arrival order within a second).
+func newerProviderSession(p CommunicationCallParticipant, joined, at int64) bool {
+	if p.ProviderSID == "" {
+		return true
+	}
+	if joined > 0 && p.ProviderJoinedMs > 0 && joined != p.ProviderJoinedMs {
+		return joined > p.ProviderJoinedMs
+	}
+	return at >= p.ProviderEventAt
+}
+
+// settleProviderChange settles the call phase after a provider-driven
+// participant change; a provider event never ends the call.
+func settleProviderChange(tx *gorm.DB, conv Conversation, call *CommunicationCall, now time.Time) error {
 	scope := &conversationScope{CompanyID: call.CompanyID, Conversation: conv}
 	kind, e := settleCallPhase(tx, scope, call, false, "provider", now)
 	if e != nil || kind == "" {
