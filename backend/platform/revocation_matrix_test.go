@@ -721,6 +721,42 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeAllow
 	}},
+	// T040: the meeting's live surfaces for an admitted attendee: chat (write
+	// and read back), a raised hand, a reaction and a vote in a poll the host
+	// opens now. They must agree: all allowed or none. The occurrence is made
+	// live for the probe and restored afterwards.
+	{"meeting_live", func(f *matrixFixture) string {
+		var o ConnectMeetingOccurrence
+		if e := f.s.db.First(&o, "id=?", f.meetingOccurrence).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		now := time.Now().UTC()
+		f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": now.Add(-time.Minute), "end_at": now.Add(29 * time.Minute)})
+		defer f.s.db.Model(&ConnectMeetingOccurrence{}).Where("id=?", o.ID).Updates(map[string]any{"start_at": o.StartAt, "end_at": o.EndAt})
+		base := "/api/companies/" + f.cid + "/meetings/" + f.meeting + "/occurrences/" + o.ID
+		vote := false
+		if st, b, w := req(f.t, f.s, "POST", base+"/polls", map[string]any{"retryKey": newID("matrix"), "question": "Proceed?", "options": []string{"Yes", "No"}}, f.posterC); st == 200 {
+			st, _, _ = req(f.t, f.s, "POST", base+"/polls/"+b["poll"].(map[string]any)["id"].(string)+"/vote", map[string]any{"choice": 0}, f.actorC)
+			vote = st == 200
+		} else {
+			f.t.Logf("meeting_live: the host could not open a poll: %d %s", st, w.Body.String())
+		}
+		st, _, _ := req(f.t, f.s, "POST", base+"/chat", map[string]any{"clientMessageId": "matrix-live", "body": "Actor in the meeting"}, f.actorC)
+		chat := st == 200
+		st, _, _ = req(f.t, f.s, "POST", base+"/hands/raise", map[string]any{}, f.actorC)
+		hand := st == 200
+		st, _, _ = req(f.t, f.s, "POST", base+"/reactions", map[string]any{"emoji": "👍"}, f.actorC)
+		reaction := st == 202
+		st, b, _ := req(f.t, f.s, "GET", base+"/live", nil, f.actorC)
+		read := false
+		for _, raw := range asList(b["chat"]) {
+			read = read || (st == 200 && raw.(map[string]any)["body"] == "Actor in the meeting" && raw.(map[string]any)["mine"] == true)
+		}
+		if chat != hand || chat != reaction || chat != vote || chat != read {
+			f.t.Errorf("meeting_live disagrees: chat=%v hand=%v reaction=%v vote=%v read=%v", chat, hand, reaction, vote, read)
+		}
+		return verdict(chat && hand && reaction && vote && read)
+	}},
 }
 
 // T020: tenant B's Eve probes the target through every membership entry
@@ -1021,6 +1057,9 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
 				// T037: the lobby list follows the meeting read.
 				allowed["meeting_guests"] = allowed["meeting_read"]
+				// T040: an admitted attendee (T038 seam: who may join the
+				// room's calls) chats, raises a hand, reacts and votes.
+				allowed["meeting_live"] = allowed["call_join"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])
@@ -1110,6 +1149,7 @@ func TestMatrixSocketProbeOutcomes(t *testing.T) {
 //   - guest_rtc: the already issued grant at the transport, and for a deny the
 //     provider removal reached the fake LiveKit (latency recorded);
 //   - guest_redeem: the link's remaining use;
+//   - guest_live (T040): the meeting chat, a raised hand and a reaction;
 //   - member_routes: a guest credential against company data (projects,
 //     tasks, people, finance, reports, conversations, search, notifications,
 //     realtime). It must deny in every row; the full route sweep is
@@ -1128,7 +1168,7 @@ type guestMatrixFixture struct {
 	latency     time.Duration
 }
 
-var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "member_routes"}
+var guestMatrixSurfaces = []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live", "member_routes"}
 
 func newGuestMatrixFixture(t *testing.T) *guestMatrixFixture {
 	t.Helper()
@@ -1184,11 +1224,26 @@ func (f *guestMatrixFixture) probe(name string) string {
 		f.s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
 		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/redeem", map[string]any{"token": f.token, "displayName": "Second"}, nil)
 		return verdict(st == 200)
+	// T040: the admitted guest's meeting chat (read and write), hand and
+	// reaction. They must agree: all allowed or none.
+	case "guest_live":
+		st, _, _ := guestReq(f.t, f.s, "POST", "/api/meeting-guest/chat", map[string]any{"clientMessageId": newID("gm"), "body": "Guest in the meeting"}, f.guestC)
+		chat := st == 200
+		st, _, _ = guestReq(f.t, f.s, "POST", "/api/meeting-guest/hands/raise", map[string]any{}, f.guestC)
+		hand := st == 200
+		st, _, _ = guestReq(f.t, f.s, "POST", "/api/meeting-guest/reactions", map[string]any{"emoji": "👏"}, f.guestC)
+		reaction := st == 202
+		st, b, _ := guestReq(f.t, f.s, "GET", "/api/meeting-guest/live", nil, f.guestC)
+		read := st == 200 && len(asList(b["chat"])) > 0
+		if chat != hand || chat != reaction || chat != read {
+			f.t.Errorf("guest_live disagrees: chat=%v hand=%v reaction=%v read=%v", chat, hand, reaction, read)
+		}
+		return verdict(chat && hand && reaction && read)
 	case "member_routes":
 		root := "/api/companies/" + f.cid
 		for _, path := range []string{root + "/workspace", root + "/bootstrap", root + "/tasks", root + "/expenses", root + "/finance/events", root + "/reports/tasks/summary",
 			root + "/goals", root + "/conversations", root + "/conversations/" + f.room + "/messages", root + "/communication/search?q=planning", root + "/meetings/" + f.meeting,
-			root + "/meetings/" + f.meeting + "/guests?occurrenceId=" + f.occurrence, root + "/connect/v2/stream", "/api/auth/session", "/api/companies"} {
+			root + "/meetings/" + f.meeting + "/guests?occurrenceId=" + f.occurrence, root + "/meetings/" + f.meeting + "/occurrences/" + f.occurrence + "/live", root + "/connect/v2/stream", "/api/auth/session", "/api/companies"} {
 			if st, _, _ := guestReq(f.t, f.s, "GET", path, nil, f.guestC); st < 400 {
 				f.t.Errorf("guest reached %s: %d", path, st)
 				return probeAllow
@@ -1201,8 +1256,8 @@ func (f *guestMatrixFixture) probe(name string) string {
 }
 
 func TestRevocationMatrixGuest(t *testing.T) {
-	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem"}
-	held := []string{"guest_session", "guest_call_token", "guest_rtc"}
+	all := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_redeem", "guest_live"}
+	held := []string{"guest_session", "guest_call_token", "guest_rtc", "guest_live"}
 	transitions := []struct {
 		name   string
 		apply  func(f *guestMatrixFixture)
@@ -1246,7 +1301,7 @@ func TestRevocationMatrixGuest(t *testing.T) {
 		}, []string{"guest_redeem"}},
 		{"call_ended", func(f *guestMatrixFixture) {
 			f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("state", "ended")
-		}, []string{"guest_session", "guest_redeem"}},
+		}, []string{"guest_session", "guest_redeem", "guest_live"}},
 		// Every member left the call: after guestAloneWindow the presence job
 		// ends the joined guest's media; the guest waits in the lobby and
 		// cannot rejoin until a member is back.
@@ -1260,7 +1315,7 @@ func TestRevocationMatrixGuest(t *testing.T) {
 			if n, e := f.s.RunMeetingGuestPresence(f.t.Context(), now.Add(guestAloneWindow+guestPresenceInterval)); e != nil || n != 1 {
 				f.t.Fatalf("presence job: %d %v", n, e)
 			}
-		}, []string{"guest_session", "guest_redeem"}},
+		}, []string{"guest_session", "guest_redeem", "guest_live"}},
 	}
 	var table strings.Builder
 	table.WriteString("\n| guest / transition | " + strings.Join(guestMatrixSurfaces, " | ") + " | rtc removal |\n|---|")

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { ApiError, request } from '../data/api';
 import { Modal } from '../components/UI';
 import { MeetingGuestsPanel } from './MeetingGuestsPanel';
+import { MemberMeetingLivePanel } from './MemberMeetingLivePanel';
 import {
   MEETING_REMINDER_CHOICES,
   MEETING_WEEKDAYS,
@@ -102,6 +103,7 @@ export function MeetingAgenda({
   names,
   onChanged,
   onOpenRoom,
+  userId = '',
   now = () => Date.now(),
 }: {
   company: string;
@@ -110,12 +112,16 @@ export function MeetingAgenda({
   names: (id: string) => string;
   onChanged: () => void;
   onOpenRoom: (conversationId: string) => void;
+  /** T040: the signed-in member (realtime reactions in the meeting chat). */
+  userId?: string;
   now?: () => number;
 }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   // T037: the occurrence whose guests (lobby and links) are open.
   const [guestsFor, setGuestsFor] = useState<MeetingOccurrence | null>(null);
+  // T040: the occurrence whose meeting chat, hands and polls are open.
+  const [liveFor, setLiveFor] = useState<MeetingOccurrence | null>(null);
   async function act(key: string, run: () => Promise<unknown>, after?: (result: unknown) => void) {
     setBusy(key);
     setNotice('');
@@ -204,6 +210,14 @@ export function MeetingAgenda({
                   >
                     Guests
                   </Button>
+                  <Button
+                    variant="secondary"
+                    size="workspace"
+                    className="button button-secondary"
+                    onClick={() => setLiveFor(o)}
+                  >
+                    Meeting chat
+                  </Button>
                   {o.canManage && (
                     <>
                       {o.recurring && (
@@ -255,6 +269,11 @@ export function MeetingAgenda({
           );
         })}
       </ul>
+      {liveFor && (
+        <Modal open title={`Meeting chat · ${liveFor.title ?? 'Meeting'}`} onClose={() => setLiveFor(null)}>
+          <MemberMeetingLivePanel company={company} meetingId={liveFor.meetingId} occurrenceId={liveFor.id} userId={userId} />
+        </Modal>
+      )}
       {guestsFor && (
         <Modal open title={`Guests · ${guestsFor.title ?? 'Meeting'}`} onClose={() => setGuestsFor(null)}>
           <MeetingGuestsPanel

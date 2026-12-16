@@ -143,6 +143,9 @@ type Server struct {
 	routeTable []routeEntry
 	// guestRedeems limits meeting link redemptions per client address (T037).
 	guestRedeems *attemptLimiter
+	// meetingReactions rate-limits and briefly buffers meeting reactions
+	// (T040; per replica, never stored).
+	meetingReactions *meetingReactionHub
 }
 
 type routeEntry struct {
@@ -212,6 +215,10 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T037: meeting guest links, guests and their call grants (migration 84).
 	if err := migrateMeetingGuests(db); err != nil {
+		return err
+	}
+	// T040: meeting chat, hands and polls (migration 93).
+	if err := migrateMeetingLive(db); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
@@ -290,6 +297,7 @@ func New(db *gorm.DB, opts Options) (*Server, error) {
 	s := &Server{credentialAdmission: newCredentialAdmission(opts), db: db.Session(&gorm.Session{Logger: measuredLogger{}}), opts: opts, mux: http.NewServeMux(), loginPairs: newAttemptLimiter(loginPairLimit), loginAddresses: newAttemptLimiter(loginAddressLimit), mfaFailures: newAttemptLimiter(mfaFailureLimit), passwordRechecks: newAttemptLimiter(passwordRecheckLimit), resetAddresses: newAttemptLimiter(passwordResetAddressLimit), resetEmails: newAttemptLimiter(passwordResetEmailLimit), inviteActors: newAttemptLimiter(invitationActorLimit), inviteAddresses: newAttemptLimiter(invitationAddressLimit)}
 	s.peopleImports = newAttemptLimiter(3)
 	s.guestRedeems = newAttemptLimiter(guestRedeemAddressLimit)
+	s.meetingReactions = newMeetingReactionHub()
 	if opts.ReportQuestionsEnabled {
 		if _, err := rand.Read(s.questionCursorKey[:]); err != nil {
 			return nil, fmt.Errorf("initialize report question cursors: %w", err)
@@ -375,6 +383,7 @@ func (s *Server) routes() {
 	s.scheduleRoutes()
 	s.attentionRoutes()
 	s.meetingGuestRoutes()
+	s.meetingLiveRoutes()
 	// Public liveness covers the process and database only. Calling, scanning
 	// and alert readiness is reported by the authenticated readiness endpoint.
 	s.route("GET /api/health", func(w http.ResponseWriter, r *http.Request) error {
