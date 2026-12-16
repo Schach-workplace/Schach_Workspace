@@ -8,6 +8,7 @@ import AttentionPreferences from '../components/AttentionPreferences';
 import AttentionInbox from '../components/AttentionInbox';
 import ChatMentions from '../components/ChatMentions';
 import AuthenticatorSettings from '../components/AuthenticatorSettings';
+import AutomationAdmin from '../components/AutomationAdmin';
 import { CompanyLogoControls, CompanyMark } from '../components/CompanyLogo';
 import {
   Bell,
@@ -567,6 +568,13 @@ export function SettingsPage() {
               )}
             </div>
           </Card>
+          {store.mode === 'api' && store.companyId && (
+            <AutomationAdmin
+              key={`automation:${store.companyId}:${store.session?.user.id}`}
+              company={store.companyId}
+              admin={canAdmin(data)}
+            />
+          )}
           {store.mode === 'demo' && (
             <Card as="section" className="panel settings-section demo-settings">
               <div className="section-header">

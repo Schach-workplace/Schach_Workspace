@@ -97,6 +97,7 @@ import { captureOwner, chatCaptureScope } from "./capture";
 import ChatPicture from "./ChatPicture";
 import Publication from "./PublicationSheet";
 import LinkedWork from "./LinkedWork";
+import RoomAutomations from "./RoomAutomations";
 import Structured from "./Structured";
 import ChatControls, { type Member } from "./ChatControls";
 import RichText from "./RichText";
@@ -1592,6 +1593,7 @@ function ConversationContent() {
               openOther(w.selected, id);
             }}
           />
+          {conversation.kind !== "dm" && <RoomAutomations conversation={w.selected} />}
           <ChannelDetails
             conversation={conversation}
             onChanged={async () => {
