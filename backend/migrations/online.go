@@ -44,6 +44,9 @@ var OnlineIndexes = []OnlineIndex{
 	{76, "communication_message_search_sender", "ON messages (company_id, sender_id, created_at DESC, id DESC) WHERE NOT removed", "messages", "search_vector"},
 	// Rows the search backfill still has to fill; empty once it is done.
 	{76, "communication_message_search_pending", "ON messages (id) WHERE search_text IS NULL", "messages", "search_text"},
+	// T034 huddles and voice rooms (migration 89): the active session of a
+	// room, looked up under the room row lock by every join (call_sessions.go).
+	{89, "communication_calls_active_session", "ON communication_calls (company_id, conversation_id) WHERE state = 'active' AND mode <> ''", "communication_calls", "mode"},
 }
 
 // OnlineIndexState reports, per OnlineIndexes name, whether a valid index

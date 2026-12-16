@@ -25,7 +25,7 @@ func TestCommunicationEventKindsMatchSharedRegistry(t *testing.T) {
 		shared = append(shared, string(m[1]))
 	}
 	version := regexp.MustCompile(`COMMUNICATION_EVENT_SCHEMA_VERSION = (\d+)`).FindSubmatch(raw)
-	if version == nil || string(version[1]) != "2" || communicationEventSchemaVersion != 2 {
+	if version == nil || string(version[1]) != "3" || communicationEventSchemaVersion != 3 {
 		t.Fatalf("schema version drift: shared=%q go=%d", version, communicationEventSchemaVersion)
 	}
 	goKinds := append([]string(nil), communicationEventKinds...)
