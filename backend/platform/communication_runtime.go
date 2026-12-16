@@ -117,6 +117,8 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"call outcomes", second, budget, func(c context.Context) error { return ignore(s.RunMissedCalls(c, now())) }},
 		{"call occupancy", second, budget, func(c context.Context) error { return ignore(s.RunCallOccupancy(c, now())) }},
 		{"call cleanup", second, budget, func(c context.Context) error { return ignore(s.RunCallCleanup(c)) }},
+		{"scheduled messages", second, budget, func(c context.Context) error { return ignore(s.RunScheduledMessages(c, now(), 100)) }},
+		{"scheduled message purge", minute, budget, func(c context.Context) error { return ignore(s.RunScheduledMessagePurge(c, now())) }},
 		{"communication push", second, budget, func(c context.Context) error { return ignore(s.RunCommunicationPush(c, now())) }},
 		{"attention push", second, budget, func(c context.Context) error { return ignore(s.RunAttentionPush(c, now())) }},
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},

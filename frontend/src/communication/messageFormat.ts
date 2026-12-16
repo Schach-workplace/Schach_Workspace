@@ -6,6 +6,7 @@ import {
   parseMessageCapabilities,
   recallMessageCapabilities,
   rememberMessageCapabilities,
+  type MessageCapabilities,
 } from '../../../shared/communication/messageCapabilities';
 
 /**
@@ -15,6 +16,15 @@ import {
  * The answer is kept in the shared store that resetConnectScope clears.
  */
 export function useMessageFormat(companyId: string, userId: string, enabled: boolean): string | undefined {
+  return composerFormat(useConnectCapabilities(companyId, userId, enabled));
+}
+
+/**
+ * The negotiated Connect capabilities (formats, T024 storage, T027 scheduled
+ * send and forwarding), or null until the server answers or against an older
+ * server, which advertises nothing.
+ */
+export function useConnectCapabilities(companyId: string, userId: string, enabled: boolean): MessageCapabilities | null {
   const key = capabilityKey({
     serverOrigin: import.meta.env.VITE_API_URL || window.location.origin,
     companyId,
@@ -35,5 +45,5 @@ export function useMessageFormat(companyId: string, userId: string, enabled: boo
       });
     return () => controller.abort();
   }, [key, enabled, companyId]);
-  return enabled ? composerFormat(recallMessageCapabilities(key)) : undefined;
+  return enabled ? recallMessageCapabilities(key) : null;
 }

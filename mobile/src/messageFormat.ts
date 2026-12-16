@@ -6,6 +6,7 @@ import {
   parseMessageCapabilities,
   recallMessageCapabilities,
   rememberMessageCapabilities,
+  type MessageCapabilities,
 } from "../../shared/communication/messageCapabilities";
 
 /**
@@ -15,6 +16,15 @@ import {
  * is kept in the shared store that the Connect scope reset clears.
  */
 export function useMessageFormat(companyId: string, userId: string): string | undefined {
+  return composerFormat(useConnectCapabilities(companyId, userId));
+}
+
+/**
+ * The negotiated Connect capabilities (formats, T024 storage, T027 scheduled
+ * send and forwarding), or null until the server answers or against an older
+ * server, which advertises nothing.
+ */
+export function useConnectCapabilities(companyId: string, userId: string): MessageCapabilities | null {
   const key = capabilityKey({ serverOrigin: client.endpoint, companyId, userId });
   const [, setAnswered] = useState(0);
   useEffect(() => {
@@ -34,5 +44,5 @@ export function useMessageFormat(companyId: string, userId: string): string | un
       live = false;
     };
   }, [key, companyId, userId]);
-  return companyId && userId ? composerFormat(recallMessageCapabilities(key)) : undefined;
+  return companyId && userId ? recallMessageCapabilities(key) : null;
 }

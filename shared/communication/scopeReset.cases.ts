@@ -14,6 +14,7 @@ offlineStore.configure(sealedVault(offlineDevice, offlineKeys));
 const offlineReadable = () =>
   [...offlineDevice.map.values()].some((v) => v.startsWith(`k${offlineKeys.chain.key}:`));
 import * as membership from "./membership";
+import { scheduledStore } from "./scheduling";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -124,6 +125,30 @@ export function registerScopeResetCases(
         ]),
       present: () => membership.rememberedRoomInvitations("company-a", "user-a").length > 0,
     },
+    {
+      // T027: the sender's pending schedules (unsent text).
+      name: "scheduled_messages",
+      seed: () =>
+        scheduledStore.set(scheduledStore.key("company-a", "user-a"), [
+          {
+            id: "sch-a",
+            conversationId: "room-a",
+            clientMessageId: "sched-a",
+            body: "Scheduled zirconledger",
+            mentionIds: [],
+            mentionAll: false,
+            replyToId: "",
+            sendAt: "2026-12-21T03:30:00Z",
+            timeZone: "Asia/Kolkata",
+            localTime: "2026-12-21T09:00",
+            status: "scheduled",
+            version: 1,
+            createdAt: "2026-12-16T00:00:00Z",
+            updatedAt: "2026-12-16T00:00:00Z",
+          },
+        ]),
+      present: () => scheduledStore.size() > 0,
+    },
     ...(shared.spaces
       ? [
           {
@@ -204,7 +229,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations", "scheduled_messages"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

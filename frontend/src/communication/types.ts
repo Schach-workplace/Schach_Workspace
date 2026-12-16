@@ -1,4 +1,5 @@
 import type { MessageImage, MessageRecording } from '../../../shared/communication/media';
+import type { MessageForward } from '../../../shared/communication/scheduling';
 
 export interface Conversation {
   peerId?: string;
@@ -48,6 +49,8 @@ export interface Message {
   body: string;
   /** T021: the body's grammar; absent is legacy plain text. */
   format?: string;
+  /** T027: the source of a forwarded copy, as this reader may see it. */
+  forwardedFrom?: MessageForward;
   replyToId: string;
   sequence: number;
   revision: number;

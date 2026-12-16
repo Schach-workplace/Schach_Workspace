@@ -10,6 +10,7 @@ import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
+import { clearScheduledMessages } from "./scheduling";
 import { offlineStore } from "./offline";
 
 /** Store names registered by this module, in order. */
@@ -23,6 +24,7 @@ export const sharedScopeStores = [
   "presence",
   "offline_queue",
   "room_invitations",
+  "scheduled_messages",
 ];
 
 // Drafts carry message bodies, history positions and checkpoints.
@@ -44,6 +46,8 @@ registerScopeReset("presence", () => clearAllPresence());
 registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 // T020: the invitee's pending room invitations (private room titles).
 registerScopeReset("room_invitations", () => clearRoomInvitationCache());
+// T027: the sender's scheduled messages (unsent text, room IDs).
+registerScopeReset("scheduled_messages", () => clearScheduledMessages());
 
 export {
   registerScopeReset,
