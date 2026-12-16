@@ -285,10 +285,12 @@ export function startCallMedia(room: MediaRoomLike, options: CallMediaOptions): 
         lastSample = now();
         counters = summary.counters;
         void options.reporter?.report("stats", "", {
-          kind: sendJoin ? "join" : "interval",
-          ...summary.sample,
-          quality,
-          ...(sendJoin ? timer.durations() : {}),
+          stats: {
+            kind: sendJoin ? "join" : "interval",
+            ...summary.sample,
+            quality,
+            ...(sendJoin ? timer.durations() : {}),
+          },
         });
       } else if (!counters) {
         counters = summary.counters;

@@ -292,13 +292,13 @@ export function registerCallMediaCases(
     void reporter.report("media_active");
     void reporter.report("first_audio_decoded");
     void reporter.report("first_audio_decoded");
-    void reporter.report("stats", "", { kind: "join", rttMs: 40, signalingMs: 300 });
+    void reporter.report("stats", "", { stats: { kind: "join", rttMs: 40, signalingMs: 300 } });
     void reporter.report("stats");
-    void reporter.report("stats", "", { kind: "interval", rttMs: 41 });
+    void reporter.report("stats", "", { stats: { kind: "interval", rttMs: 41 } });
     void reporter.report("media_active");
     void reporter.report("first_video_decoded");
     void reporter.report("left", "connectivity_failed");
-    await reporter.report("stats", "", { kind: "final" });
+    await reporter.report("stats", "", { stats: { kind: "final" } });
     expect(sent.map((b) => `${b.seq}:${b.event}:${b.reason}`)).toEqual([
       "1:media_active:",
       "2:first_audio_decoded:",

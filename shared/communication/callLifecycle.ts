@@ -93,7 +93,15 @@ const ONCE_EVENTS: readonly ParticipantReportEvent[] = [
 ];
 
 export interface CallReporter {
-  report(event: ParticipantReportEvent, reason?: ParticipantReportReason, stats?: CallStatsSample): Promise<void>;
+  /**
+   * Queues one report. `stats` carries the sample of a "stats" report
+   * (T029.04); the options object is shared with T028's transport hints.
+   */
+  report(
+    event: ParticipantReportEvent,
+    reason?: ParticipantReportReason,
+    options?: { stats?: CallStatsSample },
+  ): Promise<void>;
   /** Stops reporting without sending anything (the call already ended). */
   stop(): void;
   /** True once the device left or the server said the device lost the call. */
@@ -126,8 +134,9 @@ export function createCallReporter(
     stop() {
       closed = true;
     },
-    report(event, reason = "", stats) {
+    report(event, reason = "", options = {}) {
       if (closed) return chain;
+      const { stats } = options;
       if (event === "stats") {
         if (!stats) return chain;
       } else if (ONCE_EVENTS.includes(event)) {
