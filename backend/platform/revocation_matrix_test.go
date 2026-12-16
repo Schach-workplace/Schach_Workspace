@@ -607,6 +607,28 @@ func allowing(names ...string) func(string) []string {
 	return func(string) []string { return names }
 }
 
+func surfacesExcept(names ...string) []string {
+	out := []string{}
+	for _, s := range everySurface {
+		if !in(s, names...) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (f *matrixFixture) makeChannel() {
+	f.t.Helper()
+	if e := f.s.db.Model(&Conversation{}).Where("company_id=? AND id=?", f.cid, f.target).Update("kind", "channel").Error; e != nil {
+		f.t.Fatal(e)
+	}
+}
+
+func (f *matrixFixture) setPostingPolicy(policy string) {
+	f.t.Helper()
+	financeOK(f.t, f.s, "PATCH", "/api/companies/"+f.cid+"/conversations/"+f.target, map[string]any{"expectedVersion": f.conversationVersion(f.target), "postingPolicy": policy}, f.ownerC)
+}
+
 var matrixTransitions = []matrixTransition{
 	{"none", false, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// A company role change is a scope change: every session of the account
@@ -656,6 +678,17 @@ var matrixTransitions = []matrixTransition{
 			f.t.Fatal(e)
 		}
 	}, allowing()},
+	// T019: the target relabelled as a private channel, since a posting
+	// policy applies only to channels (the database row is changed before
+	// the transition; members, grant, cursor and sockets stay the same).
+	// Seen-by is never offered in channels (T017.03).
+	{"channel", false, func(f *matrixFixture) { f.makeChannel() }, allowing(surfacesExcept("seen_by")...)},
+	// T019 review item 3: open -> announcement. The actor is a plain room
+	// member (for the admin role too), so it keeps reading, but sending,
+	// joining and its live call grant end in the switching commit
+	// (RemoveParticipant queued), and the old replay cursor re-snapshots.
+	{"announcement", false, func(f *matrixFixture) { f.makeChannel(); f.setPostingPolicy("announcement") },
+		allowing("v2_socket", "v1_stream", "push", "rest_read", "search", "media", "receipts")},
 	{"dm_none", true, func(f *matrixFixture) {}, allowing(everySurface...)},
 	// Blocking keeps the DM readable but ends posting and calling, from
 	// either side (T002.04 addendum: a blocked DM also shows no seen-by).

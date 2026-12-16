@@ -243,12 +243,14 @@ export function useCommunication(company: string, user: string, enabled = true) 
       return h;
     };
     const check = async () => {
-      const meta = await communicationRequest<{ conversation: Conversation; members: Member[] }>(
-        company,
-        root,
-        { signal: abort.signal },
-      );
+      const meta = await communicationRequest<{
+        conversation: Conversation;
+        members: Member[];
+        permissions?: Conversation['permissions'];
+      }>(company, root, { signal: abort.signal });
       if (!active()) return null;
+      // T019: the room's rights travel with the conversation object.
+      if (meta.permissions) meta.conversation = { ...meta.conversation, permissions: meta.permissions };
       const old = metaRef.current;
       const own = (m: Member[]) => m.find((x) => x.userId === user);
       const a = old && own(old.members),
@@ -299,6 +301,14 @@ export function useCommunication(company: string, user: string, enabled = true) 
         const applied = h.messages.reduce((top, m) => Math.max(top, m.sequence), 0);
         if (applied > 0) receipts.current?.note(selected, { applied });
         setConversation(meta.conversation);
+        // T019: keep the list row (placement, details) in step with the room.
+        setConversations((list) =>
+          list.map((c) =>
+            c.id === meta.conversation.id && c.version !== meta.conversation.version
+              ? { ...c, ...meta.conversation, peerName: meta.conversation.peerName ?? c.peerName }
+              : c,
+          ),
+        );
         setMembers(meta.members);
         setMessages([...h.messages]);
         setHasMore(h.hasMore);

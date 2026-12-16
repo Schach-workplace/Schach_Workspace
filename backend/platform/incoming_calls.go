@@ -26,7 +26,7 @@ func callRingRemaining(call CommunicationCall, now time.Time) time.Duration {
 // A call can ring only for a current participant who was in its audience
 // when it started and who has not answered or declined on another device.
 func incomingCallEligible(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (bool, error) {
-	if call.State != "active" || call.CreatedBy == a.UserID || !a.canPost() ||
+	if call.State != "active" || call.CreatedBy == a.UserID || !a.can(roomCall) ||
 		a.Epoch == 0 || callRingRemaining(call, now) <= 0 {
 		return false, nil
 	}

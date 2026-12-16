@@ -1,0 +1,18 @@
+DROP TABLE connect_nav_sections;
+DROP TABLE connect_room_preferences;
+DROP INDEX conversation_space_order;
+ALTER TABLE conversations DROP CONSTRAINT conversation_posting_policy_kind;
+ALTER TABLE conversations DROP CONSTRAINT conversation_category_needs_space;
+ALTER TABLE conversations DROP CONSTRAINT conversation_placement_kind;
+ALTER TABLE conversations DROP CONSTRAINT conversation_category;
+ALTER TABLE conversations DROP CONSTRAINT conversation_space;
+ALTER TABLE conversations DROP COLUMN posting_policy;
+ALTER TABLE conversations DROP COLUMN position;
+ALTER TABLE conversations DROP COLUMN icon;
+ALTER TABLE conversations DROP COLUMN description;
+ALTER TABLE conversations DROP COLUMN topic;
+ALTER TABLE conversations DROP COLUMN category_id;
+ALTER TABLE conversations DROP COLUMN space_id;
+DROP TABLE connect_categories;
+DROP TABLE connect_space_members;
+DROP TABLE connect_spaces;

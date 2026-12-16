@@ -1240,3 +1240,80 @@
   gap: 4px;
   width: min(100%, 280px);
 }
+
+/* T019: spaces, categories and the collapsible navigation. */
+.connect-nav-tools {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 12px 6px;
+}
+.connect-nav-section {
+  display: flex;
+  flex-direction: column;
+}
+.connect-nav-heading {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.connect-nav-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  padding: 6px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground, #64748b);
+  background: transparent;
+}
+.connect-nav-depth-1 > .connect-nav-heading .connect-nav-toggle {
+  padding-left: 22px;
+  font-weight: 500;
+}
+.connect-nav-depth-1 .connect-conversation {
+  padding-left: 22px;
+}
+.connect-nav-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connect-nav-count {
+  margin-left: auto;
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+.connect-nav-action {
+  width: 28px;
+  height: 28px;
+}
+.connect-topic {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connect-space-categories,
+.connect-space-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.connect-space-categories li,
+.connect-space-members li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.connect-space-categories li > span,
+.connect-space-members li > span {
+  flex: 1;
+}
+.connect-channel-description {
+  white-space: pre-wrap;
+}

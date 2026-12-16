@@ -24,6 +24,7 @@ import {
   type RichFormat,
 } from "../../shared/communication/richText";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
+import { roomAllows } from "../../shared/communication/spaces";
 export interface Member {
   displayName?: string;
   userId: string;
@@ -82,6 +83,13 @@ export default function ChatControls({
     mine?.role === "viewer" ||
     conversation.archived ||
     conversation.postingBlocked;
+  // T019 (review item 6): in an announcement channel readers may not send
+  // (or edit), but may react and remove their own earlier messages. The
+  // server's room permissions decide; older servers omit react/removeOwn.
+  const permissions = conversation.permissions;
+  const canSend = !readOnly && roomAllows(permissions, "post");
+  const canReact = !readOnly && roomAllows(permissions, "react");
+  const canRemoveOwn = !readOnly && roomAllows(permissions, "removeOwn");
   const manage =
     w.work?.me.role !== "viewer" &&
     ["owner", "moderator"].includes(mine?.role ?? "");
@@ -104,7 +112,7 @@ export default function ChatControls({
           <Text style={ui.subtitle}>
             Message revision {message.revision}
           </Text>
-          {message.senderId === w.session?.user.id && !readOnly && (
+          {message.senderId === w.session?.user.id && canSend && (
             <>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Edit your message</Text>
               <FormatBar
@@ -141,6 +149,10 @@ export default function ChatControls({
                   void act(root + "/messages/" + message.id, payload, "PATCH");
                 }}
               />
+            </>
+          )}
+          {message.senderId === w.session?.user.id && canRemoveOwn && (
+            <>
               <Button
                 title="Remove selected message"
                 onPress={async () => {
@@ -193,8 +205,8 @@ export default function ChatControls({
           <MessageInteractions
             root={root}
             message={message}
-            canReact={!readOnly}
-            canPin={manage && !readOnly}
+            canReact={canReact}
+            canPin={manage && canSend}
           />
           <Box style={connectStyle.field}>
             <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Private reminder</Text>

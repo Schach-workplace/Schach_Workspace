@@ -292,7 +292,11 @@ func (s *Server) editMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	var result Message
 	e := s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		if !a.canPost() {
+		action := roomSend
+		if input.Removed {
+			action = roomRemoveOwn
+		}
+		if !a.can(action) {
 			return denied()
 		}
 		m, e := scopedMessage(tx, a, r.PathValue("mid"))

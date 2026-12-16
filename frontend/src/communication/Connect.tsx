@@ -96,6 +96,19 @@ import Structured from './Structured';
 import MediaComposer from './MediaComposer';
 import MessageInteractions from './MessageInteractions';
 import ConversationExport from './ConversationExport';
+// T019: spaces, categories, favorites and the collapsible navigation.
+import ConnectNav from './ConnectNav';
+import { useConnectNav } from './navStore';
+import { CreateSpaceDialog, ManageSpaceDialog } from './SpaceDialogs';
+import { Star } from 'lucide-react';
+import {
+  CHANNEL_TYPE_LABELS,
+  buildConnectNav,
+  channelType,
+  roomSubtitle,
+  roomAllows,
+  withFavoriteRooms,
+} from '../../../shared/communication/spaces';
 import { useCommunicationReadiness } from './readiness';
 import MessageTaskConversion from '../components/MessageTaskConversion';
 import RichText from './RichText';
@@ -178,12 +191,30 @@ function ConnectView({
   const data = workspace.data!;
   const me = chat.members.find((m) => m.userId === data.me.id);
   const conversation = chat.conversation;
-  const disabled =
+  const announcementOnly = conversation?.permissions?.post === false && conversation.postingPolicy === 'announcement';
+  const readOnly =
     data.me.role === 'viewer' ||
     !conversation ||
     conversation.archived ||
     conversation.postingBlocked ||
     me?.role === 'viewer';
+  // T019 review item 6: in an announcement channel readers cannot send or
+  // call, but may react and remove their own earlier messages (the server's
+  // announcementAllows policy, reflected through the room permissions).
+  const disabled = readOnly || announcementOnly;
+  const canReact = !readOnly && roomAllows(conversation?.permissions, 'react');
+  const canRemoveOwn = !readOnly && roomAllows(conversation?.permissions, 'removeOwn');
+  const navState = useConnectNav(
+    workspace.companyId,
+    workspace.session?.user.id ?? '',
+    chat.command,
+    workspace.mode === 'api',
+    chat.conversations,
+  );
+  const [spaceDialog, setSpaceDialog] = useState<'create' | { manage: string } | null>(null);
+  const [channelTarget, setChannelTarget] = useState<{ spaceId: string; categoryId?: string } | null>(
+    null,
+  );
   const [creating, setCreating] = useState(false);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
@@ -633,7 +664,8 @@ function ConnectView({
     ) : (
       <Avatar name={label(c)} />
     );
-  const rows = chat.conversations.filter(
+  // Favorites on a later list page come from the navigation snapshot.
+  const rows = withFavoriteRooms(chat.conversations, navState.nav).filter(
     (c) =>
       label(c).toLocaleLowerCase().includes(query.toLocaleLowerCase()) &&
       (filter === 'all' ||
@@ -746,28 +778,40 @@ function ConnectView({
             <Button onClick={() => setAttentionRetry((n) => n + 1)}>Retry unread counts</Button>
           </p>
         )}
+        {navState.nav.canCreateSpace && (
+          <div className="connect-nav-tools">
+            <Button onClick={() => setSpaceDialog('create')}>
+              <Plus size={15} /> New space
+            </Button>
+          </div>
+        )}
         <nav className="connect-conversations">
-          {rows.map((c) => (
+          <ConnectNav
+            sections={buildConnectNav(rows, navState.nav, {
+              expandAll: !!query || filter !== 'all',
+              hideEmpty: !!query || filter !== 'all',
+            })}
+            onToggle={(key, collapsed) =>
+              void navState.toggleSection(key, collapsed).catch((e) => setError(e.message))
+            }
+            onManageSpace={(spaceId) => setSpaceDialog({ manage: spaceId })}
+            onCreateChannel={(spaceId, categoryId) => {
+              setChannelTarget({ spaceId, categoryId });
+              setCreating(true);
+            }}
+            renderRoom={(c) => (
             <Button
               className="connect-conversation"
               aria-pressed={chat.selected === c.id}
               key={c.id}
               onClick={() => chat.select(c.id)}
             >
-              <span className={'connect-conversation-icon ' + c.kind}>{icon(c)}</span>
+              <span className={'connect-conversation-icon ' + c.kind}>
+                {c.icon ? <span aria-hidden="true">{c.icon}</span> : icon(c)}
+              </span>
               <span className="connect-conversation-copy">
                 <strong>{label(c)}</strong>
-                <small>
-                  {c.archived
-                    ? 'Archived'
-                    : c.kind === 'dm'
-                      ? 'Direct message'
-                      : c.public
-                        ? 'Company channel'
-                        : c.kind === 'channel'
-                          ? 'Private channel'
-                          : 'Private group'}
-                </small>
+                <small>{roomSubtitle(c)}</small>
               </span>
               {(attention[c.id]?.unread ?? 0) > 0 && (
                 <span
@@ -779,7 +823,8 @@ function ConnectView({
               )}
               {!attention[c.id] && <span className="sr-only">Unread count unavailable</span>}
             </Button>
-          ))}
+            )}
+          />
           {rows.length === 0 && (
             <div className="connect-list-empty">
               <MessageCircle size={27} />
@@ -827,13 +872,18 @@ function ConnectView({
                 <ArrowLeft size={20} />
               </Button>
               <span className={'connect-conversation-icon ' + conversation.kind}>
-                {icon(conversation)}
+                {conversation.icon ? <span aria-hidden="true">{conversation.icon}</span> : icon(conversation)}
               </span>
               <div className="connect-heading-copy">
                 <h2>{label(conversation)}</h2>
+                {conversation.topic && <p className="connect-topic">{conversation.topic}</p>}
                 <p>
                   <LockKeyhole size={12} />
-                  {conversation.public ? 'Company channel' : 'Private'}
+                  {channelType(conversation)
+                    ? CHANNEL_TYPE_LABELS[channelType(conversation)!]
+                    : conversation.public
+                      ? 'Company channel'
+                      : 'Private'}
                   <span>·</span>
                   {chat.members.length} {chat.members.length === 1 ? 'participant' : 'participants'}
                   <span>·</span>
@@ -843,6 +893,29 @@ function ConnectView({
                 </p>
               </div>
               <div className="connect-header-actions">
+                <Button
+                  className="connect-icon"
+                  aria-label={
+                    navState.nav.favorites.includes(conversation.id)
+                      ? 'Remove from favorites'
+                      : 'Add to favorites'
+                  }
+                  aria-pressed={navState.nav.favorites.includes(conversation.id)}
+                  title="Favorite"
+                  onClick={() =>
+                    void navState
+                      .toggleFavorite(
+                        conversation.id,
+                        !navState.nav.favorites.includes(conversation.id),
+                      )
+                      .catch((e) => setError(e.message))
+                  }
+                >
+                  <Star
+                    size={19}
+                    fill={navState.nav.favorites.includes(conversation.id) ? 'currentColor' : 'none'}
+                  />
+                </Button>
                 <Button
                   className="connect-icon"
                   aria-label="Search messages"
@@ -1128,7 +1201,9 @@ function ConnectView({
                     ? 'This conversation is archived. Reopen it in details to send messages.'
                     : conversation.postingBlocked
                       ? 'Messaging and calls are unavailable in this conversation.'
-                      : 'You have read-only access to this conversation.'}
+                      : announcementOnly
+                        ? 'This is an announcement channel. Only its owner and moderators post here.'
+                        : 'You have read-only access to this conversation.'}
                 </p>
               ) : (
                 <>
@@ -1232,14 +1307,52 @@ function ConnectView({
         <NewConversation
           data={data}
           command={chat.command}
-          onClose={() => setCreating(false)}
+          nav={navState.nav}
+          initialKind={channelTarget ? 'channel' : 'dm'}
+          initialSpaceId={channelTarget?.spaceId}
+          initialCategoryId={channelTarget?.categoryId}
+          onClose={() => {
+            setCreating(false);
+            setChannelTarget(null);
+          }}
           onOpen={async (id) => {
             await chat.refreshList();
             chat.select(id);
             setCreating(false);
+            setChannelTarget(null);
+            void navState.reload().catch(() => {});
           }}
         />
       )}
+      {spaceDialog === 'create' && (
+        <CreateSpaceDialog
+          data={data}
+          command={chat.command}
+          onClose={() => setSpaceDialog(null)}
+          onCreated={() => {
+            setSpaceDialog(null);
+            void navState.reload().catch((e) => setError(e.message));
+          }}
+        />
+      )}
+      {spaceDialog &&
+        spaceDialog !== 'create' &&
+        (() => {
+          const space = navState.nav.spaces.find((s) => s.id === spaceDialog.manage);
+          return space ? (
+            <ManageSpaceDialog
+              space={space}
+              nav={navState.nav}
+              data={data}
+              command={chat.command}
+              onClose={() => setSpaceDialog(null)}
+              onChanged={async () => {
+                await navState.reload();
+                await chat.refreshList();
+              }}
+            />
+          ) : null;
+        })()}
       {(panel === 'search' || panel === 'saved') && (
         <Modal
           open
@@ -1276,6 +1389,11 @@ function ConnectView({
               members={chat.members}
               data={data}
               command={chat.command}
+              nav={navState.nav}
+              onDetailsChanged={() => {
+                void chat.refresh();
+                void chat.refreshList().catch(() => {});
+              }}
             />
             {conversation.kind !== 'channel' && !conversation.public && (
               <ReceiptSettings
@@ -1493,7 +1611,7 @@ function ConnectView({
             <MessageInteractions
               conversationId={chat.selected}
               message={actionSource}
-              canReact={!disabled}
+              canReact={canReact}
               canPin={!disabled && ['owner', 'moderator'].includes(me?.role ?? '')}
               command={chat.command}
             />
@@ -1557,7 +1675,7 @@ function ConnectView({
                         'Your message',
                         [
                           ['Edit', disabled, () => setEdit(actionSource), Pencil],
-                          ['Remove', disabled, () => setRemove(actionSource), Trash2],
+                          ['Remove', !canRemoveOwn, () => setRemove(actionSource), Trash2],
                         ],
                       ],
                     ]

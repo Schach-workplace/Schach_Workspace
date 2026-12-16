@@ -15,7 +15,19 @@ export interface Conversation {
   archived: boolean;
   createdBy: string;
   createdAt: string;
+  // T019: placement and channel details (absent on older servers).
+  spaceId?: string | null;
+  categoryId?: string | null;
+  topic?: string;
+  description?: string;
+  icon?: string;
+  position?: number;
+  postingPolicy?: 'open' | 'announcement';
+  /** Rights for this room from GET /conversations/{id}; the server enforces them. */
+  permissions?: RoomPermissions;
 }
+export type { RoomPermissions } from '../../../shared/communication/spaces';
+import type { RoomPermissions } from '../../../shared/communication/spaces';
 export interface Message {
   mediaIds?: string[];
   images?: MessageImage[];

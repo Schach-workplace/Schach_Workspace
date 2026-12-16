@@ -3,24 +3,50 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Users, Hash, Search, Check } from 'lucide-react';
+import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import { Avatar, Modal } from '../components/UI';
 import type { WorkspaceData } from '../types';
+import {
+  CHANNEL_TYPE_HINTS,
+  CHANNEL_TYPE_LABELS,
+  EMPTY_NAV,
+  channelTypeRequest,
+  compareCategories,
+  compareSpaces,
+  type ChannelType,
+  type NavSnapshot,
+} from '../../../shared/communication/spaces';
 export default function NewConversation({
   data,
   command,
   onOpen,
   onClose,
+  nav = EMPTY_NAV,
+  initialKind = 'dm',
+  initialSpaceId = '',
+  initialCategoryId = '',
 }: {
   data: WorkspaceData;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
   onOpen: (id: string) => Promise<void>;
   onClose: () => void;
+  /** T019: spaces the actor may create channels in. */
+  nav?: NavSnapshot;
+  initialKind?: 'dm' | 'group' | 'channel';
+  initialSpaceId?: string;
+  initialCategoryId?: string;
 }) {
-  const [kind, setKind] = useState<'dm' | 'group' | 'channel'>('dm');
+  const [kind, setKind] = useState<'dm' | 'group' | 'channel'>(initialKind);
   const [title, setTitle] = useState('');
   const [query, setQuery] = useState('');
   const [ids, setIds] = useState<string[]>([]);
-  const [publicChannel, setPublic] = useState(false);
+  const [channelType, setChannelType] = useState<ChannelType>('private');
+  const [spaceId, setSpaceId] = useState(initialSpaceId);
+  const [categoryId, setCategoryId] = useState(initialCategoryId);
+  const [topic, setTopic] = useState('');
+  const publicChannel = kind === 'channel' && channelType !== 'private';
+  const spaces = nav.spaces.filter((s) => s.canCreateChannel && !s.archived).sort(compareSpaces);
+  const categories = nav.categories.filter((c) => c.spaceId === spaceId).sort(compareCategories);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const alive = useRef(true);
@@ -41,11 +67,16 @@ export default function NewConversation({
     setBusy(true);
     setError('');
     try {
+      const channel = kind === 'channel' ? channelTypeRequest(channelType) : null;
       const result = await command<{ id: string }>('/conversations', {
         kind,
         ...(kind !== 'dm' ? { title: title.trim() } : {}),
         participantIds: participants,
         public: kind === 'channel' && publicChannel,
+        ...(channel?.postingPolicy === 'announcement' ? { postingPolicy: 'announcement' } : {}),
+        ...(kind === 'channel' && spaceId ? { spaceId } : {}),
+        ...(kind === 'channel' && spaceId && categoryId ? { categoryId } : {}),
+        ...(kind === 'channel' && topic.trim() ? { topic: topic.trim() } : {}),
       });
       if (alive.current) await onOpen(result.id);
     } catch (e) {
@@ -104,15 +135,65 @@ export default function NewConversation({
           </Label>
         )}
         {kind === 'channel' && (
-          <Label className="connect-check">
-            <Input
-              type="checkbox"
-              checked={publicChannel}
-              disabled={busy}
-              onChange={(e) => setPublic(e.target.checked)}
-            />
-            Company channel — every active company member can read retained history.
-          </Label>
+          <>
+            <div className="connect-kind-picker" role="group" aria-label="Channel type">
+              {(['standard', 'private', 'announcement'] as const).map((value) => (
+                <Button
+                  type="button"
+                  key={value}
+                  aria-pressed={channelType === value}
+                  disabled={busy}
+                  onClick={() => setChannelType(value)}
+                >
+                  {CHANNEL_TYPE_LABELS[value]}
+                </Button>
+              ))}
+            </div>
+            <p className="connect-hint">{CHANNEL_TYPE_HINTS[channelType]}</p>
+            <Label>
+              Topic (optional)
+              <Input
+                maxLength={250}
+                value={topic}
+                disabled={busy}
+                placeholder="What this channel is for"
+                onChange={(e) => setTopic(e.target.value.replace(/[\r\n]+/g, ' '))}
+              />
+            </Label>
+            {(spaces.length > 0 || spaceId) && (
+              <Label>
+                Space
+                <WorkspaceSelect
+                  aria-label="Space"
+                  value={spaceId}
+                  onValueChange={(value) => {
+                    setSpaceId(value);
+                    setCategoryId('');
+                  }}
+                >
+                  <SelectOption value="">No space (company channels)</SelectOption>
+                  {spaces.map((s) => (
+                    <SelectOption key={s.id} value={s.id}>
+                      {s.name}
+                    </SelectOption>
+                  ))}
+                </WorkspaceSelect>
+              </Label>
+            )}
+            {spaceId && categories.length > 0 && (
+              <Label>
+                Category
+                <WorkspaceSelect aria-label="Category" value={categoryId} onValueChange={setCategoryId}>
+                  <SelectOption value="">Uncategorized</SelectOption>
+                  {categories.map((c) => (
+                    <SelectOption key={c.id} value={c.id}>
+                      {c.name}
+                    </SelectOption>
+                  ))}
+                </WorkspaceSelect>
+              </Label>
+            )}
+          </>
         )}
         <Label className="connect-search">
           <Search size={17} />
@@ -182,8 +263,8 @@ export default function NewConversation({
             >
               {busy
                 ? 'Creating…'
-                : publicChannel && kind === 'channel'
-                  ? 'Create company channel'
+                : kind === 'channel'
+                  ? `Create ${CHANNEL_TYPE_LABELS[channelType].toLowerCase()}`
                   : 'Create conversation'}
             </Button>
           </div>

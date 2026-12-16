@@ -10,16 +10,22 @@ import { useConfirmation } from '../components/ConfirmationDialog';
 import type { Conversation, Member } from './types';
 import type { WorkspaceData } from '../types';
 import '../styles/connect-dialogs.css';
+import ChannelDetails from './ChannelDetails';
+import type { NavSnapshot } from '../../../shared/communication/spaces';
 export default function ConversationSettings({
   conversation,
   members,
   data,
   command,
+  nav,
+  onDetailsChanged,
 }: {
   conversation: Conversation;
   members: Member[];
   data: WorkspaceData;
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
+  nav?: NavSnapshot;
+  onDetailsChanged?: () => void;
 }) {
   const [uid, setUid] = useState('');
   const [role, setRole] = useState('member');
@@ -55,6 +61,13 @@ export default function ConversationSettings({
           ? 'Company channel with retained history'
           : 'Private conversation; new and rejoined participants start with future messages'}
       </p>
+      <ChannelDetails
+        key={conversation.id + ':' + conversation.version}
+        conversation={conversation}
+        command={command}
+        nav={nav}
+        onChanged={onDetailsChanged}
+      />
       <div className="connect-settings-block">
         <h3>
           Participants <span>{members.length}</span>
