@@ -159,6 +159,7 @@ On web, a 403 on any `/companies/` path is a T018 hard denial (`schach-api-hard-
 | Scope reset (T018 suite, extended) | `scope.test.ts` on web and mobile | pass |
 | Go | `TestConnectCapabilities…`, `TestConnectOfflineStoragePolicyIsConfigurable` | pass |
 | Mobile, full | `cd mobile && npx tsc --noEmit && npx vitest run --maxWorkers=2` | tsc exit 0; 116 files, 948 tests passed (baseline 113 / 916) |
+| Go, full (Docker `golang:1.26`) | `go vet ./... && go test -short -count=1 -timeout 40m ./...` | vet clean; every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (ffmpeg) |
 | Web, full | `cd frontend && npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | tsc exit 0. Vitest: 125 of 132 files and 841 of 854 tests passed. 11 of the 13 failures were 15 s timeouts while other agents' Go containers loaded the machine (the run took about 22 min against a 306 s baseline). See below. |
 
 About the web failures: the 7 failing files were rerun with one worker; 4 passed. The 3 that still timed out (`finance.ui`, `ui`, `CommitmentTimezoneSelect`) were then run A/B under the same load, first on this branch's base web code (T024 web changes stashed) and then with them. Base: 2 of 22 failed. T024: 1 of 22 failed, the timezone select, which does not touch any T024 code. An earlier full run of the web integration, under less load, passed 851 of 851 tests; one worker crashed for memory in `ProjectMilestones.test.tsx`, and that file passed 3/3 when rerun.
