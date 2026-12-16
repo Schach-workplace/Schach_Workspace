@@ -13,7 +13,11 @@
 -- NULL. An update that changes the body without writing search_text (a
 -- binary from before this release during a rolling deploy) resets
 -- search_text to NULL, so its words are never stale: the row is matched on
--- its new body and the backfill job recomputes its words. Rows untouched
+-- its new body and the backfill job recomputes its words. A row-level
+-- trigger cannot tell "search_text written with the same words" from "not
+-- written", so an edit by this release that changes only markup (same
+-- words) takes the same path: it is briefly matched on its body, then the
+-- backfill writes the same words back (self-healing, never stale). Rows untouched
 -- since before this migration keep a NULL search_vector; until the backfill
 -- has reached every row, search also matches those on their body through
 -- the existing index communication_message_search (migration 7), which is

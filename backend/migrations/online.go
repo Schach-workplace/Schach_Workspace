@@ -2,10 +2,17 @@ package migrations
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
+
+// ErrOnlineIndexBusy reports that another runner holds the online index
+// lock (it is building, or checking, the same indexes). Nothing was built
+// and the indexes are not confirmed; ApplyOnlineWait waits for it.
+var ErrOnlineIndexBusy = errors.New("another runner is building the online indexes")
 
 // OnlineIndex is an index that a versioned migration needs but that must not
 // be built inside the migration transaction: on a large table a plain
@@ -65,9 +72,9 @@ WHERE c.relnamespace = current_schema()::regnamespace AND c.relname IN ?`, names
 // handle) with the schema owner's credential. It is idempotent and safe to
 // re-run after an interruption: an index left invalid by an interrupted
 // build is dropped concurrently and built again. A session advisory lock
-// keeps two runners from building at once (the second returns without
-// building). Indexes whose migration is not applied yet are skipped.
-// Returns the names it built.
+// keeps two runners from building at once (the second returns
+// ErrOnlineIndexBusy without building). Indexes whose migration is not
+// applied yet are skipped. Returns the names it built.
 func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	if db.Dialector.Name() != "postgres" {
 		return nil, nil
@@ -89,10 +96,19 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 	// One pinned connection: the session lock and the builds share it.
 	e = db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
 		var locked bool
-		if e := conn.Raw("SELECT pg_try_advisory_lock(hashtext(current_schema()), 19487212)").Scan(&locked).Error; e != nil || !locked {
+		if e := conn.Raw("SELECT pg_try_advisory_lock(hashtext(current_schema()), 19487212)").Scan(&locked).Error; e != nil {
 			return e
 		}
-		defer conn.Exec("SELECT pg_advisory_unlock(hashtext(current_schema()), 19487212)")
+		if !locked {
+			return ErrOnlineIndexBusy
+		}
+		// Unlock on a fresh context: a cancelled ctx must not leave the
+		// session lock held on a connection that goes back to the pool.
+		defer func() {
+			unlock, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			conn.WithContext(unlock).Exec("SELECT pg_advisory_unlock(hashtext(current_schema()), 19487212)")
+		}()
 		state, e := OnlineIndexState(ctx, conn)
 		if e != nil {
 			return e
@@ -122,4 +138,23 @@ func ApplyOnline(ctx context.Context, db *gorm.DB) ([]string, error) {
 		return nil
 	})
 	return built, e
+}
+
+// ApplyOnlineWait is ApplyOnline for an operator: while another runner holds
+// the lock it retries every poll until wait has elapsed (then it returns
+// ErrOnlineIndexBusy). Once it holds the lock it finds the indexes the other
+// runner completed and builds what is still missing.
+func ApplyOnlineWait(ctx context.Context, db *gorm.DB, wait, poll time.Duration) ([]string, error) {
+	deadline := time.Now().Add(wait)
+	for {
+		built, e := ApplyOnline(ctx, db)
+		if !errors.Is(e, ErrOnlineIndexBusy) || !time.Now().Add(poll).Before(deadline) {
+			return built, e
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(poll):
+		}
+	}
 }

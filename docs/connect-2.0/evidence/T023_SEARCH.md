@@ -198,7 +198,36 @@ The window shrinks as the backfill progresses and closes when it ends.
 - **Back to back:** the full backfill took 5 min 49 s for 1,000,100 rows (2,864 rows/s).
 - **Worker job:** each tick runs consecutive batches of 1,000 for up to 1.5 s, each batch in its own short transaction. The next tick starts 500 ms after the previous one ends. That is a 75% duty cycle: about 2,100 rows/s, or roughly 8 minutes per million pre-existing rows on this machine.
 
-This is a known, bounded degradation after the deploy. See the concerns in the report.
+This is a known, bounded degradation after the deploy, with correct results throughout.
+
+**Re-run after fix round 2** (row-locked keyset backfill). This is the same 1M fixture and the same machine, with PostgreSQL recreated with the same settings. The run passed (`fix2-slo1m.log`).
+
+- **Steady state:** every class p95 ≤ 750 ms. Overall p95 331.0 ms; the worst class is "word + has file" at 475.7 ms.
+- **Fallback phase:** overall p95 710.3 ms. Only "word + has file" was above 750 ms, at 1,949.2 ms; the 1% word was 378.2 ms this time. The variation between runs is large in this phase.
+- **Migration 76:** up 3 ms, down 39 ms.
+- **Online build:** 18.0 s, during which 429 sends ran (p95 30.6 ms, max 44.6 ms).
+- **Full backfill:** 4 min 36 s for 1,000,100 rows (3,627 rows/s).
+
+The keyset cursor made the backfill faster, and the row locks cost nothing visible. At 75% worker duty that is about 2,700 rows/s, roughly 6 minutes per million pre-existing rows.
+
+### Runbook: the post-deploy search window
+
+Pick one of the two before the release reaches users with large histories.
+
+1. **Close the window before v2 search takes traffic (recommended for large tables).**
+   - Run `DATABASE_URL=… cmd/migrate -search-backfill` with the schema-owner credential. It applies the versioned SQL, builds and confirms the online indexes, then runs the backfill to completion and prints progress every 100,000 rows. It ends with "Search backfill complete; rows written: N".
+   - It is safe while the application and its workers run: batches lock only their own rows (`FOR UPDATE SKIP LOCKED`), so the worker job and the command share the rows instead of contending.
+   - If it is interrupted, re-run it: it resumes from the rows still unfilled.
+   - Each application process still checks for itself on its first worker tick: one batch from the start finds nothing left and switches that process to the indexed match.
+2. **Or accept the window.** Deploy normally. The worker job fills old rows at about 2,100–2,700 rows/s on the measured machine, which is roughly 6–8 minutes per million pre-existing messages. During that time search answers correctly, but at 1M one or two query classes are above the 750 ms p95 SLO (see the tables above). A real disk will be slower than tmpfs; measure on a production-sized copy first (pending item below).
+
+**Online indexes.** `cmd/migrate` waits up to `-online-index-wait` (default 30 min) while another runner holds the build lock, for example a worker that is starting. If the lock is still held after that, it exits 1 with "Online indexes not confirmed … Re-run cmd/migrate", never with a silent success. On success it prints "Online indexes valid."
+
+**Encore-managed schema** (no `cmd/migrate`). The communication worker builds the online indexes once at start.
+
+- **Ownership.** `CREATE INDEX` (concurrent or not) requires the database role to own `messages`. If the application role does not own it, the worker logs "search indexes are missing; run cmd/migrate with the schema owner" and search stays correct but slower, without the GIN index or the B-trees. In that case, have the owner run `cmd/migrate` (or the four `CREATE INDEX CONCURRENTLY` statements in `backend/migrations/online.go`) once.
+- **Timeouts.** `CREATE INDEX CONCURRENTLY` must not be cut by `statement_timeout`, `lock_timeout` or `idle_in_transaction_session_timeout` on the role. Check `SHOW statement_timeout` for the role (or `ALTER ROLE … SET statement_timeout = 0` for the build). At 1M rows the build took 25 s on the measured machine. A build that is cut short leaves an invalid index, which the next run drops and rebuilds.
+- **Backfill.** The backfill needs no DDL rights. The application's own DML rights are enough, and the worker job runs it with or without the indexes. Without the pending index, each batch is still bounded, because the keyset cursor makes a pass walk the table once.
 
 At 40,000 messages, both phases are within the SLO. The final run, on the final code, measured steady-state overall p95 64.2 ms and fallback overall p95 170.6 ms.
 
@@ -240,7 +269,7 @@ The same run also checked:
 
 The raw logs stay outside the repository, on the measuring machine under `D:/Schach_C2/tmp/t023/`:
 
-- `fix1-slo1m.log` is the 1M run above;
+- `fix1-slo1m.log` is the 1M run above, and `fix2-slo1m.log` is the fix round 2 re-run;
 - `fix1-slo40k.log` and `fix1-final.log` are the 40k runs (the second on the final code);
 - `pg1m-c.log` is fix round 0.
 
@@ -259,17 +288,29 @@ The 1M run ended in FAIL, only because the fallback phase was still gated then. 
 - The numbered SQL stays transactional and short-locking, so both the standalone runner and Encore apply it unchanged.
 - Indexes that need `CREATE INDEX CONCURRENTLY` are listed in `migrations.OnlineIndexes`.
 - `migrations.ApplyOnline` builds them outside any transaction, on one pinned connection, under a session advisory lock. It drops and rebuilds an index left invalid by an interrupted build. It skips indexes whose migration is not applied yet. It is idempotent.
-- `cmd/migrate` calls it after `Apply`, and on error exits 1 with "re-run to resume".
-- The communication worker also calls it once at start, for an Encore-managed schema. Without DDL privilege it logs a warning, and search stays correct, only slower.
+- **Busy lock.** If another runner holds the lock, `ApplyOnline` returns `ErrOnlineIndexBusy` and builds nothing. `ApplyOnlineWait` retries for a bounded time.
+- **Unlock.** The lock is released on a fresh 10 s context, so a cancelled caller cannot leave it held on a pooled connection.
+- `cmd/migrate` calls `ApplyOnlineWait`, then confirms with `OnlineIndexState` that every index is valid. On error, or when the lock stays busy, it exits 1 with "re-run". It can also run the backfill (`-search-backfill`).
+- The communication worker also calls `ApplyOnline` once at start, for an Encore-managed schema.
+  - If another runner is building, the worker logs that and leaves the build to it.
+  - Without DDL privilege, it logs a warning, and search stays correct, only slower.
 
 **Backfill.** The "search backfill" worker job runs 500 ms after its previous run ends. Once every row is filled, it is only an atomic check, plus one query a minute.
 
 - Each tick runs batches of 1,000 for up to 1.5 s.
-- Each batch is one short transaction: it reads `search_text IS NULL ORDER BY id LIMIT 1000` through the partial pending index, computes the words with the same Go `messageSearchText` as every send, and writes `UPDATE … WHERE id IN (…) AND search_text IS NULL`. It never overwrites a concurrent edit.
-- There is no cursor, so an interrupted or repeated run resumes by itself.
-- When a batch comes back short, `Server.searchIndexed` is set and search drops the body fallback.
+- **One batch.** Each batch is one short transaction. It reads `search_text IS NULL AND id > cursor ORDER BY id LIMIT 1000 FOR UPDATE SKIP LOCKED` (on SQLite, without the lock clause). It computes the words with the same Go `messageSearchText` as every send, and writes `UPDATE … WHERE id IN (…) AND search_text IS NULL`.
+- **Why the row lock.** It closes the race between the read and the write. An edit that arrives in between, from an older binary or from this release, waits for the batch to commit. Its trigger then sees the words just written:
+  - an older binary's body change resets them to NULL, and the vector follows the new body;
+  - this release writes its own words.
 
-**Rolling deploy.** An older binary that edits a body without writing `search_text` triggers a reset of `search_text` to NULL and a vector built from the new body. Stale words never match, and the next backfill tick recomputes the row.
+  So the words of a previous body are never left indexed. An edit waits at most one batch, which is about 0.3 s for 1,000 rows on the measured machine.
+- **Several runners.** `SKIP LOCKED` lets several processes (the worker in each application process, and `cmd/migrate -search-backfill`) run at once without waiting on each other or writing a row twice.
+- **Keyset cursor.** The cursor is in memory and holds the last id of the current pass. Each batch is bounded even without the pending index: a pass walks the table once instead of rescanning filled rows. A batch that comes back short ends the pass. The next batch starts a new pass from the beginning, which picks up rows that were skipped while locked, or reset by an older binary. A restart only starts a new pass.
+- **Completion.** When a pass that started at the beginning ends in its first batch, and no row without a vector is left, `Server.searchIndexed` is set and search drops the body fallback. The check `search_text IS NULL AND search_vector IS NULL` uses the pending index. After that, a new pass starts once a minute and runs to its end.
+
+**Rolling deploy.** An older binary that edits a body without writing `search_text` triggers a reset of `search_text` to NULL and a vector built from the new body. Stale words never match, and the next backfill pass recomputes the row.
+
+A row-level trigger cannot tell "search_text written with the same words" from "not written". So an edit by this release that changes only markup (same words) takes the same path: the row is matched on its body for a moment, then the backfill writes the same words back. This is self-healing and never stale. It was left as is on purpose, because telling the two cases apart would need a second trigger or session state in the migration.
 
 Measured on the loaded 1M table (tmpfs, `fsync=off`):
 
@@ -304,8 +345,11 @@ At 40k messages (final run): migration 76 up took 2 ms, the online build 0.9 s, 
 | `TestSearchResultsUseTheRoomProjectionForReplies` | A reply sent after the reader joined, to a parent from before their history floor, has an empty `replyToId` in search, as in the timeline. A reply to a removed parent does too. |
 | `TestSearchHasFileCountsOnlyShownAttachments` | `hasFile` and the `hasFile` filter (with words and without) count `clean` and `unavailable` attachments. They ignore pending (`uploaded`), quarantined (`rejected`) and expired attachments. |
 | `TestSearchRoomsIgnoreFormerParticipants` | After a user is removed from a group, their name no longer finds that group for the remaining members. |
-| `TestSearchBackfillFillsOldRowsAndSearchStaysComplete` | Rows with NULL `search_text` (and on PostgreSQL NULL `search_vector`) are found before the backfill, through the body fallback. The backfill fills them in batches and resumes, after which search finds them by their words (rich text included). A re-run writes nothing. |
+| `TestSearchBackfillFillsOldRowsAndSearchStaysComplete` | Rows with NULL `search_text` (and on PostgreSQL NULL `search_vector`) are found before the backfill, through the body fallback. The backfill fills them in keyset batches (3, then 1 to end the pass, then an empty pass from the beginning sets `searchIndexed`), after which search finds them by their words (rich text included). A re-run writes nothing. One worker tick fills everything. |
 | `TestSearchTriggerNeverKeepsStaleWords` (PostgreSQL) | An update that changes only the body, as an older binary would, resets `search_text` and re-derives `search_vector` from the new body, so the old words stop matching. |
+| `TestSearchBackfillNeverWritesWordsOfAPreviousBody` (PostgreSQL) | An older binary's body edit is issued between a batch's read and its write. It waits for the batch's row lock (the test asserts it has not finished after 300 ms). Afterwards the vector matches the new body and not the old one, and search without the body fallback finds only the new words. The next pass writes the new body's words. |
+| `TestSearchBackfillConcurrentRunnersShareTheWork` (PostgreSQL) | Two runners (two `Server`s on one database, with a 20 ms pause inside each batch) fill all NULL rows at once. Both do work, the rows written add up to exactly the NULL rows (none written twice), none is left, and both reach `searchIndexed`. |
+| `TestOnlineIndexesReportBusyRunnersAndResume` (PostgreSQL) | While another session holds the build lock, `ApplyOnline` returns `ErrOnlineIndexBusy` and builds nothing, and a bounded `ApplyOnlineWait` gives up with the same status. Released during a wait, it builds every index. A build cut short by its context, while an open writer holds up `CREATE INDEX CONCURRENTLY`, reports an error and does not keep the lock past its session. The next run either finds the index completed server-side or drops the invalid index and rebuilds it, and all indexes end up valid. |
 | `TestRevocationMatrix` (T018) | Extended with `search_v2`, which equals the legacy `search` verdict in every row, and `room_search`, which equals the `receipts` verdict. |
 | `TestCrossTenantIDsAreDeniedOnEverySurface` (T018) | v2 message, room and people searches under tenant B find nothing of A. A's v2 paths answer 404 to B. A room filter of A's room answers 404. |
 | `TestSearchSLOOnPostgres` | The SLO run above. It is opt-in: `CONNECT_SEARCH_SLO=1` plus PostgreSQL. |

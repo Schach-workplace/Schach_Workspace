@@ -1,18 +1,24 @@
 package platform
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 // Connect 2.0 T023: search and discovery.
@@ -738,8 +744,10 @@ func TestSearchBackfillFillsOldRowsAndSearchStaysComplete(t *testing.T) {
 			t.Fatal("backfill does not finish")
 		}
 	}
-	if written != len(old) || runs != 2 {
-		t.Fatalf("backfill wrote %d rows in %d runs, want %d in 2 batches of 3", written, runs, len(old))
+	// Keyset passes: 3 rows, then 1 (the pass ends short), then a new pass
+	// from the beginning finds nothing left and sets searchIndexed.
+	if written != len(old) || runs != 3 {
+		t.Fatalf("backfill wrote %d rows in %d runs, want %d in 3 batches of at most 3", written, runs, len(old))
 	}
 	var pending int64
 	s.db.Model(&Message{}).Where("search_text IS NULL").Count(&pending)
@@ -807,4 +815,216 @@ func TestSearchTriggerNeverKeepsStaleWords(t *testing.T) {
 	if n, e := s.RunSearchBackfill(t.Context(), 10); e != nil || n != 1 {
 		t.Fatalf("backfill refills the row: %d %v", n, e)
 	}
+}
+
+// PostgreSQL: an edit by a binary from before this release that lands
+// between a backfill batch's read and its write waits for the batch's row
+// lock, so the words of the previous body never stay indexed.
+func TestSearchBackfillNeverWritesWordsOfAPreviousBody(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	if s.db.Dialector.Name() != "postgres" {
+		t.Skip("row locks are PostgreSQL only")
+	}
+	id := sendMessage(t, s, f.ownerC, f.cid, f.group, "race", "original pulsar words")["id"].(string)
+	if e := s.db.Exec("UPDATE messages SET search_text = NULL WHERE id = ?", id).Error; e != nil {
+		t.Fatal(e)
+	}
+	s.searchIndexed.Store(false)
+	edited := make(chan error, 1)
+	s.searchBackfillAfterRead = func() {
+		s.searchBackfillAfterRead = nil
+		go func() {
+			edited <- s.db.Exec("UPDATE messages SET body = 'rewritten quasar words', revision = revision + 1 WHERE id = ?", id).Error
+		}()
+		select {
+		case e := <-edited:
+			t.Errorf("the edit did not wait for the batch's row lock (%v)", e)
+			edited <- e
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	if n, e := s.RunSearchBackfill(t.Context(), 10); e != nil || n != 1 {
+		t.Fatalf("backfill batch: %d %v", n, e)
+	}
+	if e := <-edited; e != nil {
+		t.Fatal(e)
+	}
+	var row struct {
+		SearchText *string
+		New, Old   bool
+	}
+	read := func() {
+		t.Helper()
+		if e := s.db.Raw("SELECT search_text, search_vector @@ to_tsquery('simple', 'quasar') AS new, search_vector @@ to_tsquery('simple', 'pulsar') AS old FROM messages WHERE id = ?", id).Scan(&row).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	read()
+	if row.SearchText != nil || !row.New || row.Old {
+		t.Fatalf("after the edit: search_text %v, vector has new words %v, old words %v", row.SearchText, row.New, row.Old)
+	}
+	// No body fallback: the vector alone must be right.
+	s.searchIndexed.Store(true)
+	if _, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"pulsar"}}); len(searchHitIDs(t, b, "results")) != 0 {
+		t.Fatalf("words of the previous body found %v", b)
+	}
+	if _, b := searchV2(t, s, f.memberC, f.cid, "messages", url.Values{"q": {"quasar"}}); !sameIDs(searchHitIDs(t, b, "results"), []string{id}) {
+		t.Fatalf("new words not found %v", b)
+	}
+	// The next pass writes the new words.
+	s.searchBackfillChecked.Store(0)
+	if n, e := s.RunSearchBackfill(t.Context(), 10); e != nil || n != 1 {
+		t.Fatalf("refill: %d %v", n, e)
+	}
+	read()
+	if row.SearchText == nil || *row.SearchText != messageSearchText("", "rewritten quasar words", false) || !row.New || row.Old {
+		t.Fatalf("after the refill: search_text %v, new %v, old %v", row.SearchText, row.New, row.Old)
+	}
+}
+
+// PostgreSQL: two processes running the backfill at once share the rows
+// (SKIP LOCKED): every row is written exactly once and none is left.
+func TestSearchBackfillConcurrentRunnersShareTheWork(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	if s.db.Dialector.Name() != "postgres" {
+		t.Skip("SKIP LOCKED is PostgreSQL only")
+	}
+	for i := 0; i < 40; i++ {
+		sendMessage(t, s, f.ownerC, f.cid, f.group, fmt.Sprintf("bulk-%d", i), fmt.Sprintf("nebula bulk %d", i))
+	}
+	if e := s.db.Exec("UPDATE messages SET search_text = NULL").Error; e != nil {
+		t.Fatal(e)
+	}
+	var want int64
+	s.db.Model(&Message{}).Where("search_text IS NULL").Count(&want)
+	other := &Server{db: s.db}
+	slow := func() { time.Sleep(20 * time.Millisecond) }
+	s.searchBackfillAfterRead, other.searchBackfillAfterRead = slow, slow
+	s.searchIndexed.Store(false)
+	runners := []*Server{s, other}
+	written := make([]int, len(runners))
+	errs := make([]error, len(runners))
+	var wg sync.WaitGroup
+	for i, r := range runners {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for k := 0; k < 200 && !r.searchIndexed.Load(); k++ {
+				n, e := r.RunSearchBackfill(t.Context(), 3)
+				written[i] += n
+				if e != nil {
+					errs[i] = e
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	for i := range runners {
+		if errs[i] != nil {
+			t.Fatalf("runner %d: %v", i, errs[i])
+		}
+		if !runners[i].searchIndexed.Load() {
+			t.Fatalf("runner %d did not finish", i)
+		}
+	}
+	if int64(written[0]+written[1]) != want || written[0] == 0 || written[1] == 0 {
+		t.Fatalf("written %v, want %d in total, shared by both runners", written, want)
+	}
+	var left int64
+	s.db.Model(&Message{}).Where("search_text IS NULL").Count(&left)
+	if left != 0 {
+		t.Fatalf("%d rows left", left)
+	}
+}
+
+// PostgreSQL: a runner that finds the online index lock held reports it
+// (ErrOnlineIndexBusy) instead of returning as if it had built; a bounded
+// wait builds once the lock is released; a build cut short by its context
+// still releases the lock, and the next run replaces the invalid index.
+func TestOnlineIndexesReportBusyRunnersAndResume(t *testing.T) {
+	f := newSearchFixture(t)
+	s := f.s
+	if s.db.Dialector.Name() != "postgres" {
+		t.Skip("online indexes are PostgreSQL only")
+	}
+	ctx := t.Context()
+	raw, e := s.db.DB()
+	if e != nil {
+		t.Fatal(e)
+	}
+	holder, e := raw.Conn(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer holder.Close()
+	const lock = "(hashtext(current_schema()), 19487212)"
+	if _, e := holder.ExecContext(ctx, "SELECT pg_advisory_lock"+lock); e != nil {
+		t.Fatal(e)
+	}
+	if built, e := migrations.ApplyOnline(ctx, s.db); !errors.Is(e, migrations.ErrOnlineIndexBusy) || len(built) != 0 {
+		t.Fatalf("held lock: built %v, error %v", built, e)
+	}
+	if _, e := migrations.ApplyOnlineWait(ctx, s.db, 300*time.Millisecond, 100*time.Millisecond); !errors.Is(e, migrations.ErrOnlineIndexBusy) {
+		t.Fatalf("bounded wait: %v", e)
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		holder.ExecContext(context.Background(), "SELECT pg_advisory_unlock"+lock)
+	}()
+	built, e := migrations.ApplyOnlineWait(ctx, s.db, 30*time.Second, 100*time.Millisecond)
+	if e != nil || len(built) != len(migrations.OnlineIndexes) {
+		t.Fatalf("after release: built %v, error %v", built, e)
+	}
+	valid := func() {
+		t.Helper()
+		state, e := migrations.OnlineIndexState(ctx, s.db)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, index := range migrations.OnlineIndexes {
+			if !state[index.Name] {
+				t.Fatalf("%s not valid: %v", index.Name, state)
+			}
+		}
+	}
+	valid()
+	// Cut a build short: an open writer on messages makes CREATE INDEX
+	// CONCURRENTLY wait, and the runner's context ends meanwhile.
+	if e := s.db.Exec("DROP INDEX communication_message_search_pending").Error; e != nil {
+		t.Fatal(e)
+	}
+	if _, e := holder.ExecContext(ctx, "BEGIN"); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := holder.ExecContext(ctx, "UPDATE messages SET body = body WHERE false"); e != nil {
+		t.Fatal(e)
+	}
+	short, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	_, e = migrations.ApplyOnline(short, s.db)
+	cancel()
+	if e == nil {
+		t.Fatal("a build cut short reported success")
+	}
+	if _, e := holder.ExecContext(ctx, "ROLLBACK"); e != nil {
+		t.Fatal(e)
+	}
+	// The lock was released (or its session ended): the next run builds.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		built, e = migrations.ApplyOnline(ctx, s.db)
+		if !errors.Is(e, migrations.ErrOnlineIndexBusy) || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	// The server may still finish the cut statement once the writer is gone
+	// (then nothing is left to build); otherwise the invalid index is
+	// dropped and built again. Either way every index ends up valid.
+	if e != nil || len(built) > 1 || (len(built) == 1 && built[0] != "communication_message_search_pending") {
+		t.Fatalf("after the cut build: built %v, error %v", built, e)
+	}
+	valid()
 }
