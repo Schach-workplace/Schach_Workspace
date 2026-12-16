@@ -19,6 +19,8 @@ import {
   applyRichFormat,
   insertAtSelection,
   messageBodyProblem,
+  messageMentionTargets,
+  messagePlainText,
   type RichFormat,
 } from "../../shared/communication/richText";
 import { EmojiSheet, FormatBar } from "./RichComposerTools";
@@ -166,7 +168,14 @@ export default function ChatControls({
           {!message.removed && (
             <Box style={connectStyle.field}>
               <Text accessibilityRole="header" style={connectStyle.sectionTitle}>Share</Text>
-              <Button title="Share message text" onPress={() => void share(message.body)} />
+              <Button title="Share message text" onPress={() =>
+                  void share(
+                    messagePlainText(message.body, {
+                      format: message.format,
+                      mentions: messageMentionTargets(message, names),
+                    }),
+                  )
+                } />
               <Button
                 title="Share message link"
                 onPress={() =>

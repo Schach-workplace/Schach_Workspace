@@ -26,11 +26,12 @@ var messageFormats = []string{"", richTextFormat}
 
 // richTextForbiddenRanges are refused in rich messages and removed by every
 // client before display: C0 controls except tab, line feed and carriage
-// return; DEL and C1 controls; bidi embeddings, overrides and isolates
-// (Trojan Source); interlinear annotation controls.
+// return; DEL and C1 controls; the Arabic letter mark and the left-to-right
+// and right-to-left marks; bidi embeddings, overrides and isolates (Trojan
+// Source); interlinear annotation controls.
 var richTextForbiddenRanges = [][2]rune{
 	{0x0000, 0x0008}, {0x000B, 0x000C}, {0x000E, 0x001F}, {0x007F, 0x009F},
-	{0x202A, 0x202E}, {0x2066, 0x2069}, {0xFFF9, 0xFFFB},
+	{0x061C, 0x061C}, {0x200E, 0x200F}, {0x202A, 0x202E}, {0x2066, 0x2069}, {0xFFF9, 0xFFFB},
 }
 
 func richTextForbidden(r rune) bool {

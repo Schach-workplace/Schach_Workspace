@@ -240,6 +240,17 @@ func TestMentionsNeverEnumerateOrNotifyOutsiders(t *testing.T) {
 	if st, body := probe(f.outsider); st != 422 || strings.Contains(body, "outsider") {
 		t.Fatalf("non-member mention %d %s", st, body)
 	}
+	// The two refusals differ, and only by company-level facts the room
+	// member already has from the company directory: an ID that is not an
+	// active member of this company (another tenant's user or an ID that never
+	// existed, answered identically above) versus an active company member
+	// who is not in this room.
+	if !strings.Contains(eve, "Participants must be active company members.") {
+		t.Fatalf("other-tenant mention message: %s", eve)
+	}
+	if _, body := probe(f.outsider); !strings.Contains(body, "Mention only current conversation participants.") {
+		t.Fatalf("non-member mention message: %s", body)
+	}
 	if _, e := f.s.RunCommunicationOutbox(t.Context(), 100); e != nil {
 		t.Fatal(e)
 	}

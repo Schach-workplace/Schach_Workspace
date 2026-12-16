@@ -103,9 +103,8 @@ import MessageEditDialog from './MessageEditDialog';
 import { useMessageFormat } from './messageFormat';
 import {
   messageMentionTargets,
+  messagePlainText,
   messagePreview,
-  parseMessage,
-  richPlainText,
 } from '../../../shared/communication/richText';
 import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
 import './Connect.css';
@@ -547,9 +546,7 @@ function ConnectView({
     }
   }
   function copyMessageText(m: Message) {
-    const text = richPlainText(
-      parseMessage(messageText(m), { format: m.format, mentions: messageMentionTargets(m, names) }),
-    );
+    const text = messagePlainText(messageText(m), { format: m.format, mentions: messageMentionTargets(m, names) });
     void copy(text, 'Message text copied.');
   }
   function copyMessageLink(m: Message) {

@@ -109,6 +109,17 @@ function openLink(href: string, options: Options) {
   else void Linking.openURL(safe).catch(() => {});
 }
 
+/** Wraps text in FSI/PDI isolate marks; the marks are markers, not content. */
+function isolate(text: string) {
+  return (
+    <>
+      <Text testID={id("marker")}>{"\u2068"}</Text>
+      {text}
+      <Text testID={id("marker")}>{"\u2069"}</Text>
+    </>
+  );
+}
+
 function renderInline(node: RichInline, key: number, options: Options): ReactNode {
   const children = (nodes: RichInline[]) => nodes.map((child, index) => renderInline(child, index, options));
   switch (node.type) {
@@ -162,10 +173,13 @@ function renderInline(node: RichInline, key: number, options: Options): ReactNod
           style={styles.link}
           onPress={() => openLink(href, options)}
         >
-          {node.text}
+          {/* First-strong isolates keep a label and its host from reordering each other. */}
+          {isolate(node.text)}
           {node.labeled && (
             <Text testID={id("host", node.host)} style={styles.host}>
-              {` (${node.host})`}
+              {" ("}
+              {isolate(node.host)}
+              {")"}
             </Text>
           )}
         </Text>

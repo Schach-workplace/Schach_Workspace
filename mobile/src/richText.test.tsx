@@ -30,3 +30,19 @@ registerRichTextCases(it, expect, implementation, {
     return bar < 0 ? { type: id.slice(5) } : { type: id.slice(5, bar), attr: id.slice(bar + 1) };
   },
 });
+
+// T021 review M3: a right-to-left label cannot reorder the host shown next to it.
+it("isolates link labels and hosts with first-strong isolates", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const doc = implementation.parseMessage("[\u05D0\u05D1 moc.lapyap](https://evil.example)", {
+    format: implementation.RICH_TEXT_FORMAT,
+  });
+  await act(async () => root.render(<RichDocumentView doc={doc} />));
+  const link = host.querySelector('[data-testid^="rich-link|"]')!;
+  expect(link.textContent).toBe("\u2068\u05D0\u05D1 moc.lapyap\u2069 (\u2068evil.example\u2069)");
+  await act(async () => root.unmount());
+  host.remove();
+});

@@ -95,8 +95,8 @@ func TestRichTextRulesMatchSharedGrammar(t *testing.T) {
 		server = append(server, fmt.Sprintf("%04X-%04X", span[0], span[1]))
 	}
 	// The shared source lists 000B and 000C separately; the server joins them.
-	if strings.Join(shared, ",") != "0000-0008,000B-000B,000C-000C,000E-001F,007F-009F,202A-202E,2066-2069,FFF9-FFFB" ||
-		strings.Join(server, ",") != "0000-0008,000B-000C,000E-001F,007F-009F,202A-202E,2066-2069,FFF9-FFFB" {
+	if strings.Join(shared, ",") != "0000-0008,000B-000B,000C-000C,000E-001F,007F-009F,061C-061C,200E-200F,202A-202E,2066-2069,FFF9-FFFB" ||
+		strings.Join(server, ",") != "0000-0008,000B-000C,000E-001F,007F-009F,061C-061C,200E-200F,202A-202E,2066-2069,FFF9-FFFB" {
 		t.Fatalf("forbidden ranges drift\nshared: %v\nserver: %v", shared, server)
 	}
 }
@@ -249,5 +249,31 @@ func TestConnectCapabilitiesAdvertiseFormatsOnlyInsideTheCompany(t *testing.T) {
 	st, b, w := req(t, s, "GET", "/api/companies/"+cid+"/connect/v2/capabilities", nil, eve)
 	if problem, _ := b["error"].(map[string]any); st != 404 || problem["code"] != "not_found" {
 		t.Fatalf("cross-tenant capabilities %d %s", st, w.Body.String())
+	}
+}
+
+// Migration 72 constrains the stored format on PostgreSQL. The CHECK is
+// added NOT VALID (no scan under ACCESS EXCLUSIVE) but still refuses every
+// new or updated row with an unknown format.
+func TestMessageFormatColumnIsConstrainedOnPostgres(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		t.Skip("PostgreSQL only: SQLite tests use the GORM schema")
+	}
+	s, c, cid, owner, uid, _ := conversationFixture(t)
+	conv := newConversation(t, s, c, cid, []string{owner, uid}, "group")
+	path := "/api/companies/" + cid + "/conversations/" + conv + "/messages"
+	sent := financeOK(t, s, "POST", path, map[string]any{"clientMessageId": "pg-1", "body": "**x**", "format": richTextFormat}, c)["message"].(map[string]any)
+	for _, table := range []string{"messages", "message_revisions"} {
+		column := "id"
+		if table == "message_revisions" {
+			column = "message_id"
+		}
+		if e := s.db.Exec("UPDATE "+table+" SET format = 'text/html' WHERE "+column+" = ?", sent["id"]).Error; e == nil || !strings.Contains(e.Error(), table+"_format_check") {
+			t.Fatalf("%s accepted an unknown format: %v", table, e)
+		}
+		var validated []bool
+		if e := s.db.Raw("SELECT convalidated FROM pg_constraint WHERE conname = ? AND connamespace = current_schema()::regnamespace", table+"_format_check").Scan(&validated).Error; e != nil || len(validated) != 1 || validated[0] {
+			t.Fatalf("%s_format_check should exist NOT VALID: %v %v", table, validated, e)
+		}
 	}
 }

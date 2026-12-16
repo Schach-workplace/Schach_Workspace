@@ -96,6 +96,18 @@ export function registerRichComposerCases(
     ]);
   });
 
+  it("copies and shares the plain text with real link targets, not markers", () => {
+    const { messagePlainText } = modules.richText;
+    expect(
+      messagePlainText("**Ship** _it_ to @Ada: [the plan](https://docs.example.com/p)\n\n- one\n- two", {
+        format: "connect.rich.v1",
+        mentions: [{ userId: "u1", name: "Ada" }],
+      }),
+    ).toBe("Ship it to @Ada: the plan (https://docs.example.com/p)\n\n\u2022 one\n\u2022 two");
+    // Hidden controls are removed; legacy text keeps its characters otherwise.
+    expect(messagePlainText("invoice\u202Egnp.exe **x**", {})).toBe("invoicegnp.exe **x**");
+  });
+
   it("builds and strictly parses message links that carry only IDs", () => {
     const { messageLink, parseMessageLink } = modules.messageLink;
     const target = { companyId: "co_1", conversationId: "conv_2", messageId: "msg_3" };

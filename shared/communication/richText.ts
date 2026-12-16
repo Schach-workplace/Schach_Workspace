@@ -83,7 +83,7 @@ export interface ParseOptions {
 // Removed before display, refused by the server in rich messages. Tab (09),
 // line feed (0A) and carriage return (0D, normalized to a line feed) stay.
 const FORBIDDEN_SOURCE =
-  "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u202A-\\u202E\\u2066-\\u2069\\uFFF9-\\uFFFB]";
+  "[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F\\u061C\\u200E-\\u200F\\u202A-\\u202E\\u2066-\\u2069\\uFFF9-\\uFFFB]";
 const FORBIDDEN = new RegExp(FORBIDDEN_SOURCE, "g");
 const HAS_FORBIDDEN = new RegExp(FORBIDDEN_SOURCE);
 // Go's unicode.IsSpace, so the blank check matches strings.TrimSpace.
@@ -145,7 +145,12 @@ export function messageMentionTargets(
 const URL_CHAR = /[A-Za-z0-9\-._~:/?#@!$&'()*+,;=%]/;
 const LABELED_URL = /^[A-Za-z0-9\-._~:/?#@!$&'*+,;=%]+/;
 const HOST = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
-const EMAIL_LOCAL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+$/;
+/**
+ * A mailto target is one plain address: no query (?cc=, ?body=), no percent
+ * encoding and no other RFC 6068 headers, so the host shown next to a label
+ * is the only recipient and nothing is prefilled.
+ */
+const EMAIL_LOCAL = /^[A-Za-z0-9._+-]+$/;
 
 /**
  * Validates a link target without a URL implementation, so every platform
@@ -184,8 +189,6 @@ interface State {
   nodes: number;
   rich: boolean;
   mentions: MentionTarget[];
-  /** Backtick run lengths known to have no closing run after a position. */
-  unmatchedRuns: Map<number, number>;
 }
 
 interface Token {
@@ -210,7 +213,7 @@ export function parseMessage(body: string, options: ParseOptions = {}): RichDocu
     .filter((m) => m.name && !/[\n@]/.test(m.name))
     .slice(0, RICH_TEXT_LIMITS.maxMentions)
     .sort((a, b) => b.name.length - a.name.length);
-  const state: State = { nodes: 0, rich, mentions, unmatchedRuns: new Map() };
+  const state: State = { nodes: 0, rich, mentions };
   const blocks = rich ? parseBlocks(source, state) : plainBlocks(source, state, true);
   let truncated = state.nodes >= RICH_TEXT_LIMITS.maxNodes;
   if (overflow) {
@@ -447,12 +450,15 @@ function firstAtLeast(sorted: number[], value: number): number {
 
 function scanTokens(s: string, state: State): Token[] {
   const tokens: Token[] = [];
+  // Backtick run lengths known to have no closing run after an offset. The
+  // offsets are local to s, so the memo lives for this scan only.
+  const unmatchedRuns = new Map<number, number>();
   let i = 0;
   while (i < s.length) {
     const ch = s[i];
     let token: Token | null = null;
     if (state.rich && ch === "`") {
-      token = codeSpan(s, i, state);
+      token = codeSpan(s, i, unmatchedRuns);
       if (!token) {
         i += runLength(s, i, "`");
         continue;
@@ -475,15 +481,15 @@ function runLength(s: string, i: number, ch: string): number {
   return n;
 }
 
-function codeSpan(s: string, i: number, state: State): Token | null {
+function codeSpan(s: string, i: number, unmatchedRuns: Map<number, number>): Token | null {
   const n = runLength(s, i, "`");
-  const known = state.unmatchedRuns.get(n);
+  const known = unmatchedRuns.get(n);
   if (known !== undefined && known <= i) return null;
   let position = i + n;
   for (;;) {
     const k = s.indexOf("`", position);
     if (k < 0) {
-      state.unmatchedRuns.set(n, i);
+      unmatchedRuns.set(n, i);
       return null;
     }
     const m = runLength(s, k, "`");
@@ -589,6 +595,11 @@ export function richPlainText(doc: RichDocument): string {
       }
     })
     .join("\n\n");
+}
+
+/** A message body as plain text for copy and share (no markers, real link targets). */
+export function messagePlainText(body: string, options: ParseOptions = {}): string {
+  return richPlainText(parseMessage(body, options));
 }
 
 /** A one-line preview of a message body, at most `max` characters. */

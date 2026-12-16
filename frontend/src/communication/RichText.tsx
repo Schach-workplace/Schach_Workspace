@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { useMemo, type MouseEvent, type ReactNode } from 'react';
 import {
   parseMessage,
   safeHref,
@@ -42,7 +42,10 @@ export default function RichText({
   onMessageLink?: (target: LinkTarget) => void;
   className?: string;
 }) {
-  const doc = parseMessage(body, { format, mentions });
+  // Callers build the mention list on every render; key the memo on its
+  // content so a re-render with the same message does not parse again.
+  const mentionKey = (mentions ?? []).map((m) => `${m.userId}\u0000${m.name}`).join('\n');
+  const doc = useMemo(() => parseMessage(body, { format, mentions }), [body, format, mentionKey]);
   return (
     <div className={className} dir="auto">
       <RichDocumentView doc={doc} onMessageLink={onMessageLink} />
@@ -147,10 +150,13 @@ function renderInline(node: RichInline, key: number, onMessageLink?: (target: Li
           title={href}
           onClick={open}
         >
-          {node.text}
+          {/* Isolate the label and host so neither can reorder the other. */}
+          <bdi>{node.text}</bdi>
           {node.labeled && (
             <span className="connect-rich-host" data-rich="host" data-rich-attr={node.host}>
-              {` (${node.host})`}
+              {' ('}
+              <bdi>{node.host}</bdi>
+              {')'}
             </span>
           )}
         </a>
