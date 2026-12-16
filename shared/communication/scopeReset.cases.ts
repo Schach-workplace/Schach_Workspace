@@ -1,5 +1,19 @@
 import type { ScopeResetReason } from "./scopeReset";
 import * as capabilities from "./messageCapabilities";
+import { PresenceRoster, TypingIndicators } from "./presence";
+import { offlineStore } from "./offline";
+import { sealedVault } from "./offlineVault";
+import { fakeDeviceStore, fakeKeychain } from "./offline.cases";
+
+// T024: the offline queue's device vault, shared by every reset case. Data is
+// "present" while memory holds a queued send or the device holds anything that
+// opens with the current key.
+const offlineDevice = fakeDeviceStore();
+const offlineKeys = fakeKeychain();
+offlineStore.configure(sealedVault(offlineDevice, offlineKeys));
+const offlineReadable = () =>
+  [...offlineDevice.map.values()].some((v) => v.startsWith(`k${offlineKeys.chain.key}:`));
+import * as membership from "./membership";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -53,6 +67,9 @@ export function registerScopeResetCases(
     userId: "user-a",
     formId: "task:new",
   };
+  const typing = new TypingIndicators();
+  const roster = new PresenceRoster();
+  roster.watch(["user-b"]);
   const probes: ScopeStoreProbe[] = [
     {
       name: "drafts",
@@ -89,6 +106,24 @@ export function registerScopeResetCases(
         }),
       present: () => capabilities.recallMessageCapabilities(capabilities.capabilityKey(draftScope)) !== null,
     },
+    {
+      // T020: the invitee's pending room invitations (private room titles).
+      name: "room_invitations",
+      seed: () =>
+        membership.rememberRoomInvitations("company-a", "user-a", [
+          {
+            id: "rinv-a",
+            conversationId: "room-a",
+            inviteeId: "user-a",
+            invitedBy: "user-b",
+            status: "pending",
+            createdAt: "2026-12-16T00:00:00Z",
+            expiresAt: "2026-12-23T00:00:00Z",
+            roomTitle: "Board room",
+          },
+        ]),
+      present: () => membership.rememberedRoomInvitations("company-a", "user-a").length > 0,
+    },
     ...(shared.spaces
       ? [
           {
@@ -116,6 +151,31 @@ export function registerScopeResetCases(
           },
         ]
       : []),
+    // T025: received typing and presence (with last seen) of the old scope.
+    {
+      name: "presence",
+      seed: () => {
+        typing.apply({ conversationId: "room-a", userId: "user-b", state: "start" });
+        roster.apply({ users: [{ userId: "user-b", status: "offline", lastSeenAt: "2026-12-16T10:31:00Z" }] });
+      },
+      present: () => typing.typists("room-a").length > 0 || roster.get("user-b") !== undefined,
+    },
+    {
+      // T024: a queued send in memory and a sealed record on the device.
+      name: "offline_queue",
+      seed: () => {
+        const ns = { serverOrigin: draftScope.serverOrigin, companyId: "company-a", userId: "user-a" };
+        offlineStore.setPolicy("device");
+        void offlineStore.attach(ns);
+        void offlineStore.enqueue(
+          { ...ns, conversationId: "room-a" },
+          { clientMessageId: "queued-a", body: "Queued zirconledger", replyToId: "" },
+        );
+        // What an earlier run left on the device.
+        offlineDevice.map.set("scope-earlier.a", `k${offlineKeys.chain.key}:sealed`);
+      },
+      present: () => offlineStore.items().length > 0 || offlineReadable(),
+    },
     ...clientStores,
   ];
   const seedAll = () => {
@@ -144,7 +204,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "recent_searches", "offline_queue", "room_invitations"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);
@@ -158,6 +218,7 @@ export function registerScopeResetCases(
     expect(remaining()).toContain("business_attempts");
     expect(remaining()).not.toContain("export_retry_keys");
     expect(remaining()).not.toContain("drafts");
+    expect(remaining()).not.toContain("offline_queue");
     resetConnectScope("logout");
     expect(remaining()).toEqual([]);
   });

@@ -39,6 +39,7 @@ import {
   type ReceiptsView,
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
+import LastSeenSettings from "./LastSeenSettings";
 import {
   Page,
   useWorkspace,
@@ -92,7 +93,9 @@ import {
   type NavRoom,
 } from "../../shared/communication/spaces";
 import ConversationExport from "./ConversationExport";
+import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
+import { offlineStore } from "../../shared/communication/offline";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
 }
@@ -544,6 +547,14 @@ function ConversationContent() {
   }
   const reload = useEffectEvent(() => void history().catch(clear));
   const clearEvent = useEffectEvent(clear);
+  // T024: a queued send the server just stored appears in the open room.
+  useEffect(
+    () =>
+      offlineStore.onDelivered((item) => {
+        if (item.companyId === w.company && item.conversationId === w.selected) reload();
+      }),
+    [w.company, w.selected],
+  );
   useEffect(() => {
     if (!w.foreground || !w.selected) return;
     let disposed = false;
@@ -1196,6 +1207,15 @@ function ConversationContent() {
 
         <Box>
           {attachmentTransfer && <AttachmentProgress transfer={attachmentTransfer} />}
+          {conversation && !disabled && (
+            <ConversationActivity
+              company={w.company}
+              room={draftScope.conversationId}
+              draftScope={draftScope}
+              names={names}
+              peerId={conversation.kind === "dm" ? conversation.peerId : undefined}
+            />
+          )}
           {conversation &&
             (disabled ? (
               <Text style={[ui.subtitle, connectStyle.readOnlyComposer]}>
@@ -1209,6 +1229,7 @@ function ConversationContent() {
               </Text>
             ) : (
               <NativeComposer
+                durable
                 format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
@@ -1318,6 +1339,7 @@ function ConversationContent() {
               onChange={() => setReceiptSync((n) => n + 1)}
             />
           )}
+          {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
         </Sheet>
       )}
       {search && (
@@ -1505,6 +1527,7 @@ function ConversationContent() {
             }}
           />
           <NativeComposer
+            durable
             format={messageFormat}
             scope={{ ...draftScope, threadRootId: thread.root.id }}
             disabled={disabled}

@@ -20,7 +20,24 @@
 // transient failure before hello (network, restart) is retried with backoff;
 // without a probe, three consecutive failures before any hello count as
 // definitive.
+//
+// T025: presence and typing ride the same socket as ephemeral frames. The
+// connection keeps the received state (TypingIndicators, PresenceRoster), re-
+// sends this device's activity and the watched roster after every hello, and
+// drops typing and presence when the socket closes or falls back to v1 (no
+// update can arrive then, so nothing stale is shown as current). A roster the
+// server reports it could not apply (presence_unavailable, or rate_limited
+// before its snapshot) is sent again with a bounded backoff. On v1 there is
+// neither, and nothing is sent.
 import { REALTIME_PROTOCOL_VERSION } from "./events";
+import {
+  PRESENCE_ROSTER_RETRIES,
+  PRESENCE_ROSTER_RETRY_MS,
+  PRESENCE_SUBSCRIBE_DEBOUNCE_MS,
+  PresenceRoster,
+  TypingIndicators,
+  type DevicePresence,
+} from "./presence";
 
 export interface RealtimeSocket {
   onopen: ((event?: unknown) => void) | null;
@@ -79,6 +96,8 @@ export interface RealtimeOptions {
   probe?: () => Promise<RealtimeProbeVerdict | string | undefined>;
   /** Upper bound of the first reconnect after a server drain (default 5 s). */
   drainSpreadMs?: number;
+  /** Clock for typing expiry (tests); defaults to Date.now. */
+  now?: () => number;
 }
 
 /** Close codes a server sends when it restarts or drains. */
@@ -127,10 +146,83 @@ export class RealtimeConnection {
   private lastSync?: RealtimeSync;
   private readonly statusListeners = new Set<(status: RealtimeStatus) => void>();
   private readonly timers: Timers;
+  /** T025: who is typing where, as received on this socket. */
+  readonly typing: TypingIndicators;
+  /** T025: the people watched through this socket and their last status. */
+  readonly presence: PresenceRoster;
+  private device?: DevicePresence;
+  private rosterTimer?: unknown;
+  /** A roster was sent and its snapshot has not arrived yet. */
+  private rosterAwaiting = false;
+  private rosterRetries = 0;
+  private rosterRetry?: unknown;
+  private readonly stopRoster: () => void;
 
   constructor(private readonly options: RealtimeOptions) {
     this.timers = options.timers ?? defaultTimers;
+    this.typing = new TypingIndicators({ timers: this.timers, now: options.now });
+    this.presence = new PresenceRoster();
+    this.stopRoster = this.presence.onRosterChange(() => this.scheduleRoster());
     this.connect();
+  }
+
+  /** Reports this device's activity (sent now if open, and after every reconnect). */
+  setPresence(device: DevicePresence): void {
+    const same =
+      this.device &&
+      this.device.activity === device.activity &&
+      !!this.device.dnd === !!device.dnd &&
+      !!this.device.inCall === !!device.inCall;
+    this.device = { ...device };
+    if (!same && this.status === "open") this.sendPresence();
+  }
+
+  /** Watch people's presence; the returned function stops watching them. */
+  watchPresence(users: readonly string[]): () => void {
+    return this.presence.watch(users);
+  }
+
+  /** Sends a typing change for a room (only while the v2 socket is open). */
+  sendTyping(conversationId: string, state: "start" | "stop"): void {
+    if (this.status === "open" && conversationId) this.send({ type: "typing", conversationId, state });
+  }
+
+  private sendPresence() {
+    const device = this.device;
+    if (!device) return;
+    this.send({ type: "presence", activity: device.activity, dnd: !!device.dnd, inCall: !!device.inCall });
+  }
+
+  private scheduleRoster() {
+    if (this.rosterTimer !== undefined || this.closed) return;
+    this.rosterTimer = this.timers.setTimeout(() => {
+      this.rosterTimer = undefined;
+      if (this.status === "open") {
+        this.rosterRetries = 0;
+        this.sendRoster();
+      }
+    }, PRESENCE_SUBSCRIBE_DEBOUNCE_MS);
+  }
+
+  private sendRoster() {
+    this.rosterAwaiting = true;
+    this.send({ type: "presence_subscribe", users: this.presence.users() });
+  }
+
+  /** The roster may not have been applied: send it again, bounded. */
+  private retryRoster() {
+    if (!this.rosterAwaiting || this.rosterRetry !== undefined || this.rosterRetries >= PRESENCE_ROSTER_RETRIES) return;
+    const delay = PRESENCE_ROSTER_RETRY_MS * 2 ** this.rosterRetries++;
+    this.rosterRetry = this.timers.setTimeout(() => {
+      this.rosterRetry = undefined;
+      if (this.status === "open" && this.rosterAwaiting) this.sendRoster();
+    }, delay);
+  }
+
+  private stopRosterRetry() {
+    if (this.rosterRetry !== undefined) this.timers.clearTimeout(this.rosterRetry);
+    this.rosterRetry = undefined;
+    this.rosterAwaiting = false;
   }
 
   /** Follow one room. The returned function stops following it. */
@@ -183,6 +275,12 @@ export class RealtimeConnection {
   close(): void {
     this.closed = true;
     this.clear();
+    if (this.rosterTimer !== undefined) this.timers.clearTimeout(this.rosterTimer);
+    this.rosterTimer = undefined;
+    this.stopRosterRetry();
+    this.stopRoster();
+    this.typing.dispose();
+    this.presence.dispose();
     const socket = this.socket;
     this.socket = undefined;
     socket?.close(1000, "Closed by client.");
@@ -267,6 +365,12 @@ export class RealtimeConnection {
         this.arm();
         const rooms = [...this.rooms].map(([id, state]) => (state.after === undefined ? { id } : { id, after: state.after }));
         this.send({ type: "subscribe", inbox: !!this.options.inbox, rooms });
+        this.sendPresence();
+        // The roster goes now; a debounced send still pending is redundant.
+        if (this.rosterTimer !== undefined) this.timers.clearTimeout(this.rosterTimer);
+        this.rosterTimer = undefined;
+        this.rosterRetries = 0;
+        if (this.presence.users().length) this.sendRoster();
         this.setStatus("open");
         return;
       }
@@ -306,8 +410,30 @@ export class RealtimeConnection {
         for (const listener of [...this.syncListeners]) listener(sync);
         return;
       }
+      case "presence":
+        if (frame.snapshot === true) {
+          // The roster was applied.
+          this.stopRosterRetry();
+          this.rosterRetries = 0;
+        }
+        this.presence.apply(frame);
+        return;
+      case "error":
+        if (frame.code === "presence_unavailable" || frame.code === "rate_limited") this.retryRoster();
+        return;
+      case "typing": {
+        const userId = typeof frame.userId === "string" ? frame.userId : "";
+        if (!room || !userId || (frame.state !== "start" && frame.state !== "stop")) return;
+        this.typing.apply({ conversationId: room, userId, state: frame.state, ttlMs: Number(frame.ttlMs) || undefined });
+        return;
+      }
       case "refetch_required":
       case "revoked":
+        // Typing in a room this socket lost is no longer current.
+        if (frame.type === "revoked") {
+          if (room) this.typing.clearRoom(room);
+          else this.typing.clear();
+        }
         // A revoked room is re-read over HTTP, which reports the lost access.
         if (room) this.refetch(room);
         else if (frame.type === "refetch_required") this.refetchAll();
@@ -334,6 +460,12 @@ export class RealtimeConnection {
   private lost(code: number | undefined) {
     if (this.watchdog !== undefined) this.timers.clearTimeout(this.watchdog);
     this.watchdog = undefined;
+    // No stop and no presence change can arrive on a closed socket (or on
+    // v1 after a fallback): indicators end here and statuses are forgotten
+    // until the next hello re-sends the roster.
+    this.typing.clear();
+    this.presence.clear();
+    this.stopRosterRetry();
     if (this.closed) return;
     if (!this.everOpen) {
       // v2 never answered. Only a definitive signal falls back to v1.

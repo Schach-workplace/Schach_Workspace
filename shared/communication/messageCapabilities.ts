@@ -8,6 +8,12 @@ import { MESSAGE_FORMATS, RICH_TEXT_FORMAT } from "./richText";
 
 export interface MessageCapabilities {
   messageFormats: string[];
+  /**
+   * T024: where drafts and queued sends may live. "device" allows the sealed
+   * device vault; "memory" (and an older server that sends nothing) keeps them
+   * in process memory only.
+   */
+  offlineStorage?: "device" | "memory";
 }
 
 export function capabilitiesPath(company: string): string {
@@ -17,10 +23,12 @@ export function capabilitiesPath(company: string): string {
 /** Reads a capabilities answer; anything unreadable advertises nothing. */
 export function parseMessageCapabilities(raw: unknown): MessageCapabilities {
   const formats = (raw as { messageFormats?: unknown } | null)?.messageFormats;
+  const storage = (raw as { offlineStorage?: unknown } | null)?.offlineStorage;
   return {
     messageFormats: Array.isArray(formats)
       ? formats.filter((f): f is string => typeof f === "string" && MESSAGE_FORMATS.includes(f) && f !== "")
       : [],
+    ...(storage === "device" || storage === "memory" ? { offlineStorage: storage } : {}),
   };
 }
 

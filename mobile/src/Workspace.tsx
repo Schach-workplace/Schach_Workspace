@@ -39,6 +39,7 @@ import {
 import { setCaptureContext, recoverCamera } from "./capture";
 import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
+import { useOfflineQueue } from "./offlineQueue";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -60,6 +61,8 @@ export interface Conversation {
   icon?: string;
   position?: number;
   postingPolicy?: "open" | "announcement";
+  /** T020 (T002.01): public channel history; absent on older servers (full). */
+  historyVisibility?: "full" | "from_join";
   // post = send; react/removeOwn stay open to readers of announcement
   // channels; call is moderators-only there (T019 review item 6).
   permissions?: RoomPermissions;
@@ -901,6 +904,8 @@ function useController() {
     sessionAuthorized.current = true;
     setCompany(id);
   }
+  // T024: durable drafts and the offline queue of this company and user.
+  useOfflineQueue(company, session?.user.id ?? "", foreground && authorized, work?.me.role === "viewer");
   return {
     session,
     company,

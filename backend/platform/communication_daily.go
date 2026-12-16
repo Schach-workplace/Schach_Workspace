@@ -70,7 +70,7 @@ func (s *Server) listSavedCommunication(w http.ResponseWriter, r *http.Request) 
 	e := s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		// Scope and history predicates precede the limit, including derived bookmarks.
 		marks := []CommunicationBookmark{}
-		if e := tx.Table("communication_bookmarks AS b").Select("b.*").Joins("JOIN messages m ON m.company_id=b.company_id AND m.id=b.message_id").Joins("JOIN conversations c ON c.company_id=b.company_id AND c.id=b.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=b.company_id AND cm.conversation_id=b.conversation_id AND cm.user_id=b.user_id").Where("b.company_id=? AND b.user_id=? AND m.removed=? AND (c.public=? OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", a.CompanyID, a.UserID, false, true, true).Order("b.created_at DESC").Limit(100).Scan(&marks).Error; e != nil {
+		if e := tx.Table("communication_bookmarks AS b").Select("b.*").Joins("JOIN messages m ON m.company_id=b.company_id AND m.id=b.message_id").Joins("JOIN conversations c ON c.company_id=b.company_id AND c.id=b.conversation_id").Joins("LEFT JOIN conversation_members cm ON cm.company_id=b.company_id AND cm.conversation_id=b.conversation_id AND cm.user_id=b.user_id").Where("b.company_id=? AND b.user_id=? AND m.removed=? AND ("+publicFullReadSQL("c", "b.user_id")+" OR (cm.active=? AND m.sequence>=cm.history_from_sequence))", a.CompanyID, a.UserID, false, true, true).Order("b.created_at DESC").Limit(100).Scan(&marks).Error; e != nil {
 			return e
 		}
 		for _, mark := range marks {
@@ -144,7 +144,7 @@ func (s *Server) readCommunication(w http.ResponseWriter, r *http.Request) error
 		if input.Sequence < 0 || input.Sequence > a.Conversation.NextSequence {
 			return invalid("Read position must be within current message order.")
 		}
-		if !a.Conversation.Public && input.Sequence < a.HistoryFromSequence-1 {
+		if !a.Conversation.fullPublic() && input.Sequence < a.HistoryFromSequence-1 {
 			return missing()
 		}
 		var e error

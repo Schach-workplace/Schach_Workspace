@@ -78,6 +78,7 @@ func appendCommunicationEventWithCall(tx *gorm.DB, a *conversationScope, kind, m
 	a.appended = true
 	updates := map[string]any{"next_event": event.Sequence}
 	if kind == "message_created" {
+		a.postedMessage = true
 		updates["next_sequence"] = messageSequence
 	}
 	return tx.Model(&Conversation{}).Where("company_id = ? AND id = ?", a.CompanyID, c.ID).Updates(updates).Error
@@ -225,6 +226,10 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 		for _, cm := range joined {
 			roomMembers[cm.UserID] = cm
 		}
+		bans, leftMembers, e := roomDeliveryState(tx, c)
+		if e != nil {
+			return e
+		}
 		blocked := false
 		if c.Kind == "dm" {
 			var blocks int64
@@ -246,16 +251,21 @@ func (s *Server) deliverCommunicationOutbox(ctx context.Context, row Communicati
 			if !eligible[m.UserID] {
 				continue
 			}
+			// memberRow, not row: row is the outbox row used below.
+			var memberRow *ConversationMember
 			cm, member := roomMembers[m.UserID]
-			if !member && !c.Public {
+			if member {
+				memberRow = &cm
+			} else if gone, wasMember := leftMembers[m.UserID]; wasMember {
+				memberRow = &gone
+			}
+			window := resolveRoomWindow(c, memberRow, bans[m.UserID])
+			if !window.Allowed || !window.Deliver {
 				continue
 			}
-			role, from, epoch := "member", int64(1), int64(0)
-			if member {
-				role, from, epoch = cm.Role, cm.HistoryFromSequence, cm.Epoch
-			}
-			if c.Public {
-				from = 1
+			role, from, epoch := "member", window.From, window.Epoch
+			if window.Joined {
+				role = cm.Role
 			}
 			if m.Role == "viewer" {
 				role = "viewer"
@@ -318,23 +328,27 @@ func captureCommunicationAudience(tx *gorm.DB, event CommunicationEvent) error {
 	for _, row := range rows {
 		joined[row.UserID] = row
 	}
+	// T020: banned users and public readers who left get nothing.
+	bans, left, e := roomDeliveryState(tx, c)
+	if e != nil {
+		return e
+	}
 	audience := []CommunicationAudience{}
 	for _, m := range members {
-		cm, member := joined[m.UserID]
-		if !member && !c.Public {
+		var row *ConversationMember
+		if cm, member := joined[m.UserID]; member {
+			row = &cm
+		} else if cm, gone := left[m.UserID]; gone {
+			row = &cm
+		}
+		window := resolveRoomWindow(c, row, bans[m.UserID])
+		if !window.Allowed || !window.Deliver {
 			continue
 		}
-		from, epoch := int64(1), int64(0)
-		if member {
-			from, epoch = cm.HistoryFromSequence, cm.Epoch
-		}
-		if c.Public {
-			from = 1
-		}
-		if event.MessageSequence != 0 && event.MessageSequence < from {
+		if event.MessageSequence != 0 && event.MessageSequence < window.From {
 			continue
 		}
-		audience = append(audience, CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: epoch})
+		audience = append(audience, CommunicationAudience{EventID: event.ID, UserID: m.UserID, MembershipEpoch: m.AccessEpoch, RecipientEpoch: window.Epoch})
 	}
 	if len(audience) == 0 {
 		return nil

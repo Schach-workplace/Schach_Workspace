@@ -87,7 +87,7 @@ func loadGoalEvidenceSource(tx *gorm.DB, a *access, i GoalEvidenceInput) (goalEv
 		out.epoch = scope.Epoch
 		out.sequence = message.Sequence
 		out.viewerEpochs = map[string]int64{}
-		if !scope.Conversation.Public {
+		if !scope.Conversation.fullPublic() {
 			var members []ConversationMember
 			if e := tx.Where("company_id=? AND conversation_id=? AND active=? AND history_from_sequence<=?", a.Company.ID, i.ParentID, true, message.Sequence).Order("user_id").Find(&members).Error; e != nil {
 				return out, e

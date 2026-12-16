@@ -91,6 +91,20 @@ See [T017 evidence](../evidence/T017_RECEIPTS.md).
 
 See [T018 evidence](../evidence/T018_REVOCATION.md).
 
+### Implementation note (2026-12-16, T025): presence and typing as ephemeral frames
+
+- **Frames, not event kinds.** T025 adds the v2 frame types `presence`, `presence_subscribe` and `typing` to `REALTIME_V2_FRAME_TYPES` and `realtimeV2FrameTypes`. It adds no event kind, so `COMMUNICATION_EVENT_SCHEMA_VERSION` is unchanged. Presence and typing never enter the room event log, the outbox, HTTP replay or the v1 stream. A v1-only client, or a v2 client from before T025, keeps working and simply shows neither.
+  - Client frames: `{"type":"presence","activity":"active|idle|background","dnd":bool,"inCall":bool}`, `{"type":"presence_subscribe","users":[…]}`, `{"type":"typing","conversationId":…,"state":"start|stop"}`.
+  - Server frames: `{"type":"presence","users":[{"userId","status","lastSeenAt"?}],"snapshot"?:true}` and `{"type":"typing","conversationId","userId","state","ttlMs"}`. Both carry IDs and states only.
+  - `hello` gains `typingTtlMs` and `presenceRosterMax` (additive).
+- **User subscriptions.** [03_CONTRACTS](../03_CONTRACTS.md) forbids "client-supplied arbitrary user subscription". `presence_subscribe` does take user IDs, but it is not arbitrary: the server keeps only active members of the same company, at most 200, and re-checks the requested roster with every revalidation pass. Anyone else is left out silently, so the answer is no oracle for other tenants. A person blocked in either direction is reported exactly like an offline person without last seen, so the answer reveals no block either. Presence is also kept per company: a person online in company A shows offline in company B. A roster request above the rate limit is kept and applied when allowed (latest wins).
+- **Cross-replica.** When Redis is configured, presence, typing and last-seen setting changes are small typed entries (`k` = kind, `o` = publishing replica, which ignores its own) on their own stream, `<stream>:ephemeral`, read in the same `XREAD` as the wake-ups. That stream is bounded by count (`MAXLEN ~ 2048` on every `XADD`), entry size (a heartbeat holds at most 100 devices) and age (`XTRIM MINID ~ now-2min` at most every 10 s), about 23 MB at worst; the wake-up stream carries none of them. Nothing is recovered from PostgreSQL: devices on another replica expire after 60 s without a refresh, and typing expires after 6 s. The refresh is one heartbeat entry per replica every 20 s (kind `h`); a replica that starts consuming asks its peers for one (kind `q`) and reports people without a known device as unknown, not offline, for a 3 s warm-up and whenever it is not consuming (including after its last socket left and its consumer stopped).
+- **Durable path first.** Ephemeral entries wait in their own bounded broker queue (1024), sent only while no room wake-up waits, and ephemeral frames never take the last quarter of a socket's queue and are evicted before a durable frame would overflow it. Presence and typing can therefore delay, drop or refetch no room wake-up or hint.
+- **Delivery-time authorization.** Typing is re-checked against the database at delivery (active member row with the subscription's room epoch and the socket's company access epoch), and frames carry the subscription generation like hints. Presence relies on the roster check, the 1 s connection authority pass and the 5 s revalidation.
+- **Storage.** Migration 74 adds `communication_presence_settings` (opt-in last seen only). Presence and typing themselves are stored nowhere.
+
+See [T025 evidence](../evidence/T025_PRESENCE.md).
+
 ## Consequences
 
 - One place to add a kind in each language, enforced by CI; drift such as C07 (`record_revised` spelling) cannot recur silently.

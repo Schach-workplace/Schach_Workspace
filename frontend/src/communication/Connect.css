@@ -667,6 +667,50 @@
   color: #cc5d18;
   font-size: 10px;
 }
+/* T024: messages waiting for a connection, and failed sends to resolve. */
+.connect-queued ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.connect-queued li {
+  font-size: 12px;
+  background: #f6f7f9;
+  border-left: 2px solid #94a3b8;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.connect-queued li.connect-queued-failed {
+  background: #fff1f1;
+  border-left-color: #c2410c;
+}
+.connect-queued-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.connect-queued-status {
+  margin: 2px 0 0;
+  color: #4b5563;
+  font-size: 11px;
+}
+.connect-queued-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.connect-queued-actions button {
+  font-size: 11px;
+}
+.connect-offline-notices p {
+  font-size: 12px;
+  background: #fff7ed;
+  border-left: 2px solid #f97316;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+}
 .connect-send-row {
   display: flex;
   align-items: end;
@@ -822,6 +866,41 @@
   color: #aa4c42;
   font-size: 12px;
   overflow-wrap: anywhere;
+}
+/* T025: presence of a DM peer and who is typing, above the composer. */
+.connect-activity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 18px;
+  padding: 0 4px 4px;
+  color: #6b7486;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.connect-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.connect-presence-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b4bac6;
+}
+.connect-presence-online .connect-presence-dot {
+  background: #22a06b;
+}
+.connect-presence-away .connect-presence-dot {
+  background: #e2b203;
+}
+.connect-presence-dnd .connect-presence-dot,
+.connect-presence-in_call .connect-presence-dot {
+  background: #c9372c;
+}
+.connect-typing {
+  font-style: italic;
 }
 .connect-readonly {
   display: flex;

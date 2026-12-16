@@ -23,6 +23,8 @@ export interface Conversation {
   icon?: string;
   position?: number;
   postingPolicy?: 'open' | 'announcement';
+  /** T020 (T002.01): public channel history; absent on older servers (full). */
+  historyVisibility?: 'full' | 'from_join';
   /** Rights for this room from GET /conversations/{id}; the server enforces them. */
   permissions?: RoomPermissions;
 }

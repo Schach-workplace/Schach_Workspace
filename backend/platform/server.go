@@ -52,6 +52,7 @@ type Options struct {
 	MediaRetentionDays               int
 	UnusedUploadHours                int
 	MessageRetentionDays             int
+	OfflineStorage                   string // T024: "device" (default) or "memory"; see offlineStoragePolicy
 	MFAEncryptionKey                 []byte
 	PushSender                       PushSender
 	LiveKitURL                       string
@@ -172,10 +173,17 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectSpace{}, &ConnectSpaceMember{}, &ConnectCategory{}, &ConnectRoomPreference{}, &ConnectNavSection{}); err != nil {
 		return err
 	}
+	if err := migrateConnectMembership(db); err != nil {
+		return err
+	}
 	if err := migrateCommunicationAudience(db); err != nil {
 		return err
 	}
 	if err := migrateGoalMeasurements(db); err != nil {
+		return err
+	}
+	// T025: opt-in last seen (migration 74).
+	if err := db.AutoMigrate(&CommunicationPresenceSetting{}); err != nil {
 		return err
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {

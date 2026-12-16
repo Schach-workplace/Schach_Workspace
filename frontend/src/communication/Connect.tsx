@@ -41,6 +41,7 @@ import {
   type ReceiptsView,
 } from '../../../shared/communication/receipts';
 import ReceiptSettings from './ReceiptSettings';
+import LastSeenSettings from './LastSeenSettings';
 import {
   conversationDisplayName,
   conversationParticipantNames,
@@ -87,10 +88,12 @@ import { useWorkspace } from '../store';
 import { useCommunication } from './store';
 import type { Message, Conversation } from './types';
 import Composer from './Composer';
+import { OfflineNotices } from './QueuedMessages';
 import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
 import ConversationSettings from './ConversationSettings';
+import RoomInvitations from './RoomInvitations';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
@@ -120,6 +123,7 @@ import {
   messagePreview,
 } from '../../../shared/communication/richText';
 import { messageLink, type MessageLinkTarget } from '../../../shared/communication/messageLink';
+import { ConversationActivity } from './presence';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
 const Calls = lazy(() => import('./Calls'));
@@ -735,6 +739,7 @@ function ConnectView({
       className={'connect-layout connect-shell' + (chat.selected ? ' connect-chat-open' : '')}
     >
       <aside className="connect-rail" aria-label="Conversations">
+        <OfflineNotices />
         <header className="connect-rail-heading">
           <div>
             <h2>Your conversations</h2>
@@ -784,6 +789,17 @@ function ConnectView({
               <Plus size={15} /> New space
             </Button>
           </div>
+        )}
+        {workspace.mode === 'api' && (
+          <RoomInvitations
+            command={chat.command}
+            companyId={workspace.companyId}
+            userId={workspace.session?.user.id ?? ''}
+            onJoined={(id) => {
+              void chat.refreshList().catch(() => {});
+              chat.select(id);
+            }}
+          />
         )}
         <nav className="connect-conversations">
           <ConnectNav
@@ -1207,7 +1223,16 @@ function ConnectView({
                 </p>
               ) : (
                 <>
+                  <ConversationActivity
+                    company={workspace.companyId}
+                    userId={data.me.id}
+                    room={chat.selected}
+                    draftScope={draftScope}
+                    names={names}
+                    peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
+                  />
                   <Composer
+                    durable={workspace.mode === 'api'}
                     scope={draftScope}
                     members={chat.members}
                     names={names}
@@ -1390,6 +1415,7 @@ function ConnectView({
               data={data}
               command={chat.command}
               nav={navState.nav}
+              companyId={workspace.companyId}
               onDetailsChanged={() => {
                 void chat.refresh();
                 void chat.refreshList().catch(() => {});
@@ -1401,6 +1427,7 @@ function ConnectView({
                 limited={!seenByEligible(conversation, chat.members.length)}
               />
             )}
+            {conversation.kind === 'dm' && <LastSeenSettings command={chat.command} />}
             {me?.role === 'owner' && data.me.role !== 'viewer' && (
               <Label className="connect-settings-block connect-policy">
                 <span className="connect-settings-heading">Publication policy</span>
@@ -1567,6 +1594,7 @@ function ConnectView({
               </p>
             )}
             <Composer
+              durable={workspace.mode === 'api'}
               scope={{ ...draftScope, threadRootId: thread.root.id }}
               members={chat.members}
               names={names}

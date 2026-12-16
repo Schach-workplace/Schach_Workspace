@@ -4,13 +4,26 @@
 import { clearAllBusinessAttempts } from "../business/attempts";
 import { clearAllDrafts } from "./drafts";
 import { clearExportRetryKeys } from "./exportSelection";
+import { clearRoomInvitationCache } from "./membership";
 import { clearMessageCapabilities } from "./messageCapabilities";
+import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 import { clearRecentSearches } from "./search";
 import { clearNavCache } from "./spaces";
+import { offlineStore } from "./offline";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities", "connect_nav", "recent_searches"];
+export const sharedScopeStores = [
+  "drafts",
+  "business_attempts",
+  "export_retry_keys",
+  "message_capabilities",
+  "connect_nav",
+  "recent_searches",
+  "presence",
+  "offline_queue",
+  "room_invitations",
+];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -24,6 +37,13 @@ registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 registerScopeReset("connect_nav", () => clearNavCache());
 // T023: recent search queries (the user's own words) per company and user.
 registerScopeReset("recent_searches", () => clearRecentSearches());
+// T025: received presence, last seen and typing of the previous scope.
+registerScopeReset("presence", () => clearAllPresence());
+// T024: queued sends in memory and every durable draft and queue record on
+// the device (the vault is wiped, key first). Every reason clears it.
+registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
+// T020: the invitee's pending room invitations (private room titles).
+registerScopeReset("room_invitations", () => clearRoomInvitationCache());
 
 export {
   registerScopeReset,
