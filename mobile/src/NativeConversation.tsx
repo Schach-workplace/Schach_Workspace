@@ -40,6 +40,7 @@ import {
 } from "../../shared/communication/receipts";
 import ReceiptSettings from "./ReceiptSettings";
 import LastSeenSettings from "./LastSeenSettings";
+import RoomNotificationSettings from "./RoomNotificationSettings";
 import {
   Page,
   useWorkspace,
@@ -1340,6 +1341,7 @@ function ConversationContent() {
             />
           )}
           {conversation.kind === "dm" && <LastSeenSettings company={w.company} />}
+          <RoomNotificationSettings company={w.company} conversationId={conversation.id} />
         </Sheet>
       )}
       {search && (

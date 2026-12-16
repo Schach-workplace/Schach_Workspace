@@ -1,4 +1,5 @@
 import { attentionRoute, type AttentionRoute } from "./attentionRoute";
+import type { NotificationTarget } from "../../shared/communication/notifications";
 
 interface Session {
   user: { id: string };
@@ -13,7 +14,7 @@ interface Session {
  * else (or a denied/missing item) opens the company Inbox.
  */
 export type NotificationDestination =
-  | { companyId: string; conversationId: string }
+  | { companyId: string; conversationId: string; messageId?: string }
   | { companyId: string; taskId: string }
   | { companyId: string; expenseId: string }
   | { companyId: string; route: AttentionRoute }
@@ -41,6 +42,15 @@ export class AuthorizedNotificationTarget {
       company: string,
       id: string,
     ) => Promise<AttentionTarget>,
+    /**
+     * T026.03: resolves the notification event itself for this session
+     * (GET .../notifications/{event}/target). Null means it no longer opens
+     * (removed, offboarded, history hidden), and nothing is shown.
+     */
+    private resolveEvent?: (
+      company: string,
+      eventId: string,
+    ) => Promise<NotificationTarget | null>,
   ) {}
   /**
    * @param input notification `data` payload (untrusted).
@@ -84,7 +94,21 @@ export class AuthorizedNotificationTarget {
       if (!fresh()) return;
       if (!session.companies.some((c) => c.id === companyId))
         throw Error("Notification company unavailable.");
-      if (valid(hint.conversationId)) {
+      if (valid(hint.conversationId) && this.resolveEvent) {
+        const target = await this.resolveEvent(companyId, hint.eventId);
+        if (
+          !target ||
+          target.companyId !== companyId ||
+          target.conversationId !== hint.conversationId
+        )
+          throw Error("This notification is no longer available.");
+        const messageId = target.threadRootId ?? target.messageId;
+        show({
+          companyId,
+          conversationId: target.conversationId,
+          ...(messageId ? { messageId } : {}),
+        });
+      } else if (valid(hint.conversationId)) {
         await this.authorize(companyId, hint.conversationId);
         show({ companyId, conversationId: hint.conversationId });
       } else if (valid(hint.attentionId) && this.attention) {

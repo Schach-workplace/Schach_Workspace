@@ -11,6 +11,7 @@ import {
   AuthorizedNotificationTarget,
   type AttentionTarget,
 } from "./notificationTarget";
+import { reportNotificationReceipt, resolveNotificationTarget } from "./notifications";
 import WorkspaceFrame from "./WorkspaceFrame";
 import WorkspaceTaskSearch from "./WorkspaceTaskSearch";
 import { companyLogoPath } from "../../shared/companySettings";
@@ -691,7 +692,20 @@ function useController() {
               };
             },
           });
-          const received = Notifications.addNotificationReceivedListener(() => {
+          // T026.04: "displayed" and "opened" are reported for this device
+          // separately from the provider's acceptance. Only ids are sent.
+          const receipt = (data: unknown, state: "displayed" | "opened") => {
+            const hint = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+            const id = deviceRegistration.current?.id;
+            if (
+              client.token && id &&
+              typeof hint.eventId === "string" && typeof hint.companyId === "string" &&
+              typeof hint.attentionId !== "string"
+            )
+              void reportNotificationReceipt(hint.companyId, hint.eventId, id, state);
+          };
+          const received = Notifications.addNotificationReceivedListener((notification) => {
+            receipt(notification.request?.content.data, "displayed");
             if (client.token) void restoreEvent();
           });
           const tokenChange = Notifications.addPushTokenListener((token) => {
@@ -745,6 +759,7 @@ function useController() {
                 params: {
                   id: target.conversationId,
                   company: target.companyId,
+                  ...(target.messageId ? { messageId: target.messageId } : {}),
                 },
               });
             },
@@ -756,10 +771,14 @@ function useController() {
                   `/companies/${company}/attention/${encodeURIComponent(id)}`,
                 )
                 .then((r) => r.item),
+            // T026.03: the notification event is re-authorized at open time.
+            resolveNotificationTarget,
           );
           const openResponse = (
             response: NotificationTypes.NotificationResponse | null,
           ) => {
+            if (!disposed && response && client.token)
+              receipt(response.notification.request.content.data, "opened");
             if (!disposed && response && client.token)
               void notificationTarget
                 .open(

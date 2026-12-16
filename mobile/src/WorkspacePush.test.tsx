@@ -147,6 +147,17 @@ function mockServer() {
         return { id: "device" } as any;
       }
       if (failPoll) throw Error("Network unavailable");
+      // T026.03: a chat hint opens only after its event resolves for the session.
+      const target = /^\/companies\/([^/]+)\/communication\/notifications\/([^/]+)\/target$/.exec(path);
+      if (target?.[2] === "gone") throw Object.assign(Error("Not found"), { status: 404 });
+      if (target)
+        return {
+          ...(target[2] === "e-thread" ? { messageId: "reply", threadRootId: "root" } : {}),
+          companyId: target[1],
+          conversationId: "x",
+          eventId: target[2],
+          kind: "message_created",
+        } as any;
       if (path.endsWith("/bootstrap"))
         return {
           readBasis: "b",
@@ -371,6 +382,43 @@ it("a notification for the current company keeps the active call", async () => {
     }),
   );
   expect(w.call).not.toBeNull();
+  await act(async () => root.unmount());
+});
+it("T026: an opened hint reports opened for this device and opens the re-authorized message", async () => {
+  mockServer();
+  const { root } = await mount();
+  const request = vi.mocked(client.request);
+  await act(async () =>
+    env.responseListener({
+      notification: {
+        request: {
+          identifier: "n-thread",
+          content: { data: { eventId: "e-thread", companyId: "c", conversationId: "x" } },
+        },
+      },
+    }),
+  );
+  expect(request).toHaveBeenCalledWith("/companies/c/communication/notifications/e-thread/receipt", "POST", {
+    deviceId: "device",
+    state: "opened",
+  });
+  expect(env.push.at(-1)).toEqual({
+    pathname: "/chat/[id]",
+    params: { id: "x", company: "c", messageId: "root" },
+  });
+  const opened = env.push.length;
+  await act(async () =>
+    env.responseListener({
+      notification: {
+        request: {
+          identifier: "n-gone",
+          content: { data: { eventId: "gone", companyId: "c", conversationId: "x" } },
+        },
+      },
+    }),
+  );
+  // Removed, offboarded or hidden: nothing about the room opens.
+  expect(env.push).toHaveLength(opened);
   await act(async () => root.unmount());
 });
 it("does not send or clear a push token on sign-in when permission is not granted", async () => {
