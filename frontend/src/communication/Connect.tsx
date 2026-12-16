@@ -91,6 +91,7 @@ import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
 import ConversationSettings from './ConversationSettings';
+import RoomInvitations from './RoomInvitations';
 import WorkflowTools from './WorkflowTools';
 import Structured from './Structured';
 import MediaComposer from './MediaComposer';
@@ -785,6 +786,17 @@ function ConnectView({
             </Button>
           </div>
         )}
+        {workspace.mode === 'api' && (
+          <RoomInvitations
+            command={chat.command}
+            companyId={workspace.companyId}
+            userId={workspace.session?.user.id ?? ''}
+            onJoined={(id) => {
+              void chat.refreshList().catch(() => {});
+              chat.select(id);
+            }}
+          />
+        )}
         <nav className="connect-conversations">
           <ConnectNav
             sections={buildConnectNav(rows, navState.nav, {
@@ -1390,6 +1402,7 @@ function ConnectView({
               data={data}
               command={chat.command}
               nav={navState.nav}
+              companyId={workspace.companyId}
               onDetailsChanged={() => {
                 void chat.refresh();
                 void chat.refreshList().catch(() => {});

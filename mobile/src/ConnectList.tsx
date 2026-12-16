@@ -30,6 +30,7 @@ import {
   type NavSnapshot,
 } from "../../shared/communication/spaces";
 import { FilterBar, ScreenHeading } from "./MobileUI";
+import { RoomInvitationsInbox } from "./RoomMembership";
 import {
   applyAttention,
   includeInUnreadFilter,
@@ -313,6 +314,17 @@ function List() {
                 <Action primary title="New conversation" onPress={() => setCreating(true)} />
               )}
             />
+            {w.company && w.session?.user.id && (
+              <RoomInvitationsInbox
+                company={w.company}
+                user={w.session.user.id}
+                onJoined={(id) => {
+                  void w.refresh().catch(() => {});
+                  open(id);
+                }}
+                onError={w.setError}
+              />
+            )}
             <Box style={connectStyle.field}>
               <Text style={connectStyle.sectionTitle}>Filter conversations</Text>
               <TextInput

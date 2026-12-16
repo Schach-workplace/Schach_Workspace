@@ -12,6 +12,8 @@ import type { WorkspaceData } from '../types';
 import '../styles/connect-dialogs.css';
 import ChannelDetails from './ChannelDetails';
 import type { NavSnapshot } from '../../../shared/communication/spaces';
+import { historyRuleText } from '../../../shared/communication/membership';
+import RoomMembership from './RoomMembership';
 export default function ConversationSettings({
   conversation,
   members,
@@ -19,6 +21,7 @@ export default function ConversationSettings({
   command,
   nav,
   onDetailsChanged,
+  companyId,
 }: {
   conversation: Conversation;
   members: Member[];
@@ -26,6 +29,8 @@ export default function ConversationSettings({
   command: <T>(path: string, body: unknown, method?: string) => Promise<T>;
   nav?: NavSnapshot;
   onDetailsChanged?: () => void;
+  /** T020: enables join/leave, invitations and bans (needs the company for links). */
+  companyId?: string;
 }) {
   const [uid, setUid] = useState('');
   const [role, setRole] = useState('member');
@@ -57,9 +62,7 @@ export default function ConversationSettings({
     <section className="connect-settings" aria-label="Conversation settings and participants">
       <p className="connect-settings-privacy">
         {conversation.public ? <Globe2 size={15} /> : <LockKeyhole size={15} />}
-        {conversation.public
-          ? 'Company channel with retained history'
-          : 'Private conversation; new and rejoined participants start with future messages'}
+        {historyRuleText(conversation)}
       </p>
       <ChannelDetails
         key={conversation.id + ':' + conversation.version}
@@ -68,6 +71,15 @@ export default function ConversationSettings({
         nav={nav}
         onChanged={onDetailsChanged}
       />
+      {companyId && conversation.kind !== 'dm' && (
+        <RoomMembership
+          conversation={conversation}
+          members={members}
+          data={data}
+          command={command}
+          companyId={companyId}
+        />
+      )}
       <div className="connect-settings-block">
         <h3>
           Participants <span>{members.length}</span>

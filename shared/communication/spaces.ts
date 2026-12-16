@@ -80,6 +80,13 @@ export interface RoomPermissions {
   manage: boolean;
   editDetails: boolean;
   setPostingPolicy: boolean;
+  // T020 (absent on older servers): see membership.ts membershipActions.
+  join?: boolean;
+  leave?: boolean;
+  invite?: boolean;
+  ban?: boolean;
+  joined?: boolean;
+  setHistoryVisibility?: boolean;
 }
 
 /**

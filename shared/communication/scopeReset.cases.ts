@@ -1,5 +1,6 @@
 import type { ScopeResetReason } from "./scopeReset";
 import * as capabilities from "./messageCapabilities";
+import * as membership from "./membership";
 
 /** A client-specific store: seed() puts private state in, present() reports it. */
 export interface ScopeStoreProbe {
@@ -87,6 +88,24 @@ export function registerScopeResetCases(
         }),
       present: () => capabilities.recallMessageCapabilities(capabilities.capabilityKey(draftScope)) !== null,
     },
+    {
+      // T020: the invitee's pending room invitations (private room titles).
+      name: "room_invitations",
+      seed: () =>
+        membership.rememberRoomInvitations("company-a", "user-a", [
+          {
+            id: "rinv-a",
+            conversationId: "room-a",
+            inviteeId: "user-a",
+            invitedBy: "user-b",
+            status: "pending",
+            createdAt: "2026-12-16T00:00:00Z",
+            expiresAt: "2026-12-23T00:00:00Z",
+            roomTitle: "Board room",
+          },
+        ]),
+      present: () => membership.rememberedRoomInvitations("company-a", "user-a").length > 0,
+    },
     ...(shared.spaces
       ? [
           {
@@ -128,7 +147,7 @@ export function registerScopeResetCases(
         probes.filter((probe) => probe.keepOn?.includes(reason)).map((probe) => probe.name),
       );
       // Shared stores never survive: they hold drafts, intents and export keys.
-      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav"])
+      for (const name of ["drafts", "business_attempts", "export_retry_keys", "connect_nav", "room_invitations"])
         expect(remaining()).not.toContain(name);
       resetConnectScope("logout");
       expect(remaining()).toEqual([]);

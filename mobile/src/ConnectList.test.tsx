@@ -17,6 +17,12 @@ function container({ children }: any) {
       throw Error("Raw native container text: " + JSON.stringify(child));
   return createElement("div", {}, children);
 }
+// T020: the invitee's inbox has its own tests (RoomMembership.test.tsx); here
+// it only has to be placed in the list with the signed-in company and user.
+vi.mock("./RoomMembership", () => ({
+  RoomInvitationsInbox: ({ company, user }: { company: string; user: string }) =>
+    createElement("div", { "data-room-invitations": `${company}:${user}` }),
+}));
 vi.mock("./client", () => ({
   client: {
     request: (path: string, method?: string, body?: unknown) =>
@@ -127,6 +133,8 @@ it("renders direct, group and channel creation without raw native text children"
       expect(b).toBeTruthy();
       b!.click();
     });
+  // T020: pending room invitations sit at the top of the list.
+  expect(host.querySelector('[data-room-invitations="c:u"]')).toBeTruthy();
   await click("New conversation");
   for (const kind of ["Group", "Channel", "Direct message"]) {
     const button = [...host.querySelectorAll("button")].find(
