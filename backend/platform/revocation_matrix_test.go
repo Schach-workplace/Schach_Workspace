@@ -158,6 +158,10 @@ type matrixFixture struct {
 	eveDevice                   string
 	cursor                      string
 	meeting, meetingOccurrence  string
+	// T044: a stored recording of the call (host: the poster) that the
+	// actor consented to, its bytes, and a call the actor hosts.
+	recordingID, actorCall string
+	recordingMedia         []byte
 	ownMeeting                  string
 	v2, v1                      *v2Client
 	afterSeq                    int64
@@ -286,6 +290,26 @@ func newMatrixFixture(t *testing.T, role string, dm bool, realtime ...RealtimeOp
 	// which the actor manages (POST /invite, same check as PATCH).
 	f.ownMeeting = financeOK(t, s, "POST", root+"/meetings", map[string]any{"conversationId": f.target, "retryKey": "matrix-own-meeting", "title": "Matrix own", "kind": "one_time",
 		"timeZone": "UTC", "localStart": time.Now().UTC().Add(3 * time.Hour).Format(wallTimeLayout), "durationMinutes": 30, "reminderMinutes": -1}, f.actorC)["id"].(string)
+	// T044: the poster records the call, the actor consents, the recording
+	// is stopped and stored (fake egress, real media pipeline).
+	egress := newFakeRecordingEgress()
+	s.opts.RecordingEgress = egress
+	f.recordingID = financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording", map[string]any{"retryKey": "matrix-recording"}, f.posterC)["recording"].(map[string]any)["id"].(string)
+	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/consent", map[string]any{"recordingId": f.recordingID, "decision": "granted"}, f.actorC)
+	if _, e := s.RunRecordingJobs(t.Context()); e != nil {
+		t.Fatal(e)
+	}
+	f.recordingMedia = fakeMP4("matrix call recording")
+	egress.outputs[f.recordingID+".mp4"] = f.recordingMedia
+	financeOK(t, s, "POST", root+"/calls/"+f.call+"/recording/stop", map[string]any{"recordingId": f.recordingID}, f.posterC)
+	_, _ = s.RunRecordingJobs(t.Context())
+	_, _ = s.RunRecordingReconcile(t.Context(), time.Now())
+	_, _ = s.RunRecordingJobs(t.Context())
+	var stored ConnectCallRecording
+	if e := s.db.First(&stored, "id=?", f.recordingID).Error; e != nil || stored.State != recordingReady {
+		t.Fatalf("matrix recording not stored: %+v %v", stored, e)
+	}
+	f.actorCall = financeOK(t, s, "POST", root+"/conversations/"+f.target+"/calls", map[string]any{"kind": "audio", "retryKey": "matrix-actor-call"}, f.actorC)["id"].(string)
 	st, _, cursor, _ := syncPage(s, f.actorC, f.cid, f.target, "")
 	if st != 200 || cursor == "" {
 		t.Fatalf("replay cursor %d %q", st, cursor)
@@ -970,6 +994,51 @@ var matrixSurfaces = []matrixSurface{
 //     a discoverable public channel (room_search: after leaving a from_join
 //     channel the non-member reads nothing, but the channel stays listed
 //     and joinable, so naming it on the actor's own schedule leaks nothing).
+// T044 recording surfaces. Each deny must be a non-200 answer: a 200 with
+// the wrong content is reported as an error, not scored as a deny.
+var recordingSurfaces = []matrixSurface{
+	// The host (the actor, on the call it started) asks to record.
+	{"recording_start", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.actorCall+"/recording", map[string]any{"retryKey": "matrix-start"}, f.actorC)
+		rec, _ := b["recording"].(map[string]any)
+		if st == 200 && (rec == nil || rec["requestedBy"] != f.actor) {
+			f.t.Errorf("recording_start: 200 without the actor's recording: %s", w.Body.String())
+		}
+		return verdict(st == 200 && rec != nil)
+	}},
+	// The recording state of the call the actor may take part in.
+	{"recording_state", func(f *matrixFixture) string {
+		st, b, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/calls/"+f.call+"/recording", nil, f.actorC)
+		if st == 200 && b["available"] != true {
+			f.t.Errorf("recording_state: 200 without a status: %s", w.Body.String())
+		}
+		return verdict(st == 200 && b["available"] == true)
+	}},
+	// Playing the stored recording, and finding it in the room's list.
+	{"recording_play", func(f *matrixFixture) string {
+		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/recordings/"+f.recordingID+"/play", nil, f.actorC)
+		played := st == 200 && bytes.Equal(w.Body.Bytes(), f.recordingMedia)
+		if st == 200 && !played {
+			f.t.Errorf("recording_play: 200 with other bytes")
+		}
+		lst, b, _ := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/conversations/"+f.target+"/recordings", nil, f.actorC)
+		listed := false
+		if lst == 200 {
+			for _, item := range b["recordings"].([]any) {
+				if row := item.(map[string]any); row["id"] == f.recordingID && row["canPlay"] == true {
+					listed = true
+				}
+			}
+		}
+		if played != listed {
+			f.t.Errorf("recording_play: play %d and list (listed %v) disagree", st, listed)
+		}
+		return verdict(played)
+	}},
+}
+
+func init() { matrixSurfaces = append(matrixSurfaces, recordingSurfaces...) }
+
 var t027Mirrors = map[string][]string{
 	"forward_preview": {"forward_out", "rest_read"},
 	"schedule_create": {"rest_write"},
@@ -996,8 +1065,19 @@ var crossTenantSurface = matrixSurface{"cross_tenant", func(f *matrixFixture) st
 		{"POST", root + "/conversations/" + f.target + "/media/" + f.resumeID + "/abort"},
 		{"GET", other + "/conversations/" + f.target + "/media/" + f.resumeID + "/parts"},
 		{"GET", root + "/conversations/" + f.target + "/media/" + f.seekID + "/preview"},
+		// T044: the recording surfaces, under both company paths.
+		{"GET", root + "/calls/" + f.call + "/recording"},
+		{"POST", root + "/calls/" + f.call + "/recording"},
+		{"POST", root + "/calls/" + f.call + "/recording/consent"},
+		{"POST", root + "/calls/" + f.call + "/recording/stop"},
+		{"GET", root + "/conversations/" + f.target + "/recordings"},
+		{"GET", root + "/recordings/" + f.recordingID + "/play"},
+		{"DELETE", root + "/recordings/" + f.recordingID},
+		{"GET", other + "/recordings/" + f.recordingID + "/play"},
+		{"POST", other + "/calls/" + f.call + "/recording"},
 	}
-	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve}}
+	bodies := map[string]any{"/bans": map[string]any{"userId": f.actor}, "/invitations": map[string]any{"userId": f.eve},
+		"/recording": map[string]any{"retryKey": "eve"}, "/consent": map[string]any{"recordingId": f.recordingID, "decision": "granted"}, "/stop": map[string]any{"recordingId": f.recordingID}}
 	for _, p := range probes {
 		var body any = map[string]any{}
 		for suffix, b := range bodies {
@@ -1313,6 +1393,14 @@ func TestRevocationMatrix(t *testing.T) {
 				// the room's calls (an organizer who lost it manages nothing).
 				allowed["meeting_manage"] = allowed["call_join"]
 				allowed["meeting_reminder"] = allowed["push"] && allowed["call_join"]
+				// T044: starting a recording (as the host) and reading the
+				// call's recording state need the right to join the call;
+				// playing a stored recording is a read of the room's content
+				// within the reader's history window, like a media download
+				// (the actor consented, so the participant rule holds).
+				allowed["recording_start"] = allowed["call_join"]
+				allowed["recording_state"] = allowed["call_join"]
+				allowed["recording_play"] = allowed["media"]
 				r := row{name: role + " / " + transition.name, cells: map[string]cell{}, latency: f.latency}
 				for _, surface := range matrixSurfaces {
 					got, want := surface.probe(f), verdict(allowed[surface.name])

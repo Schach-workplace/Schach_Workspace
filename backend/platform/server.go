@@ -75,6 +75,14 @@ type Options struct {
 	// MediaStreamRecheck is how often an in-flight media download is
 	// re-authorized (T018.03); zero means one second.
 	MediaStreamRecheck time.Duration
+	// T044: the recorder provider (nil: recording unavailable, fail
+	// closed), the recording retention in days (0: 90), the consent window
+	// of a request (0: two minutes) and the largest stored recording (0:
+	// 8 GiB).
+	RecordingEgress        RecordingEgress
+	RecordingRetentionDays int
+	RecordingConsentWindow time.Duration
+	RecordingMaxBytes      int64
 	AllowedOrigins     []string
 	TrustedProxies     []netip.Prefix
 	SecureCookies      bool
@@ -236,6 +244,18 @@ func Migrate(db *gorm.DB) error {
 	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
 		return err
+	}
+	// T044: call recordings, consent decisions, transition audit and jobs (migration 96).
+	if err := db.AutoMigrate(&ConnectCallRecording{}, &ConnectCallRecordingConsent{}, &ConnectCallRecordingTransition{}, &ConnectCallRecordingJob{}); err != nil {
+		return err
+	}
+	for _, index := range []string{
+		"CREATE UNIQUE INDEX IF NOT EXISTS connect_call_recordings_active ON connect_call_recordings(call_id) WHERE state IN ('requested','consent_pending','recording','stopping')",
+		"CREATE INDEX IF NOT EXISTS connect_call_recordings_egress ON connect_call_recordings(egress_id) WHERE egress_id <> ''",
+	} {
+		if err := db.Exec(index).Error; err != nil {
+			return err
+		}
 	}
 	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS company_invitations_one_pending ON company_invitations(company_id,email) WHERE status = 'pending'").Error; err != nil {
 		return err

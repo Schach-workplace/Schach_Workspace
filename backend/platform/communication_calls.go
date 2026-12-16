@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"gorm.io/gorm"
 	"log"
 	"log/slog"
@@ -161,6 +162,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	canEnd := false
 	var rtc callRTCGrant
 	var sources []string
+	var recording *callRecordingView
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -169,6 +171,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 			return missing()
 		}
 		canEnd = call.CreatedBy == a.UserID || a.canManage()
+		// T044: no media before consent to a pending or running recording.
+		if e := recordingJoinRefusal(tx, a.CompanyID, call.ID, a.UserID); e != nil {
+			return e
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", input.DeviceID, a.UserID, hash, true).Error; e != nil {
 			return missing()
@@ -213,7 +219,10 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T029.01: ICE routes, with relay credentials minted only here,
 		// after the access check and the reservation, in the same commit.
-		rtc, e = issueCallRTC(tx, s.opts.CallRTC, a, call, grant)
+		if rtc, e = issueCallRTC(tx, s.opts.CallRTC, a, call, grant); e != nil {
+			return e
+		}
+		recording, e = callRecordingSummary(tx, a, call)
 		return e
 	})
 	if e != nil {
@@ -226,7 +235,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
 	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd, "participant": participantView(*participant, true), "rtc": rtc,
 		// T032: the sources this grant may publish (older clients ignore it).
-		"publish": map[string]any{"sources": sources}})
+		"publish": map[string]any{"sources": sources},
+		// T044: the pending or running recording (older clients ignore it).
+		"recording": recording})
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)
@@ -306,6 +317,17 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			}
 		} else if e != gorm.ErrRecordNotFound {
 			return e
+		}
+		// T044: a transport upgrade (a join or a full reconnect) needs consent
+		// to the call's pending or running recording, like the token.
+		if joining {
+			if e := recordingJoinRefusal(tx, cid, callID, grant.UserID); e != nil {
+				var api *apiError
+				if errors.As(e, &api) {
+					return denied()
+				}
+				return e
+			}
 		}
 		if fn != nil {
 			return fn(tx, grant)

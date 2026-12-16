@@ -1,0 +1,11 @@
+DROP INDEX connect_call_recording_jobs_due;
+DROP TABLE connect_call_recording_jobs;
+DROP INDEX connect_call_recording_transitions_recording;
+DROP TABLE connect_call_recording_transitions;
+DROP TABLE connect_call_recording_consents;
+DROP INDEX connect_call_recordings_egress;
+DROP INDEX connect_call_recordings_expiry;
+DROP INDEX connect_call_recordings_open;
+DROP INDEX connect_call_recordings_room;
+DROP INDEX connect_call_recordings_active;
+DROP TABLE connect_call_recordings;

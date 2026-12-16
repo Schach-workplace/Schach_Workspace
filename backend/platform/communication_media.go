@@ -630,6 +630,19 @@ const mediaStreamChunk = 32 << 10
 const mediaStreamFailureLimit = 3
 
 func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media string) *mediaStreamFence {
+	return s.fenceStreamWith(w, r, media, func(tx *gorm.DB, a *conversationScope) error {
+		m, e := s.media(tx, a, media)
+		if e == nil && m.State != "clean" {
+			e = missing()
+		}
+		return e
+	})
+}
+
+// fenceStreamWith is the stream fence with the read check of the streamed
+// object (media, or a call recording in T044); check returns an access
+// error once the reader may no longer see it.
+func (s *Server) fenceStreamWith(w http.ResponseWriter, r *http.Request, media string, recheck func(*gorm.DB, *conversationScope) error) *mediaStreamFence {
 	every := s.opts.MediaStreamRecheck
 	if every <= 0 {
 		every = time.Second
@@ -647,13 +660,7 @@ func (s *Server) fenceMediaStream(w http.ResponseWriter, r *http.Request, media 
 				return
 			case <-ticker.C:
 			}
-			e := s.withCommunicationRead(check, func(tx *gorm.DB, a *conversationScope) error {
-				m, e := s.media(tx, a, media)
-				if e == nil && m.State != "clean" {
-					e = missing()
-				}
-				return e
-			})
+			e := s.withCommunicationRead(check, recheck)
 			if ctx.Err() != nil {
 				return
 			}

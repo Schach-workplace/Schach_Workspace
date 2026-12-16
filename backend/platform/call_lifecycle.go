@@ -398,6 +398,10 @@ func finishCall(tx *gorm.DB, scope *conversationScope, call *CommunicationCall, 
 	if e := enqueueCallJob(tx, *call, "DeleteRoom", ""); e != nil {
 		return false, e
 	}
+	// T044: the call's recording stops (or its request fails) in this commit.
+	if e := stopCallRecordingsLocked(tx, scope, *call, source, now); e != nil {
+		return false, e
+	}
 	var rows []CommunicationCallParticipant
 	if e := tx.Where("call_id=?", call.ID).Order("user_id").Find(&rows).Error; e != nil {
 		return false, e
@@ -919,12 +923,18 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 		return e
 	}
 	participants := []map[string]any{}
+	var recording *callRecordingView
 	e = s.withCommunicationRead(r, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
 		}
 		if e := tx.First(&call, "company_id=? AND id=?", a.CompanyID, call.ID).Error; e != nil {
 			return missing()
+		}
+		// T044: the pending or running recording (additive field).
+		var e error
+		if recording, e = callRecordingSummary(tx, a, call); e != nil {
+			return e
 		}
 		var rows []CommunicationCallParticipant
 		if e := tx.Where("call_id=?", call.ID).Order("created_at,user_id").Find(&rows).Error; e != nil {
@@ -941,5 +951,5 @@ func (s *Server) getCall(w http.ResponseWriter, r *http.Request) error {
 	if call.Phase == "" {
 		call.Phase = callPhase(call)
 	}
-	return respond(w, 200, map[string]any{"call": call, "participants": participants})
+	return respond(w, 200, map[string]any{"call": call, "participants": participants, "recording": recording})
 }

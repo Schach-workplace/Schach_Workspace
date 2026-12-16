@@ -148,7 +148,13 @@ func (s *Server) liveKitWebhook(w http.ResponseWriter, r *http.Request) error {
 			duplicate = true
 			return nil
 		}
-		outcome, callID, e := applyLiveKitEvent(tx, event, now)
+		outcome, callID, e := "", "", error(nil)
+		if strings.HasPrefix(event.Event, "egress_") {
+			// T044: recorder egress status for its recording.
+			outcome, callID, e = s.applyEgressWebhook(tx, body, event.Event, now)
+		} else {
+			outcome, callID, e = applyLiveKitEvent(tx, event, now)
+		}
 		if e != nil {
 			return e
 		}

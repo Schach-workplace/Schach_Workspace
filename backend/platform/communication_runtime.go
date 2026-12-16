@@ -81,6 +81,9 @@ func ConfigureCommunication(options *Options) error {
 	if e := configureCallRTC(options); e != nil {
 		return e
 	}
+	if e := configureRecording(options); e != nil {
+		return e
+	}
 	if e := configureRealtime(options); e != nil {
 		return e
 	}
@@ -137,7 +140,15 @@ func (s *Server) RunCommunicationWorker(ctx context.Context) {
 		{"local attention", minute, budget, func(c context.Context) error { return ignore(s.RunAttention(c, now(), 100)) }},
 		{"communication retention", minute, budget, func(c context.Context) error { return ignore(s.RunMessageRetention(c)) }},
 		{"call stats retention", minute, budget, func(c context.Context) error { return ignore(s.RunCallStatsRetention(c, now())) }},
-		{"communication media cleanup", minute, budget, func(c context.Context) error { return ignore(s.RunMediaCleanup(c)) }},
+		{"communication media cleanup", minute, budget, func(c context.Context) error {
+			_, media := s.RunMediaCleanup(c)
+			_, recordings := s.RunRecordingRetention(c, now())
+			return errors.Join(media, recordings)
+		}},
+		// T044: recording jobs (start, stop, ingest; ingest moves large files)
+		// and the recording reconciler.
+		{"call recording jobs", second, recordingIngestJobDeadline + time.Minute, func(c context.Context) error { return ignore(s.RunRecordingJobs(c)) }},
+		{"call recording reconcile", 5 * second, budget, func(c context.Context) error { return ignore(s.RunRecordingReconcile(c, now())) }},
 		{"communication media reconcile", minute, budget, func(c context.Context) error {
 			_, e := s.RunMediaReconcile(c, time.Now())
 			return e

@@ -33,6 +33,7 @@ const (
 	// occurrence reminder addressed to its invitees.
 	eventMeetingUpdated  = "meeting_updated"
 	eventMeetingReminder = "meeting_reminder"
+	// T044: eventCallRecordingChanged (call_recording.go), a control kind.
 )
 
 var communicationEventKinds = []string{
@@ -44,12 +45,13 @@ var communicationEventKinds = []string{
 	eventWorkLinked, eventWorkActionsDeclared, eventExpenseLinked, eventSelectedContentExported,
 	eventCallStateChanged, eventCallInvitationChanged,
 	eventMeetingUpdated, eventMeetingReminder,
+	eventCallRecordingChanged,
 }
 
 // communicationEventControlOnly lists kinds that only drive client state
 // (realtime hints and replay) and never become inbox rows or pushes.
 func communicationEventControlOnly(kind string) bool {
-	return in(kind, eventCallStateChanged, eventCallInvitationChanged)
+	return in(kind, eventCallStateChanged, eventCallInvitationChanged, eventCallRecordingChanged)
 }
 
 // communicationEventInvalidatesIntelligence lists kinds whose source content
