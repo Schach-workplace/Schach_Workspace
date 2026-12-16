@@ -11,6 +11,7 @@ import {
   threadUnreadLabel,
   toggleTopicTag,
   parseThreadSummary,
+  THREAD_CHANGED_TEXT,
   type ThreadSummary,
 } from '../../../shared/communication/threads';
 
@@ -49,6 +50,24 @@ export default function ThreadControls({
       if (next) onSummary(next);
     } catch (e) {
       setError((e as Error).message);
+      // Someone else changed the topic first: show its current state so the
+      // next action starts from the latest revision.
+      if ((e as { status?: number }).status === 409) {
+        try {
+          const latest = await command<{ thread?: unknown }>(
+            `/conversations/${conversationId}${threadActionPath(summary!.rootId)}`,
+            undefined,
+            'GET',
+          );
+          const next = parseThreadSummary(latest?.thread);
+          if (next) {
+            onSummary(next);
+            setError(THREAD_CHANGED_TEXT);
+          }
+        } catch {
+          // Keep the conflict message; the periodic refresh catches up.
+        }
+      }
     } finally {
       setBusy(false);
     }

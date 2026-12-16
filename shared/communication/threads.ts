@@ -37,6 +37,12 @@ export interface ThreadListPage<M> {
   threads: ThreadListRow<M>[];
   cursor?: string;
   hasMore?: boolean;
+  /**
+   * False while the server is still preparing threads written before the
+   * thread feature (older threads may be missing from the list for now).
+   * An older server sends nothing, which counts as complete.
+   */
+  complete?: boolean;
 }
 
 export interface ThreadFilter {
@@ -94,7 +100,7 @@ export function parseThreadSummary(raw: unknown): ThreadSummary | null {
 
 /** Rows of a thread-list page whose summary and root are well formed. */
 export function parseThreadList<M extends { id: string }>(raw: unknown): ThreadListPage<M> {
-  const v = raw as { threads?: unknown; cursor?: unknown; hasMore?: unknown } | null;
+  const v = raw as { threads?: unknown; cursor?: unknown; hasMore?: unknown; complete?: unknown } | null;
   const rows: ThreadListRow<M>[] = [];
   for (const row of Array.isArray(v?.threads) ? v!.threads : []) {
     const summary = parseThreadSummary(row);
@@ -103,8 +109,15 @@ export function parseThreadList<M extends { id: string }>(raw: unknown): ThreadL
       rows.push({ ...summary, root });
   }
   const cursor = typeof v?.cursor === "string" ? v.cursor : "";
-  return { threads: rows, cursor, hasMore: v?.hasMore === true && !!cursor };
+  return { threads: rows, cursor, hasMore: v?.hasMore === true && !!cursor, complete: v?.complete !== false };
 }
+
+/** After a 409: the topic changed elsewhere and now shows its latest state. */
+export const THREAD_CHANGED_TEXT =
+  "Someone else changed this topic. It now shows the latest version; try again if needed.";
+
+export const THREAD_LIST_INCOMPLETE_TEXT =
+  "Older threads are still being prepared, so some may be missing from this list for now.";
 
 /** Path (below the conversation) of a thread-list page. */
 export function threadListPath(filter: ThreadFilter = DEFAULT_THREAD_FILTER, cursor = "") {
@@ -243,6 +256,25 @@ export const MESSAGE_UNAVAILABLE_TEXT =
 
 export const THREAD_CLOSED_TEXT =
   "This thread is closed because its first message was removed. Replies stay in the conversation.";
+
+export const THREAD_UNAVAILABLE_TEXT =
+  "This thread is not available to you. It may be outside the history you can see.";
+
+/**
+ * Why an open thread closed: "removed" when its first message was removed
+ * (the reader can still see where it was), "unavailable" when the reader
+ * lost it (history floor, access) or the server gave no answer.
+ */
+export type ThreadClosedKind = "removed" | "unavailable";
+
+/** The closed kind from the root's anchor (null when the anchor is 404). */
+export function threadClosedKind(rootAnchor: MessageAnchor | null): ThreadClosedKind {
+  return rootAnchor?.removed ? "removed" : "unavailable";
+}
+
+export function threadClosedText(kind: ThreadClosedKind) {
+  return kind === "removed" ? THREAD_CLOSED_TEXT : THREAD_UNAVAILABLE_TEXT;
+}
 
 export type JumpStep = "land" | "load-older" | "unavailable";
 

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { WorkspaceSelect, SelectOption } from '@/components/ui/workspace-select';
 import {
   DEFAULT_THREAD_FILTER,
+  THREAD_LIST_INCOMPLETE_TEXT,
   appendThreadPage,
   followStateLabel,
   parseThreadList,
@@ -41,6 +42,7 @@ export default function ThreadList({
   const [rows, setRows] = useState<ThreadListRow<Message>[]>([]);
   const [cursor, setCursor] = useState('');
   const [hasMore, setHasMore] = useState(false);
+  const [complete, setComplete] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -57,6 +59,7 @@ export default function ThreadList({
       setRows((current) => (after ? appendThreadPage(current, page) : page.threads));
       setCursor(page.cursor ?? '');
       setHasMore(!!page.hasMore);
+      setComplete(page.complete !== false);
       setLoaded(true);
     } catch (e) {
       if (id !== request.current) return;
@@ -128,6 +131,7 @@ export default function ThreadList({
           {error}
         </p>
       )}
+      {loaded && !complete && <p className="connect-hint">{THREAD_LIST_INCOMPLETE_TEXT}</p>}
       {loaded && !rows.length && !error && (
         <p className="connect-hint">
           {filter.following ? `You are not following any ${noun} here.` : `No ${noun} yet.`}

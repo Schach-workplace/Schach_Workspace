@@ -188,6 +188,7 @@ describe('Connect threads, forum and follow (T022)', () => {
             threads: [{ ...summary({ forum: true, tags: ['bug'], unread: 4 }), root }],
             cursor: 'next',
             hasMore: path === '/conversations/chat/threads',
+            complete: false,
           };
         if (path === '/conversations/chat/messages/m1/thread')
           return { root, messages: [], hasMore: false, thread: summary() };
@@ -198,6 +199,8 @@ describe('Connect threads, forum and follow (T022)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Forum topics' }));
     const list = await screen.findByRole('dialog', { name: 'Forum topics' });
     await within(list).findByRole('button', { name: /Open topic by Alex Kumar.*4 unread replies/ });
+    // Before the server's thread backfill completes, the list says so.
+    expect(within(list).getByText(/Older threads are still being prepared/)).toBeTruthy();
     // A later page with the same root is not listed twice.
     fireEvent.click(within(list).getByRole('button', { name: 'Load more topics' }));
     await waitFor(() => expect(calls('/conversations/chat/threads?cursor=next')).toHaveLength(1));
@@ -218,6 +221,9 @@ describe('Connect threads, forum and follow (T022)', () => {
           if (removed) throw Object.assign(Error('This resource was not found.'), { status: 404 });
           return { root, messages: [reply(2)], hasMore: false, thread: summary() };
         }
+        // The root's anchor still shows it, as removed.
+        if (path === '/conversations/chat/messages/m1/anchor')
+          return { anchor: { messageId: 'm1', conversationId: 'chat', sequence: 1, removed: true, replyToId: '' } };
         return { conversations: [] };
       }),
     });
@@ -235,6 +241,47 @@ describe('Connect threads, forum and follow (T022)', () => {
     const closed = await screen.findByText(/This thread is closed because its first message was removed/);
     expect(closed.getAttribute('role')).toBe('status');
     expect(screen.queryByText('Reply 2')).toBeNull();
+  });
+
+  it('tells a thread the reader lost from a removed root and clears the notice on room change', async () => {
+    setChat({
+      command: vi.fn(async (path: string) => {
+        // Outside the reader's history now: the thread and the anchor are 404.
+        if (path === '/conversations/chat/messages/m1/thread' || path === '/conversations/chat/messages/m1/anchor')
+          throw Object.assign(Error('This resource was not found.'), { status: 404 });
+        return { conversations: [] };
+      }),
+    });
+    const view = render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open thread' }));
+    const notice = await screen.findByRole('dialog', { name: 'Thread unavailable' });
+    expect(within(notice).getByText(/This thread is not available to you/).getAttribute('role')).toBe('status');
+    expect(screen.queryByText(/first message was removed/)).toBeNull();
+    fixture.chat = { ...fixture.chat, selected: 'other', conversation: conversation({ id: 'other' }) };
+    view.rerender(<Connect />);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Thread unavailable' })).toBeNull());
+  });
+
+  it('shows the latest topic state after a conflicting change', async () => {
+    let current = summary({ forum: true, canEdit: true, tags: [] });
+    setChat({
+      conversation: conversation({ layout: 'forum', forumTags: ['bug'] }),
+      command: vi.fn(async (path: string, _body?: unknown, method?: string) => {
+        if (path === '/conversations/chat/messages/m1/thread' && method === 'PATCH')
+          throw Object.assign(Error('This topic changed. Reload it and try again.'), { status: 409 });
+        if (path === '/conversations/chat/messages/m1/thread')
+          return { root, messages: [], hasMore: false, thread: current };
+        return { conversations: [] };
+      }),
+    });
+    render(<Connect />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open thread' }));
+    const topic = await screen.findByRole('dialog', { name: 'Topic' });
+    // Someone else resolves it meanwhile.
+    current = summary({ forum: true, canEdit: true, tags: [], resolved: true, revision: 3 });
+    fireEvent.click(within(topic).getByRole('button', { name: 'Mark resolved' }));
+    await within(topic).findByRole('button', { name: 'Reopen topic' });
+    expect(within(topic).getByRole('alert').textContent).toMatch(/Someone else changed this topic/);
   });
 
   it('jumps to an old message by loading older pages and focusing the exact row', async () => {

@@ -164,6 +164,47 @@ it("lets a topic editor tag and resolve with the expected revision", async () =>
   expect(host!.textContent).toContain("Resolved");
 });
 
+it("shows the latest topic state after a conflicting change", async () => {
+  let current = summary({ forum: true, canEdit: true });
+  const command = vi.fn(async (_path: string, method: string) => {
+    if (method === "PATCH") throw Object.assign(Error("This topic changed."), { status: 409 });
+    return { thread: summary({ forum: true, canEdit: true, resolved: true, revision: 3 }) };
+  });
+  function Harness() {
+    return createElement(NativeThreadControls, {
+      summary: current,
+      offeredTags: [],
+      command: command as any,
+      onSummary: (next) => {
+        current = next as any;
+        void act(() => root!.render(createElement(Harness)));
+      },
+    });
+  }
+  await render(createElement(Harness));
+  await act(async () => button("Mark resolved")!.click());
+  await settle();
+  expect(command).toHaveBeenLastCalledWith("/messages/m1/thread", "GET");
+  expect(button("Reopen topic")).toBeTruthy();
+  expect(host!.querySelector('[role="alert"]')?.textContent).toContain("Someone else changed this topic");
+});
+
+it("says older threads are still being prepared while the server backfills", async () => {
+  const command = vi.fn(async () => ({ threads: [], hasMore: false, complete: false }));
+  await render(
+    createElement(NativeThreadList, {
+      forum: false,
+      forumTags: [],
+      command: command as any,
+      names: {},
+      preview: (m) => m.body,
+      onOpen: vi.fn(),
+    }),
+  );
+  await settle();
+  expect(host!.textContent).toContain("Older threads are still being prepared");
+});
+
 it("lists forum topics with filters, pages by cursor without duplicates and opens one", async () => {
   const command = vi.fn(async (path: string) => ({
     threads: [{ ...summary({ forum: true, tags: ["bug"], unread: 4 }), root: rootMessage }],

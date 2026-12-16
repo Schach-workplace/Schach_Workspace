@@ -36,14 +36,16 @@ import ThreadControls from './ThreadControls';
 import ThreadList from './ThreadList';
 import {
   MESSAGE_UNAVAILABLE_TEXT,
-  THREAD_CLOSED_TEXT,
   jumpStep,
   messageAnchorPath,
   parseMessageAnchor,
   parseThreadSummary,
   threadActionPath,
+  threadClosedKind,
+  threadClosedText,
   threadReadTarget,
   type MessageAnchor,
+  type ThreadClosedKind,
   type ThreadSummary,
 } from '../../../shared/communication/threads';
 import {
@@ -312,7 +314,8 @@ function ConnectView({
   const [threadSummary, setThreadSummary] = useState<ThreadSummary | null>(null);
   // T022 / QA-022-02: the open thread's root was removed: a closed notice
   // replaces the replies (none of them stays on screen).
-  const [threadClosed, setThreadClosed] = useState(false);
+  // Why the open thread closed: its root was removed, or the reader lost it.
+  const [threadClosed, setThreadClosed] = useState<ThreadClosedKind | null>(null);
   // T022.04: a message jump in progress (re-authorized anchor, pages loaded).
   const [jump, setJump] = useState<{ anchor: MessageAnchor; pages: number } | null>(null);
   const [jumpNotice, setJumpNotice] = useState('');
@@ -321,8 +324,24 @@ function ConnectView({
     threadReadSent.current = 0;
     if (!thread) setThreadSummary(null);
   }, [thread?.root.id]);
+  // A closed notice belongs to the room it was shown in.
+  const selectedRoom = useRef(chat.selected);
+  selectedRoom.current = chat.selected;
+  useEffect(() => setThreadClosed(null), [chat.selected]);
+  /**
+   * A thread read answered 404: the root's anchor tells a removed first
+   * message (still visible as removed) from a thread the reader lost.
+   */
+  function closeLostThread(room: string, rootId: string) {
+    void chat
+      .command<unknown>(`/conversations/${room}${messageAnchorPath(rootId)}`, undefined, 'GET')
+      .then(parseMessageAnchor, () => null)
+      .then((anchor) => {
+        if (alive.current && room === selectedRoom.current) setThreadClosed(threadClosedKind(anchor));
+      });
+  }
   function showThreadPage(page: ThreadPage<Message> & { thread?: unknown }) {
-    setThreadClosed(false);
+    setThreadClosed(null);
     setThreadSummary(parseThreadSummary(page.thread));
   }
   const [picture, setPicture] = useState<{ messageId: string; imageId: string } | null>(null);
@@ -546,7 +565,7 @@ function ConnectView({
         if (alive.current && request === targetRequest.current) {
           if (v.root.removed) {
             setThread(null);
-            setThreadClosed(true);
+            setThreadClosed('removed');
           } else {
             setThread(threadFromPage(v));
             setThreadSummary(parseThreadSummary(v.thread));
@@ -648,15 +667,16 @@ function ConnectView({
     void chat
       .command<ThreadPage<Message>>(`/conversations/${room}/messages/${rootId}/thread`, undefined, 'GET')
       .then((v) => {
-        if (alive.current && room === chat.selected && v.root.removed) setThreadClosed(true);
+        if (alive.current && room === chat.selected && v.root.removed) setThreadClosed('removed');
       })
       .catch((e: { status?: number }) => {
-        if (alive.current && room === chat.selected && e?.status === 404) setThreadClosed(true);
+        if (alive.current && room === chat.selected && e?.status === 404) closeLostThread(room, rootId);
       });
   });
   const refreshThread = useEffectEvent((reset = false) => {
     if (thread && conversation) {
       const rootId = thread.root.id;
+      const room = chat.selected;
       if (reset) setThread((current) => (current?.root.id === rootId ? { ...current, messages: [] } : current));
       void chat
         .command<ThreadPage<Message> & { thread?: unknown }>(
@@ -668,7 +688,7 @@ function ConnectView({
           if (!alive.current) return;
           if (v.root.removed) {
             setThread((current) => (current?.root.id === rootId ? null : current));
-            setThreadClosed(true);
+            setThreadClosed('removed');
             return;
           }
           setThread((current) =>
@@ -683,7 +703,7 @@ function ConnectView({
           setThread((current) => (current?.root.id === rootId ? null : current));
           // The root is gone (removed or outside the window): a closed
           // notice, never the replies that were on screen.
-          if (e?.status === 404) setThreadClosed(true);
+          if (e?.status === 404) closeLostThread(room, rootId);
         });
     }
   });
@@ -927,19 +947,31 @@ function ConnectView({
   }
   async function openThread(m: Message) {
     const request = ++targetRequest.current;
-    pendingSource.current = m.replyToId || m.id;
+    const room = chat.selected;
+    const rootId = m.replyToId || m.id;
+    pendingSource.current = rootId;
     try {
       const result = await chat.command<ThreadPage<Message> & { thread?: unknown }>(
-        `/conversations/${chat.selected}/messages/${m.replyToId || m.id}/thread`,
+        `/conversations/${room}/messages/${rootId}/thread`,
         undefined,
         'GET',
       );
-      if (alive.current && request === targetRequest.current && !result.root.removed) {
+      if (alive.current && request === targetRequest.current) {
+        if (result.root.removed) {
+          setThread(null);
+          setThreadClosed('removed');
+          return;
+        }
         showThreadPage(result);
         setThread(threadFromPage(result));
       }
     } catch (e) {
-      if (alive.current && request === targetRequest.current) setError((e as Error).message);
+      if (!alive.current || request !== targetRequest.current) return;
+      // Like mobile: a root that is gone gives the closed notice.
+      if ((e as { status?: number }).status === 404) {
+        setThread(null);
+        closeLostThread(room, rootId);
+      } else setError((e as Error).message);
     }
   }
   async function loadOlderReplies() {
@@ -1885,12 +1917,16 @@ function ConnectView({
         </Modal>
       )}
       {threadClosed && !thread && conversation && (
-        <Modal open title="Thread" onClose={() => setThreadClosed(false)}>
+        <Modal
+          open
+          title={threadClosed === 'removed' ? 'Thread closed' : 'Thread unavailable'}
+          onClose={() => setThreadClosed(null)}
+        >
           <div className="connect-dialog-body connect-thread">
             <p role="status" className="connect-hint">
-              {THREAD_CLOSED_TEXT}
+              {threadClosedText(threadClosed)}
             </p>
-            <Button onClick={() => setThreadClosed(false)}>Close</Button>
+            <Button onClick={() => setThreadClosed(null)}>Close</Button>
           </div>
         </Modal>
       )}

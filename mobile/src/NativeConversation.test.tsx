@@ -1449,6 +1449,24 @@ it("closes the thread with a notice once the scoped read confirms its root was r
   expect(container.textContent).not.toContain("Loaded reply");
 });
 
+it("tells a thread the reader lost from a removed root (T022 fix round)", async () => {
+  state.rows = [dependencyRoot];
+  // Outside the reader's history: the thread read and the anchor are 404.
+  state.thread = vi.fn().mockRejectedValue(Object.assign(Error("This resource was not found."), { status: 404 }));
+  await act(async () => root.render(<NativeConversation />));
+  await openReplyThread();
+  await act(async () => {});
+  expect(sheet("Thread")).toBeNull();
+  expect(sheet("Thread unavailable")?.textContent).toContain("This thread is not available to you.");
+  expect(container.textContent).not.toContain("first message was removed");
+  // The anchor still shows the root, as removed: the closed notice.
+  state.anchors = { root: { messageId: "root", conversationId: "chat", sequence: 1, removed: true, replyToId: "" } };
+  await act(async () => buttonIn(sheet("Thread unavailable"), "Close")?.click());
+  await openReplyThread();
+  await act(async () => {});
+  expect(sheet("Thread closed")?.textContent).toContain("first message was removed");
+});
+
 it("opens an unloaded link in the thread view and jumps to it in the conversation on request (T022.04)", async () => {
   state.rows = [t022Row(9), t022Row(10)];
   state.olderRows = [5, 6, 7, 8].map(t022Row);

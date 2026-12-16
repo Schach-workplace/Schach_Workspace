@@ -8,6 +8,8 @@ import { Pressable, Text, Box } from "./GluestackUI";
 import { Action, ui } from "./ConnectUI";
 import {
   DEFAULT_THREAD_FILTER,
+  THREAD_CHANGED_TEXT,
+  THREAD_LIST_INCOMPLETE_TEXT,
   appendThreadPage,
   followControl,
   followStateLabel,
@@ -57,6 +59,20 @@ export function NativeThreadControls({
       if (next) onSummary(next);
     } catch (e) {
       setError((e as Error).message);
+      // Someone else changed the topic first: show its current state so the
+      // next action starts from the latest revision (web parity).
+      if ((e as { status?: number }).status === 409) {
+        try {
+          const latest = await command<{ thread?: unknown }>(threadActionPath(rootId), "GET");
+          const next = parseThreadSummary(latest?.thread);
+          if (next) {
+            onSummary(next);
+            setError(THREAD_CHANGED_TEXT);
+          }
+        } catch {
+          // Keep the conflict message; the periodic refresh catches up.
+        }
+      }
     } finally {
       setBusy(false);
     }
@@ -154,6 +170,7 @@ export function NativeThreadList({
   const [rows, setRows] = useState<ThreadListRow<Message>[]>([]);
   const [cursor, setCursor] = useState("");
   const [hasMore, setHasMore] = useState(false);
+  const [complete, setComplete] = useState(true);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
@@ -169,6 +186,7 @@ export function NativeThreadList({
       setRows((current) => (after ? appendThreadPage(current, page) : page.threads));
       setCursor(page.cursor ?? "");
       setHasMore(!!page.hasMore);
+      setComplete(page.complete !== false);
       setLoaded(true);
     } catch (e) {
       if (id !== request.current) return;
@@ -241,6 +259,7 @@ export function NativeThreadList({
           {error}
         </Text>
       )}
+      {loaded && !complete && <Text style={ui.subtitle}>{THREAD_LIST_INCOMPLETE_TEXT}</Text>}
       {loaded && !rows.length && !error && (
         <Text style={ui.subtitle}>
           {filter.following ? `You are not following any ${noun} here.` : `No ${noun} yet.`}

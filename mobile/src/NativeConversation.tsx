@@ -69,14 +69,16 @@ import {
 } from "../../shared/communication/pagination";
 import {
   MESSAGE_UNAVAILABLE_TEXT,
-  THREAD_CLOSED_TEXT,
   jumpStep,
   messageAnchorPath,
   parseMessageAnchor,
   parseThreadSummary,
   threadActionPath,
+  threadClosedKind,
+  threadClosedText,
   threadReadTarget,
   type MessageAnchor,
+  type ThreadClosedKind,
   type ThreadSummary,
 } from "../../shared/communication/threads";
 import { NativeThreadControls, NativeThreadList } from "./ThreadSheets";
@@ -157,7 +159,8 @@ function ConversationContent() {
   // T022: the open thread's follow/unread/forum summary, the closed notice
   // after its root is removed, the thread list sheet and a message jump.
   const [threadSummary, setThreadSummary] = useState<ThreadSummary | null>(null);
-  const [threadClosed, setThreadClosed] = useState(false);
+  // Why the open thread closed: its root was removed, or the reader lost it.
+  const [threadClosed, setThreadClosed] = useState<ThreadClosedKind | null>(null);
   const [threadList, setThreadList] = useState(false);
   const [jump, setJump] = useState<{ anchor: MessageAnchor; pages: number } | null>(null);
   const [jumpNotice, setJumpNotice] = useState("");
@@ -796,10 +799,23 @@ function ConversationContent() {
     void client
       .requestThread<ThreadPage<Message>>(root + threadPath(rootId))
       .then((v) => {
-        if (valid() && v.root.removed) setThreadClosed(true);
+        if (valid() && v.root.removed) setThreadClosed("removed");
       })
       .catch((e) => {
-        if (valid() && (e as { status?: number }).status === 404) setThreadClosed(true);
+        if (valid() && (e as { status?: number }).status === 404) closeLostThread(rootId);
+      });
+  }
+  /**
+   * A thread read answered 404: the root's anchor tells a removed first
+   * message (still visible as removed) from a thread the reader lost.
+   */
+  function closeLostThread(rootId: string) {
+    const ownership = owner.current;
+    void client
+      .request<unknown>(root + messageAnchorPath(rootId))
+      .then(parseMessageAnchor, () => null)
+      .then((anchor) => {
+        if (current() && ownership === owner.current) setThreadClosed(threadClosedKind(anchor));
       });
   }
   useEffect(() => {
@@ -816,7 +832,7 @@ function ConversationContent() {
   useEffect(() => {
     setJump(null);
     setJumpNotice("");
-    setThreadClosed(false);
+    setThreadClosed(null);
     setThreadList(false);
     setThreadSummary(null);
     threadReadSent.current = 0;
@@ -856,10 +872,10 @@ function ConversationContent() {
   function adoptThread(result: ThreadPage<Message> & { thread?: unknown }, keep = false) {
     if (result.root.removed) {
       setThread((t) => (t?.root.id === result.root.id ? null : t));
-      setThreadClosed(true);
+      setThreadClosed("removed");
       return;
     }
-    setThreadClosed(false);
+    setThreadClosed(null);
     setThread((t) =>
       keep ? (t?.root.id === result.root.id ? threadFromPage(result, t) : t) : threadFromPage(result),
     );
@@ -870,16 +886,17 @@ function ConversationContent() {
   }
   async function openThread(m: Message) {
     const valid = beginSource(m.id, m.replyToId);
+    const rootId = m.replyToId || m.id;
     try {
       const result = await client.requestThread<ThreadPage<Message> & { thread?: unknown }>(
-        root + threadPath(m.id),
+        root + threadPath(rootId),
       );
       if (valid(result)) adoptThread(result);
     } catch (e) {
       if (!valid()) return;
       // The root is gone (removed or outside the window): a closed notice,
       // never the replies that were on screen.
-      if ((e as { status?: number }).status === 404) setThreadClosed(true);
+      if ((e as { status?: number }).status === 404) closeLostThread(rootId);
       else clear(e as Error);
     }
   }
@@ -895,7 +912,7 @@ function ConversationContent() {
       .catch((e) => {
         if (!current()) return;
         setThread((t) => (t?.root.id === rootId ? null : t));
-        if ((e as { status?: number }).status === 404) setThreadClosed(true);
+        if ((e as { status?: number }).status === 404) closeLostThread(rootId);
       });
   });
   useEffect(() => {
@@ -1662,9 +1679,13 @@ function ConversationContent() {
         </Sheet>
       )}
       {threadClosed && !thread && (
-        <Sheet compact title="Thread closed" onClose={() => setThreadClosed(false)}>
+        <Sheet
+          compact
+          title={threadClosed === "removed" ? "Thread closed" : "Thread unavailable"}
+          onClose={() => setThreadClosed(null)}
+        >
           <Text accessibilityRole="alert" style={ui.body}>
-            {THREAD_CLOSED_TEXT}
+            {threadClosedText(threadClosed)}
           </Text>
         </Sheet>
       )}

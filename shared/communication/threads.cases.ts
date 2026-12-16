@@ -21,6 +21,10 @@ export function registerThreadCases(
     parseMessageAnchor,
     jumpStep,
     JUMP_MAX_PAGES,
+    threadClosedKind,
+    threadClosedText,
+    THREAD_CLOSED_TEXT,
+    THREAD_UNAVAILABLE_TEXT,
   } = implementation;
   const summary = (over: Record<string, unknown> = {}) => ({
     rootId: "root",
@@ -153,5 +157,26 @@ export function registerThreadCases(
     // Inside the loaded range yet missing (e.g. no longer visible): never a near miss.
     expect(jumpStep(anchor, [{ id: "m4", sequence: 4 }, ...loaded], true, 1)).toBe("unavailable");
     expect(jumpStep(anchor, [], false, 0)).toBe("unavailable");
+  });
+
+  it("tells a removed thread root from a thread the reader lost", () => {
+    const removed = parseMessageAnchor({
+      anchor: { messageId: "r", conversationId: "c", sequence: 4, removed: true, replyToId: "" },
+    });
+    const live = parseMessageAnchor({
+      anchor: { messageId: "r", conversationId: "c", sequence: 4, removed: false, replyToId: "" },
+    });
+    expect(threadClosedKind(removed)).toBe("removed");
+    // A 404 anchor (history floor, access) or a live root that 404s: unavailable.
+    expect(threadClosedKind(null)).toBe("unavailable");
+    expect(threadClosedKind(live)).toBe("unavailable");
+    expect(threadClosedText("removed")).toBe(THREAD_CLOSED_TEXT);
+    expect(threadClosedText("unavailable")).toBe(THREAD_UNAVAILABLE_TEXT);
+  });
+
+  it("reads the list's completeness (older servers count as complete)", () => {
+    expect(parseThreadList({ threads: [], complete: false }).complete).toBe(false);
+    expect(parseThreadList({ threads: [], complete: true }).complete).toBe(true);
+    expect(parseThreadList({ threads: [] }).complete).toBe(true);
   });
 }
