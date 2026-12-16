@@ -2,6 +2,7 @@ package platform
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -34,6 +35,13 @@ func TestProviderLeaveIsFencedBySessionAndClientReports(t *testing.T) {
 		deliverLiveKit(t, f.s, f.providerSessionEvent(t, "participant_left", "EV_s1_left2", identity, "PA_s1", start.UnixMilli(), at, 2))
 		if p := f.participant(t, f.member); p.State != participantMediaActive || p.ProviderSID != "PA_s2" {
 			t.Fatalf("a late join of the old session %+v", p)
+		}
+		// A malformed (oversized) session id is ignored, not a server error.
+		long := strings.Repeat("x", 81)
+		deliverLiveKit(t, f.s, f.providerSessionEvent(t, "participant_joined", "EV_long", identity, long, 0, at, 2))
+		deliverLiveKit(t, f.s, f.providerSessionEvent(t, "participant_left", "EV_long_left", identity, long, 0, at, 2))
+		if p := f.participant(t, f.member); p.State != participantMediaActive || p.ProviderSID != "PA_s2" {
+			t.Fatalf("an oversized session id %+v", p)
 		}
 		// Never expired: media_active is not a timed state.
 		f.age(t, f.member, time.Hour)

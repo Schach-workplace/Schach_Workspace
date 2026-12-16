@@ -716,6 +716,21 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 			t.Fatal("constraint must exist and be NOT VALID", name, validated, e)
 		}
 	}
+	// Fix round 2: the job CHECK of communication_job_failures allows the
+	// participant expiry sweeper (replaced NOT VALID) and still bounds jobs.
+	var jobCheck []bool
+	if e := f.s.db.Raw("SELECT convalidated FROM pg_constraint WHERE conname='communication_job_failures_job_check' AND conrelid='communication_job_failures'::regclass").Scan(&jobCheck).Error; e != nil || len(jobCheck) != 1 || jobCheck[0] {
+		t.Fatal("job check must exist and be NOT VALID", jobCheck, e)
+	}
+	jobFailure := func(job, item string) error {
+		return f.s.db.Exec("INSERT INTO communication_job_failures(job,item_id,retry_at) VALUES(?,?,now())", job, item).Error
+	}
+	if e := jobFailure(jobParticipantExpiry, "expiry-1"); e != nil {
+		t.Fatal("participant_expiry job refused", e)
+	}
+	if e := jobFailure("bogus", "bogus-1"); e == nil {
+		t.Fatal("unbounded job accepted")
+	}
 	down, _ := os.ReadFile("../migrations/80_call_lifecycle.down.sql")
 	up, _ := os.ReadFile("../migrations/80_call_lifecycle.up.sql")
 	if e := f.s.db.Exec(string(down)).Error; e != nil {
@@ -724,6 +739,12 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	var state string
 	if e := f.s.db.Raw("SELECT state FROM communication_calls WHERE id=?", f.call).Scan(&state).Error; e != nil || state != "active" {
 		t.Fatal("call lost by down migration", state, e)
+	}
+	if e := jobFailure(jobParticipantExpiry, "expiry-2"); e == nil {
+		t.Fatal("participant_expiry job accepted after down")
+	}
+	if e := jobFailure(jobMissedCalls, "missed-1"); e != nil {
+		t.Fatal("down migration lost the old jobs", e)
 	}
 	if e := f.s.db.Exec(string(up)).Error; e != nil {
 		t.Fatal(e)
@@ -737,6 +758,9 @@ func TestCallLifecycleMigration80DownUp(t *testing.T) {
 	}
 	if e := f.s.db.Exec("INSERT INTO communication_call_participants(call_id,user_id,company_id,conversation_id,state) VALUES(?,?,?,?,'bogus')", f.call, f.member, f.cid, f.conv).Error; e == nil {
 		t.Fatal("unbounded participant state accepted")
+	}
+	if e := jobFailure(jobParticipantExpiry, "expiry-3"); e != nil {
+		t.Fatal("participant_expiry job refused after down/up", e)
 	}
 	// The lifecycle works on the re-created schema.
 	if st, _, _ := f.answer(t, f.webC, f.web); st != 200 {

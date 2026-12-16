@@ -282,6 +282,9 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 		return nil // an older provider observation of this participant
 	}
 	sid := event.Participant.SID
+	if len(sid) > 80 {
+		return nil // not a provider session id: never stored, never fences
+	}
 	columns := map[string]any{}
 	if at > p.ProviderEventAt {
 		p.ProviderEventAt = at

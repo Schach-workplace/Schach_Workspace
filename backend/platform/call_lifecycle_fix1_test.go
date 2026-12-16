@@ -14,7 +14,7 @@ import (
 // session per grant.
 func (f *lifecycleFixture) providerEvent(t *testing.T, event, id, identity string, at int64, participants int) []byte {
 	t.Helper()
-	return f.providerSessionEvent(t, event, id, identity, "PA_"+identity, 0, at, participants)
+	return f.providerSessionEvent(t, event, id, identity, "PA_"+identity[len(identity)-12:], 0, at, participants)
 }
 
 // providerSessionEvent names the provider session (sid) and its join time.
