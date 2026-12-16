@@ -36,7 +36,7 @@ export interface LayoutInput {
   speakers?: readonly string[];
   /** The stage of the previous layout (keeps it steady between speakers). */
   previousStage?: string;
-  /** Gallery page size (web 12, phones 4 upright and 6 sideways). */
+  /** Gallery page size (see stageSizes). */
   maxGallery?: number;
   /** Strip page size in speaker mode (all tiles when unset). */
   maxStrip?: number;
@@ -288,11 +288,6 @@ export function galleryColumns(count: number, width: number, height: number) {
   if (count <= 6) return landscape ? 3 : 2;
   if (count <= 9) return 3;
   return landscape ? 4 : 3;
-}
-
-/** Gallery page size for a phone in this orientation. */
-export function phoneGallerySize(width: number, height: number) {
-  return width > height ? 6 : 4;
 }
 
 /** A short text for a pin that was dropped because the share stopped. */

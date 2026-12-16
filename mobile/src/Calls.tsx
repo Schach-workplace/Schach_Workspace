@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, Modal, NativeModules, Platform } from "react-native";
+import { FlatList, NativeModules, Platform } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
-import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -19,6 +18,8 @@ import { NativeCallStage } from "./calls/devices/NativeCallStage";
 import { NativeShareControl } from "./calls/devices/NativeShareControl";
 import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
 import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions";
+import { MinimizeCallButton, NativeCallSurface, NativeMiniPlayer } from "./calls/stage/NativeMiniPlayer";
+import { useCallWindow } from "./calls/stage/useNativeStage";
 import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
 import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
 import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
@@ -417,6 +418,8 @@ export function ActiveCall() {
     // the shared lifetime defers it so a remount is not a leave.
     return () => lifetime.unmount(reporter);
   }, [lifetime, reporter]);
+  // T041.01: full screen or mini-player, and the stage view, for this call.
+  const callWindow = useCallWindow(activeID);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -442,8 +445,15 @@ export function ActiveCall() {
       setEnding(false);
     }
   }
+  const status = callStatusLabel({
+    failed: !!mediaState.failure,
+    reconnecting: mediaState.reconnecting,
+    ringing: false,
+    remoteMedia: mediaState.remoteMedia,
+  });
   return (
-    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => leave()}>
+    <>
+      {/* The room is outside the call screen: minimizing keeps it connected. */}
       <LiveKitRoom
         token={connection.token}
         serverUrl={connection.url}
@@ -481,17 +491,39 @@ export function ActiveCall() {
           onState={setInterruption}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
-        <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
+        <NativeCallSurface
+          // A failed join needs its explanation and Leave.
+          minimized={callWindow.minimized && !mediaState.failure}
+          onMinimize={() => callWindow.setMinimized(true)}
+          share={{ kind: connection.call.kind, publish: connection.publish, connected }}
+          style={callStyles.active}
+          mini={
+            <>
+              <NativeAudioRoutes callId={connection.call.id} kind={connection.call.kind} scope={deviceScope} onNotice={setDeviceNotice} visible={false} />
+              <NativeMiniPlayer
+                name={name}
+                status={error || interruption.notice || deviceNotice || mediaState.notice || status}
+                video={video && w.foreground}
+                facing={facing}
+                stage={{ view: callWindow.view, dispatch: callWindow.dispatch, media: mediaState }}
+                onToggleMicrophone={() => interruptions.current?.userChanged("microphone")}
+                onReturn={() => callWindow.setMinimized(false)}
+                onLeave={() => leave()}
+              />
+            </>
+          }
+        >
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
+            <MinimizeCallButton onPress={() => callWindow.setMinimized(true)} />
             <Text style={callStyles.callTitle} accessibilityRole="header">
               {video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {video && w.foreground ? (
-            // T032.03: speaker/gallery layouts with pin and share recovery.
-            <NativeCallStage facing={facing} />
+            // T032.03/T041: speaker and gallery views, pin, pages.
+            <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
           ) : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
@@ -507,18 +539,13 @@ export function ActiveCall() {
               </Text>
             )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-              {callStatusLabel({
-                failed: !!mediaState.failure,
-                reconnecting: mediaState.reconnecting,
-                ringing: false,
-                remoteMedia: mediaState.remoteMedia,
-              })} · Recording off
+              {status} · Recording off
             </Text>
             <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
-        </SafeAreaView>
+        </NativeCallSurface>
       </LiveKitRoom>
-    </Modal>
+    </>
   );
 }
 

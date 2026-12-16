@@ -1,207 +1,234 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, useWindowDimensions } from "react-native";
+import { useReducer, type ReactNode } from "react";
+import { ScrollView } from "react-native";
 import { Box, Pressable, Text } from "../../GluestackUI";
 import {
-  VideoTrack,
-  isTrackReference,
-  useRemoteParticipants,
-  useRoomContext,
-  useTracks,
-} from "@livekit/react-native";
-import { Track } from "livekit-client";
-import {
-  callLayout,
   galleryColumns,
-  phoneGallerySize,
-  pinLostNotice,
-  tileKey,
-  type LayoutMode,
-  type LayoutTile,
+  initialStageView,
+  pageLabel,
+  stageViewReducer,
+  type StagePerson,
 } from "../../../../shared/communication/callLayout";
+import { degradedLabel, qualityIndicator } from "../../../../shared/communication/callVideo";
+import { NativeStageVideo, NativeTileCaption } from "../stage/NativeStageTile";
+import { useNativeStage, type NativeStageState } from "../stage/useNativeStage";
 import { colors, metrics, space } from "../../mobileTheme";
 
-type Facing = "user" | "environment";
-type Ref = Extract<ReturnType<typeof useTracks>[number], { publication: object }>;
-
-const SCREEN = Track.Source.ScreenShare as string;
-
-function name(ref: Ref) {
-  const participant = ref.participant as { isLocal?: boolean; name?: string; identity?: string };
-  const who = participant.isLocal ? "You" : participant.name || participant.identity || "Participant";
-  if (ref.source !== SCREEN) return who;
-  return who === "You" ? "Your screen" : `${who}'s screen`;
+/**
+ * What a meeting adds to the stage (T041 seam for host controls, hands and
+ * chat), as on the web. `person.identity` is the provider identity the server
+ * lists in T039's ModerationParticipant.identities. Chat and people are
+ * sheets on phones: open them from `toolbar`.
+ */
+export interface NativeStageSlots {
+  /** Under a person's name, e.g. a role or a raised hand. */
+  tileBadge?: (person: StagePerson) => ReactNode;
+  /** Before a tile's pin, e.g. a menu of host actions. */
+  tileActions?: (person: StagePerson) => ReactNode;
+  /** In the bar above the videos, e.g. Raise hand or Chat. */
+  toolbar?: ReactNode;
+  /** Identities to show first, e.g. raised hands in their order. */
+  priority?: readonly string[];
 }
 
 /**
- * T032.03 on phones: speaker view (one stage, a strip of previews above it)
- * and gallery view, a pin per tile, and a remote shared screen on the stage
- * (fitted, so text stays readable). When a share stops, the layout falls
- * back on the next render and a pin on it is dropped with a notice. The
- * gallery adapts to the orientation (T032.04 rotation).
+ * T032.03/T041 on phones: speaker view (one stage, a strip of previews over
+ * it) and gallery view, both in pages, a pin per tile, and a remote shared
+ * screen on the stage (fitted, so text stays readable). When a share stops,
+ * the layout falls back on the next render and a pin on it is dropped with a
+ * notice. Pages adapt to the orientation (T032.04 rotation).
  */
-export function NativeCallStage({ facing }: { facing: Facing }) {
-  const room = useRoomContext() as unknown as {
-    on?: (event: string, fn: (...args: any[]) => void) => void;
-    off?: (event: string, fn: (...args: any[]) => void) => void;
-  };
-  const remoteParticipants = useRemoteParticipants();
-  const { width, height } = useWindowDimensions();
-  const tracks = useTracks([Track.Source.Camera, Track.Source.ScreenShare])
-    .filter(isTrackReference)
-    .filter((track) => !track.publication.isMuted && !!track.publication.track);
-  const [mode, setMode] = useState<LayoutMode>("speaker");
-  const [pinned, setPinned] = useState<string | undefined>();
-  const [speakers, setSpeakers] = useState<string[]>([]);
-  const [notice, setNotice] = useState("");
-  const previous = useRef<string | undefined>(undefined);
-
-  useEffect(() => {
-    if (!room?.on) return;
-    const changed = (list: { identity?: string }[] | undefined) =>
-      setSpeakers((list ?? []).map((p) => p.identity ?? "").filter(Boolean));
-    room.on("activeSpeakersChanged", changed);
-    return () => room.off?.("activeSpeakersChanged", changed);
-  }, [room]);
-
-  const refs = useMemo(() => {
-    const map = new Map<string, Ref>();
-    for (const ref of tracks) {
-      const identity = (ref.participant as { identity?: string }).identity ?? ref.publication.trackSid;
-      map.set(tileKey(identity, ref.source === SCREEN ? "screen_share" : "camera"), ref);
-    }
-    return map;
-  }, [tracks]);
-  const tiles: LayoutTile[] = [...refs.entries()].map(([key, ref]) => ({
-    key,
-    participant: key.slice(0, key.lastIndexOf(":")),
-    local: !!ref.participant.isLocal,
-    source: ref.source === SCREEN ? "screen_share" : "camera",
-    hasVideo: true,
-  }));
-  const layout = callLayout({
-    tiles,
-    mode,
-    pinned,
-    speakers,
-    previousStage: previous.current,
-    maxGallery: phoneGallerySize(width, height),
+export function NativeCallStage({
+  facing,
+  window: callWindow,
+  media,
+  slots = {},
+}: {
+  facing: "user" | "environment";
+  /** The view kept by the call (it survives minimizing); own state without it. */
+  window?: Pick<NativeStageState, "view" | "dispatch">;
+  media?: NativeStageState["media"];
+  slots?: NativeStageSlots;
+}) {
+  const [ownView, ownDispatch] = useReducer(stageViewReducer, initialStageView);
+  const { view, dispatch } = callWindow ?? { view: ownView, dispatch: ownDispatch };
+  const { layout, people, refs, video, degraded, count, signals, width, height, ownQuality } = useNativeStage({
+    view,
+    dispatch,
+    media,
+    priority: slots.priority,
   });
-  useEffect(() => {
-    previous.current = layout.stage;
-  }, [layout.stage]);
-  useEffect(() => {
-    if (!layout.pinLost) return;
-    setPinned(undefined);
-    setNotice(pinLostNotice(true));
-  }, [layout.pinLost]);
 
-  // One's own camera is a preview, never the stage, unless pinned.
-  const stageRef = layout.stage ? refs.get(layout.stage) : undefined;
-  const stage = stageRef && (!stageRef.participant.isLocal || layout.pinned === layout.stage) ? stageRef : undefined;
-  const strip = [...refs.entries()].filter(([, ref]) => ref !== stage);
-
-  const video = (ref: Ref, style: object, preview: boolean) => (
-    <VideoTrack
-      key={ref.publication.trackSid}
-      trackRef={ref}
-      style={style}
-      zOrder={preview ? 1 : undefined}
-      objectFit={ref.source === SCREEN ? "contain" : "cover"}
-      mirror={ref.participant.isLocal && ref.source !== SCREEN && facing === "user"}
+  const content = (key: string, preview: boolean) => (
+    <NativeStageVideo
+      person={people.get(key)!}
+      trackRef={refs.get(key)!}
+      showVideo={video.show.has(key)}
+      facing={facing}
+      layered={preview}
     />
   );
-  const pin = (key: string, ref: Ref) => {
-    const isPinned = layout.pinned === key;
-    const label = isPinned ? `Unpin ${name(ref)}` : `Pin ${name(ref)}`;
+  const caption = (key: string) => {
+    const person = people.get(key)!;
     return (
-      <Pressable
-        key={`pin-${key}`}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ selected: isPinned }}
-        onPress={() => {
-          setNotice("");
-          setPinned(isPinned ? undefined : key);
-        }}
-        style={styles.pin}
-      >
-        <Text style={styles.pinText}>{isPinned ? "Unpin" : "Pin"}</Text>
-      </Pressable>
+      <NativeTileCaption
+        person={person}
+        quality={signals.quality.get(person.identity)}
+        pinned={layout.pinned === key}
+        badge={slots.tileBadge?.(person)}
+        actions={slots.tileActions?.(person)}
+        onPin={() => dispatch({ type: "pin", key })}
+      />
     );
   };
+  const ring = (key: string) => {
+    const person = people.get(key)!;
+    return person.source === "camera" && person.identity === signals.active ? styles.talking : undefined;
+  };
 
+  const stagePerson = layout.stage ? people.get(layout.stage) : undefined;
+  // One's own camera is a preview, never the stage, unless pinned.
+  const ownOnly = !!stagePerson?.local && layout.pinned !== layout.stage;
+  const stage = ownOnly ? undefined : layout.stage;
+  const strip = ownOnly ? [layout.stage!, ...layout.strip] : layout.strip;
   const columns = galleryColumns(layout.gallery.length, width, height);
+  const rows = Math.ceil(layout.gallery.length / columns);
+  const own = qualityIndicator(ownQuality);
   return (
-    <Box accessibilityLabel="Call video feeds" style={styles.stage}>
-      {layout.mode === "gallery" ? (
-        <Box style={styles.gallery}>
-          {layout.gallery.map((key) => {
-            const ref = refs.get(key)!;
-            return (
-              <Box key={key} style={[styles.galleryTile, { width: `${100 / columns}%` }]}>
-                {video(ref, StyleSheet.absoluteFill, false)}
-                {pin(key, ref)}
-              </Box>
-            );
-          })}
-          {layout.overflow > 0 && <Text style={styles.meta}>{layout.overflow} more in the call</Text>}
-        </Box>
-      ) : stage ? (
-        <>
-          {video(stage, StyleSheet.absoluteFill, false)}
-          {pin(layout.stage!, stage)}
-        </>
-      ) : (
-        <Text style={styles.meta} accessibilityLiveRegion="polite">
-          {remoteParticipants.length ? "Their camera is off" : "Waiting for someone to join"}
+    <Box accessibilityLabel="Call video feeds" style={styles.root}>
+      <Box style={styles.bar}>
+        <Text style={styles.count}>
+          {[count > 1 && `${count} people`, own?.weak && `You: ${own.label}`].filter(Boolean).join(" · ")}
         </Text>
-      )}
-      {layout.mode === "speaker" && strip.length > 0 && (
-        <Box style={styles.previewTray}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.previews}>
-            {strip.map(([key, ref]) => (
-              <Box key={key}>
-                {video(ref, styles.secondaryVideo, true)}
-                {pin(key, ref)}
-              </Box>
-            ))}
-          </ScrollView>
-        </Box>
-      )}
-      <Box style={styles.modes} accessibilityLabel="Layout">
+        {slots.toolbar}
         {(["speaker", "gallery"] as const).map((value) => (
-          <Pressable
+          <StageButton
             key={value}
-            accessibilityRole="button"
-            accessibilityLabel={value === "speaker" ? "Speaker view" : "Gallery view"}
-            accessibilityState={{ selected: mode === value }}
-            onPress={() => setMode(value)}
-            style={[styles.pin, mode === value && styles.modeOn]}
-          >
-            <Text style={styles.pinText}>{value === "speaker" ? "Speaker" : "Gallery"}</Text>
-          </Pressable>
+            label={value === "speaker" ? "Speaker view" : "Gallery view"}
+            text={value === "speaker" ? "Speaker" : "Gallery"}
+            selected={view.mode === value}
+            onPress={() => dispatch({ type: "mode", mode: value })}
+          />
         ))}
       </Box>
-      {!!notice && (
-        <Text style={styles.notice} accessibilityLiveRegion="polite">
-          {notice}
+      {degraded !== "none" && <Text style={styles.degraded}>{degradedLabel(degraded)}</Text>}
+      {!!view.notice && (
+        <Text style={styles.meta} accessibilityLiveRegion="polite">
+          {view.notice}
         </Text>
+      )}
+      {layout.mode === "gallery" ? (
+        <Box style={styles.gallery}>
+          {layout.gallery.map((key) => (
+            <Box key={key} style={[styles.galleryTile, { width: `${100 / columns}%`, height: `${100 / rows}%` }]}>
+              <Box style={[styles.galleryFrame, ring(key)]}>
+                {content(key, false)}
+                {caption(key)}
+              </Box>
+            </Box>
+          ))}
+        </Box>
+      ) : (
+        <>
+          <Box style={[styles.stage, stage && ring(stage)]}>
+            {stage ? (
+              <>
+                {content(stage, false)}
+                {caption(stage)}
+              </>
+            ) : (
+              <Text style={styles.meta} accessibilityLiveRegion="polite">
+                Waiting for someone to join
+              </Text>
+            )}
+          </Box>
+          {strip.length > 0 && (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.previews}>
+              {strip.map((key) => (
+                <Box key={key} style={[styles.preview, ring(key)]}>
+                  {content(key, true)}
+                  {caption(key)}
+                </Box>
+              ))}
+            </ScrollView>
+          )}
+        </>
+      )}
+      {layout.pages > 1 && (
+        <Box style={styles.pages} accessibilityLabel="Video pages">
+          <StageButton
+            label="Previous page"
+            text="‹"
+            disabled={layout.page === 0}
+            onPress={() => dispatch({ type: "page", page: layout.page - 1 })}
+          />
+          <Text style={styles.meta} accessibilityLiveRegion="polite">
+            {pageLabel(layout)}
+          </Text>
+          <StageButton
+            label="Next page"
+            text="›"
+            disabled={layout.page === layout.pages - 1}
+            onPress={() => dispatch({ type: "page", page: layout.page + 1 })}
+          />
+        </Box>
       )}
     </Box>
   );
 }
 
+function StageButton({
+  label,
+  text,
+  selected,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  text: string;
+  selected?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected, disabled }}
+      disabled={disabled}
+      hitSlop={6}
+      onPress={onPress}
+      style={[styles.button, selected && styles.buttonOn, disabled && styles.buttonOff]}
+    >
+      <Text style={styles.buttonText}>{text}</Text>
+    </Pressable>
+  );
+}
+
 const styles = {
-  stage: { flex: 1, backgroundColor: "#111914", alignItems: "center", justifyContent: "center" },
+  root: { flex: 1, backgroundColor: "#111914" },
+  bar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: space.xs, padding: space.xs },
+  count: { color: "#D7DFD9", fontSize: 13, flexGrow: 1 },
+  degraded: { color: colors.onAccent, backgroundColor: "#7A2E0E", textAlign: "center", paddingVertical: space.xs, fontSize: 13 },
   meta: { color: "#D7DFD9", textAlign: "center" },
-  notice: { position: "absolute", top: space.sm, left: space.md, right: space.md, color: "#D7DFD9", textAlign: "center" },
-  previewTray: { position: "absolute", bottom: space.md, right: space.md, left: space.md },
-  previews: { flexGrow: 1, justifyContent: "flex-end", gap: space.sm },
-  secondaryVideo: { width: 100, aspectRatio: 3 / 4, backgroundColor: colors.text, borderRadius: metrics.radius },
-  gallery: { flex: 1, width: "100%", flexDirection: "row", flexWrap: "wrap", alignContent: "center" },
-  galleryTile: { aspectRatio: 3 / 4, padding: 2 },
-  modes: { position: "absolute", top: space.sm, right: space.sm, flexDirection: "row", gap: space.xs },
-  pin: { paddingHorizontal: space.sm, paddingVertical: 4, borderRadius: metrics.radius, backgroundColor: "rgba(0,0,0,0.45)", alignSelf: "flex-start" },
-  modeOn: { backgroundColor: colors.accent },
-  pinText: { color: colors.onAccent, fontSize: 12 },
+  stage: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  talking: { borderWidth: 3, borderColor: "#F08A5D" },
+  strip: { flexGrow: 0, paddingVertical: space.xs },
+  previews: { flexGrow: 1, justifyContent: "flex-end", gap: space.sm, paddingHorizontal: space.sm },
+  preview: { width: 112, height: 112, backgroundColor: colors.text, borderRadius: metrics.radius, overflow: "hidden" },
+  gallery: { flex: 1, width: "100%", flexDirection: "row", flexWrap: "wrap" },
+  galleryTile: { padding: 2 },
+  galleryFrame: { flex: 1, borderRadius: metrics.radius, overflow: "hidden", backgroundColor: colors.text },
+  pages: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.md, padding: space.xs },
+  button: {
+    minHeight: 36,
+    minWidth: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: space.sm,
+    borderRadius: metrics.radius,
+    backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  buttonOn: { backgroundColor: colors.accent },
+  buttonOff: { opacity: 0.4 },
+  buttonText: { color: colors.onAccent, fontSize: 13 },
 } as const;

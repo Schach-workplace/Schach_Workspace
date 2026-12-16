@@ -331,8 +331,6 @@ export function registerCallDeviceCases(
     expect(layout.galleryColumns(2, 800, 400)).toBe(2);
     expect(layout.galleryColumns(6, 800, 400)).toBe(3);
     expect(layout.galleryColumns(12, 1600, 900)).toBe(4);
-    expect(layout.phoneGallerySize(400, 800)).toBe(4);
-    expect(layout.phoneGallerySize(800, 400)).toBe(6);
   });
 
   // T032.04: interruptions, background and rotation

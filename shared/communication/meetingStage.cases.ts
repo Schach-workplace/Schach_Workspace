@@ -293,6 +293,10 @@ export function registerMeetingStageCases(
     expect(meeting.receiving()).toEqual([...after.video.subscribe].sort());
     expect(meeting.receiving().length).toBeLessThanOrEqual(7);
     expect(model(undefined, { videoCap: "low" }, after.layout).video.subscribe.size).toBe(video.WEAK_LINK_VIDEOS);
+    const mini = stage.stageModel({
+      refs: meeting.refs(), view: layout.initialStageView, sizes: { gallery: 1, strip: 1 }, signals, stageOnly: true,
+    });
+    expect([...mini.video.subscribe]).toEqual([key(21)]);
     expect(model(undefined, { reconnecting: true }).degraded).toBe("reconnecting");
     session.stop();
     expect(clock.pending()).toBe(0);

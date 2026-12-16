@@ -59,6 +59,8 @@ export interface StageInput<Ref extends StageRefLike> {
   media?: { reconnecting?: boolean; videoCap?: RemoteVideoCap };
   /** Identities to put before the others (raised hands). */
   priority?: readonly string[];
+  /** Only the stage tile is drawn (the mini-player): nothing else is received. */
+  stageOnly?: boolean;
   /** The layout drawn last, to keep tiles in place. */
   previous?: Pick<CallLayout, "stage" | "order">;
 }
@@ -84,7 +86,11 @@ export function stageModel<Ref extends StageRefLike>(input: StageInput<Ref>) {
     refs,
     /** People in the call (shared screens are not people). */
     count: tiles.filter((tile) => tile.source === "camera").length,
-    video: visibleVideo(layout, tiles, videoBudget(input.media?.videoCap)),
+    video: visibleVideo(
+      input.stageOnly ? { visible: layout.stage ? [layout.stage] : [] } : layout,
+      tiles,
+      videoBudget(input.media?.videoCap),
+    ),
     degraded: degradedMode(input.media ?? {}),
   };
 }

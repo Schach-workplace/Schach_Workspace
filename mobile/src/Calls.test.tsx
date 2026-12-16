@@ -34,6 +34,8 @@ const env = vi.hoisted(() => ({
     },
   },
   uuid: 0,
+  roomMounts: 0,
+  back: undefined as undefined | (() => void),
   pushed: [] as unknown[],
   tracks: [] as any[],
   remoteParticipants: [] as any[],
@@ -103,6 +105,9 @@ vi.mock("@livekit/react-native", () => ({
   LiveKitRoom: (props: any) => {
     const { children, onConnected } = props;
     env.roomProps = props;
+    useEffect(() => {
+      env.roomMounts++;
+    }, []);
     useEffect(() => { onConnected?.(); }, [onConnected]);
     return createElement("div", {}, children);
   },
@@ -121,6 +126,7 @@ vi.mock("react-native", () => ({
   Platform: { get OS() { return env.platform; } },
   NativeModules: {},
   StyleSheet: { create: (style: unknown) => style },
+  PanResponder: { create: () => ({ panHandlers: {} }) },
   Image: () => null,
   ScrollView: ({ children, accessibilityLabel }: any) =>
     createElement("div", { "aria-label": accessibilityLabel }, children),
@@ -176,8 +182,10 @@ vi.mock("react-native", () => ({
   }),
   View: ({ children, accessibilityRole, accessibilityLabel }: any) =>
     createElement("div", { role: accessibilityRole, "aria-label": accessibilityLabel }, children),
-  Modal: ({ children, presentationStyle }: any) =>
-    createElement("section", { role: "dialog", "data-presentation": presentationStyle }, children),
+  Modal: ({ children, presentationStyle, onRequestClose }: any) => {
+    env.back = onRequestClose;
+    return createElement("section", { role: "dialog", "data-presentation": presentationStyle }, children);
+  },
   Text: ({ children, accessibilityRole }: any) =>
     createElement("span", { role: accessibilityRole }, children),
   Button: ({ title, onPress, disabled, accessibilityState }: any) =>
@@ -194,6 +202,7 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-safe-area-context", () => ({
   SafeAreaView: ({ children, style }: any) =>
     createElement("div", { style: Array.isArray(style) ? Object.assign({}, ...style) : style }, children),
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -568,6 +577,44 @@ it("shares and stops the Android screen without audio, keeps a consented share i
   await press("Stop sharing");
   expect(share).toHaveBeenLastCalledWith(false);
   expect(container.textContent).not.toContain("You are sharing");
+});
+
+it("minimizes to the mini-player without touching the connection or the share, and comes back", async () => {
+  env.platform = "android";
+  const track = (id: string) => ({ source: "camera", participant: { identity: id, name: id, isLocal: false }, publication: { trackSid: id, track: {} } });
+  env.tracks = [track("ann"), track("bob")];
+  const call = (id: string) => ({ token: "t", url: "u", call: { id, kind: "video", version: 1, conversationId: "a" } });
+  workspace({ call: call("mini") });
+  env.roomMounts = 0;
+  await render(createElement(ActiveCall));
+  await press("Pin bob");
+  await press("Share screen");
+  const share = env.participant.localParticipant.setScreenShareEnabled;
+  expect(share).toHaveBeenCalledTimes(1);
+  await press("Minimize call");
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(env.roomMounts).toBe(1);
+  expect(env.w.setCall).not.toHaveBeenCalled();
+  // The pinned person, the status and the sharer's stop are in the card.
+  expect([...container.querySelectorAll("[data-track]")].map((e) => e.getAttribute("data-track"))).toEqual(["bob"]);
+  expect(container.textContent).toContain("Connecting…");
+  expect(share).toHaveBeenCalledTimes(1);
+  await press("Stop sharing");
+  expect(share).toHaveBeenLastCalledWith(false);
+  await press("Return to the call with Alpha");
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(button("Unpin bob")).toBeTruthy();
+  // The system back gesture minimizes too; it never leaves the call.
+  await act(async () => env.back!());
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(env.roomMounts).toBe(1);
+  await press("Leave call");
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  // The next call opens full screen with a fresh view.
+  workspace({ call: call("next") });
+  await render(createElement(ActiveCall));
+  expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(button("Pin bob")).toBeTruthy();
 });
 
 // T032 fix round 1: the native module with Expo's per-event observing (a

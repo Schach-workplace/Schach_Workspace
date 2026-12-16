@@ -1,4 +1,14 @@
-import { createElement, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import * as ReactNative from "react-native";
 import { Platform } from "react-native";
 import { Box, Text } from "../../GluestackUI";
@@ -28,15 +38,41 @@ export const BROADCAST_START_TIMEOUT_MS = 60_000;
  * running in the background (the system shows that it is on), and a banner
  * with "Stop sharing" is always shown in the call.
  */
-export function NativeShareControl({
-  kind,
-  publish,
-  connected,
-}: {
+export function NativeShareControl(props: ShareProps) {
+  const session = useContext(ShareSession);
+  return session ? <ShareView share={session} /> : <OwnShare {...props} />;
+}
+
+export interface ShareProps {
   kind: string;
   publish?: unknown;
   connected: boolean;
-}) {
+}
+
+const ShareSession = createContext<NativeShare | null>(null);
+
+/**
+ * T041.01: keeps the share for the whole call, so it survives the call screen
+ * being minimized (people share another screen of this app too). Around both
+ * the call screen and the mini-player, inside the LiveKit room.
+ */
+export function NativeShareSession({ children, ...props }: ShareProps & { children: ReactNode }) {
+  return <ShareSession.Provider value={useNativeShare(props)}>{children}</ShareSession.Provider>;
+}
+
+/** The sharer's banner with "Stop sharing", shown only while sharing (mini-player). */
+export function NativeShareBanner() {
+  const share = useContext(ShareSession);
+  return share ? <ShareBanner share={share} /> : null;
+}
+
+function OwnShare(props: ShareProps) {
+  return <ShareView share={useNativeShare(props)} />;
+}
+
+type NativeShare = ReturnType<typeof useNativeShare>;
+
+function useNativeShare({ kind, publish, connected }: ShareProps) {
   const platform = Platform.OS === "ios" ? "ios" : "android";
   const room = useRoomContext() as unknown as {
     on?: (event: string, fn: (...args: any[]) => void) => void;
@@ -157,20 +193,31 @@ export function NativeShareControl({
     else if (state.status === "idle") callMediaCall("hideShareNotice");
   }, [platform, state.status]);
 
+  return { capability, connected, controller, state, Picker, pickerRef, banner: sharerBanner(state.status, platform) };
+}
+
+function ShareBanner({ share: { banner, controller, state } }: { share: NativeShare }) {
+  if (!banner) return null;
+  return (
+    <Box style={styles.banner} accessibilityLiveRegion="polite">
+      <Text style={styles.bannerText}>{banner.text}</Text>
+      <Action
+        title={banner.stopLabel}
+        disabled={state.status === "stopping"}
+        onPress={() => void controller.stop()}
+      />
+    </Box>
+  );
+}
+
+function ShareView({ share }: { share: NativeShare }) {
+  const { capability, connected, controller, state, Picker, pickerRef, banner } = share;
   if (!capability.visible) return null;
-  const banner = sharerBanner(state.status, platform);
   return (
     <Box style={styles.share}>
       {Picker && createElement(Picker, { ref: pickerRef, style: styles.picker })}
       {banner ? (
-        <Box style={styles.banner} accessibilityLiveRegion="polite">
-          <Text style={styles.bannerText}>{banner.text}</Text>
-          <Action
-            title={banner.stopLabel}
-            disabled={state.status === "stopping"}
-            onPress={() => void controller.stop()}
-          />
-        </Box>
+        <ShareBanner share={share} />
       ) : (
         <Action
           title={state.status === "requesting" ? "Waiting for permission…" : "Share screen"}
