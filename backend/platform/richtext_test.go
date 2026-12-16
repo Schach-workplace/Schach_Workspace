@@ -236,6 +236,10 @@ func TestConnectCapabilitiesAdvertiseFormatsOnlyInsideTheCompany(t *testing.T) {
 		if st != 200 || fmt.Sprint(b["messageFormats"]) != "[connect.rich.v1]" || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("capabilities %d %s", st, w.Body.String())
 		}
+		// T024: the offline storage policy is advertised; "device" by default.
+		if b["offlineStorage"] != "device" {
+			t.Fatalf("offline storage %s", w.Body.String())
+		}
 	}
 	if st, _, _ := req(t, s, "GET", "/api/companies/"+cid+"/connect/v2/capabilities", nil, nil); st != 401 {
 		t.Fatalf("anonymous capabilities %d", st)
@@ -249,6 +253,36 @@ func TestConnectCapabilitiesAdvertiseFormatsOnlyInsideTheCompany(t *testing.T) {
 	st, b, w := req(t, s, "GET", "/api/companies/"+cid+"/connect/v2/capabilities", nil, eve)
 	if problem, _ := b["error"].(map[string]any); st != 404 || problem["code"] != "not_found" {
 		t.Fatalf("cross-tenant capabilities %d %s", st, w.Body.String())
+	}
+}
+
+// T024.02: a deployment can keep drafts and queued sends out of device
+// storage (memory-only mode for restricted tenants).
+func TestConnectOfflineStoragePolicyIsConfigurable(t *testing.T) {
+	for _, tc := range []struct{ env, want string }{{"", "device"}, {"device", "device"}, {"memory", "memory"}, {" Memory ", "memory"}} {
+		t.Setenv("CONNECT_OFFLINE_STORAGE", tc.env)
+		options := Options{}
+		if e := ConfigureCommunication(&options); e != nil {
+			t.Fatalf("%q: %v", tc.env, e)
+		}
+		if got := offlineStoragePolicy(options); got != tc.want {
+			t.Fatalf("%q: %q", tc.env, got)
+		}
+	}
+	t.Setenv("CONNECT_OFFLINE_STORAGE", "disk")
+	if e := ConfigureCommunication(&Options{}); e == nil {
+		t.Fatal("an unknown offline storage policy was accepted")
+	}
+	t.Setenv("CONNECT_OFFLINE_STORAGE", "memory")
+	options := Options{}
+	if e := ConfigureCommunication(&options); e != nil {
+		t.Fatal(e)
+	}
+	s, c, cid, _, _, _ := conversationFixture(t)
+	s.opts.OfflineStorage = options.OfflineStorage
+	st, b, w := req(t, s, "GET", "/api/companies/"+cid+"/connect/v2/capabilities", nil, c)
+	if st != 200 || b["offlineStorage"] != "memory" {
+		t.Fatalf("memory policy %d %s", st, w.Body.String())
 	}
 }
 

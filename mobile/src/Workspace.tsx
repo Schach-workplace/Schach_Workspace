@@ -39,6 +39,7 @@ import {
 import { setCaptureContext, recoverCamera } from "./capture";
 import { resetConnectScope, type ScopeResetReason } from "./scope";
 import { client, NativeApiError, type Session } from "./client";
+import { useOfflineQueue } from "./offlineQueue";
 export interface Conversation {
   peerId?: string;
   peerName?: string;
@@ -901,6 +902,8 @@ function useController() {
     sessionAuthorized.current = true;
     setCompany(id);
   }
+  // T024: durable drafts and the offline queue of this company and user.
+  useOfflineQueue(company, session?.user.id ?? "", foreground && authorized, work?.me.role === "viewer");
   return {
     session,
     company,

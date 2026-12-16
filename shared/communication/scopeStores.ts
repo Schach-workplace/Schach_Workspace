@@ -8,9 +8,18 @@ import { clearMessageCapabilities } from "./messageCapabilities";
 import { clearAllPresence } from "./presence";
 import { registerScopeReset } from "./scopeReset";
 import { clearNavCache } from "./spaces";
+import { offlineStore } from "./offline";
 
 /** Store names registered by this module, in order. */
-export const sharedScopeStores = ["drafts", "business_attempts", "export_retry_keys", "message_capabilities", "connect_nav", "presence"];
+export const sharedScopeStores = [
+  "drafts",
+  "business_attempts",
+  "export_retry_keys",
+  "message_capabilities",
+  "connect_nav",
+  "presence",
+  "offline_queue",
+];
 
 // Drafts carry message bodies, history positions and checkpoints.
 registerScopeReset("drafts", () => clearAllDrafts());
@@ -24,6 +33,9 @@ registerScopeReset("message_capabilities", () => clearMessageCapabilities());
 registerScopeReset("connect_nav", () => clearNavCache());
 // T025: received presence, last seen and typing of the previous scope.
 registerScopeReset("presence", () => clearAllPresence());
+// T024: queued sends in memory and every durable draft and queue record on
+// the device (the vault is wiped, key first). Every reason clears it.
+registerScopeReset("offline_queue", (reason) => offlineStore.reset(reason));
 
 export {
   registerScopeReset,

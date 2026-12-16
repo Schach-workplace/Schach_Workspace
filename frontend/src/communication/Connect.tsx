@@ -88,6 +88,7 @@ import { useWorkspace } from '../store';
 import { useCommunication } from './store';
 import type { Message, Conversation } from './types';
 import Composer from './Composer';
+import { OfflineNotices } from './QueuedMessages';
 import { readDraft, writeDraft } from './drafts';
 import NewConversation from './NewConversation';
 import DailyTools from './DailyTools';
@@ -737,6 +738,7 @@ function ConnectView({
       className={'connect-layout connect-shell' + (chat.selected ? ' connect-chat-open' : '')}
     >
       <aside className="connect-rail" aria-label="Conversations">
+        <OfflineNotices />
         <header className="connect-rail-heading">
           <div>
             <h2>Your conversations</h2>
@@ -1218,6 +1220,7 @@ function ConnectView({
                     peerId={conversation.kind === 'dm' ? conversation.peerId : undefined}
                   />
                   <Composer
+                    durable={workspace.mode === 'api'}
                     scope={draftScope}
                     members={chat.members}
                     names={names}
@@ -1578,6 +1581,7 @@ function ConnectView({
               </p>
             )}
             <Composer
+              durable={workspace.mode === 'api'}
               scope={{ ...draftScope, threadRootId: thread.root.id }}
               members={chat.members}
               names={names}

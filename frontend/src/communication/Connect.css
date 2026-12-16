@@ -667,6 +667,50 @@
   color: #cc5d18;
   font-size: 10px;
 }
+/* T024: messages waiting for a connection, and failed sends to resolve. */
+.connect-queued ul {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.connect-queued li {
+  font-size: 12px;
+  background: #f6f7f9;
+  border-left: 2px solid #94a3b8;
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.connect-queued li.connect-queued-failed {
+  background: #fff1f1;
+  border-left-color: #c2410c;
+}
+.connect-queued-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.connect-queued-status {
+  margin: 2px 0 0;
+  color: #4b5563;
+  font-size: 11px;
+}
+.connect-queued-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.connect-queued-actions button {
+  font-size: 11px;
+}
+.connect-offline-notices p {
+  font-size: 12px;
+  background: #fff7ed;
+  border-left: 2px solid #f97316;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+}
 .connect-send-row {
   display: flex;
   align-items: end;

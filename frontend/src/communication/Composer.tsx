@@ -6,7 +6,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useState, useId, useSyncExternalStore, useEffect, useRef } from 'react';
 import { businessKey } from '../data/businessAttempts';
-import { readDraft, writeDraft, subscribeDraft, type DraftScope } from './drafts';
+import { markDraftDurable, readDraft, writeDraft, subscribeDraft, type DraftScope } from './drafts';
+import { classifySendError, offlineStore } from '../../../shared/communication/offline';
+import { QueuedMessages, useOfflineStatus } from './QueuedMessages';
 import type { Message, Member } from './types';
 import { Paperclip } from 'lucide-react';
 import {
@@ -41,7 +43,13 @@ export default function Composer({
   onAttach,
   format,
   onEditLast,
+  durable = false,
 }: {
+  /**
+   * T024: a chat composer whose draft may be kept on the device (where the
+   * tenant policy allows) and whose sends can wait for a connection.
+   */
+  durable?: boolean;
   /** The negotiated rich format (T021); undefined sends legacy plain text. */
   format?: string;
   /** Arrow Up in an empty composer edits the last own message. */
@@ -105,18 +113,49 @@ export default function Composer({
   const editing = useRichEditing(field, draft, (body) =>
     writeDraft(scope, { body, mentionIds: editedMentions(draft, body, mentions, names) }),
   );
+  const offline = useOfflineStatus();
+  const { serverOrigin, companyId, userId, conversationId, threadRootId } = scope;
+  useEffect(() => {
+    if (durable)
+      markDraftDurable({ serverOrigin, companyId, userId, conversationId, ...(threadRootId ? { threadRootId } : {}) });
+  }, [durable, serverOrigin, companyId, userId, conversationId, threadRootId]);
+  const memberEpoch = members.find((m) => m.userId === scope.userId)?.epoch;
+  /** T024: this composer's sends can wait for a connection right now. */
+  const queueable = () => durable && offlineStore.serves(scope);
+  async function enqueue(frozen: Send, attempts = 0) {
+    try {
+      await offlineStore.enqueue(scope, frozen, { attempts, ...(memberEpoch ? { memberEpoch } : {}) });
+      if (alive.current) onClearReply();
+      return true;
+    } catch (e) {
+      writeDraft(scope, { error: (e as Error).message, busy: false });
+      return false;
+    }
+  }
   async function submit(input: Send) {
     if (readDraft(scope).busy) return;
     const frozen = Object.freeze({
       ...input,
       mentionIds: Object.freeze([...(input.mentionIds ?? [])]) as unknown as string[],
     });
+    // Offline, or behind earlier queued messages of this room: wait in line.
+    if (
+      !pending &&
+      queueable() &&
+      (offlineStore.offline || navigator.onLine === false || offlineStore.has(scope.conversationId))
+    ) {
+      await enqueue(frozen);
+      return;
+    }
     writeDraft(scope, {
       pendingPayload: frozen,
       replyToId: frozen.replyToId,
       busy: true,
       error: '',
     });
+    // The frozen payload is on the device before the request leaves it, so a
+    // crash can only resend the same client ID.
+    if (queueable()) await offlineStore.persistNow();
     try {
       await send(frozen);
       if (readDraft(scope).pendingPayload !== frozen) return;
@@ -131,6 +170,10 @@ export default function Composer({
       });
       if (alive.current) onClearReply();
     } catch (e) {
+      if (readDraft(scope).pendingPayload !== frozen) return;
+      // No answer (connection lost): the same payload waits in the queue and
+      // is sent under its client ID when the connection returns.
+      if (queueable() && classifySendError(e) === 'transient' && (await enqueue(frozen, 1))) return;
       if (readDraft(scope).pendingPayload === frozen)
         writeDraft(scope, { error: (e as Error).message, busy: false });
     }
@@ -227,6 +270,7 @@ export default function Composer({
           )}
         </CollapsibleContent>
       </Collapsible>
+      {durable && <QueuedMessages conversationId={scope.conversationId} threadRootId={scope.threadRootId ?? ''} />}
       {error && (
         <p role="alert">
           {error}
@@ -281,8 +325,8 @@ export default function Composer({
           <Button
             type="button"
             className="button"
-            aria-label="Attach media"
-            disabled={disabled || busy || !!pending}
+            aria-label={offline && durable ? 'Attach media (needs a connection)' : 'Attach media'}
+            disabled={disabled || busy || !!pending || (offline && durable)}
             onClick={onAttach}
           >
             <Paperclip size={18} aria-hidden="true" />

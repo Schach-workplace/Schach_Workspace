@@ -6,11 +6,14 @@ import {
   useEffect,
 } from "react";
 import {
+  markDraftDurable,
   readDraft,
   writeDraft,
   subscribeDraft,
   type DraftScope,
 } from "./conversationDrafts";
+import { classifySendError, offlineStore } from "../../shared/communication/offline";
+import { QueuedMessages, useOfflineStatus } from "./QueuedMessages";
 import { Keyboard, ScrollView } from "react-native";
 import { Image, Pressable, Text, TextInput, Box } from "./GluestackUI";
 import * as Crypto from "expo-crypto";
@@ -55,7 +58,13 @@ export default function NativeComposer({
   canMentionAll,
   onMedia,
   format,
+  durable = false,
 }: {
+  /**
+   * T024: a chat composer whose draft may be kept on the device (where the
+   * tenant policy allows) and whose sends can wait for a connection.
+   */
+  durable?: boolean;
   scope?: DraftScope;
   disabled: boolean;
   reply: Message | null;
@@ -153,6 +162,25 @@ export default function NativeComposer({
       alive.current = false;
     };
   }, []);
+  const offline = useOfflineStatus();
+  const { serverOrigin, companyId, userId, conversationId, threadRootId } = scope;
+  useEffect(() => {
+    if (durable)
+      markDraftDurable({ serverOrigin, companyId, userId, conversationId, ...(threadRootId ? { threadRootId } : {}) });
+  }, [durable, serverOrigin, companyId, userId, conversationId, threadRootId]);
+  const memberEpoch = members.find((m) => m.userId === scope.userId)?.epoch;
+  /** T024: this composer's sends can wait for a connection right now. */
+  const queueable = () => durable && offlineStore.serves(scope);
+  async function enqueue(frozen: Input, attempts = 0) {
+    try {
+      await offlineStore.enqueue(scope, frozen, { attempts, ...(memberEpoch ? { memberEpoch } : {}) });
+      if (alive.current) onClearReply?.();
+      return true;
+    } catch (e) {
+      writeDraft(scope, { error: (e as Error).message, busy: false });
+      return false;
+    }
+  }
   async function send() {
     if (disabled || readDraft(scope).busy || !draft.trim()) return;
     // T021: a rich message drops hidden controls and is checked like the server.
@@ -175,12 +203,20 @@ export default function NativeComposer({
     });
     // A retry uses its original selection even if directory input changed.
     const frozen = pending ?? input;
+    // Offline, or behind earlier queued messages of this room: wait in line.
+    if (!pending && queueable() && (offlineStore.offline || offlineStore.has(scope.conversationId))) {
+      await enqueue(frozen as Input);
+      return;
+    }
     writeDraft(scope, {
       pendingPayload: frozen,
       replyToId: frozen.replyToId,
       busy: true,
       error: "",
     });
+    // The frozen payload is on the device before the request leaves it, so a
+    // crash can only resend the same client ID.
+    if (queueable()) await offlineStore.persistNow();
     try {
       await onSend(frozen as Input);
       if (readDraft(scope).pendingPayload !== frozen) return;
@@ -195,6 +231,10 @@ export default function NativeComposer({
       });
       if (alive.current) onClearReply?.();
     } catch (e) {
+      if (readDraft(scope).pendingPayload !== frozen) return;
+      // No answer (connection lost): the same payload waits in the queue and
+      // is sent under its client ID when the connection returns.
+      if (queueable() && classifySendError(e) === "transient" && (await enqueue(frozen as Input, 1))) return;
       if (readDraft(scope).pendingPayload === frozen)
         writeDraft(scope, { error: (e as Error).message, busy: false });
     }
@@ -249,6 +289,7 @@ export default function NativeComposer({
           )}
         </ScrollView>
       )}
+      {durable && <QueuedMessages conversationId={scope.conversationId} threadRootId={scope.threadRootId ?? ""} />}
       {!!error && (
         <Text
           accessibilityRole="alert"
@@ -273,9 +314,9 @@ export default function NativeComposer({
         {onMedia && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Attach media"
-            disabled={disabled || busy || !!pending}
-            accessibilityState={{ disabled: disabled || busy || !!pending }}
+            accessibilityLabel={offline && durable ? "Attach media (needs a connection)" : "Attach media"}
+            disabled={disabled || busy || !!pending || (offline && durable)}
+            accessibilityState={{ disabled: disabled || busy || !!pending || (offline && durable) }}
             style={({ pressed }) => [ui.action, connectStyle.attachButton, pressed && ui.pressed]}
             onPress={() => {
               Keyboard.dismiss();
@@ -285,7 +326,10 @@ export default function NativeComposer({
             <Image
               accessible={false}
               source={paperclip}
-              style={[connectStyle.attachIcon, (disabled || busy || pending) && connectStyle.attachIconDisabled]}
+              style={[
+                connectStyle.attachIcon,
+                (disabled || busy || pending || (offline && durable)) && connectStyle.attachIconDisabled,
+              ]}
             />
           </Pressable>
         )}

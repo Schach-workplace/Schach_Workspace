@@ -4,6 +4,7 @@ import {
   type BusinessActorBasis,
 } from '../../shared/business/attempts';
 import { resetConnectScope } from './communication/scope';
+import { useOfflineQueue } from './communication/offlineQueue';
 import {
   createContext,
   useCallback,
@@ -160,7 +161,11 @@ function Store({ children }: { children: ReactNode }) {
   const nextConnectOwner = (session?.user.id ?? '') + ':' + companyId;
   useLayoutEffect(() => {
     const previous = connectOwner.current;
-    if (previous && previous !== nextConnectOwner) {
+    // T024: an owner without a user (the first render before the session is
+    // known, or after a logout that already reset) held no private data, so
+    // the session arriving is not a switch. Without this every page load would
+    // wipe the drafts and queued sends it is about to restore.
+    if (previous && !previous.startsWith(':') && previous !== nextConnectOwner) {
       // T018.02: a new user or company starts from empty scoped stores and
       // closed sockets; the previous company's cached reads are dropped too.
       const split = previous.indexOf(':');
@@ -199,6 +204,13 @@ function Store({ children }: { children: ReactNode }) {
     workspace.isFetchedAfterMount &&
     !!workspace.data &&
     !(workspace.error instanceof ApiError && [401, 403].includes(workspace.error.status));
+  // T024: durable drafts and the offline queue of this company and user.
+  useOfflineQueue(
+    companyId,
+    session?.user.id ?? '',
+    MODE === 'api' && authorized,
+    workspace.data?.me.role === 'viewer',
+  );
   const reauthorizing =
     authLoading || !authorized || client.getQueryState(bootstrapKey)?.isInvalidated === true;
   const connectAuthorization = useRef<{

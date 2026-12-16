@@ -95,6 +95,7 @@ import {
 import ConversationExport from "./ConversationExport";
 import { ConversationActivity } from "./presence";
 import { copy as copyStyle } from "./copy";
+import { offlineStore } from "../../shared/communication/offline";
 export default function NativeConversation() {
   return <VoiceWaveforms><ConversationContent /></VoiceWaveforms>;
 }
@@ -546,6 +547,14 @@ function ConversationContent() {
   }
   const reload = useEffectEvent(() => void history().catch(clear));
   const clearEvent = useEffectEvent(clear);
+  // T024: a queued send the server just stored appears in the open room.
+  useEffect(
+    () =>
+      offlineStore.onDelivered((item) => {
+        if (item.companyId === w.company && item.conversationId === w.selected) reload();
+      }),
+    [w.company, w.selected],
+  );
   useEffect(() => {
     if (!w.foreground || !w.selected) return;
     let disposed = false;
@@ -1220,6 +1229,7 @@ function ConversationContent() {
               </Text>
             ) : (
               <NativeComposer
+                durable
                 format={messageFormat}
                 scope={draftScope}
                 disabled={disabled}
@@ -1517,6 +1527,7 @@ function ConversationContent() {
             }}
           />
           <NativeComposer
+            durable
             format={messageFormat}
             scope={{ ...draftScope, threadRootId: thread.root.id }}
             disabled={disabled}

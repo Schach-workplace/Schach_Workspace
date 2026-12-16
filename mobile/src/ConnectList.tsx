@@ -35,6 +35,7 @@ import {
   includeInUnreadFilter,
   loadAttention,
 } from "../../shared/communication/pagination";
+import { OfflineNotices } from "./QueuedMessages";
 
 const conversationFilters = [
   { value: "all", label: "All" },
@@ -313,6 +314,7 @@ function List() {
                 <Action primary title="New conversation" onPress={() => setCreating(true)} />
               )}
             />
+            <OfflineNotices />
             <Box style={connectStyle.field}>
               <Text style={connectStyle.sectionTitle}>Filter conversations</Text>
               <TextInput
