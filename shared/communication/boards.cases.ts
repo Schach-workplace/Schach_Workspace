@@ -320,8 +320,10 @@ export function registerBoardCases(it: any, expect: any, b: Boards, f: Files) {
     for (let i = 1; i < keys.length; i++) expect(keys[i - 1] < keys[i]).toBe(true);
     for (const k of keys) expect(k).toMatch(/^[0-9a-z]{1,64}$/);
     expect(() => b.orderBetween("b", "a")).toThrow();
-    // Equal keys (concurrent inserts) still give a key after them.
-    expect(b.orderBetween("m", "m") > "m").toBe(true);
+    // Equal keys have no key between them, and no key is ever cut short.
+    expect(() => b.orderBetween("m", "m")).toThrow(/equal/);
+    expect(() => b.orderBetween("i".repeat(64))).not.toThrow();
+    expect(() => b.orderBetween("a" + "0".repeat(63), "a" + "0".repeat(62) + "1")).toThrow(/64/);
     // Concurrent inserts at the same key tie-break by ID.
     const els = b.sortElements([
       { id: "z", data: { order: "m" } },
@@ -329,6 +331,180 @@ export function registerBoardCases(it: any, expect: any, b: Boards, f: Files) {
       { id: "q", data: { order: "c" } },
     ]);
     expect(els.map((e) => e.id)).toEqual(["q", "a", "z"]);
+  });
+
+  it("inserts between equal neighbour keys by respacing them", () => {
+    const els = [
+      { id: "a", data: { order: "c" } },
+      { id: "x", data: { order: "m" } },
+      { id: "z", data: { order: "m" } },
+      { id: "q", data: { order: "t" } },
+    ];
+    const { order, moves } = b.orderAt(els, 2);
+    const next = els.map((e) => ({ id: e.id, data: { order: moves.find((m) => m.id === e.id)?.order ?? e.data.order } }));
+    next.push({ id: "new", data: { order } });
+    expect(b.sortElements(next).map((e) => e.id)).toEqual(["a", "x", "new", "z", "q"]);
+    const keys = b.sortElements(next).map((e) => e.data.order);
+    expect(new Set(keys).size).toBe(keys.length);
+    // Without a tie, nothing moves.
+    expect(b.orderAt(els, 1).moves).toEqual([]);
+    expect(b.orderAt([], 0)).toEqual({ order: expect.any(String), moves: [] });
+  });
+
+  it("keeps order keys short and distinct over 300 inserts at one spot", () => {
+    for (const spot of ["after-first", "front", "end"]) {
+      let els: Array<{ id: string; data: { order?: string } }> = [
+        { id: "first", data: { order: b.orderBetween() } },
+        { id: "last", data: { order: b.orderBetween(b.orderBetween()) } },
+      ];
+      const expected = ["first", "last"];
+      let moved = 0;
+      for (let i = 0; i < 300; i++) {
+        const index = spot === "front" ? 0 : spot === "end" ? els.length : 1;
+        const { order, moves } = b.orderAt(els, index);
+        moved += moves.length;
+        els = els.map((e) => ({ id: e.id, data: { order: moves.find((m) => m.id === e.id)?.order ?? e.data.order } }));
+        els.push({ id: `n${i}`, data: { order } });
+        expected.splice(index, 0, `n${i}`);
+        els = b.sortElements(els);
+      }
+      const keys = els.map((e) => e.data.order!);
+      expect([spot, els.map((e) => e.id)]).toEqual([spot, expected]);
+      for (const k of keys) expect(k).toMatch(/^[0-9a-z]{1,64}$/);
+      expect(Math.max(...keys.map((k) => k.length))).toBeLessThanOrEqual(b.ORDER_REKEY_LENGTH);
+      expect(new Set(keys).size).toBe(keys.length);
+      for (let i = 1; i < keys.length; i++) expect(keys[i - 1] < keys[i]).toBe(true);
+      // Respacing is local and amortized, not a rewrite per insert.
+      expect([spot, moved < 300 * 20]).toEqual([spot, true]);
+    }
+  });
+
+  it("inserts through the replica, which sends the neighbour moves", async () => {
+    const server = fakeBoardServer("notes");
+    const alice = new b.BoardReplica("room-a", "brd_1");
+    await alice.open(server.transport("alice"));
+    for (let i = 0; i < 300; i++) alice.insert(`b${i}`, "block", { style: "p", text: String(i) }, i === 0 ? 0 : 1);
+    await alice.flush(server.transport("alice"));
+    await alice.poll(server.transport("alice"));
+    const texts = alice.view().map((e) => e.data.text);
+    expect(texts[0]).toBe("0");
+    expect(texts[1]).toBe("299");
+    expect(texts[299]).toBe("1");
+    expect(viewOf(alice)).toEqual(server.state());
+    for (const e of server.state()) expect((e.data as any).order.length).toBeLessThanOrEqual(64);
+  });
+
+  it("never commits an untouched draft over someone else's edit", async () => {
+    const server = fakeBoardServer();
+    const alice = new b.BoardReplica("room-a", "brd_1");
+    const bob = new b.BoardReplica("room-a", "brd_1");
+    await alice.open(server.transport("alice"));
+    alice.set("s1", { text: "first" }, "sticky");
+    await alice.flush(server.transport("alice"));
+    await bob.open(server.transport("bob"));
+    // Alice focuses the text field of s1 (version 1, "first").
+    const el = () => alice.element("s1")!;
+    const field = new b.DraftField(el().data.text ?? "", el().version);
+    field.begin();
+    // Bob edits it meanwhile; Alice's poll brings it in while she is focused.
+    bob.set("s1", { text: "bob's text" });
+    await bob.flush(server.transport("bob"));
+    await alice.poll(server.transport("alice"));
+    expect(field.sync(el().data.text ?? "", el().version)).toBe("first");
+    // She leaves the field without typing: nothing is sent, Bob's text stays.
+    const posts = server.calls.filter((c) => c.startsWith("alice POST")).length;
+    expect(field.end()).toBe(null);
+    expect(alice.hasUnsaved).toBe(false);
+    await alice.flush(server.transport("alice"));
+    expect(server.calls.filter((c) => c.startsWith("alice POST")).length).toBe(posts);
+    expect(field.sync(el().data.text ?? "", el().version)).toBe("bob's text");
+    expect(server.state()[0].data).toEqual({ text: "bob's text" });
+  });
+
+  it("refuses a typed draft based on a stale version and reports the conflict", async () => {
+    const server = fakeBoardServer();
+    const alice = new b.BoardReplica("room-a", "brd_1");
+    const bob = new b.BoardReplica("room-a", "brd_1");
+    await alice.open(server.transport("alice"));
+    alice.set("s1", { text: "first", x: 1 }, "sticky");
+    await alice.flush(server.transport("alice"));
+    await bob.open(server.transport("bob"));
+    const show = (d: { text?: string }) => d.text ?? "";
+    const el = () => alice.element("s1")!;
+    const field = new b.DraftField(show(el().data), el().version);
+    field.begin();
+    bob.set("s1", { text: "bob's text" });
+    await bob.flush(server.transport("bob"));
+    // Alice types (her poll has not run yet) and leaves the field.
+    field.edit("alice's text");
+    const commit = field.end()!;
+    expect(commit.focus).toEqual({ value: "first", version: 1 });
+    alice.commitDraft("s1", { text: commit.value }, b.draftGuard(commit, show));
+    const sent: any[] = [];
+    const spy: BoardTransport = async (method, path, body) => {
+      const r = await server.transport("alice")(method, path, body);
+      if (method === "POST") sent.push({ body, status: r.status });
+      return r;
+    };
+    await alice.flush(spy);
+    // The commit carried the version from focus time and met the conflict.
+    expect(sent[0].body.ops[0]).toEqual({ op: "set", id: "s1", baseVersion: 1, data: { text: "alice's text" } });
+    expect(sent[0].status).toBe(409);
+    expect(server.state()[0].data).toEqual({ text: "bob's text", x: 1 });
+    expect(alice.element("s1")!.data.text).toBe("bob's text");
+    expect(alice.conflict).toEqual({ id: "s1", patch: { text: "alice's text" }, deleted: false });
+    expect(alice.error).toBe(b.DRAFT_CONFLICT_TEXT);
+    expect(alice.hasUnsaved).toBe(false);
+    // "Use mine" is an explicit overwrite.
+    alice.keepMine();
+    await alice.flush(server.transport("alice"));
+    expect(server.state()[0].data).toEqual({ text: "alice's text", x: 1 });
+    expect(alice.conflict).toBe(null);
+  });
+
+  it("applies a draft when someone else changed only other fields", async () => {
+    const server = fakeBoardServer();
+    const alice = new b.BoardReplica("room-a", "brd_1");
+    const bob = new b.BoardReplica("room-a", "brd_1");
+    await alice.open(server.transport("alice"));
+    alice.set("s1", { text: "first", x: 1 }, "sticky");
+    await alice.flush(server.transport("alice"));
+    await bob.open(server.transport("bob"));
+    const show = (d: { text?: string }) => d.text ?? "";
+    const field = new b.DraftField("first", 1);
+    field.begin();
+    bob.set("s1", { x: 50 });
+    await bob.flush(server.transport("bob"));
+    await alice.poll(server.transport("alice"));
+    field.edit("first, more");
+    // Typing goes on after a debounced commit: the later commit is not a
+    // conflict with Alice's own earlier one.
+    const c1 = field.take()!;
+    alice.commitDraft("s1", { text: c1.value }, b.draftGuard(c1, show));
+    await alice.flush(server.transport("alice"));
+    field.edit("first, more, most");
+    const c2 = field.end()!;
+    alice.commitDraft("s1", { text: c2.value }, b.draftGuard(c2, show));
+    await alice.flush(server.transport("alice"));
+    expect(alice.conflict).toBe(null);
+    expect(server.state()[0].data).toEqual({ text: "first, more, most", x: 50 });
+  });
+
+  it("splits a refused batch, saves the rest and names the refused op", async () => {
+    const server = fakeBoardServer();
+    const alice = new b.BoardReplica("room-a", "brd_1");
+    await alice.open(server.transport("alice"));
+    const strict: BoardTransport = async (method, path, body: any) => {
+      if (method === "POST" && body.ops.some((op: any) => op.data?.text === "bad"))
+        return { status: 422, body: { error: { code: "validation", message: "The text of a sticky is not valid." } } };
+      return server.transport("alice")(method, path, body);
+    };
+    for (let i = 0; i < 6; i++) alice.set(`s${i}`, { text: i === 3 ? "bad" : `ok${i}` }, "sticky");
+    await alice.flush(strict);
+    expect(server.state().map((e) => e.id)).toEqual(["s0", "s1", "s2", "s4", "s5"]);
+    expect(alice.refused).toEqual([{ id: "s3", message: "Sticky note was not saved: The text of a sticky is not valid." }]);
+    expect(alice.error).toMatch(/Sticky note was not saved/);
+    expect(alice.hasUnsaved).toBe(false);
   });
 
   it("builds and parses independently scoped knowledge links", () => {

@@ -63,7 +63,10 @@ export interface Board {
 export interface BoardPermissions {
   /** False: the board is shown read-only (viewer, archived room, announcement reader). */
   edit: boolean;
+  /** False in an archived room (no new exports). */
   export: boolean;
+  /** A room manager: deletes any board or export (absent from older servers). */
+  manage?: boolean;
 }
 
 export interface BoardSnapshot {
@@ -111,7 +114,9 @@ export const BOARD_LIMITS = {
   elements: 2000,
   titleRunes: 120,
   boardsPerRoom: 50,
-  exportsPerBoard: 20,
+  exportsPerBoard: 50,
+  exportsPerUser: 5,
+  orderKey: 64,
 } as const;
 
 export const BOARD_COLORS = ["yellow", "orange", "red", "pink", "purple", "blue", "green", "gray"] as const;
@@ -158,8 +163,20 @@ export const boardChangesPath = (conversationId: string, boardId: string, since:
   `${boardPath(conversationId, boardId)}/changes?since=${since}`;
 export const boardOpsPath = (conversationId: string, boardId: string) => `${boardPath(conversationId, boardId)}/ops`;
 export const boardExportsPath = (conversationId: string, boardId: string) => `${boardPath(conversationId, boardId)}/exports`;
+export const boardExportPath = (conversationId: string, boardId: string, exportId: string) =>
+  `${boardExportsPath(conversationId, boardId)}/${enc(exportId)}`;
 export const boardExportDownloadPath = (conversationId: string, boardId: string, exportId: string) =>
-  `${boardExportsPath(conversationId, boardId)}/${enc(exportId)}/download`;
+  `${boardExportPath(conversationId, boardId, exportId)}/download`;
+
+/** Who may delete a board: its creator while they can edit, or a room manager. */
+export function canDeleteBoard(board: Pick<Board, "createdBy">, permissions: BoardPermissions, userId: string): boolean {
+  return !!permissions.manage || (permissions.edit && board.createdBy === userId);
+}
+
+/** Who may delete an export: its creator, or a room manager. */
+export function canDeleteExport(x: Pick<BoardExport, "createdBy">, permissions: BoardPermissions, userId: string): boolean {
+  return !!permissions.manage || x.createdBy === userId;
+}
 
 // --- Validation (the server checks again) ---------------------------------------
 
@@ -235,17 +252,122 @@ function midpoint(a: string, b: string | null): string {
 
 /**
  * An order key strictly between a and b (either may be absent). Keys sort
- * as plain strings on every client and on the server; equal keys of
- * concurrent inserts tie-break by element ID.
+ * as plain strings on every client and on the server. Equal keys have no key
+ * between them, and a key longer than the server's 64 characters is never
+ * cut short (that would make ties): both throw, and orderAt places an
+ * element by respacing its neighbours instead.
  */
 export function orderBetween(a?: string, b?: string): string {
   const lo = a ?? "";
-  // Concurrent inserts can leave equal keys (ties break by ID): a key after
-  // the earlier one is then the closest valid choice.
-  const hi = b === undefined || b === a ? null : b;
-  if (hi !== null && lo > hi) throw new Error("orderBetween: a must sort before b");
-  const key = midpoint(lo, hi);
-  return key.length <= 64 ? key : key.slice(0, 64);
+  const hi = b === undefined ? null : b;
+  if (hi !== null && lo >= hi) throw new Error(lo === hi ? "orderBetween: equal keys have no key between them" : "orderBetween: a must sort before b");
+  const key = hi === null ? orderAfter(lo) : midpoint(lo, hi);
+  if (key.length > BOARD_LIMITS.orderKey) throw new Error("orderBetween: the key would exceed 64 characters");
+  return key;
+}
+
+/** The shortest key after lo: appends grow by one character per 35. */
+function orderAfter(lo: string): string {
+  for (let i = 0; i < lo.length; i++) {
+    const d = DIGITS.indexOf(lo[i]);
+    if (d < DIGITS.length - 1) return lo.slice(0, i) + DIGITS[d + 1];
+  }
+  return lo + "1";
+}
+
+/** Keys longer than this are respaced before they get near the 64 cap. */
+export const ORDER_REKEY_LENGTH = 24;
+/** Respaced keys are at most this long (the window grows until they fit). */
+const ORDER_SPACED_LENGTH = 8;
+
+// Respacing works on keys of up to 10 base-36 digits: 36^10 < 2^53, so
+// plain numbers stay exact (no BigInt, which older mobile engines lack).
+const MAX_SPACED_DIGITS = 10;
+function keyValue(key: string, digits: number): number {
+  let v = 0;
+  for (let i = 0; i < digits; i++) v = v * 36 + (i < key.length ? DIGITS.indexOf(key[i]) : 0);
+  return v;
+}
+function keyText(value: number, digits: number): string {
+  let out = "";
+  for (let i = 0; i < digits; i++) {
+    out = DIGITS[value % 36] + out;
+    value = Math.floor(value / 36);
+  }
+  return out.replace(/0+$/, "");
+}
+
+/** n evenly spaced keys strictly between lo and hi (null: the end), or null when they need more than maxDigits. */
+function spacedKeys(lo: string, hi: string | null, n: number, maxDigits: number): string[] | null {
+  for (let digits = 1; digits <= Math.min(maxDigits, MAX_SPACED_DIGITS); digits++) {
+    const low = keyValue(lo, digits);
+    // A lo longer than digits rounds down; the keys must stay above it.
+    const floor = lo.length > digits ? low + 1 : low;
+    const high = hi === null ? 36 ** digits : keyValue(hi, digits);
+    const step = Math.floor((high - floor) / (n + 1));
+    if (step < 1) continue;
+    const keys: string[] = [];
+    for (let i = 1; i <= n; i++) keys.push(keyText(floor + step * i, digits));
+    // Valid only when strictly increasing and inside (lo, hi) as strings.
+    let prev = lo;
+    let valid = true;
+    for (const k of keys) {
+      if (!k || k <= prev) valid = false;
+      prev = k;
+    }
+    if (valid && (hi === null || prev < hi)) return keys;
+  }
+  return null;
+}
+
+export interface OrderPlacement {
+  /** The new element's key. */
+  order: string;
+  /** Neighbours that get new keys first (ties or keys grown too long). */
+  moves: Array<{ id: string; order: string }>;
+}
+
+/**
+ * The key for a new element at position index of the sorted elements. When
+ * the neighbours tie (concurrent inserts) or the key would grow past
+ * ORDER_REKEY_LENGTH, a window of neighbours around the position is respaced
+ * between the keys just outside it (the window grows until short keys fit;
+ * at most the whole list), and those neighbours move.
+ */
+export function orderAt(sorted: ReadonlyArray<{ id: string; data: BoardElementData }>, index: number): OrderPlacement {
+  const n = sorted.length;
+  const at = Math.max(0, Math.min(n, index));
+  const key = (i: number) => sorted[i]?.data.order ?? "";
+  const lo = at > 0 ? key(at - 1) : undefined;
+  const hi = at < n ? key(at) : undefined;
+  try {
+    const order = orderBetween(lo || undefined, hi);
+    if (order.length <= ORDER_REKEY_LENGTH) return { order, moves: [] };
+  } catch {
+    // ties, or the key would be too long: respace below
+  }
+  for (let radius = 1; ; radius *= 2) {
+    const from = Math.max(0, at - radius);
+    const to = Math.min(n, at + radius);
+    const below = from > 0 ? key(from - 1) : "";
+    const above = to < n ? key(to) : null;
+    const whole = from === 0 && to === n;
+    const keys = above === null || below < above ? spacedKeys(below, above, to - from + 1, whole ? MAX_SPACED_DIGITS : ORDER_SPACED_LENGTH) : null;
+    if (keys) {
+      const moves: OrderPlacement["moves"] = [];
+      let order = "";
+      let k = 0;
+      for (let i = from; i <= to; i++) {
+        if (i === at) order = keys[k++];
+        if (i < to) {
+          const next = keys[k++];
+          if (sorted[i].data.order !== next) moves.push({ id: sorted[i].id, order: next });
+        }
+      }
+      return { order, moves };
+    }
+    if (whole) throw new Error("orderAt: no room for another key");
+  }
 }
 
 export function sortElements<T extends { id: string; data: BoardElementData }>(elements: T[]): T[] {
@@ -260,7 +382,7 @@ export function sortElements<T extends { id: string; data: BoardElementData }>(e
 // --- Replica ----------------------------------------------------------------------
 
 /** One HTTP exchange. A network failure resolves with status 0 (never throws). */
-export type BoardTransport = (method: "GET" | "POST", path: string, body?: unknown) => Promise<{ status: number; body: any }>;
+export type BoardTransport = (method: "GET" | "POST" | "DELETE", path: string, body?: unknown) => Promise<{ status: number; body: any }>;
 
 export class ReadOnlyBoardError extends Error {
   constructor() {
@@ -291,6 +413,61 @@ function applyPatch(data: BoardElementData, patch: BoardPatch): BoardElementData
   return next as BoardElementData;
 }
 
+/**
+ * The expectation of a field edited from a draft (see DraftField): the
+ * element's version and the field as shown when editing began. If someone
+ * else changed the field meanwhile, the edit is not applied over theirs.
+ */
+export interface DraftGuard {
+  version: number;
+  shown: string;
+  /** The field as the editor shows it (the same formatting as `shown`). */
+  show: (data: BoardElementData) => string;
+}
+
+interface GuardEntry {
+  keys: string[];
+  shown: string;
+  show: (data: BoardElementData) => string;
+}
+
+/** A local op; guards never go on the wire. */
+type LocalOp = BoardOp & { guards?: GuardEntry[] };
+
+function wire(op: LocalOp): BoardOp {
+  const { guards: _guards, ...rest } = op;
+  return rest as BoardOp;
+}
+
+function omitKeys(patch: BoardPatch, keys: readonly string[]): BoardPatch {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) if (!keys.includes(k)) out[k] = v;
+  return out as BoardPatch;
+}
+
+function pickKeys(patch: BoardPatch, keys: readonly string[]): BoardPatch {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) if (keys.includes(k)) out[k] = v;
+  return out as BoardPatch;
+}
+
+/** A draft edit that was not applied because someone else changed the same field. */
+export interface BoardDraftConflict {
+  id: string;
+  /** The edit that was not applied ("Use mine" applies it over theirs). */
+  patch: BoardPatch;
+  /** The item was deleted meanwhile. */
+  deleted: boolean;
+}
+
+/** A batch refusal the server gave for one op (the rest of the batch was sent). */
+export interface BoardRefusedOp {
+  id: string;
+  message: string;
+}
+
+const SPLITTABLE = new Set([400, 413, 422]);
+
 export class BoardReplica {
   board: Board | null = null;
   /** Last revision whose changes are all applied. */
@@ -299,9 +476,15 @@ export class BoardReplica {
   /** The last refusal shown to the user ("" when none). */
   error = "";
   state: BoardSyncState = "idle";
+  /** The last draft edit that met someone else's change, until resolved. */
+  conflict: BoardDraftConflict | null = null;
+  /** Ops the server refused one by one (their other edits were saved). */
+  refused: BoardRefusedOp[] = [];
   private confirmed = new Map<string, BoardElement>();
-  private inflight: { key: string; ops: BoardOp[] } | null = null;
-  private pending: BoardOp[] = [];
+  private inflight: { key: string; ops: LocalOp[] } | null = null;
+  /** Batches split from a refused one (or rebased), sent before `pending`. */
+  private queued: LocalOp[][] = [];
+  private pending: LocalOp[] = [];
   private listeners = new Set<() => void>();
   private flushing: Promise<void> | null = null;
 
@@ -324,7 +507,11 @@ export class BoardReplica {
     return this.board !== null;
   }
   get hasUnsaved() {
-    return this.pending.length > 0 || this.inflight !== null;
+    return this.pending.length > 0 || this.inflight !== null || this.queued.length > 0;
+  }
+
+  private local(): LocalOp[] {
+    return [...(this.inflight?.ops ?? []), ...this.queued.flat(), ...this.pending];
   }
 
   load(snapshot: BoardSnapshot) {
@@ -354,6 +541,7 @@ export class BoardReplica {
 
   private dropLocal() {
     this.pending = [];
+    this.queued = [];
     this.inflight = null;
   }
 
@@ -361,8 +549,7 @@ export class BoardReplica {
   view(): BoardElement[] {
     const out = new Map<string, BoardElement>();
     for (const [id, e] of this.confirmed) if (!e.deleted) out.set(id, e);
-    const ops = [...(this.inflight?.ops ?? []), ...this.pending];
-    for (const op of ops) {
+    for (const op of this.local()) {
       const current = out.get(op.id);
       if (op.op === "delete") {
         out.delete(op.id);
@@ -389,28 +576,86 @@ export class BoardReplica {
   }
 
   /** Creates or changes an element locally (null removes a property). */
-  set(id: string, patch: BoardPatch, kind?: BoardElementKind) {
+  set(id: string, patch: BoardPatch, kind?: BoardElementKind, options: { baseVersion?: number; guard?: GuardEntry } = {}) {
     if (!this.permissions.edit) throw new ReadOnlyBoardError();
     const existing = this.element(id);
     // A delete is final: a deleted ID is never reused (new elements get new IDs).
-    const deleted = this.confirmed.get(id)?.deleted || [...(this.inflight?.ops ?? []), ...this.pending].some((op) => op.id === id && op.op === "delete");
+    const deleted = this.confirmed.get(id)?.deleted || this.local().some((op) => op.id === id && op.op === "delete");
     if (!existing && deleted) throw new Error("This item was deleted.");
     const k = existing?.kind ?? kind;
     if (!k) throw new Error("A new element needs a kind.");
     const problem = boardPatchProblem(k, patch);
     if (problem) throw new Error(problem);
+    const baseVersion = options.baseVersion ?? this.base(id);
     const last = this.pending[this.pending.length - 1];
-    if (last && last.op === "set" && last.id === id) {
+    if (last && last.op === "set" && last.id === id && last.baseVersion === baseVersion) {
       last.data = { ...last.data, ...patch };
+      // The earliest expectation of a field stands: the server has not seen
+      // the later drafts yet.
+      if (options.guard && !last.guards?.some((g) => g.keys.join() === options.guard!.keys.join())) last.guards = [...(last.guards ?? []), options.guard];
     } else {
-      const op: BoardOp = { op: "set", id, baseVersion: this.base(id), data: { ...patch } };
+      const op: LocalOp = { op: "set", id, baseVersion, data: { ...patch } };
       // Until the server confirmed the element, every op names its kind, so
       // it still creates it if the earlier create was refused.
       if (!this.confirmed.has(id)) op.kind = k;
+      if (options.guard) op.guards = [options.guard];
       this.pending.push(op);
     }
     this.error = "";
     this.emit();
+  }
+
+  /**
+   * Commits a field edited from a draft. When the field still shows what it
+   * showed when editing began, the edit is based on the current version;
+   * when someone else changed it meanwhile, it is based on the version seen
+   * then, so the server refuses it (409) and the replica keeps their change
+   * and reports the conflict instead of overwriting it.
+   */
+  commitDraft(id: string, patch: BoardPatch, guard: DraftGuard) {
+    const current = this.element(id);
+    if (!current) {
+      if (this.permissions.edit) {
+        this.conflict = { id, patch, deleted: true };
+        this.error = DRAFT_DELETED_TEXT;
+        this.emit();
+      }
+      return;
+    }
+    const entry: GuardEntry = { keys: Object.keys(patch), shown: guard.shown, show: guard.show };
+    const unchanged = guard.show(current.data) === guard.shown;
+    this.set(id, patch, undefined, { guard: entry, baseVersion: unchanged ? undefined : guard.version });
+  }
+
+  /** Applies the conflicting draft edit over the other change (an explicit choice). */
+  keepMine() {
+    const c = this.conflict;
+    this.conflict = null;
+    this.error = "";
+    if (c && !c.deleted && this.element(c.id)) this.set(c.id, c.patch);
+    else this.emit();
+  }
+
+  /** Keeps the other change and forgets the conflicting draft edit. */
+  dismissConflict() {
+    this.conflict = null;
+    this.error = "";
+    this.refused = [];
+    this.emit();
+  }
+
+  /**
+   * Inserts a new element at position index of the view (the end by
+   * default), respacing neighbours whose keys tie or grew too long.
+   */
+  insert(id: string, kind: BoardElementKind, patch: BoardPatch, index = Number.POSITIVE_INFINITY): string {
+    if (!this.permissions.edit) throw new ReadOnlyBoardError();
+    const problem = boardPatchProblem(kind, patch);
+    if (problem) throw new Error(problem);
+    const { order, moves } = orderAt(this.view(), index);
+    for (const m of moves) this.set(m.id, { order: m.order });
+    this.set(id, { ...patch, order }, kind);
+    return order;
   }
 
   /** Deletes an element locally. */
@@ -418,6 +663,7 @@ export class BoardReplica {
     if (!this.permissions.edit) throw new ReadOnlyBoardError();
     const known = this.confirmed.has(id) || !!this.inflight?.ops.some((op) => op.id === id);
     this.pending = this.pending.filter((op) => op.id !== id);
+    this.queued = this.queued.map((batch) => batch.filter((op) => op.id !== id)).filter((batch) => batch.length > 0);
     if (known) this.pending.push({ op: "delete", id, baseVersion: this.base(id) });
     this.emit();
   }
@@ -458,22 +704,24 @@ export class BoardReplica {
 
   private async flushLoop(transport: BoardTransport) {
     let conflicts = 0;
-    while (this.inflight || this.pending.length) {
+    while (this.hasUnsaved) {
       if (!this.inflight) {
-        this.inflight = { key: newKey(), ops: this.pending.splice(0, BOARD_LIMITS.opsPerBatch) };
+        const next = this.queued.shift() ?? this.pending.splice(0, BOARD_LIMITS.opsPerBatch);
+        this.inflight = { key: newKey(), ops: next };
       }
       const batch = this.inflight;
       this.state = "saving";
       this.emit();
-      const r = await transport("POST", boardOpsPath(this.conversationId, this.boardId), { clientOpId: batch.key, ops: batch.ops });
+      const r = await transport("POST", boardOpsPath(this.conversationId, this.boardId), { clientOpId: batch.key, ops: batch.ops.map(wire) });
       if (this.inflight !== batch) return; // reset meanwhile
       if (r.status === 200) {
         const body = r.body as BoardSnapshot & { revision: number };
+        const waiting = [...this.queued.flat(), ...this.pending];
         for (const e of body.elements ?? []) {
           this.accept(e);
           // Ops queued while this batch was on the wire were based on the
           // version it replaced; they now follow the acknowledged one.
-          for (const op of this.pending) if (op.id === e.id && op.baseVersion === e.version - 1) op.baseVersion = e.version;
+          for (const op of waiting) if (op.id === e.id && op.baseVersion === e.version - 1) op.baseVersion = e.version;
         }
         if (body.board) this.board = body.board;
         // Only a contiguous answer moves the synced revision; otherwise
@@ -502,8 +750,28 @@ export class BoardReplica {
         this.emit();
         return;
       }
-      // A definitive refusal: the batch is dropped, the view falls back to
-      // the server's state.
+      if (SPLITTABLE.has(r.status) || r.body?.error?.code === "board_limit" || r.body?.error?.code === "board_payload_too_large") {
+        // A batch is atomic: one bad op refuses all of it. Split it until
+        // the refused ops are found; the others are saved, and only the
+        // refused ones are dropped (and named).
+        this.inflight = null;
+        if (batch.ops.length > 1) {
+          const half = Math.ceil(batch.ops.length / 2);
+          this.queued.unshift(batch.ops.slice(0, half), batch.ops.slice(half));
+          continue;
+        }
+        const op = batch.ops[0];
+        const kind = this.element(op.id)?.kind ?? (op.op === "set" ? op.kind : undefined);
+        const what = kind ? BOARD_ELEMENT_LABELS[kind] : "A change";
+        const reason = r.status === 413 || r.body?.error?.code === "board_payload_too_large" ? "it is too large" : r.body?.error?.message || "it was refused";
+        const message = `${what} was not saved: ${reason.replace(/\.$/, "")}.`;
+        this.refused = [...this.refused.slice(-19), { id: op.id, message }];
+        this.error = message;
+        this.emit();
+        continue;
+      }
+      // A definitive refusal of the whole board (gone, no access, no right
+      // to edit): local edits are dropped, the view falls back to the server.
       this.inflight = null;
       this.fail(r.status, r.body);
       if (r.status === 409) this.error = "Someone else changed the same items; reload to see the latest version.";
@@ -513,25 +781,52 @@ export class BoardReplica {
   }
 
   /** Takes the server's current elements and re-bases the refused batch on them. */
-  private rebase(ops: BoardOp[], conflicts: Array<{ id: string; element: BoardElement | null }>) {
+  private rebase(ops: LocalOp[], conflicts: Array<{ id: string; element: BoardElement | null }>) {
     const conflicted = new Set<string>();
     for (const c of conflicts) {
       conflicted.add(c.id);
       if (c.element) this.accept(c.element);
     }
-    const rebased: BoardOp[] = [];
+    const rebased: LocalOp[] = [];
     for (const op of ops) {
       if (!conflicted.has(op.id)) {
         rebased.push(op);
         continue;
       }
       const current = this.confirmed.get(op.id);
-      if (!current || current.deleted) continue; // a delete wins
+      if (!current || current.deleted) {
+        // A delete wins; a draft edit of it is reported.
+        if (op.op === "set" && op.guards?.length) this.noteConflict(op.id, op.data, true);
+        continue;
+      }
+      if (op.op === "set" && op.guards?.length) {
+        // A field someone else changed since the draft began keeps their
+        // value; the draft edit of it is reported, the rest is re-based.
+        const clashed = op.guards.filter((g) => g.show(current.data) !== g.shown);
+        if (clashed.length) {
+          const keys = clashed.flatMap((g) => g.keys);
+          this.noteConflict(op.id, pickKeys(op.data, keys), false);
+          const data = omitKeys(op.data, keys);
+          if (Object.keys(data).length) rebased.push({ ...op, data, guards: op.guards.filter((g) => !clashed.includes(g)), baseVersion: current.version });
+          continue;
+        }
+      }
       rebased.push({ ...op, baseVersion: current.version });
     }
+    // Later local ops of the conflicted elements follow the current version
+    // too, except draft edits, whose expectation is checked when they are sent.
+    for (const op of [...this.queued.flat(), ...this.pending]) {
+      const current = this.confirmed.get(op.id);
+      if (conflicted.has(op.id) && current && !(op.op === "set" && op.guards?.length)) op.baseVersion = current.version;
+    }
     this.inflight = null;
-    this.pending = [...rebased, ...this.pending];
+    if (rebased.length) this.queued.unshift(rebased);
     this.emit();
+  }
+
+  private noteConflict(id: string, patch: BoardPatch, deleted: boolean) {
+    this.conflict = { id, patch, deleted };
+    this.error = deleted ? DRAFT_DELETED_TEXT : DRAFT_CONFLICT_TEXT;
   }
 
   private fail(status: number, body: any) {
@@ -563,8 +858,88 @@ export class BoardReplica {
     this.board = null;
     this.revision = 0;
     this.permissions = { edit: false, export: false };
+    this.conflict = null;
+    this.refused = [];
     this.listeners.clear();
   }
+}
+
+export const DRAFT_CONFLICT_TEXT = "Someone else changed this while you were editing it. Their version is shown; your change was not saved.";
+export const DRAFT_DELETED_TEXT = "This item was deleted while you were editing it; your change was not saved.";
+
+/** What a draft commits: the new text and the expectation from when editing began. */
+export interface DraftCommit {
+  value: string;
+  focus: { value: string; version: number };
+}
+
+/**
+ * A text field edited locally and committed on blur or after a pause. It
+ * remembers the field and the element version when editing began (focus or
+ * first keystroke); a commit happens only when the draft differs from what
+ * was shown then, and carries that expectation (see BoardReplica.commitDraft),
+ * so focusing and leaving a field never writes its stale copy over someone
+ * else's change. While the reader edits here, others' changes do not replace
+ * the draft; afterwards the field shows the current value again.
+ */
+export class DraftField {
+  draft: string;
+  private value: string;
+  private version: number;
+  private focused = false;
+  private focus: { value: string; version: number } | null = null;
+
+  constructor(value: string, version: number) {
+    this.draft = value;
+    this.value = value;
+    this.version = version;
+  }
+
+  /** The element changed; returns the text to show. */
+  sync(value: string, version: number): string {
+    this.value = value;
+    this.version = version;
+    if (!this.focused && this.focus === null) this.draft = value;
+    return this.draft;
+  }
+
+  begin() {
+    this.focused = true;
+    if (!this.focus) this.focus = { value: this.value, version: this.version };
+  }
+
+  edit(next: string) {
+    if (!this.focus) this.focus = { value: this.value, version: this.version };
+    this.draft = next;
+  }
+
+  /** The commit due now (a pause in typing), or null. Editing goes on. */
+  take(): DraftCommit | null {
+    const f = this.focus;
+    if (!f || this.draft === f.value) return null;
+    const out: DraftCommit = { value: this.draft, focus: { ...f } };
+    f.value = this.draft;
+    return out;
+  }
+
+  /** Editing ends (blur, unmount): the last commit, or null. */
+  end(): DraftCommit | null {
+    const out = this.take();
+    this.focused = false;
+    this.focus = null;
+    if (!out) this.draft = this.value;
+    return out;
+  }
+
+  /** A pause in typing: commits while focused, ends an edit made without focus. */
+  pause(): DraftCommit | null {
+    return this.focused ? this.take() : this.end();
+  }
+}
+
+/** The DraftGuard of a commit, for a field shown by `show`. */
+export function draftGuard(commit: DraftCommit, show: (data: BoardElementData) => string): DraftGuard {
+  return { version: commit.focus.version, shown: commit.focus.value, show };
 }
 
 // --- Scoped registry ----------------------------------------------------------------
