@@ -7,11 +7,12 @@ const env = vi.hoisted(() => ({
   request: vi.fn(),
   push: vi.fn(),
   source: vi.fn(),
+  recordEpoch: 1,
 }));
 vi.mock("./client", () => ({ client: { request: env.request } }));
 vi.mock("expo-router", () => ({ router: { push: env.push } }));
 vi.mock("./Workspace", () => ({
-  useWorkspace: () => ({ company: "c", foreground: true, recordEpoch: 1 }),
+  useWorkspace: () => ({ company: "c", foreground: true, recordEpoch: env.recordEpoch }),
 }));
 vi.mock("./ConnectUI", () => ({
   ui: {},
@@ -28,7 +29,7 @@ afterEach(() => {
   env.source.mockReset();
   vi.useRealTimers();
 });
-it("withholds cards while current source reauthorization is pending or empty and routes precise authorized task/source", async () => {
+it("keeps cards while a poll is pending, withholds them on an access or room change or an empty answer, and routes precise authorized task/source", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   let title = "Current task";
@@ -79,11 +80,26 @@ it("withholds cards while current source reauthorization is pending or empty and
     expect(container.textContent).not.toContain("Current task");
     delay = true;
     await act(async () => vi.advanceTimersByTimeAsync(15000));
+    // Batch 2 (T049): no blank while the poll is pending.
+    expect(container.textContent).toContain("Updated linked task");
+    // A change of access withholds the cards until they are authorized again.
+    env.recordEpoch = 2;
+    await act(async () =>
+      root.render(<LinkedWork conversation="a" onSource={env.source} />),
+    );
+    expect(container.textContent).not.toContain("Updated linked task");
+    await act(async () => release({ sources }));
+    expect(container.textContent).toContain("Updated linked task");
+    // Another room never shows them.
+    await act(async () =>
+      root.render(<LinkedWork conversation="b" onSource={env.source} />),
+    );
     expect(container.textContent).not.toContain("Updated linked task");
     sources = [];
     await act(async () => release({ sources }));
     expect(container.textContent).not.toContain("Updated linked task");
   } finally {
+    env.recordEpoch = 1;
     await act(async () => root.unmount());
   }
 });

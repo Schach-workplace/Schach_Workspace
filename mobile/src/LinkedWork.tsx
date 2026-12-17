@@ -29,7 +29,11 @@ export default function LinkedWork({
   onSource: (id: string) => void;
 }) {
   const w = useWorkspace();
-  const [rows, setRows] = useState<{ task: WorkTask; sources: Source[] }[]>([]);
+  // Linked work is kept, like the tabs below, until the next answer arrives:
+  // a poll never blanks it. It is keyed by room and access epoch, so another
+  // room or a change of access withholds it until it is authorized again, and
+  // a failed read clears it.
+  const [rowState, setRowState] = useState<{ key: string; rows: { task: WorkTask; sources: Source[] }[] }>({ key: "", rows: [] });
   // T049: tabs pinning existing project/task IDs to the room. The server
   // re-checks room and record access at every read; an item the reader
   // cannot open now is one uniform "unavailable" tab.
@@ -43,10 +47,11 @@ export default function LinkedWork({
   const company = `/companies/${w.company}`;
   const roomKey = company + "|" + conversation;
   const tabs = tabState.key === roomKey ? tabState.tabs : [];
+  const rowKey = `${roomKey}|${w.recordEpoch}`;
+  const rows = rowState.key === rowKey ? rowState.rows : [];
   async function load() {
     if (!w.foreground) return;
     const current = ++revision.current;
-    setRows([]);
     // A 404 is the uniform "nothing here for you" (or an older server
     // without tabs): no tabs. Any other failure is shown as an error.
     let tabFailure = "";
@@ -74,12 +79,12 @@ export default function LinkedWork({
         }),
       );
       if (alive.current && current === revision.current) {
-        setRows(rows.filter((row) => row.sources.length > 0));
+        setRowState({ key: rowKey, rows: rows.filter((row) => row.sources.length > 0) });
         setError("");
       }
     } catch (e) {
       if (alive.current && current === revision.current) {
-        setRows([]);
+        setRowState({ key: rowKey, rows: [] });
         setError((e as Error).message);
       }
     }
