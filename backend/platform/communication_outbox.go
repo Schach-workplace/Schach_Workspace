@@ -98,8 +98,14 @@ func appendCommunicationEventTo(tx *gorm.DB, a *conversationScope, kind, mid str
 	if e := captureCommunicationAudience(tx, event); e != nil {
 		return e
 	}
-	if len(only) > 0 {
-		if e := tx.Where("event_id=? AND user_id NOT IN ?", event.ID, only).Delete(&CommunicationAudience{}).Error; e != nil {
+	people := []string{}
+	for _, id := range only {
+		if id != "" { // "" names nobody: without a name the room hears it
+			people = append(people, id)
+		}
+	}
+	if len(people) > 0 {
+		if e := tx.Where("event_id=? AND user_id NOT IN ?", event.ID, people).Delete(&CommunicationAudience{}).Error; e != nil {
 			return e
 		}
 	}

@@ -202,7 +202,11 @@ export default function Calls({
     try {
       if (!(await admitted())) return;
       // T029.02 before taking the reservation, as for every other join.
-      const check = await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
+      // T043: a stage is joined without capture, so a listener needs no
+      // microphone; the browser asks when a speaker turns theirs on.
+      const check = options.stage
+        ? { ok: true, blocking: '', audioOnly: true, warning: '' }
+        : await (prejoin ?? ((k: string) => webPrejoin(k, undefined, capabilities)))(options.kind);
       if (!check.ok) throw new Error(check.blocking);
       const deviceId = await registerWebDevice(userId);
       if (!alive.current) return;

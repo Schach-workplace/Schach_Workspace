@@ -32,7 +32,10 @@ vi.mock('@livekit/components-react', () => ({
 vi.mock('./CallMedia', () => ({ CallMediaMonitor: () => null, useCallRoomSetup: () => ({ options: {}, connectOptions: {}, rtc: {} }) }));
 vi.mock('../calls/devices/CallDeviceControls', () => ({ CallDeviceControls: () => null }));
 vi.mock('../calls/devices/CallShareControl', () => ({ CallShareControl: () => null }));
+vi.mock('../data/api', async (original) => ({ ...(await original<object>()), request: vi.fn().mockResolvedValue({ id: 'device' }) }));
 import CallRoom from './CallRoom';
+import Calls from './Calls';
+Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({}) } });
 
 const names: Record<string, string> = { a: 'Alice', b: 'Bob', c: 'Carol' };
 const stage = (me: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
@@ -77,6 +80,30 @@ beforeEach(() => {
   live.controls.length = 0;
 });
 afterEach(cleanup);
+
+describe('joining a stage from the channel', () => {
+  it('declares stage support and lets a listener without a microphone in', async () => {
+    const call = { id: 'call', kind: 'audio', version: 1, state: 'active', mode: 'voice_room', stage: true };
+    const room = { id: 'vr', conversationId: 'c1', name: 'Town hall', kind: 'audio', state: 'open', threadRootId: '', generation: 1, version: 1, createdBy: 'a', stage: true, audienceCap: 50 };
+    const command = vi.fn(async (path: string, _body?: unknown, method?: string) => {
+      if (path.endsWith('/webinar')) return { webinar: null };
+      if (path.endsWith('/stage')) return { stage: stage() };
+      if (path.endsWith('/token')) return { token: 't', url: 'ws://x', call, canEnd: false, publish: { sources: [] } };
+      if (path.endsWith('/huddle'))
+        return method === 'GET'
+          ? { voiceRoom: room, session: { call, roster: [], occupied: 3, joined: false }, canJoin: true, canManage: false }
+          : { call, created: false, voiceRoom: room };
+      return { calls: [] };
+    });
+    const prejoin = vi.fn(async () => ({ ok: false, blocking: 'Microphone access is off.', audioOnly: false, warning: '' }));
+    render(<Calls conversation="c1" command={command as never} prejoin={prejoin} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Join Town hall' }));
+    expect(await screen.findByRole('dialog', { name: 'Stage' })).toBeTruthy();
+    expect(prejoin).not.toHaveBeenCalled();
+    expect(command).toHaveBeenCalledWith('/conversations/c1/huddle', { kind: 'audio', startThread: false, stage: true });
+    expect(command).toHaveBeenCalledWith('/calls/call/token', { deviceId: 'device', lifecycleReports: true, stage: true });
+  });
+});
 
 describe('StagePanel in a call', () => {
   it('joins with nothing published and offers a listener no microphone', async () => {
