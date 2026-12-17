@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -57,38 +58,126 @@ var errAutomationLease = errors.New("workflow run lease lost")
 
 // --- admission: rate limits and the circuit breaker ----------------------------
 
+// automationAdmission is admitRun's answer. record is false when a refusal is
+// already on record for this workflow and window: a flood adds no more rows.
+type automationAdmission struct {
+	status string
+	class  string
+	record bool
+}
+
 // admitRun applies the per-workflow and per-tenant rate limits over the last
 // window. Exceeding the per-workflow limit opens the circuit: the workflow is
-// paused (audited, visible to managers) until a manager resumes it.
-func (s *Server) admitRun(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkflowVersion, now time.Time) (string, string, error) {
+// paused (audited, visible to managers) until a manager resumes it. Inbound
+// submissions suppressed for their depth count like any other submission.
+func (s *Server) admitRun(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkflowVersion, now time.Time) (automationAdmission, error) {
 	since := now.Add(-s.automation.window)
+	recent := func() *gorm.DB {
+		return tx.Model(&ConnectWorkflowRun{}).Where("company_id=? AND created_at>=?", wf.CompanyID, since)
+	}
+	const counts = "(status IN ? OR (status=? AND source=?))"
 	counted := []string{runQueued, runSucceeded, runFailed, runCanceled}
 	var n int64
-	if e := tx.Model(&ConnectWorkflowRun{}).Where("company_id=? AND workflow_id=? AND created_at>=? AND status IN ?", wf.CompanyID, wf.ID, since, counted).Count(&n).Error; e != nil {
-		return "", "", e
+	if e := recent().Where("workflow_id=?", wf.ID).Where(counts, counted, runSuppressed, "token").Count(&n).Error; e != nil {
+		return automationAdmission{}, e
 	}
 	if n >= int64(s.automation.perWorkflow) {
 		if e := tx.Model(&ConnectWorkflow{}).Where("id=? AND status=?", wf.ID, workflowActive).Updates(map[string]any{"status": workflowPaused, "paused_reason": "circuit_open", "updated_at": now}).Error; e != nil {
-			return "", "", e
+			return automationAdmission{}, e
 		}
 		wf.Status, wf.PausedReason = workflowPaused, "circuit_open"
-		if e := connectAudit(tx, wf.CompanyID, v.PublishedBy, "workflow:"+wf.ID, "workflow_circuit_opened", map[string]any{"status": workflowActive}, map[string]any{"status": workflowPaused, "pausedReason": "circuit_open", "limit": s.automation.perWorkflow, "windowSeconds": int(s.automation.window.Seconds())}); e != nil {
-			return "", "", e
+		if e := cancelWorkflowRuns(tx, *wf, now); e != nil {
+			return automationAdmission{}, e
 		}
-		return runRateLimited, "workflow_rate_limit", nil
+		if e := connectAudit(tx, wf.CompanyID, v.PublishedBy, "workflow:"+wf.ID, "workflow_circuit_opened", map[string]any{"status": workflowActive}, map[string]any{"status": workflowPaused, "pausedReason": "circuit_open", "limit": s.automation.perWorkflow, "windowSeconds": int(s.automation.window.Seconds())}); e != nil {
+			return automationAdmission{}, e
+		}
+		return automationAdmission{runRateLimited, "workflow_rate_limit", true}, nil
 	}
-	if e := tx.Model(&ConnectWorkflowRun{}).Where("company_id=? AND created_at>=? AND status IN ?", wf.CompanyID, since, counted).Count(&n).Error; e != nil {
-		return "", "", e
+	if e := recent().Where(counts, counted, runSuppressed, "token").Count(&n).Error; e != nil {
+		return automationAdmission{}, e
 	}
 	if n >= int64(s.automation.perTenant) {
-		return runRateLimited, "tenant_rate_limit", nil
+		e := recent().Where("workflow_id=? AND status=? AND error_class=?", wf.ID, runRateLimited, "tenant_rate_limit").Count(&n).Error
+		return automationAdmission{runRateLimited, "tenant_rate_limit", n == 0}, e
 	}
-	return runQueued, "", nil
+	return automationAdmission{runQueued, "", true}, nil
+}
+
+// --- one lock order -------------------------------------------------------------
+
+// Every automation write takes its row locks in one order: company, then
+// (through the communication boundary or the send path) memberships and
+// users, then the room, then the workflow, then runs. The foreign keys of
+// runs, versions, effects and audit rows lock their parents too, so parents
+// are locked up front, never after a child. KEY SHARE is the lock those
+// foreign keys take: it waits for the FOR UPDATE fences (task engine, flag
+// changes, room writes) and never for another automation.
+func lockAutomationCompany(tx *gorm.DB, cid string) error {
+	return lockCommunicationRow(tx, "KEY SHARE").Select("id").Where("id=?", cid).Find(&[]Company{}).Error
+}
+
+func lockAutomationRoom(tx *gorm.DB, cid, room string) error {
+	return lockCommunicationRow(tx, "KEY SHARE").Select("id").Where("company_id=? AND id=?", cid, room).Find(&[]Conversation{}).Error
+}
+
+// --- activation -----------------------------------------------------------------
+
+// activateCompanyWorkflows runs when the flag is switched on: every workflow
+// and cursor starts from its room's current event, so nothing that happened
+// while the flag was off ever fires.
+func activateCompanyWorkflows(tx *gorm.DB, cid string, now time.Time) error {
+	head := func(table string) string {
+		return "(SELECT c.next_event FROM conversations c WHERE c.company_id=" + table + ".company_id AND c.id=" + table + ".conversation_id)"
+	}
+	if e := tx.Exec("UPDATE connect_workflows SET active_from_event="+head("connect_workflows")+" WHERE company_id=?", cid).Error; e != nil {
+		return e
+	}
+	return tx.Exec("UPDATE connect_workflow_cursors SET updated_at=?, event_sequence="+head("connect_workflow_cursors")+" WHERE company_id=?", now, cid).Error
+}
+
+// cancelCompanyRuns ends every queued run when the flag is switched off.
+func cancelCompanyRuns(tx *gorm.DB, cid string, now time.Time) error {
+	return cancelRuns(tx, tx.Where("company_id=?", cid), "feature_disabled", now)
+}
+
+// cancelWorkflowRuns ends a workflow's queued runs when it is paused, so a
+// later resume never releases them.
+func cancelWorkflowRuns(tx *gorm.DB, wf ConnectWorkflow, now time.Time) error {
+	return cancelRuns(tx, tx.Where("company_id=? AND workflow_id=?", wf.CompanyID, wf.ID), "workflow_paused", now)
+}
+
+// cancelRuns cancels and audits the queued runs in scope. Taking the lease
+// away makes a step in progress roll back (recordStep); only an outgoing
+// request that has already left cannot be recalled.
+func cancelRuns(tx, scope *gorm.DB, class string, now time.Time) error {
+	var runs []ConnectWorkflowRun
+	if e := scope.Where("status=?", runQueued).Order("created_at, id").Find(&runs).Error; e != nil {
+		return e
+	}
+	for _, run := range runs {
+		res := tx.Model(&ConnectWorkflowRun{}).Where("id=? AND status=?", run.ID, runQueued).Updates(map[string]any{"status": runCanceled, "error_class": class, "finished_at": now, "lease_token": "", "lease_until": nil})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			continue // it finished first
+		}
+		var v ConnectWorkflowVersion
+		if e := tx.Where("company_id=? AND workflow_id=? AND version=?", run.CompanyID, run.WorkflowID, run.WorkflowVersion).First(&v).Error; e != nil {
+			return e
+		}
+		run.Status, run.ErrorClass = runCanceled, class
+		if e := auditRun(tx, run, v, v.ServiceAccountID); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // auditRun writes the one audit row of a run's terminal state.
 func auditRun(tx *gorm.DB, run ConnectWorkflowRun, v ConnectWorkflowVersion, serviceAccount string) error {
-	detail := map[string]any{"workflowId": run.WorkflowID, "version": run.WorkflowVersion, "conversationId": run.ConversationID, "trigger": run.TriggerType, "source": run.Source, "status": run.Status, "attempts": run.Attempts, "serviceAccountId": serviceAccount, "steps": run.Steps}
+	detail := map[string]any{"workflowId": run.WorkflowID, "version": run.WorkflowVersion, "conversationId": run.ConversationID, "trigger": run.TriggerType, "triggerKey": run.TriggerKey, "source": run.Source, "status": run.Status, "attempts": run.Attempts, "serviceAccountId": serviceAccount, "steps": run.Steps}
 	if run.TokenID != "" {
 		detail["tokenId"] = run.TokenID
 	}
@@ -107,17 +196,21 @@ type automationRoomKey struct {
 
 // RunWorkflowTriggers scans the event logs of rooms that have an active
 // event-triggered workflow in a company with the flag on, and creates runs.
+// Companies take turns (one room each, least recently scanned first), so a
+// company with many busy rooms never pushes the others out of the batch.
 func (s *Server) RunWorkflowTriggers(ctx context.Context, now time.Time, limit int) (int, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
 	now = now.UTC()
 	var rooms []automationRoomKey
-	e := s.db.WithContext(ctx).Model(&ConnectWorkflow{}).Distinct("company_id", "conversation_id").
-		Where("status = ? AND trigger_type IN ?", workflowActive, eventTriggerTypes).
-		Where("EXISTS (SELECT 1 FROM connect_tenant_features f WHERE f.company_id = connect_workflows.company_id AND f.feature = ? AND f.enabled = ?)", featureWorkflowAutomation, true).
-		Where("EXISTS (SELECT 1 FROM conversations c JOIN connect_workflow_cursors k ON k.company_id = c.company_id AND k.conversation_id = c.id WHERE c.company_id = connect_workflows.company_id AND c.id = connect_workflows.conversation_id AND c.next_event > k.event_sequence)").
-		Order("company_id, conversation_id").Limit(limit).Find(&rooms).Error
+	e := s.db.WithContext(ctx).Raw(`SELECT company_id, conversation_id FROM (
+		SELECT k.company_id, k.conversation_id, ROW_NUMBER() OVER (PARTITION BY k.company_id ORDER BY k.updated_at, k.conversation_id) AS turn
+		FROM connect_workflow_cursors k
+		JOIN conversations c ON c.company_id = k.company_id AND c.id = k.conversation_id AND c.next_event > k.event_sequence
+		JOIN connect_tenant_features f ON f.company_id = k.company_id AND f.feature = ? AND f.enabled = ?
+		WHERE EXISTS (SELECT 1 FROM connect_workflows w WHERE w.company_id = k.company_id AND w.conversation_id = k.conversation_id AND w.status = ? AND w.trigger_type IN ?)
+	) due ORDER BY turn, company_id LIMIT ?`, featureWorkflowAutomation, true, workflowActive, eventTriggerTypes, limit).Scan(&rooms).Error
 	if e != nil {
 		return 0, e
 	}
@@ -140,6 +233,15 @@ func (s *Server) scanRoomTriggers(ctx context.Context, room automationRoomKey, n
 	created := 0
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		created = 0
+		if e := lockAutomationCompany(tx, room.CompanyID); e != nil {
+			return e
+		}
+		if e := lockAutomationRoom(tx, room.CompanyID, room.ConversationID); e != nil {
+			return e
+		}
+		if on, e := tenantFeatureOn(tx, room.CompanyID, featureWorkflowAutomation); e != nil || !on {
+			return e // switched off since the batch was chosen
+		}
 		q := tx.Where("company_id=? AND conversation_id=?", room.CompanyID, room.ConversationID)
 		if tx.Dialector.Name() == "postgres" {
 			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
@@ -159,7 +261,7 @@ func (s *Server) scanRoomTriggers(ctx context.Context, room automationRoomKey, n
 			return nil
 		}
 		var flows []ConnectWorkflow
-		if e := tx.Where("company_id=? AND conversation_id=? AND status=? AND trigger_type IN ?", room.CompanyID, room.ConversationID, workflowActive, eventTriggerTypes).Order("created_at, id").Find(&flows).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND conversation_id=? AND status=? AND trigger_type IN ?", room.CompanyID, room.ConversationID, workflowActive, eventTriggerTypes).Order("created_at, id").Find(&flows).Error; e != nil {
 			return e
 		}
 		versions := map[string]ConnectWorkflowVersion{}
@@ -181,7 +283,7 @@ func (s *Server) scanRoomTriggers(ctx context.Context, room automationRoomKey, n
 					continue
 				}
 				v := versions[wf.ID]
-				occurrences, e := matchTrigger(tx, v, event)
+				occurrences, e := matchTrigger(tx, wf, v, event)
 				if e != nil {
 					return e
 				}
@@ -211,7 +313,7 @@ type triggerOccurrence struct {
 // matchTrigger turns one room event into the trigger occurrences it causes
 // for one workflow version. Only identifiers enter a run's context, never
 // message text.
-func matchTrigger(tx *gorm.DB, v ConnectWorkflowVersion, event CommunicationEvent) ([]triggerOccurrence, error) {
+func matchTrigger(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkflowVersion, event CommunicationEvent) ([]triggerOccurrence, error) {
 	switch v.TriggerType {
 	case triggerMessagePosted:
 		var m Message
@@ -227,11 +329,8 @@ func matchTrigger(tx *gorm.DB, v ConnectWorkflowVersion, event CommunicationEven
 		if kw := v.TriggerConfig.Keyword; kw != "" && !strings.Contains(strings.ToLower(m.Body), strings.ToLower(kw)) {
 			return nil, nil
 		}
-		var n int64
-		if e := tx.Model(&ConnectWorkflowEffect{}).Where("company_id=? AND kind=? AND target_id=?", event.CompanyID, "message", m.ID).Count(&n).Error; e != nil {
-			return nil, e
-		}
-		return []triggerOccurrence{{key: "message:" + m.ID, context: map[string]string{"messageId": m.ID}, loop: n > 0}}, nil
+		loop, e := automationAuthored(tx, event.CompanyID, m.ID)
+		return []triggerOccurrence{{key: "message:" + m.ID, context: map[string]string{"messageId": m.ID}, loop: loop}}, e
 	case triggerDecisionApproved:
 		var records []CommunicationRecord
 		if e := tx.Where("company_id=? AND conversation_id=? AND anchor_message_id=? AND kind=? AND state=?", event.CompanyID, event.ConversationID, event.MessageID, "decision", "confirmed").Order("id").Find(&records).Error; e != nil {
@@ -239,11 +338,19 @@ func matchTrigger(tx *gorm.DB, v ConnectWorkflowVersion, event CommunicationEven
 		}
 		out := []triggerOccurrence{}
 		for _, record := range records {
+			earlier, e := approvedBefore(tx, record, event, wf.ActiveFromEvent)
+			if e != nil {
+				return nil, e
+			}
+			if earlier {
+				continue
+			}
 			out = append(out, triggerOccurrence{key: "decision:" + record.ID, context: map[string]string{"recordId": record.ID, "messageId": record.AnchorMessageID}})
 		}
 		return out, nil
 	case triggerTaskLinked:
-		return []triggerOccurrence{{key: "event:" + event.ID, context: map[string]string{"messageId": event.MessageID, "eventId": event.ID}}}, nil
+		loop, e := automationAuthored(tx, event.CompanyID, event.MessageID)
+		return []triggerOccurrence{{key: "event:" + event.ID, context: map[string]string{"messageId": event.MessageID, "eventId": event.ID}, loop: loop}}, e
 	case triggerMeetingEnded:
 		context := map[string]string{"eventId": event.ID}
 		if event.CallID != "" {
@@ -252,6 +359,41 @@ func matchTrigger(tx *gorm.DB, v ConnectWorkflowVersion, event CommunicationEven
 		return []triggerOccurrence{{key: "event:" + event.ID, context: context}}, nil
 	}
 	return nil, nil
+}
+
+// automationAuthored reports whether a run wrote the message (loop prevention).
+func automationAuthored(tx *gorm.DB, cid, message string) (bool, error) {
+	var n int64
+	e := tx.Model(&ConnectWorkflowEffect{}).Where("company_id=? AND kind=? AND target_id=?", cid, "message", message).Count(&n).Error
+	return n > 0, e
+}
+
+// approvedBefore reports whether record was confirmed before the workflow
+// started listening. A record_response event names only the anchor message,
+// which can carry several records: the record's own event is the first one at
+// or after its response, and one at or before activation is too old.
+func approvedBefore(tx *gorm.DB, record CommunicationRecord, event CommunicationEvent, activeFrom int64) (bool, error) {
+	var recipient CommunicationRecipient
+	if e := tx.Where("record_id=? AND revision=? AND user_id=?", record.ID, record.Revision, record.ReviewerID).First(&recipient).Error; e != nil {
+		if errors.Is(e, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, e
+	}
+	responded, e := time.Parse(time.RFC3339Nano, recipient.RespondedAt)
+	if e != nil {
+		return false, nil
+	}
+	var old []CommunicationEvent
+	if e := tx.Where("company_id=? AND conversation_id=? AND kind=? AND message_id=? AND sequence<=?", event.CompanyID, event.ConversationID, eventRecordResponse, event.MessageID, activeFrom).Find(&old).Error; e != nil {
+		return false, e
+	}
+	for _, o := range old {
+		if at, e := time.Parse(time.RFC3339Nano, o.CreatedAt); e == nil && !at.Before(responded) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // createEventRun inserts one run (or nothing when the occurrence already
@@ -264,13 +406,17 @@ func (s *Server) createEventRun(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkf
 	}
 	run := ConnectWorkflowRun{ID: newID("wfr"), CompanyID: wf.CompanyID, WorkflowID: wf.ID, WorkflowVersion: v.Version, ConversationID: wf.ConversationID, TriggerType: wf.TriggerType, TriggerKey: o.key, Source: "event", TriggerContext: o.context, Status: runQueued, NextAttemptAt: now, Steps: []automationStep{}, CreatedAt: now}
 	if o.loop {
-		run.Status, run.ErrorClass, run.Depth = runSuppressed, "loop_prevented", 1
-	} else {
-		status, class, e := s.admitRun(tx, wf, v, now)
-		if e != nil {
+		// Suppressed occurrences are recorded up to the workflow's rate limit.
+		if e := tx.Model(&ConnectWorkflowRun{}).Where("company_id=? AND workflow_id=? AND status=? AND source=? AND created_at>=?", wf.CompanyID, wf.ID, runSuppressed, "event", now.Add(-s.automation.window)).Count(&n).Error; e != nil || n >= int64(s.automation.perWorkflow) {
 			return false, e
 		}
-		run.Status, run.ErrorClass = status, class
+		run.Status, run.ErrorClass, run.Depth = runSuppressed, "loop_prevented", 1
+	} else {
+		admitted, e := s.admitRun(tx, wf, v, now)
+		if e != nil || !admitted.record {
+			return false, e
+		}
+		run.Status, run.ErrorClass = admitted.status, admitted.class
 	}
 	if run.Status != runQueued {
 		run.FinishedAt = &now
@@ -287,54 +433,134 @@ func (s *Server) createEventRun(tx *gorm.DB, wf *ConnectWorkflow, v ConnectWorkf
 
 // --- run execution ------------------------------------------------------------
 
-// RunWorkflowRuns claims due runs and executes each. It returns how many runs
-// it processed (whatever their outcome).
+// automationPool bounds the runs executing in this process, across batches.
+type automationPool struct {
+	slots   chan struct{}
+	running sync.WaitGroup
+}
+
+const (
+	// automationConcurrency bounds the runs in progress per process, and
+	// automationTenantRuns those of one company (across processes): a company
+	// whose endpoints hang holds at most its own few slots.
+	automationConcurrency = 32
+	automationTenantRuns  = 4
+	automationRunTimeout  = 30 * time.Second
+	automationPoll        = 250 * time.Millisecond
+)
+
+// RunWorkflowRuns executes due runs, several at a time, and keeps claiming
+// new ones while earlier ones are still in progress, so a slow endpoint never
+// holds up the queue. It returns the number of runs it finished when nothing
+// is due or in progress, or when ctx ends; runs still in progress then keep
+// their pool slot until they finish (waitWorkflowRuns). limit bounds one claim.
 func (s *Server) RunWorkflowRuns(ctx context.Context, now time.Time, limit int) (int, error) {
 	if limit < 1 || limit > 500 {
 		limit = 100
 	}
-	now = now.UTC()
-	token := newID("lease")
-	var claimed []ConnectWorkflowRun
-	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		q := tx.Select("id").Where("status=? AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<?)", runQueued, now, now).Order("next_attempt_at, id").Limit(limit)
-		if tx.Dialector.Name() == "postgres" {
-			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
-		}
-		if e := q.Find(&claimed).Error; e != nil || len(claimed) == 0 {
-			return e
-		}
-		ids := make([]string, 0, len(claimed))
-		for _, run := range claimed {
-			ids = append(ids, run.ID)
-		}
-		return tx.Model(&ConnectWorkflowRun{}).Where("id IN ? AND status=? AND (lease_until IS NULL OR lease_until<?)", ids, runQueued, now).Updates(map[string]any{"lease_token": token, "lease_until": now.Add(automationRunLease), "attempts": gorm.Expr("attempts+1")}).Error
-	})
-	if e != nil {
-		return 0, e
-	}
+	started := time.Now()
+	done := make(chan error, automationConcurrency)
 	var failures []error
-	processed := 0
-	for _, row := range claimed {
-		if ctx.Err() != nil {
-			s.releaseRunClaims(ctx, token)
+	active, processed := 0, 0
+	for ctx.Err() == nil {
+		n, e := s.startWorkflowRuns(ctx, now.UTC().Add(time.Since(started)), limit, done)
+		active += n
+		if e != nil {
+			failures = append(failures, e)
+		}
+		if active == 0 {
 			break
 		}
-		item, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		e := s.executeWorkflowRun(item, row.ID, token, now)
-		cancel()
-		processed++
-		if e != nil && !errors.Is(e, errAutomationLease) {
-			failures = append(failures, e)
+		select {
+		case <-ctx.Done():
+		case <-time.After(automationPoll):
+		case e := <-done:
+			active--
+			processed++
+			if e != nil && !errors.Is(e, errAutomationLease) {
+				failures = append(failures, e)
+			}
 		}
 	}
 	return processed, errors.Join(failures...)
 }
 
-func (s *Server) releaseRunClaims(ctx context.Context, token string) {
-	finish, cancel := workerFinishContext(ctx)
-	defer cancel()
-	_ = s.db.WithContext(finish).Model(&ConnectWorkflowRun{}).Where("lease_token=? AND status=?", token, runQueued).Updates(map[string]any{"lease_token": "", "lease_until": nil, "attempts": gorm.Expr("attempts-1")}).Error
+// waitWorkflowRuns waits for the runs in progress (shutdown).
+func (s *Server) waitWorkflowRuns() { s.automation.pool.running.Wait() }
+
+// startWorkflowRuns claims as many due runs as there are free slots and
+// starts each in its own goroutine. done never blocks a run: its buffer holds
+// every run the pool can have in progress.
+func (s *Server) startWorkflowRuns(ctx context.Context, now time.Time, limit int, done chan<- error) (int, error) {
+	pool := s.automation.pool
+	free := 0
+	for full := false; free < limit && !full; {
+		select {
+		case pool.slots <- struct{}{}:
+			free++
+		default:
+			full = true
+		}
+	}
+	if free == 0 {
+		return 0, nil
+	}
+	token := newID("lease")
+	ids, e := s.claimWorkflowRuns(ctx, token, now, free)
+	for range free - len(ids) {
+		<-pool.slots
+	}
+	for _, id := range ids {
+		pool.running.Add(1)
+		go func() {
+			var failure error
+			defer func() {
+				// A panic must not end the process; the lease expires and the
+				// counted attempt moves the run toward failure. The value is
+				// not logged: it can carry data.
+				if recover() != nil {
+					failure = errors.New("workflow run panicked")
+				}
+				<-pool.slots
+				pool.running.Done()
+				done <- failure
+			}()
+			item, cancel := context.WithTimeout(context.WithoutCancel(ctx), automationRunTimeout)
+			defer cancel()
+			failure = s.executeWorkflowRun(item, id, token, now)
+		}()
+	}
+	return len(ids), e
+}
+
+// claimWorkflowRuns leases up to limit due runs, at most automationTenantRuns
+// in progress per company (leases held by other processes count too).
+func (s *Server) claimWorkflowRuns(ctx context.Context, token string, now time.Time, limit int) ([]string, error) {
+	ids := []string{}
+	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		const due = "status=? AND next_attempt_at<=? AND (lease_until IS NULL OR lease_until<?)"
+		fair := tx.Raw(`SELECT id FROM (
+			SELECT r.id, ROW_NUMBER() OVER (PARTITION BY r.company_id ORDER BY r.next_attempt_at, r.id)
+				+ (SELECT COUNT(*) FROM connect_workflow_runs b WHERE b.company_id = r.company_id AND b.status = ? AND b.lease_until >= ?) AS turn
+			FROM connect_workflow_runs r WHERE r.status = ? AND r.next_attempt_at <= ? AND (r.lease_until IS NULL OR r.lease_until < ?)
+		) q WHERE turn <= ?`, runQueued, now, runQueued, now, now, automationTenantRuns)
+		q := tx.Model(&ConnectWorkflowRun{}).Select("id").Where(due, runQueued, now, now).Where("id IN (?)", fair).Order("next_attempt_at, id").Limit(limit)
+		if tx.Dialector.Name() == "postgres" {
+			q = q.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"})
+		}
+		var rows []ConnectWorkflowRun
+		if e := q.Find(&rows).Error; e != nil || len(rows) == 0 {
+			return e
+		}
+		for _, run := range rows {
+			ids = append(ids, run.ID)
+		}
+		return tx.Model(&ConnectWorkflowRun{}).Where("id IN ?", ids).Where(due, runQueued, now, now).Updates(map[string]any{"lease_token": token, "lease_until": now.Add(automationRunLease), "attempts": gorm.Expr("attempts+1")}).Error
+	})
+	if e != nil {
+		return nil, e
+	}
+	return ids, nil
 }
 
 func (s *Server) executeWorkflowRun(ctx context.Context, id, token string, now time.Time) error {
@@ -394,6 +620,9 @@ func (s *Server) finishRun(ctx context.Context, run ConnectWorkflowRun, v Connec
 	finish, cancel := workerFinishContext(ctx)
 	defer cancel()
 	return s.db.WithContext(finish).Transaction(func(tx *gorm.DB) error {
+		if e := lockAutomationCompany(tx, run.CompanyID); e != nil {
+			return e
+		}
 		run.Status, run.ErrorClass, run.FinishedAt, run.LeaseToken, run.LeaseUntil = status, class, &now, "", nil
 		res := tx.Model(&ConnectWorkflowRun{ID: run.ID}).Where("lease_token=?", token).Select("status", "error_class", "finished_at", "lease_token", "lease_until", "steps").Updates(&run)
 		if res.Error != nil {
@@ -548,7 +777,11 @@ func stepRejected(e error, class string) error {
 func (s *Server) automationPostMessage(ctx context.Context, run *ConnectWorkflowRun, v ConnectWorkflowVersion, i int, action automationAction, token string) error {
 	var posted *conversationScope
 	e := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Lock order of the send path: memberships, users, then the room.
+		// Company first (the rows written below reference it), then the send
+		// path's order: memberships, users, the room.
+		if e := lockAutomationCompany(tx, run.CompanyID); e != nil {
+			return e
+		}
 		if e := lockCommunicationRow(tx, "SHARE").Where("company_id=? AND user_id=?", run.CompanyID, v.PublishedBy).Find(&[]Membership{}).Error; e != nil {
 			return e
 		}
@@ -650,7 +883,12 @@ var webhookPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("64:ff9b::/96"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001::/32"), // Teredo: embeds an IPv4 address
 	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("fec0::/10"), // deprecated site-local
+	// Azure's platform address: public space, but it serves the host's
+	// metadata and health endpoints to every virtual machine.
+	netip.MustParsePrefix("168.63.129.16/32"),
 	netip.MustParsePrefix("2002::/16"),
 }
 

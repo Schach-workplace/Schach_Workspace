@@ -71,6 +71,10 @@ func (s *Server) readTenantFeatures(w http.ResponseWriter, r *http.Request) erro
 	if e != nil {
 		return e
 	}
+	var connected int64
+	if e := s.db.WithContext(r.Context()).Model(&ConnectCalendarConnection{}).Where("company_id=? AND user_id=?", a.Company.ID, a.User.ID).Count(&connected).Error; e != nil {
+		return e
+	}
 	out := map[string]any{
 		// What clients may show: a surface exists only when it works.
 		"features": map[string]bool{
@@ -78,6 +82,10 @@ func (s *Server) readTenantFeatures(w http.ResponseWriter, r *http.Request) erro
 			"calendarConnector":  flags[featureCalendarConnector] && s.opts.CalendarProvider != nil,
 		},
 		"canManage": leadership(a.Member.Role),
+	}
+	if connected > 0 {
+		// The caller's own connection stays removable while the connector is off.
+		out["calendarConnected"] = true
 	}
 	if leadership(a.Member.Role) {
 		out["flags"] = flags
@@ -118,6 +126,16 @@ func (s *Server) writeTenantFeature(w http.ResponseWriter, r *http.Request) erro
 		row = ConnectTenantFeature{CompanyID: a.Company.ID, Feature: feature, Enabled: input.Enabled, Version: row.Version + 1, UpdatedBy: a.User.ID, UpdatedAt: time.Now().UTC()}
 		if e := tx.Save(&row).Error; e != nil {
 			return e
+		}
+		if feature == featureWorkflowAutomation {
+			// The company lock (UPDATE) excludes every automation write here.
+			apply := cancelCompanyRuns
+			if input.Enabled {
+				apply = activateCompanyWorkflows
+			}
+			if e := apply(tx, a.Company.ID, row.UpdatedAt); e != nil {
+				return e
+			}
 		}
 		return connectAudit(tx, a.Company.ID, a.User.ID, "feature:"+feature, "tenant_feature_changed", before, map[string]any{"enabled": input.Enabled, "version": row.Version})
 	})
@@ -501,7 +519,13 @@ func canManageAutomation(scope *conversationScope) bool {
 	return scope.Conversation.Kind != "dm" && scope.canPost() && (scope.canManage() || leadership(scope.CompanyRole))
 }
 
+// canSeeAutomationRuns also guards the definitions (action text): a preview
+// visitor of a from_join channel reads none of its content, whatever their
+// company role.
 func canSeeAutomationRuns(scope *conversationScope) bool {
+	if !scope.Joined && scope.Conversation.HistoryVisibility == historyFromJoin {
+		return false
+	}
 	return scope.Conversation.Kind != "dm" && scope.Role != "viewer" && (scope.canManage() || leadership(scope.CompanyRole))
 }
 
@@ -641,7 +665,7 @@ func (s *Server) automationRoom(r *http.Request, write bool, fn func(*gorm.DB, *
 		return fn(tx, scope)
 	}
 	if write {
-		return s.withCommunicationTransaction(r, nil, gate)
+		return s.communicationTransactionFenced(r, nil, false, "UPDATE", lockAutomationCompany, gate)
 	}
 	return s.withCommunicationRead(r, gate)
 }
@@ -765,7 +789,7 @@ func (s *Server) publishWorkflowVersion(w http.ResponseWriter, r *http.Request) 
 	}
 	var view map[string]any
 	e := s.automationRoom(r, true, func(tx *gorm.DB, scope *conversationScope) error {
-		wf, _, e := scopedWorkflow(tx, scope, r.PathValue("wf"), true)
+		wf, prior, e := scopedWorkflow(tx, scope, r.PathValue("wf"), true)
 		if e != nil {
 			return e
 		}
@@ -784,7 +808,12 @@ func (s *Server) publishWorkflowVersion(w http.ResponseWriter, r *http.Request) 
 			return constraintConflict(e)
 		}
 		now := time.Now().UTC()
-		res := tx.Model(&ConnectWorkflow{}).Where("id=? AND current_version=?", wf.ID, wf.CurrentVersion).Updates(map[string]any{"current_version": v.Version, "name": v.Name, "trigger_type": v.TriggerType, "updated_at": now})
+		updates := map[string]any{"current_version": v.Version, "name": v.Name, "trigger_type": v.TriggerType, "updated_at": now}
+		if v.TriggerType != prior.TriggerType || v.TriggerConfig != prior.TriggerConfig {
+			// A new trigger starts now: room history never matches it.
+			updates["active_from_event"], wf.ActiveFromEvent = scope.Conversation.NextEvent, scope.Conversation.NextEvent
+		}
+		res := tx.Model(&ConnectWorkflow{}).Where("id=? AND current_version=?", wf.ID, wf.CurrentVersion).Updates(updates)
 		if res.Error != nil {
 			return res.Error
 		}
@@ -835,6 +864,9 @@ func (s *Server) patchWorkflow(w http.ResponseWriter, r *http.Request) error {
 			} else {
 				updates["paused_reason"] = "manual"
 				wf.PausedReason = "manual"
+				if e := cancelWorkflowRuns(tx, wf, now); e != nil {
+					return e
+				}
 			}
 			if e := tx.Model(&ConnectWorkflow{}).Where("id=?", wf.ID).Updates(updates).Error; e != nil {
 				return e
@@ -983,14 +1015,26 @@ func (s *Server) automationHook(w http.ResponseWriter, r *http.Request) error {
 		Replayed bool
 	}
 	e := s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if e := lockAutomationCompany(tx, cid); e != nil {
+			return e
+		}
 		if e := requireFeature(tx, cid, featureWorkflowAutomation); e != nil {
+			return e
+		}
+		// A workflow never changes rooms, so an unlocked read names the room
+		// to lock before the workflow itself.
+		var at ConnectWorkflow
+		if e := tx.Select("conversation_id").Where("company_id=? AND id=?", cid, r.PathValue("wf")).First(&at).Error; e != nil {
+			if errors.Is(e, gorm.ErrRecordNotFound) {
+				return missing()
+			}
+			return e
+		}
+		if e := lockAutomationRoom(tx, cid, at.ConversationID); e != nil {
 			return e
 		}
 		var wf ConnectWorkflow
 		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id=?", cid, r.PathValue("wf")).First(&wf).Error; e != nil {
-			if errors.Is(e, gorm.ErrRecordNotFound) {
-				return missing()
-			}
 			return e
 		}
 		var v ConnectWorkflowVersion
@@ -1040,12 +1084,21 @@ func (s *Server) automationHook(w http.ResponseWriter, r *http.Request) error {
 			context["form."+k] = value
 		}
 		run := ConnectWorkflowRun{ID: newID("wfr"), CompanyID: cid, WorkflowID: wf.ID, WorkflowVersion: v.Version, ConversationID: wf.ConversationID, TriggerType: triggerFormSubmitted, TriggerKey: triggerKey, Source: "token", TokenID: token.ID, RequestHash: hash, TriggerContext: context, Depth: depth, Status: runQueued, NextAttemptAt: now, Steps: []automationStep{}, CreatedAt: now}
-		if depth >= automationMaxDepth {
-			run.Status, run.ErrorClass = runSuppressed, "loop_prevented"
-		} else if status, class, e := s.admitRun(tx, &wf, v, now); e != nil {
+		admitted, e := s.admitRun(tx, &wf, v, now)
+		if e != nil {
 			return e
-		} else {
-			run.Status, run.ErrorClass = status, class
+		}
+		run.Status, run.ErrorClass = admitted.status, admitted.class
+		if run.Status == runQueued && depth >= automationMaxDepth {
+			run.Status, run.ErrorClass = runSuppressed, "loop_prevented"
+		}
+		if run.Status == runRateLimited {
+			// The sender may retry: a refused submission never uses up its key.
+			run.TriggerKey = "limited:" + run.ID
+			if !admitted.record {
+				result.Status = runRateLimited
+				return nil
+			}
 		}
 		if e := tx.Create(&run).Error; e != nil {
 			return constraintConflict(e)
@@ -1068,11 +1121,15 @@ func (s *Server) automationHook(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	body := map[string]any{"runId": result.ID, "status": result.Status, "replayed": result.Replayed}
+	body := map[string]any{"status": result.Status, "replayed": result.Replayed}
+	if result.ID != "" {
+		body["runId"] = result.ID
+	}
 	switch {
 	case result.Replayed:
 		return respond(w, 200, body)
 	case result.Status == runRateLimited:
+		w.Header().Set("Retry-After", strconv.Itoa(int(s.automation.window.Seconds())))
 		return respond(w, 429, body)
 	}
 	return respond(w, 202, body)

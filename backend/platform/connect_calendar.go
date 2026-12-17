@@ -87,11 +87,16 @@ func (p *oauthCalendarProvider) Revoke(ctx context.Context, refresh string) erro
 		return e
 	}
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	response, e := (&http.Client{Timeout: 10 * time.Second}).Do(request)
+	// The token is a credential: it goes to the configured address only.
+	response, e := (&http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(request)
 	if e != nil {
 		return e
 	}
-	return response.Body.Close()
+	_ = response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return errors.New("calendar revocation was not accepted")
+	}
+	return nil
 }
 
 func httpsURL(raw string) bool {
@@ -172,6 +177,26 @@ func (s *Server) calendarWrite(r *http.Request, a *access, fn func(*gorm.DB) err
 	})
 }
 
+// calendarSession identifies the caller's server session for an OAuth state.
+func calendarSession(r *http.Request) (string, error) {
+	raw, e := sessionToken(r)
+	if e != nil {
+		return "", e
+	}
+	return hashToken("calendar_state|" + hashToken(raw)), nil
+}
+
+// revokeCalendarGrant revokes a refresh token at the provider (best effort),
+// also when the request that led to it has been canceled.
+func revokeCalendarGrant(r *http.Request, p CalendarProvider, refresh string) {
+	if p == nil || refresh == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+	defer cancel()
+	_ = p.Revoke(ctx, refresh)
+}
+
 func calendarConnectionView(c ConnectCalendarConnection) map[string]any {
 	return map[string]any{"provider": c.Provider, "status": c.Status, "accountHint": c.AccountHint, "connectedAt": c.ConnectedAt}
 }
@@ -208,6 +233,10 @@ func (s *Server) calendarAuthorize(w http.ResponseWriter, r *http.Request) error
 	if e != nil {
 		return e
 	}
+	session, e := calendarSession(r)
+	if e != nil {
+		return e
+	}
 	var raw [32]byte
 	if _, e := rand.Read(raw[:]); e != nil {
 		return e
@@ -215,7 +244,7 @@ func (s *Server) calendarAuthorize(w http.ResponseWriter, r *http.Request) error
 	state := base64.RawURLEncoding.EncodeToString(raw[:])
 	verifier := oauth2.GenerateVerifier()
 	now := time.Now().UTC()
-	row := ConnectOAuthState{StateHash: hashToken(state), CompanyID: a.Company.ID, UserID: a.User.ID, Provider: p.Name(), ExpiresAt: now.Add(calendarStateTTL), CreatedAt: now}
+	row := ConnectOAuthState{StateHash: hashToken(state), CompanyID: a.Company.ID, UserID: a.User.ID, SessionHash: session, Provider: p.Name(), ExpiresAt: now.Add(calendarStateTTL), CreatedAt: now}
 	if row.VerifierCipher, e = s.sealIntegrationSecret([]byte(verifier), oauthStateAAD(row)); e != nil {
 		return e
 	}
@@ -240,7 +269,9 @@ func (s *Server) calendarAuthorize(w http.ResponseWriter, r *http.Request) error
 
 // calendarCallback completes the sign-in the client was redirected back
 // from. The state is consumed (deleted) before the exchange, so it can never
-// be replayed; another user's, an expired or an unknown state is the same 404.
+// be replayed; another user's or session's, an expired or an unknown state is
+// the same 404. A grant that cannot be stored, and one that a new grant
+// replaces, is revoked at the provider.
 func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error {
 	var input struct {
 		State string `json:"state"`
@@ -253,13 +284,17 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error 
 	if e != nil {
 		return e
 	}
+	session, e := calendarSession(r)
+	if e != nil {
+		return e
+	}
 	if !clean(input.State, 200) || !clean(input.Code, 2048) {
 		return missing()
 	}
 	now := time.Now().UTC()
 	var pending ConnectOAuthState
 	e = s.calendarWrite(r, a, func(tx *gorm.DB) error {
-		if e := lockCommunicationRow(tx, "UPDATE").Where("state_hash=? AND company_id=? AND user_id=? AND provider=? AND expires_at>?", hashToken(input.State), a.Company.ID, a.User.ID, p.Name(), now).First(&pending).Error; e != nil {
+		if e := lockCommunicationRow(tx, "UPDATE").Where("state_hash=? AND company_id=? AND user_id=? AND session_hash=? AND provider=? AND expires_at>?", hashToken(input.State), a.Company.ID, a.User.ID, session, p.Name(), now).First(&pending).Error; e != nil {
 			if errors.Is(e, gorm.ErrRecordNotFound) {
 				return missing()
 			}
@@ -280,9 +315,19 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error 
 	}
 	connection := ConnectCalendarConnection{ID: newID("cal"), CompanyID: a.Company.ID, UserID: a.User.ID, Provider: p.Name(), Status: calendarConnected, AccountHint: truncateRunes(tokens.AccountHint, 200), ConnectedAt: now, UpdatedAt: now}
 	if connection.RefreshTokenCipher, e = s.sealIntegrationSecret([]byte(tokens.RefreshToken), calendarSecretAAD(connection)); e != nil {
+		revokeCalendarGrant(r, p, tokens.RefreshToken)
 		return e
 	}
+	replaced := ""
 	e = s.calendarWrite(r, a, func(tx *gorm.DB) error {
+		var old ConnectCalendarConnection
+		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND user_id=?", a.Company.ID, a.User.ID).First(&old).Error; e != nil && !errors.Is(e, gorm.ErrRecordNotFound) {
+			return e
+		}
+		if old.Provider == p.Name() {
+			plain, _ := s.openIntegrationSecret(old.RefreshTokenCipher, calendarSecretAAD(old))
+			replaced = string(plain)
+		}
 		if e := tx.Where("company_id=? AND user_id=?", a.Company.ID, a.User.ID).Delete(&ConnectCalendarConnection{}).Error; e != nil {
 			return e
 		}
@@ -292,18 +337,25 @@ func (s *Server) calendarCallback(w http.ResponseWriter, r *http.Request) error 
 		return connectAudit(tx, a.Company.ID, a.User.ID, "calendar:"+connection.ID, "calendar_connected", nil, map[string]any{"provider": connection.Provider})
 	})
 	if e != nil {
+		revokeCalendarGrant(r, p, tokens.RefreshToken)
 		return e
+	}
+	if replaced != tokens.RefreshToken {
+		revokeCalendarGrant(r, p, replaced)
 	}
 	return respond(w, 200, map[string]any{"connection": calendarConnectionView(connection)})
 }
 
+// calendarDisconnect erases the caller's own connection. It works with the
+// flag off or the provider unconfigured: people can always take back a grant.
 func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) error {
-	a, p, e := s.calendarAccess(r)
+	a, e := s.workReadAccess(r)
 	if e != nil {
 		return e
 	}
+	p := s.opts.CalendarProvider
 	var refresh []byte
-	e = s.calendarWrite(r, a, func(tx *gorm.DB) error {
+	e = s.withAccessTransaction(r, a, func(tx *gorm.DB) error {
 		var row ConnectCalendarConnection
 		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND user_id=?", a.Company.ID, a.User.ID).First(&row).Error; e != nil {
 			if errors.Is(e, gorm.ErrRecordNotFound) {
@@ -311,7 +363,9 @@ func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) erro
 			}
 			return e
 		}
-		refresh, _ = s.openIntegrationSecret(row.RefreshTokenCipher, calendarSecretAAD(row))
+		if p != nil && p.Name() == row.Provider {
+			refresh, _ = s.openIntegrationSecret(row.RefreshTokenCipher, calendarSecretAAD(row))
+		}
 		if e := tx.Where("id=?", row.ID).Delete(&ConnectCalendarConnection{}).Error; e != nil {
 			return e
 		}
@@ -320,10 +374,8 @@ func (s *Server) calendarDisconnect(w http.ResponseWriter, r *http.Request) erro
 	if e != nil {
 		return e
 	}
-	if len(refresh) > 0 {
-		// Best effort, after the local erase has committed.
-		_ = p.Revoke(r.Context(), string(refresh))
-	}
+	// Best effort, after the local erase has committed.
+	revokeCalendarGrant(r, p, string(refresh))
 	return ok(w, "")
 }
 

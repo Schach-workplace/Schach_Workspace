@@ -271,7 +271,7 @@ type ConnectWorkflowCursor struct {
 // one run per workflow and trigger occurrence.
 type ConnectWorkflowRun struct {
 	ID              string            `gorm:"primaryKey;size:80"`
-	CompanyID       string            `gorm:"size:80;not null;uniqueIndex:connect_workflow_runs_trigger,priority:1;index:connect_workflow_runs_history,priority:1"`
+	CompanyID       string            `gorm:"size:80;not null;uniqueIndex:connect_workflow_runs_trigger,priority:1;index:connect_workflow_runs_history,priority:1;index:connect_workflow_runs_recent,priority:1"`
 	WorkflowID      string            `gorm:"size:80;not null;uniqueIndex:connect_workflow_runs_trigger,priority:2;index:connect_workflow_runs_history,priority:2"`
 	WorkflowVersion int64             `gorm:"not null"`
 	ConversationID  string            `gorm:"size:80;not null"`
@@ -289,7 +289,7 @@ type ConnectWorkflowRun struct {
 	LeaseToken      string            `gorm:"size:80;not null;default:''"`
 	LeaseUntil      *time.Time
 	Steps           []automationStep `gorm:"serializer:json;type:jsonb;not null"`
-	CreatedAt       time.Time        `gorm:"not null;index:connect_workflow_runs_history,priority:3"`
+	CreatedAt       time.Time        `gorm:"not null;index:connect_workflow_runs_history,priority:3;index:connect_workflow_runs_recent,priority:2"`
 	FinishedAt      *time.Time
 }
 
@@ -320,12 +320,15 @@ type ConnectCalendarConnection struct {
 }
 
 // ConnectOAuthState is a pending authorization: single use, bound to the
-// company, user and provider, expiring after ten minutes. Only the state's
+// company, user, session and provider, expiring after ten minutes. Only the state's
 // hash is stored; the PKCE verifier is stored encrypted.
 type ConnectOAuthState struct {
-	StateHash      string    `gorm:"primaryKey;size:64"`
-	CompanyID      string    `gorm:"size:80;not null;index:connect_oauth_states_user,priority:1"`
-	UserID         string    `gorm:"size:80;not null;index:connect_oauth_states_user,priority:2"`
+	StateHash string `gorm:"primaryKey;size:64"`
+	CompanyID string `gorm:"size:80;not null;index:connect_oauth_states_user,priority:1"`
+	UserID    string `gorm:"size:80;not null;index:connect_oauth_states_user,priority:2"`
+	// SessionHash binds the state to the server session that started it (a
+	// hash of the session's token hash, useless as a credential).
+	SessionHash    string    `gorm:"size:64;not null"`
 	Provider       string    `gorm:"size:40;not null"`
 	VerifierCipher []byte    `gorm:"not null"`
 	ExpiresAt      time.Time `gorm:"not null"`
@@ -339,6 +342,46 @@ func automationModels() []any {
 	return []any{&ConnectTenantFeature{}, &ConnectServiceAccount{}, &ConnectServiceToken{}, &ConnectWebhookEndpoint{}, &ConnectWorkflow{}, &ConnectWorkflowVersion{}, &ConnectWorkflowCursor{}, &ConnectWorkflowRun{}, &ConnectWorkflowEffect{}, &ConnectCalendarConnection{}, &ConnectOAuthState{}}
 }
 
+// --- attribution --------------------------------------------------------------
+
+// MessageAutomation says that a workflow posted a message, under the name of
+// the version that ran. It only travels with a message its reader can read.
+type MessageAutomation struct {
+	WorkflowID   string `json:"workflowId"`
+	WorkflowName string `json:"workflowName"`
+}
+
+// messageAutomations reads, in one query, which of the messages a workflow
+// posted. A failed read aborts a PostgreSQL transaction, so a response can
+// never silently present an automated message as a person's.
+func messageAutomations(tx *gorm.DB, cid string, ids []string) map[string]*MessageAutomation {
+	out := map[string]*MessageAutomation{}
+	for start := 0; start < len(ids); start += 500 {
+		var rows []struct{ TargetID, WorkflowID, Name string }
+		if e := tx.Table("connect_workflow_effects e").Select("e.target_id, e.workflow_id, v.name").
+			Joins("JOIN connect_workflow_runs r ON r.company_id=e.company_id AND r.id=e.run_id").
+			Joins("JOIN connect_workflow_versions v ON v.company_id=r.company_id AND v.workflow_id=r.workflow_id AND v.version=r.workflow_version").
+			Where("e.company_id=? AND e.kind=? AND e.target_id IN ?", cid, "message", ids[start:min(start+500, len(ids))]).Scan(&rows).Error; e != nil {
+			return out
+		}
+		for _, row := range rows {
+			out[row.TargetID] = &MessageAutomation{WorkflowID: row.WorkflowID, WorkflowName: row.Name}
+		}
+	}
+	return out
+}
+
+// projectAutomations attributes a page of messages (tombstones excluded).
+func projectAutomations(tx *gorm.DB, cid string, rows []Message) map[string]*MessageAutomation {
+	ids := []string{}
+	for _, m := range rows {
+		if !m.Removed {
+			ids = append(ids, m.ID)
+		}
+	}
+	return messageAutomations(tx, cid, ids)
+}
+
 // --- runtime knobs ----------------------------------------------------------
 
 // automationRuntime holds rate limits and the outgoing-request policy.
@@ -346,6 +389,7 @@ func automationModels() []any {
 type automationRuntime struct {
 	perWorkflow int
 	perTenant   int
+	pool        *automationPool
 	window      time.Duration
 	// allowHTTP permits plain-HTTP endpoints (tests only).
 	allowHTTP bool
@@ -354,7 +398,7 @@ type automationRuntime struct {
 }
 
 func newAutomationRuntime() automationRuntime {
-	return automationRuntime{perWorkflow: 30, perTenant: 300, window: time.Minute}
+	return automationRuntime{perWorkflow: 30, perTenant: 300, window: time.Minute, pool: &automationPool{slots: make(chan struct{}, automationConcurrency)}}
 }
 
 // --- integration secrets ----------------------------------------------------

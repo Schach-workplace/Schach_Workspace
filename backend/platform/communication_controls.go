@@ -199,6 +199,9 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 		PreviewMediaID string `json:"-"`
 		PreviewName    string `json:"-"`
 		PreviewMIME    string `json:"-"`
+		LatestID       string `json:"-"`
+		// T050: a workflow posted the latest message.
+		LatestAutomation *MessageAutomation `json:"latestAutomation,omitempty" gorm:"-"`
 	}
 	var ids []string
 	if raw := r.URL.Query().Get("conversationIds"); raw != "" {
@@ -227,11 +230,24 @@ func (s *Server) communicationAttention(w http.ResponseWriter, r *http.Request) 
 				SELECT f.id FROM communication_media f WHERE f.company_id=c.company_id AND f.conversation_id=c.id
 				AND f.message_id=latest.id AND (f.id=latest.body OR f.file_name=latest.body)
 				ORDER BY f.id LIMIT 1)`)
-			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id" +
+			columns += ",COALESCE(SUBSTR(latest.body,1,160),'') AS latest_text,COALESCE(latest.sender_id,'') AS latest_sender_id,COALESCE(latest.id,'') AS latest_id" +
 				",COALESCE(asset.id,'') AS preview_media_id,COALESCE(asset.file_name,'') AS preview_name,COALESCE(asset.mime_type,'') AS preview_mime"
-			group += ",latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
+			group += ",latest.id,latest.body,latest.sender_id,asset.id,asset.file_name,asset.mime_type"
 		}
-		return q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error
+		if e := q.Select(columns).Group(group).Order("c.id").Limit(100).Scan(&rows).Error; e != nil {
+			return e
+		}
+		latest := []string{}
+		for _, row := range rows {
+			if row.LatestID != "" {
+				latest = append(latest, row.LatestID)
+			}
+		}
+		automations := messageAutomations(tx, a.CompanyID, latest)
+		for i := range rows {
+			rows[i].LatestAutomation = automations[rows[i].LatestID]
+		}
+		return nil
 	})
 	if e != nil {
 		return e

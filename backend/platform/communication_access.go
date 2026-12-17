@@ -145,6 +145,12 @@ func (s *Server) communicationTransaction(r *http.Request, extraUsers []string, 
 // row lock strength of a write ("UPDATE" for allocation and membership
 // changes, "SHARE" for receipts, T017).
 func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fn func(*gorm.DB, *conversationScope) error) error {
+	return s.communicationTransactionFenced(r, extraUsers, readOnly, roomLock, nil, fn)
+}
+
+// communicationTransactionFenced also takes fence, when given, before every
+// other lock: the optional business company lock of the lock order (T050).
+func (s *Server) communicationTransactionFenced(r *http.Request, extraUsers []string, readOnly bool, roomLock string, fence func(*gorm.DB, string) error, fn func(*gorm.DB, *conversationScope) error) error {
 	u, hash, e := s.authenticate(r)
 	if e != nil {
 		return e
@@ -162,6 +168,11 @@ func (s *Server) communicationTransactionLocked(r *http.Request, extraUsers []st
 	cid := r.PathValue("cid")
 	var written *conversationScope
 	e = s.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		if fence != nil {
+			if e := fence(tx, cid); e != nil {
+				return e
+			}
+		}
 		var session SessionRecord
 		if e := lock(tx, "SHARE").Where("token_hash = ? AND user_id = ? AND expires_at > ?", hash, u.ID, time.Now().UTC()).First(&session).Error; e != nil {
 			return &apiError{401, "unauthenticated", "Please sign in again.", nil}

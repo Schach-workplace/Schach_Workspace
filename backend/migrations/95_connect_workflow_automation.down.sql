@@ -4,6 +4,7 @@ DROP INDEX connect_calendar_connections_user;
 DROP TABLE connect_calendar_connections;
 DROP TABLE connect_workflow_effects;
 DROP INDEX connect_workflow_runs_due;
+DROP INDEX connect_workflow_runs_recent;
 DROP INDEX connect_workflow_runs_history;
 DROP INDEX connect_workflow_runs_trigger;
 DROP TABLE connect_workflow_runs;

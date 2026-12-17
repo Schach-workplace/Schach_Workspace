@@ -28,7 +28,8 @@
 --
 -- connect_calendar_connections and connect_oauth_states are the optional
 -- calendar connector: refresh tokens and PKCE verifiers are stored only
--- encrypted, OAuth states only as hashes, single use and expiring.
+-- encrypted, OAuth states only as hashes, bound to the session, single use
+-- and expiring.
 CREATE TABLE connect_tenant_features (
  company_id varchar(80) NOT NULL REFERENCES companies(id),
  feature varchar(40) NOT NULL CHECK (feature IN ('workflow_automation','calendar_connector')),
@@ -173,6 +174,7 @@ CREATE TABLE connect_workflow_runs (
 );
 CREATE UNIQUE INDEX connect_workflow_runs_trigger ON connect_workflow_runs(company_id,workflow_id,trigger_key);
 CREATE INDEX connect_workflow_runs_history ON connect_workflow_runs(company_id,workflow_id,created_at);
+CREATE INDEX connect_workflow_runs_recent ON connect_workflow_runs(company_id,created_at);
 CREATE INDEX connect_workflow_runs_due ON connect_workflow_runs(status,next_attempt_at);
 CREATE TABLE connect_workflow_effects (
  company_id varchar(80) NOT NULL REFERENCES companies(id),
@@ -203,6 +205,7 @@ CREATE TABLE connect_oauth_states (
  state_hash varchar(64) PRIMARY KEY CHECK (length(state_hash) = 64),
  company_id varchar(80) NOT NULL REFERENCES companies(id),
  user_id varchar(80) NOT NULL,
+ session_hash varchar(64) NOT NULL CHECK (length(session_hash) = 64),
  provider varchar(40) NOT NULL,
  verifier_cipher bytea NOT NULL,
  expires_at timestamptz NOT NULL,
