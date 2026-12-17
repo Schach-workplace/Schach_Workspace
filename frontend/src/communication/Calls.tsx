@@ -4,6 +4,7 @@ import { Phone, PhoneCall, Video, CircleDot } from 'lucide-react';
 import { businessKey } from '../data/businessAttempts';
 import { callHistoryStatus, callKindLabel } from '../../../shared/communication/callHistory';
 import CallRoom, { type CallConnection, type CallSummary } from './CallRoom';
+import { useCallRejoin } from './useCallRejoin';
 import { registerWebDevice, useSignedInUserId } from './webDevice';
 import {
   browserCapabilities,
@@ -151,15 +152,18 @@ export default function Calls({
       if (alive.current) setError(e.message);
     });
   }, [conversation, revision]);
-  async function join(id: string) {
+  async function connect(id: string) {
     if (browserBlocked) throw new Error(browserBlocked);
     // Reuses this browser's registration so joins do not pile up duplicate devices.
     const deviceId = await registerWebDevice(userId);
-    if (!alive.current) return;
-    const result = await command<CallConnection>(`/calls/${id}/token`, {
+    if (!alive.current) return null;
+    return command<CallConnection>(`/calls/${id}/token`, {
       deviceId,
     });
-    if (alive.current) setConnection(result);
+  }
+  async function join(id: string) {
+    const result = await connect(id);
+    if (result && alive.current) setConnection(result);
   }
   async function joinAdmitted(id: string) {
     if (await admitted()) await join(id);
@@ -189,6 +193,21 @@ export default function Calls({
   }
   const leave = (id: string) =>
     setConnection((current) => (current?.call.id === id ? null : current));
+  const rejoin = useCallRejoin(
+    connection,
+    async () => {
+      const current = connection!;
+      const fresh = await connect(current.call.id);
+      // Not when the person left or took another call meanwhile.
+      if (fresh && alive.current) setConnection((now) => (now === current ? fresh : now));
+    },
+    (e) => {
+      if (!alive.current) return;
+      leave(connection!.call.id);
+      setError((e as Error).message);
+      void load().catch(() => undefined);
+    },
+  );
   return (
     <section aria-label="Conversation calls" className="connect-calls">
       {connection ? (
@@ -199,6 +218,7 @@ export default function Calls({
           userId={userId}
           onClose={() => leave(connection.call.id)}
           onDisconnected={() => void load().catch((e) => setError(e.message))}
+          rejoin={rejoin}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
         />
       ) : (

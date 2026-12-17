@@ -89,6 +89,7 @@ type ConnectMeetingParticipant struct {
 	RemovedAt         *time.Time `gorm:""`
 	UnmuteRequestedAt *time.Time `gorm:""`
 	JoinedAt          *time.Time `gorm:""`
+	InCallAt          *time.Time `gorm:""` // Last seen connected (meeting_presence.go); a token alone does not set it.
 	Version           int64      `gorm:"not null"`
 	UpdatedAt         time.Time  `gorm:"not null"`
 }
@@ -366,6 +367,12 @@ func meetingMemberCallSources(tx *gorm.DB, a *conversationScope, call Communicat
 	if p.Removed {
 		return nil, meetingRemovedError()
 	}
+	if lapsed := lapseCohost(p, a.Epoch); lapsed != p {
+		p = lapsed
+		if e := tx.Model(&ConnectMeetingParticipant{}).Where("occurrence_id=? AND principal_id=?", o.ID, a.UserID).Updates(map[string]any{"role": p.Role, "role_epoch": p.RoleEpoch, "unmute_allowed": p.UnmuteAllowed, "updated_at": now}).Error; e != nil {
+			return nil, e
+		}
+	}
 	role := meetingRoleOf(a, m, c, p)
 	if c.Locked && p.JoinedAt == nil && !moderatorRole(role) {
 		return nil, meetingLockedError()
@@ -562,6 +569,18 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 	if e != nil {
 		return moderationView{}, e
 	}
+	now := time.Now().UTC()
+	call, e := meetingRunningCall(tx, o)
+	if e != nil {
+		return moderationView{}, e
+	}
+	if hostOK {
+		away, e := meetingHostAway(tx, m, o, call, host, now)
+		if e != nil {
+			return moderationView{}, e
+		}
+		hostOK = !away
+	}
 	v := moderationView{MeetingID: m.ID, OccurrenceID: o.ID, CallID: o.CallID, HostID: host, HostAvailable: hostOK, Locked: c.Locked, AudioLocked: c.AudioLocked, AllowUnmute: !c.AudioLocked, Ended: c.EndedAt != nil, Version: c.Version, Participants: []moderationParticipantView{}}
 	var rows []ConnectMeetingParticipant
 	if e := tx.Where("company_id=? AND occurrence_id=?", m.CompanyID, o.ID).Order("principal_id").Limit(500).Find(&rows).Error; e != nil {
@@ -628,25 +647,32 @@ func loadModerationView(tx *gorm.DB, a *conversationScope, m ConnectMeeting, o C
 			// Shown as co-host only while the grant's membership epoch holds.
 			if scope, e := conversationAccess(tx, id, m.CompanyID, m.ConversationID); e == nil && scope.Epoch == p.RoleEpoch && scope.can(roomCall) {
 				role = meetingRoleCohost
+			} else {
+				p.UnmuteAllowed = false // Went with the role (lapseCohost).
 			}
 		}
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalMember, ID: id, Name: names[id], Role: role, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
-			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, Removed: p.Removed, InCall: len(memberIdentities[id]) > 0, Identities: append([]string{}, memberIdentities[id]...)})
+			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, Removed: p.Removed, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, memberIdentities[id]...)})
 	}
 	for _, g := range guests {
 		p := byID[g.ID]
 		v.Participants = append(v.Participants, moderationParticipantView{Kind: principalGuest, ID: g.ID, Name: g.DisplayName, Role: meetingRoleParticipant, Guest: true, AudioMuted: p.AudioMuted, UnmuteAllowed: p.UnmuteAllowed,
-			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: len(guestIdentities[g.ID]) > 0, Identities: append([]string{}, guestIdentities[g.ID]...)})
+			VideoStopped: p.VideoStopped, ShareStopped: p.ShareStopped, InCall: call.ID != "" && participantInCall(p, now), Identities: append([]string{}, guestIdentities[g.ID]...)})
 	}
-	me := byID[a.UserID]
+	me := lapseCohost(byID[a.UserID], a.Epoch)
 	role := meetingRoleOf(a, m, c, me)
 	ended := c.EndedAt != nil
 	v.Me = moderationMeView{Role: role, CanModerate: moderatorRole(role) && !ended, CanManageRoles: role == meetingRoleHost && !ended, CanEndForAll: role == meetingRoleHost && !ended,
 		CanUnmute: canSelfUnmute(role, c, me), AudioMuted: me.AudioMuted, VideoStopped: me.VideoStopped, ShareStopped: me.ShareStopped, Removed: me.Removed,
 		UnmuteRequested: me.UnmuteRequestedAt != nil && me.AudioMuted}
 	v.Me.CanRecord = role == meetingRoleHost && !ended && m.State == meetingScheduled && o.State == meetingScheduled
-	if !hostOK && !ended && role != meetingRoleNone && role != meetingRoleHost {
-		v.Me.CanClaimHost = role == meetingRoleCohost || a.canManage() || in(a.CompanyRole, "owner", "admin")
+	if !ended && role != meetingRoleNone && role != meetingRoleHost {
+		_, e := meetingClaim(tx, a, m, o, c, call, role, me, now)
+		var refused *apiError
+		if e != nil && !errors.As(e, &refused) {
+			return v, e
+		}
+		v.Me.CanClaimHost = e == nil
 	}
 	return v, nil
 }
@@ -748,6 +774,9 @@ type moderation struct {
 	notified []string
 	changed  bool
 	event    bool
+	// epochs holds the current membership epoch of the members this action
+	// is about (the actor and the target).
+	epochs map[string]int64
 }
 
 func (x *moderation) audit(action string, before, after map[string]any) error {
@@ -775,8 +804,14 @@ func (x *moderation) notify(action string, users ...string) error {
 // participant reads (or prepares) the target's moderation row under lock.
 func (x *moderation) participant(kind, id string) (ConnectMeetingParticipant, error) {
 	p, e := readParticipant(x.tx, x.a.CompanyID, x.o.ID, id, true)
-	if e != nil || p.PrincipalID != "" {
+	if e != nil {
 		return p, e
+	}
+	if p.PrincipalID != "" {
+		if epoch, known := x.epochs[id]; known {
+			p = lapseCohost(p, epoch)
+		}
+		return p, nil
 	}
 	return ConnectMeetingParticipant{OccurrenceID: x.o.ID, PrincipalID: id, CompanyID: x.a.CompanyID, MeetingID: x.m.ID, ConversationID: x.m.ConversationID, PrincipalKind: kind, Role: meetingRoleParticipant, Version: 0, UpdatedAt: x.now}, nil
 }
@@ -892,6 +927,9 @@ func (x *moderation) target(spec moderationSpec, input moderationInput) (moderat
 		return t, participantNotFound()
 	}
 	t.role, t.scope = role, scope
+	if scope != nil {
+		x.epochs[t.id] = scope.Epoch
+	}
 	return t, nil
 }
 
@@ -936,20 +974,15 @@ func (s *Server) postMeetingModeration(w http.ResponseWriter, r *http.Request) e
 		if e != nil {
 			return e
 		}
-		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, now: now, role: meetingRoleOf(a, current, c, self)}
+		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, now: now, role: meetingRoleOf(a, current, c, self), epochs: map[string]int64{a.UserID: a.Epoch}}
 		if x.role == meetingRoleNone {
 			return denied()
 		}
 		if c.EndedAt != nil && input.Action != "end_for_all" {
 			return meetingEndedForAllError()
 		}
-		if o.CallID != "" {
-			if e := tx.Where("company_id=? AND id=?", a.CompanyID, o.CallID).Limit(1).Find(&x.call).Error; e != nil {
-				return e
-			}
-			if x.call.State != "active" {
-				x.call = CommunicationCall{}
-			}
+		if x.call, e = meetingRunningCall(tx, o); e != nil {
+			return e
 		}
 		switch spec.who {
 		case needHost:
@@ -1055,8 +1088,10 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 			return e
 		}
 		p.Role, p.RoleEpoch = meetingRoleCohost, t.scope.Epoch
-		// A co-host is not held by the audio lock.
-		p.UnmuteAllowed = true
+		// A co-host is not held by the audio lock while they are one
+		// (canSelfUnmute asks for the role), so no lasting exception is
+		// written that could outlive the role.
+		p.UnmuteAllowed = false
 	} else {
 		if p.Role != meetingRoleCohost {
 			return nil
@@ -1080,19 +1115,11 @@ func (x *moderation) setCohost(t moderationTarget, promote bool) error {
 	return x.notify(action, t.id)
 }
 
-// requirePresent: while the call runs, a role goes only to someone in it (a
-// live call grant, which a person who left, was never admitted or never
-// joined does not hold). Before the call starts nobody is present, so the
-// host may still prepare roles.
+// requirePresent: while the call runs, a role goes only to someone connected
+// to it (participantInCall; holding a token is not enough). Before the call
+// starts nobody is present, so the host may still prepare roles.
 func (x *moderation) requirePresent(p ConnectMeetingParticipant) error {
-	if x.call.ID == "" {
-		return nil
-	}
-	live, e := x.identities(p)
-	if e != nil {
-		return e
-	}
-	if len(live) == 0 {
+	if x.call.ID != "" && !participantInCall(p, x.now) {
 		return &apiError{422, "participant_not_present", "This person is not in the meeting. Give them a role once they have joined.", nil}
 	}
 	return nil
@@ -1129,37 +1156,52 @@ func (x *moderation) transferHost(t moderationTarget) error {
 }
 
 // claimHost: the current host can no longer host (left the room or the
-// company, suspended, lost call rights); a co-host or a room admin takes
-// over the occurrence.
+// company, suspended, removed), or is away from the running call
+// (meetingHostAway): a co-host or an admin takes over the occurrence. The
+// previous host is an ordinary participant from then on.
 func (x *moderation) claimHost() error {
 	previous := meetingHostOf(x.m, x.c)
 	if previous == x.a.UserID {
 		return nil
 	}
-	ok, e := meetingHostPresent(x.tx, x.m, x.o.ID, previous)
+	self, e := x.participant(principalMember, x.a.UserID)
 	if e != nil {
 		return e
 	}
-	if ok {
-		return &apiError{409, "host_present", "The host is still here. Ask them to transfer the host role.", nil}
-	}
-	if x.role != meetingRoleCohost && !x.a.canManage() && !in(x.a.CompanyRole, "owner", "admin") {
-		return moderationDenied("claim_not_allowed", "Only a co-host or a room admin can take over.")
+	reason, e := meetingClaim(x.tx, x.a, x.m, x.o, x.c, x.call, x.role, self, x.now)
+	if e != nil {
+		return e
 	}
 	if e := x.touchControls(map[string]any{"host_id": x.a.UserID}); e != nil {
 		return e
 	}
-	p, e := x.participant(principalMember, x.a.UserID)
-	if e != nil {
-		return e
-	}
-	if p.Role == meetingRoleCohost {
-		p.Role, p.RoleEpoch, p.UnmuteAllowed = meetingRoleParticipant, 0, false
-		if e := x.save(&p); e != nil {
+	if self.Role == meetingRoleCohost {
+		self.Role, self.RoleEpoch, self.UnmuteAllowed = meetingRoleParticipant, 0, false
+		if e := x.save(&self); e != nil {
 			return e
 		}
 	}
-	return x.audit("host_claimed", map[string]any{"hostId": previous}, map[string]any{"hostId": x.a.UserID, "reason": "host_unavailable", "as": x.role})
+	if x.c.AudioLocked {
+		// The audio lock did not hold the host; it holds the participant
+		// they come back as, like anyone who joins while it is on.
+		old, e := x.participant(principalMember, previous)
+		if e != nil {
+			return e
+		}
+		if !old.AudioMuted {
+			old.AudioMuted, old.UnmuteAllowed, old.UnmuteRequestedAt = true, false, nil
+			if e := x.save(&old); e != nil {
+				return e
+			}
+			if e := x.apply(old); e != nil {
+				return e
+			}
+		}
+	}
+	if e := x.audit("host_claimed", map[string]any{"hostId": previous}, map[string]any{"hostId": x.a.UserID, "reason": reason, "as": x.role}); e != nil {
+		return e
+	}
+	return x.notify("host_claimed", previous)
 }
 
 func (x *moderation) mute(t moderationTarget) error {
@@ -1392,7 +1434,8 @@ func (x *moderation) remove(t moderationTarget) error {
 		return nil
 	}
 	p.Removed, p.RemovedBy, p.RemovedAt = true, x.a.UserID, &x.now
-	p.Role, p.RoleEpoch = meetingRoleParticipant, 0
+	p.Role, p.RoleEpoch, p.UnmuteAllowed = meetingRoleParticipant, 0, false
+	p.InCallAt = nil // Re-admitted is not yet back in the call.
 	if x.o.CallID != "" {
 		p.CallID = x.o.CallID
 	}
@@ -1486,8 +1529,13 @@ func (x *moderation) lobby(t moderationTarget, admit bool, expectedVersion int64
 			return e
 		}
 	} else {
+		if t.guest.State == guestAdmitted {
+			// Someone let the guest in first: this must not read as "turned
+			// away" while the guest is in the meeting.
+			return &apiError{409, "guest_already_admitted", "Someone already let this guest in. Remove them from the meeting instead.", nil}
+		}
 		if t.guest.State != guestWaiting {
-			return nil // Not waiting (turned away, removed, admitted or gone): nothing to do.
+			return nil // Turned away, removed or gone already: nothing to do.
 		}
 		if _, e := removeMeetingGuestLocked(x.tx, x.a, x.m, t.id, expectedVersion, x.now); e != nil {
 			return e

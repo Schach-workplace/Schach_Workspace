@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LiveKitRoom,
   GridLayout,
@@ -17,6 +17,7 @@ import { Track } from 'livekit-client';
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+import { parseCallMeeting, tokenMayPublish } from '../../../shared/communication/callPermissions';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -36,6 +37,8 @@ export interface CallConnection {
   url: string;
   call: CallSummary;
   canEnd?: boolean;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 
 function VideoStage() {
@@ -84,6 +87,7 @@ export default function CallRoom({
   userId,
   onClose,
   onDisconnected,
+  rejoin,
   endCall,
 }: {
   connection: CallConnection;
@@ -91,6 +95,8 @@ export default function CallRoom({
   userId: string;
   onClose: () => void;
   onDisconnected?: () => void;
+  /** T039: tries to join again after a disconnect; false when it does not. */
+  rejoin?: (reason?: number) => boolean;
   endCall: (call: CallSummary) => Promise<unknown>;
 }) {
   const [connected, setConnected] = useState(false);
@@ -103,6 +109,13 @@ export default function CallRoom({
   }, []);
   useEffect(() => holdWebCall(), []);
   const video = connection.call.kind === 'video';
+  // T039: what the token may publish; a new token is a new join.
+  const sources = parseCallMeeting(connection.meeting)?.publishSources;
+  const rejoining = useRef(false);
+  useEffect(() => {
+    rejoining.current = false;
+    setError('');
+  }, [connection.token]);
   const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
   const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
   async function end() {
@@ -137,19 +150,27 @@ export default function CallRoom({
       showClose={false}
     >
       <LiveKitRoom
+        key={connection.token}
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio
-        video={video}
+        audio={tokenMayPublish(sources, 'microphone')}
+        video={video && tokenMayPublish(sources, 'camera')}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => setConnected(true)}
-        onDisconnected={() => {
+        onDisconnected={(reason) => {
+          if (rejoin?.(reason)) {
+            rejoining.current = true;
+            setConnected(false);
+            return;
+          }
           onClose();
           onDisconnected?.();
         }}
-        onError={(e) => setError(e.message)}
+        onError={(e) => {
+          if (!rejoining.current) setError(e.message);
+        }}
       >
         <RoomAudioRenderer />
         <RemoteCount onChange={onRemote} />

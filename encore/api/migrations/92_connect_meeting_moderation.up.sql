@@ -61,6 +61,7 @@ CREATE TABLE connect_meeting_participants (
  removed_at timestamptz,
  unmute_requested_at timestamptz,
  joined_at timestamptz,
+ in_call_at timestamptz,
  version bigint NOT NULL,
  updated_at timestamptz NOT NULL,
  PRIMARY KEY (occurrence_id,principal_id),

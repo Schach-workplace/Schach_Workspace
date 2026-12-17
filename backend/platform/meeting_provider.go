@@ -151,12 +151,14 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 	}
 	count := 0
 	var failures []error
+	reached := 0
 	for _, op := range ops {
 		// Stop before the lease could end during an apply: another worker
 		// might then apply a newer revision first and this one overwrite it.
 		if ctx.Err() != nil || time.Now().Add(communicationCallJobDeadline).After(until) {
 			break
 		}
+		reached++
 		item, cancel := context.WithTimeout(ctx, communicationCallJobDeadline)
 		var applied error
 		if op.Operation == providerOpRemove {
@@ -184,6 +186,9 @@ func (s *Server) RunMeetingProviderOps(ctx context.Context) (int, error) {
 			continue
 		}
 		count++
+	}
+	if reached == len(ops) {
+		return count, errors.Join(failures...)
 	}
 	// Claimed but not reached: due again at once, not when the lease ends.
 	finish, done := workerFinishContext(ctx)

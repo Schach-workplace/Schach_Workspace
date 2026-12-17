@@ -130,6 +130,24 @@ func (f *moderationFixture) state(c *http.Cookie) map[string]any {
 	return financeOK(f.t, f.s, "GET", f.path(), nil, c)
 }
 
+// join issues a call grant and records the connect as the gateway does
+// (TestMeetingGatewayRecordsPresenceAndRequeuesPermissions runs the real one).
+func (f *moderationFixture) join(c *http.Cookie) liveKitClaims {
+	f.t.Helper()
+	st, claims, b := f.token(c)
+	if st != 200 {
+		f.t.Fatalf("join %d %v", st, b)
+	}
+	var grant CommunicationCallGrant
+	if e := f.s.db.First(&grant, "identity=?", claims.Subject).Error; e != nil {
+		f.t.Fatal(e)
+	}
+	if e := meetingConnected(f.s.db, f.cid, f.call, grant.UserID, grant.Identity, claims, memberCallSources("video"), time.Now().UTC()); e != nil {
+		f.t.Fatal(e)
+	}
+	return claims
+}
+
 // token issues a member call grant on the meeting call and returns its
 // status, claims and body.
 func (f *moderationFixture) token(c *http.Cookie) (int, liveKitClaims, map[string]any) {
@@ -217,7 +235,7 @@ func TestMeetingModerationRolesAndAuthority(t *testing.T) {
 		t.Fatalf("participant lock: %d %v", st, b)
 	}
 	// The host promotes Alice (idempotent).
-	f.token(f.aliceC)
+	f.join(f.aliceC)
 	promoted := f.must(f.ownerC, "promote_cohost", member(f.alice))
 	if promoted["changed"] != true || participantOf(promoted, f.alice)["role"] != "cohost" {
 		t.Fatalf("promote %v", promoted)
@@ -249,7 +267,7 @@ func TestMeetingModerationRolesAndAuthority(t *testing.T) {
 		}
 	}
 	// A co-host may step down; the host demotes.
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	if b := f.must(f.bobC, "demote_cohost", member(f.bob)); participantOf(b, f.bob)["role"] != "participant" {
 		t.Fatalf("step down %v", b)
@@ -317,7 +335,7 @@ func TestMeetingModerationMuteConsentAndProvider(t *testing.T) {
 	if st != 200 || !slices.Equal(sourcesOf(alice), []string{"microphone", "camera", "screen_share", "screen_share_audio"}) {
 		t.Fatalf("alice grant %d %v", st, sourcesOf(alice))
 	}
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.ownerC, "mute", member(f.alice))
 	f.runProvider()
 	if op := f.provider.last(alice.Subject); op.op != "update" || op.call != f.call || slices.Contains(op.sources, "microphone") || !slices.Contains(op.sources, "camera") {
@@ -389,7 +407,7 @@ func TestMeetingModerationMuteConsentAndProvider(t *testing.T) {
 	f.must(f.aliceC, "start_video_self", nil)
 	// Screen share: restricted by a moderator, lifted only by a moderator.
 	f.must(f.aliceC, "unmute_self", nil)
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	shared := f.must(f.bobC, "stop_share", member(f.alice))
 	if participantOf(shared, f.alice)["shareStopped"] != true {
@@ -455,7 +473,7 @@ func TestMeetingModerationMuteConsentAndProvider(t *testing.T) {
 func TestMeetingModerationRemoveLockAndReadmit(t *testing.T) {
 	f := newModerationFixture(t)
 	_, alice, _ := f.token(f.aliceC)
-	f.token(f.bobC)
+	f.join(f.bobC)
 	removed := f.must(f.ownerC, "remove", member(f.alice))
 	if participantOf(removed, f.alice)["removed"] != true {
 		t.Fatalf("remove %v", removed)
@@ -519,7 +537,7 @@ func TestMeetingModerationRemoveLockAndReadmit(t *testing.T) {
 	f.must(f.ownerC, "lock", map[string]any{"locked": false})
 	// A co-host admits through the lobby seam, then removes the guest
 	// (E019: the old grant and the session are dead).
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	f.must(f.bobC, "admit_guest", map[string]any{"targetKind": "guest", "targetId": gid, "expectedVersion": row.Version})
 	st, joined, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/call/token", map[string]any{}, gC)
@@ -541,7 +559,7 @@ func TestMeetingModerationRemoveLockAndReadmit(t *testing.T) {
 		t.Fatal("removed guest not removed at the provider")
 	}
 	// A co-host cannot remove another co-host; the host can.
-	f.token(f.aliceC)
+	f.join(f.aliceC)
 	f.must(f.ownerC, "promote_cohost", member(f.alice))
 	if st, b := f.moderate(f.bobC, "remove", member(f.alice)); st != 403 || errorCode(b) != "host_only" {
 		t.Fatalf("co-host removes co-host %d %v", st, b)
@@ -561,7 +579,7 @@ func TestMeetingModerationRemoveLockAndReadmit(t *testing.T) {
 // the organizer is gone (the T036 gap).
 func TestMeetingHostTransferTakeoverAndEndForAll(t *testing.T) {
 	f := newModerationFixture(t)
-	f.token(f.aliceC)
+	f.join(f.aliceC)
 	moved := f.must(f.ownerC, "transfer_host", member(f.alice))
 	if moved["moderation"].(map[string]any)["hostId"] != f.alice || meOf(f.state(f.ownerC))["role"] != "participant" {
 		t.Fatalf("transfer %v", moved)
@@ -573,7 +591,7 @@ func TestMeetingHostTransferTakeoverAndEndForAll(t *testing.T) {
 		t.Fatalf("transfer audits %d", n)
 	}
 	// While Alice can host, nobody claims.
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.aliceC, "promote_cohost", member(f.bob))
 	if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
 		t.Fatalf("claim with host present %d %v", st, b)
@@ -596,12 +614,12 @@ func TestMeetingHostTransferTakeoverAndEndForAll(t *testing.T) {
 	}
 	// End for all: host only; the call ends, grants end, the provider room
 	// is deleted and the occurrence cannot be restarted or joined.
-	f.token(f.peerC)
+	f.join(f.peerC)
 	f.must(f.bobC, "promote_cohost", member(f.peer))
 	if st, b := f.moderate(f.peerC, "end_for_all", nil); st != 403 || errorCode(b) != "host_only" {
 		t.Fatalf("co-host ends for all %d %v", st, b)
 	}
-	f.token(f.peerC)
+	f.join(f.peerC)
 	ended := f.must(f.bobC, "end_for_all", nil)
 	if ended["moderation"].(map[string]any)["ended"] != true {
 		t.Fatalf("end for all %v", ended)
@@ -640,7 +658,7 @@ func TestMeetingOrganizerTakeover(t *testing.T) {
 	token, _ := f.issue(nil)
 	gC, g := f.redeem(token, "Supplier Sam")
 	f.admit(f.guestID(g))
-	f.token(f.aliceC)
+	f.join(f.aliceC)
 	f.must(f.ownerC, "promote_cohost", member(f.alice))
 	// The organizer (the room's owner here) leaves the room, handing the
 	// room (not the meeting) to Peer.
@@ -763,7 +781,7 @@ func TestMeetingModerationRolesIdempotenceAndRetention(t *testing.T) {
 		t.Fatalf("no-op wrote %d controls rows", rows)
 	}
 	// Removed people get no role until re-admitted.
-	f.token(f.aliceC)
+	f.join(f.aliceC)
 	f.must(f.ownerC, "remove", member(f.alice))
 	for _, action := range []string{"promote_cohost", "transfer_host"} {
 		if st, b := f.moderate(f.ownerC, action, member(f.alice)); st != 422 || errorCode(b) != "participant_removed" {
@@ -777,17 +795,20 @@ func TestMeetingModerationRolesIdempotenceAndRetention(t *testing.T) {
 			t.Fatalf("%s on a person not in the call: %d %v", action, st, b)
 		}
 	}
-	if st, _, b := f.token(f.aliceC); st != 200 {
-		t.Fatalf("readmitted join %d %v", st, b)
+	// A token is not presence: only a connection is.
+	f.token(f.aliceC)
+	if st, b := f.moderate(f.ownerC, "promote_cohost", member(f.alice)); st != 422 || errorCode(b) != "participant_not_present" {
+		t.Fatalf("promoted someone who only holds a token: %d %v", st, b)
 	}
+	f.join(f.aliceC)
 	// Demotion puts a co-host back under the audio lock.
-	f.token(f.bobC)
+	f.join(f.bobC)
 	f.must(f.ownerC, "mute_all", map[string]any{"allowUnmute": false})
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	var bob ConnectMeetingParticipant
 	f.s.db.First(&bob, "occurrence_id=? AND principal_id=?", f.occurrence, f.bob)
-	if !bob.UnmuteAllowed {
-		t.Fatalf("co-host held by the lock: %+v", bob)
+	if bob.UnmuteAllowed || meOf(f.state(f.bobC))["canUnmute"] != true {
+		t.Fatalf("a co-host may unmute by role, with no lasting exception: %+v", bob)
 	}
 	f.must(f.ownerC, "demote_cohost", member(f.bob))
 	f.s.db.First(&bob, "occurrence_id=? AND principal_id=?", f.occurrence, f.bob)
@@ -810,8 +831,12 @@ func TestMeetingModerationRolesIdempotenceAndRetention(t *testing.T) {
 	_, g := f.redeem(token, "Supplier Sam")
 	gid := f.guestID(g)
 	f.admit(gid)
+	if st, b := f.moderate(f.ownerC, "deny_guest", guestTarget(gid)); st != 409 || errorCode(b) != "guest_already_admitted" {
+		t.Fatalf("deny of an admitted guest reads as done: %d %v", st, b)
+	}
+	f.must(f.ownerC, "remove", guestTarget(gid))
 	if b := f.must(f.ownerC, "deny_guest", guestTarget(gid)); b["changed"] != false {
-		t.Fatalf("deny of an admitted guest %v", b)
+		t.Fatalf("deny of a guest who is gone %v", b)
 	}
 	// A removed host is absent: a co-host may claim.
 	f.must(f.ownerC, "transfer_host", member(f.alice))

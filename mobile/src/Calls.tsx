@@ -20,6 +20,7 @@ import { requestRecordingPermissionsAsync } from "expo-audio";
 import { client } from "./client";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting, tokenMayPublish } from "../../shared/communication/callPermissions";
 import {
   useWorkspace,
   type CallConnection,
@@ -422,6 +423,15 @@ export function ActiveCall() {
   const [ending, setEnding] = useState(false);
   const [error, setError] = useState("");
   const [facing, setFacing] = useState<CameraFacing>("user");
+  const budget = useRef(createRejoinBudget()).current;
+  const rejoining = useRef(false);
+  const current = useRef(w.call);
+  useEffect(() => {
+    current.current = w.call;
+    return () => {
+      current.current = null;
+    };
+  }, [w.call]);
   const activeID = w.call?.call.id;
   useEffect(() => {
     if (activeID) return stopNativeCall;
@@ -434,6 +444,30 @@ export function ActiveCall() {
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
   const leave = () => {
     w.setCall(null);
+  };
+  // T039: the server no longer accepts the token in use (a host changed what
+  // the person may publish): get a fresh one and join again.
+  const sources = parseCallMeeting(connection.meeting)?.publishSources;
+  const disconnected = (reason?: number) => {
+    if (!sources || !disconnectMayRejoin(reason) || !budget.take()) return leave();
+    rejoining.current = true;
+    setConnected(false);
+    void connectNativeCall(w.company, w.device, connection.call.id, connection.call.kind, true)
+      .then(
+        (fresh) => {
+          if (current.current === connection) w.setCall(fresh);
+          // They left meanwhile: the join started the audio session again.
+          else if (!current.current) stopNativeCall();
+        },
+        (e) => {
+          if (current.current !== connection) return;
+          leave();
+          w.setError(message(e));
+        },
+      )
+      .finally(() => {
+        rejoining.current = false;
+      });
   };
   async function end() {
     if (ending) return;
@@ -452,14 +486,17 @@ export function ActiveCall() {
   return (
     <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={leave}>
       <LiveKitRoom
+        key={connection.token}
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio
-        video={video}
+        audio={tokenMayPublish(sources, "microphone")}
+        video={video && tokenMayPublish(sources, "camera")}
         onConnected={() => setConnected(true)}
-        onDisconnected={leave}
-        onError={(e) => setError(e.message)}
+        onDisconnected={disconnected}
+        onError={(e) => {
+          if (!rejoining.current) setError(e.message);
+        }}
       >
         <PrivacyCallState />
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>

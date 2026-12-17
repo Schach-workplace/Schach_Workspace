@@ -80,6 +80,8 @@ export interface GuestCallConnection {
   url: string;
   expiresAt: string;
   call: { id: string; kind: "audio" | "video"; state: string; version: number };
+  /** T039: what the token may publish (absent from older servers). */
+  publishSources?: string[];
 }
 
 const enc = encodeURIComponent;

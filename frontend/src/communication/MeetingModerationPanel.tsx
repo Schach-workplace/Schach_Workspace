@@ -4,30 +4,18 @@
 // audits and enforces every action). A person's own restrictions are shown
 // with the one way out the server allows: they unmute or restart their video
 // themselves (consent); nobody else can.
-import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { ApiError, request } from '../data/api';
-import { acquireRealtime } from './realtime';
+import { useMeetingModeration } from './useMeetingModeration';
 import {
+  audioLockText,
   meetingActions,
-  moderationErrorText,
-  moderationNoticeText,
-  moderationPaths,
-  moderationRequest,
-  parseModerationState,
   participantActions,
   roleLabel,
-  type ModerationAction,
   type ModerationParticipant,
-  type ModerationState,
   type OfferedAction,
 } from '../../../shared/communication/meetingModeration';
 
-const REFRESH_MS = 5000;
-
-function errorText(e: unknown, fallback: string) {
-  return e instanceof ApiError ? moderationErrorText(e.code, e.message) : fallback;
-}
+type RunOptions = Parameters<ReturnType<typeof useMeetingModeration>['run']>[2];
 
 function chips(p: ModerationParticipant) {
   const out: string[] = [];
@@ -52,54 +40,9 @@ export function MeetingModerationPanel({
   userId?: string;
   confirm?: (text: string) => boolean;
 }) {
-  const [state, setState] = useState<ModerationState | null>(null);
-  const [busy, setBusy] = useState('');
-  const [notice, setNotice] = useState('');
-  const [told, setTold] = useState('');
-  const path = moderationPaths.state(company, meetingId, occurrenceId);
+  const { state, busy, notice, told, run } = useMeetingModeration(company, meetingId, occurrenceId, userId);
 
-  const load = useCallback(async () => {
-    try {
-      setState(parseModerationState(await request(path)));
-    } catch (e) {
-      setNotice(errorText(e, 'The meeting controls could not be loaded. Retry.'));
-    }
-  }, [path]);
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), REFRESH_MS);
-    return () => window.clearInterval(timer);
-  }, [load]);
-  // A moderation frame about this occurrence: say what happened, re-read.
-  useEffect(() => {
-    const lease = acquireRealtime(company, userId);
-    if (!lease) return;
-    const stop = lease.connection.onModeration((m) => {
-      if (m.meetingId !== meetingId || m.occurrenceId !== occurrenceId) return;
-      setTold(moderationNoticeText(m.action));
-      void load();
-    });
-    return () => {
-      stop();
-      lease.release();
-    };
-  }, [company, userId, meetingId, occurrenceId, load]);
-
-  async function run(key: string, action: ModerationAction, options: Parameters<typeof moderationRequest>[1] = {}) {
-    setBusy(key);
-    setNotice('');
-    try {
-      const next = parseModerationState(await request(path, { method: 'POST', body: moderationRequest(action, options) }));
-      if (next) setState(next);
-    } catch (e) {
-      setNotice(errorText(e, 'The change could not be saved. Retry.'));
-      void load();
-    } finally {
-      setBusy('');
-    }
-  }
-
-  function offer(o: OfferedAction, key: string, options: Parameters<typeof moderationRequest>[1] = {}) {
+  function offer(o: OfferedAction, key: string, options: RunOptions = {}) {
     if (o.confirm && !confirm(o.confirm)) return;
     void run(key, o.action, options);
   }
@@ -131,7 +74,7 @@ export function MeetingModerationPanel({
         {state.ended
           ? 'This meeting was ended for everyone.'
           : `Host: ${host?.name ?? 'unknown'}${state.hostAvailable ? '' : ' (no longer here)'}${state.locked ? ' · Locked' : ''}${
-              state.audioLocked ? ' · Only hosts can unmute people' : ''
+              state.audioLocked ? ` · ${audioLockText(state)}` : ''
             }`}
       </p>
       {me.removed ? (

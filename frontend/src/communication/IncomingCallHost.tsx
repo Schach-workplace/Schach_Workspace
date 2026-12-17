@@ -8,6 +8,7 @@ import { browserCapabilities, browserPreflightMessage } from '../../../shared/co
 import { communicationRequest } from './api';
 import { acquireRealtime } from './realtime';
 import type { CallConnection, CallSummary } from './CallRoom';
+import { useCallRejoin } from './useCallRejoin';
 import { useWebCallActive } from './callPresence';
 import { startRingtone } from './ringtone';
 import { registerWebDevice } from './webDevice';
@@ -230,6 +231,24 @@ export default function IncomingCallHost({ company, userId }: { company: string;
     }
   }
 
+  const rejoin = useCallRejoin(
+    connection?.value,
+    async () => {
+      const current = connection!;
+      const value = await communicationRequest<CallConnection>(
+        company,
+        `/calls/${encodeURIComponent(current.value.call.id)}/token`,
+        { method: 'POST', body: { deviceId: await registerWebDevice(userId) } },
+      );
+      // Not when the person left or took another call meanwhile.
+      if (alive.current) setConnection((now) => (now === current ? { ...current, value } : now));
+    },
+    (e) => {
+      if (!alive.current) return;
+      setConnection(undefined);
+      setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.');
+    },
+  );
   const video = ring?.kind === 'video';
   return (
     <>
@@ -243,6 +262,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}
+            rejoin={rejoin}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',

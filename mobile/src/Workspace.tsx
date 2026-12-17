@@ -254,6 +254,8 @@ export interface CallConnection {
   url: string;
   canEnd?: boolean;
   call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

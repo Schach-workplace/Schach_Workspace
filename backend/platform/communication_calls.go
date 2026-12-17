@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"sync/atomic"
 	"time"
 )
 
@@ -128,6 +129,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 	var grant CommunicationCallGrant
 	token := ""
 	canEnd := false
+	var meeting map[string]any // T039: the call's meeting, when it has one.
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		if !a.can(roomCall) {
 			return denied()
@@ -170,6 +172,11 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		if o, e := meetingOccurrenceForCall(tx, call); e != nil {
+			return e
+		} else if o.ID != "" {
+			meeting = map[string]any{"meetingId": o.MeetingID, "occurrenceId": o.ID, "publishSources": sources}
+		}
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: name, JWTID: grant.ID, NotBefore: time.Now().Unix() - 1, Expires: grant.ExpiresAt.Unix(), Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		return e
 	})
@@ -181,7 +188,11 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/companies/" + call.CompanyID + "/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd})
+	out := map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": call, "canEnd": canEnd}
+	if meeting != nil {
+		out["meeting"] = meeting
+	}
+	return respond(w, 200, out)
 }
 func (s *Server) authorizeCallGrant(ctx context.Context, claims liveKitClaims, cid, callID string, joining bool) error {
 	return s.withAuthorizedCallGrant(ctx, claims, cid, callID, joining, nil)
@@ -251,6 +262,11 @@ func (s *Server) withAuthorizedCallGrant(ctx context.Context, claims liveKitClai
 			}
 			return denied()
 		}
+		if joining {
+			if e := meetingTokenAllowed(tx, call.ID, grant.UserID, claims, memberCallSources(call.Kind)); e != nil {
+				return e
+			}
+		}
 		var device CommunicationDevice
 		if e := tx.First(&device, "id=? AND user_id=? AND session_hash=? AND active=?", grant.DeviceID, grant.UserID, grant.SessionHash, true).Error; e != nil {
 			return denied()
@@ -286,6 +302,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
+	var userID atomic.Value // The connected member, once the socket is open.
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -298,7 +315,16 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
 			return s.withAuthorizedCallGrant(r.Context(), claims, r.PathValue("cid"), r.PathValue("call"), true, func(tx *gorm.DB, grant CommunicationCallGrant) error {
-				return tx.Model(&grant).Update("joined_at", time.Now().UTC()).Error
+				now := time.Now().UTC()
+				if e := tx.Model(&grant).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				var call CommunicationCall
+				if e := tx.Select("id", "kind").First(&call, "id=?", grant.CallID).Error; e != nil {
+					return e
+				}
+				userID.Store(grant.UserID)
+				return meetingConnected(tx, grant.CompanyID, grant.CallID, grant.UserID, grant.Identity, claims, memberCallSources(call.Kind), now)
 			})
 		}
 		return nil
@@ -315,7 +341,7 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for tick := 1; ; tick++ {
 			select {
 			case <-ctx.Done():
 				return
@@ -323,6 +349,9 @@ func (s *Server) callGateway(w http.ResponseWriter, r *http.Request) error {
 				if e := s.authorizeCallGrant(ctx, claims, r.PathValue("cid"), r.PathValue("call"), false); e != nil {
 					cancel()
 					return
+				}
+				if id, connected := userID.Load().(string); connected {
+					s.meetingSeen(ctx, tick, r.PathValue("call"), id)
 				}
 			}
 		}
