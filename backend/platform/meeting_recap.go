@@ -90,6 +90,10 @@ type ConnectMeetingRecapItem struct {
 	TaskID       *string  `gorm:"size:80"`
 	TaskOutcome  string   `gorm:"size:20;not null;default:''"`
 	TaskAt       *time.Time
+	// TaskTextHash is recapTaskTextHash of the task this item created, as
+	// created ("" when the item only linked an existing task). It tells an
+	// unedited task from one a person changed (scrubRecapTasks).
+	TaskTextHash string `gorm:"size:64;not null;default:''"`
 }
 
 type ConnectMeetingRecapRecipient struct {
@@ -900,6 +904,12 @@ func (s *Server) readRecap(w http.ResponseWriter, r *http.Request) error {
 		if out, e = s.recapView(tx, a, rc, &recap); e != nil || as != recapReadsAsAdmin {
 			return e
 		}
+		// Two rows on purpose, written in this one transaction: recapView's
+		// liveRecap wrote T045's connect_call_transcript_read (the contract
+		// row every transcript-text read leaves, so one query per transcript
+		// finds all reads of it, also through recaps); this one names the
+		// recap and its state, which T045's row cannot. Only an admin reading
+		// through the admin rule gets the second.
 		return auditAdminRead(tx, a, "meeting_recap:"+recap.ID, "meeting_recap_read_by_admin", map[string]any{"callId": recap.CallID, "transcriptId": recap.TranscriptID, "state": recap.State})
 	})
 	if e != nil {
@@ -1452,7 +1462,15 @@ func (s *Server) createRecapTask(w http.ResponseWriter, r *http.Request) error {
 		if e := s.recordIntelligencePublication(tx, a, plan.basis, "task", result.TaskID, recapTaskOperation, item.ID, plan.payload, result.Outcome); e != nil {
 			return e
 		}
-		return tx.Model(&ConnectMeetingRecapItem{}).Where("id=? AND task_id IS NULL", item.ID).Updates(map[string]any{"task_id": result.TaskID, "task_outcome": result.Outcome, "task_at": time.Now().UTC()}).Error
+		link := map[string]any{"task_id": result.TaskID, "task_outcome": result.Outcome, "task_at": time.Now().UTC()}
+		if result.Outcome == "created" {
+			var task Task
+			if e := tx.Select("id", "title", "description").First(&task, "company_id=? AND id=?", a.Company.ID, result.TaskID).Error; e != nil {
+				return e
+			}
+			link["task_text_hash"] = recapTaskTextHash(task.Title, task.Description)
+		}
+		return tx.Model(&ConnectMeetingRecapItem{}).Where("id=? AND task_id IS NULL", item.ID).Updates(link).Error
 	})
 	if e != nil {
 		return e

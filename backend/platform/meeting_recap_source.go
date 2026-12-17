@@ -2,6 +2,8 @@ package platform
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -262,7 +264,9 @@ func recapTimestamp(ms int64) string {
 
 // markRecapStale ends a recap: no derived text is kept and nothing more can
 // be approved or published from it. Tasks already created are work records
-// and stay; the item keeps only its link to the task.
+// and stay; the item keeps only its link to the task. When the source was
+// deleted or expired, or consent withdrawn, unedited tasks also lose the
+// recap's text (scrubRecapTasks); a correction leaves them as they are.
 func markRecapStale(tx *gorm.DB, recap *ConnectMeetingRecap, state, reason, actor string) error {
 	now := time.Now().UTC()
 	updated := tx.Model(&ConnectMeetingRecap{}).Where("company_id=? AND id=? AND state IN ?", recap.CompanyID, recap.ID, []string{recapStateDraft, recapStateApproved}).
@@ -270,7 +274,12 @@ func markRecapStale(tx *gorm.DB, recap *ConnectMeetingRecap, state, reason, acto
 	if updated.Error != nil || updated.RowsAffected == 0 {
 		return updated.Error
 	}
-	if e := tx.Model(&ConnectMeetingRecapItem{}).Where("company_id=? AND recap_id=?", recap.CompanyID, recap.ID).Updates(map[string]any{"title": "", "description": ""}).Error; e != nil {
+	if state == recapStateStale && in(reason, recapSourceDeleted, recapSourceExpired, recapConsentWithdrawn) {
+		if e := scrubRecapTasks(tx, *recap, reason, now); e != nil {
+			return e
+		}
+	}
+	if e := tx.Model(&ConnectMeetingRecapItem{}).Where("company_id=? AND recap_id=?", recap.CompanyID, recap.ID).Updates(map[string]any{"title": "", "description": "", "task_text_hash": ""}).Error; e != nil {
 		return e
 	}
 	if recap.JobID != nil {
@@ -437,4 +446,61 @@ func recapDeadJob(tx *gorm.DB, recap ConnectMeetingRecap) (string, error) {
 		return recapAccessChanged, nil
 	}
 	return "", nil
+}
+
+// recapTaskScrubbedTitle replaces the title of an unedited task whose recap
+// lost its source.
+const recapTaskScrubbedTitle = "Action item from a meeting recap (source removed)"
+
+func recapTaskTextHash(title, description string) string {
+	sum := sha256.Sum256([]byte("meeting-recap-task-text-v1\x00" + title + "\x00" + description))
+	return hex.EncodeToString(sum[:])
+}
+
+// scrubRecapTasks (product owner, 2026-12-17): when a recap ends because its
+// transcript was deleted or expired, or a person withdrew consent, a task its
+// items created loses the recap-derived text, unless someone edited the
+// title or description since. The task, its assignee, status and dates
+// stay: it is a work record. It runs inside markRecapStale, so in the
+// transcript writer's transaction under the room lock. Each scrub is a
+// normal task update (version, report fact, task_updated activity) and gets
+// a connect: audit row without any text.
+func scrubRecapTasks(tx *gorm.DB, recap ConnectMeetingRecap, reason string, now time.Time) error {
+	var items []ConnectMeetingRecapItem
+	if e := tx.Where("company_id=? AND recap_id=? AND task_id IS NOT NULL AND task_outcome=? AND task_text_hash<>''", recap.CompanyID, recap.ID, "created").Order("position").Find(&items).Error; e != nil {
+		return e
+	}
+	for _, item := range items {
+		var old Task
+		e := lockCommunicationRow(tx, "UPDATE").First(&old, "company_id=? AND id=?", recap.CompanyID, *item.TaskID).Error
+		if errors.Is(e, gorm.ErrRecordNotFound) {
+			continue
+		}
+		if e != nil {
+			return e
+		}
+		if recapTaskTextHash(old.Title, old.Description) != item.TaskTextHash {
+			continue // a person edited it: theirs now
+		}
+		next := old
+		next.Title, next.Description, next.Version, next.UpdatedAt = recapTaskScrubbedTitle, "", old.Version+1, nowString()
+		updated := tx.Model(&Task{}).Where("company_id=? AND id=? AND version=?", old.CompanyID, old.ID, old.Version).
+			Updates(map[string]any{"title": next.Title, "description": next.Description, "version": next.Version, "updated_at": next.UpdatedAt})
+		if updated.Error != nil {
+			return updated.Error
+		}
+		if updated.RowsAffected != 1 {
+			return conflict()
+		}
+		if e := appendTaskFact(tx, &old, next, ReportFactActor{Kind: "system"}, "patch", now); e != nil {
+			return e
+		}
+		if e := audit(tx, old.CompanyID, old.ID, "system", "task_updated", "Title and description removed: the meeting recap they came from lost its source."); e != nil {
+			return e
+		}
+		if e := connectAudit(tx, recap.CompanyID, "system", "task:"+old.ID, "meeting_recap_task_scrubbed", nil, map[string]any{"recapId": recap.ID, "itemId": item.ID, "callId": recap.CallID, "reason": reason}); e != nil {
+			return e
+		}
+	}
+	return nil
 }

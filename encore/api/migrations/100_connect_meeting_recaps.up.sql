@@ -81,6 +81,7 @@ CREATE TABLE connect_meeting_recap_items (
  task_id varchar(80),
  task_outcome varchar(20) NOT NULL DEFAULT '' CHECK (task_outcome IN ('','created','existing')),
  task_at timestamptz,
+ task_text_hash varchar(64) NOT NULL DEFAULT '' CHECK (task_text_hash = '' OR length(task_text_hash) = 64),
  FOREIGN KEY (company_id,recap_id) REFERENCES connect_meeting_recaps(company_id,id) ON DELETE CASCADE,
  FOREIGN KEY (company_id,owner_id) REFERENCES memberships(company_id,user_id),
  FOREIGN KEY (company_id,task_id) REFERENCES tasks(company_id,id),

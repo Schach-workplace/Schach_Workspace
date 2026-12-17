@@ -57,3 +57,21 @@ Go runs used `golang:1.26` with the module and build caches. PostgreSQL was `t03
 3. Policy change from T046's original design: a company admin who took part is now audited on every transcript or recap read, as T045's contract requires.
 4. Unchanged from T046: recipients are not notified; real model quality is Pending lab (QA-046-01, QA-046-02, E024). Admins in the company recordings list see a Recaps button for every call. A call without readable recaps answers with an empty list or the uniform 404 in the sheet.
 5. T051 must keep the recap invalidation when it takes over `RunCaptionRetention` (marker in place).
+
+## Follow-up: product owner decision on tasks, and review Minor 2 (2026-12-17)
+
+- **Scrubbing tasks.** When a recap goes stale because its transcript was deleted or expired, or a person withdrew consent, each task created from one of its items loses the recap-derived text, provided nobody edited the title and description since creation. The title becomes "Action item from a meeting recap (source removed)" and the description is cleared. The task keeps its assignee, status and dates. A mere correction scrubs nothing, and edited tasks are left alone.
+  - **How "unedited" is decided:** the new column `task_text_hash` on `connect_meeting_recap_items` (migration 100; both copies byte-identical, `TestMigration100MirrorsAndCoversModels`). It holds the hash of the task's title and description, taken when the item creates the task. It stays empty when an item only links an existing task.
+  - **Where it runs:** `scrubRecapTasks`, inside `markRecapStale`, so in the transcript writer's transaction under the room lock (and on the per-read re-check).
+  - **What each scrub writes:** a normal task update (version +1, a report fact, a `task_updated` activity) and a `connect:` audit row `meeting_recap_task_scrubbed` that contains no text.
+  - **Test:** `TestMeetingRecapStaleScrubsUneditedTasks`. Deletion and expiry scrub the unedited task and keep the edited one; a correction keeps both.
+  - **Mutation check:** making `scrubRecapTasks` a no-op fails that test.
+  - Withdrawal reaches the same code path but has no stored-store test of its own.
+- **Minor 2 (two audit rows when an admin opens a recap):** kept on purpose and documented in `readRecap` and in the evidence doc. `connect_call_transcript_read` is T045's contract row for every read of transcript text, so one query per transcript finds all of its reads. `meeting_recap_read_by_admin` names the recap and its state.
+- **Concern:** the scrub writes the task row while the transcript writer holds the room lock. The lock order (room, then task) matches `createRecapTask`. Task patches take no room lock.
+- **Results:**
+  - `go vet ./...`: clean.
+  - SQLite `-short -run "Recap|Transcript|Task|Caption"`: pass.
+  - `TestRevocationMatrix` on SQLite (not -short): pass (197 s).
+  - PostgreSQL `-run "Recap|Transcript|Migration100|ApprovedActionItem"`: pass (37 top-level tests, including `TestMeetingRecapStaleScrubsUneditedTasks`, `TestMigration100UpDownUpOnPostgres` and the race test).
+  - Web and mobile: no code changed, not rerun.

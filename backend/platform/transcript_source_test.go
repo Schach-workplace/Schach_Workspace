@@ -1,6 +1,8 @@
 package platform
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -249,4 +251,81 @@ func stringsOf(list []any) []string {
 		out[i], _ = v.(string)
 	}
 	return out
+}
+
+// Product owner, 2026-12-17: a task made from a recap item loses the
+// recap's text when the transcript is deleted or expires, or a withdrawal
+// ends the recap, unless a person edited it. The task itself stays. A
+// correction leaves tasks alone.
+func TestMeetingRecapStaleScrubsUneditedTasks(t *testing.T) {
+	for name, c := range map[string]struct {
+		scrubs bool
+		apply  func(f *recapFixture)
+	}{
+		"deleted": {true, func(f *recapFixture) {
+			financeOK(f.t, f.s, "DELETE", "/api/companies/"+f.cid+"/transcripts/cap_1", nil, f.ownerC)
+		}},
+		"expired": {true, func(f *recapFixture) {
+			if n, e := f.s.RunCaptionRetention(f.t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+				f.t.Fatal(n, e)
+			}
+		}},
+		"corrected": {false, func(f *recapFixture) {
+			financeOK(f.t, f.s, "POST", "/api/companies/"+f.cid+"/transcripts/cap_1/segments/seg_1/corrections", map[string]any{"revision": 1, "text": "We did not agree."}, f.ownerC)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := newStoredRecapFixture(t)
+			recap := f.approve(f.draft("scrub-" + name))
+			ids := []string{}
+			for n := range 2 {
+				st, b := f.task(recap, n)
+				if st != 200 || b["outcome"] != "created" {
+					t.Fatal(st, b)
+				}
+				ids = append(ids, b["id"].(string))
+			}
+			load := func(id string) Task {
+				var task Task
+				if e := f.s.db.First(&task, "id=?", id).Error; e != nil {
+					t.Fatal(e)
+				}
+				return task
+			}
+			// A person rewrites the second task's description.
+			edited := load(ids[1])
+			financeOK(t, f.s, "PATCH", "/api/companies/"+f.cid+"/tasks/"+ids[1], map[string]any{"version": edited.Version, "description": "Venue booked by phone."}, f.ownerC)
+			before := []Task{load(ids[0]), load(ids[1])}
+			c.apply(f)
+			var row ConnectMeetingRecap
+			if f.s.db.First(&row, "id=?", recap["id"]); row.State != recapStateStale {
+				t.Fatal("recap not ended", row.State)
+			}
+			first, second := load(ids[0]), load(ids[1])
+			if second.Title != before[1].Title || second.Description != "Venue booked by phone." || second.Version != before[1].Version {
+				t.Fatal("an edited task was changed", second.Title, second.Description)
+			}
+			audits := connectAudits(t, f.s, f.cid, "meeting_recap_task_scrubbed")
+			if !c.scrubs {
+				if first.Title != before[0].Title || first.Description != before[0].Description || len(audits) != 0 {
+					t.Fatal("a correction changed a task", first.Title, len(audits))
+				}
+				return
+			}
+			if first.Title != recapTaskScrubbedTitle || first.Description != "" || first.Version != before[0].Version+1 {
+				t.Fatal("unedited task kept the recap text", first.Title, first.Description, first.Version)
+			}
+			if first.OwnerID != before[0].OwnerID || first.Status != before[0].Status || first.DueDate != before[0].DueDate {
+				t.Fatal("the work record changed", first)
+			}
+			if len(audits) != 1 || strings.Contains(fmt.Sprint(audits), before[0].Title) {
+				t.Fatal("audit", audits)
+			}
+			var updates int64
+			f.s.db.Model(&Activity{}).Where("task_id=? AND action=?", ids[0], "task_updated").Count(&updates)
+			if updates != 1 {
+				t.Fatal("no task_updated activity", updates)
+			}
+		})
+	}
 }
