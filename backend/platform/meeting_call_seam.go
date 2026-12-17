@@ -370,7 +370,7 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 //   - a member who now waits gets pending (409 meeting_lobby_waiting): the
 //     caller must commit (the request and the host notice persist) and then
 //     answer pending, without a reservation or grant.
-func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationCall, now time.Time) (pending error, err error) {
+func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationCall, callSeats int, now time.Time) (pending error, err error) {
 	bound, ok, e := meetingCallBinding(tx, a.CompanyID, call.ID)
 	if e != nil || !ok {
 		return nil, e
@@ -397,7 +397,7 @@ func meetingCallAdmission(tx *gorm.DB, a *conversationScope, call CommunicationC
 	} else if p.Removed {
 		return nil, meetingRemovedError()
 	}
-	res, e := requestMeetingEntry(tx, a, m, o, l, now)
+	res, e := requestMeetingEntry(tx, a, m, o, l, callSeats, now)
 	if e != nil {
 		return nil, e
 	}

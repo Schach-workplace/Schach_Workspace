@@ -237,7 +237,8 @@ export default function IncomingCallHost({ company, userId }: { company: string;
       } else if (e instanceof ApiError && LOBBY_ANSWER_CODES.includes(e.code ?? '')) {
         // T038: a meeting's call; the server says why the person is not in yet.
         settle(invitation, e.message);
-      } else if (e instanceof ApiError && GONE.includes(e.status)) {
+      } else if (e instanceof ApiError && GONE.includes(e.status) && e.code !== 'call_full') {
+        // A full call (T041.03) is still on: it keeps ringing and says why.
         settle(invitation, `The call from ${invitation.callerName} is no longer available.`);
       } else {
         setFailure({

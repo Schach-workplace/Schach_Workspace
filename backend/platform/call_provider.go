@@ -92,20 +92,26 @@ func (s *Server) liveKitAdmin(ctx context.Context, operation string, body map[st
 // holds in a room. A room the provider does not know is empty. Any other
 // failure is returned so callers never infer emptiness from an outage.
 func (s *Server) liveKitRoomOccupancy(ctx context.Context, room string) (int, error) {
+	listed, e := s.liveKitRoomParticipants(ctx, room)
+	return liveKitHumanCount(listed), e
+}
+
+// liveKitRoomParticipants lists a room's participants, with the same rules.
+func (s *Server) liveKitRoomParticipants(ctx context.Context, room string) ([]liveKitParticipant, error) {
 	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
 	if e != nil {
-		return 0, e
+		return nil, e
 	}
 	if len(data) == 0 {
-		return 0, nil
+		return nil, nil
 	}
 	var listed struct {
 		Participants []liveKitParticipant `json:"participants"`
 	}
 	if e := json.Unmarshal(data, &listed); e != nil {
-		return 0, errors.New("call provider occupancy unreadable")
+		return nil, errors.New("call provider occupancy unreadable")
 	}
-	return liveKitHumanCount(listed.Participants), nil
+	return listed.Participants, nil
 }
 
 // liveKitParticipant is the part of a provider ParticipantInfo occupancy

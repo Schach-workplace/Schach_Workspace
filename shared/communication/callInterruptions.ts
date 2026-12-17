@@ -31,6 +31,8 @@ export interface InterruptionTarget {
 export interface InterruptionState {
   interrupted: boolean;
   background: boolean;
+  /** The camera was on and waits for the foreground or the full call screen. */
+  cameraPaused: boolean;
   notice: string;
 }
 
@@ -38,12 +40,17 @@ export interface InterruptionController {
   handle(event: InterruptionEvent): Promise<void>;
   /** The app or tab moved to the foreground (true) or background (false). */
   foreground(visible: boolean): Promise<void>;
+  /**
+   * T041.01: the call screen was minimized (true) or opened again (false).
+   * The camera is paused meanwhile, unless the person turns it on in the card.
+   */
+  minimized(minimized: boolean): Promise<void>;
   /** The person toggled the microphone or camera themselves (call it from the toggles). */
   userChanged(device: "microphone" | "camera"): void;
   /**
-   * The camera state changed; while in the background a camera that came on
-   * (for example a delayed camera start) is turned off again and comes back
-   * in the foreground.
+   * The camera state changed; while in the background or minimized a camera
+   * that came on by itself (for example a delayed camera start) is turned off
+   * again and comes back later.
    */
   cameraChanged(): Promise<void>;
   state(): InterruptionState;
@@ -81,18 +88,26 @@ export interface InterruptionOptions {
 /**
  * Pauses and restores media around interruptions. The camera is turned off
  * in the background (no background camera capture, and both phone systems
- * stop it anyway) and back on when the app returns, if it was on before.
+ * stop it anyway) and while the call is minimized, where the person cannot
+ * see that they are on camera. It comes back on when the app and the call
+ * screen are both back, if it was on before.
  */
 export function createInterruptionController(
   target: InterruptionTarget,
   options: InterruptionOptions,
 ): InterruptionController {
-  const current: InterruptionState = { interrupted: false, background: false, notice: "" };
+  const current: InterruptionState = { interrupted: false, background: false, cameraPaused: false, notice: "" };
   let micBefore = false;
   let micTouched = false;
-  let cameraBefore = false;
-  let cameraTouched = false;
-  const emit = () => options.onState({ ...current });
+  // Why the camera is paused, and for each reason whether it was on before
+  // and whether the person has chosen since.
+  type Pause = { before: boolean; touched: boolean };
+  const pauses: { background?: Pause; minimized?: Pause } = {};
+  const all = () => [pauses.background, pauses.minimized].filter((p): p is Pause => !!p);
+  const emit = () => {
+    current.cameraPaused = all().some((p) => p.before && !p.touched);
+    options.onState({ ...current });
+  };
   const quietly = async (fn: () => Promise<unknown>) => {
     try {
       await fn();
@@ -100,6 +115,23 @@ export function createInterruptionController(
     } catch {
       return false;
     }
+  };
+  // One camera change at a time: minimizing and returning quickly ends right.
+  let camera: Promise<unknown> = Promise.resolve();
+  const setCamera = (on: boolean) => (camera = camera.then(() => quietly(() => target.setCameraEnabled(on))));
+  const pause = (reason: keyof typeof pauses) => {
+    const before = target.cameraEnabled();
+    pauses[reason] = { before, touched: false };
+    return before;
+  };
+  /** Whether the camera comes back now that `reason` is over. */
+  const resume = (reason: keyof typeof pauses) => {
+    const ended = pauses[reason];
+    delete pauses[reason];
+    if (!ended?.before || ended.touched) return false;
+    const other = all().find((p) => !p.touched);
+    if (other) other.before = true;
+    return !other;
   };
   const reporter = () => (typeof options.reporter === "function" ? options.reporter() : options.reporter);
   const reassert = () => {
@@ -109,7 +141,16 @@ export function createInterruptionController(
     state: () => ({ ...current }),
     userChanged(device) {
       if (device === "microphone") micTouched = true;
-      else cameraTouched = true;
+      else {
+        for (const p of all()) p.touched = true;
+        emit();
+      }
+    },
+    async minimized(minimized) {
+      if (minimized === !!pauses.minimized) return;
+      const change = minimized ? pause("minimized") : resume("minimized");
+      emit();
+      if (change) await setCamera(!minimized);
     },
     async handle(event) {
       if (event.type === "began") {
@@ -137,30 +178,29 @@ export function createInterruptionController(
       reassert();
     },
     async cameraChanged() {
-      if (!current.background || !target.cameraEnabled()) return;
-      // The call wanted the camera (it came on by itself): back in the foreground.
-      if (!cameraTouched) cameraBefore = true;
-      current.notice = CAMERA_PAUSED_NOTICE;
+      const paused = pauses.background ?? (pauses.minimized?.touched ? undefined : pauses.minimized);
+      if (!paused || !target.cameraEnabled()) return;
+      // The call wanted the camera (it came on by itself): back later.
+      if (!paused.touched) paused.before = true;
+      if (current.background) current.notice = CAMERA_PAUSED_NOTICE;
       emit();
-      await quietly(() => target.setCameraEnabled(false));
+      await setCamera(false);
     },
     async foreground(visible) {
       if (visible === !current.background) return;
       if (!visible) {
         current.background = true;
-        cameraBefore = target.cameraEnabled();
-        cameraTouched = false;
-        if (cameraBefore) {
-          current.notice = CAMERA_PAUSED_NOTICE;
-          emit();
-          await quietly(() => target.setCameraEnabled(false));
-        } else emit();
+        const on = pause("background");
+        if (on) current.notice = CAMERA_PAUSED_NOTICE;
+        emit();
+        if (on) await setCamera(false);
         return;
       }
       current.background = false;
       if (current.notice === CAMERA_PAUSED_NOTICE) current.notice = "";
+      const back = resume("background");
       emit();
-      if (cameraBefore && !cameraTouched && !target.cameraEnabled()) await quietly(() => target.setCameraEnabled(true));
+      if (back) await setCamera(true);
       reassert();
     },
   };

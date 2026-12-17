@@ -471,6 +471,20 @@ it("says so when a meeting's call keeps the person in the lobby", async () => {
   expect(screen.getByRole('status').textContent).toBe('You are in the lobby. The host will let you in.');
 });
 
+it('says the call is full and lets the person try again when a seat frees (T041.03)', async () => {
+  incoming = [invitation];
+  const full = 'This call is full (50 people). You can join when someone leaves.';
+  answer = async () => {
+    throw new ApiError(full, 409, 'call_full');
+  };
+  renderOnTasks();
+  await ringing();
+  fireEvent.click(screen.getByRole('button', { name: 'Answer voice call' }));
+  expect(await screen.findByText(full)).toBeTruthy();
+  expect(calls('/token')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Answer voice call' })).toBeTruthy();
+});
+
 it('clears a late invitation the caller already cancelled without opening a call', async () => {
   incoming = [invitation];
   token = async () => {

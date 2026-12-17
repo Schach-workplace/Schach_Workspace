@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { FlatList, Modal, NativeModules, Platform, Pressable as NativePressable } from "react-native";
+import { FlatList, NativeModules, Platform, Pressable as NativePressable } from "react-native";
 import { Pressable, Text, TextInput, Box } from "./GluestackUI";
-import { SafeAreaView } from "react-native-safe-area-context";
 import * as Crypto from "expo-crypto";
 import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
@@ -21,6 +20,11 @@ import { NativeCallStage } from "./calls/devices/NativeCallStage";
 import { NativeShareControl } from "./calls/devices/NativeShareControl";
 import { NativeAudioRoutes } from "./calls/devices/NativeAudioRoutes";
 import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions";
+import { MinimizeCallButton, NativeCallSurface, NativeMiniPlayer } from "./calls/stage/NativeMiniPlayer";
+import { useCallWindow } from "./calls/stage/useNativeStage";
+import { CallOutlet } from "./calls/stage/callOutlet";
+import { holdCallAudio, releaseCallAudio } from "./callAudio";
+import { useFeedback } from "./feedback";
 import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
 import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
 import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
@@ -168,7 +172,9 @@ function stopNativeCall(callId?: string) {
   if (callId === undefined || nativeCallOwnsAudio(callId)) endNativeCallAudio();
   // T031: CallKit deactivates the audio session of a call it answered itself;
   // every other call (and a start the server refused) stops it here.
-  if (!iosCallKitOwnsAudio(callId)) void AudioSession.stopAudioSession().catch(() => {});
+  // T041: voice notes get the audio back once the call's session stopped,
+  // on every path.
+  releaseCallAudio(iosCallKitOwnsAudio(callId) ? Promise.resolve() : Promise.resolve(AudioSession.stopAudioSession()));
   if (Platform.OS === "android") NativeModules.SchachCallService?.stop();
 }
 
@@ -229,6 +235,9 @@ export async function connectNativeCall(
     if (connection.call.kind !== kind)
       prejoin = typeof checked === "object" ? { ...prejoin, audioOnly: true } : await requestCallPermissions(connection.call.kind);
     check();
+    // T041: voice notes stop first: they share the phone's one audio session
+    // (Telecom's or this app's).
+    await holdCallAudio();
     // T030.03: Android Telecom owns audio focus and routing when it accepts
     // the call; otherwise the previous foreground service and AudioSession.
     const telecom = Platform.OS === "android" &&
@@ -491,6 +500,14 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   return null;
 }
 
+/** Why the call went away by itself (LiveKit DisconnectReason). */
+export function disconnectText(name: string, reason: unknown) {
+  // ROOM_DELETED, ROOM_CLOSED: the call is over for everyone.
+  if (reason === 5 || reason === 10) return `The call in ${name} has ended.`;
+  if (reason === 4) return `You were removed from the call in ${name}.`;
+  return `You were disconnected from the call in ${name}. You can join again from Calls.`;
+}
+
 /** The room's huddle or voice room: title, occupied badge, roster and join. */
 function HuddleCard({
   state,
@@ -560,7 +577,7 @@ function ActiveCallRoom() {
   // T032: remembered devices (camera facing, audio route) per user here.
   const deviceScope = w.session?.user.id ? devicePreferenceScope(client.endpoint ?? "", w.session.user.id) : "";
   const [deviceNotice, setDeviceNotice] = useState("");
-  const [interruption, setInterruption] = useState<InterruptionState>({ interrupted: false, background: false, notice: "" });
+  const [interruption, setInterruption] = useState<InterruptionState>({ interrupted: false, background: false, cameraPaused: false, notice: "" });
   useEffect(() => {
     if (!deviceScope) return;
     let live = true;
@@ -592,8 +609,17 @@ function ActiveCallRoom() {
   const rejoiningRef = useRef(false);
   const activeID = w.call?.call.id;
   useEffect(() => {
-    if (activeID) return () => stopNativeCall(activeID);
+    if (!activeID) return;
+    // T041: the call holds the audio; voice notes neither play nor record.
+    void holdCallAudio();
+    return () => stopNativeCall(activeID);
   }, [activeID]);
+  // An error from before a reconnect says nothing about the call now.
+  useEffect(() => {
+    if (!mediaState.reconnecting) setError("");
+  }, [mediaState.reconnecting]);
+  const feedback = useFeedback();
+  const left = useRef("");
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // T031: a call answered through CallKit carries its own company.
   const callCompany = w.call?.companyId || w.company;
@@ -716,6 +742,8 @@ function ActiveCallRoom() {
   }, [company, current]);
   const renewed = grant && grant.reservation === (current?.participant?.reservationId ?? "") ? grant : null;
   const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
+  // T041.01: full screen or mini-player, and the stage view, for this call.
+  const callWindow = useCallWindow(activeID);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -729,6 +757,7 @@ function ActiveCallRoom() {
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
     closing.current = true;
     reconnectorRef.current?.dispose();
+    left.current = connection.call.id;
     void reporter?.report("left", reason);
     w.setCall(null);
   };
@@ -770,6 +799,11 @@ function ActiveCallRoom() {
     return true;
   };
   leaveRef.current = () => leave();
+  // T041: why the call went away by itself, once it finally leaves.
+  const notifyDisconnected = (reason: unknown) => {
+    const text = disconnectText(name, reason);
+    if (!feedback(text, "warning")) w.setError(text);
+  };
   onEndRef.current = (end) => {
     setRenewing(false);
     if (end === "handed_off") {
@@ -782,6 +816,9 @@ function ActiveCallRoom() {
       return;
     }
     leave("disconnected");
+    // T041: the renewal could not bring the call back: say so, full screen
+    // or minimized.
+    notifyDisconnected(undefined);
   };
   async function end() {
     if (ending) return;
@@ -798,8 +835,18 @@ function ActiveCallRoom() {
       setEnding(false);
     }
   }
+  // A failed join and a call moved to another device (T033) need the full
+  // screen: their explanation and Leave.
+  const minimized = callWindow.minimized && !mediaState.failure && !reconnectEnd;
+  const status = callStatusLabel({
+    failed: !!mediaState.failure,
+    reconnecting: mediaState.reconnecting || renewing,
+    ringing: false,
+    remoteMedia: mediaState.remoteMedia,
+  });
   return (
-    <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => leave()}>
+    <>
+      {/* The room is outside the call screen: minimizing keeps it connected. */}
       <LiveKitRoom
         token={renewed?.token ?? connection.token}
         serverUrl={renewed?.url ?? connection.url}
@@ -827,7 +874,7 @@ function ActiveCallRoom() {
         onDisconnected={(...args: unknown[]) => {
           const reason = typeof args[0] === "number" ? args[0] : undefined;
           // A failed join stays on screen with its explanation until Leave.
-          if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current || left.current === connection.call.id) return;
           // T033: after a connection, a provider drop renews the grant.
           const reconnector = reconnectorRef.current;
           if (everConnected.current && reconnector && reconnector.dropped(reason) === "renew") {
@@ -837,6 +884,8 @@ function ActiveCallRoom() {
           // T039: a token the server no longer accepts: join again first.
           if (tryRejoin(reason)) return;
           leave("disconnected");
+          // The call screen or card goes away: say why (T041).
+          notifyDisconnected(reason);
         }}
         onError={(e) => {
           if (awaitingRef.current) return;
@@ -866,6 +915,7 @@ function ActiveCallRoom() {
         <NativeCallInterruptions
           kind={connection.call.kind}
           foreground={w.foreground}
+          minimized={minimized}
           reporter={reporter}
           controller={interruptions}
           onState={setInterruption}
@@ -875,17 +925,48 @@ function ActiveCallRoom() {
         <MediaIntent intent={mediaIntent} />
         <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
         {Platform.OS === "ios" && <IosCallKitRoomBridge callId={connection.call.id} />}
-        <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
+        {minimized && (
+          // T030: Telecom's routes when it owns the audio; no buttons here.
+          <TelecomAudioRoutes
+            callId={connection.call.id}
+            visible={false}
+            fallback={<NativeAudioRoutes callId={connection.call.id} kind={connection.call.kind} scope={deviceScope} onNotice={setDeviceNotice} visible={false} />}
+          />
+        )}
+        <NativeCallSurface
+          // A failed join needs its explanation and Leave.
+          minimized={minimized}
+          onMinimize={() => callWindow.setMinimized(true)}
+          share={{ kind: connection.call.kind, publish: connection.publish, connected }}
+          style={callStyles.active}
+          mini={
+            <NativeMiniPlayer
+              name={name}
+              status={mediaState.reconnecting || renewing || reconnectEnd ? (reconnectEnd ? callReconnectMessage(reconnectEnd) : status) : interruption.notice || error || deviceNotice || mediaState.notice || status}
+              video={video && w.foreground}
+              facing={facing}
+              stage={{ view: callWindow.view, dispatch: callWindow.dispatch, memory: callWindow.memory, media: mediaState }}
+              hasCamera={video}
+              cameraPaused={interruption.cameraPaused}
+              corner={callWindow.corner}
+              onCorner={callWindow.setCorner}
+              onUserChanged={(device) => interruptions.current?.userChanged(device)}
+              onReturn={() => callWindow.setMinimized(false)}
+              onLeave={() => leave()}
+            />
+          }
+        >
           <StatusBar style="light" />
           <Box style={callStyles.activeHeader}>
+            <MinimizeCallButton onPress={() => callWindow.setMinimized(true)} />
             <Text style={callStyles.callTitle} accessibilityRole="header">
               {session ? (connection.call.mode === "voice_room" ? "Voice room" : "Huddle") : video ? "Video call" : "Audio call"}
             </Text>
             <Text numberOfLines={2} style={callStyles.callMeta}>{name}</Text>
           </Box>
           {video && w.foreground ? (
-            // T032.03: speaker/gallery layouts with pin and share recovery.
-            <NativeCallStage facing={facing} />
+            // T032.03/T041: speaker and gallery views, pin, pages.
+            <NativeCallStage facing={facing} window={callWindow} media={mediaState} />
           ) : (
             <Box style={callStyles.audioStage} accessible={false}>
               <PersonAvatar name={name} />
@@ -901,14 +982,7 @@ function ActiveCallRoom() {
               </Text>
             )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-              {reconnectEnd
-                ? callReconnectMessage(reconnectEnd)
-                : callStatusLabel({
-                    failed: !!mediaState.failure,
-                    reconnecting: mediaState.reconnecting || renewing,
-                    ringing: false,
-                    remoteMedia: mediaState.remoteMedia,
-                  })} · Recording off
+              {reconnectEnd ? callReconnectMessage(reconnectEnd) : status} · Recording off
             </Text>
             {/* T039: the person's own moderation state and "Unmute me". */}
             {meeting && company && (
@@ -916,9 +990,10 @@ function ActiveCallRoom() {
             )}
             <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
-        </SafeAreaView>
+        </NativeCallSurface>
       </LiveKitRoom>
-    </Modal>
+      <CallOutlet />
+    </>
   );
 }
 

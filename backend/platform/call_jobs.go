@@ -536,7 +536,8 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 			break
 		}
 		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
-		occupants, e := s.liveKitRoomOccupancy(item, row.Room)
+		listed, e := s.liveKitRoomParticipants(item, row.Room)
+		occupants := liveKitHumanCount(listed)
 		cancel()
 		if e != nil {
 			// An unreachable provider is a shared outage, not a poisoned call:
@@ -565,6 +566,11 @@ func (s *Server) RunCallOccupancy(ctx context.Context, now time.Time) (int, erro
 			}
 			updates := map[string]any{"occupancy_checked_at": now}
 			if occupants > 0 {
+				// T041: people the provider no longer lists lose their seat
+				// through RunCallParticipantExpiry.
+				if e := markListedParticipants(tx, call, listed, now); e != nil {
+					return e
+				}
 				updates["empty_since"] = nil
 				return tx.Model(&call).Updates(updates).Error
 			}

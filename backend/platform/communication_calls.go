@@ -184,7 +184,7 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T038: a meeting's call grants media only after lobby admission (the
 		// request is made here for older clients; see meetingCallAdmission).
-		if pending, e := meetingCallAdmission(tx, a, call, s.meetingNow()); e != nil {
+		if pending, e := meetingCallAdmission(tx, a, call, s.callCapacity(), s.meetingNow()); e != nil {
 			return e
 		} else if pending != nil {
 			admission = pending
@@ -192,6 +192,9 @@ func (s *Server) callToken(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T028: a join token requires the person's answer reservation on this
 		// device. Older clients that never call /answer take it here.
+		if e := s.requireCallSeat(tx, call, callSeat{UserID: a.UserID}, time.Now().UTC()); e != nil {
+			return e
+		}
 		p, kind, e := reserveCallParticipant(tx, a, &call, device, input.LifecycleReports, time.Now().UTC())
 		if e != nil {
 			return e

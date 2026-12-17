@@ -982,7 +982,7 @@ func (s *Server) decideMeetingGuest(w http.ResponseWriter, r *http.Request, acti
 	ctx, frames := withMeetingHandFrames(r.Context())
 	r = r.WithContext(ctx)
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
-		subject, e := decideLobbySubject(tx, a, m.ID, lobbyGuest, r.PathValue("gid"), action, input.ExpectedVersion, now)
+		subject, e := decideLobbySubject(tx, a, m.ID, lobbyGuest, r.PathValue("gid"), action, input.ExpectedVersion, s.callCapacity(), now)
 		if e != nil {
 			return e
 		}
@@ -1352,12 +1352,25 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if gc.Guest.State != guestAdmitted {
 			return guestNotAdmitted()
 		}
+		// T041: the call row lock first, as the member token path takes it
+		// (after the room lock withMeetingGuestWrite holds), so a guest and a
+		// member never both take the last seat.
+		var locked []CommunicationCall
+		if e := lockCommunicationRow(tx, "UPDATE").Where("company_id=? AND id=?", gc.Occurrence.CompanyID, checked.ID).Find(&locked).Error; e != nil {
+			return e
+		}
 		var e error
 		if call, e = meetingCallForGuest(tx, gc.Occurrence); e != nil {
 			return e
 		}
 		if call.ID != checked.ID {
 			return meetingHostAbsentError()
+		}
+		// T041: the call's participant cap counts guests. A guest who holds a
+		// seat (a renewal of its grant) is never refused; its own old grants
+		// end only after the check, so they still name its seat.
+		if e := s.requireCallSeat(tx, call, callSeat{GuestID: gc.Guest.ID}, now); e != nil {
+			return e
 		}
 		if e := endGuestGrantsLocked(tx, []string{gc.Guest.ID}); e != nil {
 			return e

@@ -10,7 +10,6 @@ import { isMobileBrowser } from '../../../../shared/communication/callScreenShar
 
 /** livekit-client RoomEvent values used by T032 (checked against the SDK in tests). */
 export const DEVICE_ROOM_EVENTS = {
-  ActiveSpeakersChanged: 'activeSpeakersChanged',
   ActiveDeviceChanged: 'activeDeviceChanged',
   MediaDevicesChanged: 'mediaDevicesChanged',
   MediaDevicesError: 'mediaDevicesError',

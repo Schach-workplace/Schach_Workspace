@@ -25,7 +25,7 @@ import type { CallMediaSession, CallMediaState } from '../../../shared/communica
 import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
 import { CallShareControl } from '../calls/devices/CallShareControl';
-import { CallStage } from '../calls/devices/CallStage';
+import { CallStage, type CallStageSlots } from '../calls/devices/CallStage';
 import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
@@ -215,6 +215,7 @@ export default function CallRoom({
   moved,
   company,
   rejoin,
+  stageSlots,
 }: {
   connection: CallConnection;
   name: string;
@@ -237,6 +238,8 @@ export default function CallRoom({
    * calls only; it replaces the grant like a T033 renewal does.
    */
   rejoin?: () => Promise<CallConnection>;
+  /** T041: host controls, hands and chat on the stage of a meeting's call. */
+  stageSlots?: CallStageSlots;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -573,8 +576,8 @@ export default function CallRoom({
           <CallModerationBar company={company} userId={userId} meetingId={meeting.meetingId} occurrenceId={meeting.occurrenceId} />
         )}
         {video ? (
-          // T032.03: speaker/gallery layouts with pin and share recovery.
-          <CallStage />
+          // T032.03/T041: speaker and gallery views, pin, pages, full screen.
+          <CallStage media={mediaState} slots={stageSlots} />
         ) : (
           <div className="connect-call-audio">
             <span className="connect-call-avatar" aria-hidden="true">

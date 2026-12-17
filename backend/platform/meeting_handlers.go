@@ -833,7 +833,7 @@ func (s *Server) startMeeting(w http.ResponseWriter, r *http.Request) error {
 		}
 		// T038: lobby admission before any call is started or joined; a
 		// caller who now waits gets 409 meeting_lobby_waiting after commit.
-		if admission, e = meetingStartAdmission(tx, a, current, o, now); e != nil || admission != nil {
+		if admission, e = meetingStartAdmission(tx, a, current, o, s.callCapacity(), now); e != nil || admission != nil {
 			return e
 		}
 		previous := o.CallID
