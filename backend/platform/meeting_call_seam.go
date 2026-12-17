@@ -46,6 +46,10 @@ func meetingCallLive(call CommunicationCall) bool {
 //     (end_at <= now) or was cancelled. The caller links it to the
 //     occurrence, so the meeting never splits across two calls. The running
 //     call keeps its own kind;
+//   - a huddle or voice room session (T034, callSession) is never joined,
+//     linked or bound: its people joined the room's own open session, and
+//     linking it would put them behind the meeting's lobby. The meeting gets
+//     its own call next to the running session, which stays as it was;
 //   - a call live in the room for another occurrence that has not ended
 //     (back-to-back meetings) is never linked (the link would make the second
 //     occurrence history): 409 room_call_busy;
@@ -69,9 +73,9 @@ func startMeetingCall(tx *gorm.DB, a *conversationScope, occurrence *ConnectMeet
 		}
 	}
 	// The most recent live call of the room (state active is the legacy
-	// projection of every non-terminal phase).
+	// projection of every non-terminal phase; mode "" leaves out sessions).
 	var candidates []CommunicationCall
-	if e := tx.Where("company_id=? AND conversation_id=? AND state=?", a.CompanyID, a.Conversation.ID, "active").Order("created_at DESC, id DESC").Find(&candidates).Error; e != nil {
+	if e := tx.Where("company_id=? AND conversation_id=? AND state=? AND mode=?", a.CompanyID, a.Conversation.ID, "active", "").Order("created_at DESC, id DESC").Find(&candidates).Error; e != nil {
 		return "", e
 	}
 	for _, running := range candidates {
@@ -154,7 +158,8 @@ func meetingCallBinding(tx *gorm.DB, companyID, callID string) (ConnectMeetingLo
 
 // bindMeetingLobbyCall binds the call startMeetingCall returned to the
 // occurrence, so the call token path finds the occurrence of a call through
-// an index. Only a live call (meetingCallLive) is bound, and one call is
+// an index. Only a live call (meetingCallLive) is bound, never a huddle or
+// voice room session (sessions stay ungated), and one call is
 // bound to one occurrence: a room call reused after another occurrence ended
 // moves to the new occurrence, whose lobby alone gates it from then on (the
 // people of the old occurrence, guests included, need admission again). The
@@ -166,6 +171,9 @@ func bindMeetingLobbyCall(tx *gorm.DB, m ConnectMeeting, o ConnectMeetingOccurre
 	}
 	if !meetingCallLive(call) {
 		return callEnded()
+	}
+	if callSession(call) {
+		return conflict()
 	}
 	if bound, ok, e := meetingCallBinding(tx, o.CompanyID, callID); e != nil {
 		return e

@@ -59,6 +59,10 @@ type Options struct {
 	// WebPush delivers browser Web Push (T026.02); nil when VAPID keys are
 	// not configured.
 	WebPush *WebPushProvider
+	// VoIPSender delivers iOS PushKit VoIP call pushes (T031); nil when
+	// APNS_VOIP_ENABLED is off. Then nothing is sent and iOS devices keep
+	// their ordinary call alerts.
+	VoIPSender VoIPSender
 
 	LiveKitURL       string
 	LiveKitAPIKey    string
@@ -133,6 +137,9 @@ type Server struct {
 
 	reportQuestionActors     sync.Map
 	reportQuestionAdmissions chan struct{}
+
+	// callPushCancelScan is the T030 ring-stop decision cursor.
+	callPushCancelScan callPushCancelCursor
 
 	loginPairs       *attemptLimiter
 	loginAddresses   *attemptLimiter
@@ -248,6 +255,26 @@ func Migrate(db *gorm.DB) error {
 	}
 	// T036: meeting series, occurrences, invitees, answers and reminders (migration 83).
 	if err := db.AutoMigrate(&ConnectMeeting{}, &ConnectMeetingOccurrence{}, &ConnectMeetingInvitee{}, &ConnectMeetingResponse{}, &ConnectMeetingReminder{}); err != nil {
+		return err
+	}
+	// T030: native call delivery ring stops (migration 84).
+	if err := db.AutoMigrate(&CommunicationCallPushCancel{}); err != nil {
+		return err
+	}
+	// T034: voice room definitions, one per channel (migration 85).
+	if err := db.AutoMigrate(&CommunicationVoiceRoom{}); err != nil {
+		return err
+	}
+	if err := db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS communication_voice_rooms_channel ON communication_voice_rooms(company_id,conversation_id) WHERE state <> 'deleted'").Error; err != nil {
+		return err
+	}
+	// T031: PushKit VoIP registrations and VoIP call pushes (migration 86).
+	if err := db.AutoMigrate(&CommunicationVoIPToken{}, &CommunicationCallVoIPPush{}); err != nil {
+		return err
+	}
+	// T049: room tabs for existing projects/tasks and the meeting action
+	// item -> task idempotency ledger (migration 87).
+	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
 	// T037: meeting guest links, guests and their call grants (migration 89).
@@ -419,6 +446,7 @@ func (s *Server) routes() {
 	s.savedReportRoutes()
 	s.historicalReportRoutes()
 	s.communicationRoutes()
+	s.workIntegrationRoutes()
 	s.peopleRoutes()
 	s.developmentRoutes()
 	s.knowledgeRoutes()

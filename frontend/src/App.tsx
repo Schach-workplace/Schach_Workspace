@@ -1152,6 +1152,10 @@ function WorkspaceApp() {
             >
               <Connect
                 onTask={openTask}
+                onProject={(id) => {
+                  navigate('projects');
+                  setProjectId(id);
+                }}
                 key={store.companyId + ':' + (store.session?.user.id ?? '')}
               />
             </AsyncView>

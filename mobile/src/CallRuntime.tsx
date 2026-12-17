@@ -66,11 +66,23 @@ export async function prejoinNativeCall(kind: CallKind): Promise<PrejoinResult> 
   }
 }
 
-/** Joins an answered call; `checked` is the prejoin result already obtained, so the person is not prompted twice. */
-export async function answerNativeCall(company: string, device: string, id: string, kind: CallKind, checked?: PrejoinResult) {
+/**
+ * Joins an answered call; `checked` is the prejoin result already obtained
+ * before /answer, so the person is not prompted twice (T029) and it never
+ * re-runs after the answer (T030). `isCurrent` is the native answer's own
+ * scope (T030): given, it replaces the read-generation check.
+ */
+export async function answerNativeCall(
+  company: string,
+  device: string,
+  id: string,
+  kind: CallKind,
+  checked?: PrejoinResult,
+  isCurrent?: () => boolean,
+) {
   const { connectNativeCall } = await loadNativeCalls();
   if (!connectNativeCall) throw new Error("This build could not start the call runtime.");
-  return connectNativeCall(company, device, id, kind, checked ?? false);
+  return connectNativeCall(company, device, id, kind, checked ?? false, isCurrent);
 }
 
 export async function startChatCall(company: string, conversation: string, device: string, kind: CallKind, retryKey: string, isCurrent: () => boolean) {

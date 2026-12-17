@@ -931,6 +931,39 @@
   align-self: flex-start;
 }
 
+/* T034: huddle / voice room card and push-to-talk. */
+.connect-huddle {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.connect-huddle-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.connect-huddle-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-success-soft, #dcfce7);
+  color: var(--color-success, #166534);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.connect-huddle-manage,
+.connect-huddle-manage form,
+.connect-ptt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.connect-ptt {
+  padding: 6px 0;
+}
 /* T037: the meeting guest page and the organizer's guest panel. */
 .guest-meeting {
   max-width: 960px;

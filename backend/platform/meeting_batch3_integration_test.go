@@ -547,3 +547,101 @@ func TestMeetingHandFramesFollowEveryEnding(t *testing.T) {
 		})
 	}
 }
+
+// T034 sessions and the lobby: a huddle or voice room in a room with a
+// meeting is never gated. Starting the meeting, by POST /start or "Meet now",
+// gives it its own gated call next to the session; people in the session
+// keep their media, and room members the meeting does not admit still join it.
+func TestMeetingNeverGatesAHuddleOrVoiceRoom(t *testing.T) {
+	for _, mode := range []string{callModeHuddle, callModeVoiceRoom} {
+		t.Run(mode, func(t *testing.T) {
+			f := newGuestFixture(t)
+			room, peer, peerC := f.room, f.peer, f.peerC
+			if mode == callModeVoiceRoom {
+				// Voice rooms belong to channels: the meeting moves to one.
+				room = newConversation(t, f.s, f.ownerC, f.cid, []string{f.owner, f.alice, f.bob, f.peer}, "channel")
+				financeOK(t, f.s, "POST", f.root+"/conversations/"+room+"/voice-room", map[string]any{"name": "Standup", "kind": "audio"}, f.ownerC)
+				m := f.create(f.ownerC, map[string]any{"conversationId": room, "retryKey": "voice-meeting", "localStart": wallIn(5*time.Minute, "UTC")})
+				f.meeting, f.occurrence = m["id"].(string), occurrencesOf(m)[0]["id"].(string)
+			}
+			session := financeOK(t, f.s, "POST", f.root+"/conversations/"+room+"/huddle", map[string]any{}, peerC)["call"].(map[string]any)
+			id := session["id"].(string)
+			if session["mode"] != mode {
+				t.Fatalf("session %v", session)
+			}
+			device := f.device(peerC, "Peer web")
+			st, b := f.callToken(id, device, peerC)
+			if st != 200 {
+				t.Fatalf("session token before the meeting %d %v", st, b)
+			}
+			claims, e := parseCallToken(b["token"].(string), testLiveKitSecret, testLiveKitKey)
+			if e != nil {
+				t.Fatal(e)
+			}
+			// "Everyone waits" and the lock are the strictest lobby.
+			f.setLobby(map[string]any{"lobbyMode": "everyone"})
+			f.lock(true)
+			ungated := func(step string) {
+				t.Helper()
+				if e := f.s.authorizeCallGrant(t.Context(), claims, f.cid, id, false); e != nil {
+					t.Errorf("%s: media of someone in the session: %v", step, e)
+				}
+				bob := f.device(f.bobC, "Bob web "+step)
+				if st, b, _ := req(t, f.s, "POST", f.root+"/calls/"+id+"/answer", map[string]any{"deviceId": bob, "lifecycleReports": true}, f.bobC); st != 200 {
+					t.Errorf("%s: answer %d %v", step, st, b)
+				}
+				if st, b := f.callToken(id, bob, f.bobC); st != 200 {
+					t.Errorf("%s: token %d %v", step, st, b)
+				}
+				financeOK(t, f.s, "POST", f.root+"/calls/"+id+"/participant", map[string]any{"deviceId": bob, "reservationId": participantOf(t, f.s, id, f.bob).ReservationID, "seq": 1, "event": "left", "reason": "user_left"}, f.bobC)
+				var bound int64
+				f.s.db.Model(&ConnectMeetingLobby{}).Where("call_id=?", id).Count(&bound)
+				if bound != 0 {
+					t.Errorf("%s: the session is bound to a meeting", step)
+				}
+			}
+			ungated("before")
+			call := f.startCall()
+			if call == id {
+				t.Fatal("the meeting took over the session")
+			}
+			ungated("started")
+			if again := f.startCall(); again != call {
+				t.Errorf("a second start made another call: %s %s", call, again)
+			}
+			if st, b := f.callToken(call, device, peerC); st != 409 || errorCode(b) != "meeting_locked" {
+				t.Errorf("the meeting's own call is not gated: %d %v", st, b)
+			}
+			var entries int64
+			if f.s.db.Model(&ConnectMeetingLobbyEntry{}).Where("user_id=?", peer).Count(&entries); entries != 0 {
+				t.Errorf("joining the session asked the lobby %d times", entries)
+			}
+			var m ConnectMeeting
+			var o ConnectMeetingOccurrence
+			f.s.db.First(&m, "id=?", f.meeting)
+			f.s.db.First(&o, "id=?", f.occurrence)
+			if e := bindMeetingLobbyCall(f.s.db, m, o, id, time.Now().UTC()); e == nil {
+				t.Error("a session was bound to a meeting")
+			}
+			// "Meet now" next to the session, once the first meeting call is over.
+			var row CommunicationCall
+			f.s.db.First(&row, "id=?", call)
+			financeOK(t, f.s, "POST", f.root+"/calls/"+call+"/end", map[string]any{"expectedVersion": row.Version}, f.ownerC)
+			now := financeOK(t, f.s, "POST", f.root+"/meetings", map[string]any{"conversationId": room, "retryKey": "now", "title": "Now", "kind": "instant", "timeZone": "UTC", "durationMinutes": 30, "inviteeIds": []string{f.alice}, "callKind": "audio"}, f.ownerC)
+			var instant ConnectMeetingOccurrence
+			if e := f.s.db.First(&instant, "id=?", occurrencesOf(now)[0]["id"]).Error; e != nil || instant.CallID == "" || instant.CallID == id {
+				t.Errorf("instant meeting call %q next to session %q: %v", instant.CallID, id, e)
+			}
+			ungated("meet now")
+		})
+	}
+}
+
+func participantOf(t *testing.T, s *Server, call, user string) CommunicationCallParticipant {
+	t.Helper()
+	var p CommunicationCallParticipant
+	if e := s.db.First(&p, "call_id=? AND user_id=?", call, user).Error; e != nil {
+		t.Fatal(e)
+	}
+	return p
+}

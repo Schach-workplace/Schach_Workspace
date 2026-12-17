@@ -65,9 +65,18 @@ vi.mock("./client", () => ({
       env.requests.push({ path, method, body });
       return env.respond(path, method);
     },
+    // T030: contextual call requests (recorded in the same list, marked here).
+    requestCall: async (path: string, method?: string, body?: unknown) => {
+      callRequests.push(path);
+      env.requests.push({ path, method, body });
+      return env.respond(path, method);
+    },
   },
 }));
+const callRequests: string[] = [];
 vi.mock("./Workspace", () => ({ useWorkspace: () => env.w }));
+// The company socket is not opened here; huddle refreshes come from reads.
+vi.mock("./realtime", () => ({ acquireRealtime: () => null }));
 vi.mock("expo-crypto", () => ({ randomUUID: () => "key-" + ++env.uuid }));
 vi.mock("expo-router", () => ({
   router: { push: (v: unknown) => env.pushed.push(v) },
@@ -120,6 +129,7 @@ vi.mock("@livekit/react-native", () => ({
 vi.mock("react-native", () => ({
   Platform: { get OS() { return env.platform; } },
   NativeModules: {},
+  AppState: { addEventListener: () => ({ remove() {} }) },
   StyleSheet: { create: (style: unknown) => style },
   Image: () => null,
   ScrollView: ({ children, accessibilityLabel }: any) =>
@@ -148,6 +158,8 @@ vi.mock("react-native", () => ({
   Pressable: ({
     children,
     onPress,
+    onPressIn,
+    onPressOut,
     accessibilityLabel,
     accessibilityState,
     disabled,
@@ -156,6 +168,8 @@ vi.mock("react-native", () => ({
       "button",
       {
         onClick: onPress,
+        onPointerDown: onPressIn,
+        onPointerUp: onPressOut,
         disabled,
         "aria-label": accessibilityLabel,
         "aria-pressed": accessibilityState?.selected,
@@ -869,6 +883,54 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   expect(connection.deviceId).toBe("device-7");
   const token = env.requests.find((r) => r.path.endsWith("/token"));
   expect(token?.body).toEqual({ deviceId: "device-7", lifecycleReports: true });
+  // T030 fix round 2: the join token is a contextual call request.
+  expect(callRequests).toContain("/companies/c/calls/call-1/token");
+});
+
+// T030 fix round 2: the native answer's join is not aborted by the app going
+// to the background (the read generation), only by its own scope.
+it("lets the native answer join survive a read-generation change but not its own scope change", async () => {
+  const { client } = await import("./client");
+  const mock = client as unknown as { generation: number };
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  env.respond = (path) => {
+    if (path.endsWith("/token")) mock.generation++;
+    return path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 } } : {};
+  };
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => true)).resolves.toMatchObject({ deviceId: "device-7" });
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => false)).rejects.toThrow(/changed during call setup/);
+  // Without a scope of its own the generation still decides (as before).
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check)).rejects.toThrow(/changed during call setup/);
+});
+
+// Batch 2 integration (T028 x T029 x T030): /token is a contextual call
+// request for every join. A 403 or 404 there is not a change of company
+// access (no global scope reset), but the join still fails closed: the
+// error reaches the caller, no connection is returned, the native audio is
+// stopped, and no media setup runs.
+it("ends the join cleanly on a 403 or 404 from /token without the generation-bound request", async () => {
+  const { AudioSession } = await import("@livekit/react-native");
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  for (const status of [403, 404]) {
+    const stop = vi.spyOn(AudioSession, "stopAudioSession");
+    const start = vi.spyOn(AudioSession, "startAudioSession");
+    const before = env.requests.length;
+    const calls = callRequests.length;
+    env.respond = (path) => {
+      if (path.endsWith("/token")) throw Object.assign(new Error("The call is no longer available."), { status, code: "" });
+      return {};
+    };
+    const join = connectNativeCall("c", "device-7", "call-1", "audio", check, () => true);
+    await expect(join).rejects.toMatchObject({ status });
+    // Only the contextual call request ran (the mock records both kinds in
+    // env.requests; callRequests only the contextual ones).
+    expect(env.requests.length - before).toBe(1);
+    expect(callRequests.slice(calls)).toEqual(["/companies/c/calls/call-1/token"]);
+    expect(start).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+    stop.mockRestore();
+    start.mockRestore();
+  }
 });
 
 it("reports media_active for a listen-only device that only receives (T028 fix 1)", async () => {
@@ -963,4 +1025,145 @@ it("checks the microphone before asking for a join token and joins audio only wi
   env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
   const connection = await connectNativeCall("c", "device-7", "call-1", "video");
   expect(connection.prejoin).toEqual({ audioOnly: true, warning: expect.stringMatching(/audio only/) });
+});
+
+// T030 fix round 1: the native answer path ran prejoin before /answer; the
+// join honours that check and never asks for permissions again after it.
+it("never re-runs prejoin after /answer when the caller passed its check", async () => {
+  env.camera = { granted: true, canAskAgain: true };
+  const before = env.cameraRequests;
+  env.respond = (path) => (path.endsWith("/token") ? { token: "t", url: "u", call: { id: "call-1", kind: "video", version: 1 } } : {});
+  const connection = await connectNativeCall("c", "device-7", "call-1", "audio", { ok: true, blocking: "", audioOnly: false, warning: "" });
+  expect(env.cameraRequests).toBe(before);
+  // The audio check covers a call that turned out to be video: it joins audio only.
+  expect(connection.prejoin).toMatchObject({ audioOnly: true });
+});
+
+// T034: huddles and voice rooms.
+const voiceRoomState = (overrides: Record<string, unknown> = {}) => ({
+  voiceRoom: { id: "vr", conversationId: "a", name: "Team voice", kind: "audio", state: "open", threadRootId: "m", generation: 1, version: 1, createdBy: "u" },
+  session: {
+    call: { id: "hcall", kind: "audio", state: "active", version: 1, mode: "voice_room" },
+    roster: [{ userId: "p1", state: "media_active" }, { userId: "p2", state: "media_active" }],
+    occupied: 2,
+    joined: false,
+  },
+  canJoin: true,
+  canManage: false,
+  ...overrides,
+});
+
+it("shows the voice room with its occupied badge and roster, and joins it without ringing (T034)", async () => {
+  workspace({ work: { people: [{ id: "p1", name: "Priya" }, { id: "p2", name: "Omar" }] } });
+  env.respond = (path, method) => {
+    if (path.endsWith("/huddle") && method === "POST")
+      return { call: { id: "hcall", kind: "audio", state: "active", version: 1, mode: "voice_room" }, created: false, voiceRoom: null };
+    if (path.endsWith("/huddle")) return voiceRoomState();
+    if (path.endsWith("/token"))
+      return { token: "t", url: "wss://x", canEnd: false, call: { id: "hcall", kind: "audio", version: 1, mode: "voice_room" } };
+    // The session is in the room's call list too; it is not an ordinary call.
+    return { calls: [{ id: "hcall", kind: "audio", state: "active", mode: "voice_room" }] };
+  };
+  await render(createElement(Calls, { focused: true }));
+  expect(container.textContent).toContain("Team voice");
+  expect(container.textContent).toContain("Priya and Omar are here.");
+  expect(container.textContent).toContain("2 here");
+  expect(container.textContent).not.toContain("Join audio call");
+  expect(container.textContent).toContain("No calls in progress in this conversation.");
+  env.requests = [];
+  await press("Join voice room");
+  expect(env.requests.filter((r) => r.method === "POST").map((r) => [r.path, r.body])).toEqual([
+    ["/companies/c/conversations/a/huddle", { kind: "audio" }],
+    ["/companies/c/calls/hcall/token", { deviceId: "device", lifecycleReports: true }],
+  ]);
+  expect(posts()).toHaveLength(0);
+  expect(env.w.setCall).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "device", call: expect.objectContaining({ id: "hcall", mode: "voice_room" }) }));
+});
+
+it("offers a huddle start in a room without a session, and a read-only roster to a reader who cannot join", async () => {
+  env.respond = (path) => (path.endsWith("/huddle") ? voiceRoomState({ voiceRoom: null, session: null }) : { calls: [] });
+  await render(createElement(Calls, { focused: true }));
+  expect(container.textContent).toContain("Nobody is here yet. Joining rings nobody.");
+  expect(button("Start huddle")).toBeTruthy();
+  env.respond = (path) => (path.endsWith("/huddle") ? voiceRoomState({ canJoin: false }) : { calls: [] });
+  await press("Refresh");
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render(createElement(Calls, { focused: true }));
+  expect(container.textContent).toContain("You can see who is here, but you cannot join in this conversation.");
+  expect(container.textContent).not.toContain("Join voice room");
+  // Unreadable (or an older server): nothing is shown.
+  env.respond = (path) => {
+    if (path.endsWith("/huddle")) throw Object.assign(new Error("Not found"), { code: "not_found" });
+    return { calls: [] };
+  };
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render(createElement(Calls, { focused: true }));
+  expect(container.textContent).not.toContain("Team voice");
+  expect(container.textContent).not.toContain("Start huddle");
+});
+
+const sessionConnection = {
+  token: "t",
+  url: "u",
+  canEnd: false,
+  deviceId: "device",
+  participant: { reservationId: "rsv_h", state: "accepted" },
+  call: { id: "hcall", kind: "audio", version: 1, mode: "huddle", createdBy: "u" },
+};
+
+it("offers push-to-talk in a session on supported platforms and drives the microphone while held (T034.04)", async () => {
+  const mic = env.participant.localParticipant.setMicrophoneEnabled;
+  mic.mockClear();
+  workspace({ call: sessionConnection, company: "c" });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Huddle");
+  // The starter does not own the session: no End for everyone.
+  expect(container.textContent).not.toContain("End call for everyone");
+  expect(container.textContent).not.toContain("Hold to talk");
+  await press("Push to talk");
+  const hold = button("Hold to talk");
+  await act(async () => {
+    hold.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  });
+  expect(container.textContent).toContain("Talking…");
+  await act(async () => {
+    button("Hold to talk").dispatchEvent(new Event("pointerup", { bubbles: true }));
+  });
+  expect(mic.mock.calls.map((c: unknown[]) => c[0])).toEqual([false, true, false]);
+  await press("Push to talk");
+  expect(container.textContent).not.toContain("Hold to talk");
+  expect(mic.mock.calls.map((c: unknown[]) => c[0])).toEqual([false, true, false, true]);
+});
+
+it("hides push-to-talk for ordinary calls and on unsupported platforms", async () => {
+  workspace({ call: { ...sessionConnection, call: { id: "c1", kind: "audio", version: 1 } }, company: "c" });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).not.toContain("Push to talk");
+  env.platform = "windows";
+  workspace({ call: sessionConnection, company: "c" });
+  await render(createElement(ActiveCall));
+  expect(container.textContent).toContain("Huddle");
+  expect(container.textContent).not.toContain("Push to talk");
+});
+
+// T031 fix round 1: a start the server refused (503) never reached CallKit,
+// so LiveKit's audio session is stopped even while CallKit owns another call.
+it("stops the audio session when the join is refused, whatever CallKit owns (T031)", async () => {
+  const { AudioSession } = await import("@livekit/react-native");
+  const stop = vi.spyOn(AudioSession, "stopAudioSession");
+  const { setActiveIosCallKit } = await import("./callsNative/iosCallKitState");
+  setActiveIosCallKit({ ownsAudio: () => true } as never);
+  env.respond = (path) => {
+    if (path.endsWith("/token")) throw Object.assign(new Error("Calling is not configured."), { status: 503 });
+    return {};
+  };
+  try {
+    await expect(connectNativeCall("c", "device-7", "call-1", "audio", true)).rejects.toThrow("Calling is not configured.");
+    expect(stop).toHaveBeenCalledTimes(1);
+  } finally {
+    setActiveIosCallKit(undefined);
+    stop.mockRestore();
+  }
 });
