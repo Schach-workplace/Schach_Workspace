@@ -59,12 +59,22 @@ export const recapSourcesAnswer = (extra: Record<string, unknown> = {}) => ({
   canCreate: true,
   policyVersion: "local-selected-v1",
   notice: "Processed by the local model.",
+  limits: { segments: 200, characters: 19000, bytes: 60000 },
   transcripts: [{ id: "cap_1", startedAt: "2026-12-17T09:00:00Z", complete: true }],
   transcriptId: "cap_1",
   complete: true,
   segments: [segment("s1", 65000, { selectable: true }), segment("s2", 70000, { selectable: true }), { segmentId: "s3", startMs: 80000, endMs: 81000, selectable: false, text: "withheld words" }],
   ...extra,
 });
+
+export const recapExistingTaskAnswer = {
+  outcome: "existing",
+  reviewHash: "task-hash",
+  audienceUserIds: ["me"],
+  roleReaderIds: [],
+  existingTask: { id: "t", title: "Send the plan", status: "todo", ownerId: "me", dueDate: "" },
+  differences: [{ field: "ownerId", approved: "asha", existing: "me" }, { field: "dueDate", approved: "2026-12-24", existing: "" }, { field: "description" }],
+};
 
 export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap) {
   it("never takes an owner or a recipient from a draft", () => {
@@ -96,6 +106,9 @@ export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap)
   });
 
   it("keeps no text of a stale, discarded or unknown recap", () => {
+    const many = m.startReview(m.parseRecap(recapDraftAnswer({ draft: { ...recapDraftAnswer().recap.draft, actionItems: [] } }))!);
+    many.recipientIds = Array.from({ length: 201 }, (_, i) => "p" + i);
+    expect(m.reviewProblems(many)).toEqual(["Share with at most 200 people."]);
     for (const state of ["stale", "discarded", "somethingNew"]) {
       const recap = m.parseRecap({ recap: { ...recapApprovedAnswer().recap, ...recapDraftAnswer().recap, state, staleReason: "source_corrected", tasks: [{ state: "available", id: "t", title: "Kept task", status: "todo" }] } })!;
       expect(recap.state).toBe(state === "discarded" ? "discarded" : "stale");
@@ -123,6 +136,49 @@ export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap)
     expect(m.parseRecapList({ recaps: [null, { id: "a", state: "draft" }] }).map((r: any) => r.id)).toEqual(["a"]);
   });
 
+  it("shows the exact text behind each entry", () => {
+    const recap = m.parseRecap(recapDraftAnswer())!;
+    expect(m.citedSegments(["s2", "gone"], recap.sources).map(m.segmentLine)).toEqual(["1:02:05 Asha: Text s2"]);
+    expect(m.citedSegments([], recap.sources)).toEqual([]);
+  });
+
+  it("counts a selection as the server does, in any script, and stops at the budget", () => {
+    const limits = { segments: 3, characters: 12, bytes: 30 };
+    const of = (...texts: string[]) => m.parseRecapSources(recapSourcesAnswer({ limits, segments: texts.map((t, i) => segment("s" + i, i * 1000, { selectable: true, text: t })) }));
+    const hindi = of("काम", "😀a");
+    expect(hindi.limits).toEqual(limits);
+    expect(m.selectionSize(hindi.segments)).toEqual({ segments: 2, characters: 3 + 1 + 2 + 1, bytes: 9 + 1 + 5 + 1 });
+    expect(m.selectionFits(m.selectionSize(hindi.segments), limits)).toBe(true);
+    const long = of("abcde", "abcde", "x");
+    expect(m.selectionFits(m.selectionSize(long.segments), limits)).toBe(false);
+    expect(m.chooseThatFit(long.segments, limits).map((s: any) => s.segmentId)).toEqual(["s0", "s1"]);
+    expect(m.selectionLabel(m.selectionSize([]), limits)).toBe("0 of 3 segments and 0 of 12 characters chosen.");
+    expect(m.selectionLabel(m.selectionSize(long.segments), limits)).toContain("choose fewer segments");
+    expect(m.selectionFits(m.selectionSize([]), limits)).toBe(false);
+    expect(m.parseRecapSources({}).limits).toEqual({ segments: 200, characters: 19000, bytes: 60000 });
+    const [withheld, tooLong] = m.parseRecapSources(recapSourcesAnswer({ segments: [segment("a", 0, { reason: "withheld", text: "secret" }), segment("b", 0, { reason: "too_long", text: "long" })] })).segments;
+    expect(m.unselectableLabel(withheld)).toContain("withdrew their consent");
+    expect(m.unselectableLabel(withheld)).not.toContain("secret");
+    expect(m.unselectableLabel(tooLong)).toContain("long (too long");
+  });
+
+  it("says how an existing task differs from what was approved", () => {
+    const preview = m.parseTaskPreview(recapExistingTaskAnswer);
+    expect(preview.existingTask).toEqual({ id: "t", title: "Send the plan", status: "todo", ownerId: "me", dueDate: "" });
+    const name = (id: string) => ({ me: "Founder", asha: "Asha" })[id] ?? "Company member";
+    expect(preview.differences.map((d: any) => m.differenceLabel(d, name))).toEqual([
+      "Owner: you approved Asha, the task has Founder.",
+      "Due date: you approved 2026-12-24, the task has none.",
+      "Description: different.",
+    ]);
+  });
+
+  it("tells people what to do when the local model cannot be used", () => {
+    expect(m.recapReason("provider_unavailable")).toContain("make a new recap");
+    expect(m.recapReason("provider_unavailable")).toContain("administrator");
+    expect(m.recapReason("provider_unavailable")).not.toContain("not set up");
+  });
+
   it("labels citations with meeting times and encodes paths", () => {
     const recap = m.parseRecap(recapDraftAnswer())!;
     expect(m.citationLabel(["s1", "s2"], recap.sources)).toBe("Meeting time 1:05–1:09, 1:02:05–1:02:09");
@@ -138,6 +194,6 @@ export function registerMeetingRecapCases(it: any, expect: any, m: MeetingRecap)
     expect(of({ state: "available", id: "t", title: "T", status: "todo" })).toEqual({ state: "available", id: "t", title: "T", status: "todo" });
     expect(of({ state: "unavailable", id: "leak", title: "Leak" })).toEqual({ state: "unavailable" });
     expect(of({ state: "available" })).toEqual({ state: "unavailable" });
-    expect(m.parseTaskPreview({ outcome: "created", reviewHash: "h", audienceUserIds: ["a"], roleReaderIds: [1, "b"] })).toEqual({ outcome: "created", reviewHash: "h", audienceUserIds: ["a"], roleReaderIds: ["b"] });
+    expect(m.parseTaskPreview({ outcome: "created", reviewHash: "h", audienceUserIds: ["a"], roleReaderIds: [1, "b"] })).toEqual({ outcome: "created", existingTask: undefined, differences: [], reviewHash: "h", audienceUserIds: ["a"], roleReaderIds: ["b"] });
   });
 }

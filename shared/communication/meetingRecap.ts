@@ -16,6 +16,15 @@ export interface RecapSegment {
   speakerName: string;
   text: string;
   selectable: boolean;
+  /** Why it cannot be chosen: withheld (consent) or too_long. */
+  reason: string;
+}
+
+/** The most one recap can take; the server refuses more before it starts. */
+export interface RecapLimits {
+  segments: number;
+  characters: number;
+  bytes: number;
 }
 
 export interface RecapTranscript {
@@ -30,6 +39,7 @@ export interface RecapSources {
   canCreate: boolean;
   policyVersion: string;
   notice: string;
+  limits: RecapLimits;
   transcripts: RecapTranscript[];
   transcriptId: string;
   complete: boolean;
@@ -93,7 +103,8 @@ export interface RecapReview {
   recipientIds: string[];
 }
 
-export const MAX_RECAP_SEGMENTS = 200;
+export const MAX_RECAP_RECIPIENTS = 200;
+const DEFAULT_LIMITS: RecapLimits = { segments: 200, characters: 19000, bytes: 60000 };
 export const RECAP_POLL_MS = 3000;
 
 const enc = encodeURIComponent;
@@ -124,8 +135,9 @@ function parseSegment(raw: unknown, selectable: boolean): RecapSegment | null {
     startMs: num(r.startMs),
     endMs: num(r.endMs),
     speakerName: text(r.speakerName) || "Unknown speaker",
-    text: selectable ? text(r.text) : "",
+    text: selectable || r.reason === "too_long" ? text(r.text) : "",
     selectable,
+    reason: selectable ? "" : text(r.reason) || "withheld",
   };
 }
 const segments = (v: unknown, all: boolean) =>
@@ -135,12 +147,18 @@ const segments = (v: unknown, all: boolean) =>
 
 export function parseRecapSources(value: unknown): RecapSources {
   const r = record(value);
+  const limits = record(r.limits);
   return {
     available: r.available === true,
     reason: text(r.reasonCode),
     canCreate: r.canCreate === true,
     policyVersion: text(r.policyVersion),
     notice: text(r.notice),
+    limits: {
+      segments: num(limits.segments) || DEFAULT_LIMITS.segments,
+      characters: num(limits.characters) || DEFAULT_LIMITS.characters,
+      bytes: num(limits.bytes) || DEFAULT_LIMITS.bytes,
+    },
     transcripts: list(r.transcripts)
       .map(record)
       .filter((t) => text(t.id))
@@ -229,6 +247,62 @@ export function citationLabel(ids: readonly string[], sources: readonly RecapSeg
   return times.length ? "Meeting time " + times.join(", ") : "No source";
 }
 
+/** The text behind a summary point or action item, for the reviewer to check. */
+export function citedSegments(ids: readonly string[], sources: readonly RecapSegment[]): RecapSegment[] {
+  return sources.filter((s) => ids.includes(s.segmentId));
+}
+
+export const segmentLine = (s: RecapSegment): string => `${recapTime(s.startMs)} ${s.speakerName}: ${s.text}`;
+
+export interface SelectionSize {
+  segments: number;
+  characters: number;
+  bytes: number;
+}
+
+/** Counts a selection exactly as the server does: each text plus one. */
+export function selectionSize(chosen: readonly RecapSegment[]): SelectionSize {
+  let characters = 0;
+  let bytes = 0;
+  for (const s of chosen) {
+    characters++;
+    bytes++;
+    for (const c of s.text) {
+      const point = c.codePointAt(0)!;
+      characters++;
+      bytes += point < 0x80 ? 1 : point < 0x800 ? 2 : point < 0x10000 ? 3 : 4;
+    }
+  }
+  return { segments: chosen.length, characters, bytes };
+}
+
+export const selectionFits = (size: SelectionSize, limits: RecapLimits): boolean =>
+  size.segments > 0 && size.segments <= limits.segments && size.characters <= limits.characters && size.bytes <= limits.bytes;
+
+/** What is used of the budget, and what to do when it is too much. */
+export function selectionLabel(size: SelectionSize, limits: RecapLimits): string {
+  const used = `${size.segments} of ${limits.segments} segments and ${size.characters} of ${limits.characters} characters chosen.`;
+  return size.segments === 0 || selectionFits(size, limits) ? used : `${used} That is too much for one recap: choose fewer segments, or make two recaps.`;
+}
+
+/** As many segments as fit, from the start. */
+export function chooseThatFit(segments: readonly RecapSegment[], limits: RecapLimits): RecapSegment[] {
+  const out: RecapSegment[] = [];
+  const used = { segments: 0, characters: 0, bytes: 0 };
+  for (const s of segments) {
+    if (!s.selectable) continue;
+    const size = selectionSize([s]);
+    const next = { segments: used.segments + 1, characters: used.characters + size.characters, bytes: used.bytes + size.bytes };
+    if (!selectionFits(next, limits)) break;
+    Object.assign(used, next);
+    out.push(s);
+  }
+  return out;
+}
+
+export const unselectableLabel = (s: RecapSegment): string =>
+  s.reason === "too_long" ? `${segmentLine(s)} (too long for a recap)` : `${recapTime(s.startMs)} Not kept: this person withdrew their consent.`;
+
 export function createRecapBody(sources: Pick<RecapSources, "transcriptId" | "policyVersion">, chosen: readonly RecapSegment[], retryKey: string) {
   return {
     retryKey,
@@ -255,6 +329,7 @@ export function reviewProblems(review: RecapReview): string[] {
     if (!a.title.trim()) problems.push(`Action item ${i + 1} needs a title.`);
     if (!a.ownerId) problems.push(`Action item ${i + 1} needs an owner.`);
   });
+  if (review.recipientIds.length > MAX_RECAP_RECIPIENTS) problems.push(`Share with at most ${MAX_RECAP_RECIPIENTS} people.`);
   return problems;
 }
 
@@ -279,8 +354,17 @@ export function parseReviewPreview(value: unknown): { reviewHash: string; blocke
   return { reviewHash: text(r.reviewHash), blockedUserIds: strings(r.blockedUserIds) };
 }
 
+export interface RecapTaskDifference {
+  field: string;
+  approved: string;
+  existing: string;
+}
+
 export interface RecapTaskPreview {
   outcome: "created" | "existing";
+  /** The task this action already is, and what it has that was not approved. */
+  existingTask?: { id: string; title: string; status: string; ownerId: string; dueDate: string };
+  differences: RecapTaskDifference[];
   reviewHash: string;
   audienceUserIds: string[];
   roleReaderIds: string[];
@@ -288,21 +372,40 @@ export interface RecapTaskPreview {
 
 export function parseTaskPreview(value: unknown): RecapTaskPreview {
   const r = record(value);
-  return { outcome: r.outcome === "existing" ? "existing" : "created", reviewHash: text(r.reviewHash), audienceUserIds: strings(r.audienceUserIds), roleReaderIds: strings(r.roleReaderIds) };
+  const task = record(r.existingTask);
+  return {
+    outcome: r.outcome === "existing" ? "existing" : "created",
+    existingTask: text(task.id) ? { id: text(task.id), title: text(task.title), status: text(task.status), ownerId: text(task.ownerId), dueDate: text(task.dueDate) } : undefined,
+    differences: list(r.differences)
+      .map(record)
+      .filter((d) => text(d.field))
+      .map((d) => ({ field: text(d.field), approved: text(d.approved), existing: text(d.existing) })),
+    reviewHash: text(r.reviewHash), audienceUserIds: strings(r.audienceUserIds), roleReaderIds: strings(r.roleReaderIds),
+  };
+}
+
+const FIELD_LABEL: Record<string, string> = { title: "Title", ownerId: "Owner", dueDate: "Due date", reviewerId: "Reviewer", departmentId: "Department", priority: "Priority", description: "Description" };
+
+/** One difference between what was approved and the task that exists. */
+export function differenceLabel(d: RecapTaskDifference, name: (id: string) => string): string {
+  const label = FIELD_LABEL[d.field] ?? d.field;
+  if (d.field === "description" || d.field === "departmentId") return `${label}: different.`;
+  const show = (v: string) => (v ? (d.field === "ownerId" || d.field === "reviewerId" ? name(v) : v) : "none");
+  return `${label}: you approved ${show(d.approved)}, the task has ${show(d.existing)}.`;
 }
 
 const REASONS: Record<string, string> = {
   source_corrected: "The transcript was corrected after this recap was made. Make a new recap from the current transcript.",
   source_deleted: "The transcript behind this recap was deleted.",
   source_expired: "The transcript behind this recap has expired.",
-  consent_withdrawn: "Someone withdrew consent for part of the transcript behind this recap. Make a new recap without it.",
+  consent_withdrawn: "Part of the transcript behind this recap was not kept, because its speaker withdrew consent. Make a new recap without it.",
   access_changed: "Your access or the room changed after this draft was made. Make a new recap.",
   draft_expired: "This draft has expired. Make a new recap.",
-  provider_unavailable: "Recaps need the local model, which is not set up on this server.",
+  provider_unavailable: "The local model is not available for this recap. If it was just set up or updated, make a new recap. Otherwise ask your administrator to check it.",
   transcript_unavailable: "Meeting transcripts are not available on this server.",
   invalid_output: "The local model did not return a usable draft. Try again, or select fewer segments.",
-  source_too_large: "The selection is too long for the local model. Select fewer segments.",
-  provider_timeout: "The local model took too long. Try again, or select fewer segments.",
+  source_too_large: "One of the chosen segments is too long for the local model. Make a new recap without the longest ones.",
+  provider_timeout: "The local model took too long. Make a new recap when the server is less busy, or ask your administrator to check it.",
 };
 export const recapReason = (code: string, fallback = "This recap is not available."): string => REASONS[code] ?? fallback;
 

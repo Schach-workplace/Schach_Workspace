@@ -16,11 +16,12 @@ import { ApiError } from '../data/api';
 import { businessKey } from '../data/businessAttempts';
 import { communicationRequest } from './api';
 import {
-  MAX_RECAP_SEGMENTS,
   RECAP_POLL_MS,
   RECAP_STATE_LABEL,
-  citationLabel,
+  chooseThatFit,
+  citedSegments,
   createRecapBody,
+  differenceLabel,
   parseRecap,
   parseRecapList,
   parseRecapSources,
@@ -34,11 +35,17 @@ import {
   recapsPath,
   reviewBody,
   reviewProblems,
+  segmentLine,
+  selectionFits,
+  selectionLabel,
+  selectionSize,
   startReview,
+  unselectableLabel,
   type Recap,
   type RecapAction,
   type RecapItem,
   type RecapReview,
+  type RecapSegment,
   type RecapSources,
   type RecapTaskPreview,
 } from '../../../shared/communication/meetingRecap';
@@ -47,6 +54,22 @@ export interface RecapPerson {
   id: string;
   name: string;
 }
+
+/** The words behind an entry. A wrong claim can cite a real segment, so the
+ * person reviewing compares the two here. */
+function Cited({ ids, sources, label }: { ids: readonly string[]; sources: readonly RecapSegment[]; label: string }) {
+  const cited = citedSegments(ids, sources);
+  return (
+    <ul className="connect-recap-cited" aria-label={`Transcript behind ${label}`}>
+      {cited.length === 0 && <li>No source.</li>}
+      {cited.map((s) => (
+        <li key={s.segmentId}>{segmentLine(s)}</li>
+      ))}
+    </ul>
+  );
+}
+
+const SEARCH_PEOPLE_FROM = 9;
 
 const NOT_HERE = 'There is no recap or transcript here for you.';
 
@@ -73,6 +96,7 @@ export default function MeetingRecap({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [find, setFind] = useState('');
   const alive = useRef(true);
   // One key per selection: a retry after a lost answer is the same recap.
   const attempt = useRef(businessKey());
@@ -85,6 +109,7 @@ export default function MeetingRecap({
   function show(next: Recap | null) {
     setRecap(next);
     setReview(next?.draft ? startReview(next) : null);
+    setFind('');
     setPreview(null);
     setTask(null);
   }
@@ -163,7 +188,6 @@ export default function MeetingRecap({
     });
   const create = () =>
     act(async () => {
-      const picked = sources!.segments.filter((s) => chosen.has(s.segmentId));
       const answer = parseRecap(await ask(recapsPath(call), 'POST', createRecapBody(sources!, picked, attempt.current)));
       if (!alive.current) return;
       attempt.current = businessKey();
@@ -212,6 +236,11 @@ export default function MeetingRecap({
   const problems = review ? reviewProblems(review) : [];
   const unavailable = sources && !sources.available ? recapReason(sources.reason, 'Recaps are not available on this server.') : '';
   const selectable = sources?.segments.filter((s) => s.selectable) ?? [];
+  const picked = selectable.filter((s) => chosen.has(s.segmentId));
+  const size = selectionSize(picked);
+  const fits = !!sources && selectionFits(size, sources.limits);
+  const others = recap?.eligibleUserIds.filter((person) => person !== recap.createdBy) ?? [];
+  const found = others.filter((person) => name(person).toLocaleLowerCase().includes(find.trim().toLocaleLowerCase()));
   return (
     <Modal open wide title="Meeting recap" description="Drafted on this server from the transcript segments you choose." onClose={onClose}>
       <div className="connect-dialog-body connect-recap" aria-busy={busy}>
@@ -250,16 +279,13 @@ export default function MeetingRecap({
           <>
             <p className="connect-hint">{sources.notice}</p>
             <fieldset className="connect-recap-segments">
-              <legend>
-                Transcript segments ({chosen.size} of at most {MAX_RECAP_SEGMENTS} chosen)
-              </legend>
+              <legend>Transcript segments</legend>
               {sources.segments.map((s) =>
                 s.selectable ? (
                   <Label key={s.segmentId}>
                     <input
                       type="checkbox"
                       checked={chosen.has(s.segmentId)}
-                      disabled={!chosen.has(s.segmentId) && chosen.size >= MAX_RECAP_SEGMENTS}
                       onChange={(e) => pick(s.segmentId, e.target.checked)}
                     />
                     <span>
@@ -271,11 +297,12 @@ export default function MeetingRecap({
                   </Label>
                 ) : (
                   <p key={s.segmentId} className="connect-hint">
-                    {recapTime(s.startMs)} Withheld: consent was withdrawn.
+                    {unselectableLabel(s)}
                   </p>
                 ),
               )}
             </fieldset>
+            <p role={fits || size.segments === 0 ? 'status' : 'alert'}>{selectionLabel(size, sources.limits)}</p>
             <div className="connect-dialog-footer">
               <Button type="button" className="button" onClick={() => setSelecting(false)}>
                 Back
@@ -290,13 +317,13 @@ export default function MeetingRecap({
                 className="button"
                 disabled={busy || selectable.length === 0}
                 onClick={() => {
-                  setChosen(new Set(selectable.slice(0, MAX_RECAP_SEGMENTS).map((s) => s.segmentId)));
+                  setChosen(new Set(chooseThatFit(selectable, sources.limits).map((s) => s.segmentId)));
                   attempt.current = businessKey();
                 }}
               >
-                Choose all loaded
+                Choose all that fit
               </Button>
-              <Button type="button" className="button button-primary" disabled={busy || chosen.size === 0} onClick={() => void create()}>
+              <Button type="button" className="button button-primary" disabled={busy || !fits} onClick={() => void create()}>
                 Draft recap
               </Button>
             </div>
@@ -321,8 +348,8 @@ export default function MeetingRecap({
                 }}
               >
                 <p className="connect-hint">
-                  Generated text can be wrong. Check each point against its meeting time before you approve.
-                  {recap.draft!.dropped > 0 && ` ${recap.draft!.dropped} suggestion(s) without a valid source were left out.`}
+                  Generated text can be wrong, also when it names a source. Compare each point with the words under it before you
+                  approve.{recap.draft!.dropped > 0 && ` ${recap.draft!.dropped} suggestion(s) without a valid source, or beyond what a recap holds, were left out.`}
                 </p>
                 <h3>Summary</h3>
                 {review.summary.map((line, i) => (
@@ -339,7 +366,7 @@ export default function MeetingRecap({
                         change({ ...review, summary: review.summary.map((l, n) => (n === i ? { ...l, text: e.target.value } : l)) })
                       }
                     />
-                    <p className="connect-hint">{citationLabel(line.segmentIds, recap.sources)}</p>
+                    <Cited ids={line.segmentIds} sources={recap.sources} label={`summary point ${i + 1}`} />
                     <Button
                       type="button"
                       className="button button-small"
@@ -381,7 +408,7 @@ export default function MeetingRecap({
                     </Label>
                     <Label htmlFor={`${id}-due-${i}`}>Due date (optional)</Label>
                     <Input id={`${id}-due-${i}`} type="date" value={action.dueDate} onChange={(e) => changeAction(i, { dueDate: e.target.value })} />
-                    <p className="connect-hint">{citationLabel(action.segmentIds, recap.sources)}</p>
+                    <Cited ids={action.segmentIds} sources={recap.sources} label={`action item ${i + 1}`} />
                     <Button
                       type="button"
                       className="button button-small"
@@ -394,10 +421,14 @@ export default function MeetingRecap({
                 ))}
                 <fieldset className="connect-recap-entry">
                   <legend>Share the approved recap with</legend>
-                  <p className="connect-hint">Only people who can read this transcript are listed.</p>
-                  {recap.eligibleUserIds
-                    .filter((person) => person !== recap.createdBy)
-                    .map((person) => (
+                  <p className="connect-hint">
+                    Only people of this meeting's transcript are listed. Company admins can also open approved recaps; each time is recorded.
+                  </p>
+                  {others.length >= SEARCH_PEOPLE_FROM && (
+                    <Input aria-label="Find a person" placeholder="Find a person" value={find} onChange={(e) => setFind(e.target.value)} />
+                  )}
+                  {others.length > 0 && found.length === 0 && <p>No matching person.</p>}
+                  {found.map((person) => (
                       <Label key={person}>
                         <input
                           type="checkbox"
@@ -424,7 +455,7 @@ export default function MeetingRecap({
                 )}
                 {preview && preview.blockedUserIds.length > 0 && (
                   <p role="alert">
-                    These people cannot read the transcript, so they cannot receive the recap or own an item:{' '}
+                    These people did not take part in this transcript, so they cannot receive the recap or own an item:{' '}
                     {preview.blockedUserIds.map(name).join(', ')}.
                   </p>
                 )}
@@ -457,7 +488,8 @@ export default function MeetingRecap({
                 <ul>
                   {recap.summary.map((line, i) => (
                     <li key={i}>
-                      {line.text} <span className="connect-hint">{citationLabel(line.segmentIds, recap.sources)}</span>
+                      {line.text}
+                      <Cited ids={line.segmentIds} sources={recap.sources} label={`summary point ${i + 1}`} />
                     </li>
                   ))}
                 </ul>
@@ -470,8 +502,9 @@ export default function MeetingRecap({
                         <strong>{item.title}</strong>
                         {item.description && <p>{item.description}</p>}
                         <p className="connect-hint">
-                          Owner: {name(item.ownerId)} · {citationLabel(item.segmentIds, recap.sources)}
+                          Owner: {name(item.ownerId)}
                         </p>
+                        <Cited ids={item.segmentIds} sources={recap.sources} label={item.title} />
                         {item.task.state === 'available' && (
                           <p>
                             Task: {item.task.title} · {item.task.status}
@@ -492,21 +525,33 @@ export default function MeetingRecap({
                       )}
                       {task?.item.id === item.id && (
                         <div role="group" aria-label={`Confirm task: ${item.title}`}>
-                          <p>
-                            {task.preview.outcome === 'existing'
-                              ? 'This action is already a task. Confirming links it here.'
-                              : `Can open the task: ${task.preview.audienceUserIds.map(name).join(', ')}.`}
-                          </p>
+                          {task.preview.outcome === 'existing' && (
+                            <>
+                              <p>
+                                This action is already a task
+                                {task.preview.existingTask && `: ${task.preview.existingTask.title} · ${task.preview.existingTask.status}`}. You can link it
+                                here. Linking does not change it.
+                              </p>
+                              {task.preview.differences.length > 0 && (
+                                <ul aria-label="Differences from what you approved">
+                                  {task.preview.differences.map((d) => (
+                                    <li key={d.field}>{differenceLabel(d, name)}</li>
+                                  ))}
+                                </ul>
+                              )}
+                            </>
+                          )}
+                          <p>Can open the task: {task.preview.audienceUserIds.map(name).join(', ')}.</p>
                           {task.preview.roleReaderIds.length > 0 && (
                             <p>
-                              By role, without access to the transcript: {task.preview.roleReaderIds.map(name).join(', ')}.
+                              By role, although they did not take part in the transcript: {task.preview.roleReaderIds.map(name).join(', ')}.
                             </p>
                           )}
                           <Button type="button" className="button button-small" onClick={() => setTask(null)}>
                             Cancel
                           </Button>
                           <Button type="button" className="button button-primary button-small" disabled={busy} onClick={() => void createTask()}>
-                            Confirm task
+                            {task.preview.outcome === 'existing' ? 'Link this task' : 'Confirm task'}
                           </Button>
                         </div>
                       )}

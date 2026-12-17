@@ -12,11 +12,12 @@ import { copy as copyStyle } from "./copy";
 import { metrics, space } from "./mobileTheme";
 import { useWorkspace } from "./Workspace";
 import {
-  MAX_RECAP_SEGMENTS,
   RECAP_POLL_MS,
   RECAP_STATE_LABEL,
-  citationLabel,
+  chooseThatFit,
+  citedSegments,
   createRecapBody,
+  differenceLabel,
   parseRecap,
   parseRecapList,
   parseRecapSources,
@@ -26,15 +27,20 @@ import {
   recapReason,
   recapSourcesPath,
   recapTaskPath,
-  recapTime,
   recapsPath,
   reviewBody,
   reviewProblems,
+  segmentLine,
+  selectionFits,
+  selectionLabel,
+  selectionSize,
   startReview,
+  unselectableLabel,
   type Recap,
   type RecapAction,
   type RecapItem,
   type RecapReview,
+  type RecapSegment,
   type RecapSources,
   type RecapTaskPreview,
 } from "../../shared/communication/meetingRecap";
@@ -60,6 +66,20 @@ function Choice({ label, checked, disabled = false, onChange }: {
   );
 }
 
+/** The words behind an entry. A wrong claim can cite a real segment, so the
+ * person reviewing compares the two here. */
+function Cited({ ids, sources, label }: { ids: readonly string[]; sources: readonly RecapSegment[]; label: string }) {
+  const cited = citedSegments(ids, sources);
+  return (
+    <Box accessibilityLabel={`Transcript behind ${label}`} style={ui.quote}>
+      {cited.length === 0 && <Text style={ui.subtitle}>No source.</Text>}
+      {cited.map((s) => <Text key={s.segmentId} style={ui.subtitle}>{segmentLine(s)}</Text>)}
+    </Box>
+  );
+}
+
+const SEARCH_PEOPLE_FROM = 9;
+
 export default function MeetingRecap({ call, onClose }: { call: string; onClose: () => void }) {
   const w = useWorkspace();
   const people = w.work?.people ?? [];
@@ -74,6 +94,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [find, setFind] = useState("");
   const alive = useRef(true);
   // One key per selection: a retry after a lost answer is the same recap.
   const attempt = useRef("");
@@ -86,6 +107,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   function show(next: Recap | null) {
     setRecap(next);
     setReview(next?.draft ? startReview(next) : null);
+    setFind("");
     setPreview(null);
     setTask(null);
   }
@@ -169,7 +191,6 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const create = () =>
     act(async () => {
       attempt.current ||= Crypto.randomUUID();
-      const picked = sources!.segments.filter((s) => chosen.includes(s.segmentId));
       const answer = parseRecap(await ask(recapsPath(call), "POST", createRecapBody(sources!, picked, attempt.current)));
       if (!alive.current) return;
       setSelecting(false);
@@ -212,7 +233,12 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
   const problems = review ? reviewProblems(review) : [];
   const unavailable = sources && !sources.available ? recapReason(sources.reason, "Recaps are not available on this server.") : "";
   const selectable = sources?.segments.filter((s) => s.selectable) ?? [];
+  const picked = selectable.filter((s) => chosen.includes(s.segmentId));
+  const size = selectionSize(picked);
+  const fits = !!sources && selectionFits(size, sources.limits);
   const eligible = people.filter((p) => recap?.eligibleUserIds.includes(p.id));
+  const others = eligible.filter((p) => p.id !== recap?.createdBy);
+  const found = others.filter((p) => p.name.toLocaleLowerCase().includes(find.trim().toLocaleLowerCase()));
   return (
     <Sheet title="Meeting recap" onClose={onClose}>
       <Box style={copyStyle.stack}>
@@ -244,27 +270,27 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
         {selecting && sources && (
           <>
             <Text style={ui.subtitle}>{sources.notice}</Text>
-            <Text style={ui.title}>Segments: {chosen.length} of at most {MAX_RECAP_SEGMENTS} chosen</Text>
+            <Text style={ui.title}>Transcript segments</Text>
             {sources.segments.map((s) =>
               s.selectable ? (
                 <Choice
                   key={s.segmentId}
-                  label={`${recapTime(s.startMs)} ${s.speakerName}: ${s.text}`}
+                  label={segmentLine(s)}
                   checked={chosen.includes(s.segmentId)}
-                  disabled={!chosen.includes(s.segmentId) && chosen.length >= MAX_RECAP_SEGMENTS}
                   onChange={(on) => choose(on ? [...chosen, s.segmentId] : chosen.filter((id) => id !== s.segmentId))}
                 />
               ) : (
-                <Text key={s.segmentId} style={ui.subtitle}>{recapTime(s.startMs)} Withheld: consent was withdrawn.</Text>
+                <Text key={s.segmentId} style={ui.subtitle}>{unselectableLabel(s)}</Text>
               ),
             )}
             {sources.nextOffset !== undefined && <Action title="Load more" disabled={busy} onPress={() => void more()} />}
+            <Text style={fits || size.segments === 0 ? copyStyle.text : ui.error} accessibilityLiveRegion="polite">{selectionLabel(size, sources.limits)}</Text>
             <Action
-              title="Choose all loaded"
+              title="Choose all that fit"
               disabled={busy || selectable.length === 0}
-              onPress={() => choose(selectable.slice(0, MAX_RECAP_SEGMENTS).map((s) => s.segmentId))}
+              onPress={() => choose(chooseThatFit(selectable, sources.limits).map((s) => s.segmentId))}
             />
-            <Action primary title="Draft recap" disabled={busy || chosen.length === 0} onPress={() => void create()} />
+            <Action primary title="Draft recap" disabled={busy || !fits} onPress={() => void create()} />
             <Action quiet title="Back" onPress={() => setSelecting(false)} />
           </>
         )}
@@ -278,8 +304,8 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
             {recap.state === "draft" && review && (
               <>
                 <Text style={ui.subtitle}>
-                  Generated text can be wrong. Check each point against its meeting time before you approve.
-                  {recap.draft!.dropped > 0 ? ` ${recap.draft!.dropped} suggestion(s) without a valid source were left out.` : ""}
+                  Generated text can be wrong, also when it names a source. Compare each point with the words under it before you approve.
+                  {recap.draft!.dropped > 0 ? ` ${recap.draft!.dropped} suggestion(s) without a valid source, or beyond what a recap holds, were left out.` : ""}
                 </Text>
                 {review.summary.map((line, i) => (
                   <Box key={"line" + i}>
@@ -292,7 +318,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                       value={line.text}
                       onChangeText={(value) => change({ ...review, summary: review.summary.map((l, n) => (n === i ? { ...l, text: value } : l)) })}
                     />
-                    <Text style={ui.subtitle}>{citationLabel(line.segmentIds, recap.sources)}</Text>
+                    <Cited ids={line.segmentIds} sources={recap.sources} label={`summary point ${i + 1}`} />
                     <Action
                       quiet
                       title="Remove"
@@ -335,7 +361,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                       value={action.dueDate}
                       onChangeText={(dueDate) => changeAction(i, { dueDate })}
                     />
-                    <Text style={ui.subtitle}>{citationLabel(action.segmentIds, recap.sources)}</Text>
+                    <Cited ids={action.segmentIds} sources={recap.sources} label={`action item ${i + 1}`} />
                     <Action
                       quiet
                       title="Remove"
@@ -345,8 +371,14 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                   </Box>
                 ))}
                 <Text style={ui.title}>Share the approved recap with</Text>
-                <Text style={ui.subtitle}>Only people who can read this transcript are listed.</Text>
-                {eligible.filter((p) => p.id !== recap.createdBy).map((p) => (
+                <Text style={ui.subtitle}>
+                  Only people of this meeting's transcript are listed. Company admins can also open approved recaps; each time is recorded.
+                </Text>
+                {others.length >= SEARCH_PEOPLE_FROM && (
+                  <TextInput accessibilityLabel="Find a person" placeholder="Find a person" placeholderTextColor="#6b7588" style={ui.input} value={find} onChangeText={setFind} />
+                )}
+                {others.length > 0 && found.length === 0 && <Text style={ui.subtitle}>No matching person.</Text>}
+                {found.map((p) => (
                   <Choice
                     key={p.id}
                     label={p.name}
@@ -357,7 +389,7 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                 {problems.map((p) => <Text key={p} style={ui.subtitle}>{p}</Text>)}
                 {!!preview?.blockedUserIds.length && (
                   <Text style={ui.error} accessibilityRole="alert">
-                    These people cannot read the transcript, so they cannot receive the recap or own an item: {preview.blockedUserIds.map(name).join(", ")}.
+                    These people did not take part in this transcript, so they cannot receive the recap or own an item: {preview.blockedUserIds.map(name).join(", ")}.
                   </Text>
                 )}
                 {preview?.reviewHash ? (
@@ -379,14 +411,15 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                 {recap.summary.map((line, i) => (
                   <Box key={"line" + i}>
                     <Text style={copyStyle.text}>{line.text}</Text>
-                    <Text style={ui.subtitle}>{citationLabel(line.segmentIds, recap.sources)}</Text>
+                    <Cited ids={line.segmentIds} sources={recap.sources} label={`summary point ${i + 1}`} />
                   </Box>
                 ))}
                 {recap.items.map((item) => (
                   <Box key={item.id} style={copyStyle.stack}>
                     <Text style={ui.title}>{item.title}</Text>
                     {!!item.description && <Text style={copyStyle.text}>{item.description}</Text>}
-                    <Text style={ui.subtitle}>Owner: {name(item.ownerId)} · {citationLabel(item.segmentIds, recap.sources)}</Text>
+                    <Text style={ui.subtitle}>Owner: {name(item.ownerId)}</Text>
+                    <Cited ids={item.segmentIds} sources={recap.sources} label={item.title} />
                     {item.task.state === "available" && <Text style={copyStyle.text}>Task: {item.task.title} · {item.task.status}</Text>}
                     {item.task.state === "unavailable" && <Text style={copyStyle.text}>A task exists that you cannot open.</Text>}
                     {item.task.state === "none" && recap.canCreateTasks && task?.item.id !== item.id && (
@@ -394,17 +427,22 @@ export default function MeetingRecap({ call, onClose }: { call: string; onClose:
                     )}
                     {task?.item.id === item.id && (
                       <>
-                        <Text style={copyStyle.text}>
-                          {task.preview.outcome === "existing"
-                            ? "This action is already a task. Confirming links it here."
-                            : `Can open the task: ${task.preview.audienceUserIds.map(name).join(", ")}.`}
-                        </Text>
+                        {task.preview.outcome === "existing" && (
+                          <>
+                            <Text style={copyStyle.text}>
+                              This action is already a task
+                              {task.preview.existingTask ? `: ${task.preview.existingTask.title} · ${task.preview.existingTask.status}` : ""}. You can link it here. Linking does not change it.
+                            </Text>
+                            {task.preview.differences.map((d) => <Text key={d.field} style={ui.subtitle}>{differenceLabel(d, name)}</Text>)}
+                          </>
+                        )}
+                        <Text style={copyStyle.text}>Can open the task: {task.preview.audienceUserIds.map(name).join(", ")}.</Text>
                         {task.preview.roleReaderIds.length > 0 && (
                           <Text style={copyStyle.text}>
-                            By role, without access to the transcript: {task.preview.roleReaderIds.map(name).join(", ")}.
+                            By role, although they did not take part in the transcript: {task.preview.roleReaderIds.map(name).join(", ")}.
                           </Text>
                         )}
-                        <Action primary title="Confirm task" disabled={busy} onPress={() => void createTask()} />
+                        <Action primary title={task.preview.outcome === "existing" ? "Link this task" : "Confirm task"} disabled={busy} onPress={() => void createTask()} />
                         <Action quiet title="Cancel" onPress={() => setTask(null)} />
                       </>
                     )}

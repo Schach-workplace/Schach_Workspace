@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import MeetingRecap from "./MeetingRecap";
 import ChatCallHistory, { type ChatCall } from "./ChatCallHistory";
-import { recapApprovedAnswer, recapDraftAnswer, recapSourcesAnswer } from "../../shared/communication/meetingRecap.cases";
+import { recapApprovedAnswer, recapDraftAnswer, recapExistingTaskAnswer, recapSourcesAnswer } from "../../shared/communication/meetingRecap.cases";
 
 const env = vi.hoisted(() => ({ requestRecap: vi.fn() }));
 vi.mock("./client", () => ({ client: { requestRecap: env.requestRecap } }));
@@ -83,7 +83,7 @@ it("drafts, requires an owner, previews, approves, then creates one confirmed ta
   });
   await mount();
   await press("Choose transcript segments");
-  expect(host.textContent).toContain("Withheld: consent was withdrawn");
+  expect(host.textContent).toContain("Not kept: this person withdrew their consent");
   expect(host.textContent).not.toContain("withheld words");
   await press("1:05 Asha: Text s1");
   await press("Draft recap");
@@ -125,10 +125,60 @@ it("replaces a recap that went stale while it was being published", async () => 
   expect(host.textContent).not.toContain("Send the plan");
 });
 
+it("shows the words behind every entry, before and after approval", async () => {
+  let current: unknown = recapDraftAnswer();
+  server({ "GET /recaps": { recaps: [{ id: "rcp_1", state: "draft", mine: true }] }, "GET /recap-sources": recapSourcesAnswer(), "GET /recaps/rcp_1": () => current });
+  await mount();
+  await press("Open recap");
+  const behind = (what: string) => host.querySelector(`[aria-label="Transcript behind ${what}"]`)?.textContent;
+  expect(behind("summary point 1")).toBe("1:05 Asha: Text s1");
+  expect(behind("action item 1")).toBe("1:05 Asha: Text s11:02:05 Asha: Text s2");
+  current = recapApprovedAnswer();
+  await press("Back");
+  await press("Open recap");
+  expect(behind("summary point 1")).toBe("1:05 Asha: Text s1");
+  expect(behind("Send the plan")).toBe("1:05 Asha: Text s1");
+});
+
+it("shows the budget while selecting and never sends a selection that is too long", async () => {
+  const segments = ["a", "b", "c"].map((id, i) => ({ segmentId: id, revision: 1, textHash: id, startMs: 0, endMs: i, speakerName: "Asha", text: "काम " + id, selectable: true }));
+  const writes = server({
+    "GET /recaps": { recaps: [] },
+    "GET /recap-sources": recapSourcesAnswer({ segments, limits: { segments: 200, characters: 12, bytes: 60000 } }),
+    "POST /recaps": recapDraftAnswer(),
+  });
+  await mount();
+  await press("Choose transcript segments");
+  for (const s of segments) await press("0:00 Asha: " + s.text);
+  expect(host.textContent).toContain("18 of 12 characters chosen. That is too much for one recap");
+  expect((named("Draft recap") as HTMLButtonElement).disabled).toBe(true);
+  await press("Choose all that fit");
+  expect(host.textContent).toContain("2 of 200 segments and 12 of 12 characters chosen.");
+  await press("Draft recap");
+  expect(writes[0].body.segments.map((s: any) => s.segmentId)).toEqual(["a", "b"]);
+});
+
+it("links an action that is already a task, and says what differs", async () => {
+  const writes = server({
+    "GET /recaps": { recaps: [{ id: "rcp_1", state: "approved", mine: true }] },
+    "GET /recap-sources": recapSourcesAnswer(),
+    "GET /recaps/rcp_1": recapApprovedAnswer(),
+    "POST /recaps/rcp_1/items/rci_1/task-preview": recapExistingTaskAnswer,
+    "POST /recaps/rcp_1/items/rci_1/task": { id: "t", outcome: "existing" },
+  });
+  await mount();
+  await press("Open recap");
+  await press("Create task: Send the plan");
+  expect(host.textContent).toContain("already a task: Send the plan · todo");
+  expect(host.textContent).toContain("Owner: you approved Asha, the task has Founder.");
+  await press("Link this task");
+  expect(writes.at(-1)!.body).toEqual({ reviewHash: "task-hash", confirmAudience: true });
+});
+
 it("explains a missing model and an older server in place", async () => {
   server({ "GET /recaps": { recaps: [] }, "GET /recap-sources": recapSourcesAnswer({ available: false, reasonCode: "provider_unavailable" }) });
   await mount();
-  expect(host.textContent).toContain("need the local model");
+  expect(host.textContent).toContain("The local model is not available");
   expect(named("Choose transcript segments")).toBeUndefined();
   server({});
   await act(async () => root.render(<MeetingRecap key="again" call="call" onClose={() => {}} />));

@@ -914,6 +914,17 @@
   min-height: 32px;
   font-weight: 400;
 }
+.connect-recap-cited {
+  display: grid;
+  gap: 4px;
+  max-height: 160px;
+  margin: 4px 0 0;
+  padding: 0 0 0 10px;
+  overflow-y: auto;
+  border-left: 2px solid currentColor;
+  font-size: 13px;
+  list-style: none;
+}
 .connect-recap-entry {
   display: grid;
   gap: 8px;
