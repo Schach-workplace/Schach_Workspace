@@ -85,3 +85,10 @@ Unrelated: `TestIntelligencePostgresPublicationRevokeLockOrders` (revoke_first) 
 - `IncomingCallHost` does not pass `consent` to `MeetingCallRoom` (its consent sheet lives in the ring dialog). A person answered from a ring who returns to a recorded main room gets the refusal, not the sheet (fail closed). Mobile breakout moves likewise do not ask (fail closed).
 - `TestIntelligencePostgresPublicationRevokeLockOrders` is flaky on PostgreSQL on the base branch (pre-existing, see Results).
 - No real LiveKit, audio or device used: isolation and recording exclusion are proven with fakes only; lab evidence still pending.
+
+## Final checks (2026-12-17)
+
+- Independent review: nothing Critical or Important. Minor, recorded: a slow returner to a full 50-person meeting can lose the seat after the ~2 min hold (T041 trade-off); a `/renew` of someone whose grant rows were pruned takes them out of their room; a queued mute for a room deleted by a re-plan retries until the job gives up (re-plan only while closed); a token that loses a race with a move leaves an unusable grant row until the sweep.
+- `TestMigration91MirrorsAndCoversModels` now accepts the guest grant column that migration 97 adds.
+- Full Go -short (only the known ffmpeg failure); PostgreSQL 18: migrations, migrate, rehearsal, and breakout, recording, consent, meeting, guest, handoff, renew, stage and capacity tests, migration 97 and TestRevocationMatrix: pass.
+- Open: returns to a recorded main room show the consent sheet only from web Calls; `TestIntelligencePostgresPublicationRevokeLockOrders` deadlocks on PostgreSQL on the base too.
