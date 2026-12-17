@@ -898,6 +898,10 @@ func (g *realtimeGateway) receiveEphemeral(fields map[string]string) {
 		g.receiveRemoteTyping(company, fields["e"], user, fields["s"], time.Duration(ttl)*time.Millisecond, now)
 	case "s":
 		g.presencePreferenceChanged(company, user, fields["s"] == "1", now)
+	case "m":
+		// T033: a call of this person moved to another of their devices.
+		epoch, _ := strconv.ParseInt(fields["e"], 10, 64)
+		g.deliverCallMoved(company, user, fields["i"], fields["d"], epoch)
 	}
 }
 

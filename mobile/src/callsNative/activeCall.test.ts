@@ -54,6 +54,18 @@ describe("Telecom ownership of the active call", () => {
     expect(nativeCallOwnsAudio()).toBe(false);
   });
 
+  it("ends the Telecom call of the moved call only (T033)", async () => {
+    const { nativeCallBridge } = await import("../callBridge");
+    const bridge = nativeCallBridge(async () => ({}));
+    await beginNativeCallAudio("co_1", "call_1", "audio", false);
+    bridge.reportHandedOff("call_2");
+    expect(nativeCallOwnsAudio("call_1")).toBe(true);
+    bridge.reportHandedOff("call_1");
+    bridge.reportHandedOff("call_1");
+    expect(native.log).toEqual(["start:call_1:co_1:audio:in", "end:call_1:moved"]);
+    expect(nativeCallOwnsAudio()).toBe(false);
+  });
+
   it("falls back to the previous audio path when Telecom declines or the bridge is missing", async () => {
     native.owns = false;
     expect(await beginNativeCallAudio("co_1", "call_1", "audio", false)).toBe(false);

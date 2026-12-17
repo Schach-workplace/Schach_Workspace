@@ -280,7 +280,7 @@ export interface CallConnection {
     sessionGeneration?: number;
   };
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
   /** T031: the call's company when it was answered through CallKit, which

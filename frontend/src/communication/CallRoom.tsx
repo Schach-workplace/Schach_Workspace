@@ -29,6 +29,22 @@ import { CallStage } from '../calls/devices/CallStage';
 import { isSessionCall, type PushToTalkInput } from '../../../shared/communication/huddles';
 import { usePushToTalk, usePushToTalkKeyboard, usePushToTalkState, webPushToTalkInputs } from './pushToTalk';
 import { deviceMicrophoneSwitch, type MicrophoneRoomLike } from '../calls/devices/microphoneSwitch';
+import {
+  CALL_DISCONNECT_REASON,
+  bindNativeCallBridge,
+  callMovedAway,
+  callReconnectMessage,
+  createCallReconnector,
+  initialCallMediaIntent,
+  trackCallMediaIntent,
+  type CallMediaIntent,
+  type CallMovedSource,
+  type CallReconnectEnd,
+  type CallReconnector,
+  type CallRenewalBody,
+  type NativeCallBridge,
+} from '../../../shared/communication/callReconnect';
+import { webCallBridge } from './callBridge';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -57,7 +73,7 @@ export interface CallConnection {
   call: CallSummary;
   canEnd?: boolean;
   /** T028: this device's answer reservation (absent from older servers). */
-  participant?: { reservationId?: string; state?: string };
+  participant?: { reservationId?: string; state?: string; deviceEpoch?: number };
   /** The registered device the token was issued to (set by the client). */
   deviceId?: string;
   /** T029.01: ICE routes of the join grant (absent from older servers). */
@@ -74,12 +90,22 @@ export interface CallConnection {
  */
 export type CallReport = (callId: string, body: CallReportBody, options?: CallReportOptions) => Promise<unknown>;
 
+/** T033: a new join grant on the same reservation (POST /calls/{call}/renew). */
+export type CallRenew = (callId: string, body: CallRenewalBody) => Promise<CallConnection>;
+
 const isGone = (e: unknown) => e instanceof ApiError && CALL_GONE_CODES.includes(e.code);
 
 /** Binds the LiveKit room of this call to the shared lifecycle reporter. */
 function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   const room = useMaybeRoomContext();
   useEffect(() => (room ? bindCallLifecycleRoom(room, reporter) : undefined), [room, reporter]);
+  return null;
+}
+
+/** Remembers what this device sends, so a renewed connection sends the same (T033). */
+function MediaIntent({ intent }: { intent: CallMediaIntent }) {
+  const room = useMaybeRoomContext();
+  useEffect(() => (room ? trackCallMediaIntent(room, intent) : undefined), [room, intent]);
   return null;
 }
 
@@ -92,12 +118,24 @@ function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
  * the toggle is back and the microphone reopens. Both go through T032's
  * device microphone switch (the selected input).
  */
-function CallControlsBar({ video, userId, inputs }: { video: boolean; userId: string; inputs: PushToTalkInput[] }) {
+function CallControlsBar({
+  video,
+  userId,
+  inputs,
+  onPushToTalk,
+}: {
+  video: boolean;
+  userId: string;
+  inputs: PushToTalkInput[];
+  /** Push-to-talk was turned on or off (a renewal keeps the microphone closed, T033). */
+  onPushToTalk: (enabled: boolean) => void;
+}) {
   const room = useMaybeRoomContext() as unknown as MicrophoneRoomLike | undefined;
   const microphone = useMemo(() => (room && inputs.length > 0 ? deviceMicrophoneSwitch(room) : undefined), [room, inputs.length]);
   const controller = usePushToTalk(microphone);
   const { enabled, talking } = usePushToTalkState(controller);
   usePushToTalkKeyboard(controller, inputs.includes('keyboard'));
+  useEffect(() => onPushToTalk(enabled), [enabled, onPushToTalk]);
   return (
     <>
       {controller && (
@@ -168,6 +206,9 @@ export default function CallRoom({
   onDisconnected,
   endCall,
   report,
+  renew,
+  bridge,
+  moved,
 }: {
   connection: CallConnection;
   name: string;
@@ -176,6 +217,12 @@ export default function CallRoom({
   onDisconnected?: () => void;
   endCall: (call: CallSummary) => Promise<unknown>;
   report?: CallReport;
+  /** T033: grant renewal after the provider session dropped. */
+  renew?: CallRenew;
+  /** T033: platform events (network, audio route); the browser's by default. */
+  bridge?: NativeCallBridge;
+  /** T033: this user's realtime call_moved frames (a handoff to another device). */
+  moved?: CallMovedSource;
 }) {
   // T028: one reporter per reservation; leaving (any way) is reported once.
   // The report callback may be a new function on every parent render; the
@@ -183,15 +230,117 @@ export default function CallRoom({
   const reportRef = useRef(report);
   reportRef.current = report;
   const canReport = !!report;
+  // T033.04: the last packet loss seen in a stats sample, sent with a renewal.
+  const lastLoss = useRef<number | undefined>(undefined);
   const reporter = useMemo(
     () =>
       callReporterForConnection(
         connection,
-        canReport ? (id, body, options) => reportRef.current!(id, body, options) : undefined,
+        canReport
+          ? (id, body, options) => {
+              if (typeof body.stats?.lossPermille === 'number') lastLoss.current = body.stats.lossPermille;
+              return reportRef.current!(id, body, options);
+            }
+          : undefined,
         isGone,
       ),
     [connection, canReport],
   );
+  // T033: the grant the room connects with; a renewal replaces it while the
+  // reservation, reporter and sequence stay the same.
+  const [renewed, setRenewed] = useState<{ of: CallConnection; token: string; url: string; rtc?: unknown; publish?: unknown; microphone: boolean; camera: boolean } | null>(null);
+  const grant = renewed?.of === connection ? renewed : { ...connection, microphone: true, camera: false };
+  const mediaIntent = useRef(initialCallMediaIntent()).current;
+  const pushToTalkOn = useRef(false);
+  const onPushToTalk = useCallback((enabled: boolean) => {
+    pushToTalkOn.current = enabled;
+  }, []);
+  const [renewing, setRenewing] = useState(false);
+  // While a renewal is on its way the room must not connect: LiveKitRoom
+  // connects again on every render, and the old grant is still valid until the
+  // renewal commits. The ref is read by the room's event handlers.
+  const [awaitingGrant, setAwaitingGrant] = useState(false);
+  const awaitingRef = useRef(false);
+  const awaitGrant = useCallback((waiting: boolean) => {
+    awaitingRef.current = waiting;
+    setAwaitingGrant(waiting);
+  }, []);
+  const [reconnectEnd, setReconnectEnd] = useState<CallReconnectEnd | null>(null);
+  const reconnectEndRef = useRef<CallReconnectEnd | null>(null);
+  const everConnected = useRef(false);
+  const closing = useRef(false);
+  const renewRef = useRef(renew);
+  renewRef.current = renew;
+  const onEndRef = useRef<(end: CallReconnectEnd) => void>(() => {});
+  const canRenew = !!renew;
+  const platform = useMemo(() => bridge ?? webCallBridge(), [bridge]);
+  // Created per mount (a StrictMode remount gets a fresh one, never a
+  // disposed one) and read by the room handlers through the ref.
+  const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
+  useEffect(() => {
+    awaitGrant(false);
+    const reservationId = connection.participant?.reservationId;
+    const deviceId = connection.deviceId;
+    if (!canRenew || !deviceId || !reservationId) return undefined;
+    const created = createCallReconnector<CallConnection>({
+      callId: connection.call.id,
+      renew: (cause) =>
+        renewRef.current!(connection.call.id, {
+          deviceId,
+          reservationId,
+          cause,
+          ...(lastLoss.current === undefined ? {} : { lossPermille: lastLoss.current }),
+        }),
+      onGrant: (next) => {
+        // The fresh connection sends what this device was sending: a muted
+        // microphone stays muted, push-to-talk opens nothing by itself.
+        setRenewed({
+          of: connection,
+          token: next.token,
+          url: next.url,
+          rtc: next.rtc ?? connection.rtc,
+          publish: next.publish ?? connection.publish,
+          microphone: mediaIntent.microphone && !pushToTalkOn.current,
+          camera: mediaIntent.camera,
+        });
+        awaitGrant(false);
+      },
+      onEnd: (end) => onEndRef.current(end),
+      onDrop: () => {
+        setRenewing(true);
+        // The fresh connection reports media_active again after this.
+        void reporter?.report('reconnecting', 'network_lost');
+      },
+      errorInfo: (e) => (e instanceof ApiError ? { status: e.status, code: e.code } : {}),
+      bridge,
+    });
+    reconnectorRef.current = created;
+    const unbind = bindNativeCallBridge(platform, created);
+    return () => {
+      unbind();
+      created.dispose();
+      if (reconnectorRef.current === created) reconnectorRef.current = undefined;
+    };
+  }, [connection, canRenew, reporter, bridge, platform, mediaIntent, awaitGrant]);
+  // T033: the call moved to another of the person's devices: end quietly at
+  // once instead of waiting for the provider removal and a renewal answer.
+  const movedRef = useRef(moved);
+  movedRef.current = moved;
+  const hearsMoved = !!moved;
+  useEffect(() => {
+    if (!hearsMoved) return undefined;
+    const own = {
+      callId: connection.call.id,
+      deviceId: connection.deviceId,
+      deviceEpoch: connection.participant?.deviceEpoch,
+    };
+    return movedRef.current!((frame) => {
+      if (!callMovedAway(frame, own) || closing.current) return;
+      const reconnector = reconnectorRef.current;
+      if (reconnector) reconnector.movedAway();
+      else onEndRef.current('handed_off');
+    });
+  }, [connection, hearsMoved]);
   const lifetime = useRef(createCallReporterLifetime()).current;
   useEffect(() => {
     lifetime.mount(reporter);
@@ -208,13 +357,30 @@ export default function CallRoom({
     return () => window.removeEventListener('pagehide', gone);
   }, [reporter]);
   const leave = (reason: 'user_left' | 'disconnected') => {
+    closing.current = true;
+    reconnectorRef.current?.dispose();
     void reporter?.report('left', reason);
     onClose();
   };
+  onEndRef.current = (end) => {
+    setRenewing(false);
+    if (end === 'handed_off') {
+      // A quiet end: the person continues on the other device.
+      reconnectEndRef.current = end;
+      reporter?.stop();
+      setReconnectEnd(end);
+      return;
+    }
+    leave('disconnected');
+    onDisconnected?.();
+  };
   const [connected, setConnected] = useState(false);
   // T029: media supervision; "Connected" needs remote media, and a media
-  // path that never connects is an actionable failure (QA-029-02).
-  const media = useCallRoomSetup(connection.call.kind, connection.rtc);
+  // path that never connects is an actionable failure (QA-029-02). The
+  // connect options follow a renewed grant (fresh relay credentials); the
+  // media monitor keeps the first grant's routes so it is not remounted.
+  const media = useCallRoomSetup(connection.call.kind, grant.rtc);
+  const firstMedia = useCallRoomSetup(connection.call.kind, connection.rtc);
   const mediaControl = useRef<CallMediaSession | undefined>(undefined);
   const [mediaState, setMediaState] = useState<CallMediaState>({
     connected: false,
@@ -277,27 +443,46 @@ export default function CallRoom({
       showClose={false}
     >
       <LiveKitRoom
-        token={connection.token}
-        serverUrl={connection.url}
+        token={grant.token}
+        serverUrl={grant.url}
         // A failed join disconnects the room (T029, QA-029-02); the
-        // explanation stays on screen until Leave.
-        connect={!failed}
-        audio
+        // explanation stays on screen until Leave. So does a handoff (T033).
+        connect={!failed && !reconnectEnd && !awaitingGrant}
+        audio={grant.microphone}
         // Audio first (T029.03): the camera is published by CallMediaMonitor
-        // once the microphone is up.
-        video={false}
+        // once the microphone is up. A renewal restores a camera that was on.
+        video={grant.camera}
         options={media.options}
         connectOptions={media.connectOptions}
         data-lk-theme="default"
         className="connect-call-room"
-        onConnected={() => setConnected(true)}
-        onDisconnected={() => {
+        onConnected={() => {
+          setConnected(true);
+          everConnected.current = true;
+          setRenewing(false);
+          reconnectorRef.current?.connected();
+        }}
+        onDisconnected={(reason) => {
           // A failed join stays on screen with its explanation until Leave.
-          if (failedRef.current) return;
+          if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          // T033: after a connection, a provider drop renews the grant on
+          // the same reservation instead of leaving the call.
+          const reconnector = reconnectorRef.current;
+          if (everConnected.current && reconnector && reconnector.dropped(reason) === 'renew') {
+            awaitGrant(true);
+            return;
+          }
           leave('disconnected');
           onDisconnected?.();
         }}
         onError={(e) => {
+          // T033: a renewed grant that cannot connect is the same drop.
+          if (awaitingRef.current) return;
+          const reconnector = reconnectorRef.current;
+          if (reconnector?.state === 'rejoining') {
+            if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
+            return;
+          }
           mediaControl.current?.connectError(e);
           setError(e.message);
         }}
@@ -305,13 +490,14 @@ export default function CallRoom({
         <CallMediaMonitor
           kind={connection.call.kind}
           audioOnly={!!connection.prejoin?.audioOnly}
-          rtc={media.rtc}
+          rtc={firstMedia.rtc}
           reporter={reporter}
           onState={setMediaState}
           control={mediaControl}
         />
         <RoomAudioRenderer />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        <MediaIntent intent={mediaIntent} />
         <RemoteCount onChange={onRemote} />
         {video ? (
           // T032.03: speaker/gallery layouts with pin and share recovery.
@@ -324,18 +510,20 @@ export default function CallRoom({
           </div>
         )}
         {/* T032.02: the share (grant-aware) with its always-visible stop. */}
-        <CallShareControl kind={connection.call.kind} publish={connection.publish} connected={connected} />
-        <CallControlsBar video={video} userId={userId} inputs={pushToTalk} />
+        <CallShareControl kind={connection.call.kind} publish={grant.publish} connected={connected && !renewing && !reconnectEnd} />
+        <CallControlsBar video={video} userId={userId} inputs={pushToTalk} onPushToTalk={onPushToTalk} />
       </LiveKitRoom>
       <footer className="connect-call-footer">
         <div className="connect-call-status">
           <span role="status">
-            {callStatusLabel({
-              failed,
-              reconnecting: mediaState.reconnecting,
-              ringing,
-              remoteMedia: mediaState.remoteMedia,
-            })}
+            {reconnectEnd
+              ? callReconnectMessage(reconnectEnd)
+              : callStatusLabel({
+                  failed,
+                  reconnecting: mediaState.reconnecting || renewing,
+                  ringing,
+                  remoteMedia: mediaState.remoteMedia,
+                })}
           </span>
           <span>Recording off</span>
           {!!(connection.prejoin?.warning || mediaState.notice) && !failed && (
@@ -356,9 +544,9 @@ export default function CallRoom({
             className="button button-secondary"
             onClick={() => leave('user_left')}
           >
-            {session ? 'Leave' : 'Leave call'}
+            {reconnectEnd ? 'Close' : session ? 'Leave' : 'Leave call'}
           </Button>
-          {canEnd && (
+          {canEnd && !reconnectEnd && (
             <Button
               className="button button-secondary connect-danger"
               disabled={ending}

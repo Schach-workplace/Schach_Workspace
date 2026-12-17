@@ -168,6 +168,10 @@ type CommunicationCallParticipant struct {
 	ProviderLeftAt   *time.Time
 	CreatedAt        time.Time `gorm:"not null"`
 	UpdatedAt        time.Time `gorm:"not null"`
+
+	// T033: the active-device fence. It moves on every new reservation,
+	// takeover and handoff; grants carry the epoch they were issued under.
+	DeviceEpoch int64 `gorm:"not null;default:0"`
 }
 
 // CommunicationCallParticipantEvent is the append-only participant history
@@ -198,8 +202,8 @@ func staleReservation() error {
 }
 
 // participantHistory appends one history row. Past callParticipantHistoryCap
-// rows for the person in the call, only reservations and terminal changes are
-// still recorded, and past callParticipantHistoryMax those replace the oldest
+// rows for the person in the call, only reservations (handoffs too) and
+// terminal changes are still recorded, and past callParticipantHistoryMax those replace the oldest
 // rows after the first callParticipantHistoryHead. A flapping network or
 // repeated answer/leave cycles cannot grow the table without bound.
 func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from, reason, source string, now time.Time) error {
@@ -207,7 +211,7 @@ func participantHistory(tx *gorm.DB, p CommunicationCallParticipant, event, from
 	if e := tx.Model(&CommunicationCallParticipantEvent{}).Where("call_id=? AND user_id=?", p.CallID, p.UserID).Count(&n).Error; e != nil {
 		return e
 	}
-	if !in(event, "accepted", participantLeft, participantDeclined, participantMissed, participantKicked) {
+	if !in(event, "accepted", "handoff", participantLeft, participantDeclined, participantMissed, participantKicked) {
 		if n >= callParticipantHistoryCap {
 			return nil
 		}
@@ -553,31 +557,19 @@ func reserveCallParticipant(tx *gorm.DB, a *conversationScope, call *Communicati
 	if live && p.DeviceID != "" && p.DeviceID != device.ID {
 		// The released device's transport ends in this commit (one device per
 		// person); its provider participant is removed by the durable job.
-		var old []CommunicationCallGrant
-		if e := tx.Where("company_id=? AND call_id=? AND user_id=? AND device_id=? AND active=?", a.CompanyID, call.ID, a.UserID, p.DeviceID, true).Order("id").Find(&old).Error; e != nil {
+		if _, e := closeDeviceGrants(tx, *call, a.UserID, p.DeviceID); e != nil {
 			return nil, "", e
-		}
-		for _, g := range old {
-			if e := tx.Model(&CommunicationCallGrant{}).Where("id=?", g.ID).Update("active", false).Error; e != nil {
-				return nil, "", e
-			}
-			if e := enqueueCallJob(tx, *call, "RemoveParticipant", g.Identity); e != nil {
-				return nil, "", e
-			}
 		}
 	}
 	if !found {
 		p = CommunicationCallParticipant{CallID: call.ID, UserID: a.UserID, CompanyID: a.CompanyID, ConversationID: call.ConversationID, CreatedAt: now}
 	}
-	p.State, p.Reason = participantAccepted, ""
+	reason := ""
 	if takeover {
-		p.Reason = "takeover"
+		reason = "takeover"
 	}
-	p.DeviceID, p.ReservationID, p.ReservationEpoch, p.ReportSeq = device.ID, newID("rsv"), a.Epoch, 0
-	p.ReservedAt, p.SignalingAt, p.MediaActiveAt, p.FirstAudioAt, p.FirstVideoAt, p.LeftAt = &now, nil, nil, nil, nil, nil
-	p.LifecycleReports, p.ClientReportAt, p.ProviderEventAt, p.ProviderSID, p.ProviderJoinedMs = reports, nil, 0, "", 0
-	p.ProviderLeftFrom, p.ProviderLeftAt = "", nil
-	p.UpdatedAt = now
+	// T033: the one way a reservation is created (also by a handoff).
+	assignCallReservation(&p, device, a.Epoch, reason, reports, now)
 	if found {
 		p.Version++
 		if e := tx.Save(&p).Error; e != nil {
@@ -639,7 +631,9 @@ func markParticipantSignaling(tx *gorm.DB, grant CommunicationCallGrant, source 
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID {
+	// T033: a closed grant or one from an older device epoch (renewed,
+	// handed off) never moves the current reservation.
+	if !grant.Active || !callGrantCurrent(p, grant) {
 		return nil
 	}
 	_, e := recordSignaling(tx, &p, "", source, now)
@@ -672,11 +666,12 @@ func releaseParticipantForGrant(tx *gorm.DB, grant CommunicationCallGrant, reaso
 	} else if e != nil {
 		return e
 	}
-	// The grant releases only the reservation it was issued for: the same
-	// device and the same room epoch. A fresh reservation taken at a newer
-	// epoch (the person was re-added and joined again) is not released by
-	// revoking the older grant.
-	if p.DeviceID != grant.DeviceID || p.ReservationEpoch != grant.MemberEpoch {
+	// One fence (T033 and T034): the grant releases only the reservation it was
+	// issued for. A grant of an older device epoch (the device left and answered
+	// again, or the call was handed off) or of an older room epoch (the person
+	// was re-added and joined again) is denied by its epoch alone and must not
+	// end the fresh reservation.
+	if !callGrantCurrent(p, grant) || p.ReservationEpoch != grant.MemberEpoch {
 		return nil
 	}
 	_, e := moveParticipant(tx, &p, participantLeft, "", reason, "server", now)
@@ -690,6 +685,7 @@ func participantView(p CommunicationCallParticipant, self bool) map[string]any {
 		"signalingAt": p.SignalingAt, "mediaActiveAt": p.MediaActiveAt, "firstAudioAt": p.FirstAudioAt, "firstVideoAt": p.FirstVideoAt, "leftAt": p.LeftAt}
 	if self {
 		out["deviceId"], out["reservationId"] = p.DeviceID, p.ReservationID
+		out["deviceEpoch"] = p.DeviceEpoch // T033
 	}
 	return out
 }
@@ -823,6 +819,10 @@ func (s *Server) reportCallParticipant(w http.ResponseWriter, r *http.Request) e
 		if !applied {
 			return nil
 		}
+		// T033.04: media is back on this reservation after a renewal or handoff.
+		if e := noteCallResumed(tx, call, participant, now); e != nil {
+			return e
+		}
 		if failed, e := failCallForConnectivity(tx, a, &call, participant, input.Event, input.Reason, now); e != nil || failed {
 			return e
 		}
@@ -876,6 +876,11 @@ func participantReportFence(tx *gorm.DB, a *conversationScope, call *Communicati
 		return staleReservation()
 	}
 	if p.DeviceID != deviceID || p.ReservationID != reservationID || p.ReservationEpoch != a.Epoch {
+		// T033: a reservation transferred to another device is a terminal
+		// handed_off answer, not a failure.
+		if p.ReservationID != reservationID {
+			return staleOrHandedOff(tx, call.ID, a.UserID, reservationID)
+		}
 		return staleReservation()
 	}
 	return nil

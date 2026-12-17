@@ -165,6 +165,7 @@ import { ConversationActivity } from './presence';
 import KnowledgeTabs, { KnowledgeLinkCards } from './KnowledgeTabs';
 import './Connect.css';
 import '../styles/connect-dialogs.css';
+import { callMovedSource } from './callMoved';
 const Calls = lazy(() => import('./Calls'));
 const HuddleCard = lazy(() => import('./Huddle'));
 type Panel =
@@ -1442,6 +1443,7 @@ function ConnectView({
                         }
                         readiness={readiness.readiness}
                         onRecheck={readiness.recheck}
+                        moved={workspace.mode === 'api' ? callMovedSource(workspace.companyId, data.me.id) : undefined}
                       />
                     </Suspense>
                   </CollapsibleContent>

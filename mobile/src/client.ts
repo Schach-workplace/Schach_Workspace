@@ -37,7 +37,7 @@ const CALL_SEGMENT = "[^/?#]+";
 const CALL_ROUTES: readonly [string, RegExp][] = [
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/incoming$`)],
   ["GET", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}$`)],
-  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token)$`)],
+  ["POST", new RegExp(`^/companies/${CALL_SEGMENT}/calls/${CALL_SEGMENT}/(answer|decline|participant|token|renew|handoff)$`)],
 ];
 
 /** T030: the (method, path) pairs requestCall accepts; no dot segments. */
@@ -257,7 +257,7 @@ export class NativeClient {
   /**
    * T030 native call requests: GET the incoming list or one call's state, and
    * POST answer, decline, participant (the release of a reservation whose join
-   * failed) or token (the join). Only these (method, path) pairs pass; a "."
+   * failed), token (the join), renew or handoff (T033). Only these (method, path) pairs pass; a "."
    * or ".." segment (also percent-encoded) never does. A 403 or 404 here means
    * "this call is gone for you", never a change of company access, so the
    * global scope reset does not run. They run in their own abort scope:

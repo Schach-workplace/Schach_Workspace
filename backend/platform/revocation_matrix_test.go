@@ -1147,6 +1147,55 @@ var matrixSurfaces = []matrixSurface{
 		}
 		return probeDeny
 	}},
+	// T033: renewing the grant of the actor's current reservation and
+	// handing the call to (here: retrying on) the actor's device follow the
+	// call_join rule; both answer with a fresh join token.
+	{"call_renew", func(f *matrixFixture) string {
+		reservation := "rsv_matrix"
+		var p CommunicationCallParticipant
+		if e := f.s.db.Where("call_id=? AND user_id=?", f.call, f.actor).First(&p).Error; e == nil {
+			reservation = p.ReservationID
+		}
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/renew", map[string]any{"deviceId": f.device, "reservationId": reservation, "cause": "network_change"}, f.actorC)
+		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
+	}},
+	{"call_handoff", func(f *matrixFixture) string {
+		st, b, _ := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/handoff", map[string]any{"deviceId": f.device}, f.actorC)
+		return verdict(st == 200 && b["token"] != nil && b["token"] != "")
+	}},
+	// T033 (batch 2b): a real move. Another device of the actor holds the live
+	// reservation and its grant; the actor's device asks for the call. A
+	// denial must come from access, and must leave the other device its call.
+	{"call_handoff_move", func(f *matrixFixture) string {
+		other := CommunicationDevice{ID: newID("device"), UserID: f.actor, SessionHash: "matrix-other-session", Platform: "web", Name: "Matrix other device", Active: true, CreatedAt: nowString(), LastSeenAt: nowString()}
+		if e := f.s.db.Create(&other).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		participant := f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=?", f.call, f.actor)
+		if res := participant.UpdateColumns(map[string]any{"device_id": other.ID, "state": participantMediaActive, "reason": ""}); res.Error != nil || res.RowsAffected != 1 {
+			f.t.Fatal("matrix participant", res.Error, res.RowsAffected)
+		}
+		if e := f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND active=?", f.call, f.actor, true).Update("device_id", other.ID).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		st, b, w := req(f.t, f.s, "POST", "/api/companies/"+f.cid+"/calls/"+f.call+"/handoff", map[string]any{"deviceId": f.device}, f.actorC)
+		var p CommunicationCallParticipant
+		if e := f.s.db.First(&p, "call_id=? AND user_id=?", f.call, f.actor).Error; e != nil {
+			f.t.Fatal(e)
+		}
+		if st == 200 {
+			var old int64
+			f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND device_id=? AND active=?", f.call, other.ID, true).Count(&old)
+			if b["handedOff"] != true || p.DeviceID != f.device || p.Reason != "handoff" || old != 0 {
+				f.t.Errorf("call_handoff_move: handedOff=%v device=%s reason=%s old grants=%d", b["handedOff"], p.DeviceID, p.Reason, old)
+			}
+			return verdict(b["token"] != nil && b["token"] != "")
+		}
+		if !in(fmt.Sprint(st), "401", "403", "404") || p.DeviceID != other.ID {
+			f.t.Errorf("call_handoff_move denied by %d, not by access (device %s): %s", st, p.DeviceID, w.Body.String())
+		}
+		return probeDeny
+	}},
 	// Receipts: the actor's own device records the current head. Allowed only
 	// when the answer echoes it and the stored watermark holds it.
 	// T031: registering, removing and registering again the PushKit VoIP
@@ -1871,7 +1920,7 @@ func TestRevocationMatrix(t *testing.T) {
 				allowed["upload_abort"] = allowed["room_search"]
 				// T028: reading the call, answering and reporting are
 				// allowed exactly when joining is.
-				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats"} {
+				for _, name := range []string{"call_state", "call_answer", "call_report", "call_stats", "call_renew", "call_handoff", "call_handoff_move"} {
 					allowed[name] = allowed["call_join"]
 				}
 				// T036 invariants: a meeting follows its room. It is read with

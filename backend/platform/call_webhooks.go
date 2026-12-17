@@ -275,7 +275,10 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 	} else if e != nil {
 		return e
 	}
-	if p.DeviceID != grant.DeviceID || !in(p.State, liveParticipantStates...) {
+	// T033: an event of a renewed or handed-off grant (closed, or from an
+	// older device epoch) never moves the device that holds the call now, and
+	// never touches its provider session bookkeeping.
+	if !grant.Active || !callGrantCurrent(p, grant) || !in(p.State, liveParticipantStates...) {
 		return nil
 	}
 	at := max(int64(event.CreatedAt), 0)
@@ -322,6 +325,10 @@ func applyLiveKitParticipant(tx *gorm.DB, conv Conversation, call *Communication
 			// media and has not reported trouble since: restore it.
 			moved, e := moveParticipant(tx, &p, participantMediaActive, "", "provider_rejoined", "provider", now)
 			if e != nil || !moved {
+				return e
+			}
+			// T033.04: media is back on this reservation.
+			if e := noteCallResumed(tx, *call, p, now); e != nil {
 				return e
 			}
 			return settleProviderChange(tx, conv, call, now)

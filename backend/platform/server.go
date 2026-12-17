@@ -269,6 +269,10 @@ func Migrate(db *gorm.DB) error {
 	if err := db.AutoMigrate(&ConnectRoomTab{}, &CommunicationActionItemTask{}); err != nil {
 		return err
 	}
+	// T033: renewal and handoff measurements (migration 88).
+	if err := db.AutoMigrate(&CommunicationCallTransition{}); err != nil {
+		return err
+	}
 	// T048: boards and notes, their revision ledger and exports (migration 93).
 	if err := db.AutoMigrate(&ConnectBoard{}, &ConnectBoardElement{}, &ConnectBoardRevision{}, &ConnectBoardExport{}); err != nil {
 		return err

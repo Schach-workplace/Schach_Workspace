@@ -22,6 +22,21 @@ import { NativeCallInterruptions } from "./calls/devices/NativeCallInterruptions
 import { loadNativeDevicePreferences } from "./calls/devices/nativeCallMedia";
 import { callDevicePreferences, devicePreferenceScope } from "../../shared/communication/callDevices";
 import type { InterruptionController, InterruptionState } from "../../shared/communication/callInterruptions";
+import {
+  CALL_DISCONNECT_REASON,
+  bindNativeCallBridge,
+  callMovedAway,
+  callReconnectMessage,
+  canOfferHandoff,
+  createCallReconnector,
+  initialCallMediaIntent,
+  trackCallMediaIntent,
+  type CallMediaIntent,
+  type CallReconnectEnd,
+  type CallReconnector,
+} from "../../shared/communication/callReconnect";
+import { nativeCallBridge } from "./callBridge";
+import { callMovedSource } from "./callMoved";
 import { callStatusLabel, type PrejoinResult } from "../../shared/communication/callMedia";
 import type { CallMediaSession, CallMediaState } from "../../shared/communication/callMediaSession";
 import { useCommunicationReadiness } from "./communicationReadiness";
@@ -54,7 +69,7 @@ import { iosCallKitOwnsAudio } from "./callsNative/iosCallKitState";
 import { IosCallKitRoomBridge } from "./callsNative/IosCallKitRoomBridge";
 import { Action, PersonAvatar, Sheet, ui } from "./ConnectUI";
 import { CallIconButton } from "./ConnectPresentation";
-import { beginNativeCallAudio, endNativeCallAudio } from "./callsNative/activeCall";
+import { beginNativeCallAudio, endNativeCallAudio, nativeCallOwnsAudio } from "./callsNative/activeCall";
 import { NativeCallSession, TelecomAudioRoutes } from "./callsNative/NativeCallSession";
 import { conversationName } from "./ConnectList";
 import {
@@ -146,7 +161,9 @@ export function planCallStart(
 
 function stopNativeCall(callId?: string) {
   // T030: ends the Android Telecom call this app owns (a no-op elsewhere).
-  endNativeCallAudio();
+  // Named, it ends that call only: another call the person answered from the
+  // OS meanwhile keeps its Telecom call (T033 batch 2b).
+  if (callId === undefined || nativeCallOwnsAudio(callId)) endNativeCallAudio();
   // T031: CallKit deactivates the audio session of a call it answered itself;
   // every other call (and a start the server refused) stops it here.
   if (!iosCallKitOwnsAudio(callId)) void AudioSession.stopAudioSession().catch(() => {});
@@ -165,6 +182,9 @@ export async function requestCallPermissions(kind: string) {
   return check;
 }
 
+// T033: one platform bridge for the app (Telecom, CallKit, expo-network).
+const callBridge = nativeCallBridge();
+
 export async function connectNativeCall(
   company: string,
   deviceId: string,
@@ -176,6 +196,8 @@ export async function connectNativeCall(
   // Given, a read-generation change (the app backgrounded) does not abort
   // the join; without it the generation decides, as before.
   isCurrent?: () => boolean,
+  // T033.03: "handoff" moves the person's live call to this device.
+  via: "token" | "handoff" = "token",
 ) {
   const { token, endpoint } = client;
   // The system permission prompt can background the app and invalidate the
@@ -196,7 +218,7 @@ export async function connectNativeCall(
     // caller (the catch below stops the native call first); it is not a
     // change of company access, so no global scope reset runs.
     const connection = await client.requestCall<CallConnection>(
-      `/companies/${company}/calls/${id}/token`, "POST", { deviceId, lifecycleReports: true },
+      `/companies/${company}/calls/${id}/${via}`, "POST", via === "token" ? { deviceId, lifecycleReports: true } : { deviceId },
     );
     // T030: a check passed in ran before /answer and never runs again after
     // it; a call that turns out to be video then joins audio only.
@@ -444,6 +466,13 @@ export function callReporterFor(company: string, connection: CallConnection | nu
   );
 }
 
+/** Remembers what this phone sends, so a renewed connection sends the same (T033). */
+function MediaIntent({ intent }: { intent: CallMediaIntent }) {
+  const room = useRoomContext();
+  useEffect(() => (room ? trackCallMediaIntent(room as never, intent) : undefined), [room, intent]);
+  return null;
+}
+
 /** Binds the LiveKit room of this call to the shared lifecycle reporter. */
 function LifecycleEvents({ reporter }: { reporter: CallReporter }) {
   const room = useRoomContext();
@@ -497,7 +526,17 @@ function HuddleCard({
   );
 }
 
+/**
+ * The active call's screen, one per reservation: a call answered from the OS
+ * (Telecom, CallKit) while another call is on screen, or after one moved to
+ * another device, starts fresh instead of inheriting that call's end state.
+ */
 export function ActiveCall() {
+  const { call } = useWorkspace();
+  return call ? <ActiveCallRoom key={`${call.call.id}:${call.participant?.reservationId ?? ""}`} /> : null;
+}
+
+function ActiveCallRoom() {
   const w = useWorkspace();
   const [connected, setConnected] = useState(false);
   const [ending, setEnding] = useState(false);
@@ -553,7 +592,112 @@ export function ActiveCall() {
   // T030: a hang-up from the OS call surface leaves like the Leave button.
   // Stable, so the native session binding is not rebuilt on every render.
   const leaveRef = useRef<() => void>(() => {});
-  const hangUp = useCallback(() => leaveRef.current(), []);
+  // After a handoff the OS call is already over; the "moved" text stays until closed.
+  const hangUp = useCallback(() => {
+    if (!reconnectEndRef.current) leaveRef.current();
+  }, []);
+  // T033: a provider drop renews the grant on the same reservation (same
+  // reporter and sequence); the renewed grant only replaces token, URL and
+  // relay routes of the room. handed_off ends the call here quietly.
+  const [grant, setGrant] = useState<{
+    reservation: string;
+    token: string;
+    url: string;
+    rtc?: unknown;
+    publish?: unknown;
+    microphone: boolean;
+    camera: boolean;
+  } | null>(null);
+  const mediaIntent = useRef(initialCallMediaIntent()).current;
+  const pushToTalkRef = useRef(false);
+  pushToTalkRef.current = pushToTalkOn;
+  const [renewing, setRenewing] = useState(false);
+  // While a renewal is on its way the room must not connect: LiveKitRoom
+  // connects again on every render, and the old grant is still valid until the
+  // renewal commits. The ref is read by the room's event handlers.
+  const [awaitingGrant, setAwaitingGrant] = useState(false);
+  const awaitingRef = useRef(false);
+  const awaitGrant = useCallback((waiting: boolean) => {
+    awaitingRef.current = waiting;
+    setAwaitingGrant(waiting);
+  }, []);
+  const [reconnectEnd, setReconnectEnd] = useState<CallReconnectEnd | null>(null);
+  const reconnectEndRef = useRef<CallReconnectEnd | null>(null);
+  const everConnected = useRef(false);
+  const closing = useRef(false);
+  const onEndRef = useRef<(end: CallReconnectEnd) => void>(() => {});
+  // T031: a call answered through CallKit carries its own company, which is
+  // also the company of its renewals and call_moved frames.
+  const company = callCompany;
+  const current = w.call;
+  // Created per mount (a remount gets a fresh one, never a disposed one) and
+  // read by the room handlers through the ref.
+  const reconnectorRef = useRef<CallReconnector | undefined>(undefined);
+  useEffect(() => {
+    awaitGrant(false);
+    const reservationId = current?.participant?.reservationId;
+    const deviceId = current?.deviceId;
+    if (!current || !company || !deviceId || !reservationId) return undefined;
+    const created = createCallReconnector<CallConnection>({
+      callId: current.call.id,
+      renew: (cause) =>
+        // T030: a call request: the app going to the background (a locked
+        // phone during a drop) does not cancel it, and a 403/404 ends this
+        // call without resetting the company scope.
+        client.requestCall<CallConnection>(`/companies/${company}/calls/${current.call.id}/renew`, "POST", { deviceId, reservationId, cause }),
+      onGrant: (next) => {
+        // The fresh connection sends what this phone was sending: a muted
+        // microphone stays muted, push-to-talk opens nothing by itself.
+        setGrant({
+          reservation: reservationId,
+          token: next.token,
+          url: next.url,
+          rtc: next.rtc,
+          publish: next.publish ?? current.publish,
+          microphone: mediaIntent.microphone && !pushToTalkRef.current,
+          camera: mediaIntent.camera,
+        });
+        awaitGrant(false);
+      },
+      onEnd: (end) => onEndRef.current(end),
+      onDrop: () => {
+        setRenewing(true);
+        void reporter?.report("reconnecting", "network_lost");
+      },
+      errorInfo: (e) => {
+        const error = e as { status?: unknown; code?: unknown } | null;
+        return {
+          status: typeof error?.status === "number" ? error.status : undefined,
+          code: typeof error?.code === "string" ? error.code : undefined,
+        };
+      },
+      bridge: callBridge,
+    });
+    reconnectorRef.current = created;
+    const unbind = bindNativeCallBridge(callBridge, created);
+    return () => {
+      unbind();
+      created.dispose();
+      if (reconnectorRef.current === created) reconnectorRef.current = undefined;
+    };
+  }, [company, current, reporter, mediaIntent, awaitGrant]);
+  // T033: the call moved to another of the person's devices (realtime
+  // call_moved): end quietly at once instead of reconnecting.
+  useEffect(() => {
+    if (!current || !company || !current.deviceId) return undefined;
+    const own = { callId: current.call.id, deviceId: current.deviceId, deviceEpoch: current.participant?.deviceEpoch };
+    return callMovedSource(company)((frame) => {
+      if (!callMovedAway(frame, own) || closing.current) return;
+      const reconnector = reconnectorRef.current;
+      if (reconnector) reconnector.movedAway();
+      else {
+        callBridge.reportHandedOff(own.callId);
+        onEndRef.current("handed_off");
+      }
+    });
+  }, [company, current]);
+  const renewed = grant && grant.reservation === current?.participant?.reservationId ? grant : null;
+  const renewedMedia = useNativeCallRoomSetup(current?.call.kind ?? "audio", renewed?.rtc ?? current?.rtc);
   if (!w.call) return null;
   const connection = w.call;
   const video = connection.call.kind === "video";
@@ -565,10 +709,25 @@ export function ActiveCall() {
   const canEnd = connection.canEnd ?? (!session && !!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
   const pushToTalk = session && supportsPushToTalk(Platform.OS);
   const leave = (reason: "user_left" | "disconnected" = "user_left") => {
+    closing.current = true;
+    reconnectorRef.current?.dispose();
     void reporter?.report("left", reason);
     w.setCall(null);
   };
   leaveRef.current = () => leave();
+  onEndRef.current = (end) => {
+    setRenewing(false);
+    if (end === "handed_off") {
+      reconnectEndRef.current = end;
+      reporter?.stop();
+      // The bridge ended this call in Telecom or CallKit; what is left of its
+      // audio (LiveKit's session, the foreground service) ends too.
+      stopNativeCall(connection.call.id);
+      setReconnectEnd(end);
+      return;
+    }
+    leave("disconnected");
+  };
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -587,21 +746,45 @@ export function ActiveCall() {
   return (
     <Modal visible animationType="none" presentationStyle="fullScreen" onRequestClose={() => leave()}>
       <LiveKitRoom
-        token={connection.token}
-        serverUrl={connection.url}
-        // A failed join disconnects the room (T029, QA-029-02), as on the web.
-        connect={!mediaState.failure}
-        audio
-        // Audio first (T029.03): the camera follows the microphone.
-        video={false}
+        token={renewed?.token ?? connection.token}
+        serverUrl={renewed?.url ?? connection.url}
+        // A failed join disconnects the room (T029, QA-029-02), as on the web;
+        // so does a handoff to another device (T033).
+        connect={!mediaState.failure && !reconnectEnd && !awaitingGrant}
+        audio={renewed ? renewed.microphone : true}
+        // Audio first (T029.03): the camera follows the microphone. A renewal
+        // restores a camera that was on, with the same facing.
+        video={renewed?.camera ? { facingMode: facing } : false}
         options={media.options}
-        connectOptions={media.connectOptions}
-        onConnected={() => setConnected(true)}
-        onDisconnected={() => {
+        // T033: a renewed grant brings fresh relay credentials.
+        connectOptions={renewedMedia.connectOptions}
+        onConnected={() => {
+          setConnected(true);
+          everConnected.current = true;
+          setRenewing(false);
+          reconnectorRef.current?.connected();
+        }}
+        // @livekit/react-native types the handler without arguments; the
+        // shared useLiveKitRoom passes the provider's DisconnectReason.
+        onDisconnected={(...args: unknown[]) => {
+          const reason = typeof args[0] === "number" ? args[0] : undefined;
           // A failed join stays on screen with its explanation until Leave.
-          if (!failedRef.current) leave("disconnected");
+          if (failedRef.current || reconnectEndRef.current || closing.current || awaitingRef.current) return;
+          // T033: after a connection, a provider drop renews the grant.
+          const reconnector = reconnectorRef.current;
+          if (everConnected.current && reconnector && reconnector.dropped(reason) === "renew") {
+            awaitGrant(true);
+            return;
+          }
+          leave("disconnected");
         }}
         onError={(e) => {
+          if (awaitingRef.current) return;
+          const reconnector = reconnectorRef.current;
+          if (reconnector?.state === "rejoining") {
+            if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === "renew") awaitGrant(true);
+            return;
+          }
           mediaControl.current?.connectError(e);
           setError(e.message);
         }}
@@ -624,6 +807,7 @@ export function ActiveCall() {
           pushToTalk={pushToTalkOn}
         />
         {reporter && <LifecycleEvents reporter={reporter} />}
+        <MediaIntent intent={mediaIntent} />
         <NativeCallSession callId={connection.call.id} onHangUp={hangUp} />
         {Platform.OS === "ios" && <IosCallKitRoomBridge callId={connection.call.id} />}
         <SafeAreaView style={callStyles.active} accessibilityViewIsModal>
@@ -652,14 +836,16 @@ export function ActiveCall() {
               </Text>
             )}
             <Text style={callStyles.callMeta} accessibilityLiveRegion="polite">
-              {callStatusLabel({
-                failed: !!mediaState.failure,
-                reconnecting: mediaState.reconnecting,
-                ringing: false,
-                remoteMedia: mediaState.remoteMedia,
-              })} · Recording off
+              {reconnectEnd
+                ? callReconnectMessage(reconnectEnd)
+                : callStatusLabel({
+                    failed: !!mediaState.failure,
+                    reconnecting: mediaState.reconnecting || renewing,
+                    ringing: false,
+                    remoteMedia: mediaState.remoteMedia,
+                  })} · Recording off
             </Text>
-            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected} canEnd={canEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
+            <CallControls video={video} callId={connection.call.id} kind={connection.call.kind} publish={renewed ? renewed.publish : connection.publish} scope={deviceScope} onNotice={setDeviceNotice} onUserChanged={(device) => interruptions.current?.userChanged(device)} pushToTalk={pushToTalk} onPushToTalk={setPushToTalkOn} connected={connected && !renewing && !reconnectEnd} canEnd={canEnd && !reconnectEnd} ending={ending} facing={facing} onFacingChange={setFacing} leave={() => leave()} end={() => void end()} />
           </Box>
         </SafeAreaView>
       </LiveKitRoom>
@@ -891,6 +1077,8 @@ export default function Calls({
     if (!(await admit("calls")) || requesting.current) return;
     requesting.current = true;
     setBusy(true);
+    setHandoff(null);
+    let session: { id: string; kind: string } | undefined;
     try {
       const { connection } = await joinNativeHuddle(
         (path, method, body) => client.request(path, method, body),
@@ -898,11 +1086,16 @@ export default function Calls({
         selected.id,
         w.device,
         { kind: "audio" },
-        (id, kind) => connectNativeCall(w.company, w.device, id, kind),
+        (id, kind) => {
+          session = { id, kind };
+          return connectNativeCall(w.company, w.device, id, kind);
+        },
       );
       w.setCall(connection);
     } catch (error) {
-      w.setError(message(error));
+      // T033: the person is in this session on another device: offer to move it.
+      if (session && canOfferHandoff((error as { code?: string } | null)?.code)) setHandoff(session);
+      else w.setError(message(error));
     } finally {
       requesting.current = false;
       setBusy(false);
@@ -916,8 +1109,28 @@ export default function Calls({
     if (!(await admit("calls")) || requesting.current) return;
     requesting.current = true;
     setBusy(true);
+    setHandoff(null);
     try {
       await join(id, kind);
+    } catch (error) {
+      // T033: the person is in this call on another device: offer to move it.
+      if (canOfferHandoff((error as { code?: string } | null)?.code)) setHandoff({ id, kind });
+      else w.setError(message(error));
+    } finally {
+      requesting.current = false;
+      setBusy(false);
+    }
+  }
+
+  // T033.03: explicit transfer of the person's live call to this phone.
+  const [handoff, setHandoff] = useState<{ id: string; kind: string } | null>(null);
+  async function moveHere(id: string, kind: string) {
+    if (requesting.current || w.call || !w.device) return;
+    requesting.current = true;
+    setBusy(true);
+    try {
+      w.setCall(await connectNativeCall(w.company, w.device, id, kind, false, undefined, "handoff"));
+      setHandoff(null);
     } catch (error) {
       w.setError(message(error));
     } finally {
@@ -1164,6 +1377,19 @@ export default function Calls({
               onPress={() => void joinAvailable(c.id, c.kind)}
             />
           ))}
+          {!!handoff && (activeCalls.some((c) => c.id === handoff.id) || huddle.state?.session?.call.id === handoff.id) && (
+            <>
+              <Text style={mobileUI.secondary} accessibilityLiveRegion="polite">
+                You are in this call on another device.
+              </Text>
+              <Action
+                title="Move call here"
+                primary
+                disabled={busy || !!w.call || !w.device}
+                onPress={() => void moveHere(handoff.id, handoff.kind)}
+              />
+            </>
+          )}
           {!!loadError && <StatusNotice tone="error">{loadError}</StatusNotice>}
         </Surface>
       )}
