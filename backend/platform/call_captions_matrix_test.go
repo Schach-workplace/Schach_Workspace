@@ -125,7 +125,11 @@ var captionSurfaces = []matrixSurface{
 	// The company's whole transcript list, for its admins.
 	{"transcript_company", func(f *matrixFixture) string {
 		st, _, w := req(f.t, f.s, "GET", "/api/companies/"+f.cid+"/transcripts", nil, f.actorC)
-		return f.answer("transcript_company", st, strings.Contains(w.Body.String(), f.captions.transcript), w.Body.String())
+		listed := strings.Contains(w.Body.String(), f.captions.transcript)
+		if st == 200 && !listed {
+			return probeDeny // an admin's list without it (a direct-message call)
+		}
+		return f.answer("transcript_company", st, listed, w.Body.String())
 	}},
 	// The company captions switch.
 	{"caption_settings", func(f *matrixFixture) string {
@@ -205,10 +209,14 @@ func captionAllowances(allowed map[string]bool, role, transition string) {
 	// The switch follows the company role under a valid session; room
 	// changes do not touch it.
 	allowed["caption_settings"] = role == "admin" && !in(transition, "role_change", "role_change_relogin", "logout", "dm_logout", "company_departure", "account_suspension")
-	allowed["transcript_company"] = allowed["caption_settings"]
+	// Admins never read transcripts of direct-message calls (product owner,
+	// 2026-12-17): the company list leaves them out, and only the people
+	// captured read them.
+	dm := strings.HasPrefix(transition, "dm_")
+	allowed["transcript_company"] = allowed["caption_settings"] && !dm
 	// The transcript is room content within the reader's history window (the
 	// actor agreed and had joined, so the participant rule holds). A company
 	// admin reads it whatever happens to their place in the room.
-	allowed["transcript_read"] = allowed["media"] || allowed["caption_settings"]
+	allowed["transcript_read"] = allowed["media"] || allowed["caption_settings"] && !dm
 	allowed["caption_cross_tenant"] = false
 }
