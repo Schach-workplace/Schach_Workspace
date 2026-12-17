@@ -1589,15 +1589,17 @@ func TestRevocationMatrixGuest(t *testing.T) {
 	table.WriteString("---|\n")
 	for _, tr := range transitions {
 		t.Run(tr.name, func(t *testing.T) {
-			f := newGuestMatrixFixture(t)
-			f.transitions = time.Now()
-			tr.apply(f)
+			breakout := ""
 			t.Run("breakout_room", func(t *testing.T) { // T042
 				b := newGuestMatrixFixture(t)
 				b.openBreakout()
 				tr.apply(b)
-				f.breakout = b.breakoutVerdict()
+				breakout = b.breakoutVerdict()
 			})
+			f := newGuestMatrixFixture(t)
+			f.breakout = breakout
+			f.transitions = time.Now()
+			tr.apply(f)
 			table.WriteString("| guest / " + tr.name + " |")
 			for _, name := range guestMatrixSurfaces {
 				got, want := f.probe(name), verdict(in(name, tr.allows...))
