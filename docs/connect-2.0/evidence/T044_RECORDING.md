@@ -77,7 +77,32 @@ A 200 answer with the wrong content is an error, not a deny. The cross-tenant co
 
 ## Tests and results
 
-RESULTS_PLACEHOLDER
+Run on commit `2d417d8` (only documentation changed afterwards).
+
+| Run | Result |
+|---|---|
+| `go vet ./...` | Clean |
+| `go test -short ./...` (SQLite) | One failure, `TestIntelligenceVoiceBoundsAndCleanup`, the known ffmpeg case |
+| `TestRevocationMatrix` without `-short`, SQLite | Pass, 52 rows |
+| `TestRevocationMatrix` without `-short`, PostgreSQL 18 | Pass, 52 rows |
+| Recording, call lifecycle and migration tests, PostgreSQL 18 | Pass, including migration 96 down, up, down, up |
+| Web: `tsc`, vitest | Clean, 1156 passed |
+| Mobile: `tsc`, vitest | Clean, 1260 passed |
+
+In the matrix, `recording_start` and `recording_state` allow 19 rows and deny 33, `recording_play` allows 26 and denies 26, and `cross_tenant` denies all 52.
+
+| Requirement | Test |
+|---|---|
+| QA-044-01, E023 steps 1 and 3: consent, stop, play the exact bytes | `TestRecordingConsentedArtifactIsPlayableFromProtectedStorage` |
+| QA-044-02: consent refused | `TestRecordingDeclineBlocksCapture` |
+| QA-044-02: withdrawal | `TestRecordingWithdrawalStopsCapture`, `TestRecordingWithdrawalBeforeStartNeverCaptures` |
+| QA-044-02: late arrival | `TestRecordingLateJoinerMustConsentBeforeMedia`, `TestRecordingGatesTheTransportJoin` |
+| QA-044-02, E023 step 4: unauthorized playback | `TestRecordingConsentWithoutJoiningGivesNoPlayback`, `TestRecordingPlaybackStopsWhenAccessEnds`, the matrix |
+| QA-044-02, E023 step 5: recorder killed | `TestRecordingEgressCrashFailsExplicitly` (fake recorder) |
+| E023 step 4: expired artifact | `TestRecordingRetentionDeletesArtifact` |
+| No orphaned capture | `TestRecordingLostStartAnswerLeavesNoOrphanCapture` |
+
+The QA and E2E cases themselves stay "Not run" until the lab run.
 
 ## Pending lab
 
