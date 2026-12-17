@@ -179,3 +179,50 @@ it('shows a real tab or link failure as an error, not as an empty list, and open
   fireEvent.click(screen.getByRole('button', { name: 'Open tab project' }));
   expect(onProject).toHaveBeenCalledWith('prj');
 });
+
+// Batch 2 integration (T049): a refresh keeps the previous tabs and message
+// links until the new answer arrives; another message or a failure clears them.
+it('does not blank tabs and message links while a refresh is pending', async () => {
+  vi.useFakeTimers();
+  let mode: 'ok' | 'slow' | 'fail' = 'ok';
+  const pending: ((value: unknown) => void)[] = [];
+  const tabs = {
+    tabs: [{ id: 't1', position: 0, state: 'available', kind: 'task', targetId: 'task', canRemove: false, task: { id: 'task', code: 'T-1', title: 'Pinned plan', status: 'todo', dueDate: '' } }],
+  };
+  const links = { links: [{ state: 'available', kind: 'task', id: 'x', title: 'Quarterly brief', status: 'todo', sourceRevision: 1, currentRevision: 1, outOfDate: false }] };
+  const command = async (path: string): Promise<any> => {
+    const answer = path.endsWith('/tabs') ? tabs : path.endsWith('/links') ? links : undefined;
+    if (!answer) return { requests: [], expenses: [], tasks: [] };
+    if (mode === 'fail') throw new ApiError('Server error', 500, 'internal');
+    if (mode === 'slow') return new Promise((resolve) => pending.push(() => resolve(answer)));
+    return answer;
+  };
+  const view = (messageId: string) => (
+    <WorkflowTools
+      conversation={{ id: 'c', forwarding: 'none' } as any}
+      source={{ id: messageId, revision: 1, body: 'Source' } as any}
+      data={{ me: { id: 'u', role: 'member' }, people: [], projects: [], departments: [], company: {} } as any}
+      command={command}
+      onClose={() => {}}
+    />
+  );
+  const { rerender } = render(view('m1'));
+  await act(async () => {});
+  expect(screen.getByText(/Pinned plan/)).toBeTruthy();
+  expect(screen.getByText(/Quarterly brief/)).toBeTruthy();
+  mode = 'slow';
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(screen.getByText(/Pinned plan/)).toBeTruthy();
+  expect(screen.getByText(/Quarterly brief/)).toBeTruthy();
+  // Another message: its links are unknown yet; the room's tabs stay.
+  rerender(view('m2'));
+  expect(screen.getByText(/Pinned plan/)).toBeTruthy();
+  expect(screen.queryByText(/Quarterly brief/)).toBeNull();
+  await act(async () => pending.splice(0).forEach((release) => release(undefined)));
+  expect(screen.getByText(/Quarterly brief/)).toBeTruthy();
+  mode = 'fail';
+  await act(async () => vi.advanceTimersByTimeAsync(15000));
+  expect(screen.queryByText(/Pinned plan/)).toBeNull();
+  expect(screen.queryByText(/Quarterly brief/)).toBeNull();
+  expect(screen.getByText(/could not be loaded/)).toBeTruthy();
+});

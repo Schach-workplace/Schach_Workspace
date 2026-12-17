@@ -95,8 +95,15 @@ export default function WorkflowTools({
   // T049: room tabs (existing project/task IDs) and the selected message's
   // link previews. Both are re-checked by the server at every read; an item
   // the reader cannot open now arrives as a uniform "unavailable" entry.
-  const [tabs, setTabs] = useState<RoomTab[]>([]);
-  const [messageLinks, setMessageLinks] = useState<MessageLink[]>([]);
+  // Each list is kept, keyed by its room or message, until the next answer
+  // arrives: a refresh never blanks it, and another room or message never
+  // shows it. A failed read still clears it.
+  const [tabState, setTabState] = useState<{ key: string; tabs: RoomTab[] }>({ key: '', tabs: [] });
+  const [linkState, setLinkState] = useState<{ key: string; links: MessageLink[] }>({ key: '', links: [] });
+  const tabKey = conversation?.id ?? '';
+  const linkKey = conversation && source ? `${conversation.id}:${source.id}:${source.revision}` : '';
+  const tabs = tabState.key === tabKey ? tabState.tabs : [];
+  const messageLinks = linkState.key === linkKey ? linkState.links : [];
   const [tabProject, setTabProject] = useState('');
   const [tabError, setTabError] = useState('');
   const alive = useRef(true);
@@ -107,8 +114,6 @@ export default function WorkflowTools({
     setSources({});
     setRequests([]);
     setExpenseLinks([]);
-    setTabs([]);
-    setMessageLinks([]);
     // A 404 is the uniform "nothing here for you" (or an older server
     // without these surfaces): shown as no tabs or links. Any other failure
     // (403, 5xx, network) is a real error and is shown, not hidden as empty.
@@ -128,8 +133,8 @@ export default function WorkflowTools({
         : Promise.resolve(null),
     ]);
     if (!alive.current || revision.current !== current) return;
-    setTabs(parseRoomTabs(tabRows));
-    setMessageLinks(parseMessageLinks(linkRows));
+    setTabState({ key: tabKey, tabs: parseRoomTabs(tabRows) });
+    setLinkState({ key: linkKey, links: parseMessageLinks(linkRows) });
     setTabError(failures.length ? 'Room tabs or links could not be loaded: ' + failures[0] : '');
     const [r, t, e] = await Promise.all([
       requestId
