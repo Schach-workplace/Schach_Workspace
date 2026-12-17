@@ -97,4 +97,34 @@ New columns: `retention_read` (room metadata: follows `room_search`), `retention
 | QA-051-02 content export without authority | `TestPrivateContentExportIsDeniedAndAudited`, `TestAuditExportNeedsSecondAdministratorAndRedacts` | |
 | E023 organization-wide repeat, E027 | holds, retention and audit parts above | recording playback, vendor guest flow |
 
-<!-- RESULTS -->
+## Results
+
+| Run (commit `a600e9cb`) | Result |
+| --- | --- |
+| Go vet, `./...` | clean |
+| Go `-short`, `./...`, SQLite | all pass except the known ffmpeg test `TestIntelligenceVoiceBoundsAndCleanup` |
+| `TestRevocationMatrix`, not short, SQLite | 52 of 52 rows pass (guest row skipped, as before) |
+| `TestRevocationMatrix`, not short, PostgreSQL 18 | 52 of 52 rows pass (guest row skipped) |
+| T051 and neighbouring tests, PostgreSQL 18 | 67 pass, 1 fails: `TestNativeVersionedUpgradeRunner`, "noncontiguous migration version 102" (expected until 84 to 101 are merged) |
+| Upgrade runner and online indexes with 102 renumbered to 84 in a throwaway copy, PostgreSQL 18 | 3 of 3 pass |
+| Migration 102 down/up twice, PostgreSQL 18 | passes (`TestMigration102MirrorsCoversModelsAndDownUp`) |
+| Web: tsc and full vitest | clean, 1,156 pass |
+| Mobile: tsc and full vitest | clean, 1,243 pass |
+
+Ten deliberate breakages (holds ignored, no confirmation, self-approval, no redaction, override ignored, unbounded run, editor role above one's own, unaudited denial, pins kept, suspended founder counted) each made a T051 test fail. Eight ran on `30407251`, two on `a600e9cb`.
+
+The first matrix run failed one transition, `from_join_leave`: after leaving a `from_join` public channel, a person can still discover it and could read its retention, while the test expected a denial. The **expected value** was changed, not the access: retention is metadata like the topic, which that person can already read, and a company administrator may already change a public channel without joining it. The code changed in one respect: whether the channel is on hold is now hidden from such a person (`TestRetentionOfDiscoverableChannelHidesHold`).
+
+## Limits
+
+- The policy-versus-purge race is tested by calling the purge after the hold, not with two concurrent database sessions.
+- No timing or load figure was measured for the job on a large tenant.
+- Global offboarding by a platform administrator protects the last founder, as before, but not the last administrator of a company without a founder.
+- An administrator cannot set a retention or a hold on a private conversation they are not in. The company value and a company-wide hold still cover it.
+
+## Pending
+
+- Legal and compliance sign-off.
+- Guest links, meeting chat, recordings, transcripts and board exports, once their branches are merged and registered.
+- **Pending lab:** deletion of bytes in a real S3 store, real recordings past their retention, the job with several replicas, a browser and device check of the new screens.
+
