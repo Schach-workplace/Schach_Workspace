@@ -14,6 +14,8 @@ const env = vi.hoisted(() => ({
   w: {} as any,
   // T029: the props LiveKitRoom was last rendered with.
   roomProps: {} as any,
+  // The fake room reports connected on every render unless a test holds it back.
+  autoConnect: true,
   requests: [] as { path: string; method?: string; body?: any }[],
   respond: (_path: string, _method?: string): any => ({}),
   mic: { granted: true, canAskAgain: true },
@@ -130,7 +132,7 @@ vi.mock("@livekit/react-native", () => ({
   LiveKitRoom: (props: any) => {
     const { children, onConnected } = props;
     env.roomProps = props;
-    useEffect(() => { onConnected?.(); }, [onConnected]);
+    useEffect(() => { if (env.autoConnect) onConnected?.(); }, [onConnected]);
     return createElement("div", {}, children);
   },
   VideoTrack: ({ trackRef, zOrder, objectFit }: any) => createElement("div", {
@@ -905,6 +907,22 @@ it("keeps the device on the connection the token returns (T028)", async () => {
   expect(callRequests).toContain("/companies/c/calls/call-1/token");
 });
 
+// T033 review: a move that fails after /handoff took the call releases the
+// new reservation, so the person is not held on neither device.
+it("releases the moved reservation when the phone cannot finish a move (T033)", async () => {
+  const check = { ok: true, blocking: "", audioOnly: false, warning: "" };
+  env.respond = (path) =>
+    path.endsWith("/handoff")
+      ? { token: "t", url: "u", call: { id: "call-1", kind: "audio", version: 1 }, participant: { reservationId: "rsv_m" } }
+      : {};
+  await expect(connectNativeCall("c", "device-7", "call-1", "audio", check, () => false, "handoff")).rejects.toThrow(/changed during call setup/);
+  expect(env.requests.find((r) => r.path.endsWith("/participant"))).toEqual({
+    path: "/companies/c/calls/call-1/participant",
+    method: "POST",
+    body: { deviceId: "device-7", reservationId: "rsv_m", seq: 1, event: "left", reason: "error" },
+  });
+});
+
 // T030 fix round 2: the native answer's join is not aborted by the app going
 // to the background (the read generation), only by its own scope.
 it("lets the native answer join survive a read-generation change but not its own scope change", async () => {
@@ -1341,6 +1359,32 @@ it("keeps the microphone muted and the camera on across a renewal (T033)", async
   expect(env.roomProps.token).toBe("t2");
   expect(env.roomProps.audio).toBe(false);
   expect(env.roomProps.video).toEqual({ facingMode: "user" });
+});
+
+// A renewed connection publishes the microphone before it reports connected.
+// A device that cannot be opened is not a failed join: the transport is fine.
+it("keeps the renewed connection when only the microphone or camera fails on it (T033)", async () => {
+  vi.useFakeTimers();
+  const call = liveCall("call-n4");
+  env.respond = (path) => (path.endsWith("/renew") ? { ...call, token: "t2", url: "u2" } : {});
+  workspace({ call, company: "c" });
+  await render(createElement(ActiveCall));
+  await act(async () => env.room.emit("localTrackPublished", { source: "microphone" }, { isLocal: true }));
+  env.autoConnect = false;
+  try {
+    await act(async () => env.roomProps.onDisconnected(9));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(env.roomProps.token).toBe("t2");
+    await act(async () => env.roomProps.onError(Object.assign(new Error("Could not start audio source"), { name: "NotReadableError" })));
+    expect(env.roomProps.connect).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(env.requests.filter((r) => r.path.endsWith("/renew"))).toHaveLength(1);
+    // A connection error on the renewed grant is still the same drop.
+    await act(async () => env.roomProps.onError(Object.assign(new Error("could not establish pc connection"), { name: "ConnectionError" })));
+    expect(env.roomProps.connect).toBe(false);
+  } finally {
+    env.autoConnect = true;
+  }
 });
 
 it("ends exactly the moved call in CallKit and stops its audio (T031/T033)", async () => {

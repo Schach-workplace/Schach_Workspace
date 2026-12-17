@@ -20,7 +20,7 @@ import {
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
-import { callStatusLabel } from '../../../shared/communication/callMedia';
+import { callStatusLabel, isLocalMediaError } from '../../../shared/communication/callMedia';
 import type { CallMediaSession, CallMediaState } from '../../../shared/communication/callMediaSession';
 import { CallMediaMonitor, useCallRoomSetup } from './CallMedia';
 import { CallDeviceControls } from '../calls/devices/CallDeviceControls';
@@ -479,7 +479,8 @@ export default function CallRoom({
           // T033: a renewed grant that cannot connect is the same drop.
           if (awaitingRef.current) return;
           const reconnector = reconnectorRef.current;
-          if (reconnector?.state === 'rejoining') {
+          // A microphone or camera that cannot be opened is not a failed join.
+          if (reconnector?.state === 'rejoining' && !isLocalMediaError(e)) {
             if (reconnector.dropped(CALL_DISCONNECT_REASON.JOIN_FAILURE) === 'renew') awaitGrant(true);
             return;
           }

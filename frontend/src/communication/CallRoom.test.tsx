@@ -552,6 +552,33 @@ it('keeps a muted microphone muted and a running camera on across a renewal', as
   await waitFor(() => expect(renew).toHaveBeenCalledTimes(2), { timeout: 3000 });
 });
 
+// A renewed connection publishes the microphone before it reports connected.
+// A device that cannot be opened is not a failed join: the transport is fine.
+it('keeps the renewed connection when only the microphone or camera fails on it', async () => {
+  const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
+  render(
+    <CallRoom
+      connection={{ ...connection, deviceId: 'dev-1', participant: { reservationId: 'rsv-1' } }}
+      name="Alice"
+      userId="carol"
+      onClose={vi.fn()}
+      endCall={vi.fn()}
+      report={vi.fn().mockResolvedValue({})}
+      renew={renew as never}
+    />,
+  );
+  await screen.findByRole('status');
+  act(() => room.emit('localTrackPublished', { source: 'microphone' }, { isLocal: true }));
+  act(() => roomProps.onDisconnected(9)); // SIGNAL_CLOSE
+  await waitFor(() => expect(roomProps.token).toBe('jwt-2'), { timeout: 3000 });
+  act(() => roomProps.onError(Object.assign(new Error('Could not start audio source'), { name: 'NotReadableError' })));
+  expect(roomProps.connect).toBe(true);
+  expect(renew).toHaveBeenCalledTimes(1);
+  act(() => roomProps.onConnected());
+  expect(roomProps.connect).toBe(true);
+  expect(renew).toHaveBeenCalledTimes(1);
+});
+
 it('does not open the microphone by itself when push-to-talk is on during a renewal (T034)', async () => {
   const renew = vi.fn().mockResolvedValue({ ...connection, token: 'jwt-2', url: 'wss://rtc.test/2' });
   render(

@@ -1,0 +1,3 @@
+# The scripts must keep LF line endings on Windows, and the bundle is binary.
+*.sh text eol=lf
+*.bundle binary
