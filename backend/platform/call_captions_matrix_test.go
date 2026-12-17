@@ -76,7 +76,11 @@ var captionSurfaces = []matrixSurface{
 		return f.answer("caption_consent", st, session != nil && session["myConsent"] == "granted", w.Body.String())
 	}},
 	// The live caption hint of the call, over the socket the actor opened
-	// before the transition.
+	// before the transition. Earlier probes of the row (call_answer, call_join)
+	// rejoined the call wherever the actor still may, and the socket's inbox
+	// follows a room again after a rejoin, so a hint is right there. A hint to
+	// anyone without a live join grant of their current membership is an error
+	// whatever the expectation says.
 	{"caption_hint", func(f *matrixFixture) string {
 		// The media connection of a person who is still in the call.
 		if e := f.s.db.Model(&CommunicationCallParticipant{}).Where("call_id=? AND user_id=? AND state IN ?", f.call, f.actor, liveParticipantStates).Update("state", participantMediaActive).Error; e != nil {
@@ -85,6 +89,10 @@ var captionSurfaces = []matrixSurface{
 		sent := f.s.realtime.deliverCaption(f.t.Context(), captionHint{company: f.cid, room: f.target, call: f.call, sequence: 41, at: time.Now()})
 		if !slices.Contains(sent, f.actor) {
 			return probeDeny
+		}
+		var current int64
+		if e := f.s.db.Model(&CommunicationCallGrant{}).Where("call_id=? AND user_id=? AND active=? AND member_epoch=(SELECT m.epoch FROM conversation_members m WHERE m.company_id=? AND m.conversation_id=? AND m.user_id=? AND m.active=?)", f.call, f.actor, true, f.cid, f.target, f.actor, true).Count(&current).Error; e != nil || current == 0 {
+			f.t.Errorf("caption_hint: sent without a current join grant (%v)", e)
 		}
 		f.v2.waitFor(isRoomType("captions", f.target), 3*time.Second)
 		return probeAllow
@@ -157,8 +165,10 @@ func captionAllowances(allowed map[string]bool, role, transition string) {
 	for _, name := range []string{"caption_start", "caption_state", "caption_consent"} {
 		allowed[name] = allowed["call_join"]
 	}
-	// A hint needs the live socket and the live participation.
-	allowed["caption_hint"] = allowed["v2_socket"] && allowed["call_grant"]
+	// A hint needs the call, rejoined under the current membership, and a
+	// company socket that survived: a new sign-in and a new access epoch end
+	// the old one.
+	allowed["caption_hint"] = allowed["call_join"] && !in(transition, "role_change_relogin", "access_epoch")
 	// The transcript is room content within the reader's history window (the
 	// actor agreed and had joined, so the participant rule holds).
 	allowed["transcript_read"] = allowed["media"]

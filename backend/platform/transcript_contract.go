@@ -3,6 +3,7 @@ package platform
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"time"
 
 	"gorm.io/gorm"
@@ -16,11 +17,16 @@ import (
 //     withCommunicationTransaction), so access is re-checked at read time.
 //     Every refusal (unknown id, another room or tenant, a reader who may
 //     not see it, an expired or deleted transcript) is the uniform 404.
-//   - transcriptRefsCurrent(tx, scope, id, refs) re-checks selected sources
-//     in the same way before a recap is published or a task is created: it
-//     returns the refs that are stale. A source is stale once its revision or
-//     text hash changed (a correction), its speaker withdrew consent, or it
-//     is gone. The transcript itself being unreadable is the 404 above.
+//   - transcriptStore serves T046's TranscriptSource seam: ForCall (the
+//     call's transcripts the reader may see, without segments), CanRead (the
+//     viewer rule) and Current (the stored transcript whoever asks, so a lost
+//     reader is never mistaken for a lost source; its reason is
+//     source_deleted or source_expired when the transcript is gone).
+//   - transcriptSourceChanged is called, in the same transaction and under the
+//     room row lock, by every writer that corrects, withdraws, deletes or
+//     expires text. T046 hooks markMeetingRecapsStale there. (Appending a
+//     caption does not call it, and does not lock the room: it changes no
+//     existing segment, and only until the transcript is Complete.)
 //
 // Stability: SegmentID and Sequence never change. Revision starts at 1 and
 // grows by one per correction. TextHash is transcriptTextHash(Text). A
@@ -71,11 +77,18 @@ type TranscriptSnapshot struct {
 	Segments       []TranscriptSegment `json:"segments"`
 }
 
-// TranscriptRef pins one exact source text.
-type TranscriptRef struct {
-	SegmentID string `json:"segmentId"`
-	Revision  int64  `json:"revision"`
-	TextHash  string `json:"textHash"`
+// Why a transcript source changed (T046's stale reasons).
+const (
+	transcriptCorrected = "source_corrected"
+	transcriptDeleted   = "source_deleted"
+	transcriptExpired   = "source_expired"
+	transcriptWithdrawn = "consent_withdrawn"
+)
+
+// transcriptSourceChanged is the T046 hook (see above). Nil segmentIDs means
+// the whole transcript. Until T046 is merged nothing derives from transcripts.
+var transcriptSourceChanged = func(tx *gorm.DB, companyID, transcriptID string, segmentIDs []string, reason string) error {
+	return nil
 }
 
 func transcriptTextHash(text string) string {
@@ -93,50 +106,75 @@ func transcriptSegment(session ConnectCaptionSession, row ConnectCaptionSegment)
 	return out
 }
 
-func readTranscript(tx *gorm.DB, a *conversationScope, id string) (TranscriptSnapshot, error) {
-	session, e := readableTranscript(tx, a, id)
-	if e != nil {
-		return TranscriptSnapshot{}, e
-	}
+func transcriptSnapshot(session ConnectCaptionSession) TranscriptSnapshot {
+	return TranscriptSnapshot{ID: session.ID, CallID: session.CallID, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, RequestedBy: session.RequestedBy,
+		State: session.State, Complete: transcriptComplete(session), Revision: session.Revision, StartedAt: session.StartedAt, EndedAt: session.EndedAt, ExpiresAt: session.ExpiresAt, Segments: []TranscriptSegment{}}
+}
+
+func fullTranscript(tx *gorm.DB, session ConnectCaptionSession) (TranscriptSnapshot, error) {
 	var rows []ConnectCaptionSegment
-	if e := tx.Where("company_id=? AND session_id=?", a.CompanyID, session.ID).Order("sequence").Find(&rows).Error; e != nil {
+	if e := tx.Where("company_id=? AND session_id=?", session.CompanyID, session.ID).Order("sequence").Find(&rows).Error; e != nil {
 		return TranscriptSnapshot{}, e
 	}
-	out := TranscriptSnapshot{ID: session.ID, CallID: session.CallID, ConversationID: session.ConversationID, OccurrenceID: session.OccurrenceID, RequestedBy: session.RequestedBy,
-		State: session.State, Complete: transcriptComplete(session), Revision: session.Revision, StartedAt: session.StartedAt, EndedAt: session.EndedAt, ExpiresAt: session.ExpiresAt, Segments: make([]TranscriptSegment, 0, len(rows))}
+	out := transcriptSnapshot(session)
 	for _, row := range rows {
 		out.Segments = append(out.Segments, transcriptSegment(session, row))
 	}
 	return out, nil
 }
 
-func transcriptRefsCurrent(tx *gorm.DB, a *conversationScope, id string, refs []TranscriptRef) ([]TranscriptRef, error) {
+func readTranscript(tx *gorm.DB, a *conversationScope, id string) (TranscriptSnapshot, error) {
 	session, e := readableTranscript(tx, a, id)
 	if e != nil {
+		return TranscriptSnapshot{}, e
+	}
+	return fullTranscript(tx, session)
+}
+
+// transcriptStore implements T046's TranscriptSource over the stored
+// transcripts.
+type transcriptStore struct{}
+
+func (transcriptStore) ForCall(tx *gorm.DB, a *conversationScope, callID string) ([]TranscriptSnapshot, error) {
+	var rows []ConnectCaptionSession
+	if e := tx.Where("company_id=? AND conversation_id=? AND call_id=?", a.CompanyID, a.Conversation.ID, callID).Order("started_at DESC, id").Limit(50).Find(&rows).Error; e != nil {
 		return nil, e
 	}
-	ids := make([]string, len(refs))
-	for i, ref := range refs {
-		ids[i] = ref.SegmentID
-	}
-	current := map[string]ConnectCaptionSegment{}
-	for _, chunk := range chunkStrings(ids, 500) {
-		var rows []ConnectCaptionSegment
-		if e := tx.Where("company_id=? AND session_id=? AND id IN ?", a.CompanyID, session.ID, chunk).Find(&rows).Error; e != nil {
+	out, now := []TranscriptSnapshot{}, time.Now().UTC()
+	for _, session := range rows {
+		allowed, e := transcriptViewer(tx, a, session, now)
+		if e != nil {
 			return nil, e
 		}
-		for _, row := range rows {
-			current[row.ID] = row
+		if allowed {
+			out = append(out, transcriptSnapshot(session))
 		}
 	}
-	stale := []TranscriptRef{}
-	for _, ref := range refs {
-		row, found := current[ref.SegmentID]
-		if !found || row.ConsentState != transcriptConsentGranted || row.Revision != ref.Revision || row.TextHash != ref.TextHash {
-			stale = append(stale, ref)
-		}
+	return out, nil
+}
+
+func (transcriptStore) CanRead(tx *gorm.DB, a *conversationScope, transcriptID string) (bool, error) {
+	_, e := readableTranscript(tx, a, transcriptID)
+	var api *apiError
+	if errors.As(e, &api) {
+		return false, nil
 	}
-	return stale, nil
+	return e == nil, e
+}
+
+func (transcriptStore) Current(tx *gorm.DB, companyID, transcriptID string) (TranscriptSnapshot, string, error) {
+	var session ConnectCaptionSession
+	if e := tx.Limit(1).Find(&session, "company_id=? AND id=?", companyID, transcriptID).Error; e != nil {
+		return TranscriptSnapshot{}, "", e
+	}
+	switch {
+	case session.ID == "" || session.State == captionDeleted:
+		return TranscriptSnapshot{}, transcriptDeleted, nil
+	case session.State == captionExpired || session.ExpiresAt != nil && !time.Now().Before(*session.ExpiresAt):
+		return TranscriptSnapshot{}, transcriptExpired, nil
+	}
+	snapshot, e := fullTranscript(tx, session)
+	return snapshot, "", e
 }
 
 // readableTranscript re-reads a transcript in the authorized room and

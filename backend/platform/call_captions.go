@@ -458,13 +458,19 @@ func decideCaptions(tx *gorm.DB, session *ConnectCaptionSession, consent *Connec
 	if decision == "declined" {
 		// The text already stored is withheld from every reader, for good:
 		// agreeing again later does not bring it back.
-		result := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND session_id=? AND speaker_id=? AND consent_state=?", session.CompanyID, session.ID, user, transcriptConsentGranted).
-			Updates(map[string]any{"consent_state": transcriptConsentWithdrawn, "updated_at": now})
-		if result.Error != nil {
-			return result.Error
+		held := tx.Model(&ConnectCaptionSegment{}).Where("company_id=? AND session_id=? AND speaker_id=? AND consent_state=?", session.CompanyID, session.ID, user, transcriptConsentGranted)
+		segments := []string{}
+		if e := held.Session(&gorm.Session{}).Pluck("id", &segments).Error; e != nil {
+			return e
 		}
-		if withheld = result.RowsAffected; withheld > 0 {
+		if withheld = int64(len(segments)); withheld > 0 {
+			if e := held.Session(&gorm.Session{}).Updates(map[string]any{"consent_state": transcriptConsentWithdrawn, "updated_at": now}).Error; e != nil {
+				return e
+			}
 			if e := bumpTranscript(tx, session, now); e != nil {
+				return e
+			}
+			if e := transcriptSourceChanged(tx, session.CompanyID, session.ID, segments, transcriptWithdrawn); e != nil {
 				return e
 			}
 		}

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"schach.local/workspace/backend/migrations"
 )
 
 // fakeCaptionAudio is the test audio source: one stream per Open, fed by say.
@@ -258,6 +260,18 @@ func (f *captionFixture) scopeRead(c *http.Cookie, fn func(tx *gorm.DB, a *conve
 	return f.s.withCommunicationRead(r, fn)
 }
 
+// recordTranscriptChanges stands in for T046's hook.
+func recordTranscriptChanges(t *testing.T) *[]string {
+	t.Helper()
+	out, previous := &[]string{}, transcriptSourceChanged
+	transcriptSourceChanged = func(_ *gorm.DB, _, _ string, segments []string, reason string) error {
+		*out = append(*out, reason+":"+strings.Join(segments, ","))
+		return nil
+	}
+	t.Cleanup(func() { transcriptSourceChanged = previous })
+	return out
+}
+
 func apiStatus(e error) int {
 	var api *apiError
 	if errors.As(e, &api) {
@@ -382,6 +396,24 @@ func TestCaptionsVisibleAndTranscriptLinkedToOccurrence(t *testing.T) {
 	}); apiStatus(e) != 404 {
 		t.Fatalf("contract for an outsider: %v", e)
 	}
+	for c, want := range map[*http.Cookie]int{f.memberC: 1, f.peerC: 0} {
+		if e := f.scopeRead(c, func(tx *gorm.DB, a *conversationScope) error {
+			list, e := transcriptStore{}.ForCall(tx, a, f.call)
+			if e != nil || len(list) != want || want == 1 && (list[0].ID != id || len(list[0].Segments) != 0) {
+				t.Errorf("transcripts of the call %+v %v", list, e)
+			}
+			readable, e := transcriptStore{}.CanRead(tx, a, id)
+			if readable != (want == 1) {
+				t.Errorf("can read: %v", readable)
+			}
+			return e
+		}); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if _, reason, e := (transcriptStore{}).Current(f.s.db, f.otherCID, id); reason != "source_deleted" || e != nil {
+		t.Fatalf("another company's transcript: %q %v", reason, e)
+	}
 }
 
 // QA-045-02: a person who has not consented, or refuses, is never captured,
@@ -501,21 +533,18 @@ func TestCaptionWithdrawalStopsCaptureAndWithholdsText(t *testing.T) {
 	f.tick()
 	f.say(f.member, 2000)
 	stored := f.waitSegments(id, 1)[0]
-	ref := TranscriptRef{SegmentID: stored.ID, Revision: 1, TextHash: stored.TextHash}
-	stale := func() []TranscriptRef {
-		var out []TranscriptRef
-		if e := f.scopeRead(f.ownerC, func(tx *gorm.DB, a *conversationScope) error {
-			var e error
-			out, e = transcriptRefsCurrent(tx, a, id, []TranscriptRef{ref})
-			return e
-		}); e != nil {
-			t.Fatal(e)
+	usable := func() bool {
+		snapshot, reason, e := transcriptStore{}.Current(f.s.db, f.cid, id)
+		if e != nil || reason != "" || len(snapshot.Segments) == 0 || snapshot.Segments[0].SegmentID != stored.ID {
+			t.Fatalf("current %+v %q %v", snapshot, reason, e)
 		}
-		return out
+		source := snapshot.Segments[0]
+		return source.ConsentState == "granted" && source.TextHash == stored.TextHash && source.Text == stored.Text
 	}
-	if got := stale(); len(got) != 0 {
-		t.Fatalf("fresh source stale: %v", got)
+	if !usable() {
+		t.Fatal("a fresh source is not usable")
 	}
+	changes := recordTranscriptChanges(t)
 	f.engine.mu.Lock()
 	f.engine.block, f.engine.busy = make(chan struct{}), make(chan struct{}, 4)
 	f.engine.mu.Unlock()
@@ -534,8 +563,8 @@ func TestCaptionWithdrawalStopsCaptureAndWithholdsText(t *testing.T) {
 	close(f.engine.block)
 	f.engine.block, f.engine.busy = nil, nil
 	f.engine.mu.Unlock()
-	if got := stale(); len(got) != 1 {
-		t.Fatal("a withdrawn source is still current")
+	if usable() || !slices.Equal(*changes, []string{"consent_withdrawn:" + stored.ID}) {
+		t.Fatalf("a withdrawn source is still usable, changes %v", *changes)
 	}
 	st, b := f.transcript(id, f.ownerC)
 	line := asList(b["segments"])[0].(map[string]any)
@@ -627,6 +656,7 @@ func TestTranscriptCorrections(t *testing.T) {
 		return f.root + "/transcripts/" + id + "/segments/" + segment + "/corrections"
 	}
 	ownerLine, memberLine := rows[0], rows[1]
+	changes := recordTranscriptChanges(t)
 	if st, _, _ := req(t, f.s, "POST", path(ownerLine.ID), map[string]any{"revision": 1, "text": "not mine"}, f.memberC); st != 403 {
 		t.Fatalf("correcting someone else: %d", st)
 	}
@@ -657,14 +687,12 @@ func TestTranscriptCorrections(t *testing.T) {
 	if len(audits) != 2 || strings.Contains(fmt.Sprint(audits), "budget") || strings.Contains(fmt.Sprint(audits), "Budget") {
 		t.Fatalf("audit %v", audits)
 	}
-	if e := f.scopeRead(f.ownerC, func(tx *gorm.DB, a *conversationScope) error {
-		stale, e := transcriptRefsCurrent(tx, a, id, []TranscriptRef{{memberLine.ID, 1, memberLine.TextHash}, {ownerLine.ID, 1, ownerLine.TextHash}, {"seg_unknown", 1, ""}})
-		if e == nil && (len(stale) != 2 || stale[0].SegmentID != memberLine.ID || stale[1].SegmentID != "seg_unknown") {
-			t.Errorf("stale %v", stale)
-		}
-		return e
-	}); e != nil {
-		t.Fatal(e)
+	if !slices.Equal(*changes, []string{"source_corrected:" + memberLine.ID, "source_corrected:" + memberLine.ID}) {
+		t.Fatalf("changes %v", *changes)
+	}
+	snapshot, reason, e := transcriptStore{}.Current(f.s.db, f.cid, id)
+	if e != nil || reason != "" || snapshot.Segments[0].TextHash != ownerLine.TextHash || snapshot.Segments[1].Revision != 3 || snapshot.Segments[1].TextHash != transcriptTextHash("The budget is 2000.") {
+		t.Fatalf("current after corrections %+v %q %v", snapshot, reason, e)
 	}
 }
 
@@ -685,8 +713,12 @@ func TestTranscriptRetentionAndDeletion(t *testing.T) {
 	if st, _ := f.transcript(id, f.ownerC); st != 404 {
 		t.Fatalf("expired transcript readable: %d", st)
 	}
+	changes := recordTranscriptChanges(t)
 	if n, e := f.s.RunCaptionRetention(t.Context(), time.Now()); n != 1 || e != nil {
 		t.Fatal(n, e)
+	}
+	if _, reason, e := (transcriptStore{}).Current(f.s.db, f.cid, id); reason != "source_expired" || e != nil {
+		t.Fatalf("expired source: %q %v", reason, e)
 	}
 	var revisions int64
 	f.s.db.Model(&ConnectCaptionRevision{}).Count(&revisions)
@@ -703,6 +735,9 @@ func TestTranscriptRetentionAndDeletion(t *testing.T) {
 	financeOK(t, f.s, "DELETE", f.root+"/transcripts/"+second, nil, f.ownerC)
 	if st, _ := f.transcript(second, f.ownerC); st != 404 || len(f.segments(second)) != 0 {
 		t.Fatalf("deleted transcript %d", st)
+	}
+	if !slices.Equal(*changes, []string{"source_expired:", "source_deleted:"}) {
+		t.Fatalf("changes %v", *changes)
 	}
 }
 
@@ -908,5 +943,54 @@ func TestMigration100MirrorsAndCoversModels(t *testing.T) {
 				t.Errorf("%s.%s is not created by migration 100", statement.Schema.Table, field.DBName)
 			}
 		}
+	}
+}
+
+// On PostgreSQL migration 100 goes down, up, down and up again, its NOT VALID
+// constraints hold at once and validate, and captions work on that schema.
+func TestMigration100DownUpOnPostgres(t *testing.T) {
+	if os.Getenv("TEST_DATABASE_URL") == "" {
+		t.Skip("needs TEST_DATABASE_URL")
+	}
+	up, e1 := os.ReadFile("../migrations/100_call_captions.up.sql")
+	down, e2 := os.ReadFile("../migrations/100_call_captions.down.sql")
+	if e1 != nil || e2 != nil {
+		t.Fatal(e1, e2)
+	}
+	f := newCaptionFixture(t)
+	f.captioned()
+	for _, sql := range [][]byte{down, up, down, up} {
+		if e := f.s.db.Exec(string(sql)).Error; e != nil {
+			t.Fatal(e)
+		}
+	}
+	for _, c := range migrations.OnlineConstraints {
+		if c.Version != 100 {
+			continue
+		}
+		var validated bool
+		if e := f.s.db.Raw("SELECT convalidated FROM pg_constraint WHERE conname=? AND connamespace=current_schema()::regnamespace", c.Name).Scan(&validated).Error; e != nil || validated {
+			t.Errorf("%s was not added NOT VALID: %v", c.Name, e)
+		}
+	}
+	id, rows := f.captioned()
+	if len(rows) != 2 {
+		t.Fatalf("captions after down/up: %+v", rows)
+	}
+	if e := f.s.db.Exec("UPDATE connect_caption_sessions SET state='paused' WHERE id=?", id).Error; e == nil {
+		t.Fatal("unknown session state accepted")
+	}
+	if e := f.s.db.Exec("UPDATE connect_caption_segments SET speaker_id='nobody' WHERE id=?", rows[0].ID).Error; e == nil {
+		t.Fatal("a speaker outside the company accepted")
+	}
+	for _, c := range migrations.OnlineConstraints {
+		if c.Version == 100 {
+			if e := f.s.db.Exec("ALTER TABLE " + c.Table + " VALIDATE CONSTRAINT " + c.Name).Error; e != nil {
+				t.Errorf("validate %s: %v", c.Name, e)
+			}
+		}
+	}
+	if n, e := f.s.RunCaptionRetention(t.Context(), time.Now().Add(91*24*time.Hour)); n != 1 || e != nil {
+		t.Fatal("retention after down/up", n, e)
 	}
 }

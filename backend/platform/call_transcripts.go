@@ -243,6 +243,9 @@ func (s *Server) correctTranscript(w http.ResponseWriter, r *http.Request) error
 		if e := captionAudit(tx, session, a.UserID, "connect_call_caption_corrected", before, map[string]any{"segmentId": row.ID, "speakerId": row.SpeakerID, "revision": row.Revision, "textHash": row.TextHash}); e != nil {
 			return e
 		}
+		if e := transcriptSourceChanged(tx, a.CompanyID, session.ID, []string{row.ID}, transcriptCorrected); e != nil {
+			return e
+		}
 		out = transcriptSegment(session, row)
 		return appendCommunicationEventWithCall(tx, a, eventCallCaptionsChanged, "", 0, session.CallID)
 	})
@@ -268,6 +271,13 @@ func closeTranscript(tx *gorm.DB, session *ConnectCaptionSession, to, reason, ac
 	session.Version++
 	session.Revision++
 	if e := tx.Save(session).Error; e != nil {
+		return e
+	}
+	why := transcriptDeleted
+	if to == captionExpired {
+		why = transcriptExpired
+	}
+	if e := transcriptSourceChanged(tx, session.CompanyID, session.ID, nil, why); e != nil {
 		return e
 	}
 	return captionAudit(tx, *session, actor, "connect_call_transcript_deleted", map[string]any{"state": from}, map[string]any{"state": to, "reason": reason})
