@@ -202,6 +202,10 @@ export default function Calls({
           userId={userId}
           onClose={() => leave(connection.call.id)}
           onDisconnected={() => void load().catch((e) => setError(e.message))}
+          onRefused={(e) => {
+            setError((e as Error).message);
+            void load().catch(() => undefined);
+          }}
           endCall={(call) => command(`/calls/${call.id}/end`, { expectedVersion: call.version })}
         />
       ) : (

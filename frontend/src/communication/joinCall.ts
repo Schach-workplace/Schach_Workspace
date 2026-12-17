@@ -20,6 +20,7 @@ export interface PlacedConnection extends CallConnection {
 }
 
 export async function joinCall(request: CompanyRequest, userId: string, callId: string, current?: () => boolean): Promise<PlacedConnection> {
+  // Reuses this browser's registration.
   const deviceId = await registerWebDevice(userId);
   let view: BreakoutView | null = null;
   const { connection, place } = await joinCallPlace<CallConnection>({

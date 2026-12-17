@@ -57,9 +57,11 @@ const call = { id: "c1", kind: "audio", version: 1 };
 
 let state: Record<string, unknown>;
 let sent: { path: string; body: any }[];
+let roomToken = "room-jwt";
 let container: HTMLElement;
 let root: ReturnType<typeof createRoot>;
-let shown: { connection: CallConnection | null; audio?: boolean; disconnected: (token: string) => Promise<void> };
+let shown: { connection: CallConnection | null; audio?: boolean; disconnected: (token: string, reason?: number) => Promise<void> };
+const meeting = (...publishSources: string[]) => ({ meetingId: "m1", occurrenceId: "o1", publishSources });
 
 function Call({ first }: { first: CallConnection }) {
   const [connection, setConnection] = useState<CallConnection | null>(first);
@@ -92,13 +94,14 @@ beforeEach(() => {
   root = createRoot(container);
   h.listeners = [];
   sent = [];
+  roomToken = "room-jwt";
   state = view({ state: "none" });
   h.request.mockReset();
   h.request.mockImplementation(async (path: string, method = "GET", body?: unknown) => {
     if (method === "GET") return state;
     sent.push({ path, body });
-    if (path.endsWith("/calls/c1/token")) return { token: "main-jwt", url: "wss://main", call };
-    if (path === `${BASE}/token`) return { token: "room-jwt", url: "wss://room", call };
+    if (path.endsWith("/calls/c1/token")) return { token: "main-jwt", url: "wss://main", call, meeting: meeting("microphone") };
+    if (path === `${BASE}/token`) return { token: roomToken, url: "wss://room", call, meeting: meeting("microphone") };
     return { changed: true, breakouts: state };
   });
 });
@@ -122,7 +125,7 @@ it("follows a move with the microphone as it was, and returns", async () => {
   expect(sent.find((s) => s.path === `${BASE}/return`)?.body).toEqual({ generation: 2 });
   // The rooms close and the server ends the old transport.
   state = view({ state: "closed" });
-  await act(async () => shown.disconnected("room-jwt"));
+  await act(async () => shown.disconnected("room-jwt", 4));
   await settle();
   expect(shown.connection?.token).toBe("main-jwt");
 });
@@ -131,8 +134,19 @@ it("ends the call screen when the call is over, not when an older room reports",
   await start();
   await act(async () => shown.disconnected("some-older-jwt"));
   expect(shown.connection?.token).toBe("main-jwt");
-  await act(async () => shown.disconnected("main-jwt"));
+  await act(async () => shown.disconnected("main-jwt", 4));
   expect(shown.connection).toBeNull();
+});
+
+it("gets a fresh token for the same room when the old one is refused (T039)", async () => {
+  state = view({ me: ROOM });
+  await start();
+  expect(shown.connection?.token).toBe("room-jwt");
+  roomToken = "fresh-jwt";
+  await act(async () => shown.disconnected("room-jwt", undefined));
+  await settle();
+  expect(shown.connection?.token).toBe("fresh-jwt");
+  expect(sent.some((s) => s.path.endsWith("/calls/c1/token"))).toBe(false);
 });
 
 it("joins an ordinary call as before", async () => {

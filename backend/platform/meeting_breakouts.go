@@ -89,7 +89,6 @@ type ConnectBreakoutSet struct {
 	ClosedAt             *time.Time `gorm:""`
 	ClosedBy             string     `gorm:"size:80;not null;default:''"`
 	CloseReason          string     `gorm:"size:32;not null;default:''"`
-	ModeratorAbsentSince *time.Time `gorm:""`
 	PresenceCheckedAt    *time.Time `gorm:"index:connect_breakout_sets_open,where:state = 'open'"`
 	CreatedBy            string     `gorm:"size:80;not null"`
 	CreatedAt            time.Time  `gorm:"not null"`
@@ -362,7 +361,7 @@ func closeBreakoutsLocked(tx *gorm.DB, b *ConnectBreakoutSet, reason, by string,
 		return nil, nil
 	}
 	closed := tx.Model(&ConnectBreakoutSet{}).Where("id=? AND state=? AND generation=?", b.ID, breakoutOpen, b.Generation).Updates(map[string]any{
-		"state": breakoutClosed, "closes_at": nil, "closed_at": now, "closed_by": by, "close_reason": reason, "moderator_absent_since": nil, "version": gorm.Expr("version+1"), "updated_at": now})
+		"state": breakoutClosed, "closes_at": nil, "closed_at": now, "closed_by": by, "close_reason": reason, "version": gorm.Expr("version+1"), "updated_at": now})
 	if closed.Error != nil || closed.RowsAffected == 0 {
 		return nil, closed.Error
 	}

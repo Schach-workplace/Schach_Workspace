@@ -18,6 +18,7 @@ import { Track } from 'livekit-client';
 import { Modal } from '../components/UI';
 import { ApiError } from '../data/api';
 import { holdWebCall } from './callPresence';
+import { parseCallMeeting, tokenMayPublish } from '../../../shared/communication/callPermissions';
 
 // End refusals meaning the call is already over (missing, version moved on).
 const CALL_GONE = [404, 409, 410];
@@ -37,6 +38,8 @@ export interface CallConnection {
   url: string;
   call: CallSummary;
   canEnd?: boolean;
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 
 /** Whether the person's own microphone and camera are on. */
@@ -99,10 +102,10 @@ export default function CallRoom({
   userId,
   onClose,
   onDisconnected,
+  rejoin,
   endCall,
   media,
   onMedia,
-  keepOpenOnDisconnect = false,
   panel,
 }: {
   connection: CallConnection;
@@ -110,12 +113,12 @@ export default function CallRoom({
   userId: string;
   onClose: () => void;
   onDisconnected?: () => void;
+  /** T039, T042: takes over after a disconnect (joins again, moves or closes); false when it does not. */
+  rejoin?: (reason?: number) => boolean;
   endCall: (call: CallSummary) => Promise<unknown>;
   /** Start with this microphone and camera state (T042: after a move). */
   media?: CallMedia;
   onMedia?: (media: CallMedia) => void;
-  /** The caller decides in onDisconnected whether the screen closes (T042). */
-  keepOpenOnDisconnect?: boolean;
   panel?: ReactNode;
 }) {
   // T042: another token is another room; the old room's disconnect is no news.
@@ -135,6 +138,13 @@ export default function CallRoom({
   reportMedia.current = onMedia;
   const onLocalMedia = useCallback((next: CallMedia) => reportMedia.current?.(next), []);
   const video = connection.call.kind === 'video';
+  // T039: what the token may publish; a new token is a new join.
+  const sources = parseCallMeeting(connection.meeting)?.publishSources;
+  const rejoining = useRef(false);
+  useEffect(() => {
+    rejoining.current = false;
+    setError('');
+  }, [connection.token]);
   const canEnd = connection.canEnd ?? (!!userId && connection.call.createdBy === userId);
   const ringing = connected && !!userId && connection.call.createdBy === userId && !joined;
   async function end() {
@@ -173,17 +183,24 @@ export default function CallRoom({
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio={media?.audio ?? true}
-        video={video && (media?.video ?? true)}
+        audio={tokenMayPublish(sources, 'microphone') && (media?.audio ?? true)}
+        video={video && tokenMayPublish(sources, 'camera') && (media?.video ?? true)}
         data-lk-theme="default"
         className="connect-call-room"
         onConnected={() => setConnectedToken(connection.token)}
-        onDisconnected={() => {
+        onDisconnected={(reason) => {
           if (token.current !== connection.token) return;
-          if (!keepOpenOnDisconnect) onClose();
+          if (rejoin?.(reason)) {
+            rejoining.current = true;
+            setConnectedToken('');
+            return;
+          }
+          onClose();
           onDisconnected?.();
         }}
-        onError={(e) => setError(e.message)}
+        onError={(e) => {
+          if (!rejoining.current) setError(e.message);
+        }}
       >
         <RoomAudioRenderer />
         <RemoteCount onChange={onRemote} />

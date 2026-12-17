@@ -33,6 +33,8 @@ import {
   type GuestSession,
 } from '../../../shared/communication/meetingGuests';
 import { moderationPaths } from '../../../shared/communication/meetingModeration';
+import { createRejoinBudget, disconnectMayRejoin, tokenMayPublish, type RestoreAction } from '../../../shared/communication/callPermissions';
+import { OwnMediaNotices } from './CallModerationBar';
 import '@livekit/components-styles';
 import '../styles/connect-dialogs.css';
 
@@ -191,7 +193,8 @@ export default function GuestMeetingPage({
   }, []);
   const joining = useRef(false);
   const token = useRef('');
-  async function join() {
+  /** again: the connection in use is dead, so a failure goes back to the lobby. */
+  async function join(again = false) {
     if (joining.current) return;
     joining.current = true;
     setBusy(true);
@@ -212,7 +215,13 @@ export default function GuestMeetingPage({
       setPhase('call');
     } catch (e) {
       if (e instanceof GuestRequestError && e.status === 401) ended(e.message);
-      else setError(errorText(e, 'The call could not be joined. Retry.'));
+      else {
+        if (again) {
+          setConnection(null);
+          setPhase('lobby');
+        }
+        setError(errorText(e, again ? 'The call could not be joined again. Retry.' : 'The call could not be joined. Retry.'));
+      }
     } finally {
       joining.current = false;
       setBusy(false);
@@ -220,15 +229,22 @@ export default function GuestMeetingPage({
   }
   // Every poll says where the guest is. A failed move is tried again with
   // the next one.
-  const follow = useRef(join);
-  follow.current = join;
+  const follow = useRef(() => join());
+  follow.current = () => join();
   const here = connection?.place;
   useEffect(() => {
     if (phase === 'call' && here && session?.breakout && placeChanged(here, session.breakout)) void follow.current();
   }, [phase, here, session]);
 
-  function disconnected(from: GuestCallConnection) {
+  // T039: a refused token (a host changed what the guest may publish) gets a
+  // fresh one, for wherever the guest is now.
+  const budget = useRef(createRejoinBudget()).current;
+  function disconnected(from: GuestCallConnection, reason?: number) {
     if (token.current !== from.token || joining.current) return; // Moved: the old room's news.
+    if (disconnectMayRejoin(reason) && budget.take()) {
+      void join(true);
+      return;
+    }
     void refresh()
       .then((s) => {
         if (!s || (from.place && s.breakout && placeChanged(from.place, s.breakout))) return;
@@ -243,14 +259,16 @@ export default function GuestMeetingPage({
 
   // T039: the guest lifts a host's restriction on itself (consent); the
   // server answers whether the audio lock allows it.
-  async function restore(action: 'unmute' | 'start_video') {
+  async function restore(action: RestoreAction) {
     setBusy(true);
     setError('');
     try {
-      await call(moderationPaths.guestMedia, { action });
+      await call(moderationPaths.guestMedia, { action: action === 'unmute_self' ? 'unmute' : 'start_video' });
       await refresh();
+      return true;
     } catch (e) {
       setError(errorText(e, 'That did not work. Retry.'));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -348,13 +366,15 @@ export default function GuestMeetingPage({
             token={connection.token}
             serverUrl={connection.url}
             connect
-            audio={media.current.audio}
-            video={connection.call.kind === 'video' && media.current.video}
+            audio={tokenMayPublish(connection.publishSources, 'microphone') && media.current.audio}
+            video={connection.call.kind === 'video' && tokenMayPublish(connection.publishSources, 'camera') && media.current.video}
             data-lk-theme="default"
             className="connect-call-room"
             onConnected={() => setConnected(true)}
-            onDisconnected={() => disconnected(connection)}
-            onError={(e) => setError(e.message)}
+            onDisconnected={(reason) => disconnected(connection, reason)}
+            onError={(e) => {
+              if (!joining.current) setError(e.message);
+            }}
           >
             <RoomAudioRenderer />
             {connected && connection.place && <GuestMedia onChange={remember} />}
@@ -371,26 +391,7 @@ export default function GuestMeetingPage({
                 )}
               </div>
             )}
-            {session?.moderation?.audioMuted && (
-              <p className="guest-meeting-moderation" role="status">
-                {session.moderation.unmuteRequested ? 'The host asks you to unmute.' : 'The host muted you.'}{' '}
-                {session.moderation.canUnmute ? (
-                  <Button className="button button-primary" disabled={busy} onClick={() => void restore('unmute')}>
-                    Unmute me
-                  </Button>
-                ) : (
-                  'The host has not allowed participants to unmute.'
-                )}
-              </p>
-            )}
-            {session?.moderation?.videoStopped && (
-              <p className="guest-meeting-moderation" role="status">
-                The host stopped your video.{' '}
-                <Button className="button button-secondary" disabled={busy} onClick={() => void restore('start_video')}>
-                  Start my video
-                </Button>
-              </p>
-            )}
+            <OwnMediaNotices me={session?.moderation} busy={busy} restore={restore} />
             <GuestStage video={connection.call.kind === 'video'} />
             <ControlBar
               variation="minimal"

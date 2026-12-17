@@ -3,7 +3,6 @@ package platform
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,11 +16,12 @@ import (
 //  1. breakout grants whose access is gone end (with provider removal);
 //  2. open sets whose deadline passed, or whose call or meeting is over, are
 //     closed: everyone's place is the main room again;
-//  3. every breakoutPresenceInterval, per open set, the provider is asked who
-//     is in which room. No host or co-host in any room for
-//     breakoutHostAbsentWindow (a crashed host) closes the set; a guest
+//  3. every breakoutPresenceInterval, per open set: no host or co-host
+//     connected to the main or a breakout room for breakoutHostAbsentWindow
+//     (in_call_at, T039 presence; a crashed host) closes the set; a guest
 //     without a member in its room for guestAloneWindow goes back to the main
-//     room. An unanswered provider query changes nothing.
+//     room. The provider is asked who is with the guests; when it does not
+//     answer, no guest is moved.
 
 const (
 	breakoutPresenceInterval = 10 * time.Second
@@ -164,7 +164,7 @@ func (s *Server) closeDueBreakouts(ctx context.Context, now time.Time) (int, err
 	return n, errors.Join(failures...)
 }
 
-// checkBreakoutPresence asks the provider about the sets due for a check.
+// checkBreakoutPresence looks at the sets due for a presence check.
 func (s *Server) checkBreakoutPresence(ctx context.Context, now time.Time) (int, error) {
 	var due []ConnectBreakoutSet
 	if e := s.db.WithContext(ctx).Where("state=? AND (presence_checked_at IS NULL OR presence_checked_at<=?)", breakoutOpen, now.Add(-breakoutPresenceInterval)).
@@ -191,88 +191,29 @@ func (s *Server) checkBreakoutPresence(ctx context.Context, now time.Time) (int,
 }
 
 func (s *Server) checkBreakoutSetPresence(ctx context.Context, b ConnectBreakoutSet, now time.Time) (int, error) {
-	db := s.db.WithContext(ctx)
-	var call CommunicationCall
-	if e := db.First(&call, "company_id=? AND id=?", b.CompanyID, b.CallID).Error; e != nil {
-		return 0, e
-	}
-	var grants []ConnectBreakoutGrant
-	if e := db.Where("set_id=? AND active=?", b.ID, true).Order("id").Find(&grants).Error; e != nil {
-		return 0, e
-	}
-	media := map[string]bool{call.Room: true}
-	for _, g := range grants {
-		media[g.MediaRoom] = true
-	}
-	present := map[string]bool{}
-	withMember := map[string]bool{}
-	for room := range media {
-		item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
-		identities, e := s.callRoomIdentities(item, room)
-		cancel()
-		if e != nil {
-			return 0, e
-		}
-		for _, identity := range identities {
-			present[identity] = true
-			if identity != "" && !strings.HasPrefix(identity, guestIdentityPrefix) {
-				withMember[room] = true
-			}
-		}
-	}
 	changed := 0
-	var alone []string
-	for _, g := range grants {
-		if g.PrincipalKind != principalGuest || g.JoinedAt == nil {
-			continue
-		}
-		since := g.AloneSince
-		if withMember[g.MediaRoom] {
-			if since != nil {
-				if e := db.Model(&ConnectBreakoutGrant{}).Where("id=?", g.ID).Update("alone_since", nil).Error; e != nil {
-					return changed, e
-				}
-			}
-		} else if since == nil {
-			if e := db.Model(&ConnectBreakoutGrant{}).Where("id=?", g.ID).Update("alone_since", now).Error; e != nil {
-				return changed, e
-			}
-		} else if now.Sub(*since) >= guestAloneWindow {
-			alone = append(alone, g.ID)
-		}
-	}
 	e := s.withBreakoutSet(ctx, b, func(tx *gorm.DB, current *ConnectBreakoutSet) ([]string, error) {
-		moderators, e := breakoutModeratorIdentities(tx, *current)
-		if e != nil {
+		seen, e := breakoutModeratorSeen(tx, *current)
+		if e != nil || now.Sub(seen) < breakoutHostAbsentWindow {
 			return nil, e
 		}
-		here := false
-		for _, identity := range moderators {
-			here = here || present[identity]
-		}
-		since := current.ModeratorAbsentSince
-		switch {
-		case here && since != nil:
-			e = tx.Model(&ConnectBreakoutSet{}).Where("id=?", current.ID).Update("moderator_absent_since", nil).Error
-		case !here && since == nil:
-			e = tx.Model(&ConnectBreakoutSet{}).Where("id=?", current.ID).Update("moderator_absent_since", now).Error
-		case !here && now.Sub(*since) >= breakoutHostAbsentWindow:
-			changed++
-			return closeBreakoutsLocked(tx, current, breakoutReasonHostAbsent, breakoutSystemActor, now)
-		}
-		if e != nil {
-			return nil, e
-		}
-		for _, id := range alone {
-			var g ConnectBreakoutGrant
-			if e := tx.Where("id=? AND active=?", id, true).Limit(1).Find(&g).Error; e != nil {
-				return nil, e
-			}
+		changed++
+		return closeBreakoutsLocked(tx, current, breakoutReasonHostAbsent, breakoutSystemActor, now)
+	})
+	if e != nil || changed > 0 {
+		return changed, e
+	}
+	alone, e := s.breakoutGuestsAlone(ctx, b, now)
+	if e != nil || len(alone) == 0 {
+		return 0, e
+	}
+	e = s.withBreakoutSet(ctx, b, func(tx *gorm.DB, current *ConnectBreakoutSet) ([]string, error) {
+		for _, g := range alone {
 			place, e := readBreakoutAssignment(tx, b.CompanyID, b.OccurrenceID, g.PrincipalID)
 			if e != nil {
 				return nil, e
 			}
-			if g.ID == "" || !place.InRoom || place.Generation != g.Generation {
+			if !place.InRoom || place.Generation != g.Generation {
 				continue // Moved meanwhile.
 			}
 			if e := returnToMain(tx, *current, place, breakoutReturnedAlone, breakoutSystemActor, now); e != nil {
@@ -285,38 +226,79 @@ func (s *Server) checkBreakoutSetPresence(ctx context.Context, b ConnectBreakout
 	return changed, e
 }
 
-// breakoutModeratorIdentities are the live provider identities, in the main
-// room and the breakout rooms, of the occurrence's host and co-hosts.
-func breakoutModeratorIdentities(tx *gorm.DB, b ConnectBreakoutSet) ([]string, error) {
+// breakoutGuestsAlone marks the joined guests whose breakout room has no
+// member at the provider and returns those marked for guestAloneWindow.
+func (s *Server) breakoutGuestsAlone(ctx context.Context, b ConnectBreakoutSet, now time.Time) ([]ConnectBreakoutGrant, error) {
+	db := s.db.WithContext(ctx)
+	var guests []ConnectBreakoutGrant
+	if e := db.Where("set_id=? AND active=? AND principal_kind=? AND joined_at IS NOT NULL", b.ID, true, principalGuest).Order("id").Find(&guests).Error; e != nil {
+		return nil, e
+	}
+	withMember := map[string]bool{}
+	alone := []ConnectBreakoutGrant{}
+	for _, g := range guests {
+		present, asked := withMember[g.MediaRoom]
+		if !asked {
+			item, cancel := context.WithTimeout(ctx, communicationJobItemDeadline)
+			var e error
+			present, e = s.meetingCallHasMember(item, g.MediaRoom)
+			cancel()
+			if e != nil {
+				return nil, e
+			}
+			withMember[g.MediaRoom] = present
+		}
+		var mark any
+		switch {
+		case present && g.AloneSince == nil:
+			continue
+		case present:
+			mark = nil
+		case g.AloneSince == nil:
+			mark = now
+		default:
+			if now.Sub(*g.AloneSince) >= guestAloneWindow {
+				alone = append(alone, g)
+			}
+			continue
+		}
+		if e := db.Model(&ConnectBreakoutGrant{}).Where("id=?", g.ID).Update("alone_since", mark).Error; e != nil {
+			return nil, e
+		}
+	}
+	return alone, nil
+}
+
+// breakoutModeratorSeen is when the occurrence's host or a co-host was last
+// connected to the call, in the main or a breakout room (in_call_at); the
+// opening counts, since a moderator opened the rooms.
+func breakoutModeratorSeen(tx *gorm.DB, b ConnectBreakoutSet) (time.Time, error) {
+	seen := b.UpdatedAt
+	if b.OpenedAt != nil {
+		seen = *b.OpenedAt
+	}
 	var m ConnectMeeting
 	if e := tx.First(&m, "company_id=? AND id=?", b.CompanyID, b.MeetingID).Error; e != nil {
-		return nil, e
+		return seen, e
 	}
 	c, e := readMeetingControl(tx, m, ConnectMeetingOccurrence{ID: b.OccurrenceID})
 	if e != nil {
-		return nil, e
+		return seen, e
 	}
-	var cohosts []string
-	if e := tx.Model(&ConnectMeetingParticipant{}).Where("company_id=? AND occurrence_id=? AND role=?", b.CompanyID, b.OccurrenceID, meetingRoleCohost).Pluck("principal_id", &cohosts).Error; e != nil {
-		return nil, e
+	var rows []ConnectMeetingParticipant
+	if e := tx.Where("company_id=? AND occurrence_id=? AND in_call_at IS NOT NULL AND (role=? OR principal_id=?)", b.CompanyID, b.OccurrenceID, meetingRoleCohost, meetingHostOf(m, c)).Order("principal_id").Find(&rows).Error; e != nil {
+		return seen, e
 	}
-	people := []string{}
-	for _, id := range append(cohosts, meetingHostOf(m, c)) {
-		role, _, e := memberRoleIn(tx, m, c, id)
+	for _, p := range rows {
+		role, _, e := memberRoleIn(tx, m, c, p.PrincipalID)
 		if e != nil {
-			return nil, e
+			return seen, e
 		}
-		if moderatorRole(role) {
-			people = append(people, id)
+		if moderatorRole(role) && p.InCallAt.After(seen) {
+			seen = *p.InCallAt
 		}
 	}
-	out := []string{}
-	if len(people) == 0 {
-		return out, nil
-	}
-	e = tx.Raw(`SELECT identity FROM communication_call_grants WHERE company_id=? AND call_id=? AND active=? AND user_id IN ?
-UNION ALL SELECT identity FROM connect_breakout_grants WHERE set_id=? AND active=? AND principal_id IN ?`, b.CompanyID, b.CallID, true, people, b.ID, true, people).Scan(&out).Error
-	return out, e
+	return seen, nil
 }
 
 // breakoutOccupancy is how many people the provider has in the call's open

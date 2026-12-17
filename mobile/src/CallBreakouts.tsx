@@ -32,6 +32,7 @@ import {
   type BreakoutPerson,
   type BreakoutView,
 } from "../../shared/communication/breakouts";
+import { createRejoinBudget, disconnectMayRejoin, parseCallMeeting } from "../../shared/communication/callPermissions";
 
 export interface CallMedia {
   audio: boolean;
@@ -60,20 +61,24 @@ export function useCallBreakouts({
   connection,
   onMove,
   onOver,
+  onRefused,
 }: {
   company: string;
   device: string;
   connection: CallConnection | null;
   onMove: (next: CallConnection) => void;
   onOver: () => void;
+  /** The server refused to let the person join again: onOver was called. */
+  onRefused?: (error: unknown) => void;
 }) {
   const callId = connection?.place ? connection.call.id : "";
+  const budget = useRef(createRejoinBudget()).current;
   const [view, setView] = useState<BreakoutView | null>(null);
   const [moving, setMoving] = useState(false);
   const [told, setTold] = useState("");
   const [error, setError] = useState("");
-  const latest = useRef({ connection, onMove, onOver, device });
-  latest.current = { connection, onMove, onOver, device };
+  const latest = useRef({ connection, onMove, onOver, onRefused, device });
+  latest.current = { connection, onMove, onOver, onRefused, device };
   const busy = useRef(false);
   const media = useRef<CallMedia | undefined>(undefined);
   const startWith = useRef<CallMedia | undefined>(undefined);
@@ -82,25 +87,30 @@ export function useCallBreakouts({
   }, []);
   const current = useCallback((id: string) => latest.current.connection?.call.id === id, []);
 
-  const follow = useCallback(async () => {
-    if (busy.current || !callId) return;
+  /** Connects to where the person is. last: there is no working connection to keep when it fails. */
+  const follow = useCallback(async (last = false) => {
+    const id = latest.current.connection?.call.id;
+    if (busy.current || !id) return;
     busy.current = true;
     setMoving(true);
     setError("");
     try {
-      const next = await joinNativePlace(company, latest.current.device, callId, () => current(callId));
-      if (!current(callId)) return;
+      const next = await joinNativePlace(company, latest.current.device, id, () => current(id));
+      if (!current(id)) return;
       startWith.current = media.current;
       latest.current.onMove(next);
     } catch (e) {
-      if (!current(callId)) return;
-      if (over(e)) latest.current.onOver();
+      if (!current(id)) return;
+      if (last || over(e)) {
+        latest.current.onOver();
+        if (last) latest.current.onRefused?.(e);
+      }
       else setError(failure(e, "You could not be moved. Trying again."));
     } finally {
       busy.current = false;
       setMoving(false);
     }
-  }, [company, callId, current]);
+  }, [company, current]);
 
   const show = useCallback(
     (next: BreakoutView) => {
@@ -140,9 +150,13 @@ export function useCallBreakouts({
     };
   }, [company, callId, check]);
 
-  /** The old room's end is no end of the call when the person was moved. */
-  const disconnected = async (token: string) => {
+  /**
+   * T039: a refused token (a host changed what the person may publish) gets a
+   * fresh one, for wherever they are now. Any other end may be a move.
+   */
+  const disconnected = async (token: string, reason?: number) => {
     if (latest.current.connection?.token !== token || busy.current) return;
+    if (parseCallMeeting(latest.current.connection.meeting) && disconnectMayRejoin(reason) && budget.take()) return follow(true);
     if (callId) {
       try {
         if (await check()) return;
@@ -153,7 +167,7 @@ export function useCallBreakouts({
     }
     latest.current.onOver();
   };
-  return { view, moving, told, error, show, disconnected, remember: callId ? remember : undefined, startWith: startWith.current };
+  return { view, moving, joining: () => busy.current, told, error, show, disconnected, remember: callId ? remember : undefined, startWith: startWith.current };
 }
 
 function useSecondsLeft(view: BreakoutView | null) {

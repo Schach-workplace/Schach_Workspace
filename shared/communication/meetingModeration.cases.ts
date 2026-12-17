@@ -1,4 +1,5 @@
 import {
+  audioLockText,
   meetingActions,
   moderationErrorText,
   moderationNoticeText,
@@ -106,6 +107,11 @@ export function registerMeetingModerationCases(it: any, expect: any) {
     expect(moderationNoticeText("something_new")).toMatch(/changed/);
     expect(moderationErrorText("unmute_locked", "x")).toMatch(/not allowed/);
     expect(moderationErrorText("unknown", "fallback")).toBe("fallback");
+    expect(moderationErrorText("guest_already_admitted", "x")).toMatch(/already let this guest in/);
+    expect(moderationErrorText("claimer_not_present", "x")).toMatch(/Join the call first/);
+    // Nobody can unmute someone else, so the lock never says hosts can.
+    expect(audioLockText({ audioLocked: true })).toBe("Participants cannot unmute themselves");
+    expect(audioLockText({ audioLocked: false })).toBe("");
     expect(parseGuestModeration(undefined)).toEqual({ audioMuted: false, canUnmute: true, videoStopped: false, unmuteRequested: false, locked: false, ended: false });
     expect(parseGuestModeration({ audioMuted: true, canUnmute: false }).canUnmute).toBe(false);
   });

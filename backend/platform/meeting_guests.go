@@ -11,6 +11,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -1247,6 +1248,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 	var call CommunicationCall
 	token := ""
 	var moving error
+	publish := []string{}
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		if gc.Guest.State != guestAdmitted {
 			return guestNotAdmitted()
@@ -1275,6 +1277,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		publish = sources
 		token, e = signCallToken(liveKitClaims{Issuer: s.opts.LiveKitAPIKey, Subject: grant.Identity, Name: gc.Guest.DisplayName + " (guest)", JWTID: grant.ID, NotBefore: now.Unix() - 1, Expires: grant.ExpiresAt.Unix(), Metadata: guestCallMetadata,
 			Video: map[string]any{"roomJoin": true, "room": call.Room, "canPublish": len(sources) > 0, "canPublishSources": sources, "canSubscribe": true, "canPublishData": false, "canUpdateOwnMetadata": false}}, s.opts.LiveKitAPISecret)
 		if e != nil {
@@ -1293,7 +1296,7 @@ func (s *Server) guestCallToken(w http.ResponseWriter, r *http.Request) error {
 		scheme = "wss"
 	}
 	gateway := scheme + "://" + r.Host + "/api/meeting-guest/calls/" + call.ID + "/transport"
-	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}})
+	return respond(w, 200, map[string]any{"token": token, "url": gateway, "expiresAt": grant.ExpiresAt, "publishSources": publish, "call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}})
 }
 
 // guestLeave: POST /api/meeting-guest/leave. The guest ends its own session.
@@ -1391,6 +1394,11 @@ func (s *Server) withAuthorizedMeetingGuestGrant(ctx context.Context, claims liv
 			}
 			return denied()
 		}
+		if joining {
+			if e := meetingTokenAllowed(tx, call.ID, grant.GuestID, claims, guestCallSources(call.Kind)); e != nil {
+				return e
+			}
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
@@ -1424,6 +1432,7 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	if e != nil {
 		return e
 	}
+	var guestID atomic.Value // The connected guest, once the socket is open.
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -1436,7 +1445,16 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
 			return s.withAuthorizedMeetingGuestGrant(r.Context(), claims, callID, true, func(tx *gorm.DB, grant ConnectMeetingGuestGrant) error {
-				return tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", grant.ID).Update("joined_at", time.Now().UTC()).Error
+				now := time.Now().UTC()
+				if e := tx.Model(&ConnectMeetingGuestGrant{}).Where("id=?", grant.ID).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				var call CommunicationCall
+				if e := tx.Select("id", "kind").First(&call, "id=?", grant.CallID).Error; e != nil {
+					return e
+				}
+				guestID.Store(grant.GuestID)
+				return meetingConnected(tx, grant.CompanyID, grant.CallID, grant.GuestID, grant.Identity, claims, guestCallSources(call.Kind), now)
 			})
 		}
 		return nil
@@ -1451,7 +1469,7 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for tick := 1; ; tick++ {
 			select {
 			case <-ctx.Done():
 				return
@@ -1463,6 +1481,9 @@ func (s *Server) guestCallGateway(w http.ResponseWriter, r *http.Request) error 
 						_, _ = s.revokeMeetingGuestGrant(context.Background(), grant)
 					}
 					return
+				}
+				if id, connected := guestID.Load().(string); connected {
+					s.meetingSeen(ctx, tick, callID, id)
 				}
 			}
 		}

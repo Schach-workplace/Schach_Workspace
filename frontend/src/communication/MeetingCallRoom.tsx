@@ -10,6 +10,7 @@ import { ApiError } from '../data/api';
 import CallRoom, { type CallMedia } from './CallRoom';
 import { BreakoutCountdown, BreakoutManager, breakoutFailure } from './BreakoutManager';
 import { acquireRealtime } from './realtime';
+import { useCallRejoin } from './useCallRejoin';
 import { joinCall, type CompanyRequest, type PlacedConnection } from './joinCall';
 import {
   BREAKOUT_POLL_MS,
@@ -24,14 +25,21 @@ import {
 
 const OVER = [404, 410];
 
-type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'media' | 'onMedia' | 'panel'>;
+type RoomProps = Omit<ComponentProps<typeof CallRoom>, 'connection' | 'media' | 'onMedia' | 'panel' | 'rejoin'>;
 
 export default function MeetingCallRoom({
   connection: first,
   request,
   company,
+  onRefused,
   ...room
-}: RoomProps & { connection: PlacedConnection; request: CompanyRequest; company?: string }) {
+}: RoomProps & {
+  connection: PlacedConnection;
+  request: CompanyRequest;
+  company?: string;
+  /** The server refused to let the person join again: the screen closed. */
+  onRefused?: (error: unknown) => void;
+}) {
   const { userId, onClose, onDisconnected } = room;
   const callId = first.call.id;
   const meeting = !!first.place;
@@ -44,8 +52,8 @@ export default function MeetingCallRoom({
   const movingNow = useRef(false);
   const place = useRef<BreakoutPlace | undefined>(first.place ?? undefined);
   const media = useRef<CallMedia | undefined>(undefined);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const close = useRef({ onClose, onRefused });
+  close.current = { onClose, onRefused };
   // Callers pass a new function on every render; the polling keeps one.
   const ask = useRef(request);
   ask.current = request;
@@ -56,7 +64,8 @@ export default function MeetingCallRoom({
     };
   }, []);
 
-  const follow = useCallback(async () => {
+  /** Connects to where the person is. last: there is no working connection to keep when it fails. */
+  const follow = useCallback(async (last = false) => {
     if (movingNow.current) return;
     movingNow.current = true;
     setMoving(true);
@@ -68,8 +77,10 @@ export default function MeetingCallRoom({
       setAt({ connection: next, media: media.current });
     } catch (e) {
       if (!alive.current) return;
-      if (e instanceof ApiError && OVER.includes(e.status)) close.current();
-      else setError(breakoutFailure(e, 'You could not be moved. Trying again.'));
+      if (last || (e instanceof ApiError && OVER.includes(e.status))) {
+        close.current.onClose();
+        if (last) close.current.onRefused?.(e);
+      } else setError(breakoutFailure(e, 'You could not be moved. Trying again.'));
     } finally {
       movingNow.current = false;
       if (alive.current) setMoving(false);
@@ -114,20 +125,21 @@ export default function MeetingCallRoom({
     };
   }, [meeting, company, userId, callId, check]);
 
-  async function disconnected() {
-    if (movingNow.current) return;
-    // The server ends the old connection when it moves someone: look where
-    // they are before treating it as the end of the call.
-    if (meeting) {
-      try {
-        if (await check()) return;
-      } catch {
-        // Unknown: close, as without breakout rooms.
-      }
-      if (!alive.current) return;
-    }
-    onClose();
-    onDisconnected?.();
+  // T039: a refused token (a host changed what the person may publish) gets a
+  // fresh one, for wherever they are now. Any other end of the connection in
+  // a meeting may be a move: look before treating it as the end of the call.
+  const again = useCallRejoin(at.connection, () => follow(true), () => undefined);
+  function rejoin(reason?: number) {
+    if (movingNow.current || again(reason)) return true;
+    if (!meeting) return false;
+    void check()
+      .catch(() => false) // Unknown: close, as without breakout rooms.
+      .then((moved) => {
+        if (moved || !alive.current) return;
+        onClose();
+        onDisconnected?.();
+      });
+    return true;
   }
 
   async function goBack() {
@@ -189,8 +201,8 @@ export default function MeetingCallRoom({
       media={at.media}
       onMedia={meeting ? (next) => (media.current = next) : undefined}
       onClose={onClose}
-      onDisconnected={meeting ? () => void disconnected() : onDisconnected}
-      keepOpenOnDisconnect={meeting}
+      onDisconnected={onDisconnected}
+      rejoin={rejoin}
       panel={panel || undefined}
     />
   );

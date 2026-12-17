@@ -44,7 +44,6 @@ CREATE TABLE connect_breakout_sets (
  closed_at timestamptz,
  closed_by varchar(80) NOT NULL DEFAULT '',
  close_reason varchar(32) NOT NULL DEFAULT '',
- moderator_absent_since timestamptz,
  presence_checked_at timestamptz,
  created_by varchar(80) NOT NULL,
  created_at timestamptz NOT NULL,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,6 +62,10 @@ func newFakeCallRooms(t *testing.T) *fakeCallRooms {
 				}
 				f.mu.Unlock()
 			}
+		}
+		if r.URL.Path == "/rtc/validate" {
+			_, _ = w.Write([]byte(`{}`))
+			return
 		}
 		if f.fail.Load() {
 			http.Error(w, "down", 503)
@@ -560,6 +565,7 @@ func TestBreakoutAuthorityAndDenials(t *testing.T) {
 	f.open()
 	f.refused(f.ownerC, "assign", map[string]any{"expectedVersion": version + 1, "assignments": []map[string]any{}}, 409, "breakouts_open")
 	// A co-host manages, but not the host.
+	f.joinMain(f.bobC)
 	f.must(f.ownerC, "promote_cohost", member(f.bob))
 	f.refused(f.bobC, "move", map[string]any{"kind": "member", "id": f.owner, "roomId": a, "generation": 0}, 403, "target_is_host")
 	f.ok(f.bobC, "move", map[string]any{"kind": "member", "id": f.peer, "roomId": a, "generation": 0})
@@ -874,31 +880,37 @@ func TestBreakoutCrashedHostAndDisconnects(t *testing.T) {
 	_ = alice.ws.CloseNow()
 	alice = f.joinRoom(f.aliceC)
 	f.assertOnePlace()
-	// The host's app crashes and the provider lets go of it.
+	// The host's app crashes; the rooms stay open for a while.
 	f.rooms.drop(owner.claims.Subject)
+	<-owner.closed
 	now := time.Now()
-	f.jobs(now.Add(breakoutPresenceInterval))
-	f.rooms.fail.Store(true)
-	if _, e := f.s.RunMeetingBreakouts(t.Context(), now.Add(breakoutPresenceInterval+breakoutHostAbsentWindow)); e == nil {
-		t.Fatal("provider outage not reported")
-	}
+	f.jobs(now.Add(breakoutHostAbsentWindow - time.Minute))
 	if f.view(f.aliceC)["state"] != "open" {
-		t.Fatal("an outage closed the rooms")
+		t.Fatal("closed too early")
 	}
-	f.rooms.fail.Store(false)
 	// The host comes back: the clock starts over.
-	f.rooms.put(owner.claims.Video["room"].(string), owner.claims.Subject, nil)
-	f.jobs(now.Add(2*breakoutPresenceInterval + breakoutHostAbsentWindow))
+	f.joinMain(f.ownerC)
+	f.s.db.Model(&ConnectMeetingParticipant{}).Where("principal_id=?", f.owner).Update("in_call_at", now.UTC().Add(4*time.Minute))
+	f.jobs(now.Add(breakoutHostAbsentWindow + 2*time.Minute))
 	if f.view(f.aliceC)["state"] != "open" {
 		t.Fatal("closed although the host is back")
 	}
-	f.rooms.drop(owner.claims.Subject)
-	later := now.Add(time.Hour)
-	f.jobs(later)
-	f.jobs(later.Add(breakoutHostAbsentWindow))
+	// Gone for good. The provider is down as well: that does not matter.
+	f.rooms.fail.Store(true)
+	if _, e := f.s.RunMeetingBreakouts(t.Context(), now.Add(breakoutHostAbsentWindow+5*time.Minute)); e != nil {
+		t.Fatal(e)
+	}
 	if v := f.view(f.aliceC); v["state"] != "closed" || v["closeReason"] != "host_absent" {
 		t.Fatalf("crashed host %v", v)
 	}
+	// Nobody is let into the main room while they may still be in a room.
+	f.jobs(now)
+	if st, body := f.mainToken(f.aliceC, true); st != 409 || errorCode(body) != "breakout_moving" {
+		t.Fatalf("main grant during the outage: %d %v", st, body)
+	}
+	f.rooms.fail.Store(false)
+	f.s.db.Model(&CommunicationCallJob{}).Where("done=?", false).Update("lease_until", nil)
+	f.jobs(now)
 	for _, m := range []*breakoutMedia{alice, bob} {
 		if rooms := f.rooms.roomsOf(m.claims.Subject); len(rooms) != 0 {
 			t.Fatalf("still in %v", rooms)
@@ -1022,6 +1034,208 @@ func TestBreakoutConcurrentMovesKeepOnePlace(t *testing.T) {
 	if bad.Load() != 0 {
 		t.FailNow()
 	}
+}
+
+// transport asks the token's transport whether it may connect and returns the
+// status and error code (200: yes).
+func (f *breakoutFixture) transport(b map[string]any) (int, string) {
+	f.t.Helper()
+	at, _ := url.Parse(b["url"].(string))
+	st, body, _ := req(f.t, f.s, "GET", at.Path+"/rtc/validate?access_token="+url.QueryEscape(b["token"].(string)), nil, nil)
+	return st, errorCode(body)
+}
+
+func mayPublish(b map[string]any, source string) bool {
+	claims, e := parseCallToken(b["token"].(string), testLiveKitSecret, testLiveKitKey)
+	return e == nil && strings.Contains(","+strings.Join(sourcesOf(claims), ",")+",", ","+source+",")
+}
+
+// T039 fix round 2 in breakout rooms: a token from before a restriction is
+// refused at the connect, and a mute follows the person from the main room
+// through every room and back, until they lift it themselves.
+func TestBreakoutMuteSurvivesMovesAndOldTokens(t *testing.T) {
+	f := newBreakoutFixture(t)
+	f.joinMain(f.ownerC)
+	f.joinMain(f.aliceC)
+	f.must(f.ownerC, "mute", member(f.alice))
+	a, b := f.plan([]map[string]any{inRoom(f.alice)}, nil)
+	f.open()
+	f.jobs(time.Now())
+	st, muted := f.roomToken(f.aliceC)
+	if st != 200 || mayPublish(muted, "microphone") || !mayPublish(muted, "camera") {
+		t.Fatalf("muted in main, token for the room: %d %v", st, muted["meeting"])
+	}
+	if sources := asList(muted["meeting"].(map[string]any)["publishSources"]); len(sources) != 3 || muted["meeting"].(map[string]any)["occurrenceId"] != f.occurrence {
+		t.Fatalf("token answer %v", muted["meeting"])
+	}
+	inA := f.connect(muted)
+	f.runProvider()
+	if op := f.provider.last(inA.claims.Subject); op.call != a || strings.Contains(strings.Join(op.sources, ","), "microphone") {
+		t.Fatalf("permissions sent at the connect %+v", op)
+	}
+	// Alice unmutes herself, gets a token, and is muted before she uses it.
+	f.must(f.ownerC, "request_unmute", member(f.alice))
+	f.must(f.aliceC, "unmute_self", nil)
+	_, old := f.roomToken(f.aliceC)
+	if !mayPublish(old, "microphone") {
+		t.Fatal("unmuted person cannot publish")
+	}
+	if st, code := f.transport(old); st != 200 {
+		t.Fatalf("good token refused: %d %s", st, code)
+	}
+	f.must(f.ownerC, "mute", member(f.alice))
+	if st, code := f.transport(old); st != 403 || code != "call_token_outdated" {
+		t.Fatalf("token from before the mute: %d %s", st, code)
+	}
+	if m, status := f.dial(old); m != nil || status != 403 {
+		t.Fatalf("token from before the mute connected: %d", status)
+	}
+	_, _, generation := f.place(f.aliceC)
+	f.ok(f.ownerC, "move", map[string]any{"kind": "member", "id": f.alice, "roomId": b, "generation": generation})
+	if st, _ := f.transport(old); st != 404 {
+		t.Fatalf("token of the old room after the move: %d", st)
+	}
+	f.jobs(time.Now())
+	st, inB := f.roomToken(f.aliceC)
+	if st != 200 || mayPublish(inB, "microphone") {
+		t.Fatalf("mute lost between rooms: %d", st)
+	}
+	f.connect(inB)
+	_, _, generation = f.place(f.aliceC)
+	f.ok(f.aliceC, "return", map[string]any{"generation": generation})
+	f.jobs(time.Now())
+	st, main := f.mainToken(f.aliceC, true)
+	if st != 200 || mayPublish(main, "microphone") {
+		t.Fatalf("mute lost on the way back: %d", st)
+	}
+
+	// The same for a guest.
+	token, _ := f.issue(nil)
+	guestC, g := f.redeem(token, "Supplier Sam")
+	sam := f.guestID(g)
+	f.admit(sam)
+	f.joinMain(f.bobC)
+	f.ok(f.ownerC, "move", map[string]any{"kind": "member", "id": f.bob, "roomId": a, "generation": 0})
+	f.jobs(time.Now())
+	f.joinRoom(f.bobC)
+	f.ok(f.ownerC, "move", map[string]any{"kind": "guest", "id": sam, "roomId": a, "generation": 0})
+	ask := func() map[string]any {
+		st, body, _ := guestReq(t, f.s, "POST", "/api/meeting-guest/breakouts/token", map[string]any{"roomId": a, "generation": 1}, guestC)
+		if st != 200 {
+			t.Fatalf("guest token %d %v", st, body)
+		}
+		return body
+	}
+	before := ask()
+	f.must(f.ownerC, "mute", guestTarget(sam))
+	if st, code := f.transport(before); st != 403 || code != "call_token_outdated" {
+		t.Fatalf("guest token from before the mute: %d %s", st, code)
+	}
+	fresh := ask()
+	if st, code := f.transport(fresh); st != 200 || mayPublish(fresh, "microphone") || len(asList(fresh["publishSources"])) != 1 {
+		t.Fatalf("guest's fresh token: %d %s %v", st, code, fresh["publishSources"])
+	}
+}
+
+// T039 presence: a host inside a breakout room is in the meeting and keeps
+// the role; one who is really away for two minutes can be replaced, also by a
+// co-host who is in a breakout room.
+func TestBreakoutHostPresenceAndTakeover(t *testing.T) {
+	f := newBreakoutFixture(t)
+	f.joinMain(f.ownerC)
+	f.joinMain(f.bobC)
+	f.must(f.ownerC, "promote_cohost", member(f.bob))
+	f.s.db.Model(&CommunicationCall{}).Where("id=?", f.call).Update("created_at", time.Now().UTC().Add(-time.Hour).Format(time.RFC3339Nano))
+	f.plan([]map[string]any{inRoom(f.owner)}, []map[string]any{inRoom(f.bob)})
+	f.open()
+	f.jobs(time.Now())
+	f.joinRoom(f.bobC)
+	// Last seen in the main room three minutes ago; now in a breakout room.
+	f.seen(3*time.Minute, f.owner)
+	host := f.joinRoom(f.ownerC)
+	seenAt := func() time.Time {
+		var p ConnectMeetingParticipant
+		f.s.db.First(&p, "occurrence_id=? AND principal_id=?", f.occurrence, f.owner)
+		return *p.InCallAt
+	}
+	first := seenAt()
+	if b := f.state(f.bobC); b["hostAvailable"] != true || meOf(b)["canClaimHost"] != false || participantOf(b, f.owner)["inCall"] != true {
+		t.Fatalf("host in a breakout room counts as away: %v", b)
+	}
+	if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
+		t.Fatalf("claim from a host in a breakout room: %d %v", st, b)
+	}
+	// The open socket keeps the presence fresh, as in the main room.
+	for deadline := time.Now().Add(25 * time.Second); !seenAt().After(first); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("presence not renewed in a breakout room")
+		}
+	}
+	// The host's connection is gone; after two minutes Bob takes over.
+	f.rooms.drop(host.claims.Subject)
+	<-host.closed
+	f.seen(90*time.Second, f.owner)
+	if st, b := f.moderate(f.bobC, "claim_host", nil); st != 409 || errorCode(b) != "host_present" {
+		t.Fatalf("early claim: %d %v", st, b)
+	}
+	f.seen(3*time.Minute, f.owner)
+	if b := f.must(f.bobC, "claim_host", nil); meOf(b)["role"] != "host" {
+		t.Fatalf("takeover from a breakout room %v", b)
+	}
+	// The new host runs the rooms; the old one is a participant.
+	f.refused(f.ownerC, "close", map[string]any{"generation": 1}, 403, "moderator_only")
+	if out := f.ok(f.bobC, "close", map[string]any{"generation": 1}); out["changed"] != true {
+		t.Fatalf("new host closes %v", out)
+	}
+}
+
+// A breakout set belongs to one meeting, so a full meeting (50 people, the
+// product owner's limit of 2026-12-17) moves freely: no seat is asked for.
+func TestBreakoutMovesNeverNeedASeat(t *testing.T) {
+	f := newBreakoutFixture(t)
+	f.joinMain(f.ownerC)
+	f.joinMain(f.aliceC)
+	f.joinMain(f.bobC)
+	people := []map[string]any{inRoom(f.alice), inRoom(f.bob), inRoom(f.peer)}
+	for i := len(people) + 1; i < 50; i++ {
+		id := addPerson(t, f.s, f.ownerC, f.cid, fmt.Sprintf("seat-%d@example.com", i), "member")
+		var room Conversation
+		f.s.db.First(&room, "id=?", f.room)
+		financeOK(t, f.s, "POST", f.root+"/conversations/"+f.room+"/members", map[string]any{"expectedVersion": room.Version, "userId": id, "role": "member", "active": true}, f.ownerC)
+		now := time.Now().UTC()
+		if e := f.s.db.Create(&ConnectMeetingParticipant{OccurrenceID: f.occurrence, PrincipalID: id, CompanyID: f.cid, MeetingID: f.meeting, ConversationID: f.room, PrincipalKind: principalMember, Role: meetingRoleParticipant, CallID: f.call, JoinedAt: &now, InCallAt: &now, Version: 1, UpdatedAt: now}).Error; e != nil {
+			t.Fatal(e)
+		}
+		people = append(people, inRoom(id))
+	}
+	_, b := f.plan(people, nil)
+	if stayed := asList(f.open()["stayed"]); len(people) != 49 || len(stayed) != 0 {
+		t.Fatalf("%d people planned, stayed %v", len(people), stayed)
+	}
+	inside := func(room string) (n int64) {
+		f.s.db.Model(&ConnectBreakoutAssignment{}).Where("room_id=? AND in_room=?", room, true).Count(&n)
+		return n
+	}
+	f.jobs(time.Now())
+	f.joinRoom(f.aliceC)
+	// The host joins them, and everyone but the host goes to the other room.
+	for i, p := range people {
+		f.ok(f.ownerC, "move", map[string]any{"kind": "member", "id": p["id"], "roomId": b, "generation": 2})
+		if n := inside(b); n != int64(i+1) {
+			t.Fatalf("%d in the room after %d moves", n, i+1)
+		}
+	}
+	f.ok(f.ownerC, "move", map[string]any{"kind": "member", "id": f.owner, "roomId": b, "generation": 0})
+	f.jobs(time.Now())
+	for _, c := range []*http.Cookie{f.ownerC, f.aliceC, f.bobC, f.peerC} {
+		f.joinRoom(c)
+	}
+	f.ok(f.ownerC, "close", map[string]any{"generation": 1})
+	f.jobs(time.Now())
+	for _, c := range []*http.Cookie{f.ownerC, f.aliceC, f.bobC, f.peerC} {
+		f.joinMain(c)
+	}
+	f.assertOnePlace()
 }
 
 // The models and migration 98 agree, and the Encore mirror is the same.

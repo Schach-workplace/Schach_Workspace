@@ -257,6 +257,8 @@ export interface CallConnection {
   /** T042: the meeting room this connection is for (null: not a meeting). */
   place?: BreakoutPlace | null;
   call: { id: string; kind: string; version: number; conversationId?: string; createdBy?: string };
+  /** T039: the call's meeting and what the token may publish (parseCallMeeting). */
+  meeting?: unknown;
 }
 function useController() {
   const expoGo = isRunningInExpoGo();

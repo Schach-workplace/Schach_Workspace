@@ -281,11 +281,18 @@ export function moderationNoticeText(action: string): string {
       return "You are no longer a co-host.";
     case "host_transferred":
       return "The host role changed.";
+    case "host_claimed":
+      return "Someone took over as host while you were away.";
     case "ended_for_all":
       return "The host ended this meeting for everyone.";
     default:
       return "The meeting's controls changed.";
   }
+}
+
+/** The meeting-wide microphone rule, as people see it. */
+export function audioLockText(state: Pick<ModerationState, "audioLocked">): string {
+  return state.audioLocked ? "Participants cannot unmute themselves" : "";
 }
 
 export function roleLabel(role: MeetingRole): string {
@@ -298,6 +305,10 @@ export function moderationErrorText(code: string | undefined, fallback: string):
   switch (code) {
     case "host_only":
       return "Only the host can do this.";
+    case "participant_not_present":
+      return "This person is not in the meeting. Give them a role once they have joined.";
+    case "participant_removed":
+      return "This person was removed from the meeting. Let them back in first.";
     case "moderator_only":
       return "Only the host or a co-host can do this.";
     case "target_is_host":
@@ -314,6 +325,12 @@ export function moderationErrorText(code: string | undefined, fallback: string):
       return "The host ended this meeting for everyone.";
     case "host_present":
       return "The host is still here. Ask them to hand over.";
+    case "cohost_present":
+      return "A co-host is in the call and can take over as host.";
+    case "claimer_not_present":
+      return "Join the call first, then take over as host.";
+    case "guest_already_admitted":
+      return "Someone already let this guest in. Remove them from the meeting instead.";
     case "claim_not_allowed":
     case "takeover_not_allowed":
       return "Only a co-host or a room admin can take over.";

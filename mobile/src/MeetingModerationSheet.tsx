@@ -4,34 +4,21 @@
 // audits and enforces every action). A person's own restrictions come with
 // the one way out the server allows: they unmute or restart their video
 // themselves (consent); nobody else can.
-import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { Text, Box } from "./GluestackUI";
 import { Action, Sheet, ui } from "./ConnectUI";
 import { StatusNotice } from "./MobileUI";
-import { client, NativeApiError } from "./client";
 import { copy as copyStyle } from "./copy";
-import { acquireRealtime } from "./realtime";
+import { useMeetingModeration } from "./useMeetingModeration";
 import {
+  audioLockText,
   meetingActions,
-  moderationErrorText,
-  moderationNoticeText,
-  moderationPaths,
-  moderationRequest,
-  parseModerationState,
   participantActions,
   roleLabel,
-  type ModerationAction,
-  type ModerationState,
   type OfferedAction,
 } from "../../shared/communication/meetingModeration";
 
-const REFRESH_MS = 5000;
-
-function errorText(e: unknown, fallback: string) {
-  if (e instanceof NativeApiError) return moderationErrorText(e.code, e.message || fallback);
-  return (e as Error)?.message || fallback;
-}
+type RunOptions = Parameters<ReturnType<typeof useMeetingModeration>["run"]>[2];
 
 /** Asks before a destructive action; resolves true to go ahead. */
 function confirmNative(text: string): Promise<boolean> {
@@ -60,52 +47,9 @@ export default function MeetingModerationSheet({
   onClose: () => void;
   confirm?: (text: string) => Promise<boolean>;
 }) {
-  const [state, setState] = useState<ModerationState | null>(null);
-  const [busy, setBusy] = useState("");
-  const [notice, setNotice] = useState("");
-  const [told, setTold] = useState("");
-  const path = moderationPaths.state(company, meetingId, occurrenceId);
+  const { state, busy, notice, told, run } = useMeetingModeration(company, meetingId, occurrenceId);
 
-  const load = useCallback(async () => {
-    try {
-      setState(parseModerationState(await client.request<unknown>(path)));
-    } catch (e) {
-      setNotice(errorText(e, "The meeting controls could not be loaded. Retry."));
-    }
-  }, [path]);
-  useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [load]);
-  useEffect(() => {
-    const lease = acquireRealtime(company);
-    const stop = lease?.connection.onModeration((m) => {
-      if (m.meetingId !== meetingId || m.occurrenceId !== occurrenceId) return;
-      setTold(moderationNoticeText(m.action));
-      void load();
-    });
-    return () => {
-      stop?.();
-      lease?.release();
-    };
-  }, [company, meetingId, occurrenceId, load]);
-
-  async function run(key: string, action: ModerationAction, options: Parameters<typeof moderationRequest>[1] = {}) {
-    setBusy(key);
-    setNotice("");
-    try {
-      const next = parseModerationState(await client.request<unknown>(path, "POST", moderationRequest(action, options)));
-      if (next) setState(next);
-    } catch (e) {
-      setNotice(errorText(e, "The change could not be saved. Retry."));
-      void load();
-    } finally {
-      setBusy("");
-    }
-  }
-
-  async function offer(o: OfferedAction, key: string, options: Parameters<typeof moderationRequest>[1] = {}) {
+  async function offer(o: OfferedAction, key: string, options: RunOptions = {}) {
     if (o.confirm && !(await confirm(o.confirm))) return;
     await run(key, o.action, options);
   }
@@ -122,7 +66,7 @@ export default function MeetingModerationSheet({
           <Text style={copyStyle.text}>
             {state.ended
               ? "This meeting was ended for everyone."
-              : `Host: ${host?.name ?? "unknown"}${state.hostAvailable ? "" : " (no longer here)"}${state.locked ? " · Locked" : ""}`}
+              : `Host: ${host?.name ?? "unknown"}${state.hostAvailable ? "" : " (no longer here)"}${state.locked ? " · Locked" : ""}${state.audioLocked ? ` · ${audioLockText(state)}` : ""}`}
           </Text>
           {me.removed && <Text style={copyStyle.text}>A host removed you from this meeting. You can join again only if a host lets you back in.</Text>}
           {!me.removed && me.audioMuted && (

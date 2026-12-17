@@ -3,11 +3,11 @@ package platform
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -21,8 +21,8 @@ import (
 
 // --- Seams -------------------------------------------------------------------
 
-// breakoutCallLive: the meeting's main call is running. T028 SEAM:
-// meetingCallLive.
+// breakoutCallLive: the meeting's main call is running (the rule of
+// meetingRunningCall). T028 SEAM: meetingCallLive.
 func breakoutCallLive(call CommunicationCall) bool { return call.ID != "" && call.State == "active" }
 
 // breakoutPrincipalAdmitted: the person is in the meeting right now as far as
@@ -306,7 +306,7 @@ func (s *Server) breakoutToken(w http.ResponseWriter, r *http.Request) error {
 	var room ConnectBreakoutRoom
 	var place ConnectBreakoutAssignment
 	var grant ConnectBreakoutGrant
-	token := ""
+	token, publish := "", []string{}
 	e = s.withCommunicationTransaction(r, nil, func(tx *gorm.DB, a *conversationScope) error {
 		current, o, e := meetingOccurrenceRead(tx, a, m.ID, r.PathValue("oid"))
 		if e != nil {
@@ -343,6 +343,7 @@ func (s *Server) breakoutToken(w http.ResponseWriter, r *http.Request) error {
 		if e != nil {
 			return e
 		}
+		publish = sources
 		grant = ConnectBreakoutGrant{ID: newID("bgr"), DeviceID: device.ID, SessionHash: hash, MemberEpoch: a.Epoch, Identity: newMemberCallIdentity()}
 		grant, token, e = s.issueBreakoutGrant(tx, b, room, place, grant, name, "", sources, now)
 		return e
@@ -350,7 +351,8 @@ func (s *Server) breakoutToken(w http.ResponseWriter, r *http.Request) error {
 	if e != nil {
 		return e
 	}
-	return respond(w, 200, map[string]any{"token": token, "url": s.transportURL(r, "/api/companies/"+call.CompanyID+"/breakouts/"+room.ID+"/transport"), "expiresAt": grant.ExpiresAt, "call": call, "canEnd": false, "breakout": breakoutPlaceResponse(room, place)})
+	return respond(w, 200, map[string]any{"token": token, "url": s.transportURL(r, "/api/companies/"+call.CompanyID+"/breakouts/"+room.ID+"/transport"), "expiresAt": grant.ExpiresAt, "call": call, "canEnd": false, "breakout": breakoutPlaceResponse(room, place),
+		"meeting": map[string]any{"meetingId": m.ID, "occurrenceId": r.PathValue("oid"), "publishSources": publish}})
 }
 
 // guestBreakoutToken: POST /api/meeting-guest/breakouts/token {roomId,
@@ -391,7 +393,7 @@ func (s *Server) guestBreakoutToken(w http.ResponseWriter, r *http.Request) erro
 		return meetingHostAbsentError()
 	}
 	var grant ConnectBreakoutGrant
-	token := ""
+	token, publish := "", []string{}
 	e := s.withMeetingGuestWrite(r, func(tx *gorm.DB, gc *guestContext) error {
 		if e := find(tx, gc); e != nil {
 			return e
@@ -403,6 +405,7 @@ func (s *Server) guestBreakoutToken(w http.ResponseWriter, r *http.Request) erro
 		if e != nil {
 			return e
 		}
+		publish = sources
 		grant = ConnectBreakoutGrant{ID: newID("bgr")}
 		grant.Identity = guestIdentityPrefix + gc.Guest.ID + "." + grant.ID
 		grant, token, e = s.issueBreakoutGrant(tx, b, room, place, grant, gc.Guest.DisplayName+" (guest)", guestCallMetadata, sources, now)
@@ -412,7 +415,7 @@ func (s *Server) guestBreakoutToken(w http.ResponseWriter, r *http.Request) erro
 		return e
 	}
 	return respond(w, 200, map[string]any{"token": token, "url": s.transportURL(r, "/api/meeting-guest/breakouts/"+room.ID+"/transport"), "expiresAt": grant.ExpiresAt,
-		"call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}, "breakout": breakoutPlaceResponse(room, place)})
+		"call": map[string]any{"id": call.ID, "kind": call.Kind, "state": call.State, "version": call.Version}, "publishSources": publish, "breakout": breakoutPlaceResponse(room, place)})
 }
 
 // --- Authorization and transport ---------------------------------------------------
@@ -490,11 +493,35 @@ func (s *Server) withAuthorizedBreakoutGrant(ctx context.Context, claims liveKit
 		if e := breakoutAccessHolds(tx, b, grant, now); e != nil {
 			return e
 		}
+		if joining {
+			// T039: a token from before a restriction does not carry the lifted
+			// permission into the room (call_token_outdated).
+			base, e := breakoutBaseSources(tx, grant)
+			if e != nil {
+				return e
+			}
+			if e := meetingTokenAllowed(tx, grant.CallID, grant.PrincipalID, claims, base); e != nil {
+				return e
+			}
+		}
 		if fn != nil {
 			return fn(tx, grant)
 		}
 		return nil
 	}, options...)
+}
+
+// breakoutBaseSources is what the grant's holder may publish in the call
+// without restrictions.
+func breakoutBaseSources(tx *gorm.DB, grant ConnectBreakoutGrant) ([]string, error) {
+	var call CommunicationCall
+	if e := tx.Select("id", "kind").First(&call, "id=?", grant.CallID).Error; e != nil {
+		return nil, e
+	}
+	if grant.PrincipalKind == principalGuest {
+		return guestCallSources(call.Kind), nil
+	}
+	return memberCallSources(call.Kind), nil
 }
 
 // breakoutAccessHolds: the call and the meeting are still on and the grant's
@@ -596,6 +623,8 @@ func (s *Server) proxyBreakout(w http.ResponseWriter, r *http.Request, companyID
 	if e != nil {
 		return e
 	}
+	// The connected person, once the socket is open.
+	var connected atomic.Pointer[ConnectBreakoutGrant]
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	original := proxy.Director
 	proxy.Director = func(out *http.Request) {
@@ -608,7 +637,17 @@ func (s *Server) proxyBreakout(w http.ResponseWriter, r *http.Request, companyID
 	proxy.ModifyResponse = func(response *http.Response) error {
 		if response.StatusCode == http.StatusSwitchingProtocols {
 			return s.withAuthorizedBreakoutGrant(r.Context(), claims, companyID, roomID, true, func(tx *gorm.DB, grant ConnectBreakoutGrant) error {
-				return tx.Model(&ConnectBreakoutGrant{}).Where("id=?", grant.ID).Update("joined_at", time.Now().UTC()).Error
+				now := time.Now().UTC()
+				if e := tx.Model(&ConnectBreakoutGrant{}).Where("id=?", grant.ID).Update("joined_at", now).Error; e != nil {
+					return e
+				}
+				base, e := breakoutBaseSources(tx, grant)
+				if e != nil {
+					return e
+				}
+				connected.Store(&grant)
+				// T039: someone in a breakout room is in the call.
+				return meetingConnectedIn(tx, grant.CompanyID, grant.CallID, grant.RoomID, grant.PrincipalID, grant.Identity, claims, base, now)
 			})
 		}
 		return nil
@@ -624,7 +663,7 @@ func (s *Server) proxyBreakout(w http.ResponseWriter, r *http.Request, companyID
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
-		for {
+		for tick := 1; ; tick++ {
 			select {
 			case <-ctx.Done():
 				return
@@ -632,6 +671,9 @@ func (s *Server) proxyBreakout(w http.ResponseWriter, r *http.Request, companyID
 				if e := s.withAuthorizedBreakoutGrant(ctx, claims, companyID, roomID, false, nil); e != nil {
 					cancel()
 					return
+				}
+				if grant := connected.Load(); grant != nil {
+					s.meetingSeen(ctx, tick, grant.CallID, grant.PrincipalID)
 				}
 			}
 		}
@@ -681,26 +723,4 @@ func breakoutMediaRoom(tx *gorm.DB, id string) (string, error) {
 	var room ConnectBreakoutRoom
 	e := tx.Select("id", "media_room").First(&room, "id=?", id).Error
 	return room.MediaRoom, e
-}
-
-// callRoomIdentities lists who the provider has in a room. An unreachable or
-// unreadable provider is an error; an unknown room is empty.
-func (s *Server) callRoomIdentities(ctx context.Context, room string) ([]string, error) {
-	data, e := s.liveKitRoomService(ctx, "ListParticipants", map[string]any{"room": room})
-	if e != nil || len(data) == 0 {
-		return nil, e
-	}
-	var listed struct {
-		Participants []struct {
-			Identity string `json:"identity"`
-		} `json:"participants"`
-	}
-	if e := json.Unmarshal(data, &listed); e != nil {
-		return nil, e
-	}
-	out := []string{}
-	for _, p := range listed.Participants {
-		out = append(out, p.Identity)
-	}
-	return out, nil
 }

@@ -85,6 +85,8 @@ export interface GuestCallConnection {
   call: { id: string; kind: "audio" | "video"; state: string; version: number };
   /** T042: the place this connection is for. */
   place?: BreakoutPlace | null;
+  /** T039: what the token may publish (absent from older servers). */
+  publishSources?: string[];
 }
 
 const enc = encodeURIComponent;

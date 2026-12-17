@@ -10,10 +10,11 @@ const h = vi.hoisted(() => ({
   frames: [] as ((m: Record<string, string>) => void)[],
 }));
 vi.mock('@livekit/components-react', () => ({
-  LiveKitRoom: ({ children, token, audio, onConnected, onDisconnected }: { children: unknown; token: string; audio: boolean; onConnected: () => void; onDisconnected: () => void }) => (
+  LiveKitRoom: ({ children, token, audio, onConnected, onDisconnected }: { children: unknown; token: string; audio: boolean; onConnected: () => void; onDisconnected: (reason?: number) => void }) => (
     <div data-testid="livekit" data-token={token} data-audio={String(audio)}>
       <button onClick={onConnected}>connected</button>
-      <button onClick={onDisconnected}>disconnected</button>
+      <button onClick={() => onDisconnected(4)}>disconnected</button>
+      <button onClick={() => onDisconnected(undefined)}>refused</button>
       {children as never}
     </div>
   ),
@@ -65,6 +66,7 @@ const view = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const call = { id: 'c1', kind: 'audio', version: 1, state: 'active' };
+const meeting = (...publishSources: string[]) => ({ meetingId: 'm1', occurrenceId: 'o1', publishSources });
 const BASE = '/meetings/m1/occurrences/o1/breakouts';
 let state: Record<string, unknown>;
 let sent: { path: string; body: unknown; method?: string }[];
@@ -91,8 +93,8 @@ beforeEach(() => {
   sent = [];
   state = view({ state: 'none' });
   answers = {
-    '/calls/c1/token': () => ({ token: 'main-jwt', url: 'wss://main', call, canEnd: false }),
-    [`${BASE}/token`]: () => ({ token: 'room-jwt', url: 'wss://room', call, canEnd: false }),
+    '/calls/c1/token': () => ({ token: 'main-jwt', url: 'wss://main', call, canEnd: false, meeting: meeting('microphone') }),
+    [`${BASE}/token`]: () => ({ token: 'room-jwt', url: 'wss://room', call, canEnd: false, meeting: meeting('microphone') }),
   };
 });
 afterEach(cleanup);
@@ -143,10 +145,24 @@ it('closes when the call is over or ends without a move', async () => {
   await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
 });
 
+it('gets a fresh token for the same room when the old one is refused, muted if the host muted', async () => {
+  state = view({ me: ROOM });
+  const onClose = await start();
+  expect([token(), screen.getByTestId('livekit').getAttribute('data-audio')]).toEqual(['room-jwt', 'true']);
+  // T039: the host muted the person after the token was issued.
+  answers[`${BASE}/token`] = () => ({ token: 'muted-jwt', url: 'wss://room', call, canEnd: false, meeting: meeting() });
+  fireEvent.click(screen.getByRole('button', { name: 'refused' }));
+  await waitFor(() => expect(token()).toBe('muted-jwt'));
+  expect(screen.getByTestId('livekit').getAttribute('data-audio')).toBe('false');
+  expect(sent.filter((s) => s.path === '/calls/c1/token')).toEqual([]);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
 it('joins an ordinary call exactly as before', async () => {
   const ordinary: CompanyRequest = async <T,>(path: string, body?: unknown, method?: string) => {
     if (path.endsWith('/breakouts')) throw new ApiError('Not found.', 404, 'not_found');
-    return request<T>(path, body, method);
+    const { meeting: _, ...plain } = (await request<Record<string, unknown>>(path, body, method)) ?? {};
+    return plain as T;
   };
   const connection = await joinCall(ordinary, 'me', 'c1');
   expect(sent).toEqual([{ path: '/calls/c1/token', body: { deviceId: 'device-1' } }]);

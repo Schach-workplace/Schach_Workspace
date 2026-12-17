@@ -62,7 +62,7 @@ func (s *Server) breakoutAction(w http.ResponseWriter, r *http.Request, closing 
 		if e != nil {
 			return e
 		}
-		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, now: now, role: meetingRoleOf(a, current, c, self)}
+		x = &moderation{tx: tx, a: a, m: current, o: o, c: c, now: now, role: meetingRoleOf(a, current, c, self), epochs: map[string]int64{a.UserID: a.Epoch}}
 		if x.role == meetingRoleNone {
 			return denied()
 		}
@@ -80,13 +80,8 @@ func (s *Server) breakoutAction(w http.ResponseWriter, r *http.Request, closing 
 				return meetingCancelledError()
 			}
 		}
-		if o.CallID != "" {
-			if e := tx.Where("company_id=? AND id=?", a.CompanyID, o.CallID).Limit(1).Find(&x.call).Error; e != nil {
-				return e
-			}
-			if !breakoutCallLive(x.call) {
-				x.call = CommunicationCall{}
-			}
+		if x.call, e = meetingRunningCall(tx, o); e != nil {
+			return e
 		}
 		b, e := lockBreakoutSet(tx, a.CompanyID, o.ID)
 		if e != nil {
@@ -395,7 +390,7 @@ func (s *Server) openBreakouts(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		updates := map[string]any{"state": breakoutOpen, "call_id": x.call.ID, "generation": b.Generation + 1, "opened_at": x.now, "opened_by": x.a.UserID, "closes_at": nil,
-			"closed_at": nil, "closed_by": "", "close_reason": "", "moderator_absent_since": nil, "presence_checked_at": nil}
+			"closed_at": nil, "closed_by": "", "close_reason": "", "presence_checked_at": nil}
 		if input.DurationSeconds > 0 {
 			updates["closes_at"] = x.now.Add(time.Duration(input.DurationSeconds) * time.Second)
 		}

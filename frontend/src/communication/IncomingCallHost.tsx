@@ -242,6 +242,7 @@ export default function IncomingCallHost({ company, userId }: { company: string;
             name={connection.name}
             userId={userId}
             onClose={() => setConnection(undefined)}
+            onRefused={(e) => setAnnouncement(e instanceof Error ? e.message : 'The call could not be joined again.')}
             endCall={(call) =>
               communicationRequest(company, `/calls/${encodeURIComponent(call.id)}/end`, {
                 method: 'POST',

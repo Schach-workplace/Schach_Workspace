@@ -31,6 +31,7 @@ const env = vi.hoisted(() => ({
     },
   },
   uuid: 0,
+  room: undefined as any,
   pushed: [] as unknown[],
   tracks: [] as any[],
   remoteParticipants: [] as any[],
@@ -72,7 +73,9 @@ vi.mock("@livekit/react-native", () => ({
     stopAudioSession: async () => {},
     selectAudioOutput: async () => {},
   },
-  LiveKitRoom: ({ children, onConnected }: any) => {
+  LiveKitRoom: (props: any) => {
+    const { children, onConnected } = props;
+    env.room = props;
     useEffect(() => { onConnected?.(); }, [onConnected]);
     return createElement("div", {}, children);
   },
@@ -480,6 +483,43 @@ it("shows camera controls only in video calls and reflects the actual local trac
   await render(createElement(ActiveCall));
   expect(button("Stop camera").textContent).toBe("");
   expect(button("Unmute microphone").textContent).toBe("");
+});
+
+it("joins a meeting call again with a fresh token when its token is refused (T039)", async () => {
+  const meeting = (publishSources: string[]) => ({ meetingId: "m", occurrenceId: "o", publishSources });
+  const old = { token: "old", url: "wss://rtc", canEnd: false, call: { id: "call", kind: "video", version: 1 }, meeting: meeting(["microphone", "camera"]) };
+  const fresh = { ...old, token: "fresh", meeting: meeting(["camera"]) };
+  workspace({ call: old });
+  env.w.setCall = vi.fn();
+  await render(createElement(ActiveCall));
+  expect(env.room).toMatchObject({ token: "old", audio: true, video: true });
+  env.respond = () => fresh;
+  env.requests.length = 0;
+  await act(async () => env.room.onDisconnected(12));
+  // T042 reads where the person is first; here the call has no breakout rooms.
+  expect(env.requests[0].path).toBe(`/companies/${env.w.company}/calls/call/breakouts`);
+  expect(env.requests.slice(1)).toEqual([{ path: `/companies/${env.w.company}/calls/call/token`, method: "POST", body: { deviceId: env.w.device } }]);
+  expect(env.w.setCall).toHaveBeenCalledExactlyOnceWith(fresh);
+  workspace({ call: fresh });
+  env.w.setCall = vi.fn();
+  await render(createElement(ActiveCall));
+  expect(env.room).toMatchObject({ token: "fresh", audio: false, video: true });
+  // Refused again by the server: the call closes with the reason.
+  env.respond = () => {
+    throw Error("A host removed you from this meeting.");
+  };
+  await act(async () => env.room.onDisconnected(undefined));
+  expect(env.w.setCall).toHaveBeenCalledExactlyOnceWith(null);
+  expect(env.w.setError).toHaveBeenCalledWith("A host removed you from this meeting.");
+  // Removed by the provider, or a call outside a meeting: no new join.
+  env.requests.length = 0;
+  await act(async () => env.room.onDisconnected(4));
+  workspace({ call: { ...old, meeting: undefined } });
+  env.w.setCall = vi.fn();
+  await render(createElement(ActiveCall));
+  await act(async () => env.room.onDisconnected(undefined));
+  expect(env.w.setCall).toHaveBeenCalledWith(null);
+  expect(env.requests).toEqual([]);
 });
 
 it("fills the video stage with the remote feed and layers the local preview above it", async () => {

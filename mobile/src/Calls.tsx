@@ -22,6 +22,7 @@ import { joinNativePlace } from "./callPlace";
 import { BreakoutStatus, LocalCallMedia, useCallBreakouts } from "./CallBreakouts";
 import { useCommunicationReadiness } from "./communicationReadiness";
 import { featureUnavailableMessage } from "../../shared/communication/readiness";
+import { parseCallMeeting, tokenMayPublish } from "../../shared/communication/callPermissions";
 import {
   useWorkspace,
   type CallConnection,
@@ -427,7 +428,14 @@ export function ActiveCall() {
   const leave = () => {
     w.setCall(null);
   };
-  const breakouts = useCallBreakouts({ company: w.company, device: w.device, connection: w.call, onMove: w.setCall, onOver: leave });
+  const breakouts = useCallBreakouts({
+    company: w.company,
+    device: w.device,
+    connection: w.call,
+    onMove: w.setCall,
+    onOver: leave,
+    onRefused: (e) => w.setError(message(e)),
+  });
   useEffect(() => {
     if (activeID) return stopNativeCall;
   }, [activeID]);
@@ -438,6 +446,8 @@ export function ActiveCall() {
   const chat = w.conversations.find((item) => item.id === connection.call.conversationId);
   const name = chat ? conversationName(chat, w.work?.people ?? []) : "Workspace";
   const canEnd = connection.canEnd ?? (!!connection.call.createdBy && connection.call.createdBy === w.session?.user.id);
+  // T039: what the token may publish.
+  const sources = parseCallMeeting(connection.meeting)?.publishSources;
   async function end() {
     if (ending) return;
     setEnding(true);
@@ -459,11 +469,13 @@ export function ActiveCall() {
         token={connection.token}
         serverUrl={connection.url}
         connect
-        audio={breakouts.startWith?.audio ?? true}
-        video={video && (breakouts.startWith?.video ?? true)}
+        audio={tokenMayPublish(sources, "microphone") && (breakouts.startWith?.audio ?? true)}
+        video={video && tokenMayPublish(sources, "camera") && (breakouts.startWith?.video ?? true)}
         onConnected={() => setConnectedToken(connection.token)}
-        onDisconnected={() => void breakouts.disconnected(connection.token)}
-        onError={(e) => setError(e.message)}
+        onDisconnected={(reason?: number) => void breakouts.disconnected(connection.token, reason)}
+        onError={(e) => {
+          if (!breakouts.joining()) setError(e.message);
+        }}
       >
         <PrivacyCallState />
         {connected && breakouts.remember && <LocalCallMedia onChange={breakouts.remember} />}

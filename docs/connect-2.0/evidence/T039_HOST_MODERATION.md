@@ -22,7 +22,7 @@ A co-host role holds only while the member's room membership epoch equals `role_
 | --- | --- | --- | --- | --- |
 | Promote / demote co-host | yes | demote self only | no | no |
 | Transfer host | yes | no | no | no |
-| Claim host (host unavailable) | n/a | yes | no | no |
+| Claim host (host unavailable or away) | n/a | yes, when in the call | only a room or company admin in the call | no |
 | Mute one, mute all (with or without "allow unmute"), set allow-unmute | yes | yes | no | no |
 | Ask to unmute | yes | yes | no | no |
 | Stop video, stop screen share, allow screen share | yes | yes (not on the host) | no | no |
@@ -33,7 +33,7 @@ A co-host role holds only while the member's room membership epoch equals `role_
 | Record (`canRecord`, for T044) | yes | no | no | no |
 | Unmute self, restart own video | if not audio-locked | same | same | same (guest route) |
 
-Room admins (room owner/moderator) and company owners/admins who are not the host may claim the host role only when the host is unavailable (left the room or company, or suspended); otherwise `409 host_present`. Codes: `host_only`, `moderator_only`, `target_is_host`, `guest_not_promotable`, `claim_not_allowed`, `host_present`, `unmute_locked`, `meeting_removed`, `meeting_locked`, `meeting_ended`, `participant_not_found`. Outsiders get the uniform `404` of the meeting surfaces.
+Room admins (room owner/moderator) and company owners/admins who are not the host may claim the host role only when the host is unavailable (left the room or company, suspended, or away from the running call, see below); otherwise `409 host_present`. While the call runs, co-host and host go only to someone connected to it (seen on the call transport in the last 30 s, `in_call_at`; `422 participant_not_present`, for a claimer `claimer_not_present`), and never to a removed person (`422 participant_removed`); before the call starts the host may prepare roles. A removed host counts as absent. Codes: `host_only`, `moderator_only`, `target_is_host`, `guest_not_promotable`, `claim_not_allowed`, `host_present`, `unmute_locked`, `meeting_removed`, `meeting_locked`, `meeting_ended`, `participant_not_found`. Outsiders get the uniform `404` of the meeting surfaces.
 
 ## Mute, consent, share and removal (T039.02)
 
@@ -46,7 +46,8 @@ Room admins (room owner/moderator) and company owners/admins who are not the hos
 ## Host transfer, takeover and end for all (T039.03)
 
 - **Transfer host** (per occurrence) moves `host_id` to a room member; the former host becomes a participant.
-- **Claim host** when the host is unavailable: a co-host, a room admin, or a company owner/admin takes over, with an audit row `connect_meeting_host_claimed`.
+- **Claim host** when the host is unavailable: a co-host, a room admin, or a company owner/admin takes over, with an audit row `connect_meeting_host_claimed` (`reason: host_unavailable|host_away`). The claimer must not be removed and, while the call runs, must be connected to it; `canClaimHost` follows the same function (`meetingClaim`).
+- **Away host** (confirmed by the product owner on 2026-12-17: after 2 minutes out of the running call, a co-host or an admin who is in the call may take over, audited, and the old host returns as a normal participant; constant `meetingClaimFromAwayHost`, on): a host who has not been connected to the running call for 2 minutes (counted from the call's start when they never joined) can be replaced. A co-host in the call goes first (`409 cohost_present` for an admin while one is connected), then a room or company admin in the call. The old host comes back as an ordinary participant, and is muted if the audio lock is on. Guest access does not depend on the host's connection.
 - **Organizer transfer / takeover** (`POST /api/companies/{cid}/meetings/{mid}/organizer`) closes the T036 gap "organizer leaves the company or the room and nobody can manage the meeting": the organizer may hand the meeting over; when the organizer is unavailable, a room admin, company owner/admin, or a co-host of an upcoming occurrence (for themselves only) takes it over. The meeting version and sequence advance (calendar clients see an update), and the audit row `connect_meeting_organizer_transferred` records `reason: transfer|takeover`. Codes `organizer_only`, `takeover_not_allowed`, `participant_ineligible`.
 - **Guest access follows the host**: T037 refused guests when the organizer was unavailable; it now refuses them when neither the occurrence's current host nor the organizer is available (`meetingOccurrenceHostAvailable`), so a takeover restores a guest lobby.
 - **End for all** (host only) ends the call (member grants inactive, guest grants inactive, provider room deleted through the existing cleanup job), marks the occurrence `ended_at`, and refuses a restart of the call for that occurrence (`409 meeting_ended`).
@@ -57,15 +58,15 @@ Room admins (room owner/moderator) and company owners/admins who are not the hos
 
 - `CallParticipantProvider` with `UpdateParticipantPermissions(ctx, callID, identity, perms)` and `RemoveParticipant(ctx, callID, identity)`.
 - Tests inject a fake (`s.callParticipants`). In production the LiveKit implementation (`UpdateParticipant` / `RemoveParticipant` on the Twirp RoomService with a short-lived room-admin server token) is used only when call credentials are configured; with no credentials there is no provider and operations stay queued. No credential is in the repository.
-- Changes are **queued in the same transaction** as the moderation change (`connect_meeting_provider_ops`, one row per call and identity, latest revision wins) and applied by a worker job every second with leases (`SKIP LOCKED` on PostgreSQL), exponential backoff (2 s to 10 min), and no dead-lettering. A stale result never overwrites a newer revision. A provider "not found" counts as done (the person already left).
+- Changes are **queued in the same transaction** as the moderation change (`connect_meeting_provider_ops`, one row per call and identity, latest revision wins) and applied by a worker job every second with leases (`SKIP LOCKED` on PostgreSQL), exponential backoff (2 s to 10 min), and no dead-lettering. A newer revision is due on the next worker tick: queuing it clears the old backoff, and a worker that settles a superseded revision releases the lease. Operations a worker claimed but did not reach are released too, and a worker stops before its lease could end during an apply. A stale result never overwrites a newer revision. A provider "not found" counts as done (the person already left).
 - Provider errors are reported with a fixed message ("call provider refused <op>") that never echoes the response body.
-- The server stays the source of truth: the next call token is computed from the stored state (`meetingMemberCallSources`, `meetingGuestCallSources`), so a client that ignores a notice or reconnects still gets only the allowed sources, and a removed person gets no token at all.
+- The server stays the source of truth: the next call token is computed from the stored state (`meetingMemberCallSources`, `meetingGuestCallSources`), and a removed person gets no token at all. A token issued *before* a restriction still names the old sources for up to two minutes, so a fresh token alone is not enough (fix round 2 corrected this line, which claimed it was): the member and guest transports compare the token with the current restrictions on **every connect and reconnect** (`meetingTokenAllowed`; a missing source list counts as "all") and refuse one that allows more with `403 call_token_outdated`. The clients then get a fresh token and join again by themselves. When a restricted person connects, their permissions are queued for the provider again (`meetingConnected`), because an operation from before the connect was settled as "participant not found".
 
 **Audit**: every change writes one `connect_meeting_*` row with before/after (entity `meeting:<id>`): `cohost_promoted`, `cohost_demoted`, `host_transferred`, `host_claimed`, `participant_muted`, `muted_all`, `unmute_policy_changed`, `unmute_requested`, `participant_video_stopped`, `participant_share_stopped`, `participant_share_allowed`, `participant_removed`, `participant_readmitted`, `lock_changed`, `ended_for_all`, `participant_unmuted_self`, `participant_video_restarted`, `guest_media_restored`, `organizer_transferred`. **Idempotence**: a request that changes nothing answers `200 {changed: false}` and writes no audit row, no notice and no provider operation.
 
 ## Realtime
 
-A new v2 frame type **`moderation`** (`realtimeV2FrameTypes` in Go, `REALTIME_V2_FRAME_TYPES` in TS, kept in sync) goes to each affected member: `{v: 2, type: "moderation", revision, action, meetingId, occurrenceId, callId}`. Notices are rows (`connect_meeting_moderation_notices`, a per-user revision counter) written in the moderation transaction, so a notice exists exactly when the change committed; the gateway wakes the user and delivers notices newer than the socket's revision from the last 2 minutes, re-checking the user's room access before each frame. The frame carries no state: clients reload the moderation view, which is the authority. Meeting-wide changes also emit the existing `meeting_updated` event. Guests have no realtime socket; their session poll (every 3 s) now carries an optional `moderation` block.
+A new v2 frame type **`moderation`** (`realtimeV2FrameTypes` in Go, `REALTIME_V2_FRAME_TYPES` in TS, kept in sync) goes to each affected member: `{v: 2, type: "moderation", revision, action, meetingId, occurrenceId, callId}`. Notices are rows (`connect_meeting_moderation_notices`, a per-user revision counter) written in the moderation transaction, so a notice exists exactly when the change committed; the gateway wakes the user and delivers notices newer than the socket's revision from the last 2 minutes, re-checking the user's right to join the room's calls before each frame. A new socket starts at the user's current revision, so nothing older is replayed. The minute retention job prunes notices older than 1 hour and settled provider operations older than 24 hours (500 of each per run); pending operations are never pruned. The frame carries no state: clients reload the moderation view, which is the authority. Meeting-wide changes also emit the existing `meeting_updated` event. Guests have no realtime socket; their session poll (every 3 s) now carries an optional `moderation` block.
 
 ## Data model (migration 92)
 
@@ -88,7 +89,10 @@ A new v2 frame type **`moderation`** (`realtimeV2FrameTypes` in Go, `REALTIME_V2
 | `meeting_moderate` | POST `lock {locked: false}` as the co-host | `call_join`, except after transitions that give the actor a new room membership (the co-host role is tied to the old epoch) |
 | `meeting_self_media` | POST `unmute_self` | equal to `call_join` |
 | `meeting_organizer` | organizer takeover attempt while the organizer is present | deny in every row |
-| `moderation_frame` | a queued notice reaches the actor's v2 socket | `v2_socket` and `meeting_read` |
+| `moderation_frame` | a queued notice reaches the actor's v2 socket | `call_join` on an open socket (see below) |
+| `meeting_takeover` (fix round 1) | takeover of a second meeting whose organizer can no longer host (a suspended person), the actor its co-host | `meeting_moderate`, or for a company admin `call_join` |
+
+Fix round 1: every T039 probe counts a deny only for a real refusal (401, 403, 404, 409); any other status shows as `status N` and fails the row. The `cross_tenant` probes also cover GET/POST moderation and POST organizer under both company paths (Eve, tenant B: 404).
 
 The first run showed two things the invariants had to say precisely, and one real tightening:
 
@@ -130,6 +134,8 @@ Member rows on PostgreSQL 18.7 (admin rows identical except `role_change_relogin
 
 ## Test results
 
+These are the runs of the first delivery (`1ddd4e9`); the runs of fix round 1 are in its own section.
+
 | Run | Result |
 | --- | --- |
 | Full Go suite, SQLite, Docker `golang:1.26`: `go vet ./... && go test -short -count=1 -timeout 50m ./...` | vet clean; every package passes except the known pre-existing `TestIntelligenceVoiceBoundsAndCleanup` (needs ffmpeg in the image; unrelated) |
@@ -150,6 +156,59 @@ Member rows on PostgreSQL 18.7 (admin rows identical except `role_change_relogin
 | E020: permissions applied on server and provider; no forced unmute; co-host mutes and asks to unmute; end for all | `TestMeetingModerationMuteConsentAndProvider`, `TestMeetingProviderOpsRetryAndLatestWins`, `TestLiveKitParticipantProviderRequests`, `TestMeetingHostTransferTakeoverAndEndForAll` |
 | T036 gap: organizer leaves, meeting still managed | `TestMeetingOrganizerTakeover`, `TestMeetingHostTransferTakeoverAndEndForAll` |
 
+## Fix round 1
+
+| Review item | Change | Test |
+| --- | --- | --- |
+| A newer provider revision waited out the old lease or backoff | lease released on settle, backoff cleared on enqueue | `TestMeetingProviderOpsRetryAndLatestWins`: a mute queued during an apply is applied on the next tick (no manual `lease_until` reset), the same after a failed apply, and for operations claimed but not reached |
+| Roles for removed or absent people | `participant_removed`, `participant_not_present`; a removed host is absent for `claim_host` and guest access | `TestMeetingModerationRolesIdempotenceAndRetention` |
+| Demotion kept the audio-lock exception | `unmute_allowed` is cleared on demotion and when a co-host becomes host | same test: held by the current lock and by a lock set later |
+| Idempotency | repeated `end_for_all` and `deny_guest` on a guest who is not waiting answer `changed: false`; a no-op writes no controls row | same test |
+| Retention and replay | pruning in the retention job; new sockets start at the current revision | same test; `TestMeetingModerationRealtimeFrame` |
+| `guestMedia` swallowed a database error | the request fails with 500 and rolls back | `TestMeetingGuestMediaFailsClosedOnDatabaseError` |
+| Duplicate Twirp client | `liveKitTwirp` removed, `liveKitRoomService` reused | `TestLiveKitParticipantProviderRequests` |
+| Matrix | real refusal statuses for the T039 probes, `meeting_takeover`, cross-tenant moderation probes | `TestRevocationMatrix` |
+
+Runs on `11c4cc5`, one at a time, Docker `golang:1.26` and a disposable PostgreSQL 18.7 container (removed afterwards):
+
+| Run | Result |
+| --- | --- |
+| `go vet ./... && go test -short -count=1 -timeout 50m ./...` (SQLite) | vet clean; one failing test, `TestIntelligenceVoiceBoundsAndCleanup` (known, needs ffmpeg in the image); everything else passes (platform package 1336 s) |
+| `go test -run '^TestRevocationMatrix$'` (non-short, SQLite) | pass (280 s), no `UNEXPECTED` cell |
+| PostgreSQL: `TestRevocationMatrix` (non-short) | pass (723 s), no `UNEXPECTED` cell, verdicts identical to SQLite |
+| PostgreSQL: `TestRevocationMatrixGuest`, `TestMeeting*`, `TestGuest*`, `TestLiveKitParticipantProvider*`, `TestMigration92*`, `TestCommunicationWorkerJobsAreIndependent` | 45 of 46 top-level tests pass, both matrices included; the T037 test `TestMeetingGuestCallStatesComeFromTheSeam` fails (it writes call state `connecting`, which the PostgreSQL CHECK does not allow; test and CHECK are unchanged by T039) |
+| PostgreSQL: all 80 `*.up.sql`, `92 down`, `92 up` | 5 moderation tables, 0, 5; Encore mirror byte-identical |
+| Web: `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | clean; 153 files, 987 tests pass |
+| Mobile: the same | clean; 131 files, 1059 tests pass |
+
+## Fix round 2
+
+| Review item | Change | Test |
+| --- | --- | --- |
+| A token issued before a mute still granted the microphone | compared on every connect, `call_token_outdated`; permissions queued again at the connect; clients rejoin by themselves (meeting calls, at most 3 times a minute) | `TestMeetingTokenIssuedBeforeARestrictionIsRefused` (mute, stop video, stop share, mute all; members and guests; missing source list), `TestMeetingGatewayRecordsPresenceAndRequeuesPermissions` (real WebSocket through the gateway); web `CallRejoin.test.tsx`, `GuestMeeting.test.tsx`; mobile `Calls.test.tsx` |
+| `claim_host` accepted a removed or absent claimer | one rule for the action and the view flag | `TestMeetingClaimHostRefusesRemovedAndAbsentClaimers` |
+| Away host | see above | `TestMeetingClaimFromAnAwayHost`, `TestMeetingClaimFromAHostWhoNeverJoined` |
+| Presence (found while fixing the above) | round 1 read "in the call" from `communication_call_grants.active`, which stays true after a disconnect. `connect_meeting_participants.in_call_at` (added to migration 92) is written by the gateways at the connect and every 10 s; `inCall` in the view uses it too | the gateway test; `TestMeetingModerationRolesIdempotenceAndRetention` (a token alone is not presence) |
+| Lapsed co-host kept the audio-lock exception | promotion writes no exception; a role from an earlier membership lapses with any exception | `TestMeetingLapsedCohostIsHeldByTheAudioLock` |
+| `deny_guest` on an admitted guest looked done | `409 guest_already_admitted` | `TestMeetingModerationRolesIdempotenceAndRetention` |
+| Provider job wrote on every tick | the release runs only when claimed operations were left over | `TestMeetingProviderOpsRetryAndLatestWins` |
+| Wrong lock text | "Participants cannot unmute themselves" (web and mobile) | shared `meetingModeration` cases |
+| In-call state and "Unmute me" | `CallModerationBar` (web, mobile); wired in the guest page. Wiring into the member call screens is a merge note (batch 3 rewrote them) | `CallModerationBar.test.tsx` (web, mobile), `GuestMeeting.test.tsx` |
+
+Both Important tests were run against the unfixed code (`9415e5d`) first: every old token reached the provider (member mute, stop video, stop share, mute all; guest mute, stop video; a token without a source list), and a removed admin and an admin outside the call were both offered the host role and got it (200).
+
+Runs on `e9a03af`, one at a time through the machine queue, Docker `golang:1.26` and a disposable PostgreSQL 18.7 container (removed afterwards). The commit after it changes only a code comment and this document.
+
+| Run | Result |
+| --- | --- |
+| `go vet ./... && go test -short -count=1 -timeout 50m ./...` (SQLite) | vet and gofmt (T039 files) clean; one failing test, `TestIntelligenceVoiceBoundsAndCleanup` (known, needs ffmpeg in the image); everything else passes, including the meeting, guest and T039 tests and `TestRevocationMatrixGuest` (platform package 1284 s) |
+| `go test -run '^TestRevocationMatrix$'` (non-short, SQLite) | pass (219 s), no `UNEXPECTED` cell |
+| PostgreSQL: `TestRevocationMatrix` (non-short) | pass (524 s), no `UNEXPECTED` cell, verdicts identical to SQLite |
+| PostgreSQL: `TestRevocationMatrixGuest`, `TestMeeting*`, `TestGuest*`, `TestLiveKitParticipantProvider*`, `TestMigration92*`, `TestCommunicationWorkerJobsAreIndependent` | 51 of 52 top-level tests pass, both matrices included; only the T037 test `TestMeetingGuestCallStatesComeFromTheSeam` fails, as in fix round 1 (call state `connecting` is not allowed by the PostgreSQL CHECK) |
+| PostgreSQL: all 80 `*.up.sql`, `92 down`, `92 up` | 5 moderation tables, 0, 5; Encore mirror byte-identical |
+| Web: `npx tsc --noEmit -p . && npx vitest run --maxWorkers=2` | clean; 156 files, 999 tests pass |
+| Mobile: the same | clean; 133 files, 1066 tests pass |
+
 ## Residual risks and notes
 
 - The call-token path looks up the occurrence by `call_id`; `connect_meeting_occurrences(call_id)` has no index yet. Fine at current sizes; an online (concurrent) index is advised when T028 merges.
@@ -161,6 +220,7 @@ Member rows on PostgreSQL 18.7 (admin rows identical except `role_change_relogin
 
 ## Pending lab items (not run, not claimed)
 
+- Real LiveKit: `UpdateParticipant` queued at the connect reaches a participant the provider already knows; a refused reconnect ends in the automatic rejoin on real browsers and devices; the microphone comes back on after "Unmute me" once the provider grants it.
 - Real LiveKit: `UpdateParticipant` with reduced `canPublishSources` unpublishes the live microphone / camera / screen-share track in a real room, and `RemoveParticipant` evicts within the expected bound (about one second plus the provider call).
 - Real browsers and devices (web, iOS, Android) showing the moderation notice, the consent prompt and the restricted controls during a live call.
 - Moderation frames across several server replicas under load.
